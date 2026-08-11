@@ -46,6 +46,7 @@
 
 - [x] Login、First Password Change 与 Logout 同源 Cookie/Anti-forgery UX。
 - [x] Server-enforced Lock/Unlock、Identity lockout-aware 解锁与 High-risk Reauthentication 基础 UX/Policy。
+- [x] `identity.db` 持久化 Session Authority、Cookie 每请求重验证、旧 Cookie 重放防护与 Runtime Hub 周期撤销。
 - [ ] Shell 全局状态、Recovery/Offline/VersionMismatch Banner 与工业组件测试。
 - [ ] Route/Query/Command → Permission → Risk → Mode Gate 矩阵。
 
@@ -73,9 +74,9 @@
 
 ## 当前工程证据（2026-08-11）
 
-- Backend：24 个项目可在锁定依赖模式还原；175 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
-- Frontend：37 个 Unit/Component test、19 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
-- Release：Engineering Smoke 已验证 HMI/Server/Updater/KioskLauncher、397 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射。
+- Backend：24 个项目可在锁定依赖模式还原；183 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
+- Frontend：37 个 Unit/Component test、22 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
+- Release：Engineering Smoke 已验证 HMI/Server/Updater/KioskLauncher、394 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射。
 - Reference：RC3 69 文件、11,084,672 bytes 与源目录 SHA256 比对通过。
 
 这些证据只证明当前工程 baseline 可复现，不替代真实 Hub/Kestrel 竞态、磁盘只读/磁盘满、会话主动撤销、ACL、HIL/FAT/SAT 或现场签署。

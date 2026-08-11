@@ -69,6 +69,9 @@ builder.Services.AddSignalR(options =>
     options.KeepAliveInterval = TimeSpan.FromSeconds(10);
 });
 builder.Services.AddSingleton<RuntimeHubConnectionRegistry>();
+builder.Services.AddSingleton<DpsSessionConnectionReaper>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<DpsSessionConnectionReaper>());
+builder.Services.AddScoped<DpsCookieAuthenticationEvents>();
 builder.Services.AddOpenApi();
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -94,6 +97,9 @@ builder.Services.AddOptions<SecurityTransportOptions>()
     .Bind(builder.Configuration.GetSection(SecurityTransportOptions.SectionName))
     .Validate(options => !string.IsNullOrWhiteSpace(options.DataProtectionKeysPath),
         "DataProtectionKeysPath is required.")
+    .Validate(
+        options => options.SessionLifetimeMinutes is >= 5 and <= 1440,
+        "SessionLifetimeMinutes must be site-configured between 5 and 1440 minutes.")
     .ValidateOnStart();
 builder.Services.AddHostedService<SecurityRiskReporter>();
 
@@ -105,22 +111,9 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SecurePolicy = configuredTransport.TransportMode == TransportMode.Https
         ? CookieSecurePolicy.Always
         : CookieSecurePolicy.None;
-    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(Math.Max(1, configuredTransport.SessionLifetimeMinutes));
     options.SlidingExpiration = false;
-    options.Events.OnRedirectToLogin = context =>
-    {
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        return Task.CompletedTask;
-    };
-    options.Events.OnRedirectToAccessDenied = context =>
-    {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        return Task.CompletedTask;
-    };
-});
-builder.Services.Configure<SecurityStampValidatorOptions>(options =>
-{
-    options.ValidationInterval = TimeSpan.FromMinutes(1);
+    options.EventsType = typeof(DpsCookieAuthenticationEvents);
 });
 
 builder.Services.AddAuthorization(options =>

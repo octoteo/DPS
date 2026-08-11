@@ -17,6 +17,7 @@ internal sealed class IdentityDatabaseMigrator(
         "user_tokens",
         "user_roles",
         "role_claims",
+        "sessions",
     ];
 
     public async Task MigrateAsync(CancellationToken cancellationToken)

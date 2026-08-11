@@ -1,13 +1,16 @@
 using System.Security.Claims;
 using Domec.DPS.Contracts;
 using Domec.DPS.Identity.Model;
+using Domec.DPS.Identity.Persistence;
+using Domec.DPS.Identity.Sessions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Data.Sqlite;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -16,6 +19,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
     private readonly Action<IServiceCollection>? _configureTestServices;
     private readonly string? _databaseStartupMode;
     private readonly string _environment;
+    private readonly string? _sessionLifetimeMinutes;
     private readonly string _directory;
     private readonly bool _ownsDirectory;
 
@@ -23,10 +27,12 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         Action<IServiceCollection>? configureTestServices = null,
         string environment = "Testing",
         string? databaseStartupMode = "Migrate",
-        string? dataRoot = null)
+        string? dataRoot = null,
+        string? sessionLifetimeMinutes = "480")
     {
         _configureTestServices = configureTestServices;
         _environment = environment;
+        _sessionLifetimeMinutes = sessionLifetimeMinutes;
         _databaseStartupMode = databaseStartupMode;
         _ownsDirectory = dataRoot is null;
         _directory = dataRoot ?? Path.Combine(
@@ -64,6 +70,10 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Security:TransportMode"] = "HttpLan",
                 ["Security:DataProtectionKeysPath"] = Path.Combine(_directory, "data-protection-keys"),
             };
+            if (_sessionLifetimeMinutes is not null)
+            {
+                values["Security:SessionLifetimeMinutes"] = _sessionLifetimeMinutes;
+            }
             if (_databaseStartupMode is not null)
             {
                 values["DatabaseStartup:Mode"] = _databaseStartupMode;
@@ -133,6 +143,50 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             ?? throw new InvalidOperationException($"Test user '{userName}' does not exist.");
         user.IsDisabled = isDisabled;
         AssertSucceeded(await userManager.UpdateAsync(user));
+    }
+
+    public async Task UpdateSecurityStampAsync(string userName)
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var user = await userManager.FindByNameAsync(userName)
+            ?? throw new InvalidOperationException($"Test user '{userName}' does not exist.");
+        AssertSucceeded(await userManager.UpdateSecurityStampAsync(user));
+    }
+
+    public async Task RemoveProductionReadPermissionAsync()
+    {
+        using var scope = Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var role = await roleManager.FindByNameAsync("TestOperator")
+            ?? throw new InvalidOperationException("TestOperator role does not exist.");
+        var claim = (await roleManager.GetClaimsAsync(role))
+            .Single(item => item.Type == Permissions.ClaimType && item.Value == Permissions.ProductionRead);
+        AssertSucceeded(await roleManager.RemoveClaimAsync(role, claim));
+    }
+
+    public async Task<DpsSessionState[]> GetSessionsAsync(string userName)
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var user = await userManager.FindByNameAsync(userName)
+            ?? throw new InvalidOperationException($"Test user '{userName}' does not exist.");
+        var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<DpsIdentityDbContext>>();
+        await using var context = await contextFactory.CreateDbContextAsync();
+        return await context.Sessions
+            .AsNoTracking()
+            .Where(session => session.UserId == user.Id)
+            .Select(session => new DpsSessionState(
+                session.Id,
+                session.UserId,
+                session.IssuedAt,
+                session.ExpiresAt,
+                session.LockedAt,
+                session.ReauthenticatedUntil,
+                session.RevokedAt,
+                session.SecurityStamp,
+                session.Version))
+            .ToArrayAsync();
     }
 
     public async Task<(int AccessFailedCount, bool IsLockedOut)> GetLockoutStateAsync(string userName)

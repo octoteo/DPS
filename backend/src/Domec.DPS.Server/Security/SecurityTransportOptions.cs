@@ -13,4 +13,8 @@ public sealed class SecurityTransportOptions
     public TransportMode TransportMode { get; init; } = TransportMode.HttpLan;
 
     public string DataProtectionKeysPath { get; init; } = "data-protection-keys";
+
+    public int SessionLifetimeMinutes { get; init; }
+
+    public TimeSpan SessionLifetime => TimeSpan.FromMinutes(SessionLifetimeMinutes);
 }

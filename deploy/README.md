@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Verify-Release.ps1
 2. 将 `Paths:DataRoot` 指向 Release 目录之外的持久化路径，Windows 推荐 `%ProgramData%\Domec\DPS`。
 3. 由安装器为 Windows Service Account 设置最小 ACL；普通 HMI 用户不得直接读写数据库或 Data Protection Key。
 4. 运行 `Domec.DPS.Updater initialize` 创建一次性管理员；禁止默认账号/密码。
-5. 按现场签署值配置 Host、Port、Firewall Allowlist、HTTP/HTTPS 和证书。
+5. 按现场签署值配置 Host、Port、Firewall Allowlist、HTTP/HTTPS、证书和 `Security:SessionLifetimeMinutes`；Session Timeout 未配置为 5～1440 分钟整数时 Server 必须拒绝启动。
 6. 安装 Windows Service Recovery、KioskLauncher 和日志目录后执行 Health/Backup/Restore Smoke Test。
 7. 验证目标机已安装与发布基线一致的 .NET 10 ASP.NET Core Runtime；当前包为 framework-dependent deployment。
 8. 将代码签名、SBOM、许可证清单、漏洞报告和审批记录作为独立证据归档。`pack.ps1` 不生成或伪造这些证据。

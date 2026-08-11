@@ -20,6 +20,24 @@ internal sealed class RuntimeHubConnectionRegistry
 
     public void Unregister(string connectionId) => _connections.TryRemove(connectionId, out _);
 
+    public RuntimeHubConnection[] Snapshot() => _connections
+        .Select(pair => new RuntimeHubConnection(
+            pair.Key,
+            pair.Value.UserId,
+            pair.Value.SessionId))
+        .ToArray();
+
+    public bool AbortConnection(string connectionId)
+    {
+        if (!_connections.TryRemove(connectionId, out var connection))
+        {
+            return false;
+        }
+
+        connection.Abort();
+        return true;
+    }
+
     public int AbortSession(string userId, string? sessionId)
     {
         var aborted = 0;
@@ -45,3 +63,5 @@ internal sealed class RuntimeHubConnectionRegistry
 
     private sealed record RegisteredConnection(string UserId, string? SessionId, Action Abort);
 }
+
+internal sealed record RuntimeHubConnection(string ConnectionId, string UserId, string? SessionId);

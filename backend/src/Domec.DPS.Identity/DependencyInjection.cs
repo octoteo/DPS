@@ -1,6 +1,7 @@
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
 using Domec.DPS.Identity.Security;
+using Domec.DPS.Identity.Sessions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,8 @@ public static class DependencyInjection
             .AddDefaultTokenProviders();
 
         services.AddScoped<IUserClaimsPrincipalFactory<DpsUser>, DpsClaimsPrincipalFactory>();
+        services.AddScoped<IDpsSessionStore, EfDpsSessionStore>();
+        services.AddScoped<IDpsSessionPrincipalValidator, DpsSessionPrincipalValidator>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies();
         services.AddAuthorization();

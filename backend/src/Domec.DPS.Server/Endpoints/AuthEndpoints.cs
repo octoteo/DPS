@@ -3,11 +3,13 @@ using System.Security.Claims;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Security;
+using Domec.DPS.Identity.Sessions;
 using Domec.DPS.Server.Hubs;
 using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Server.Endpoints;
 
@@ -33,8 +35,24 @@ internal static partial class AuthEndpoints
             .AllowAnonymous()
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
 
-        group.MapPost("/auth/logout", async (DpsSignInManager signInManager) =>
+        group.MapPost("/auth/logout", async (
+                HttpContext httpContext,
+                ClaimsPrincipal principal,
+                DpsSignInManager signInManager,
+                IDpsSessionStore sessions,
+                RuntimeHubConnectionRegistry hubConnections,
+                TimeProvider timeProvider) =>
             {
+                if (TryGetSessionIdentity(principal, out var userId, out var sessionId))
+                {
+                    await sessions.RevokeAsync(
+                        sessionId,
+                        userId,
+                        timeProvider.GetUtcNow(),
+                        httpContext.RequestAborted).ConfigureAwait(false);
+                    hubConnections.AbortSession(userId.ToString("D"), sessionId);
+                }
+
                 await signInManager.SignOutAsync().ConfigureAwait(false);
                 return Results.NoContent();
             })
@@ -80,6 +98,8 @@ internal static partial class AuthEndpoints
         HttpContext httpContext,
         UserManager<DpsUser> userManager,
         DpsSignInManager signInManager,
+        IDpsSessionStore sessions,
+        IOptions<SecurityTransportOptions> securityOptions,
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory)
     {
@@ -89,10 +109,9 @@ internal static partial class AuthEndpoints
             return InvalidCredentials(httpContext);
         }
 
-        var result = await signInManager.PasswordSignInAsync(
+        var result = await signInManager.CheckPasswordSignInAsync(
             user,
             request.Password,
-            request.RememberMe,
             lockoutOnFailure: true).ConfigureAwait(false);
         if (!result.Succeeded)
         {
@@ -114,17 +133,48 @@ internal static partial class AuthEndpoints
             return IdentityPersistenceFailure(httpContext);
         }
 
-        await signInManager.SignInWithClaimsAsync(
-            user,
-            request.RememberMe,
-            [new Claim(DpsPolicies.SessionIdClaim, Guid.NewGuid().ToString("N"))]).ConfigureAwait(false);
+        var issuedAt = timeProvider.GetUtcNow();
+        var expiresAt = issuedAt.Add(securityOptions.Value.SessionLifetime);
+        var session = new DpsSessionState(
+            Guid.NewGuid().ToString("N"),
+            user.Id,
+            issuedAt,
+            expiresAt,
+            null,
+            null,
+            null,
+            user.SecurityStamp ?? string.Empty,
+            1);
+        try
+        {
+            await sessions.CreateAsync(session, httpContext.RequestAborted).ConfigureAwait(false);
+            await signInManager.SignInWithClaimsAsync(
+                user,
+                new AuthenticationProperties
+                {
+                    AllowRefresh = false,
+                    IsPersistent = request.RememberMe,
+                    IssuedUtc = issuedAt,
+                    ExpiresUtc = expiresAt,
+                },
+                CreateSessionClaims(session, issuedAt)).ConfigureAwait(false);
+        }
+        catch
+        {
+            await sessions.RevokeAsync(
+                session.SessionId,
+                session.UserId,
+                timeProvider.GetUtcNow(),
+                CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
 
         return Results.Ok(new LoginResponse(
             user.Id.ToString("D"),
             user.UserName!,
             user.DisplayName,
             user.RequiresPasswordChange,
-            null));
+            expiresAt));
     }
 
     private static async Task<IResult> ChangePasswordAsync(
@@ -133,6 +183,8 @@ internal static partial class AuthEndpoints
         ClaimsPrincipal principal,
         UserManager<DpsUser> userManager,
         DpsSignInManager signInManager,
+        IDpsSessionStore sessions,
+        TimeProvider timeProvider,
         ILoggerFactory loggerFactory)
     {
         var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
@@ -161,7 +213,32 @@ internal static partial class AuthEndpoints
             return IdentityPersistenceFailure(httpContext);
         }
 
-        await ReplaceSessionCookieAsync(httpContext, signInManager, user, []).ConfigureAwait(false);
+        if (!TryGetSessionIdentity(principal, out var sessionUserId, out var sessionId) ||
+            sessionUserId != user.Id ||
+            !await sessions.RefreshSecurityStampAsync(
+                sessionId,
+                user.Id,
+                user.SecurityStamp ?? string.Empty,
+                timeProvider.GetUtcNow(),
+                httpContext.RequestAborted).ConfigureAwait(false))
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var session = await sessions.FindAsync(sessionId, httpContext.RequestAborted).ConfigureAwait(false);
+        if (session is null)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        await ReplaceSessionCookieAsync(
+            httpContext,
+            signInManager,
+            user,
+            session,
+            timeProvider.GetUtcNow()).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -171,6 +248,7 @@ internal static partial class AuthEndpoints
         ClaimsPrincipal principal,
         UserManager<DpsUser> userManager,
         DpsSignInManager signInManager,
+        IDpsSessionStore sessions,
         TimeProvider timeProvider)
     {
         var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
@@ -198,14 +276,39 @@ internal static partial class AuthEndpoints
             return InvalidCredentials(httpContext, code);
         }
 
-        var validUntil = timeProvider.GetUtcNow().AddMinutes(5);
+        if (!TryGetSessionIdentity(principal, out var sessionUserId, out var sessionId) ||
+            sessionUserId != user.Id)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var validUntil = now.Add(DpsPolicies.RecentReauthenticationLifetime);
+        if (!await sessions.SetReauthenticationAsync(
+            sessionId,
+            user.Id,
+            validUntil,
+            now,
+            httpContext.RequestAborted).ConfigureAwait(false))
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var session = await sessions.FindAsync(sessionId, httpContext.RequestAborted).ConfigureAwait(false);
+        if (session is null)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
         await ReplaceSessionCookieAsync(
             httpContext,
             signInManager,
             user,
-            [new Claim(
-                DpsPolicies.ReauthenticatedUntilClaim,
-                validUntil.ToString("O", CultureInfo.InvariantCulture))]).ConfigureAwait(false);
+            session,
+            now).ConfigureAwait(false);
         return Results.Ok(new ReauthenticateResponse(validUntil));
     }
 
@@ -214,6 +317,8 @@ internal static partial class AuthEndpoints
         ClaimsPrincipal principal,
         UserManager<DpsUser> userManager,
         DpsSignInManager signInManager,
+        IDpsSessionStore sessions,
+        TimeProvider timeProvider,
         RuntimeHubConnectionRegistry hubConnections)
     {
         var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
@@ -233,12 +338,37 @@ internal static partial class AuthEndpoints
             return Results.NoContent();
         }
 
-        var sessionId = principal.FindFirstValue(DpsPolicies.SessionIdClaim);
+        if (!TryGetSessionIdentity(principal, out var sessionUserId, out var sessionId) ||
+            sessionUserId != user.Id)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!await sessions.LockAsync(
+            sessionId,
+            user.Id,
+            now,
+            httpContext.RequestAborted).ConfigureAwait(false))
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var session = await sessions.FindAsync(sessionId, httpContext.RequestAborted).ConfigureAwait(false);
+        if (session is null)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
         await ReplaceSessionCookieAsync(
             httpContext,
             signInManager,
             user,
-            [new Claim(DpsPolicies.WorkstationLockedClaim, "true")]).ConfigureAwait(false);
+            session,
+            now).ConfigureAwait(false);
         hubConnections.AbortSession(user.Id.ToString("D"), sessionId);
         return Results.NoContent();
     }
@@ -248,7 +378,9 @@ internal static partial class AuthEndpoints
         HttpContext httpContext,
         ClaimsPrincipal principal,
         UserManager<DpsUser> userManager,
-        DpsSignInManager signInManager)
+        DpsSignInManager signInManager,
+        IDpsSessionStore sessions,
+        TimeProvider timeProvider)
     {
         if (DpsPolicies.IsWorkstationUnlocked(principal))
         {
@@ -285,7 +417,37 @@ internal static partial class AuthEndpoints
             return InvalidCredentials(httpContext, code);
         }
 
-        await ReplaceSessionCookieAsync(httpContext, signInManager, user, []).ConfigureAwait(false);
+        if (!TryGetSessionIdentity(principal, out var sessionUserId, out var sessionId) ||
+            sessionUserId != user.Id)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!await sessions.UnlockAsync(
+            sessionId,
+            user.Id,
+            now,
+            httpContext.RequestAborted).ConfigureAwait(false))
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        var session = await sessions.FindAsync(sessionId, httpContext.RequestAborted).ConfigureAwait(false);
+        if (session is null)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return SessionUnavailable(httpContext);
+        }
+
+        await ReplaceSessionCookieAsync(
+            httpContext,
+            signInManager,
+            user,
+            session,
+            now).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -293,17 +455,47 @@ internal static partial class AuthEndpoints
         HttpContext httpContext,
         DpsSignInManager signInManager,
         DpsUser user,
-        IEnumerable<Claim> additionalClaims)
+        DpsSessionState session,
+        DateTimeOffset now)
     {
         var authentication = await httpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme)
             .ConfigureAwait(false);
         var properties = authentication.Properties ?? new AuthenticationProperties();
-        var sessionId = httpContext.User.FindFirstValue(DpsPolicies.SessionIdClaim)
-            ?? Guid.NewGuid().ToString("N");
         await signInManager.SignInWithClaimsAsync(
             user,
             properties,
-            [new Claim(DpsPolicies.SessionIdClaim, sessionId), .. additionalClaims]).ConfigureAwait(false);
+            CreateSessionClaims(session, now)).ConfigureAwait(false);
+    }
+
+    private static Claim[] CreateSessionClaims(DpsSessionState session, DateTimeOffset now)
+    {
+        var claims = new List<Claim>
+        {
+            new(DpsPolicies.SessionIdClaim, session.SessionId),
+        };
+        if (session.LockedAt is not null)
+        {
+            claims.Add(new Claim(DpsPolicies.WorkstationLockedClaim, "true"));
+        }
+        else if (session.ReauthenticatedUntil is { } validUntil && validUntil > now)
+        {
+            claims.Add(new Claim(
+                DpsPolicies.ReauthenticatedUntilClaim,
+                validUntil.ToString("O", CultureInfo.InvariantCulture)));
+        }
+
+        return claims.ToArray();
+    }
+
+    private static bool TryGetSessionIdentity(
+        ClaimsPrincipal principal,
+        out Guid userId,
+        out string sessionId)
+    {
+        userId = default;
+        sessionId = principal.FindFirstValue(DpsPolicies.SessionIdClaim) ?? string.Empty;
+        return !string.IsNullOrWhiteSpace(sessionId) &&
+            Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
     }
 
     internal static DateTimeOffset? ReadReauthentication(ClaimsPrincipal principal)
@@ -343,6 +535,13 @@ internal static partial class AuthEndpoints
         "IdentityUpdateFailed",
         "Identity update failed",
         "The identity change could not be persisted. Use the correlationId to inspect server diagnostics.");
+
+    private static IResult SessionUnavailable(HttpContext context) => Problem(
+        context,
+        StatusCodes.Status401Unauthorized,
+        "SessionUnavailable",
+        "Session is unavailable",
+        "The persisted Session is no longer active. Sign in again before continuing.");
 
     private static IResult Problem(
         HttpContext context,

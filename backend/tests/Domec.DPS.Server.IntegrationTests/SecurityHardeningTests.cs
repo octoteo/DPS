@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
 using Domec.DPS.Contracts.Commands;
@@ -11,6 +12,7 @@ using Domec.DPS.Server.Hubs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -96,7 +98,8 @@ public sealed class SecurityHardeningTests
             new ReauthenticateRequest(Password));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Equal("AccountDisabled", await ReadProblemCodeAsync(response));
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        Assert.Null((await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap"))?.CurrentUser);
     }
 
     [Fact]
@@ -199,6 +202,219 @@ public sealed class SecurityHardeningTests
     }
 
     [Fact]
+    public async Task LoginPersistsSessionAndLogoutRevokesIt()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+
+        var created = Assert.Single(await factory.GetSessionsAsync(UserName));
+        Assert.Null(created.RevokedAt);
+        Assert.True(created.ExpiresAt > created.IssuedAt);
+        Assert.Equal(32, created.SessionId.Length);
+
+        await SetAntiforgeryAsync(client);
+        using var logout = await client.PostAsync("/api/v1/auth/logout", content: null);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+
+        var revoked = Assert.Single(await factory.GetSessionsAsync(UserName));
+        Assert.NotNull(revoked.RevokedAt);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+    }
+
+    [Fact]
+    public async Task PersistedLockSurvivesRestartAndRejectsPreLockCookieReplay()
+    {
+        var dataRoot = Path.Combine(
+            Path.GetTempPath(),
+            "Domec.DPS.SessionRestart.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataRoot);
+        string staleSessionCookie;
+        try
+        {
+            using (var firstFactory = new DpsWebApplicationFactory(dataRoot: dataRoot))
+            using (var firstClient = CreateRawCookieClient(firstFactory))
+            {
+                await firstFactory.SeedOperatorAsync(UserName, Password);
+                var cookies = new TestCookieJar();
+                await SetAntiforgeryAsync(firstClient, cookies);
+                using (var login = await firstClient.PostAsJsonAsync(
+                    "/api/v1/auth/login",
+                    new LoginRequest(UserName, Password)))
+                {
+                    Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+                    cookies.Capture(login);
+                }
+
+                staleSessionCookie = cookies.Get("DPS.Session");
+                cookies.Apply(firstClient);
+                await SetAntiforgeryAsync(firstClient, cookies);
+                using var lockResponse = await firstClient.PostAsync("/api/v1/auth/lock", content: null);
+                Assert.Equal(HttpStatusCode.NoContent, lockResponse.StatusCode);
+                Assert.NotNull(Assert.Single(await firstFactory.GetSessionsAsync(UserName)).LockedAt);
+            }
+
+            using var secondFactory = new DpsWebApplicationFactory(
+                databaseStartupMode: "ValidateOnly",
+                dataRoot: dataRoot);
+            using var replayClient = CreateRawCookieClient(secondFactory);
+            replayClient.DefaultRequestHeaders.Add("Cookie", $"DPS.Session={staleSessionCookie}");
+
+            var bootstrap = await replayClient.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+            Assert.True(bootstrap?.CurrentUser?.SessionLocked);
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await replayClient.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(dataRoot))
+            {
+                Directory.Delete(dataRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SecurityStampChangeImmediatelyInvalidatesPersistedSession()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        await factory.UpdateSecurityStampAsync(UserName);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+        Assert.Null((await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap"))?.CurrentUser);
+    }
+
+    [Fact]
+    public async Task PersistedSessionExpiryIsEnforcedIndependentlyOfCookieReplay()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 8, 11, 1, 0, 0, TimeSpan.Zero));
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        });
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        var session = Assert.Single(await factory.GetSessionsAsync(UserName));
+        Assert.Equal(clock.GetUtcNow().AddHours(8), session.ExpiresAt);
+
+        clock.Advance(TimeSpan.FromHours(8).Add(TimeSpan.FromSeconds(1)));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+        Assert.Null((await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap"))?.CurrentUser);
+    }
+
+    [Fact]
+    public async Task ProductionStartupRejectsUnconfirmedSessionLifetime()
+    {
+        var dataRoot = Path.Combine(
+            Path.GetTempPath(),
+            "Domec.DPS.SessionPolicy.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataRoot);
+        try
+        {
+            using (var setupFactory = new DpsWebApplicationFactory(dataRoot: dataRoot))
+            using (var setupClient = setupFactory.CreateClient())
+            {
+                Assert.Equal(HttpStatusCode.OK, (await setupClient.GetAsync("/health/live")).StatusCode);
+            }
+
+            using var factory = new DpsWebApplicationFactory(
+                environment: "Production",
+                databaseStartupMode: "ValidateOnly",
+                dataRoot: dataRoot,
+                sessionLifetimeMinutes: null);
+
+            var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+            Assert.Contains(
+                "SessionLifetimeMinutes must be site-configured",
+                exception.ToString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(dataRoot))
+            {
+                Directory.Delete(dataRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task PermissionRemovalIsReprojectedWithoutReLogin()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+
+        await factory.RemoveProductionReadPermissionAsync();
+
+        var bootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.DoesNotContain(Permissions.ProductionRead, bootstrap?.CurrentUser?.Permissions ?? []);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+    }
+
+    [Fact]
+    public async Task HubRevalidationAbortsConnectionForDisabledAccount()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        var session = Assert.Single(await factory.GetSessionsAsync(UserName));
+        var registry = factory.Services.GetRequiredService<RuntimeHubConnectionRegistry>();
+        var reaper = factory.Services.GetRequiredService<DpsSessionConnectionReaper>();
+        var aborts = 0;
+        registry.Register(
+            "disabled-account-connection",
+            session.UserId.ToString("D"),
+            session.SessionId,
+            () => aborts++);
+
+        await factory.SetUserDisabledAsync(UserName, isDisabled: true);
+
+        Assert.Equal(1, await reaper.RevalidateOnceAsync());
+        Assert.Equal(1, aborts);
+        Assert.NotNull(Assert.Single(await factory.GetSessionsAsync(UserName)).RevokedAt);
+    }
+
+    [Fact]
+    public async Task HubRevalidationAbortsConnectionAfterProductionPermissionRemoval()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        var session = Assert.Single(await factory.GetSessionsAsync(UserName));
+        var registry = factory.Services.GetRequiredService<RuntimeHubConnectionRegistry>();
+        var reaper = factory.Services.GetRequiredService<DpsSessionConnectionReaper>();
+        var aborts = 0;
+        registry.Register(
+            "permission-revoked-connection",
+            session.UserId.ToString("D"),
+            session.SessionId,
+            () => aborts++);
+
+        await factory.RemoveProductionReadPermissionAsync();
+
+        Assert.Equal(1, await reaper.RevalidateOnceAsync());
+        Assert.Equal(1, aborts);
+    }
+
+    [Fact]
     public async Task UnlockRejectsAUserDisabledAfterTheWorkstationWasLocked()
     {
         using var factory = new DpsWebApplicationFactory();
@@ -218,7 +434,8 @@ public sealed class SecurityHardeningTests
             new UnlockWorkstationRequest(Password));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Equal("AccountDisabled", await ReadProblemCodeAsync(response));
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        Assert.Null((await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap"))?.CurrentUser);
     }
 
     [Fact]
@@ -376,6 +593,13 @@ public sealed class SecurityHardeningTests
             HandleCookies = true,
         });
 
+    private static HttpClient CreateRawCookieClient(DpsWebApplicationFactory factory) =>
+        factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = false,
+        });
+
     private static async Task LoginAsync(HttpClient client, string userName, string password)
     {
         await SetAntiforgeryAsync(client);
@@ -393,6 +617,19 @@ public sealed class SecurityHardeningTests
         client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
     }
 
+    private static async Task SetAntiforgeryAsync(HttpClient client, TestCookieJar cookies)
+    {
+        cookies.Apply(client);
+        using var response = await client.GetAsync("/api/v1/security/antiforgery");
+        response.EnsureSuccessStatusCode();
+        cookies.Capture(response);
+        cookies.Apply(client);
+        var token = await response.Content.ReadFromJsonAsync<AntiforgeryTokenResponse>();
+        Assert.NotNull(token);
+        client.DefaultRequestHeaders.Remove(token.HeaderName);
+        client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
+    }
+
     private static Task<HttpResponseMessage> NegotiateRuntimeHubAsync(HttpClient client) =>
         client.PostAsync("/hubs/runtime/negotiate?negotiateVersion=1", content: null);
 
@@ -400,6 +637,55 @@ public sealed class SecurityHardeningTests
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("code").GetString();
+    }
+
+    private sealed class TestCookieJar
+    {
+        private readonly Dictionary<string, string> _cookies = new(StringComparer.Ordinal);
+
+        public void Capture(HttpResponseMessage response)
+        {
+            if (!response.Headers.TryGetValues("Set-Cookie", out var values))
+            {
+                return;
+            }
+
+            foreach (var value in values)
+            {
+                var pair = value.Split(';', 2)[0];
+                var separator = pair.IndexOf('=', StringComparison.Ordinal);
+                if (separator <= 0)
+                {
+                    continue;
+                }
+
+                _cookies[pair[..separator]] = pair[(separator + 1)..];
+            }
+        }
+
+        public string Get(string name) => _cookies.TryGetValue(name, out var value)
+            ? value
+            : throw new InvalidOperationException($"Cookie '{name}' was not captured.");
+
+        public void Apply(HttpClient client)
+        {
+            client.DefaultRequestHeaders.Remove("Cookie");
+            if (_cookies.Count > 0)
+            {
+                client.DefaultRequestHeaders.Add(
+                    "Cookie",
+                    string.Join("; ", _cookies.Select(cookie => $"{cookie.Key}={cookie.Value}")));
+            }
+        }
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan duration) => _utcNow = _utcNow.Add(duration);
     }
 
     private sealed class UnavailableIdentityDatabaseMigrator : IIdentityDatabaseMigrator

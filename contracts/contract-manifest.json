@@ -21,7 +21,11 @@
   },
   "authentication": {
     "sessionModel": "same-origin-http-only-cookie",
-    "workstationLock": "server-enforced-cookie-claim",
+    "sessionAuthority": "identity-db-persisted-session",
+    "cookieRole": "signed-projection-validated-on-every-request",
+    "workstationLock": "identity-db-authoritative",
+    "sessionLifetimeMinutes": "TODO_SITE_CONFIRMATION",
+    "runtimeHubRevalidationSeconds": 15,
     "unlockVerification": "identity-password-with-lockout",
     "recentReauthenticationMinutes": 5,
     "highRiskPolicy": "DPS.RecentReauthentication"

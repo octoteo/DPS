@@ -24,7 +24,7 @@ export async function createAppServices(): Promise<AppServices> {
   }
 
   let coordinator: RealtimeCoordinator | null = null
-  const http = new SameOriginHttpClient(() => {
+  const invalidateSession = (): void => {
     const currentPath = router.currentRoute.value.fullPath
     useSessionStore().expire()
     useRuntimeStore().resetForAnonymous()
@@ -32,11 +32,12 @@ export async function createAppServices(): Promise<AppServices> {
     if (router.currentRoute.value.path !== '/login') {
       void router.replace({ path: '/login', query: { redirect: currentPath } })
     }
-  })
+  }
+  const http = new SameOriginHttpClient(invalidateSession)
   const auth = new AuthClient(http)
   const query = new QueryClient(http)
   const commands = new CommandClient(http)
   const realtime = new SignalRClient()
-  coordinator = new RealtimeCoordinator(query, realtime)
+  coordinator = new RealtimeCoordinator(query, realtime, undefined, invalidateSession)
   return { auth, query, commands, realtime, coordinator }
 }

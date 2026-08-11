@@ -62,14 +62,24 @@ public sealed class ContractManifestTests
     }
 
     [Fact]
-    public void Manifest_declares_server_enforced_lock_and_bounded_reauthentication()
+    public void Manifest_declares_persisted_session_authority_and_bounded_reauthentication()
     {
         using JsonDocument document = OpenManifest();
         JsonElement authentication = document.RootElement.GetProperty("authentication");
 
         Assert.Equal(
-            "server-enforced-cookie-claim",
+            "identity-db-persisted-session",
+            authentication.GetProperty("sessionAuthority").GetString());
+        Assert.Equal(
+            "signed-projection-validated-on-every-request",
+            authentication.GetProperty("cookieRole").GetString());
+        Assert.Equal(
+            "identity-db-authoritative",
             authentication.GetProperty("workstationLock").GetString());
+        Assert.Equal(
+            "TODO_SITE_CONFIRMATION",
+            authentication.GetProperty("sessionLifetimeMinutes").GetString());
+        Assert.Equal(15, authentication.GetProperty("runtimeHubRevalidationSeconds").GetInt32());
         Assert.Equal(
             "identity-password-with-lockout",
             authentication.GetProperty("unlockVerification").GetString());

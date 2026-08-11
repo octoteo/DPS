@@ -7,6 +7,8 @@ namespace Domec.DPS.Identity.Persistence;
 public sealed class DpsIdentityDbContext(DbContextOptions<DpsIdentityDbContext> options)
     : IdentityDbContext<DpsUser, DpsRole, Guid>(options)
 {
+    public DbSet<DpsUserSession> Sessions => Set<DpsUserSession>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -25,6 +27,20 @@ public sealed class DpsIdentityDbContext(DbContextOptions<DpsIdentityDbContext> 
             entity.Property(role => role.DisplayName).HasMaxLength(128).IsRequired();
             entity.Property(role => role.Description).HasMaxLength(512);
             entity.HasIndex(role => role.NormalizedName).IsUnique();
+        });
+
+        builder.Entity<DpsUserSession>(entity =>
+        {
+            entity.ToTable("sessions");
+            entity.HasKey(session => session.Id);
+            entity.Property(session => session.Id).HasMaxLength(32);
+            entity.Property(session => session.SecurityStamp).HasMaxLength(256).IsRequired();
+            entity.Property(session => session.Version).IsConcurrencyToken();
+            entity.HasIndex(session => new { session.UserId, session.RevokedAt, session.ExpiresAt });
+            entity.HasOne(session => session.User)
+                .WithMany()
+                .HasForeignKey(session => session.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<Microsoft.AspNetCore.Identity.IdentityUserClaim<Guid>>().ToTable("user_claims");

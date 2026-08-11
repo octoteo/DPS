@@ -114,6 +114,77 @@ describe('Realtime Coordinator integration', () => {
     await coordinator.stop()
   })
 
+  it('clears Session and Runtime when an unexpected Hub close reveals a revoked Session', async () => {
+    const query = new FakeQuery()
+    const realtime = new FakeRealtime()
+    let invalidations = 0
+    const coordinator = new RealtimeCoordinator(query, realtime, [], () => {
+      invalidations += 1
+    })
+
+    await coordinator.start()
+    expect(useSessionStore().authenticated).toBe(true)
+    query.bootstrapValue = { ...makeBootstrap(), currentUser: null }
+    realtime.handlers?.onClosed()
+
+    await vi.waitFor(() => {
+      expect(useSessionStore().status).toBe('Anonymous')
+    })
+    expect(invalidations).toBe(1)
+    expect(useRuntimeStore().snapshot).toBeNull()
+    expect(useRuntimeStore().bootstrap).toBeNull()
+    await coordinator.stop()
+  })
+
+  it('drops the Runtime projection when Hub authorization is downgraded', async () => {
+    const query = new FakeQuery()
+    const realtime = new FakeRealtime()
+    let invalidations = 0
+    const coordinator = new RealtimeCoordinator(query, realtime, [], () => {
+      invalidations += 1
+    })
+
+    await coordinator.start()
+    const currentUser = makeBootstrap().currentUser
+    if (!currentUser) throw new Error('Test Bootstrap must have a user.')
+    query.bootstrapValue = {
+      ...makeBootstrap(),
+      currentUser: {
+        ...currentUser,
+        permissions: currentUser.permissions.filter((permission) => permission !== 'Production.Read'),
+      },
+    }
+    realtime.handlers?.onClosed()
+
+    await vi.waitFor(() => {
+      expect(useSessionStore().hasPermission('Production.Read')).toBe(false)
+    })
+    expect(invalidations).toBe(0)
+    expect(useSessionStore().authenticated).toBe(true)
+    expect(useRuntimeStore().snapshot).toBeNull()
+    expect(useRuntimeStore().clientState).toBe('Stale')
+    await coordinator.stop()
+  })
+
+  it('does not connect the Runtime Hub without Production.Read', async () => {
+    const query = new FakeQuery()
+    const currentUser = query.bootstrapValue.currentUser
+    if (!currentUser) throw new Error('Test Bootstrap must have a user.')
+    query.bootstrapValue = {
+      ...query.bootstrapValue,
+      currentUser: { ...currentUser, permissions: ['System.Read'] },
+    }
+    const realtime = new FakeRealtime()
+    const coordinator = new RealtimeCoordinator(query, realtime, [])
+
+    await coordinator.start()
+
+    expect(realtime.handlers).toBeNull()
+    expect(query.snapshotCalls).toBe(0)
+    expect(useRuntimeStore().snapshot).toBeNull()
+    expect(useRuntimeStore().clientState).toBe('Stale')
+  })
+
   it('replays an event emitted after Hub subscription but before Snapshot completes', async () => {
     const query = new DeferredSnapshotQuery()
     const realtime = new FakeRealtime()

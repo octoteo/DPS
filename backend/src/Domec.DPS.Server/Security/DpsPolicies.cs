@@ -2,12 +2,14 @@ namespace Domec.DPS.Server.Security;
 
 internal static class DpsPolicies
 {
+    public static readonly TimeSpan RecentReauthenticationLifetime = TimeSpan.FromMinutes(5);
+
     public const string PasswordChanged = "DPS.PasswordChanged";
     public const string WorkstationUnlocked = "DPS.WorkstationUnlocked";
     public const string RecentReauthentication = "DPS.RecentReauthentication";
-    public const string WorkstationLockedClaim = "workstation_locked";
-    public const string ReauthenticatedUntilClaim = "reauthenticated_until";
-    public const string SessionIdClaim = "dps_session_id";
+    public const string WorkstationLockedClaim = Identity.Sessions.DpsSessionClaims.WorkstationLocked;
+    public const string ReauthenticatedUntilClaim = Identity.Sessions.DpsSessionClaims.ReauthenticatedUntil;
+    public const string SessionIdClaim = Identity.Sessions.DpsSessionClaims.SessionId;
 
     public static bool HasCompletedFirstPasswordChange(System.Security.Claims.ClaimsPrincipal user) =>
         string.Equals(

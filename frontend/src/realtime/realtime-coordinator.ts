@@ -7,6 +7,7 @@ import type { RealtimeHandlers, RealtimePort } from './realtime-port'
 
 const maximumBufferedEnvelopes = 1_024
 const defaultInitialEpochRetryDelays = [100, 500, 1_500] as const
+const runtimeReadPermission = 'Production.Read'
 
 type SnapshotSynchronizationOutcome = 'Synchronized' | 'EpochMismatch' | 'Superseded' | 'Failed'
 type InitialCycleOutcome = 'Finished' | 'RetryEpoch'
@@ -26,6 +27,7 @@ export class RealtimeCoordinator {
     private readonly query: QueryPort,
     private readonly realtime: RealtimePort,
     private readonly initialEpochRetryDelays: readonly number[] = defaultInitialEpochRetryDelays,
+    private readonly onSessionInvalidated: () => void = () => undefined,
   ) {}
 
   async start(): Promise<void> {
@@ -182,6 +184,7 @@ export class RealtimeCoordinator {
   ): Promise<boolean> {
     const runtime = useRuntimeStore()
     const session = useSessionStore()
+    const wasAuthenticated = session.authenticated
     if (!preserveStale) runtime.markResyncing(reason)
     const bootstrap = await this.query.bootstrap()
     if (!this.isCurrentSynchronization(synchronizationCycle)) return false
@@ -189,6 +192,7 @@ export class RealtimeCoordinator {
     if (!runtime.acceptBootstrap(bootstrap)) return false
     if (!bootstrap.currentUser) {
       runtime.resetForAnonymous()
+      if (wasAuthenticated) this.onSessionInvalidated()
       return false
     }
     if (bootstrap.currentUser.requiresPasswordChange) {
@@ -197,6 +201,10 @@ export class RealtimeCoordinator {
     }
     if (bootstrap.currentUser.sessionLocked) {
       runtime.markStale('工作站已由 Server 锁定；Snapshot 与 SignalR 已阻断')
+      return false
+    }
+    if (!bootstrap.currentUser.permissions.includes(runtimeReadPermission)) {
+      runtime.lockProjection('Current Session does not have Production.Read for Runtime Hub access')
       return false
     }
     return true
@@ -272,7 +280,46 @@ export class RealtimeCoordinator {
     this.acceptingEnvelopes = false
     this.bufferedEnvelopes = []
     if (!this.stopping && !this.suppressClose) {
-      useRuntimeStore().markOffline(new Error('SignalR connection closed'))
+      const synchronizationCycle = ++this.synchronizationCycle
+      useRuntimeStore().lockProjection('SignalR closed; verifying persisted Session authority')
+      void this.reconcileUnexpectedClose(synchronizationCycle)
+    }
+  }
+
+  private async reconcileUnexpectedClose(synchronizationCycle: number): Promise<void> {
+    const runtime = useRuntimeStore()
+    const session = useSessionStore()
+    const wasAuthenticated = session.authenticated
+    try {
+      const bootstrap = await this.query.bootstrap()
+      if (!this.isCurrentSynchronization(synchronizationCycle)) return
+      session.replaceUser(bootstrap.currentUser)
+      if (!runtime.acceptBootstrap(bootstrap)) return
+      if (!bootstrap.currentUser) {
+        runtime.resetForAnonymous()
+        if (wasAuthenticated) this.onSessionInvalidated()
+        return
+      }
+      if (
+        bootstrap.currentUser.requiresPasswordChange ||
+        bootstrap.currentUser.sessionLocked ||
+        !bootstrap.currentUser.permissions.includes(runtimeReadPermission)
+      ) {
+        runtime.lockProjection('Runtime Hub authorization is no longer satisfied')
+        return
+      }
+
+      runtime.markOffline(new Error('SignalR closed after the Server confirmed an active Session'))
+      await wait(1_000)
+      if (this.isCurrentSynchronization(synchronizationCycle) && !this.stopping) void this.start()
+    } catch (error) {
+      if (!this.isCurrentSynchronization(synchronizationCycle)) return
+      if (isUnauthorized(error) || session.status === 'Anonymous') {
+        runtime.resetForAnonymous()
+        if (wasAuthenticated) this.onSessionInvalidated()
+        return
+      }
+      runtime.markOffline(error)
     }
   }
 
