@@ -25,6 +25,7 @@ describe('Router authentication and authorization', () => {
       roles: ['Operator'],
       permissions: ['Production.Read'],
       requiresPasswordChange: false,
+      sessionLocked: false,
       sessionExpiresAt: '2026-08-11T08:00:00.000Z',
       recentReauthenticationUntil: null,
     })
@@ -45,6 +46,7 @@ describe('Router authentication and authorization', () => {
       roles: ['Operator'],
       permissions: ['Production.Read'],
       requiresPasswordChange: true,
+      sessionLocked: false,
       sessionExpiresAt: null,
       recentReauthenticationUntil: null,
     })
@@ -74,6 +76,7 @@ describe('Router authentication and authorization', () => {
       roles: ['Operator'],
       permissions: ['Production.Read', 'Device.Read'],
       requiresPasswordChange: false,
+      sessionLocked: false,
       sessionExpiresAt: null,
       recentReauthenticationUntil: null,
     })

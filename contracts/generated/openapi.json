@@ -150,6 +150,73 @@
         }
       }
     },
+    "/api/v1/auth/lock": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/unlock": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockWorkstationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/reauthenticate": {
       "post": {
         "tags": [
@@ -711,6 +778,7 @@
           "roles",
           "permissions",
           "requiresPasswordChange",
+          "sessionLocked",
           "sessionExpiresAt",
           "recentReauthenticationUntil"
         ],
@@ -738,6 +806,9 @@
             }
           },
           "requiresPasswordChange": {
+            "type": "boolean"
+          },
+          "sessionLocked": {
             "type": "boolean"
           },
           "sessionExpiresAt": {
@@ -1070,6 +1141,17 @@
             "type": "string"
           },
           "identity": {
+            "type": "string"
+          }
+        }
+      },
+      "UnlockWorkstationRequest": {
+        "required": [
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "password": {
             "type": "string"
           }
         }

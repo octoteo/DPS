@@ -84,6 +84,12 @@ export const useRuntimeStore = defineStore('runtime', {
       this.clientState = 'Stale'
       this.resyncReason = reason
     },
+    lockProjection(reason: string): void {
+      this.clientState = 'Stale'
+      this.snapshot = null
+      this.lastError = null
+      this.resyncReason = reason
+    },
     markResyncing(reason: string): void {
       this.clientState = 'Resyncing'
       this.resyncReason = reason

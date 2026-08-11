@@ -6,6 +6,7 @@ import AlarmBanner from '@/components/AlarmBanner.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
 import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import WorkstationLockOverlay from '@/components/WorkstationLockOverlay.vue'
 import {
   usePreferencesStore,
   type DensityPreference,
@@ -17,6 +18,7 @@ import { useSessionStore } from '@/stores/session.store'
 import { useServices } from '@/app/use-services'
 import { hmiReleaseId } from '@/build/release'
 import { terminateSession } from '@/app/terminate-session'
+import { lockWorkstation } from '@/app/workstation-lock'
 
 const runtime = useRuntimeStore()
 const session = useSessionStore()
@@ -27,6 +29,8 @@ const { t, locale } = useI18n()
 const clock = ref(new Date())
 const logoutBusy = ref(false)
 const logoutError = ref<string | null>(null)
+const lockBusy = ref(false)
+const lockError = ref<string | null>(null)
 const clockTimer = window.setInterval(() => (clock.value = new Date()), 1_000)
 onBeforeUnmount(() => {
   window.clearInterval(clockTimer)
@@ -87,10 +91,23 @@ async function logout(): Promise<void> {
     logoutBusy.value = false
   }
 }
+
+async function lock(): Promise<void> {
+  if (lockBusy.value || !session.authenticated) return
+  lockBusy.value = true
+  lockError.value = null
+  try {
+    await lockWorkstation(services.auth, services.coordinator)
+  } catch (cause) {
+    lockError.value = cause instanceof Error ? cause.message : 'Server 未确认工作站锁定'
+  } finally {
+    lockBusy.value = false
+  }
+}
 </script>
 
 <template>
-  <main class="app-window">
+  <main class="app-window" :inert="session.locked" :aria-hidden="session.locked">
     <header class="titlebar">
       <RouterLink class="titlebar__brand" to="/overview">
         <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" />
@@ -118,6 +135,16 @@ async function logout(): Promise<void> {
         />
         <button class="user-button" type="button" @click="router.push('/profile')">
           {{ session.user?.displayName ?? '未登录' }} · {{ session.user?.roles.join(', ') || '—' }}
+        </button>
+        <button
+          v-if="session.authenticated"
+          class="user-button"
+          type="button"
+          :disabled="lockBusy"
+          :title="lockError ?? '由 Server 锁定当前工作站'"
+          @click="lock"
+        >
+          {{ lockBusy ? '锁定中…' : '锁屏' }}
         </button>
         <button
           class="user-button"
@@ -170,6 +197,7 @@ async function logout(): Promise<void> {
       :hmi-release-id="hmiReleaseId"
     />
   </main>
+  <WorkstationLockOverlay v-if="session.locked" />
 </template>
 
 <style scoped>

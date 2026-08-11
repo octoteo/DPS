@@ -22,6 +22,18 @@ export interface ChangePasswordRequest {
   newPassword: string
 }
 
+export interface UnlockWorkstationRequest {
+  password: string
+}
+
+export interface ReauthenticateRequest {
+  password: string
+}
+
+export interface ReauthenticateResponse {
+  validUntil: string
+}
+
 export interface CurrentUserResponse {
   userId: string
   userName: string
@@ -29,6 +41,7 @@ export interface CurrentUserResponse {
   roles: string[]
   permissions: string[]
   requiresPasswordChange: boolean
+  sessionLocked: boolean
   sessionExpiresAt: string | null
   recentReauthenticationUntil: string | null
 }

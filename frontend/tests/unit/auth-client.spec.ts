@@ -106,6 +106,60 @@ describe('Auth Client', () => {
     })
   })
 
+  it('locks with a fresh token and preserves the Session when unlock credentials are rejected', async () => {
+    const unauthorized = vi.fn()
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ headerName: 'X-XSRF-TOKEN', requestToken: 'csrf-lock' }))
+      .mockResolvedValueOnce(new Response(undefined, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ headerName: 'X-XSRF-TOKEN', requestToken: 'csrf-unlock' }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            type: 'https://domec.local/problems/InvalidCredentials',
+            title: 'Authentication failed',
+            status: 401,
+            code: 'InvalidCredentials',
+            detail: 'The credentials are invalid.',
+            correlationId: 'CORR-UNLOCK',
+          },
+          { status: 401 },
+        ),
+      )
+    const client = new AuthClient(new SameOriginHttpClient(unauthorized))
+
+    await client.lockWorkstation()
+    await expect(client.unlockWorkstation({ password: 'Wrong-Passw0rd!' })).rejects.toMatchObject({
+      problem: { code: 'InvalidCredentials', correlationId: 'CORR-UNLOCK' },
+    })
+
+    expect(unauthorized).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    const lockCall = fetchMock.mock.calls[1]
+    const unlockCall = fetchMock.mock.calls[3]
+    expect(lockCall && requestUrl(lockCall[0]).endsWith('/api/v1/auth/lock')).toBe(true)
+    expect(unlockCall && requestUrl(unlockCall[0]).endsWith('/api/v1/auth/unlock')).toBe(true)
+    if (typeof unlockCall?.[1]?.body !== 'string') throw new Error('Unlock body must be JSON text.')
+    expect(JSON.parse(unlockCall[1].body)).toEqual({ password: 'Wrong-Passw0rd!' })
+  })
+
+  it('returns the bounded recent reauthentication expiry without retaining the password', async () => {
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ headerName: 'X-XSRF-TOKEN', requestToken: 'csrf-reauth' }))
+      .mockResolvedValueOnce(jsonResponse({ validUntil: '2026-08-11T00:05:00.000Z' }))
+
+    const response = await new AuthClient(new SameOriginHttpClient()).reauthenticate({
+      password: 'Current-Passw0rd!',
+    })
+
+    expect(response.validUntil).toBe('2026-08-11T00:05:00.000Z')
+    const reauthCall = fetchMock.mock.calls[1]
+    expect(reauthCall && requestUrl(reauthCall[0]).endsWith('/api/v1/auth/reauthenticate')).toBe(true)
+    if (typeof reauthCall?.[1]?.body !== 'string') throw new Error('Reauth body must be JSON text.')
+    expect(JSON.parse(reauthCall[1].body)).toEqual({ password: 'Current-Passw0rd!' })
+  })
+
   it('maps ASP.NET ValidationProblem errors to fieldErrors', async () => {
     vi.spyOn(window, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ headerName: 'X-XSRF-TOKEN', requestToken: 'csrf-change-token' }))

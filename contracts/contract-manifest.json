@@ -19,6 +19,13 @@
     "mismatchState": "VersionMismatch",
     "highRiskCommandsWhenMismatch": "blocked"
   },
+  "authentication": {
+    "sessionModel": "same-origin-http-only-cookie",
+    "workstationLock": "server-enforced-cookie-claim",
+    "unlockVerification": "identity-password-with-lockout",
+    "recentReauthenticationMinutes": 5,
+    "highRiskPolicy": "DPS.RecentReauthentication"
+  },
   "databaseSchemas": {
     "dpsDb": "unfrozen",
     "identityDb": "unfrozen"

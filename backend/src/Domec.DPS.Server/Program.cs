@@ -9,14 +9,15 @@ using Domec.DPS.Runtime;
 using Domec.DPS.Server;
 using Domec.DPS.Server.Endpoints;
 using Domec.DPS.Server.Health;
-using Domec.DPS.Server.Hubs;
 using Domec.DPS.Server.Hosting;
+using Domec.DPS.Server.Hubs;
 using Domec.DPS.Server.Middleware;
 using Domec.DPS.Server.Realtime;
 using Domec.DPS.Server.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -67,6 +68,7 @@ builder.Services.AddSignalR(options =>
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
     options.KeepAliveInterval = TimeSpan.FromSeconds(10);
 });
+builder.Services.AddSingleton<RuntimeHubConnectionRegistry>();
 builder.Services.AddOpenApi();
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -128,6 +130,16 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser();
         policy.RequireAssertion(context => DpsPolicies.HasCompletedFirstPasswordChange(context.User));
     });
+    options.AddPolicy(DpsPolicies.WorkstationUnlocked, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context => DpsPolicies.IsWorkstationUnlocked(context.User));
+    });
+    options.AddPolicy(DpsPolicies.RecentReauthentication, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.AddRequirements(new RecentReauthenticationRequirement());
+    });
     foreach (var permission in Permissions.All)
     {
         options.AddPolicy(permission, policy =>
@@ -135,9 +147,11 @@ builder.Services.AddAuthorization(options =>
             policy.RequireAuthenticatedUser();
             policy.RequireClaim(Permissions.ClaimType, permission);
             policy.RequireAssertion(context => DpsPolicies.HasCompletedFirstPasswordChange(context.User));
+            policy.RequireAssertion(context => DpsPolicies.IsWorkstationUnlocked(context.User));
         });
     }
 });
+builder.Services.AddSingleton<IAuthorizationHandler, RecentReauthenticationHandler>();
 
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"])

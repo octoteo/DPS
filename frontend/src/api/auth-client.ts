@@ -4,12 +4,18 @@ import type {
   ChangePasswordRequest,
   LoginRequest,
   LoginResponse,
+  ReauthenticateRequest,
+  ReauthenticateResponse,
+  UnlockWorkstationRequest,
 } from '@/contracts/auth'
 import {
   AntiforgeryTokenResponseSchema,
   ChangePasswordRequestSchema,
   LoginRequestSchema,
   LoginResponseSchema,
+  ReauthenticateRequestSchema,
+  ReauthenticateResponseSchema,
+  UnlockWorkstationRequestSchema,
 } from '@/contracts/schemas'
 import { SameOriginHttpClient } from './http-client'
 
@@ -17,6 +23,9 @@ export interface AuthPort {
   refreshAntiforgery(): Promise<AntiforgeryTokenResponse>
   login(request: LoginRequest): Promise<LoginResponse>
   changePassword(request: ChangePasswordRequest): Promise<void>
+  lockWorkstation(): Promise<void>
+  unlockWorkstation(request: UnlockWorkstationRequest): Promise<void>
+  reauthenticate(request: ReauthenticateRequest): Promise<ReauthenticateResponse>
   logout(): Promise<void>
 }
 
@@ -62,6 +71,46 @@ export class AuthClient implements AuthPort {
       })
     } finally {
       // The endpoint refreshes the authentication cookie with updated claims.
+      this.http.clearAntiForgeryToken()
+    }
+  }
+
+  async lockWorkstation(): Promise<void> {
+    await this.refreshAntiforgery()
+    try {
+      await this.http.request('/api/v1/auth/lock', z.undefined(), { method: 'POST' })
+    } finally {
+      // Lock replaces the authentication ticket and invalidates the current token binding.
+      this.http.clearAntiForgeryToken()
+    }
+  }
+
+  async unlockWorkstation(request: UnlockWorkstationRequest): Promise<void> {
+    const validatedRequest = UnlockWorkstationRequestSchema.parse(request)
+    await this.refreshAntiforgery()
+    try {
+      await this.http.request('/api/v1/auth/unlock', z.undefined(), {
+        method: 'POST',
+        body: JSON.stringify(validatedRequest),
+        preserveSessionOnUnauthorized: true,
+      })
+    } finally {
+      // A successful unlock replaces the authentication ticket.
+      this.http.clearAntiForgeryToken()
+    }
+  }
+
+  async reauthenticate(request: ReauthenticateRequest): Promise<ReauthenticateResponse> {
+    const validatedRequest = ReauthenticateRequestSchema.parse(request)
+    await this.refreshAntiforgery()
+    try {
+      return await this.http.request('/api/v1/auth/reauthenticate', ReauthenticateResponseSchema, {
+        method: 'POST',
+        body: JSON.stringify(validatedRequest),
+        preserveSessionOnUnauthorized: true,
+      })
+    } finally {
+      // Reauthentication replaces the authentication ticket with a bounded claim.
       this.http.clearAntiForgeryToken()
     }
   }

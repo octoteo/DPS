@@ -67,6 +67,18 @@ export const ChangePasswordRequestSchema = z.object({
   newPassword: nonEmptyText,
 })
 
+export const UnlockWorkstationRequestSchema = z.object({
+  password: nonEmptyText,
+})
+
+export const ReauthenticateRequestSchema = z.object({
+  password: nonEmptyText,
+})
+
+export const ReauthenticateResponseSchema = z.object({
+  validUntil: timestamp,
+})
+
 export const CurrentUserResponseSchema = z.object({
   userId: nonEmptyText,
   userName: nonEmptyText,
@@ -74,6 +86,7 @@ export const CurrentUserResponseSchema = z.object({
   roles: z.array(nonEmptyText),
   permissions: z.array(nonEmptyText),
   requiresPasswordChange: z.boolean(),
+  sessionLocked: z.boolean(),
   sessionExpiresAt: timestamp.nullable(),
   recentReauthenticationUntil: timestamp.nullable(),
 })

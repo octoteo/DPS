@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ApplicationError } from '@/api/http-client'
+import { useServices } from '@/app/use-services'
+import { useSessionStore } from '@/stores/session.store'
 import IndustrialButton from './IndustrialButton.vue'
 
 const props = defineProps<{
@@ -11,9 +14,24 @@ const props = defineProps<{
   requiresReason?: boolean
   requiresReauthentication?: boolean
 }>()
-const emit = defineEmits<{ close: []; confirm: [reason: string, password: string] }>()
+const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
+const services = useServices()
+const session = useSessionStore()
 const reason = ref('')
 const password = ref('')
+const busy = ref(false)
+const error = ref<string | null>(null)
+const reauthenticationClock = ref(Date.now())
+let clockTimer: number | null = null
+const needsPassword = computed(
+  () => props.requiresReauthentication && !session.hasRecentReauthentication(reauthenticationClock.value),
+)
+const blockedReason = computed(() => {
+  if (busy.value) return '正在完成 Server 再认证'
+  if (props.requiresReason && !reason.value.trim()) return '必须填写操作原因'
+  if (needsPassword.value && !password.value) return '必须输入当前用户密码完成再认证'
+  return null
+})
 
 watch(
   () => props.open,
@@ -21,9 +39,50 @@ watch(
     if (open) {
       reason.value = ''
       password.value = ''
+      error.value = null
+      busy.value = false
+      reauthenticationClock.value = Date.now()
+      if (clockTimer === null) {
+        clockTimer = window.setInterval(() => {
+          reauthenticationClock.value = Date.now()
+        }, 1_000)
+      }
+    } else if (clockTimer !== null) {
+      window.clearInterval(clockTimer)
+      clockTimer = null
     }
   },
+  { immediate: true },
 )
+
+onBeforeUnmount(() => {
+  if (clockTimer !== null) window.clearInterval(clockTimer)
+})
+
+async function confirm(): Promise<void> {
+  if (blockedReason.value) return
+  busy.value = true
+  error.value = null
+  try {
+    if (needsPassword.value) {
+      const response = await services.auth.reauthenticate({ password: password.value })
+      session.markReauthenticated(response.validUntil)
+    }
+    await services.auth.refreshAntiforgery()
+    password.value = ''
+    emit('confirm', reason.value.trim())
+  } catch (cause) {
+    error.value =
+      cause instanceof ApplicationError
+        ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+        : cause instanceof Error
+          ? cause.message
+          : '再认证失败'
+  } finally {
+    password.value = ''
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -47,19 +106,22 @@ watch(
       <label v-if="requiresReason"
         ><span>操作原因</span><textarea v-model="reason" rows="3" maxlength="240" />
       </label>
-      <label v-if="requiresReauthentication"
+      <p v-if="requiresReauthentication && !needsPassword" class="reauth-status" role="status">
+        ● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。
+      </p>
+      <label v-if="needsPassword"
         ><span>当前用户密码（再认证）</span
         ><input v-model="password" type="password" autocomplete="current-password"
       /></label>
+      <p v-if="error" class="confirm-error" role="alert">{{ error }}</p>
       <footer>
         <IndustrialButton @click="emit('close')"> 取消 </IndustrialButton>
         <IndustrialButton
           variant="danger"
-          :disabled="
-            Boolean(requiresReason && !reason.trim()) || Boolean(requiresReauthentication && !password)
-          "
-          disabled-reason="必须填写原因并完成再认证"
-          @click="emit('confirm', reason.trim(), password)"
+          :busy="busy"
+          :disabled="Boolean(blockedReason)"
+          :disabled-reason="blockedReason"
+          @click="confirm"
         >
           确认提交命令
         </IndustrialButton>
@@ -155,5 +217,24 @@ footer {
   padding: 12px 14px;
   background: var(--dps-surface-2);
   border-top: 1px solid var(--dps-border);
+}
+
+.reauth-status,
+.confirm-error {
+  margin: 0 14px 12px;
+  padding: 9px 10px;
+  border: 1px solid currentcolor;
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.reauth-status {
+  color: var(--dps-success);
+  background: color-mix(in srgb, var(--dps-success) 8%, transparent);
+}
+
+.confirm-error {
+  color: var(--dps-danger);
+  background: color-mix(in srgb, var(--dps-danger) 7%, transparent);
 }
 </style>

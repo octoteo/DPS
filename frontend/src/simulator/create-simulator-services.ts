@@ -7,6 +7,9 @@ import type {
   ChangePasswordRequest,
   LoginRequest,
   LoginResponse,
+  ReauthenticateRequest,
+  ReauthenticateResponse,
+  UnlockWorkstationRequest,
 } from '@/contracts/auth'
 import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
 import type { PagedResult } from '@/contracts/common'
@@ -102,6 +105,8 @@ function initialSnapshot(): RuntimeSnapshot {
 class SimulatorState {
   readonly snapshot = initialSnapshot()
   authenticated = true
+  locked = false
+  recentReauthenticationUntil: string | null = null
   handlers: RealtimeHandlers | null = null
 
   emitCommand(command: CommandProjection): void {
@@ -156,6 +161,24 @@ class SimulatorAuth implements AuthPort {
     this.state.authenticated = false
     return Promise.resolve()
   }
+
+  lockWorkstation(): Promise<void> {
+    this.state.locked = true
+    this.state.recentReauthenticationUntil = null
+    return Promise.resolve()
+  }
+
+  unlockWorkstation(request: UnlockWorkstationRequest): Promise<void> {
+    if (!request.password) return Promise.reject(new Error('Password is required.'))
+    this.state.locked = false
+    return Promise.resolve()
+  }
+
+  reauthenticate(request: ReauthenticateRequest): Promise<ReauthenticateResponse> {
+    if (!request.password) return Promise.reject(new Error('Password is required.'))
+    this.state.recentReauthenticationUntil = '2026-01-01T00:05:00.000Z'
+    return Promise.resolve({ validUntil: this.state.recentReauthenticationUntil })
+  }
 }
 
 class SimulatorQuery implements QueryPort {
@@ -181,8 +204,9 @@ class SimulatorQuery implements QueryPort {
             roles: ['Simulator'],
             permissions,
             requiresPasswordChange: false,
+            sessionLocked: this.state.locked,
             sessionExpiresAt: null,
-            recentReauthenticationUntil: null,
+            recentReauthenticationUntil: this.state.recentReauthenticationUntil,
           }
         : null,
       serverTime: timestamp,

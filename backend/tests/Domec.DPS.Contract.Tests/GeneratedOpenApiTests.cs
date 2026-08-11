@@ -10,6 +10,8 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/auth/login",
         "/api/v1/auth/logout",
         "/api/v1/auth/change-password",
+        "/api/v1/auth/lock",
+        "/api/v1/auth/unlock",
         "/api/v1/auth/reauthenticate",
         "/api/v1/bootstrap",
         "/api/v1/runtime/snapshot",
@@ -40,6 +42,12 @@ public sealed class GeneratedOpenApiTests
             .ToArray();
         Assert.Contains("activeCommandCount", snapshotRequired);
         Assert.Contains("activeCommandsTruncated", snapshotRequired);
+        var currentUserSchema = schemas.GetProperty("CurrentUserResponse");
+        var currentUserRequired = currentUserSchema.GetProperty("required")
+            .EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        Assert.Contains("sessionLocked", currentUserRequired);
         Assert.Equal(
             "#/components/schemas/RuntimeSnapshotResponse",
             paths.GetProperty("/api/v1/runtime/snapshot")

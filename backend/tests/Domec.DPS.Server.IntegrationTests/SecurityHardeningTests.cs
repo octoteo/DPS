@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
+using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
+using Domec.DPS.Server.Hubs;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,6 +123,165 @@ public sealed class SecurityHardeningTests
             new ReauthenticateRequest(Password));
         Assert.Equal(HttpStatusCode.OK, success.StatusCode);
         Assert.Equal(0, (await factory.GetLockoutStateAsync(UserName)).AccessFailedCount);
+    }
+
+    [Fact]
+    public async Task WorkstationLockIsServerEnforcedUntilPasswordUnlock()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        await SetAntiforgeryAsync(client);
+
+        using (var reauthentication = await client.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest(Password)))
+        {
+            Assert.Equal(HttpStatusCode.OK, reauthentication.StatusCode);
+        }
+        Assert.NotNull((await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap"))
+            ?.CurrentUser?.RecentReauthenticationUntil);
+
+        await SetAntiforgeryAsync(client);
+        using (var lockResponse = await client.PostAsync("/api/v1/auth/lock", content: null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, lockResponse.StatusCode);
+        }
+
+        var lockedBootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.True(lockedBootstrap?.CurrentUser?.SessionLocked);
+        Assert.Null(lockedBootstrap?.CurrentUser?.RecentReauthenticationUntil);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await NegotiateRuntimeHubAsync(client)).StatusCode);
+
+        await SetAntiforgeryAsync(client);
+        using (var blockedReauthentication = await client.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest(Password)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, blockedReauthentication.StatusCode);
+        }
+
+        var blockedCommand = new CommandRequest(
+            Guid.NewGuid(),
+            null,
+            "lock gate test",
+            DateTimeOffset.UtcNow,
+            JsonSerializer.SerializeToElement(new { probe = "locked" }));
+        using (var response = await client.PostAsJsonAsync("/api/v1/commands/System.Ping", blockedCommand))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using (var wrongPassword = await client.PostAsJsonAsync(
+            "/api/v1/auth/unlock",
+            new UnlockWorkstationRequest("Wrong-Unlock-Passw0rd!")))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
+            Assert.Equal("InvalidCredentials", await ReadProblemCodeAsync(wrongPassword));
+        }
+        Assert.Equal(1, (await factory.GetLockoutStateAsync(UserName)).AccessFailedCount);
+
+        using (var unlockResponse = await client.PostAsJsonAsync(
+            "/api/v1/auth/unlock",
+            new UnlockWorkstationRequest(Password)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, unlockResponse.StatusCode);
+        }
+
+        var unlockedBootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.False(unlockedBootstrap?.CurrentUser?.SessionLocked);
+        Assert.Null(unlockedBootstrap?.CurrentUser?.RecentReauthenticationUntil);
+        Assert.Equal(0, (await factory.GetLockoutStateAsync(UserName)).AccessFailedCount);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await NegotiateRuntimeHubAsync(client)).StatusCode);
+    }
+
+    [Fact]
+    public async Task UnlockRejectsAUserDisabledAfterTheWorkstationWasLocked()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+        await SetAntiforgeryAsync(client);
+        using (var lockResponse = await client.PostAsync("/api/v1/auth/lock", content: null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, lockResponse.StatusCode);
+        }
+
+        await factory.SetUserDisabledAsync(UserName, isDisabled: true);
+        await SetAntiforgeryAsync(client);
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/unlock",
+            new UnlockWorkstationRequest(Password));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("AccountDisabled", await ReadProblemCodeAsync(response));
+    }
+
+    [Fact]
+    public async Task RecentReauthenticationPolicyRequiresAFreshUnlockedPrincipal()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var scope = factory.Services.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var validUntil = DateTimeOffset.UtcNow.AddMinutes(2).ToString("O");
+        var baseClaims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "policy-user"),
+            new Claim("requires_password_change", "false"),
+            new Claim("reauthenticated_until", validUntil),
+        };
+
+        var unlocked = new ClaimsPrincipal(new ClaimsIdentity(baseClaims, "test"));
+        Assert.True((await authorization.AuthorizeAsync(
+            unlocked,
+            resource: null,
+            "DPS.RecentReauthentication")).Succeeded);
+
+        var locked = new ClaimsPrincipal(new ClaimsIdentity(
+            [.. baseClaims, new Claim("workstation_locked", "true")],
+            "test"));
+        Assert.False((await authorization.AuthorizeAsync(
+            locked,
+            resource: null,
+            "DPS.RecentReauthentication")).Succeeded);
+
+        var expired = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, "policy-user"),
+                new Claim("requires_password_change", "false"),
+                new Claim("reauthenticated_until", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O")),
+            ],
+            "test"));
+        Assert.False((await authorization.AuthorizeAsync(
+            expired,
+            resource: null,
+            "DPS.RecentReauthentication")).Succeeded);
+    }
+
+    [Fact]
+    public void RuntimeHubRegistryAbortsOnlyTheLockedSession()
+    {
+        var registry = new RuntimeHubConnectionRegistry();
+        var sessionOneAborts = 0;
+        var sessionTwoAborts = 0;
+        var otherUserAborts = 0;
+        registry.Register("connection-1", "user-1", "session-1", () => sessionOneAborts++);
+        registry.Register("connection-2", "user-1", "session-1", () => sessionOneAborts++);
+        registry.Register("connection-3", "user-1", "session-2", () => sessionTwoAborts++);
+        registry.Register("connection-4", "user-2", "session-1", () => otherUserAborts++);
+
+        Assert.Equal(2, registry.AbortSession("user-1", "session-1"));
+        Assert.Equal(2, sessionOneAborts);
+        Assert.Equal(0, sessionTwoAborts);
+        Assert.Equal(0, otherUserAborts);
+
+        Assert.Equal(1, registry.AbortSession("user-1", sessionId: null));
+        Assert.Equal(1, sessionTwoAborts);
+        Assert.Equal(0, otherUserAborts);
     }
 
     [Fact]

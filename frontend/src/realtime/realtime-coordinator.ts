@@ -195,6 +195,10 @@ export class RealtimeCoordinator {
       runtime.markStale('当前账号必须先完成首次密码修改；Snapshot 与 SignalR 已阻断')
       return false
     }
+    if (bootstrap.currentUser.sessionLocked) {
+      runtime.markStale('工作站已由 Server 锁定；Snapshot 与 SignalR 已阻断')
+      return false
+    }
     return true
   }
 

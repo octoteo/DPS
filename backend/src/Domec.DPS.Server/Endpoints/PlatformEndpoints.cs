@@ -7,6 +7,7 @@ using Domec.DPS.Contracts.Runtime;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -137,6 +138,7 @@ internal static partial class PlatformEndpoints
             roles,
             permissions,
             user.RequiresPasswordChange,
+            !DpsPolicies.IsWorkstationUnlocked(context.User),
             authentication.Properties?.ExpiresUtc,
             AuthEndpoints.ReadReauthentication(context.User));
     }

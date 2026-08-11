@@ -34,9 +34,10 @@ const effectivelyDisabled = computed(() => props.disabled || props.busy)
 .industrial-button {
   min-height: var(--dps-touch);
   padding: 0 14px;
+  color: var(--dps-button-text, inherit);
   cursor: pointer;
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border-strong);
+  background: var(--dps-button-background, var(--dps-surface));
+  border: 1px solid var(--dps-button-border, var(--dps-border-strong));
   border-radius: 4px;
   font-size: 12px;
   font-weight: 650;
@@ -52,8 +53,11 @@ const effectivelyDisabled = computed(() => props.disabled || props.busy)
 }
 
 .industrial-button:hover:not(:disabled) {
-  border-color: var(--dps-primary);
-  background: color-mix(in srgb, var(--dps-primary) 7%, var(--dps-surface));
+  border-color: var(--dps-button-hover-border, var(--dps-primary));
+  background: var(
+    --dps-button-hover-background,
+    color-mix(in srgb, var(--dps-primary) 7%, var(--dps-surface))
+  );
 }
 
 .industrial-button:active:not(:disabled) {
@@ -61,9 +65,14 @@ const effectivelyDisabled = computed(() => props.disabled || props.busy)
 }
 
 .industrial-button--primary {
-  color: #fff;
-  background: var(--dps-primary);
-  border-color: var(--dps-primary-strong);
+  color: var(--dps-button-primary-text, #fff);
+  background: var(--dps-button-primary-background, var(--dps-primary));
+  border-color: var(--dps-button-primary-border, var(--dps-primary-strong));
+}
+
+.industrial-button--primary:hover:not(:disabled) {
+  background: var(--dps-button-primary-hover-background, var(--dps-primary-strong));
+  border-color: var(--dps-button-primary-hover-border, var(--dps-primary));
 }
 
 .industrial-button--danger {

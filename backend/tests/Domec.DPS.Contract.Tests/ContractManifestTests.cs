@@ -61,6 +61,24 @@ public sealed class ContractManifestTests
         Assert.Equal("TODO_SITE_CONFIRMATION", siteContract.GetProperty("status").GetString());
     }
 
+    [Fact]
+    public void Manifest_declares_server_enforced_lock_and_bounded_reauthentication()
+    {
+        using JsonDocument document = OpenManifest();
+        JsonElement authentication = document.RootElement.GetProperty("authentication");
+
+        Assert.Equal(
+            "server-enforced-cookie-claim",
+            authentication.GetProperty("workstationLock").GetString());
+        Assert.Equal(
+            "identity-password-with-lockout",
+            authentication.GetProperty("unlockVerification").GetString());
+        Assert.Equal(5, authentication.GetProperty("recentReauthenticationMinutes").GetInt32());
+        Assert.Equal(
+            "DPS.RecentReauthentication",
+            authentication.GetProperty("highRiskPolicy").GetString());
+    }
+
     private static JsonDocument OpenManifest() =>
         JsonDocument.Parse(File.ReadAllText(ManifestPath()));
 

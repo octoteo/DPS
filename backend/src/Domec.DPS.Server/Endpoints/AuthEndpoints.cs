@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Security;
+using Domec.DPS.Server.Hubs;
 using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -12,8 +13,6 @@ namespace Domec.DPS.Server.Endpoints;
 
 internal static partial class AuthEndpoints
 {
-    private const string ReauthenticatedUntilClaim = "reauthenticated_until";
-
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1").WithTags("Authentication");
@@ -49,6 +48,20 @@ internal static partial class AuthEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
+            .RequireAuthorization(DpsPolicies.WorkstationUnlocked)
+            .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        group.MapPost("/auth/lock", LockWorkstationAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .RequireAuthorization(DpsPolicies.PasswordChanged)
+            .AddEndpointFilter<AntiforgeryEndpointFilter>();
+
+        group.MapPost("/auth/unlock", UnlockWorkstationAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status423Locked)
             .RequireAuthorization()
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
 
@@ -56,7 +69,7 @@ internal static partial class AuthEndpoints
             .Produces<ReauthenticateResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status423Locked)
-            .RequireAuthorization()
+            .RequireAuthorization(DpsPolicies.PasswordChanged, DpsPolicies.WorkstationUnlocked)
             .AddEndpointFilter<AntiforgeryEndpointFilter>();
 
         return endpoints;
@@ -101,6 +114,11 @@ internal static partial class AuthEndpoints
             return IdentityPersistenceFailure(httpContext);
         }
 
+        await signInManager.SignInWithClaimsAsync(
+            user,
+            request.RememberMe,
+            [new Claim(DpsPolicies.SessionIdClaim, Guid.NewGuid().ToString("N"))]).ConfigureAwait(false);
+
         return Results.Ok(new LoginResponse(
             user.Id.ToString("D"),
             user.UserName!,
@@ -143,7 +161,7 @@ internal static partial class AuthEndpoints
             return IdentityPersistenceFailure(httpContext);
         }
 
-        await signInManager.RefreshSignInAsync(user).ConfigureAwait(false);
+        await ReplaceSessionCookieAsync(httpContext, signInManager, user, []).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -181,21 +199,115 @@ internal static partial class AuthEndpoints
         }
 
         var validUntil = timeProvider.GetUtcNow().AddMinutes(5);
-        await signInManager.SignInWithClaimsAsync(
+        await ReplaceSessionCookieAsync(
+            httpContext,
+            signInManager,
             user,
-            isPersistent: false,
-            [new Claim(ReauthenticatedUntilClaim, validUntil.ToString("O", CultureInfo.InvariantCulture))])
-            .ConfigureAwait(false);
+            [new Claim(
+                DpsPolicies.ReauthenticatedUntilClaim,
+                validUntil.ToString("O", CultureInfo.InvariantCulture))]).ConfigureAwait(false);
         return Results.Ok(new ReauthenticateResponse(validUntil));
     }
 
-    internal static DateTimeOffset? ReadReauthentication(ClaimsPrincipal principal)
+    private static async Task<IResult> LockWorkstationAsync(
+        HttpContext httpContext,
+        ClaimsPrincipal principal,
+        UserManager<DpsUser> userManager,
+        DpsSignInManager signInManager,
+        RuntimeHubConnectionRegistry hubConnections)
     {
-        var value = principal.FindFirstValue(ReauthenticatedUntilClaim);
-        return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
-            ? parsed
-            : null;
+        var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
+        if (user is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (user.IsDisabled)
+        {
+            await signInManager.SignOutAsync().ConfigureAwait(false);
+            return InvalidCredentials(httpContext, "AccountDisabled");
+        }
+
+        if (!DpsPolicies.IsWorkstationUnlocked(principal))
+        {
+            return Results.NoContent();
+        }
+
+        var sessionId = principal.FindFirstValue(DpsPolicies.SessionIdClaim);
+        await ReplaceSessionCookieAsync(
+            httpContext,
+            signInManager,
+            user,
+            [new Claim(DpsPolicies.WorkstationLockedClaim, "true")]).ConfigureAwait(false);
+        hubConnections.AbortSession(user.Id.ToString("D"), sessionId);
+        return Results.NoContent();
     }
+
+    private static async Task<IResult> UnlockWorkstationAsync(
+        UnlockWorkstationRequest request,
+        HttpContext httpContext,
+        ClaimsPrincipal principal,
+        UserManager<DpsUser> userManager,
+        DpsSignInManager signInManager)
+    {
+        if (DpsPolicies.IsWorkstationUnlocked(principal))
+        {
+            return Problem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "WorkstationNotLocked",
+                "Workstation is not locked",
+                "The current Session is already unlocked.");
+        }
+
+        var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
+        if (user is null)
+        {
+            return InvalidCredentials(httpContext);
+        }
+
+        if (user.IsDisabled)
+        {
+            return InvalidCredentials(httpContext, "AccountDisabled");
+        }
+
+        var result = await signInManager.CheckPasswordSignInAsync(
+            user,
+            request.Password,
+            lockoutOnFailure: true).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            var code = result.IsLockedOut
+                ? "AccountLocked"
+                : result.IsNotAllowed
+                    ? "AccountUnavailable"
+                    : "InvalidCredentials";
+            return InvalidCredentials(httpContext, code);
+        }
+
+        await ReplaceSessionCookieAsync(httpContext, signInManager, user, []).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static async Task ReplaceSessionCookieAsync(
+        HttpContext httpContext,
+        DpsSignInManager signInManager,
+        DpsUser user,
+        IEnumerable<Claim> additionalClaims)
+    {
+        var authentication = await httpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme)
+            .ConfigureAwait(false);
+        var properties = authentication.Properties ?? new AuthenticationProperties();
+        var sessionId = httpContext.User.FindFirstValue(DpsPolicies.SessionIdClaim)
+            ?? Guid.NewGuid().ToString("N");
+        await signInManager.SignInWithClaimsAsync(
+            user,
+            properties,
+            [new Claim(DpsPolicies.SessionIdClaim, sessionId), .. additionalClaims]).ConfigureAwait(false);
+    }
+
+    internal static DateTimeOffset? ReadReauthentication(ClaimsPrincipal principal)
+        => DpsPolicies.ReadReauthentication(principal);
 
     private static IResult InvalidCredentials(
         HttpContext context,

@@ -12,12 +12,17 @@ export const useSessionStore = defineStore('session', {
   getters: {
     authenticated: (state) => state.status === 'Authenticated' && state.user !== null,
     hasPermission: (state) => (permission: string) => state.user?.permissions.includes(permission) ?? false,
+    hasRecentReauthentication: (state) => (atMilliseconds?: number) => {
+      const validUntil = state.user?.recentReauthenticationUntil
+      const at = atMilliseconds ?? Date.now()
+      return validUntil !== null && validUntil !== undefined && Date.parse(validUntil) > at
+    },
   },
   actions: {
     replaceUser(user: SessionUser | null): void {
       this.user = user
       this.status = user ? 'Authenticated' : 'Anonymous'
-      if (!user) this.locked = false
+      this.locked = user?.sessionLocked ?? false
     },
     expire(): void {
       this.user = null
@@ -25,10 +30,18 @@ export const useSessionStore = defineStore('session', {
       this.status = 'Anonymous'
     },
     lock(): void {
-      if (this.user) this.locked = true
+      if (this.user) {
+        this.locked = true
+        this.user.sessionLocked = true
+        this.user.recentReauthenticationUntil = null
+      }
     },
     unlock(): void {
       this.locked = false
+      if (this.user) this.user.sessionLocked = false
+    },
+    markReauthenticated(validUntil: string): void {
+      if (this.user) this.user.recentReauthenticationUntil = validUntil
     },
   },
 })

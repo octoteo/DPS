@@ -45,7 +45,7 @@
 ### Phase 2 — Industrial Shell 与认证
 
 - [x] Login、First Password Change 与 Logout 同源 Cookie/Anti-forgery UX。
-- [ ] Lock/Unlock 与 High-risk Reauthentication 完整 UX。
+- [x] Server-enforced Lock/Unlock、Identity lockout-aware 解锁与 High-risk Reauthentication 基础 UX/Policy。
 - [ ] Shell 全局状态、Recovery/Offline/VersionMismatch Banner 与工业组件测试。
 - [ ] Route/Query/Command → Permission → Risk → Mode Gate 矩阵。
 
@@ -73,8 +73,8 @@
 
 ## 当前工程证据（2026-08-11）
 
-- Backend：24 个项目可在锁定依赖模式还原；170 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
-- Frontend：28 个 Unit/Component test、16 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
+- Backend：24 个项目可在锁定依赖模式还原；175 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
+- Frontend：37 个 Unit/Component test、19 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
 - Release：Engineering Smoke 已验证 HMI/Server/Updater/KioskLauncher、397 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射。
 - Reference：RC3 69 文件、11,084,672 bytes 与源目录 SHA256 比对通过。
 

@@ -21,6 +21,7 @@ export function makeBootstrap(overrides: Partial<BootstrapResponse> = {}): Boots
       roles: ['Engineer'],
       permissions: ['Production.Read', 'Device.Read'],
       requiresPasswordChange: false,
+      sessionLocked: false,
       sessionExpiresAt: '2026-08-11T08:00:00.000Z',
       recentReauthenticationUntil: null,
     },

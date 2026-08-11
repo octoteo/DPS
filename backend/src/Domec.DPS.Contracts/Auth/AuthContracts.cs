@@ -11,6 +11,8 @@ public sealed record LoginResponse(
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
+public sealed record UnlockWorkstationRequest(string Password);
+
 public sealed record ReauthenticateRequest(string Password);
 
 public sealed record ReauthenticateResponse(DateTimeOffset ValidUntil);
@@ -24,5 +26,6 @@ public sealed record CurrentUserResponse(
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
     bool RequiresPasswordChange,
+    bool SessionLocked,
     DateTimeOffset? SessionExpiresAt,
     DateTimeOffset? RecentReauthenticationUntil);

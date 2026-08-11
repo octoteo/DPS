@@ -13,7 +13,11 @@ export class ApplicationError extends Error {
 }
 
 export interface HttpPort {
-  request<T>(path: `/${string}`, schema: z.ZodType<T>, init?: RequestInit): Promise<T>
+  request<T>(path: `/${string}`, schema: z.ZodType<T>, init?: DpsRequestInit): Promise<T>
+}
+
+export interface DpsRequestInit extends RequestInit {
+  preserveSessionOnUnauthorized?: boolean
 }
 
 export class SameOriginHttpClient {
@@ -29,15 +33,16 @@ export class SameOriginHttpClient {
     this.antiForgery = null
   }
 
-  async request<T>(path: `/${string}`, schema: z.ZodType<T>, init: RequestInit = {}): Promise<T> {
+  async request<T>(path: `/${string}`, schema: z.ZodType<T>, init: DpsRequestInit = {}): Promise<T> {
     const url = new URL(path, window.location.origin)
     if (url.origin !== window.location.origin) throw new Error('Cross-origin API access is prohibited.')
 
-    const headers = new Headers(init.headers)
-    const method = (init.method ?? 'GET').toUpperCase()
+    const { preserveSessionOnUnauthorized = false, ...fetchInit } = init
+    const headers = new Headers(fetchInit.headers)
+    const method = (fetchInit.method ?? 'GET').toUpperCase()
     const sideEffect = !['GET', 'HEAD', 'OPTIONS'].includes(method)
     headers.set('Accept', 'application/json')
-    if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+    if (fetchInit.body !== undefined) headers.set('Content-Type', 'application/json')
     if (sideEffect && !this.antiForgery) {
       throw new ApplicationError({
         type: 'about:blank',
@@ -53,8 +58,13 @@ export class SameOriginHttpClient {
       headers.set(this.antiForgery.headerName, this.antiForgery.requestToken)
     }
 
-    const response = await window.fetch(url, { ...init, method, headers, credentials: 'same-origin' })
-    if (response.status === 401) {
+    const response = await window.fetch(url, {
+      ...fetchInit,
+      method,
+      headers,
+      credentials: 'same-origin',
+    })
+    if (response.status === 401 && !preserveSessionOnUnauthorized) {
       this.clearAntiForgeryToken()
       this.onUnauthorized()
     }

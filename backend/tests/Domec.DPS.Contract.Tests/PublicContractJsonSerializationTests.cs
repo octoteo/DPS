@@ -25,6 +25,7 @@ public sealed class PublicContractJsonSerializationTests
             ["Operator"],
             ["Production.Read"],
             RequiresPasswordChange: false,
+            SessionLocked: false,
             SessionExpiresAt: Timestamp.AddHours(8),
             RecentReauthenticationUntil: null);
         var response = new BootstrapResponse(
@@ -44,7 +45,7 @@ public sealed class PublicContractJsonSerializationTests
         var json = ContractJson.Serialize(response);
 
         Assert.Equal(
-            "{\"apiContractVersion\":\"2.0.0-draft\",\"realtimeContractVersion\":\"2.0.0-draft\",\"serverReleaseId\":\"release-20260811.1\",\"hmiReleaseId\":\"release-20260811.1\",\"schemaVersions\":{\"dps\":\"dps-1\",\"identity\":\"identity-1\"},\"serverEpoch\":\"epoch-1\",\"runtimeState\":\"Initializing\",\"serviceReady\":true,\"operationalReady\":false,\"operationalDisabledReasons\":[\"PLC contract unavailable\"],\"currentUser\":{\"userId\":\"user-1\",\"userName\":\"operator\",\"displayName\":\"Operator One\",\"roles\":[\"Operator\"],\"permissions\":[\"Production.Read\"],\"requiresPasswordChange\":false,\"sessionExpiresAt\":\"2026-08-11T09:02:03+00:00\",\"recentReauthenticationUntil\":null},\"serverTime\":\"2026-08-11T01:02:03+00:00\"}",
+            "{\"apiContractVersion\":\"2.0.0-draft\",\"realtimeContractVersion\":\"2.0.0-draft\",\"serverReleaseId\":\"release-20260811.1\",\"hmiReleaseId\":\"release-20260811.1\",\"schemaVersions\":{\"dps\":\"dps-1\",\"identity\":\"identity-1\"},\"serverEpoch\":\"epoch-1\",\"runtimeState\":\"Initializing\",\"serviceReady\":true,\"operationalReady\":false,\"operationalDisabledReasons\":[\"PLC contract unavailable\"],\"currentUser\":{\"userId\":\"user-1\",\"userName\":\"operator\",\"displayName\":\"Operator One\",\"roles\":[\"Operator\"],\"permissions\":[\"Production.Read\"],\"requiresPasswordChange\":false,\"sessionLocked\":false,\"sessionExpiresAt\":\"2026-08-11T09:02:03+00:00\",\"recentReauthenticationUntil\":null},\"serverTime\":\"2026-08-11T01:02:03+00:00\"}",
             json);
     }
 

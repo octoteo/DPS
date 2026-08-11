@@ -15,8 +15,8 @@ DPS 不用单一版本号掩盖不同兼容边界：
 | --- | --- | --- |
 | Product Version | 产品功能版本 | `2.0.0` |
 | ReleaseId | 同一发布包内 Server/HMI/Updater 的不可变 Build Identity | CI 生成，不手填 |
-| API Contract Version | HTTP payload 与行为兼容性 | `1.0.0-draft.1` |
-| Realtime Contract Version | SignalR Envelope/Event 兼容性 | `1.0.0-draft.1` |
+| API Contract Version | HTTP payload 与行为兼容性 | `2.0.0-draft` |
+| Realtime Contract Version | SignalR Envelope/Event 兼容性 | `2.0.0-draft` |
 | DPS Schema Version | `dps.db` Schema/Migration 版本 | Phase 0 待冻结 |
 | Identity Schema Version | `identity.db` Schema/Migration 版本 | Phase 0 待冻结 |
 | SITE Contract Version | 已签署现场 ICD/机械/工艺 Contract 版本 | Site 独立版本 |
@@ -98,6 +98,14 @@ Unknown
 - 旧 `expectedVersion` 返回 `409 VersionConflict`。
 - HTTP `202 Accepted` 只表示命令已被持久化接收；最终状态由 SignalR 或 `GET /api/v1/commands/{id}` 提供。
 - `Unknown` 必须进入查询/对账路径，不能自动解释为成功或失败。
+
+### 4.1 Session Lock 与近期再认证
+
+- Workstation Lock 是 Server-signed Cookie claim，不是 Pinia/DOM/LocalStorage 事实。
+- Locked Session 的 Permission Policy 必须阻断 Snapshot、Hub negotiation、Query/Command 和 Reauthenticate；Logout/Unlock 保持可达。
+- Unlock 必须使用当前用户密码并复用 Identity lockout；成功后重建 Cookie 且不得继承旧近期再认证。
+- Reauthenticate 成功只签发 5 分钟有界 claim；高风险 Endpoint 必须同时要求权限、`DPS.RecentReauthentication`、Reason 以及业务门禁。
+- 凭据校验失败的 `401` 不等于原 Cookie Session 失效；前端只对 Unlock/Reauthenticate 使用该显式例外，其余 `401` 仍清理 Session。
 
 ## 5. Realtime Contract
 

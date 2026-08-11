@@ -8,6 +8,7 @@ import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
 import type { RealtimeHandlers, RealtimePort } from '@/realtime/realtime-port'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
 
 class FakeQuery implements QueryPort {
@@ -277,5 +278,25 @@ describe('Realtime Coordinator integration', () => {
     expect(realtime.handlers).toBeNull()
     expect(useRuntimeStore().clientState).toBe('Stale')
     expect(useRuntimeStore().resyncReason).toContain('首次密码修改')
+  })
+
+  it('does not request Snapshot or connect SignalR for a Server-locked Session', async () => {
+    const query = new FakeQuery()
+    const currentUser = query.bootstrapValue.currentUser
+    if (!currentUser) throw new Error('Test Bootstrap must have a user.')
+    query.bootstrapValue = makeBootstrap({
+      currentUser: { ...currentUser, sessionLocked: true },
+    })
+    const realtime = new FakeRealtime()
+    const coordinator = new RealtimeCoordinator(query, realtime)
+
+    await coordinator.start()
+
+    expect(query.bootstrapCalls).toBe(1)
+    expect(query.snapshotCalls).toBe(0)
+    expect(realtime.handlers).toBeNull()
+    expect(useSessionStore().locked).toBe(true)
+    expect(useRuntimeStore().clientState).toBe('Stale')
+    expect(useRuntimeStore().resyncReason).toContain('Server 锁定')
   })
 })
