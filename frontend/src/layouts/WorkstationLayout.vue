@@ -202,6 +202,8 @@ async function lock(): Promise<void> {
 
 <style scoped>
 .banner-stack {
+  position: relative;
+  z-index: 10;
   display: grid;
 }
 

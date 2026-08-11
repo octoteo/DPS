@@ -3,4 +3,6 @@ coverage
 reference
 playwright-report
 test-results
+.playwright-cli
+output
 pnpm-lock.yaml
