@@ -8,6 +8,7 @@ import { SignalRClient } from '@/realtime/signalr-client'
 import { router } from '@/router'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
+import { currentCommandGateContext } from '@/security/current-command-gate'
 
 export interface AppServices {
   auth: AuthPort
@@ -36,7 +37,7 @@ export async function createAppServices(): Promise<AppServices> {
   const http = new SameOriginHttpClient(invalidateSession)
   const auth = new AuthClient(http)
   const query = new QueryClient(http)
-  const commands = new CommandClient(http)
+  const commands = new CommandClient(http, currentCommandGateContext)
   const realtime = new SignalRClient()
   coordinator = new RealtimeCoordinator(query, realtime, undefined, invalidateSession)
   return { auth, query, commands, realtime, coordinator }

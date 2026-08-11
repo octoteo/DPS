@@ -1,11 +1,19 @@
-import { createRouter, createWebHistory, type RouteRecordRaw, type RouterHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteMeta,
+  type RouteRecordRaw,
+  type RouterHistory,
+} from 'vue-router'
 import { useSessionStore } from '@/stores/session.store'
+import type { Permission } from '@/security/permissions'
+import { routeAccess, SYSTEM_PAGE_NAMES, type SecuredRoutePath } from '@/security/route-access'
 import { resolvePostAuthRedirect } from './post-auth-redirect'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
-    permission?: string
+    permission?: Permission
     secondary?: boolean
     requiresAuth?: boolean
   }
@@ -13,133 +21,121 @@ declare module 'vue-router' {
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/overview' },
-  { path: '/login', component: () => import('@/modules/auth/LoginView.vue'), meta: { title: '登录' } },
+  {
+    path: '/login',
+    component: () => import('@/modules/auth/LoginView.vue'),
+    meta: accessMeta('/login', '登录'),
+  },
   {
     path: '/change-password',
     component: () => import('@/modules/auth/ChangePasswordView.vue'),
-    meta: { title: '首次修改密码', requiresAuth: true },
+    meta: accessMeta('/change-password', '首次修改密码'),
   },
   {
     path: '/overview',
     component: () => import('@/modules/overview/OverviewView.vue'),
-    meta: { title: '生产总览', permission: 'Production.Read' },
+    meta: accessMeta('/overview', '生产总览'),
   },
   {
     path: '/layout',
     component: () => import('@/modules/plant-layout/PlantLayoutView.vue'),
-    meta: { title: '全线布局', permission: 'Production.Read', secondary: true },
+    meta: accessMeta('/layout', '全线布局', true),
   },
   {
     path: '/materials',
     component: () => import('@/modules/materials/MaterialsView.vue'),
-    meta: { title: '物料管理', permission: 'Material.Read' },
+    meta: accessMeta('/materials', '物料管理'),
   },
   {
     path: '/recipes',
     component: () => import('@/modules/recipes/RecipesView.vue'),
-    meta: { title: '码垛配方', permission: 'Recipe.Read' },
+    meta: accessMeta('/recipes', '码垛配方'),
   },
   {
     path: '/pallets',
     component: () => import('@/modules/pallets/PalletsView.vue'),
-    meta: { title: '运行托盘', permission: 'Pallet.Read' },
+    meta: accessMeta('/pallets', '运行托盘'),
   },
   {
     path: '/batches',
     component: () => import('@/modules/common/ProjectionTableView.vue'),
     props: { module: 'batches' },
-    meta: { title: '批次', permission: 'Production.Read' },
+    meta: accessMeta('/batches', '批次'),
   },
   {
     path: '/devices',
     component: () => import('@/modules/devices/DevicesView.vue'),
-    meta: { title: '设备与通信', permission: 'Device.Read' },
+    meta: accessMeta('/devices', '设备与通信'),
   },
   {
     path: '/manual',
     component: () => import('@/modules/manual/ManualView.vue'),
-    meta: { title: '手动控制', permission: 'Device.Control', secondary: true },
+    meta: accessMeta('/manual', '手动控制', true),
   },
   {
     path: '/diagnostics',
     component: () => import('@/modules/devices/DiagnosticsView.vue'),
-    meta: { title: '设备诊断', permission: 'Device.Debug', secondary: true },
+    meta: accessMeta('/diagnostics', '设备诊断', true),
   },
   {
     path: '/observability',
     component: () => import('@/modules/devices/ObservabilityView.vue'),
-    meta: { title: '通信观测', permission: 'Device.Read', secondary: true },
+    meta: accessMeta('/observability', '通信观测', true),
   },
   {
     path: '/alarms',
     component: () => import('@/modules/alarms/AlarmsView.vue'),
-    meta: { title: '报警中心', permission: 'Alarm.Read' },
+    meta: accessMeta('/alarms', '报警中心'),
   },
   {
     path: '/traceability',
     component: () => import('@/modules/common/ProjectionTableView.vue'),
     props: { module: 'traceability' },
-    meta: { title: '追溯', permission: 'Trace.Read' },
+    meta: accessMeta('/traceability', '追溯'),
   },
   {
     path: '/reports',
     component: () => import('@/modules/reports/ReportsView.vue'),
-    meta: { title: '生产报表', permission: 'Production.Read' },
+    meta: accessMeta('/reports', '生产报表'),
   },
   {
     path: '/audit',
     component: () => import('@/modules/common/ProjectionTableView.vue'),
     props: { module: 'audit' },
-    meta: { title: '审计日志', permission: 'Audit.Read', secondary: true },
+    meta: accessMeta('/audit', '审计日志', true),
   },
   {
     path: '/profile',
     component: () => import('@/modules/system/SystemPageView.vue'),
     props: { page: 'profile' },
-    meta: { title: '个人中心', secondary: true, requiresAuth: true },
+    meta: accessMeta('/profile', '个人中心', true),
   },
-  ...[
-    'users',
-    'roles',
-    'permissions',
-    'settings',
-    'capabilities',
-    'calibration',
-    'backups',
-    'upgrade',
-    'recovery',
-    'system-info',
-  ].map(
-    (page) =>
-      ({
-        path: `/system/${page}`,
-        component: () => import('@/modules/system/SystemPageView.vue'),
-        props: { page },
-        meta: { title: page, permission: systemPermission(page), secondary: true },
-      }) satisfies RouteRecordRaw,
-  ),
+  ...SYSTEM_PAGE_NAMES.map((page) => {
+    const path: `/system/${typeof page}` = `/system/${page}`
+    return {
+      path,
+      component: () => import('@/modules/system/SystemPageView.vue'),
+      props: { page },
+      meta: accessMeta(path, page, true),
+    } satisfies RouteRecordRaw
+  }),
   {
     path: '/forbidden',
     component: () => import('@/modules/auth/ForbiddenView.vue'),
-    meta: { title: '无权限', requiresAuth: true },
+    meta: accessMeta('/forbidden', '无权限'),
   },
   { path: '/:pathMatch(.*)*', redirect: '/overview' },
 ]
 
-function systemPermission(page: string): string {
-  const permissions: Record<string, string> = {
-    users: 'User.Manage',
-    roles: 'Role.Manage',
-    permissions: 'Role.Manage',
-    settings: 'System.Configure',
-    capabilities: 'Capability.Activate',
-    calibration: 'Calibration.Read',
-    backups: 'Backup.Create',
-    upgrade: 'Upgrade.Install',
-    recovery: 'Recovery.Resolve',
-    'system-info': 'Device.Read',
+function accessMeta(path: SecuredRoutePath, title: string, secondary = false): RouteMeta {
+  const access = routeAccess(path)
+  const meta: RouteMeta = {
+    title,
+    requiresAuth: access.requiresAuth,
+    secondary,
   }
-  return permissions[page] ?? 'System.Configure'
+  if (access.permission !== null) meta.permission = access.permission
+  return meta
 }
 
 export function createDpsRouter(history: RouterHistory = createWebHistory()) {

@@ -1,0 +1,31 @@
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Contracts;
+using Domec.DPS.Contracts.Runtime;
+
+namespace Domec.DPS.Server.Security;
+
+internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
+{
+    private static readonly IReadOnlyDictionary<string, CommandGatePolicy> Policies =
+        new Dictionary<string, CommandGatePolicy>(StringComparer.Ordinal)
+        {
+            [CommandTypes.SystemPing] = new(
+                CommandTypes.SystemPing,
+                Permissions.SystemRead,
+                CommandRiskLevel.Standard,
+                RequiresRecentReauthentication: false,
+                RequiresReason: false,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: false,
+                Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
+                Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
+        };
+
+    public IReadOnlyCollection<CommandGatePolicy> All => Policies.Values.ToArray();
+
+    public bool TryGet(string commandType, out CommandGatePolicy policy) =>
+        Policies.TryGetValue(commandType, out policy!);
+}

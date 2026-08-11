@@ -5,13 +5,16 @@ import NumericKeypadInput from '@/components/NumericKeypadInput.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { RecipeSummary } from '@/contracts/domain'
 import { useServices } from '@/app/use-services'
+import { useCommandGate } from '@/security/use-command-gate'
 
 const services = useServices()
 const recipes = ref<RecipeSummary[]>([])
 const selectedId = ref<string | null>(null)
 const layerCount = ref<number | null>(5)
 const error = ref<string | null>(null)
-const commandDisabledReason = 'Recipe Command Contract、ExpectedVersion 与再认证流程尚未冻结。'
+const revisionGate = useCommandGate('Recipe.CreateRevision')
+const publishGate = useCommandGate('Recipe.Publish')
+const draftGate = useCommandGate('Recipe.SaveDraft')
 const selected = computed(
   () => recipes.value.find((recipe) => recipe.id === selectedId.value) ?? recipes.value[0] ?? null,
 )
@@ -34,8 +37,8 @@ onMounted(async () => {
         <p>Versioned Recipe · LayerPattern · LayerRule · 发布不可变</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton disabled :disabled-reason="commandDisabledReason"> 创建修订 </IndustrialButton
-        ><IndustrialButton variant="primary" disabled :disabled-reason="commandDisabledReason">
+        <IndustrialButton disabled :disabled-reason="revisionGate.disabledReason"> 创建修订 </IndustrialButton
+        ><IndustrialButton variant="primary" disabled :disabled-reason="publishGate.disabledReason">
           发布配方
         </IndustrialButton>
       </div>
@@ -63,11 +66,11 @@ onMounted(async () => {
       </aside>
       <main class="recipe-canvas">
         <div class="recipe-toolbar">
-          <IndustrialButton variant="ghost" disabled :disabled-reason="commandDisabledReason">
+          <IndustrialButton variant="ghost" disabled :disabled-reason="draftGate.disabledReason">
             适应画布 </IndustrialButton
-          ><IndustrialButton variant="ghost" disabled :disabled-reason="commandDisabledReason">
+          ><IndustrialButton variant="ghost" disabled :disabled-reason="draftGate.disabledReason">
             添加纸箱 </IndustrialButton
-          ><IndustrialButton variant="ghost" disabled :disabled-reason="commandDisabledReason">
+          ><IndustrialButton variant="ghost" disabled :disabled-reason="draftGate.disabledReason">
             自动布局 </IndustrialButton
           ><span class="grow" /><span class="mono">Pattern A · Layer 1</span>
         </div>

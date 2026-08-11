@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | `contract-manifest.json` | Draft | 当前 API、Realtime、Release 和 SITE Contract 的版本入口。 |
 | `versioning-policy.md` | Draft | 兼容性、破坏性变更、ReleaseId 和升级门禁。 |
+| `operation-gate-matrix.json` | Draft / Machine Verified | Route/Query/Command → Permission/Risk/Mode/State/Readiness 的 fail-closed 矩阵。 |
 | `generated/openapi.json` | Draft / Generated | 从真实 Development Server 导出并由 Contract Test 校验。 |
 | `generated/realtime/*.schema.json` | Draft / Generated | SignalR Event JSON Schema，由 Contract Test 与 C# enum 对齐。 |
 | `generated/typescript/` | 尚未生成 | 由已冻结 OpenAPI/JSON Schema 生成的 TypeScript Client/Types。 |

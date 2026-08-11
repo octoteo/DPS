@@ -28,6 +28,10 @@
           Link="contracts\contract-manifest.json"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\..\contracts\operation-gate-matrix.json"
+          Link="contracts\operation-gate-matrix.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\..\contracts\generated\openapi.json"
           Link="contracts\generated\openapi.json"
           CopyToOutputDirectory="PreserveNewest"

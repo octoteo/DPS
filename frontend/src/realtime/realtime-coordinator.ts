@@ -3,11 +3,12 @@ import { ApplicationError } from '@/api/http-client'
 import type { ValidatedRealtimeEnvelope } from '@/contracts/schemas'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
+import { PERMISSIONS } from '@/security/permissions'
 import type { RealtimeHandlers, RealtimePort } from './realtime-port'
 
 const maximumBufferedEnvelopes = 1_024
 const defaultInitialEpochRetryDelays = [100, 500, 1_500] as const
-const runtimeReadPermission = 'Production.Read'
+const runtimeReadPermission = PERMISSIONS.productionRead
 const recoveryBootstrapDelay = 5_000
 
 type SnapshotSynchronizationOutcome = 'Synchronized' | 'EpochMismatch' | 'Superseded' | 'Failed'

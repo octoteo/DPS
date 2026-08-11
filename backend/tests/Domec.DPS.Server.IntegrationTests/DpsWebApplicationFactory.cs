@@ -92,12 +92,19 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         string userName,
         string password,
         bool requiresPasswordChange = false,
-        bool includeProductionRead = true)
+        bool includeProductionRead = true,
+        bool includeSystemRead = true)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
-        var roleName = includeProductionRead ? "TestOperator" : "TestSystemReader";
+        var roleName = (includeProductionRead, includeSystemRead) switch
+        {
+            (true, true) => "TestOperator",
+            (true, false) => "TestProductionReader",
+            (false, true) => "TestSystemReader",
+            _ => "TestNoPermissions",
+        };
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -115,9 +122,12 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     new Claim(Permissions.ClaimType, Permissions.ProductionRead)));
             }
 
-            AssertSucceeded(await roleManager.AddClaimAsync(
-                role,
-                new Claim(Permissions.ClaimType, Permissions.SystemRead)));
+            if (includeSystemRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.SystemRead)));
+            }
         }
 
         var user = await userManager.FindByNameAsync(userName);

@@ -21,7 +21,7 @@ describe('Industrial state banners', () => {
     const bootstrap = makeBootstrap({ runtimeState: 'Recovery', operationalReady: false })
     session.replaceUser(
       bootstrap.currentUser
-        ? { ...bootstrap.currentUser, permissions: ['Device.Read', 'Recovery.Resolve'] }
+        ? { ...bootstrap.currentUser, permissions: ['System.Read', 'Recovery.Resolve'] }
         : null,
     )
     runtime.$patch({

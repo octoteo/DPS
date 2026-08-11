@@ -1,0 +1,62 @@
+import type { Permission } from './permissions'
+import { PERMISSIONS } from './permissions'
+
+export type QueryImplementation = 'Active' | 'PlannedDisabled'
+
+export interface QueryAccessPolicy {
+  queryType: string
+  method: 'GET'
+  path: `/${string}`
+  permission: Permission | null
+  implementation: QueryImplementation
+  allowsOperationalNotReady: boolean
+  pagination: 'None' | 'Server'
+}
+
+export const QUERY_POLICIES = {
+  Bootstrap: query('/api/v1/bootstrap', null, 'Active', true, 'None'),
+  RuntimeSnapshot: query('/api/v1/runtime/snapshot', PERMISSIONS.productionRead, 'Active', true, 'None'),
+  CommandStatus: query('/api/v1/commands/{commandId}', null, 'Active', true, 'None'),
+  MaterialList: query('/api/v1/materials', PERMISSIONS.materialRead, 'PlannedDisabled', true, 'Server'),
+  RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'PlannedDisabled', true, 'Server'),
+} as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
+
+export type QueryType = keyof typeof QUERY_POLICIES
+
+export class QueryContractUnavailableError extends Error {
+  readonly code = 'QueryContractNotImplemented'
+  readonly queryType: QueryType
+  readonly disabledReason: string
+
+  constructor(queryType: QueryType) {
+    const policy = QUERY_POLICIES[queryType]
+    const disabledReason = `${queryType} (${policy.method} ${policy.path}) 尚未由当前 Server Contract 实现。`
+    super(disabledReason)
+    this.name = 'QueryContractUnavailableError'
+    this.queryType = queryType
+    this.disabledReason = disabledReason
+  }
+}
+
+export function assertQueryActive(queryType: QueryType): void {
+  if (QUERY_POLICIES[queryType].implementation !== 'Active') {
+    throw new QueryContractUnavailableError(queryType)
+  }
+}
+
+function query(
+  path: `/${string}`,
+  permission: Permission | null,
+  implementation: QueryImplementation,
+  allowsOperationalNotReady: boolean,
+  pagination: QueryAccessPolicy['pagination'],
+): Omit<QueryAccessPolicy, 'queryType'> {
+  return {
+    method: 'GET',
+    path,
+    permission,
+    implementation,
+    allowsOperationalNotReady,
+    pagination,
+  }
+}

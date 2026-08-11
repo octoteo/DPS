@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
+import { PERMISSIONS } from '@/security/permissions'
 
 type BannerTone = 'compatibility' | 'offline' | 'transition' | 'recovery' | 'blocked'
 
@@ -34,8 +35,8 @@ const model = computed<BannerModel | null>(() => {
       signal: 'COMPATIBILITY BLOCK · VM-001',
       title: 'Server / HMI 版本或 Contract 不兼容',
       detail: runtime.resyncReason ?? '当前 HMI 不得提交高风险操作；请核对 ReleaseId 与 ContractVersion。',
-      actionLabel: session.hasPermission('Device.Read') ? '查看系统信息' : null,
-      actionTo: session.hasPermission('Device.Read') ? '/system/system-info' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.systemRead) ? '查看系统信息' : null,
+      actionTo: session.hasPermission(PERMISSIONS.systemRead) ? '/system/system-info' : null,
       assertive: true,
     }
   }
@@ -48,8 +49,8 @@ const model = computed<BannerModel | null>(() => {
       signal: 'SERVER / SIGNALR OFFLINE · RT-001',
       title: 'HMI 无法确认最新生产事实',
       detail: runtime.lastError ?? '浏览器投影已停止更新；设备与机械状态仍以 Server / PLC 为准。',
-      actionLabel: session.hasPermission('Device.Read') ? '打开诊断' : null,
-      actionTo: session.hasPermission('Device.Read') ? '/diagnostics' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.deviceDebug) ? '打开诊断' : null,
+      actionTo: session.hasPermission(PERMISSIONS.deviceDebug) ? '/diagnostics' : null,
       assertive: true,
     }
   }
@@ -62,8 +63,8 @@ const model = computed<BannerModel | null>(() => {
       signal: `RUNTIME PROJECTION · ${runtime.clientState.toUpperCase()}`,
       title: '实时投影尚未连续，危险操作保持阻断',
       detail: runtime.resyncReason ?? (evidence || '正在等待 Bootstrap、Snapshot 与连续 SignalR 证据。'),
-      actionLabel: session.hasPermission('Device.Read') ? '查看系统信息' : null,
-      actionTo: session.hasPermission('Device.Read') ? '/system/system-info' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.systemRead) ? '查看系统信息' : null,
+      actionTo: session.hasPermission(PERMISSIONS.systemRead) ? '/system/system-info' : null,
       assertive: false,
     }
   }
@@ -76,8 +77,8 @@ const model = computed<BannerModel | null>(() => {
       signal: 'RECOVERY REQUIRED · RC-001',
       title: '生产状态需要人工证据对账',
       detail: evidence || '请核对本地事实、PLC 序列、CommandId 与 CorrelationId 后再处置。',
-      actionLabel: session.hasPermission('Recovery.Resolve') ? '打开恢复证据' : null,
-      actionTo: session.hasPermission('Recovery.Resolve') ? '/system/recovery' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.recoveryResolve) ? '打开恢复证据' : null,
+      actionTo: session.hasPermission(PERMISSIONS.recoveryResolve) ? '/system/recovery' : null,
       assertive: true,
     }
   }
@@ -90,8 +91,8 @@ const model = computed<BannerModel | null>(() => {
       signal: 'SERVICE NOT READY · SR-001',
       title: '服务依赖未满足，生产命令已阻断',
       detail: evidence || '等待数据库、Realtime Delivery 与 Runtime 服务恢复。',
-      actionLabel: session.hasPermission('Device.Read') ? '打开诊断' : null,
-      actionTo: session.hasPermission('Device.Read') ? '/diagnostics' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.deviceDebug) ? '打开诊断' : null,
+      actionTo: session.hasPermission(PERMISSIONS.deviceDebug) ? '/diagnostics' : null,
       assertive: true,
     }
   }
@@ -104,8 +105,8 @@ const model = computed<BannerModel | null>(() => {
       signal: 'OPERATIONAL BLOCK · OR-001',
       title: 'OperationalReady=false，仅允许诊断与恢复',
       detail: evidence || 'Server 尚未提供可恢复生产运行的完整证据。',
-      actionLabel: session.hasPermission('Recovery.Resolve') ? '打开恢复证据' : null,
-      actionTo: session.hasPermission('Recovery.Resolve') ? '/system/recovery' : null,
+      actionLabel: session.hasPermission(PERMISSIONS.recoveryResolve) ? '打开恢复证据' : null,
+      actionTo: session.hasPermission(PERMISSIONS.recoveryResolve) ? '/system/recovery' : null,
       assertive: true,
     }
   }

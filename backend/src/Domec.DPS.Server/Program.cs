@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Contracts;
 using Domec.DPS.Identity;
@@ -79,6 +80,8 @@ builder.Services.AddDpsPersistence(builder.Configuration);
 builder.Services.AddDpsIdentity(builder.Configuration);
 builder.Services.AddDpsRuntime(builder.Configuration);
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
+builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))

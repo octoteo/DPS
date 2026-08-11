@@ -83,4 +83,28 @@ describe('Router authentication and authorization', () => {
     await router.push('/change-password?redirect=/devices')
     expect(router.currentRoute.value.path).toBe('/devices')
   })
+
+  it('uses atomic Batch, Report and System permissions instead of broader read permissions', async () => {
+    const session = useSessionStore()
+    session.replaceUser({
+      userId: 'USER-ATOMIC-READ',
+      userName: 'atomic-reader',
+      displayName: 'Atomic Reader',
+      roles: ['Operator'],
+      permissions: ['Batch.Read', 'Report.Read', 'System.Read'],
+      requiresPasswordChange: false,
+      sessionLocked: false,
+      sessionExpiresAt: null,
+      recentReauthenticationUntil: null,
+    })
+    const router = createDpsRouter(createMemoryHistory())
+
+    for (const path of ['/batches', '/reports', '/system/system-info']) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe(path)
+    }
+
+    await router.push('/overview')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+  })
 })

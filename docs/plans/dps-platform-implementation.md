@@ -50,7 +50,7 @@
 - [x] Server-enforced Lock/Unlock、Identity lockout-aware 解锁与 High-risk Reauthentication 基础 UX/Policy。
 - [x] `identity.db` 持久化 Session Authority、Cookie 每请求重验证、旧 Cookie 重放防护与 Runtime Hub 周期撤销。
 - [x] Shell 全局状态、Recovery/Offline/VersionMismatch/Critical Alarm Banner 与工业组件测试。
-- [ ] Route/Query/Command → Permission → Risk → Mode Gate 矩阵。
+- [x] Route/Query/Command → Permission → Risk → Mode/RuntimeState/Readiness Gate 机器矩阵、Server Pipeline 与前端 fail-closed 投影。
 
 ### Phase 3～7 — 业务与设备
 
@@ -76,9 +76,9 @@
 
 ## 当前工程证据（2026-08-11）
 
-- Backend：24 个项目可在锁定依赖模式还原；188 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
-- Frontend：42 个 Unit/Component test、24 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过；1366×768/1920×1080 Light/Dark Edge 视觉检查 0 console error/warning。
-- Release：Engineering Smoke 已验证 HMI/Server/Updater/KioskLauncher、394 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射。
+- Backend：24 个项目可在锁定依赖模式还原；209 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
+- Frontend：60 个 Unit/Component test、25 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过；1366×768/1920×1080 Light/Dark Edge 视觉检查 0 console error/warning。
+- Release：`0.1.0-engineering-smoke-command-gates` 已验证 HMI/Server/Updater/KioskLauncher、397 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射；`productionCandidate=false`。
 - Reference：RC3 69 文件、11,084,672 bytes 与源目录 SHA256 比对通过。
 
 这些证据只证明当前工程 baseline 可复现，不替代真实 Hub/Kestrel 竞态、磁盘只读/磁盘满、会话主动撤销、ACL、HIL/FAT/SAT 或现场签署。

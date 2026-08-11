@@ -16,22 +16,26 @@ import type { PagedResult } from '@/contracts/common'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
+import type { CommandType } from '@/security/command-gates'
+import { PERMISSIONS } from '@/security/permissions'
 import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
 import type { RealtimeHandlers, RealtimePort } from '@/realtime/realtime-port'
 
 const epoch = 'SIM-EPOCH-0001'
 const timestamp = '2026-01-01T00:00:00.000Z'
 const permissions = [
-  'Production.Read',
-  'Material.Read',
-  'Recipe.Read',
-  'Pallet.Read',
-  'Device.Read',
-  'Device.Debug',
-  'Alarm.Read',
-  'Trace.Read',
-  'Audit.Read',
-  'System.Read',
+  PERMISSIONS.productionRead,
+  PERMISSIONS.materialRead,
+  PERMISSIONS.recipeRead,
+  PERMISSIONS.palletRead,
+  PERMISSIONS.batchRead,
+  PERMISSIONS.deviceRead,
+  PERMISSIONS.deviceDebug,
+  PERMISSIONS.alarmRead,
+  PERMISSIONS.traceRead,
+  PERMISSIONS.reportRead,
+  PERMISSIONS.auditRead,
+  PERMISSIONS.systemRead,
 ]
 
 const materials: Material[] = [
@@ -251,7 +255,7 @@ class SimulatorCommands implements CommandPort {
 
   constructor(private readonly state: SimulatorState) {}
 
-  submit<T>(commandType: string, request: CommandRequest<T>): Promise<CommandReceipt> {
+  submit<T>(commandType: CommandType, request: CommandRequest<T>): Promise<CommandReceipt> {
     const existing = this.receipts.get(request.commandId)
     if (existing) return Promise.resolve({ ...existing, duplicate: true })
     const receipt: CommandReceipt = {

@@ -7,6 +7,7 @@
 | PRD 28.3 / HMI-006/009/015 | 9、23 | `RuntimeStatusRail`、`WorkstationLayout` | `runtime-status-rail.spec.ts`、1366×768 Simulator visual check |
 | HMI-006/008/009/015/016、ALM-001 | 9、23、26 | `RecoveryBanner`、`AlarmBanner`、Shell priority stack | VersionMismatch/Offline/Recovery/Service Block/Critical Alarm Component Test、1366/1920 Light/Dark Edge visual |
 | API-001～008 | 10, 22, 37 | api/commands | contract、idempotency、security tests |
+| HMI-007/008/012、API-002/003/004、SEC-004/013 | 10、22、30、36 | `operation-gate-matrix.json`、Route/Query/Command Catalog、`CommandGateEvaluator` | C#/TypeScript matrix parity、Direct API Permission/Reauth/Reason/ExpectedVersion、fail-closed client tests |
 | RTM-001～005 | 10 | realtime/stores | disconnect、gap、epoch、resync tests |
 | SEC-004～008/011/012 | 22 | auth/api/components | re-auth、anti-forgery、XSS、CSP review |
 | SEC-003/004/013、SAD 22.1 | 22、32 | `AuthClient`、`WorkstationLockOverlay`、`HighRiskConfirmDialog`、Session Store | Server Integration、Auth/Component/Coordinator tests、1366/1920 visual |

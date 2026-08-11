@@ -97,6 +97,18 @@ public sealed class ContractManifestTests
             authentication.GetProperty("highRiskPolicy").GetString());
     }
 
+    [Fact]
+    public void Manifest_declares_fail_closed_Server_authorized_operation_gates()
+    {
+        using JsonDocument document = OpenManifest();
+        JsonElement matrix = document.RootElement.GetProperty("operationGateMatrix");
+
+        Assert.Equal("operation-gate-matrix.json", matrix.GetProperty("path").GetString());
+        Assert.Equal("draft", matrix.GetProperty("status").GetString());
+        Assert.Equal("fail-closed", matrix.GetProperty("activationDefault").GetString());
+        Assert.Equal("required", matrix.GetProperty("serverAuthorization").GetString());
+    }
+
     private static JsonDocument OpenManifest() =>
         JsonDocument.Parse(File.ReadAllText(ManifestPath()));
 

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
+using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
 using Domec.DPS.Contracts.Commands;
@@ -166,6 +168,172 @@ public sealed class PlatformLifecycleTests
         Assert.Contains("RealtimeDeliveryPublishFailed", snapshot?.OperationalDisabledReasons ?? []);
     }
 
+    [Fact]
+    public async Task CommandGateRejectsMissingAtomicPermissionWithProblemDetails()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "production-reader";
+        const string password = "Production-Reader-Passw0rd!";
+        await factory.SeedOperatorAsync(
+            userName,
+            password,
+            includeProductionRead: true,
+            includeSystemRead: false);
+        await SetAntiforgeryAsync(client);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+        await SetAntiforgeryAsync(client);
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(Guid.NewGuid(), reason: null, expectedVersion: null));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("PermissionDenied", problem.RootElement.GetProperty("code").GetString());
+        Assert.Contains(
+            Permissions.SystemRead,
+            problem.RootElement.GetProperty("disabledReason").GetString(),
+            StringComparison.Ordinal);
+        Assert.False(string.IsNullOrWhiteSpace(
+            problem.RootElement.GetProperty("correlationId").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(
+            problem.RootElement.GetProperty("recoveryHint").GetString()));
+    }
+
+    [Fact]
+    public async Task DirectApiHighRiskCommandRequiresReauthenticationReasonAndExpectedVersion()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<ICommandGatePolicyCatalog>();
+            services.AddSingleton<ICommandGatePolicyCatalog, HighRiskPingPolicyCatalog>();
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "high-risk-operator";
+        const string password = "High-Risk-Operator-Passw0rd!";
+        await factory.SeedOperatorAsync(userName, password);
+        await SetAntiforgeryAsync(client);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+        await SetAntiforgeryAsync(client);
+        var commandId = Guid.NewGuid();
+
+        using (var noReauthentication = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, "approved maintenance", expectedVersion: 1)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, noReauthentication.StatusCode);
+            Assert.Equal("RecentReauthenticationRequired", await ProblemCodeAsync(noReauthentication));
+        }
+
+        using (var reauthenticate = await client.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest(password)))
+        {
+            Assert.Equal(HttpStatusCode.OK, reauthenticate.StatusCode);
+        }
+        await SetAntiforgeryAsync(client);
+
+        using (var noReason = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, reason: null, expectedVersion: 1)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
+            Assert.Equal("CommandReasonRequired", await ProblemCodeAsync(noReason));
+        }
+
+        using (var noExpectedVersion = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, "approved maintenance", expectedVersion: null)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, noExpectedVersion.StatusCode);
+            Assert.Equal("ExpectedVersionRequired", await ProblemCodeAsync(noExpectedVersion));
+        }
+
+        using var accepted = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, "approved maintenance", expectedVersion: 1));
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+    }
+
+    [Fact]
+    public async Task DirectApiTargetEvidenceGateFailsClosedWithoutFeatureEvidence()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<ICommandGatePolicyCatalog>();
+            services.AddSingleton<ICommandGatePolicyCatalog, EvidenceRequiredPingPolicyCatalog>();
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "evidence-gate-operator";
+        const string password = "Evidence-Gate-Operator-Passw0rd!";
+        await factory.SeedOperatorAsync(userName, password);
+        await SetAntiforgeryAsync(client);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+        await SetAntiforgeryAsync(client);
+        var commandId = Guid.NewGuid();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, reason: null, expectedVersion: null));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("DeviceEvidenceNotReady", await ProblemCodeAsync(response));
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/v1/commands/{commandId:D}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DirectApiUsesFeatureEvidenceProviderBeforeAcceptingACommand()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<ICommandGatePolicyCatalog>();
+            services.AddSingleton<ICommandGatePolicyCatalog, EvidenceRequiredPingPolicyCatalog>();
+            services.AddScoped<ICommandTargetGateEvidenceProvider, SuccessfulPingEvidenceProvider>();
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "evidence-provider-operator";
+        const string password = "Evidence-Provider-Operator-Passw0rd!";
+        await factory.SeedOperatorAsync(userName, password);
+        await SetAntiforgeryAsync(client);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+        await SetAntiforgeryAsync(client);
+        var commandId = Guid.NewGuid();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            Command(commandId, reason: null, expectedVersion: null));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, commandId)).State);
+    }
+
     private static async Task SetAntiforgeryAsync(HttpClient client)
     {
         var token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
@@ -190,6 +358,87 @@ public sealed class PlatformLifecycleTests
         }
 
         throw new TimeoutException($"Command {commandId} did not reach a terminal state.");
+    }
+
+    private static CommandRequest Command(Guid commandId, string? reason, long? expectedVersion) => new(
+        commandId,
+        expectedVersion,
+        reason,
+        DateTimeOffset.UtcNow,
+        JsonSerializer.SerializeToElement(new { probe = "command-gate" }));
+
+    private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)
+    {
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return problem.RootElement.GetProperty("code").GetString();
+    }
+
+    private sealed class HighRiskPingPolicyCatalog : ICommandGatePolicyCatalog
+    {
+        private static readonly CommandGatePolicy Policy = new(
+            CommandTypes.SystemPing,
+            Permissions.SystemRead,
+            CommandRiskLevel.High,
+            RequiresRecentReauthentication: true,
+            RequiresReason: true,
+            RequiresExpectedVersion: true,
+            RequiresServiceReady: true,
+            RequiresOperationalReady: false,
+            RequiresGoodFreshDeviceEvidence: false,
+            RequiresTargetStateEvidence: false,
+            new HashSet<string>(["Unknown"], StringComparer.Ordinal),
+            new HashSet<string>(["Maintenance"], StringComparer.Ordinal));
+
+        public IReadOnlyCollection<CommandGatePolicy> All { get; } = [Policy];
+
+        public bool TryGet(string commandType, out CommandGatePolicy policy)
+        {
+            policy = Policy;
+            return string.Equals(commandType, CommandTypes.SystemPing, StringComparison.Ordinal);
+        }
+    }
+
+    private sealed class EvidenceRequiredPingPolicyCatalog : ICommandGatePolicyCatalog
+    {
+        private static readonly CommandGatePolicy Policy = new(
+            CommandTypes.SystemPing,
+            Permissions.SystemRead,
+            CommandRiskLevel.Standard,
+            RequiresRecentReauthentication: false,
+            RequiresReason: false,
+            RequiresExpectedVersion: false,
+            RequiresServiceReady: true,
+            RequiresOperationalReady: false,
+            RequiresGoodFreshDeviceEvidence: true,
+            RequiresTargetStateEvidence: true,
+            new HashSet<string>(["Unknown"], StringComparer.Ordinal),
+            new HashSet<string>(["Maintenance"], StringComparer.Ordinal));
+
+        public IReadOnlyCollection<CommandGatePolicy> All { get; } = [Policy];
+
+        public bool TryGet(string commandType, out CommandGatePolicy policy)
+        {
+            policy = Policy;
+            return string.Equals(commandType, CommandTypes.SystemPing, StringComparison.Ordinal);
+        }
+    }
+
+    private sealed class SuccessfulPingEvidenceProvider : ICommandTargetGateEvidenceProvider
+    {
+        public string CommandType => CommandTypes.SystemPing;
+
+        public ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+            CommandTargetGateRequest request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Assert.Equal(CommandTypes.SystemPing, request.CommandType);
+            Assert.False(string.IsNullOrWhiteSpace(request.PayloadJson));
+            Assert.False(string.IsNullOrWhiteSpace(request.ActorUserId));
+            return ValueTask.FromResult(new CommandTargetGateEvidence(
+                GoodFreshDeviceEvidence: true,
+                TargetStateEvidence: true));
+        }
     }
 
     private sealed class UnavailableRealtimeDeliveryHealth : IRealtimeDeliveryHealthReader

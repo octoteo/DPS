@@ -9,6 +9,7 @@ import {
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
 import type { HttpPort } from './http-client'
+import { assertQueryActive } from '@/security/query-access'
 
 export interface PageRequest {
   page?: number
@@ -25,20 +26,27 @@ export interface QueryPort {
 export class QueryClient implements QueryPort {
   constructor(private readonly http: HttpPort) {}
 
-  bootstrap(): Promise<BootstrapResponse> {
-    return this.http.request('/api/v1/bootstrap', BootstrapResponseSchema)
+  async bootstrap(): Promise<BootstrapResponse> {
+    assertQueryActive('Bootstrap')
+    return await this.http.request('/api/v1/bootstrap', BootstrapResponseSchema)
   }
 
-  runtimeSnapshot(): Promise<RuntimeSnapshot> {
-    return this.http.request('/api/v1/runtime/snapshot', RuntimeSnapshotSchema)
+  async runtimeSnapshot(): Promise<RuntimeSnapshot> {
+    assertQueryActive('RuntimeSnapshot')
+    return await this.http.request('/api/v1/runtime/snapshot', RuntimeSnapshotSchema)
   }
 
-  materials(request: PageRequest = {}): Promise<PagedResult<Material>> {
-    return this.http.request(pagePath('/api/v1/materials', request), PagedResultSchema(MaterialSchema))
+  async materials(request: PageRequest = {}): Promise<PagedResult<Material>> {
+    assertQueryActive('MaterialList')
+    return await this.http.request(pagePath('/api/v1/materials', request), PagedResultSchema(MaterialSchema))
   }
 
-  recipes(request: PageRequest = {}): Promise<PagedResult<RecipeSummary>> {
-    return this.http.request(pagePath('/api/v1/recipes', request), PagedResultSchema(RecipeSummarySchema))
+  async recipes(request: PageRequest = {}): Promise<PagedResult<RecipeSummary>> {
+    assertQueryActive('RecipeList')
+    return await this.http.request(
+      pagePath('/api/v1/recipes', request),
+      PagedResultSchema(RecipeSummarySchema),
+    )
   }
 }
 

@@ -5,12 +5,14 @@ import StatusTag from '@/components/StatusTag.vue'
 import DataTable from '@/components/DataTable.vue'
 import type { Material } from '@/contracts/domain'
 import { useServices } from '@/app/use-services'
+import { useCommandGate } from '@/security/use-command-gate'
 
 const services = useServices()
 const rows = ref<Material[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const commandDisabledReason = 'Material Command/Import Contract 尚未冻结。'
+const saveGate = useCommandGate('Material.Save')
+const importGate = useCommandGate('Material.Import')
 const columns: { key: Extract<keyof Material, string>; label: string }[] = [
   { key: 'code', label: '物料编码' },
   { key: 'name', label: '物料名称' },
@@ -42,8 +44,8 @@ function dimensions(material: Material): string {
         <p>FinishedGoods 与 Packaging 统一主数据 · 不猜测历史语义</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton disabled :disabled-reason="commandDisabledReason"> 新建物料 </IndustrialButton
-        ><IndustrialButton variant="primary" disabled :disabled-reason="commandDisabledReason">
+        <IndustrialButton disabled :disabled-reason="saveGate.disabledReason"> 新建物料 </IndustrialButton
+        ><IndustrialButton variant="primary" disabled :disabled-reason="importGate.disabledReason">
           导入 Dry Run
         </IndustrialButton>
       </div>

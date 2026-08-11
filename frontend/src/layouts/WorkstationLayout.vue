@@ -19,6 +19,14 @@ import { useServices } from '@/app/use-services'
 import { hmiReleaseId } from '@/build/release'
 import { terminateSession } from '@/app/terminate-session'
 import { lockWorkstation } from '@/app/workstation-lock'
+import { routePermission, type SecuredRoutePath } from '@/security/route-access'
+
+interface NavigationItem {
+  to: SecuredRoutePath
+  icon: string
+  label: string
+  badge?: number | undefined
+}
 
 const runtime = useRuntimeStore()
 const session = useSessionStore()
@@ -36,35 +44,35 @@ onBeforeUnmount(() => {
   window.clearInterval(clockTimer)
 })
 
-const primaryNav = computed(() => [
-  { to: '/overview', icon: '◉', label: t('nav.overview'), permission: 'Production.Read' },
-  { to: '/materials', icon: '▤', label: t('nav.materials'), permission: 'Material.Read' },
-  { to: '/recipes', icon: '▧', label: t('nav.recipes'), permission: 'Recipe.Read' },
-  { to: '/pallets', icon: '▦', label: t('nav.pallets'), permission: 'Pallet.Read' },
-  { to: '/batches', icon: '▣', label: t('nav.batches'), permission: 'Production.Read' },
-  { to: '/devices', icon: '◎', label: t('nav.devices'), permission: 'Device.Read' },
+const primaryNav = computed<NavigationItem[]>(() => [
+  { to: '/overview', icon: '◉', label: t('nav.overview') },
+  { to: '/materials', icon: '▤', label: t('nav.materials') },
+  { to: '/recipes', icon: '▧', label: t('nav.recipes') },
+  { to: '/pallets', icon: '▦', label: t('nav.pallets') },
+  { to: '/batches', icon: '▣', label: t('nav.batches') },
+  { to: '/devices', icon: '◎', label: t('nav.devices') },
   {
     to: '/alarms',
     icon: '△',
     label: t('nav.alarms'),
-    permission: 'Alarm.Read',
     badge: runtime.snapshot?.activeAlarms.length,
   },
-  { to: '/traceability', icon: '⌕', label: t('nav.traceability'), permission: 'Trace.Read' },
-  { to: '/reports', icon: '▨', label: t('nav.reports'), permission: 'Production.Read' },
-  { to: '/system/system-info', icon: '≡', label: t('nav.system'), permission: 'Device.Read' },
+  { to: '/traceability', icon: '⌕', label: t('nav.traceability') },
+  { to: '/reports', icon: '▨', label: t('nav.reports') },
+  { to: '/system/system-info', icon: '≡', label: t('nav.system') },
 ])
 
-const engineeringNav = [
-  { to: '/layout', icon: '▦', label: '全线布局', permission: 'Production.Read' },
-  { to: '/manual', icon: '✋', label: '手动控制', permission: 'Device.Control' },
-  { to: '/diagnostics', icon: '⊙', label: '设备诊断', permission: 'Device.Debug' },
-  { to: '/observability', icon: '▥', label: '通信观测', permission: 'Device.Read' },
-  { to: '/audit', icon: '≡', label: '审计日志', permission: 'Audit.Read' },
+const engineeringNav: NavigationItem[] = [
+  { to: '/layout', icon: '▦', label: '全线布局' },
+  { to: '/manual', icon: '✋', label: '手动控制' },
+  { to: '/diagnostics', icon: '⊙', label: '设备诊断' },
+  { to: '/observability', icon: '▥', label: '通信观测' },
+  { to: '/audit', icon: '≡', label: '审计日志' },
 ]
 
-function visible(permission: string): boolean {
-  return session.authenticated && session.hasPermission(permission)
+function visible(path: SecuredRoutePath): boolean {
+  const permission = routePermission(path)
+  return session.authenticated && (permission === null || session.hasPermission(permission))
 }
 function setTheme(value: Event): void {
   preferences.setTheme((value.target as HTMLSelectElement).value as ThemePreference)
@@ -162,7 +170,7 @@ async function lock(): Promise<void> {
       <nav class="sidebar" aria-label="主导航">
         <div class="nav-group">生产与业务</div>
         <RouterLink
-          v-for="item in primaryNav.filter((entry) => visible(entry.permission))"
+          v-for="item in primaryNav.filter((entry) => visible(entry.to))"
           :key="item.to"
           class="nav-item"
           :to="item.to"
@@ -173,7 +181,7 @@ async function lock(): Promise<void> {
         </RouterLink>
         <div class="nav-group">工程与维护</div>
         <RouterLink
-          v-for="item in engineeringNav.filter((entry) => visible(entry.permission))"
+          v-for="item in engineeringNav.filter((entry) => visible(entry.to))"
           :key="item.to"
           class="nav-item"
           :to="item.to"

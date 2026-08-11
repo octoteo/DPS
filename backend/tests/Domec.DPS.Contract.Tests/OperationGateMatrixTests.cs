@@ -1,0 +1,149 @@
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Contracts;
+using Domec.DPS.Server.Security;
+
+namespace Domec.DPS.Contract.Tests;
+
+public sealed class OperationGateMatrixTests
+{
+    [Fact]
+    public void Matrix_is_draft_versioned_and_uses_unique_keys()
+    {
+        using var document = OpenMatrix();
+        var root = document.RootElement;
+
+        Assert.Equal("2.0.0-draft", root.GetProperty("contractVersion").GetString());
+        Assert.Equal("draft", root.GetProperty("status").GetString());
+        Assert.StartsWith("1.0.0-draft.", root.GetProperty("matrixVersion").GetString(), StringComparison.Ordinal);
+        AssertUnique(root.GetProperty("routePolicies"), "path");
+        AssertUnique(root.GetProperty("queryPolicies"), "queryType");
+        AssertUnique(root.GetProperty("commandPolicies"), "commandType");
+    }
+
+    [Fact]
+    public void Every_matrix_permission_is_in_the_public_atomic_catalog()
+    {
+        using var document = OpenMatrix();
+        var root = document.RootElement;
+        var permissions = Permissions.All.ToHashSet(StringComparer.Ordinal);
+
+        foreach (var collectionName in new[] { "routePolicies", "queryPolicies", "commandPolicies" })
+        {
+            foreach (var item in root.GetProperty(collectionName).EnumerateArray())
+            {
+                var permission = item.GetProperty("permission");
+                if (permission.ValueKind == JsonValueKind.Null)
+                {
+                    continue;
+                }
+
+                var permissionValue = permission.GetString()
+                    ?? throw new InvalidDataException($"{collectionName} contains a null Permission string.");
+                Assert.Contains(permissionValue, permissions);
+            }
+        }
+    }
+
+    [Fact]
+    public void Active_matrix_commands_match_the_Server_policy_catalog_exactly()
+    {
+        using var document = OpenMatrix();
+        var root = document.RootElement;
+        var active = root.GetProperty("commandPolicies")
+            .EnumerateArray()
+            .Where(item => item.GetProperty("implementation").GetString() == "Active")
+            .ToDictionary(
+                item => item.GetProperty("commandType").GetString()!,
+                item => item.Clone(),
+                StringComparer.Ordinal);
+        var catalog = new CommandGatePolicyCatalog();
+
+        Assert.Equal(
+            active.Keys.Order(StringComparer.Ordinal),
+            catalog.All.Select(policy => policy.CommandType).Order(StringComparer.Ordinal));
+        foreach (var policy in catalog.All)
+        {
+            var command = active[policy.CommandType];
+            var profile = root.GetProperty("gateProfiles")
+                .GetProperty(command.GetProperty("profile").GetString()!);
+            Assert.Equal(policy.RequiredPermission, command.GetProperty("permission").GetString());
+            Assert.Equal(policy.RiskLevel.ToString(), profile.GetProperty("riskLevel").GetString());
+            Assert.Equal(
+                policy.RequiresRecentReauthentication,
+                ExpandedBoolean(command, profile, "requiresRecentReauthentication"));
+            Assert.Equal(policy.RequiresReason, ExpandedBoolean(command, profile, "requiresReason"));
+            Assert.Equal(
+                policy.RequiresExpectedVersion,
+                ExpandedBoolean(command, profile, "requiresExpectedVersion"));
+            Assert.Equal(
+                policy.RequiresServiceReady,
+                ExpandedBoolean(command, profile, "requiresServiceReady"));
+            Assert.Equal(
+                policy.RequiresOperationalReady,
+                ExpandedBoolean(command, profile, "requiresOperationalReady"));
+            Assert.Equal(
+                policy.RequiresGoodFreshDeviceEvidence,
+                ExpandedBoolean(command, profile, "requiresGoodFreshDeviceEvidence"));
+            Assert.Equal(
+                policy.RequiresTargetStateEvidence,
+                ExpandedBoolean(command, profile, "requiresTargetStateEvidence"));
+            Assert.Equal(
+                policy.AllowedOperatingModes.Order(StringComparer.Ordinal),
+                ReadStrings(command, "allowedOperatingModes").Order(StringComparer.Ordinal));
+            Assert.Equal(
+                policy.AllowedRuntimeStates.Order(StringComparer.Ordinal),
+                ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
+        }
+
+        Assert.Single(active);
+        Assert.Contains(CommandTypes.SystemPing, active.Keys);
+    }
+
+    [Fact]
+    public void Every_high_risk_profile_requires_recent_reauthentication_and_reason()
+    {
+        using var document = OpenMatrix();
+        var root = document.RootElement;
+        foreach (var command in root.GetProperty("commandPolicies").EnumerateArray())
+        {
+            var profile = root.GetProperty("gateProfiles")
+                .GetProperty(command.GetProperty("profile").GetString()!);
+            if (profile.GetProperty("riskLevel").GetString() != "High")
+            {
+                continue;
+            }
+
+            Assert.True(ExpandedBoolean(command, profile, "requiresRecentReauthentication"));
+            Assert.True(ExpandedBoolean(command, profile, "requiresReason"));
+        }
+    }
+
+    private static bool ExpandedBoolean(JsonElement command, JsonElement profile, string propertyName)
+    {
+        if (command.TryGetProperty("overrides", out var overrides) &&
+            overrides.TryGetProperty(propertyName, out var value))
+        {
+            return value.GetBoolean();
+        }
+
+        return profile.GetProperty(propertyName).GetBoolean();
+    }
+
+    private static string[] ReadStrings(JsonElement element, string propertyName) =>
+        element.GetProperty(propertyName)
+            .EnumerateArray()
+            .Select(item => item.GetString()!)
+            .ToArray();
+
+    private static void AssertUnique(JsonElement collection, string key)
+    {
+        var values = collection.EnumerateArray()
+            .Select(item => item.GetProperty(key).GetString()!)
+            .ToArray();
+        Assert.Equal(values.Length, values.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    private static JsonDocument OpenMatrix() => JsonDocument.Parse(File.ReadAllText(
+        Path.Combine(AppContext.BaseDirectory, "contracts", "operation-gate-matrix.json")));
+}

@@ -1,9 +1,27 @@
 import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
 import { CommandReceiptSchema, CommandStatusSchema } from '@/contracts/schemas'
+import { ApplicationError } from './http-client'
 import type { HttpPort } from './http-client'
+import {
+  COMMAND_POLICIES,
+  evaluateCommandGate,
+  type CommandType,
+  type RuntimeCommandGateContext,
+} from '@/security/command-gates'
+
+export interface CommandSubmissionEvidence {
+  goodFreshDeviceEvidence?: boolean
+  targetStateEvidence?: boolean
+}
+
+export type CommandGateContextProvider = () => RuntimeCommandGateContext
 
 export interface CommandPort {
-  submit<T>(commandType: string, request: CommandRequest<T>): Promise<CommandReceipt>
+  submit<T>(
+    commandType: CommandType,
+    request: CommandRequest<T>,
+    evidence?: CommandSubmissionEvidence,
+  ): Promise<CommandReceipt>
   get(commandId: string): Promise<CommandStatus>
 }
 
@@ -13,9 +31,56 @@ export class CommandClient implements CommandPort {
     { fingerprint: string; operation: Promise<CommandReceipt> }
   >()
 
-  constructor(private readonly http: HttpPort) {}
+  constructor(
+    private readonly http: HttpPort,
+    private readonly gateContext: CommandGateContextProvider = unavailableGateContext,
+  ) {}
 
-  submit<T>(commandType: string, request: CommandRequest<T>): Promise<CommandReceipt> {
+  submit<T>(
+    commandType: CommandType,
+    request: CommandRequest<T>,
+    evidence: CommandSubmissionEvidence = {},
+  ): Promise<CommandReceipt> {
+    const policy = COMMAND_POLICIES[commandType]
+    if (policy.implementation !== 'Active') {
+      return Promise.reject(
+        new ApplicationError({
+          type: 'about:blank',
+          title: 'Command Contract 尚未实现',
+          status: 409,
+          code: 'CommandNotImplemented',
+          detail: `${commandType} 的生产 Command/Executor 尚未实现。`,
+          correlationId: 'client',
+          disabledReason: `${commandType} 当前保持 fail-closed。`,
+          recoveryHint: '等待对应业务垂片完成 Contract、Server Gate、Executor 与验收测试。',
+        }),
+      )
+    }
+    const gate = evaluateCommandGate(
+      policy,
+      {
+        ...this.gateContext(),
+        reason: request.reason ?? null,
+        expectedVersion: request.expectedVersion ?? null,
+        goodFreshDeviceEvidence: evidence.goodFreshDeviceEvidence ?? false,
+        targetStateEvidence: evidence.targetStateEvidence ?? false,
+      },
+      'Submit',
+    )
+    if (!gate.allowed) {
+      return Promise.reject(
+        new ApplicationError({
+          type: 'about:blank',
+          title: 'Command 被 HMI 安全门禁阻断',
+          status: 409,
+          code: gate.code ?? 'CommandGateRejected',
+          detail: gate.disabledReason ?? 'Command gate rejected the request.',
+          correlationId: 'client',
+          ...(gate.disabledReason ? { disabledReason: gate.disabledReason } : {}),
+          ...(gate.recoveryHint ? { recoveryHint: gate.recoveryHint } : {}),
+        }),
+      )
+    }
     const fingerprint = stableSerialize({ commandType, request })
     const existing = this.submissions.get(request.commandId)
     if (existing) {
@@ -45,6 +110,19 @@ export class CommandClient implements CommandPort {
 
   get(commandId: string): Promise<CommandStatus> {
     return this.http.request(`/api/v1/commands/${encodeURIComponent(commandId)}`, CommandStatusSchema)
+  }
+}
+
+function unavailableGateContext(): RuntimeCommandGateContext {
+  return {
+    permissions: [],
+    clientState: 'Offline',
+    recentReauthenticationSatisfied: false,
+    serviceReady: false,
+    operationalReady: false,
+    operationalDisabledReasons: ['CommandGateContextUnavailable'],
+    operatingMode: 'Unknown',
+    runtimeState: 'Unknown',
   }
 }
 

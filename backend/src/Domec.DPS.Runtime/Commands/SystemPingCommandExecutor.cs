@@ -5,9 +5,7 @@ namespace Domec.DPS.Runtime.Commands;
 
 internal sealed class SystemPingCommandExecutor : ICommandExecutor
 {
-    public const string Type = "System.Ping";
-
-    public string CommandType => Type;
+    public string CommandType => CommandTypes.SystemPing;
 
     public ValueTask<CommandExecutionResult> ExecuteAsync(
         ProductionCommand command,

@@ -26,6 +26,12 @@
     "mismatchState": "VersionMismatch",
     "highRiskCommandsWhenMismatch": "blocked"
   },
+  "operationGateMatrix": {
+    "path": "operation-gate-matrix.json",
+    "status": "draft",
+    "activationDefault": "fail-closed",
+    "serverAuthorization": "required"
+  },
   "authentication": {
     "sessionModel": "same-origin-http-only-cookie",
     "sessionAuthority": "identity-db-persisted-session",

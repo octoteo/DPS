@@ -2,9 +2,10 @@
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useCommandGate } from '@/security/use-command-gate'
 
 const runtime = useRuntimeStore()
-const disabledReason = 'Manual/Jog Command Contract 与 StopJog Watchdog 尚未冻结。'
+const jogGate = useCommandGate('Device.StartJog')
 </script>
 
 <template>
@@ -23,13 +24,13 @@ const disabledReason = 'Manual/Jog Command Contract 与 StopJog Watchdog 尚未�
           v-for="axis in ['X+', 'X−', 'Y+', 'Y−', 'Z+', 'Z−']"
           :key="axis"
           disabled
-          :disabled-reason="disabledReason"
+          :disabled-reason="jogGate.disabledReason"
         >
           {{ axis }}
         </IndustrialButton>
       </div>
       <p class="card__body muted">
-        {{ disabledReason }}
+        {{ jogGate.disabledReason }}
       </p>
     </article>
   </div>
