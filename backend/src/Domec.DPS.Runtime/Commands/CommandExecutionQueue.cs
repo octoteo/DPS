@@ -20,5 +20,6 @@ internal sealed class CommandExecutionQueue
 
     public ChannelReader<Guid> Reader => _channel.Reader;
 
-    public bool TryWrite(Guid commandId) => _channel.Writer.TryWrite(commandId);
+    public ValueTask WriteAsync(Guid commandId, CancellationToken cancellationToken) =>
+        _channel.Writer.WriteAsync(commandId, cancellationToken);
 }

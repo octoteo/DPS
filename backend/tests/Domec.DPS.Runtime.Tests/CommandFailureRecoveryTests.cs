@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
@@ -66,14 +67,76 @@ public sealed class CommandFailureRecoveryTests
         }
     }
 
+    [Fact]
+    public async Task SaturatedExecutionQueueBackpressuresSubmissionsWithoutBlockingOutcomes()
+    {
+        var outbox = new InMemoryRealtimeOutboxStore();
+        var store = new FaultInjectingCommandStore(outbox);
+        var executor = new BlockingExecutor();
+        using var host = BuildHost(
+            store,
+            outbox,
+            new SingleExecutorCatalog(executor),
+            executionQueueCapacity: 4);
+        await host.StartAsync();
+        try
+        {
+            var coordinator = host.Services.GetRequiredService<IProductionCoordinator>();
+            var submissions = Enumerable.Range(0, 6).Select(_ => CreateSubmission()).ToArray();
+
+            await coordinator.SubmitAsync(submissions[0], CancellationToken.None);
+            Assert.Equal(submissions[0].CommandId, await executor.WaitForStartAsync());
+            for (var index = 1; index <= 4; index++)
+            {
+                await coordinator.SubmitAsync(submissions[index], CancellationToken.None);
+            }
+
+            var saturatedReceipt = coordinator.SubmitAsync(submissions[5], CancellationToken.None).AsTask();
+            await WaitForStatusAsync(
+                coordinator,
+                submissions[5].CommandId,
+                ProductionCommandStatus.Executing);
+            Assert.False(saturatedReceipt.IsCompleted);
+
+            for (var index = 1; index < submissions.Length; index++)
+            {
+                executor.ReleaseOne();
+                Assert.Equal(submissions[index].CommandId, await executor.WaitForStartAsync());
+                if (index == 1)
+                {
+                    Assert.Equal(
+                        submissions[5].CommandId,
+                        (await saturatedReceipt.WaitAsync(TimeSpan.FromSeconds(5))).CommandId);
+                }
+            }
+
+            executor.ReleaseOne();
+
+            foreach (var submission in submissions)
+            {
+                var completed = await WaitForStatusAsync(
+                    coordinator,
+                    submission.CommandId,
+                    ProductionCommandStatus.Completed);
+                Assert.Null(completed.FailureCode);
+            }
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None);
+        }
+    }
+
     private static IHost BuildHost(
         FaultInjectingCommandStore store,
         InMemoryRealtimeOutboxStore outbox,
-        ICommandExecutorCatalog? catalog = null)
+        ICommandExecutorCatalog? catalog = null,
+        int executionQueueCapacity = 4)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration["Runtime:ProductionQueueCapacity"] = "16";
-        builder.Configuration["Runtime:ExecutionQueueCapacity"] = "4";
+        builder.Configuration["Runtime:ExecutionQueueCapacity"] = executionQueueCapacity.ToString(
+            System.Globalization.CultureInfo.InvariantCulture);
         builder.Configuration["Runtime:OutboxBatchSize"] = "32";
         builder.Configuration["Runtime:OutboxPollIntervalMilliseconds"] = "10";
         builder.Services.AddSingleton(TimeProvider.System);
@@ -231,7 +294,29 @@ public sealed class CommandFailureRecoveryTests
         }
     }
 
-    private sealed class SingleExecutorCatalog(CountingExecutor executor) : ICommandExecutorCatalog
+    private sealed class BlockingExecutor : ICommandExecutor
+    {
+        private readonly Channel<Guid> _started = Channel.CreateUnbounded<Guid>();
+        private readonly Channel<bool> _releases = Channel.CreateUnbounded<bool>();
+
+        public string CommandType => "System.Ping";
+
+        public async ValueTask<CommandExecutionResult> ExecuteAsync(
+            ProductionCommand command,
+            CancellationToken cancellationToken)
+        {
+            await _started.Writer.WriteAsync(command.Id, cancellationToken);
+            await _releases.Reader.ReadAsync(cancellationToken);
+            return CommandExecutionResult.Completed();
+        }
+
+        public async Task<Guid> WaitForStartAsync() =>
+            await _started.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        public void ReleaseOne() => Assert.True(_releases.Writer.TryWrite(true));
+    }
+
+    private sealed class SingleExecutorCatalog(ICommandExecutor executor) : ICommandExecutorCatalog
     {
         public IReadOnlyCollection<string> RegisteredCommandTypes => [executor.CommandType];
 

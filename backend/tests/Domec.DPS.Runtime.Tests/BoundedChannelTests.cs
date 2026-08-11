@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Common;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Runtime.Commands;
@@ -10,7 +11,7 @@ namespace Domec.DPS.Runtime.Tests;
 public sealed class BoundedChannelTests
 {
     [Fact]
-    public void ExecutionQueueRejectsTheWriteWhenCapacityIsReached()
+    public async Task ExecutionQueueBackpressuresWithoutDroppingWhenCapacityIsReached()
     {
         var options = Microsoft.Extensions.Options.Options.Create(new RuntimeOptions
         {
@@ -20,11 +21,15 @@ public sealed class BoundedChannelTests
         });
         var queue = new CommandExecutionQueue(options);
 
-        Assert.True(queue.TryWrite(Guid.NewGuid()));
-        Assert.True(queue.TryWrite(Guid.NewGuid()));
-        Assert.True(queue.TryWrite(Guid.NewGuid()));
-        Assert.True(queue.TryWrite(Guid.NewGuid()));
-        Assert.False(queue.TryWrite(Guid.NewGuid()));
+        for (var index = 0; index < 4; index++)
+        {
+            await queue.WriteAsync(Guid.NewGuid(), CancellationToken.None);
+        }
+
+        var blocked = queue.WriteAsync(Guid.NewGuid(), CancellationToken.None).AsTask();
+        Assert.False(blocked.IsCompleted);
+        Assert.True(queue.Reader.TryRead(out _));
+        await blocked.WaitAsync(TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -55,12 +60,13 @@ public sealed class BoundedChannelTests
         await Assert.ThrowsAsync<Domec.DPS.Application.Common.QueueCapacityExceededException>(async () =>
             await coordinator.SubmitAsync(CreateSubmission(17), CancellationToken.None));
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Assert.ThrowsAsync<CommandNotFoundException>(async () =>
             await coordinator.RecordOutcomeAsync(
-                Guid.NewGuid(),
-                CommandExecutionResult.Completed(),
-                timeout.Token));
+                    Guid.NewGuid(),
+                    CommandExecutionResult.Completed(),
+                    CancellationToken.None)
+                .AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(1)));
     }
 
     private static CommandSubmission CreateSubmission(int index) => new(

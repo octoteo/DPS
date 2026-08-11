@@ -11,7 +11,7 @@ namespace Domec.DPS.Runtime.Commands;
 
 internal sealed class ProductionCoordinator : BackgroundService, IProductionCoordinator
 {
-    private readonly Channel<CoordinatorWorkItem> _channel;
+    private readonly Channel<SubmitWorkItem> _channel;
     private readonly CommandExecutionQueue _executionQueue;
     private readonly ICommandExecutorCatalog _executors;
     private readonly ICommandStore _store;
@@ -37,7 +37,7 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         _versionClock = versionClock;
         _timeProvider = timeProvider;
         _logger = logger;
-        _channel = Channel.CreateBounded<CoordinatorWorkItem>(new BoundedChannelOptions(options.Value.ProductionQueueCapacity)
+        _channel = Channel.CreateBounded<SubmitWorkItem>(new BoundedChannelOptions(options.Value.ProductionQueueCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
             SingleReader = true,
@@ -62,18 +62,11 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
     public ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken) =>
         _store.FindAsync(commandId, cancellationToken);
 
-    public async ValueTask RecordOutcomeAsync(
+    public ValueTask RecordOutcomeAsync(
         Guid commandId,
         CommandExecutionResult result,
-        CancellationToken cancellationToken)
-    {
-        var completion = NewCompletion<bool>();
-        await _channel.Writer.WriteAsync(
-            new OutcomeWorkItem(commandId, result, completion),
-            cancellationToken).ConfigureAwait(false);
-
-        await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken) =>
+        ProcessOutcomeAsync(commandId, result, cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -81,15 +74,7 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         {
             try
             {
-                switch (workItem)
-                {
-                    case SubmitWorkItem submit:
-                        await ProcessSubmissionAsync(submit, stoppingToken).ConfigureAwait(false);
-                        break;
-                    case OutcomeWorkItem outcome:
-                        await ProcessOutcomeAsync(outcome, stoppingToken).ConfigureAwait(false);
-                        break;
-                }
+                await ProcessSubmissionAsync(workItem, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -188,41 +173,40 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
             "CommandExecuting",
             cancellationToken).ConfigureAwait(false);
 
-        if (!_executionQueue.TryWrite(accepted.Id))
-        {
-            accepted.TransitionTo(
-                ProductionCommandStatus.Failed,
-                _timeProvider.GetUtcNow(),
-                "ExecutionQueueCapacityExceeded",
-                "The command was durably accepted but could not enter the execution queue.");
-            await PersistTransitionAsync(
-                accepted,
-                "CommandFailed",
-                cancellationToken).ConfigureAwait(false);
-        }
+        await _executionQueue.WriteAsync(accepted.Id, cancellationToken).ConfigureAwait(false);
 
         workItem.Completion.TrySetResult(receipt);
     }
 
-    private async Task ProcessOutcomeAsync(OutcomeWorkItem workItem, CancellationToken cancellationToken)
+    private async ValueTask ProcessOutcomeAsync(
+        Guid commandId,
+        CommandExecutionResult result,
+        CancellationToken cancellationToken)
     {
-        var command = await _store.FindAsync(workItem.CommandId, cancellationToken).ConfigureAwait(false)
-            ?? throw new CommandNotFoundException(workItem.CommandId);
-
-        if (command.Status != workItem.Result.FinalState && !IsTerminal(command.Status))
+        await _consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            command.TransitionTo(
-                workItem.Result.FinalState,
-                _timeProvider.GetUtcNow(),
-                workItem.Result.FailureCode,
-                workItem.Result.FailureDetail);
-            await PersistTransitionAsync(
-                command,
-                $"Command{command.Status}",
-                cancellationToken).ConfigureAwait(false);
-        }
+            var command = await _store.FindAsync(commandId, cancellationToken).ConfigureAwait(false)
+                ?? throw new CommandNotFoundException(commandId);
 
-        workItem.Completion.TrySetResult(true);
+            if (command.Status != result.FinalState && !IsTerminal(command.Status))
+            {
+                command.TransitionTo(
+                    result.FinalState,
+                    _timeProvider.GetUtcNow(),
+                    result.FailureCode,
+                    result.FailureDetail);
+                await _store.UpdateAsync(
+                    command,
+                    $"Command{command.Status}",
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _consistencyGate.Exit();
+        }
     }
 
     private async ValueTask PersistTransitionAsync(
@@ -261,29 +245,12 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
     private static TaskCompletionSource<T> NewCompletion<T>() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private abstract record CoordinatorWorkItem
-    {
-        public abstract void Fail(Exception exception);
-
-        public abstract void Cancel(CancellationToken cancellationToken);
-    }
-
     private sealed record SubmitWorkItem(
         CommandSubmission Submission,
-        TaskCompletionSource<CommandReceipt> Completion) : CoordinatorWorkItem
+        TaskCompletionSource<CommandReceipt> Completion)
     {
-        public override void Fail(Exception exception) => Completion.TrySetException(exception);
+        public void Fail(Exception exception) => Completion.TrySetException(exception);
 
-        public override void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
-    }
-
-    private sealed record OutcomeWorkItem(
-        Guid CommandId,
-        CommandExecutionResult Result,
-        TaskCompletionSource<bool> Completion) : CoordinatorWorkItem
-    {
-        public override void Fail(Exception exception) => Completion.TrySetException(exception);
-
-        public override void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
+        public void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
     }
 }
