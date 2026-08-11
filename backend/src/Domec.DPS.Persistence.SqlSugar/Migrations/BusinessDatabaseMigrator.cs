@@ -163,7 +163,12 @@ internal sealed class BusinessDatabaseMigrator(
         try
         {
             await ValidateAsync(cancellationToken).ConfigureAwait(false);
+            await ProbeWritableAsync(cancellationToken).ConfigureAwait(false);
             return new BusinessSchemaStatus(CurrentVersion, true, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {
@@ -172,6 +177,40 @@ internal sealed class BusinessDatabaseMigrator(
                 false,
                 $"Business database is unavailable: {exception.Message}");
         }
+    }
+
+    private async Task ProbeWritableAsync(CancellationToken cancellationToken)
+    {
+        var databasePath = Path.GetFullPath(options.Value.DatabasePath, AppContext.BaseDirectory);
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Cache = SqliteCacheMode.Private,
+            DefaultTimeout = options.Value.BusyTimeoutSeconds,
+        }.ToString();
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using (var timeout = connection.CreateCommand())
+        {
+            timeout.CommandText = $"PRAGMA busy_timeout={options.Value.BusyTimeoutSeconds * 1000};";
+            await timeout.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText =
+            "UPDATE schema_history SET applied_at = $probeValue WHERE version = $version;";
+        command.Parameters.AddWithValue("$probeValue", "DPS_WRITE_PROBE_ROLLBACK");
+        command.Parameters.AddWithValue("$version", CurrentVersion);
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected != 1)
+        {
+            throw new InvalidOperationException("Business database write probe did not update the current schema row.");
+        }
+
+        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task ValidateMigrationHistoryAsync(

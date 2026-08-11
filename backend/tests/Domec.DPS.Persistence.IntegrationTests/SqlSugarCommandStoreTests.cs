@@ -6,9 +6,9 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Data.Sqlite;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.IntegrationTests;
@@ -116,6 +116,8 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
 
         var database = provider.GetRequiredService<ISqlSugarClient>();
         var historyBefore = database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;");
+        var appliedAtBefore = database.Ado.GetString(
+            "SELECT applied_at FROM schema_history WHERE version = '0002';");
         await migrator.ValidateAsync(CancellationToken.None);
 
         Assert.Equal(historyBefore, database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;"));
@@ -123,6 +125,33 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
         Assert.Equal("0002", status.Version);
+        Assert.Equal(
+            appliedAtBefore,
+            database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0002';"));
+    }
+
+    [Fact]
+    public async Task StatusRejectsReadOnlyBusinessDatabaseInsteadOfReportingWritable()
+    {
+        await using var provider = CreateProvider();
+        var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+        var database = provider.GetRequiredService<ISqlSugarClient>();
+        database.Ado.Connection.Close();
+        SqliteConnection.ClearAllPools();
+        var databasePath = Path.Combine(_directory, "dps.db");
+        File.SetAttributes(databasePath, File.GetAttributes(databasePath) | FileAttributes.ReadOnly);
+        try
+        {
+            var status = await migrator.GetStatusAsync(CancellationToken.None);
+
+            Assert.False(status.Writable);
+            Assert.Contains("readonly", status.DisabledReason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.SetAttributes(databasePath, FileAttributes.Normal);
+        }
     }
 
     [Fact]

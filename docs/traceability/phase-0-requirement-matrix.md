@@ -32,6 +32,7 @@
 | `P0F-006` | Logical Device、Quality、Freshness、Error 与 Config Revision | PRD 16～18、Device 5～55 | Device Contract/Schema | Binding/Quality/Protocol Contract Test | `Contract Freeze Required` |
 | `P0F-007` | Permission、默认角色、Risk Level、再认证和 Mode Gate | PRD 5/30、SAD 22/36 | Permission Catalog/Role Matrix | Direct API Authorization Test | `Contract Freeze Required` |
 | `P0F-008` | `dps.db` SqlSugar + `identity.db` EF Identity 边界 | ADR-0002、SAD 20/22/25 | 双库 Schema/Migration/Backup Contract | Persistence/Restore Integration | `Deviation Open` |
+| `P0F-008A` | 双库 Writable Readiness 与只读故障检测 | PRD NFR-REL/OPS、SAD 20/27 | 回滚写探针、BusyTimeout、Health/Bootstrap | ReadOnly File Injection、Schema History 不变性 | `Implemented / Backup Gate Open` |
 | `P0F-009` | LAN HTTP 风险、补偿控制和 HTTPS 迁移能力 | SEC-011、TECH-005/009、ADR-0003 | `SEC-RISK-001` 签署与证据 | Security/Network Gate | `Deviation Open` |
 | `P0F-010` | SITE Canonical ID、Owner、ICD 与签署流程 | PRD 38、SAD 33 | SITE Mapping、ICD Template、Site Contract | Document/Hash/Signature Audit | `SITE Blocked` |
 | `P0F-011` | Availability Claim、单节点边界、RTO/RPO/SLO | SAD ADR-003、NFR-REL/STAB | Availability/Recovery Plan | Kill/Restart/Power-loss/Long-run | `Contract Freeze Required` |

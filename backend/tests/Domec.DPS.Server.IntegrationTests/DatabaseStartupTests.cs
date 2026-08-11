@@ -80,9 +80,41 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Equal("2", await ScalarAsync(connection, "PRAGMA synchronous;"));
         Assert.Equal("17000", await ScalarAsync(connection, "PRAGMA busy_timeout;"));
 
+        var productVersionBefore = await ScalarAsync(
+            connection,
+            "SELECT ProductVersion FROM __EFMigrationsHistory ORDER BY MigrationId DESC LIMIT 1;");
+
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
         Assert.NotEqual("0000", status.Version);
+        Assert.Equal(
+            productVersionBefore,
+            await ScalarAsync(
+                connection,
+                "SELECT ProductVersion FROM __EFMigrationsHistory ORDER BY MigrationId DESC LIMIT 1;"));
+    }
+
+    [Fact]
+    public async Task IdentityStatusRejectsReadOnlyDatabaseInsteadOfReportingWritable()
+    {
+        await using var provider = CreateIdentityProvider();
+        var migrator = provider.GetRequiredService<IIdentityDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+        SqliteConnection.ClearAllPools();
+        File.SetAttributes(
+            IdentityDatabasePath,
+            File.GetAttributes(IdentityDatabasePath) | FileAttributes.ReadOnly);
+        try
+        {
+            var status = await migrator.GetStatusAsync(CancellationToken.None);
+
+            Assert.False(status.Writable);
+            Assert.Contains("readonly", status.DisabledReason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.SetAttributes(IdentityDatabasePath, FileAttributes.Normal);
+        }
     }
 
     [Fact]

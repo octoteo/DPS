@@ -108,6 +108,7 @@ internal sealed class IdentityDatabaseMigrator(
             await ValidateAsync(cancellationToken).ConfigureAwait(false);
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             var current = context.Database.GetMigrations().LastOrDefault() ?? "0000";
+            await ProbeWritableAsync(current, cancellationToken).ConfigureAwait(false);
             return new IdentitySchemaStatus(current, true, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -118,6 +119,45 @@ internal sealed class IdentityDatabaseMigrator(
         {
             return new IdentitySchemaStatus("unknown", false, $"Identity database is unavailable: {exception.Message}");
         }
+    }
+
+    private async Task ProbeWritableAsync(string currentMigration, CancellationToken cancellationToken)
+    {
+        if (string.Equals(currentMigration, "0000", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Identity database has no migration row to probe.");
+        }
+
+        var databasePath = Path.GetFullPath(options.Value.DatabasePath, AppContext.BaseDirectory);
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Cache = SqliteCacheMode.Private,
+            DefaultTimeout = options.Value.BusyTimeoutSeconds,
+            ForeignKeys = true,
+        }.ToString();
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await ExecutePragmaAsync(
+            connection,
+            $"PRAGMA busy_timeout={options.Value.BusyTimeoutSeconds * 1000};",
+            cancellationToken).ConfigureAwait(false);
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText =
+            "UPDATE __EFMigrationsHistory SET ProductVersion = $probeValue WHERE MigrationId = $migrationId;";
+        command.Parameters.AddWithValue("$probeValue", "DPS_WRITE_PROBE_ROLLBACK");
+        command.Parameters.AddWithValue("$migrationId", currentMigration);
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected != 1)
+        {
+            throw new InvalidOperationException("Identity database write probe did not update the current migration row.");
+        }
+
+        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string[]> ReadAppliedMigrationsAsync(
