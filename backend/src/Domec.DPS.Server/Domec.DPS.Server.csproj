@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Microsoft.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IncludeFrontendAssets)' == 'true' And Exists('..\..\..\frontend\dist')">
+    <Content Include="..\..\..\frontend\dist\**\*"
+             Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\.gitkeep" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Domec.DPS.Contracts\Domec.DPS.Contracts.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Application\Domec.DPS.Application.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Runtime\Domec.DPS.Runtime.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Persistence.SqlSugar\Domec.DPS.Persistence.SqlSugar.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Identity\Domec.DPS.Identity.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Infrastructure\Domec.DPS.Infrastructure.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Communication.OpcUa\Domec.DPS.Communication.OpcUa.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Communication.Modbus\Domec.DPS.Communication.Modbus.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Communication.Tcp\Domec.DPS.Communication.Tcp.csproj" />
+  </ItemGroup>
+
+</Project>

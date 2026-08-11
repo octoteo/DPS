@@ -1,0 +1,42 @@
+import { AuthClient, type AuthPort } from '@/api/auth-client'
+import { CommandClient, type CommandPort } from '@/api/command-client'
+import { SameOriginHttpClient } from '@/api/http-client'
+import { QueryClient, type QueryPort } from '@/api/query-client'
+import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
+import type { RealtimePort } from '@/realtime/realtime-port'
+import { SignalRClient } from '@/realtime/signalr-client'
+import { router } from '@/router'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
+
+export interface AppServices {
+  auth: AuthPort
+  query: QueryPort
+  commands: CommandPort
+  realtime: RealtimePort
+  coordinator: RealtimeCoordinator
+}
+
+export async function createAppServices(): Promise<AppServices> {
+  if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_CONTRACT_SIMULATOR === 'true') {
+    const { createSimulatorServices } = await import('@/simulator/create-simulator-services')
+    return createSimulatorServices()
+  }
+
+  let coordinator: RealtimeCoordinator | null = null
+  const http = new SameOriginHttpClient(() => {
+    const currentPath = router.currentRoute.value.fullPath
+    useSessionStore().expire()
+    useRuntimeStore().resetForAnonymous()
+    if (coordinator) void coordinator.stop()
+    if (router.currentRoute.value.path !== '/login') {
+      void router.replace({ path: '/login', query: { redirect: currentPath } })
+    }
+  })
+  const auth = new AuthClient(http)
+  const query = new QueryClient(http)
+  const commands = new CommandClient(http)
+  const realtime = new SignalRClient()
+  coordinator = new RealtimeCoordinator(query, realtime)
+  return { auth, query, commands, realtime, coordinator }
+}

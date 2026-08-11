@@ -1,0 +1,62 @@
+# Build outputs
+**/bin/
+**/obj/
+**/TestResults/
+**/coverage/
+**/artifacts/
+**/.scannerwork/
+dist/
+publish/
+*.trx
+*.coverage
+*.coveragexml
+*.sarif
+*.tsbuildinfo
+*.nupkg
+*.snupkg
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.vite/
+**/.eslintcache
+**/.pnpm-store/
+**/.env
+**/.env.*
+!**/.env.example
+
+# Runtime data and secrets
+data/
+logs/
+*.db
+*.db-shm
+*.db-wal
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt
+*.snk
+**/data-protection-keys/
+appsettings.Local.json
+appsettings.Production.local.json
+appsettings.*.local.json
+secrets.json
+
+# Local inputs and IDE files
+.tmp/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+*.bak
+*.tmp
+
+# OS files
+Thumbs.db
+.DS_Store

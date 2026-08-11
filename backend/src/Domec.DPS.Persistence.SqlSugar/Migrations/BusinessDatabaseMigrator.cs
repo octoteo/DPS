@@ -1,0 +1,346 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Options;
+using SqlSugar;
+
+namespace Domec.DPS.Persistence.SqlSugar.Migrations;
+
+internal sealed class BusinessDatabaseMigrator(
+    ISqlSugarClient database,
+    IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
+{
+    public const string CurrentVersion = "0002";
+
+    private static readonly SemaphoreSlim MigrationLock = new(1, 1);
+
+    private static readonly IReadOnlyDictionary<string, string[]> RequiredTableColumns =
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["schema_history"] = ["version", "description", "checksum", "applied_at"],
+            ["command_records"] =
+            [
+                "command_id", "command_type", "payload_json", "payload_hash", "actor_user_id",
+                "correlation_id", "reason", "expected_version", "status", "version", "created_at",
+                "updated_at", "failure_code", "failure_detail",
+            ],
+            ["outbox_events"] =
+            [
+                "event_id", "aggregate_id", "aggregate_type", "event_type", "payload_json", "occurred_at",
+                "published_at", "attempts", "last_error", "server_epoch", "snapshot_version", "stream_sequence",
+            ],
+        };
+
+    private static readonly string[] RequiredIndexes =
+    [
+        "ix_command_records_status_updated",
+        "ix_outbox_events_unpublished",
+        "ux_outbox_events_epoch_sequence",
+        "ix_outbox_events_epoch_pending",
+    ];
+
+    private static readonly MigrationDefinition[] Migrations =
+    [
+        new(
+            "0001",
+            "Initial command inbox and outbox schema",
+            """
+            CREATE TABLE IF NOT EXISTS command_records (
+                command_id TEXT NOT NULL PRIMARY KEY,
+                command_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                actor_user_id TEXT NOT NULL,
+                correlation_id TEXT NOT NULL,
+                reason TEXT NULL,
+                expected_version INTEGER NULL,
+                status TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                failure_code TEXT NULL,
+                failure_detail TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_command_records_status_updated
+            ON command_records(status, updated_at);
+
+            CREATE TABLE IF NOT EXISTS outbox_events (
+                event_id TEXT NOT NULL PRIMARY KEY,
+                aggregate_id TEXT NOT NULL,
+                aggregate_type TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                published_at TEXT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_outbox_events_unpublished
+            ON outbox_events(published_at, occurred_at);
+            """),
+        new(
+            CurrentVersion,
+            "Add durable realtime delivery cursor",
+            """
+            ALTER TABLE outbox_events ADD COLUMN server_epoch TEXT NULL;
+            ALTER TABLE outbox_events ADD COLUMN snapshot_version INTEGER NULL;
+            ALTER TABLE outbox_events ADD COLUMN stream_sequence INTEGER NULL;
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_events_epoch_sequence
+            ON outbox_events(server_epoch, stream_sequence)
+            WHERE server_epoch IS NOT NULL AND stream_sequence IS NOT NULL;
+
+            CREATE INDEX IF NOT EXISTS ix_outbox_events_epoch_pending
+            ON outbox_events(server_epoch, published_at, stream_sequence);
+            """),
+    ];
+
+    public async Task MigrateAsync(CancellationToken cancellationToken)
+    {
+        await MigrationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ConfigureConnection();
+            database.Ado.ExecuteCommand(
+                """
+                CREATE TABLE IF NOT EXISTS schema_history (
+                    version TEXT NOT NULL PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    checksum TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );
+                """);
+
+            foreach (var migration in Migrations)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ApplyMigration(migration);
+            }
+
+            var integrity = database.Ado.GetString("PRAGMA quick_check;");
+            if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"SQLite quick_check failed: {integrity}");
+            }
+
+            await ValidateAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            MigrationLock.Release();
+        }
+    }
+
+    public async Task ValidateAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var databasePath = Path.GetFullPath(options.Value.DatabasePath, AppContext.BaseDirectory);
+        if (!File.Exists(databasePath))
+        {
+            throw new InvalidOperationException($"Business database does not exist at '{databasePath}'.");
+        }
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private,
+            DefaultTimeout = options.Value.BusyTimeoutSeconds,
+        }.ToString();
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await ValidateMigrationHistoryAsync(connection, cancellationToken).ConfigureAwait(false);
+        await ValidateSchemaShapeAsync(connection, cancellationToken).ConfigureAwait(false);
+        await ValidateIntegrityAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<BusinessSchemaStatus> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ValidateAsync(cancellationToken).ConfigureAwait(false);
+            return new BusinessSchemaStatus(CurrentVersion, true, null);
+        }
+        catch (Exception exception)
+        {
+            return new BusinessSchemaStatus(
+                "unknown",
+                false,
+                $"Business database is unavailable: {exception.Message}");
+        }
+    }
+
+    private static async Task ValidateMigrationHistoryAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        var applied = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT version, checksum FROM schema_history ORDER BY version;";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                applied.Add(reader.GetString(0), reader.GetString(1));
+            }
+        }
+
+        var knownVersions = Migrations.Select(migration => migration.Version).ToHashSet(StringComparer.Ordinal);
+        var unknownVersions = applied.Keys.Where(version => !knownVersions.Contains(version)).ToArray();
+        if (unknownVersions.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Business database contains unsupported future migration(s): {string.Join(", ", unknownVersions)}.");
+        }
+
+        foreach (var migration in Migrations)
+        {
+            if (!applied.TryGetValue(migration.Version, out var checksum))
+            {
+                throw new InvalidOperationException(
+                    $"Business database is missing required migration {migration.Version}; current is {CurrentVersion}.");
+            }
+
+            if (!string.Equals(checksum, migration.Checksum, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Migration checksum mismatch for version {migration.Version}. Database={checksum}, Code={migration.Checksum}.");
+            }
+        }
+    }
+
+    private static async Task ValidateSchemaShapeAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        foreach (var (tableName, requiredColumns) in RequiredTableColumns)
+        {
+            var actualColumns = new List<string>();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA table_info('{tableName}');";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                actualColumns.Add(reader.GetString(1));
+            }
+
+            if (!actualColumns.SequenceEqual(requiredColumns, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Business table {tableName} does not match the required {CurrentVersion} schema. " +
+                    $"Expected=[{string.Join(",", requiredColumns)}], Actual=[{string.Join(",", actualColumns)}].");
+            }
+        }
+
+        foreach (var indexName in RequiredIndexes)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = $indexName;";
+            command.Parameters.AddWithValue("$indexName", indexName);
+            var count = Convert.ToInt32(
+                await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (count != 1)
+            {
+                throw new InvalidOperationException($"Business database is missing required index {indexName}.");
+            }
+        }
+    }
+
+    private static async Task ValidateIntegrityAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using (var journalCommand = connection.CreateCommand())
+        {
+            journalCommand.CommandText = "PRAGMA journal_mode;";
+            var journalMode = Convert.ToString(
+                await journalCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(journalMode, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Business database journal_mode must be WAL, but is {journalMode}.");
+            }
+        }
+
+        await using (var quickCheckCommand = connection.CreateCommand())
+        {
+            quickCheckCommand.CommandText = "PRAGMA quick_check;";
+            var quickCheck = Convert.ToString(
+                await quickCheckCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(quickCheck, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Business database quick_check failed: {quickCheck}.");
+            }
+        }
+
+        await using var foreignKeyCommand = connection.CreateCommand();
+        foreignKeyCommand.CommandText = "PRAGMA foreign_key_check;";
+        await using var violations = await foreignKeyCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (await violations.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("Business database foreign_key_check reported a violation.");
+        }
+    }
+
+    private void ApplyMigration(MigrationDefinition migration)
+    {
+        var checksum = migration.Checksum;
+        var existing = database.Ado.GetDataTable(
+            "SELECT checksum FROM schema_history WHERE version = @version;",
+            new SugarParameter("@version", migration.Version));
+
+        if (existing.Rows.Count == 1)
+        {
+            var recordedChecksum = Convert.ToString(existing.Rows[0]["checksum"], System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(recordedChecksum, checksum, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Migration checksum mismatch for version {migration.Version}. Database={recordedChecksum}, Code={checksum}.");
+            }
+
+            return;
+        }
+
+        var result = database.Ado.UseTran(() =>
+        {
+            database.Ado.ExecuteCommand(migration.Sql);
+            database.Ado.ExecuteCommand(
+                """
+                INSERT INTO schema_history(version, description, checksum, applied_at)
+                VALUES (@version, @description, @checksum, @appliedAt);
+                """,
+                new SugarParameter("@version", migration.Version),
+                new SugarParameter("@description", migration.Description),
+                new SugarParameter("@checksum", checksum),
+                new SugarParameter("@appliedAt", DateTimeOffset.UtcNow.ToString("O")));
+        });
+
+        if (!result.IsSuccess)
+        {
+            throw new InvalidOperationException(
+                $"Business database migration {migration.Version} failed.",
+                result.ErrorException);
+        }
+    }
+
+    private void ConfigureConnection()
+    {
+        database.Ado.ExecuteCommand("PRAGMA journal_mode=WAL;");
+        database.Ado.ExecuteCommand("PRAGMA foreign_keys=ON;");
+        database.Ado.ExecuteCommand("PRAGMA synchronous=FULL;");
+        database.Ado.ExecuteCommand(
+            $"PRAGMA busy_timeout={options.Value.BusyTimeoutSeconds * 1000};");
+    }
+
+    private sealed record MigrationDefinition(string Version, string Description, string Sql)
+    {
+        public string Checksum { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Sql)));
+    }
+}

@@ -1,0 +1,53 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  background:
+    linear-gradient(90deg, rgb(83 69 50 / 3%) 1px, transparent 1px),
+    linear-gradient(rgb(83 69 50 / 3%) 1px, transparent 1px), var(--dps-desktop);
+  background-size: 32px 32px;
+  color: var(--dps-text);
+  font-family: var(--dps-font-body);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+button {
+  touch-action: manipulation;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+.mono {
+  font-family: var(--dps-font-mono);
+}
+.muted {
+  color: var(--dps-muted);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--dps-info) 62%, transparent);
+  outline-offset: 2px;
+}

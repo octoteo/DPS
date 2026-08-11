@@ -1,0 +1,45 @@
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Projection;
+using Domec.DPS.Runtime.Realtime;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Domec.DPS.Runtime;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddDpsRuntime(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddOptions<RuntimeOptions>()
+            .Bind(configuration.GetSection(RuntimeOptions.SectionName))
+            .Validate(options => options.ProductionQueueCapacity is >= 16 and <= 4096,
+                "ProductionQueueCapacity must be between 16 and 4096.")
+            .Validate(options => options.ExecutionQueueCapacity is >= 4 and <= 1024,
+                "ExecutionQueueCapacity must be between 4 and 1024.")
+            .Validate(options => options.OutboxBatchSize is >= 1 and <= 1024,
+                "OutboxBatchSize must be between 1 and 1024.")
+            .Validate(options => options.OutboxPollIntervalMilliseconds is >= 10 and <= 5000,
+                "OutboxPollIntervalMilliseconds must be between 10 and 5000.")
+            .ValidateOnStart();
+
+        services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
+        services.AddSingleton<RuntimeConsistencyGate>();
+        services.AddSingleton<CommandExecutionQueue>();
+        services.AddSingleton<ICommandExecutor, SystemPingCommandExecutor>();
+        services.AddSingleton<ICommandExecutorCatalog, CommandExecutorCatalog>();
+
+        services.AddHostedService<CommandRecoveryService>();
+        services.AddSingleton<ProductionCoordinator>();
+        services.AddSingleton<IProductionCoordinator>(provider => provider.GetRequiredService<ProductionCoordinator>());
+        services.AddHostedService(provider => provider.GetRequiredService<ProductionCoordinator>());
+        services.AddHostedService<CommandExecutionWorker>();
+        services.AddHostedService<RealtimeOutboxDispatcher>();
+
+        services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();
+        return services;
+    }
+}

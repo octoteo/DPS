@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Contracts\Domec.DPS.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Application\Domec.DPS.Application.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Runtime\Domec.DPS.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Persistence.SqlSugar\Domec.DPS.Persistence.SqlSugar.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Identity\Domec.DPS.Identity.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Server\Domec.DPS.Server.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,130 @@
+{
+  "pages": [
+    {
+      "id": "alarm",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "overview",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "layout",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "products",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "recipes",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "batches",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "pallets",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "manual",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "assets",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "diagnostics",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "observability",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "trace",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "reports",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "audit",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "users",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "roles",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "permissions",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "menus",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "settings",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "calibration",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "backups",
+      "rendered": true,
+      "forbidden_visible": []
+    },
+    {
+      "id": "upgrade",
+      "rendered": true,
+      "forbidden_visible": []
+    }
+  ],
+  "errors": [],
+  "checks": [
+    {
+      "name": "S1 detail",
+      "pass": true
+    },
+    {
+      "name": "CAD overlay",
+      "pass": true
+    },
+    {
+      "name": "core focus viewbox",
+      "pass": true
+    }
+  ],
+  "pass": true
+}

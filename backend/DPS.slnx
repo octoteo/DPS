@@ -1,0 +1,29 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Domec.DPS.Application/Domec.DPS.Application.csproj" />
+    <Project Path="src/Domec.DPS.Communication.Abstractions/Domec.DPS.Communication.Abstractions.csproj" />
+    <Project Path="src/Domec.DPS.Communication.Modbus/Domec.DPS.Communication.Modbus.csproj" />
+    <Project Path="src/Domec.DPS.Communication.OpcUa/Domec.DPS.Communication.OpcUa.csproj" />
+    <Project Path="src/Domec.DPS.Communication.Tcp/Domec.DPS.Communication.Tcp.csproj" />
+    <Project Path="src/Domec.DPS.Contracts/Domec.DPS.Contracts.csproj" />
+    <Project Path="src/Domec.DPS.Domain/Domec.DPS.Domain.csproj" />
+    <Project Path="src/Domec.DPS.Identity/Domec.DPS.Identity.csproj" />
+    <Project Path="src/Domec.DPS.Infrastructure/Domec.DPS.Infrastructure.csproj" />
+    <Project Path="src/Domec.DPS.KioskLauncher/Domec.DPS.KioskLauncher.csproj" />
+    <Project Path="src/Domec.DPS.Persistence.SqlSugar/Domec.DPS.Persistence.SqlSugar.csproj" />
+    <Project Path="src/Domec.DPS.Runtime/Domec.DPS.Runtime.csproj" />
+    <Project Path="src/Domec.DPS.Server/Domec.DPS.Server.csproj" />
+    <Project Path="src/Domec.DPS.Simulation/Domec.DPS.Simulation.csproj" />
+    <Project Path="src/Domec.DPS.Updater/Domec.DPS.Updater.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Domec.DPS.Application.Tests/Domec.DPS.Application.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.Contract.Tests/Domec.DPS.Contract.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.Domain.Tests/Domec.DPS.Domain.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.KioskLauncher.Tests/Domec.DPS.KioskLauncher.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj" />
+    <Project Path="tests/Domec.DPS.Runtime.Tests/Domec.DPS.Runtime.Tests.csproj" />
+    <Project Path="tests/Domec.DPS.Server.IntegrationTests/Domec.DPS.Server.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

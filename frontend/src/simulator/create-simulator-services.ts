@@ -1,0 +1,283 @@
+import type { AuthPort } from '@/api/auth-client'
+import type { CommandPort } from '@/api/command-client'
+import type { QueryPort } from '@/api/query-client'
+import type { AppServices } from '@/app/services'
+import type {
+  AntiforgeryTokenResponse,
+  ChangePasswordRequest,
+  LoginRequest,
+  LoginResponse,
+} from '@/contracts/auth'
+import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
+import type { PagedResult } from '@/contracts/common'
+import type { Material, RecipeSummary } from '@/contracts/domain'
+import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
+import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
+import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
+import type { RealtimeHandlers, RealtimePort } from '@/realtime/realtime-port'
+
+const epoch = 'SIM-EPOCH-0001'
+const timestamp = '2026-01-01T00:00:00.000Z'
+const permissions = [
+  'Production.Read',
+  'Material.Read',
+  'Recipe.Read',
+  'Pallet.Read',
+  'Device.Read',
+  'Device.Debug',
+  'Alarm.Read',
+  'Trace.Read',
+  'Audit.Read',
+  'System.Read',
+]
+
+const materials: Material[] = [
+  {
+    id: 'SIM-MAT-FG-001',
+    version: 1,
+    code: 'SIM-FG-001',
+    name: '模拟成品',
+    kind: 'FinishedGoods',
+    status: 'Active',
+    dimensionsMm: null,
+  },
+  {
+    id: 'SIM-MAT-PKG-001',
+    version: 1,
+    code: 'SIM-PKG-001',
+    name: '模拟包装',
+    kind: 'Packaging',
+    status: 'Active',
+    dimensionsMm: { length: 100, width: 100, height: 100 },
+  },
+]
+
+const recipes: RecipeSummary[] = [
+  {
+    id: 'SIM-RCP-001-V1',
+    version: 1,
+    code: 'SIM-RCP-001',
+    name: '模拟配方',
+    lifecycle: 'Published',
+    finishedMaterialCode: 'SIM-FG-001',
+    packagingMaterialCode: 'SIM-PKG-001',
+    layerCount: 1,
+    boxesPerLayer: 1,
+    totalBoxes: 1,
+    nominalPackedUnitWeightKg: 1,
+  },
+]
+
+function initialSnapshot(): RuntimeSnapshot {
+  return RuntimeSnapshotSchema.parse({
+    serverEpoch: epoch,
+    snapshotVersion: 1,
+    lastStreamSeq: 0,
+    generatedAt: timestamp,
+    operatingMode: 'Automatic',
+    runtimeState: 'Maintenance',
+    serviceReady: true,
+    operationalReady: false,
+    operationalDisabledReasons: ['SIMULATOR_NOT_PRODUCTION'],
+    devices: [
+      {
+        deviceId: 'SIM-DEVICE-001',
+        runtimeState: 'Simulated',
+        quality: 'Good',
+        freshness: 'Fresh',
+        sourceTimestamp: timestamp,
+        receivedAt: timestamp,
+        connectionEpoch: 1,
+        version: 1,
+        disabledReason: null,
+      },
+    ],
+    activeCommandCount: 0,
+    activeCommandsTruncated: false,
+    activeCommands: [],
+    activeAlarms: [],
+  })
+}
+
+class SimulatorState {
+  readonly snapshot = initialSnapshot()
+  authenticated = true
+  handlers: RealtimeHandlers | null = null
+
+  emitCommand(command: CommandProjection): void {
+    this.snapshot.lastStreamSeq += 1
+    this.snapshot.snapshotVersion += 1
+    this.snapshot.generatedAt = command.updatedAt
+    this.handlers?.onEnvelope(
+      RealtimeEnvelopeSchema.parse({
+        serverEpoch: epoch,
+        snapshotVersion: this.snapshot.snapshotVersion,
+        streamSeq: this.snapshot.lastStreamSeq,
+        occurredAt: command.updatedAt,
+        type: 'CommandStateChanged',
+        data: {
+          commandId: command.commandId,
+          commandType: command.commandType,
+          state: command.state,
+          version: command.version,
+          correlationId: command.correlationId,
+          failureCode: command.failureCode,
+          failureDetail: command.failureDetail,
+        },
+      }),
+    )
+  }
+}
+
+class SimulatorAuth implements AuthPort {
+  constructor(private readonly state: SimulatorState) {}
+
+  refreshAntiforgery(): Promise<AntiforgeryTokenResponse> {
+    return Promise.resolve({ headerName: 'X-XSRF-TOKEN', requestToken: 'simulator-token' })
+  }
+
+  login(request: LoginRequest): Promise<LoginResponse> {
+    this.state.authenticated = Boolean(request.userName && request.password)
+    return Promise.resolve({
+      userId: '00000000-0000-0000-0000-000000000001',
+      userName: request.userName,
+      displayName: 'Simulator User',
+      requiresPasswordChange: false,
+      sessionExpiresAt: null,
+    })
+  }
+
+  changePassword(_request: ChangePasswordRequest): Promise<void> {
+    void _request
+    return Promise.resolve()
+  }
+
+  logout(): Promise<void> {
+    this.state.authenticated = false
+    return Promise.resolve()
+  }
+}
+
+class SimulatorQuery implements QueryPort {
+  constructor(private readonly state: SimulatorState) {}
+
+  bootstrap(): Promise<BootstrapResponse> {
+    return Promise.resolve({
+      apiContractVersion: __CONTRACT_VERSION__,
+      realtimeContractVersion: __CONTRACT_VERSION__,
+      serverReleaseId: __HMI_RELEASE_ID__,
+      hmiReleaseId: __HMI_RELEASE_ID__,
+      schemaVersions: { dps: 'simulator', identity: 'simulator' },
+      serverEpoch: epoch,
+      runtimeState: 'Maintenance',
+      serviceReady: true,
+      operationalReady: false,
+      operationalDisabledReasons: ['SIMULATOR_NOT_PRODUCTION'],
+      currentUser: this.state.authenticated
+        ? {
+            userId: '00000000-0000-0000-0000-000000000001',
+            userName: 'sim-user',
+            displayName: 'Simulator User',
+            roles: ['Simulator'],
+            permissions,
+            requiresPasswordChange: false,
+            sessionExpiresAt: null,
+            recentReauthenticationUntil: null,
+          }
+        : null,
+      serverTime: timestamp,
+    })
+  }
+
+  runtimeSnapshot(): Promise<RuntimeSnapshot> {
+    return Promise.resolve(structuredClone(this.state.snapshot))
+  }
+
+  materials(): Promise<PagedResult<Material>> {
+    return Promise.resolve({
+      items: structuredClone(materials),
+      page: 1,
+      pageSize: 50,
+      total: materials.length,
+    })
+  }
+
+  recipes(): Promise<PagedResult<RecipeSummary>> {
+    return Promise.resolve({ items: structuredClone(recipes), page: 1, pageSize: 50, total: recipes.length })
+  }
+}
+
+class SimulatorRealtime implements RealtimePort {
+  constructor(private readonly state: SimulatorState) {}
+
+  connect(handlers: RealtimeHandlers): Promise<void> {
+    this.state.handlers = handlers
+    return Promise.resolve()
+  }
+
+  disconnect(): Promise<void> {
+    this.state.handlers = null
+    return Promise.resolve()
+  }
+}
+
+class SimulatorCommands implements CommandPort {
+  private readonly receipts = new Map<string, CommandReceipt>()
+  private readonly statuses = new Map<string, CommandStatus>()
+
+  constructor(private readonly state: SimulatorState) {}
+
+  submit<T>(commandType: string, request: CommandRequest<T>): Promise<CommandReceipt> {
+    const existing = this.receipts.get(request.commandId)
+    if (existing) return Promise.resolve({ ...existing, duplicate: true })
+    const receipt: CommandReceipt = {
+      commandId: request.commandId,
+      correlationId: `SIM-${request.commandId}`,
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+      duplicate: false,
+    }
+    const status: CommandStatus = {
+      commandId: request.commandId,
+      commandType,
+      state: 'Accepted',
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    this.receipts.set(request.commandId, receipt)
+    this.statuses.set(request.commandId, status)
+    const projection: CommandProjection = {
+      commandId: status.commandId,
+      commandType: status.commandType,
+      state: status.state,
+      version: status.version,
+      updatedAt: status.updatedAt,
+      correlationId: status.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    this.state.snapshot.activeCommands.push(projection)
+    this.state.emitCommand(projection)
+    return Promise.resolve(receipt)
+  }
+
+  get(commandId: string): Promise<CommandStatus> {
+    const status = this.statuses.get(commandId)
+    if (!status) return Promise.reject(new Error(`Unknown command ${commandId}`))
+    return Promise.resolve(status)
+  }
+}
+
+export function createSimulatorServices(): AppServices {
+  const state = new SimulatorState()
+  const auth = new SimulatorAuth(state)
+  const query = new SimulatorQuery(state)
+  const commands = new SimulatorCommands(state)
+  const realtime = new SimulatorRealtime(state)
+  return { auth, query, commands, realtime, coordinator: new RealtimeCoordinator(query, realtime) }
+}

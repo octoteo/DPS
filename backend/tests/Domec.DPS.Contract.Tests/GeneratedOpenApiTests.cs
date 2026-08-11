@@ -1,0 +1,66 @@
+using System.Text.Json;
+
+namespace Domec.DPS.Contract.Tests;
+
+public sealed class GeneratedOpenApiTests
+{
+    private static readonly string[] RequiredPaths =
+    [
+        "/api/v1/security/antiforgery",
+        "/api/v1/auth/login",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/change-password",
+        "/api/v1/auth/reauthenticate",
+        "/api/v1/bootstrap",
+        "/api/v1/runtime/snapshot",
+        "/api/v1/commands/{commandType}",
+        "/api/v1/commands/{commandId}",
+        "/health/version",
+    ];
+
+    [Fact]
+    public void GeneratedOpenApiContainsThePlatformSlice()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "contracts", "generated", "openapi.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+
+        Assert.Equal("3.1.1", root.GetProperty("openapi").GetString());
+        var paths = root.GetProperty("paths");
+        foreach (var requiredPath in RequiredPaths)
+        {
+            Assert.True(paths.TryGetProperty(requiredPath, out _), $"OpenAPI is missing {requiredPath}.");
+        }
+
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+        var snapshotSchema = schemas.GetProperty("RuntimeSnapshotResponse");
+        var snapshotRequired = snapshotSchema.GetProperty("required")
+            .EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        Assert.Contains("activeCommandCount", snapshotRequired);
+        Assert.Contains("activeCommandsTruncated", snapshotRequired);
+        Assert.Equal(
+            "#/components/schemas/RuntimeSnapshotResponse",
+            paths.GetProperty("/api/v1/runtime/snapshot")
+                .GetProperty("get")
+                .GetProperty("responses")
+                .GetProperty("200")
+                .GetProperty("content")
+                .GetProperty("application/json")
+                .GetProperty("schema")
+                .GetProperty("$ref")
+                .GetString());
+        Assert.True(
+            paths.GetProperty("/api/v1/commands/{commandType}")
+                .GetProperty("post")
+                .GetProperty("responses")
+                .TryGetProperty("202", out _),
+            "Command submission must declare HTTP 202 Accepted in OpenAPI.");
+
+        var text = root.GetRawText();
+        Assert.DoesNotContain("http://192.168.", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("passwordHash", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("nodeId", text, StringComparison.OrdinalIgnoreCase);
+    }
+}

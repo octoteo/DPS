@@ -1,0 +1,82 @@
+{
+  "results": [
+    {
+      "account": "operator",
+      "nav": [
+        "overview",
+        "layout",
+        "products",
+        "recipes",
+        "batches",
+        "pallets",
+        "manual",
+        "alarm",
+        "trace",
+        "reports"
+      ],
+      "errors": [],
+      "manualVisible": true,
+      "recipeCreateHidden": true,
+      "recipeEditDisabled": true,
+      "manualControlsDisabled": true,
+      "adminPagesHidden": true,
+      "pass": true
+    },
+    {
+      "account": "engineer",
+      "nav": [
+        "overview",
+        "layout",
+        "products",
+        "recipes",
+        "batches",
+        "pallets",
+        "manual",
+        "assets",
+        "diagnostics",
+        "observability",
+        "alarm",
+        "trace",
+        "reports",
+        "audit",
+        "calibration"
+      ],
+      "errors": [],
+      "recipeEditable": true,
+      "manualVisible": true,
+      "adminPagesHidden": true,
+      "pass": true
+    },
+    {
+      "account": "admin",
+      "nav": [
+        "overview",
+        "layout",
+        "products",
+        "recipes",
+        "batches",
+        "pallets",
+        "manual",
+        "assets",
+        "diagnostics",
+        "observability",
+        "alarm",
+        "trace",
+        "reports",
+        "audit",
+        "users",
+        "roles",
+        "permissions",
+        "menus",
+        "settings",
+        "calibration",
+        "backups",
+        "upgrade"
+      ],
+      "errors": [],
+      "adminPagesVisible": true,
+      "pass": true
+    }
+  ],
+  "pass": true
+}

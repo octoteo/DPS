@@ -1,0 +1,56 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { RealtimeEnvelopeSchema } from '@/contracts/schemas'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
+
+function makeCommandEnvelope(streamSeq = 11, snapshotVersion = 11) {
+  return RealtimeEnvelopeSchema.parse({
+    serverEpoch: 'EPOCH-TEST-1',
+    snapshotVersion,
+    streamSeq,
+    occurredAt: '2026-08-11T00:00:01.000Z',
+    type: 'CommandStateChanged',
+    data: {
+      commandId: 'CMD-TEST-1',
+      commandType: 'Test.Command',
+      state: 'Executing',
+      version: 2,
+      correlationId: 'CORR-TEST-1',
+      failureCode: null,
+      failureDetail: null,
+    },
+  })
+}
+
+describe('Runtime Projection state machine', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('does not become Live until the coordinator activates the stream', () => {
+    const runtime = useRuntimeStore()
+    runtime.markResyncing('test')
+    expect(runtime.acceptBootstrap(makeBootstrap())).toBe(true)
+    runtime.replaceSnapshot(makeSnapshot())
+    expect(runtime.clientState).toBe('Resyncing')
+    expect(runtime.markLive()).toBe(true)
+    expect(runtime.clientState).toBe('Live')
+  })
+
+  it('rejects envelopes while resyncing and applies only the next sequence while Live', () => {
+    const runtime = useRuntimeStore()
+    runtime.markResyncing('test')
+    runtime.acceptBootstrap(makeBootstrap())
+    runtime.replaceSnapshot(makeSnapshot())
+    const envelope = makeCommandEnvelope()
+
+    expect(runtime.applyEnvelope(envelope)).toBe(false)
+    runtime.markLive()
+    expect(runtime.applyEnvelope(envelope)).toBe(true)
+    expect(runtime.snapshot?.activeCommands[0]?.state).toBe('Executing')
+    expect(runtime.snapshot?.lastStreamSeq).toBe(11)
+
+    const gap = makeCommandEnvelope(13, 13)
+    expect(runtime.applyEnvelope(gap)).toBe(false)
+    expect(runtime.snapshot?.lastStreamSeq).toBe(11)
+  })
+})

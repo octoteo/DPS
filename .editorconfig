@@ -1,0 +1,30 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.cs]
+indent_size = 4
+dotnet_sort_system_directives_first = true
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = false:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+
+[*.{csproj,props,targets,slnx}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[backend/src/Domec.DPS.Identity/Persistence/Migrations/*.cs]
+# EF Core regenerates migrations with block-scoped namespaces.
+csharp_style_namespace_declarations = block_scoped:silent
+
+[backend/tests/**/*.cs]
+# Descriptive test names may use underscores without affecting production API naming.
+dotnet_diagnostic.CA1707.severity = none

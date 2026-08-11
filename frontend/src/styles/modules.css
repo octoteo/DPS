@@ -1,0 +1,120 @@
+.grid {
+  display: grid;
+  gap: 10px;
+}
+.kpi-grid {
+  grid-template-columns: repeat(5, minmax(130px, 1fr));
+}
+.two-column {
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.72fr);
+}
+.card {
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius);
+  box-shadow: 0 2px 8px rgb(45 37 27 / 4%);
+}
+.card__head {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--dps-border);
+  font-weight: 700;
+}
+.card__body {
+  padding: 12px;
+}
+.kpi {
+  min-height: 104px;
+  padding: 14px;
+  overflow: hidden;
+  position: relative;
+}
+.kpi::after {
+  content: '';
+  position: absolute;
+  width: 65px;
+  height: 65px;
+  right: -20px;
+  top: -20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dps-primary) 10%, transparent);
+}
+.kpi__label {
+  color: var(--dps-muted);
+  font-size: 11px;
+}
+.kpi__value {
+  margin-top: 8px;
+  font: 800 31px/1 var(--dps-font-display);
+}
+.kpi__unit {
+  margin-left: 4px;
+  color: var(--dps-muted);
+  font-size: 11px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.data-table th {
+  text-align: left;
+  color: var(--dps-muted);
+  background: var(--dps-surface-3);
+  font-weight: 650;
+}
+.data-table th,
+.data-table td {
+  height: 39px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--dps-border);
+}
+.data-table tr:last-child td {
+  border-bottom: 0;
+}
+.data-table tbody tr:hover {
+  background: color-mix(in srgb, var(--dps-primary) 5%, transparent);
+}
+.flow-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 10px;
+}
+.flow-node {
+  padding: 10px;
+  border-left: 3px solid var(--dps-primary);
+}
+.flow-node b {
+  display: block;
+  margin-bottom: 6px;
+}
+.flow-node small {
+  display: block;
+  color: var(--dps-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stack {
+  display: grid;
+  gap: 10px;
+}
+.empty-state {
+  min-height: 220px;
+  display: grid;
+  place-items: center;
+  color: var(--dps-muted);
+  text-align: center;
+}
+@media (max-width: 1250px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .two-column {
+    grid-template-columns: 1fr;
+  }
+  .flow-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

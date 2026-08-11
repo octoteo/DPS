@@ -1,0 +1,49 @@
+{
+  "product": "DPS",
+  "status": "draft",
+  "updatedAt": "2026-08-11",
+  "api": {
+    "basePath": "/api/v1",
+    "routeMajor": 1,
+    "contractVersion": "2.0.0-draft",
+    "generatedOpenApi": "generated/openapi.json"
+  },
+  "realtime": {
+    "hubPath": "/hubs/runtime",
+    "clientMethod": "RuntimeEvent",
+    "contractVersion": "2.0.0-draft",
+    "generatedSchemas": "generated/realtime"
+  },
+  "releaseCompatibility": {
+    "productionReleaseIdMatch": "required",
+    "mismatchState": "VersionMismatch",
+    "highRiskCommandsWhenMismatch": "blocked"
+  },
+  "databaseSchemas": {
+    "dpsDb": "unfrozen",
+    "identityDb": "unfrozen"
+  },
+  "siteContract": {
+    "canonicalIds": "SITE-001..SITE-016",
+    "status": "TODO_SITE_CONFIRMATION",
+    "mappingDocument": "../docs/traceability/site-id-mapping.md",
+    "template": "../docs/icd/site-contract-icd-template.md"
+  },
+  "sourceDocuments": [
+    {
+      "path": "../docs/DPS_PRD_v2.0.0_ASPNETCore_Vue_生产级产品需求文档.md",
+      "version": "v2.0.0-DRAFT",
+      "status": "draft"
+    },
+    {
+      "path": "../docs/DPS_SAD_v2.0.0_ASPNETCore_Vue_生产级架构设计.md",
+      "version": "v2.0.0-DRAFT",
+      "status": "draft"
+    },
+    {
+      "path": "../docs/dps-device-communication-architecture-v1.0.md",
+      "version": "v1.0",
+      "status": "design-input"
+    }
+  ]
+}

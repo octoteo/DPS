@@ -1,0 +1,226 @@
+{
+  "results": [
+    {
+      "workflow": "login",
+      "pass": true
+    },
+    {
+      "check": "version",
+      "pass": true
+    },
+    {
+      "check": "desktop-brand-hidden",
+      "pass": true
+    },
+    {
+      "page": "overview",
+      "rendered": true,
+      "visibleButtons": 13
+    },
+    {
+      "page": "layout",
+      "rendered": true,
+      "visibleButtons": 5
+    },
+    {
+      "page": "products",
+      "rendered": true,
+      "visibleButtons": 15
+    },
+    {
+      "page": "recipes",
+      "rendered": true,
+      "visibleButtons": 50
+    },
+    {
+      "page": "batches",
+      "rendered": true,
+      "visibleButtons": 9
+    },
+    {
+      "page": "pallets",
+      "rendered": true,
+      "visibleButtons": 69
+    },
+    {
+      "page": "manual",
+      "rendered": true,
+      "visibleButtons": 34
+    },
+    {
+      "page": "assets",
+      "rendered": true,
+      "visibleButtons": 15
+    },
+    {
+      "page": "diagnostics",
+      "rendered": true,
+      "visibleButtons": 13
+    },
+    {
+      "page": "observability",
+      "rendered": true,
+      "visibleButtons": 10
+    },
+    {
+      "page": "alarm",
+      "rendered": true,
+      "visibleButtons": 15
+    },
+    {
+      "page": "trace",
+      "rendered": true,
+      "visibleButtons": 10
+    },
+    {
+      "page": "reports",
+      "rendered": true,
+      "visibleButtons": 7
+    },
+    {
+      "page": "audit",
+      "rendered": true,
+      "visibleButtons": 17
+    },
+    {
+      "page": "users",
+      "rendered": true,
+      "visibleButtons": 14
+    },
+    {
+      "page": "roles",
+      "rendered": true,
+      "visibleButtons": 9
+    },
+    {
+      "page": "permissions",
+      "rendered": true,
+      "visibleButtons": 3
+    },
+    {
+      "page": "menus",
+      "rendered": true,
+      "visibleButtons": 18
+    },
+    {
+      "page": "settings",
+      "rendered": true,
+      "visibleButtons": 8
+    },
+    {
+      "page": "calibration",
+      "rendered": true,
+      "visibleButtons": 30
+    },
+    {
+      "page": "backups",
+      "rendered": true,
+      "visibleButtons": 10
+    },
+    {
+      "page": "upgrade",
+      "rendered": true,
+      "visibleButtons": 10
+    },
+    {
+      "page": "profile",
+      "rendered": true,
+      "visibleButtons": 16
+    },
+    {
+      "workflow": "qr-camera-hmi",
+      "pass": true
+    },
+    {
+      "workflow": "scale-hmi",
+      "pass": true
+    },
+    {
+      "check": "peripheral-business-boundary",
+      "pass": true
+    },
+    {
+      "workflow": "scheduler-inject",
+      "pass": true
+    },
+    {
+      "workflow": "recipe-production-tools",
+      "pass": true
+    },
+    {
+      "workflow": "command-failure-scenario",
+      "pass": true
+    },
+    {
+      "workflow": "correlation-chain",
+      "pass": true
+    },
+    {
+      "workflow": "upgrade-preflight",
+      "pass": true
+    },
+    {
+      "check": "visible-unbound-buttons",
+      "pass": true,
+      "count": 0
+    },
+    {
+      "viewport": "1920x1080",
+      "pass": true,
+      "metrics": {
+        "vw": 1920,
+        "vh": 1080,
+        "appRight": 1800,
+        "appBottom": 1030,
+        "barBottom": 1029,
+        "bodyScrollW": 1920,
+        "bodyScrollH": 1080
+      },
+      "errors": []
+    },
+    {
+      "viewport": "1600x900",
+      "pass": true,
+      "metrics": {
+        "vw": 1600,
+        "vh": 900,
+        "appRight": 1568,
+        "appBottom": 877.5,
+        "barBottom": 876.5,
+        "bodyScrollW": 1600,
+        "bodyScrollH": 900
+      },
+      "errors": []
+    },
+    {
+      "viewport": "1366x768",
+      "pass": true,
+      "metrics": {
+        "vw": 1366,
+        "vh": 768,
+        "appRight": 1338.859375,
+        "appBottom": 748.59375,
+        "barBottom": 747.59375,
+        "bodyScrollW": 1366,
+        "bodyScrollH": 768
+      },
+      "errors": []
+    },
+    {
+      "viewport": "1366x768@125",
+      "pass": true,
+      "metrics": {
+        "vw": 1093,
+        "vh": 614,
+        "appRight": 1093,
+        "appBottom": 614,
+        "barBottom": 608,
+        "bodyScrollW": 1093,
+        "bodyScrollH": 614
+      },
+      "errors": []
+    }
+  ],
+  "errors": [],
+  "pass": true
+}

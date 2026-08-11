@@ -1,0 +1,18 @@
+# Frontend Requirements Traceability
+
+| Requirement | SAD | Vue Module | Verification |
+| --- | --- | --- | --- |
+| TECH-003/004/006/007 | 6, 10, 23, 28 | app/api/realtime | production build、ReleaseId、refresh E2E |
+| HMI-001～016 | 9, 10, 22, 23 | layout/modules/stores | component、E2E、visual、storage audit |
+| API-001～008 | 10, 22, 37 | api/commands | contract、idempotency、security tests |
+| RTM-001～005 | 10 | realtime/stores | disconnect、gap、epoch、resync tests |
+| SEC-004～008/011/012 | 22 | auth/api/components | re-auth、anti-forgery、XSS、CSP review |
+| MIG-UI-001～005 | 23, 30 | modules/simulator | architecture、2D/3D fallback、production scan |
+| NFR-PERF-002/003 | 26 | layout/virtual-table | interaction、10万级分页 projection |
+| NFR-UX-001～003 | 9, 23 | styles/components | 1366/1920、100/125/150%、touch visual |
+
+## Phase 0 Gate
+
+- PRD/SAD 状态：`v2.0.0-DRAFT`，尚未宣称 Production Candidate 冻结。
+- SITE-001～016：全部保持 `TODO_SITE_CONFIRMATION`，不得引入演示默认值。
+- 前端 Contract：本仓库当前实现 Draft v2.0.0，Server 提供 OpenAPI/SignalR schema 后执行兼容审查。

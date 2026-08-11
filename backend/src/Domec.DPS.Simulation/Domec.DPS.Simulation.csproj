@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Domec.DPS.Application\Domec.DPS.Application.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Communication.Abstractions\Domec.DPS.Communication.Abstractions.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

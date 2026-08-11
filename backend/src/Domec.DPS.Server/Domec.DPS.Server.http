@@ -1,0 +1,6 @@
+@Domec.DPS.Server_HostAddress = http://localhost:5043
+
+GET {{Domec.DPS.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

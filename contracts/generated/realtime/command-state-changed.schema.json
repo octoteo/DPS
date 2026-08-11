@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.0.0-draft:command-state-changed",
+  "title": "DPS CommandStateChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "serverEpoch",
+    "snapshotVersion",
+    "streamSeq",
+    "occurredAt",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "CommandStateChanged" },
+    "data": { "$ref": "#/$defs/commandStateChanged" }
+  },
+  "$defs": {
+    "commandStateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commandId",
+        "commandType",
+        "state",
+        "version",
+        "correlationId",
+        "failureCode",
+        "failureDetail"
+      ],
+      "properties": {
+        "commandId": { "type": "string", "format": "uuid" },
+        "commandType": { "type": "string", "minLength": 1 },
+        "state": {
+          "type": "string",
+          "enum": [
+            "Requested",
+            "Validating",
+            "Accepted",
+            "Executing",
+            "Completed",
+            "Rejected",
+            "Failed",
+            "TimedOut",
+            "Cancelled",
+            "Unknown"
+          ]
+        },
+        "version": { "type": "integer", "minimum": 1 },
+        "correlationId": { "type": "string", "minLength": 1 },
+        "failureCode": { "type": ["string", "null"] },
+        "failureDetail": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

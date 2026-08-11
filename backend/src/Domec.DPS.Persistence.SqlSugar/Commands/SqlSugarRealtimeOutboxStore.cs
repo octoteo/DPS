@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Text.Json;
+using Domec.DPS.Application.Realtime;
+using Domec.DPS.Domain.Commands;
+using SqlSugar;
+
+namespace Domec.DPS.Persistence.SqlSugar.Commands;
+
+internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IRealtimeOutboxStore
+{
+    private const int MaximumErrorLength = 2_048;
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
+
+    public ValueTask<int> SupersedeOtherEpochsAsync(
+        string currentServerEpoch,
+        DateTimeOffset supersededAt,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var affected = database.Ado.ExecuteCommand(
+            """
+            UPDATE outbox_events
+            SET published_at = @publishedAt,
+                attempts = attempts + 1,
+                last_error = @reason
+            WHERE published_at IS NULL
+              AND (server_epoch IS NULL OR server_epoch <> @serverEpoch);
+            """,
+            new SugarParameter("@publishedAt", supersededAt.ToString("O")),
+            new SugarParameter("@reason", "SupersededByServerEpochChange; clients must resynchronize from Snapshot."),
+            new SugarParameter("@serverEpoch", currentServerEpoch));
+        return ValueTask.FromResult(affected);
+    }
+
+    public ValueTask<IReadOnlyList<PendingRealtimeNotification>> GetPendingAsync(
+        string serverEpoch,
+        int batchSize,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        var entities = database.Queryable<OutboxEventEntity>()
+            .Where(entity =>
+                entity.PublishedAt == null &&
+                entity.ServerEpoch == serverEpoch &&
+                entity.SnapshotVersion != null &&
+                entity.StreamSequence != null)
+            .OrderBy(entity => entity.StreamSequence, OrderByType.Asc)
+            .Take(batchSize)
+            .ToList();
+
+        IReadOnlyList<PendingRealtimeNotification> pending = entities.Select(entity =>
+        {
+            try
+            {
+                return ToPending(entity);
+            }
+            catch (Exception exception) when (exception is JsonException or FormatException or InvalidOperationException)
+            {
+                throw new InvalidDataException(
+                    $"Outbox event '{entity.EventId}' violates the durable realtime payload invariant.",
+                    exception);
+            }
+        }).ToArray();
+        return ValueTask.FromResult(pending);
+    }
+
+    public ValueTask MarkPublishedAsync(
+        Guid eventId,
+        DateTimeOffset publishedAt,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var affected = database.Ado.ExecuteCommand(
+            """
+            UPDATE outbox_events
+            SET published_at = @publishedAt,
+                last_error = NULL
+            WHERE event_id = @eventId
+              AND published_at IS NULL;
+            """,
+            new SugarParameter("@publishedAt", publishedAt.ToString("O")),
+            new SugarParameter("@eventId", eventId.ToString("D")));
+        if (affected != 1)
+        {
+            throw new InvalidOperationException($"Outbox event '{eventId}' could not be marked as published.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask MarkFailedAsync(Guid eventId, string failureDetail, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalizedError = failureDetail.Length <= MaximumErrorLength
+            ? failureDetail
+            : failureDetail[..MaximumErrorLength];
+        var affected = database.Ado.ExecuteCommand(
+            """
+            UPDATE outbox_events
+            SET attempts = attempts + 1,
+                last_error = @error
+            WHERE event_id = @eventId
+              AND published_at IS NULL;
+            """,
+            new SugarParameter("@error", normalizedError),
+            new SugarParameter("@eventId", eventId.ToString("D")));
+        if (affected != 1)
+        {
+            throw new InvalidOperationException($"Outbox event '{eventId}' could not be marked as failed.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private static PendingRealtimeNotification ToPending(OutboxEventEntity entity)
+    {
+        var payload = JsonSerializer.Deserialize<CommandOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (!Guid.TryParse(entity.EventId, out var eventId) ||
+            !Guid.TryParse(payload.CommandId, out var commandId) ||
+            !Enum.TryParse<ProductionCommandStatus>(payload.Status, ignoreCase: false, out var status) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid command payload or cursor.");
+        }
+
+        var occurredAt = DateTimeOffset.Parse(entity.OccurredAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        var notification = new CommandStateNotification(
+            commandId,
+            payload.CommandType,
+            status,
+            payload.Version,
+            occurredAt,
+            payload.CorrelationId,
+            payload.FailureCode,
+            payload.FailureDetail,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+        return new PendingRealtimeNotification(eventId, notification, entity.Attempts);
+    }
+
+    private sealed record CommandOutboxPayload(
+        string CommandId,
+        string CommandType,
+        string Status,
+        long Version,
+        string CorrelationId,
+        string? FailureCode,
+        string? FailureDetail);
+}
