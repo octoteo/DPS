@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
-import ConnectionBadge from '@/components/ConnectionBadge.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
+import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import {
   usePreferencesStore,
@@ -15,6 +15,7 @@ import {
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { useServices } from '@/app/use-services'
+import { hmiReleaseId } from '@/build/release'
 import { terminateSession } from '@/app/terminate-session'
 
 const runtime = useRuntimeStore()
@@ -94,7 +95,7 @@ async function logout(): Promise<void> {
       <RouterLink class="titlebar__brand" to="/overview">
         <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" />
         <span class="titlebar__name">DPS · 多麦智能码垛系统</span>
-        <span class="titlebar__version">{{ __HMI_RELEASE_ID__ }}</span>
+        <span class="titlebar__version">{{ hmiReleaseId }}</span>
       </RouterLink>
       <div class="titlebar__controls">
         <select :value="preferences.theme" aria-label="主题" @change="setTheme">
@@ -158,23 +159,16 @@ async function logout(): Promise<void> {
         <RouterView />
       </section>
     </div>
-    <footer class="statusbar">
-      <ConnectionBadge
-        v-for="device in runtime.snapshot?.devices.slice(0, 4) ?? []"
-        :key="device.deviceId"
-        :device="device"
-        compact
-      />
-      <span
-        >模式：<b>{{ runtime.snapshot?.operatingMode ?? '—' }}</b></span
-      >
-      <span
-        >实时：<b class="mono">{{ runtime.clientState }}</b></span
-      >
-      <span class="statusbar__grow" />
-      <span>{{ session.user?.userName ?? 'anonymous' }}</span>
-      <time class="mono">{{ clock.toLocaleString(preferences.locale, { hour12: false }) }}</time>
-    </footer>
+    <RuntimeStatusRail
+      :bootstrap="runtime.bootstrap"
+      :snapshot="runtime.snapshot"
+      :client-state="runtime.clientState"
+      :display-name="session.user?.displayName ?? 'anonymous'"
+      :roles="session.user?.roles ?? []"
+      :now="clock"
+      :locale="preferences.locale"
+      :hmi-release-id="hmiReleaseId"
+    />
   </main>
 </template>
 

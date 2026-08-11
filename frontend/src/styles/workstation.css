@@ -2,7 +2,7 @@
   position: absolute;
   inset: clamp(0px, 4.5vh, 50px) clamp(0px, 6.25vw, 120px);
   display: grid;
-  grid-template-rows: 44px auto 1fr 34px;
+  grid-template-rows: 48px auto 1fr auto;
   min-width: 980px;
   overflow: hidden;
   background: var(--dps-surface);
@@ -127,20 +127,6 @@
   min-height: 0;
   overflow: auto;
   background: var(--dps-bg);
-}
-.statusbar {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 0 11px;
-  overflow: hidden;
-  white-space: nowrap;
-  background: var(--dps-surface-2);
-  border-top: 1px solid var(--dps-border);
-  font-size: 11px;
-}
-.statusbar__grow {
-  flex: 1;
 }
 .page {
   min-height: 100%;

@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type {
+  BootstrapResponse,
+  ClientRuntimeState,
+  DeviceHealth,
+  RuntimeSnapshot,
+} from '@/contracts/runtime'
+
+type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
+
+interface DeviceSlot {
+  key: string
+  label: string
+  match: (deviceId: string) => boolean
+}
+
+const props = defineProps<{
+  bootstrap: BootstrapResponse | null
+  snapshot: RuntimeSnapshot | null
+  clientState: ClientRuntimeState
+  displayName: string
+  roles: string[]
+  now: Date
+  locale: string
+  hmiReleaseId: string
+}>()
+
+const deviceSlots: DeviceSlot[] = [
+  {
+    key: 'plc',
+    label: 'PLC',
+    match: (deviceId) => deviceId === 'PLC' || deviceId.startsWith('PLC-'),
+  },
+  { key: 'robot-01', label: 'ROBOT 1', match: (deviceId) => deviceId === 'ROBOT-01' },
+  { key: 'robot-02', label: 'ROBOT 2', match: (deviceId) => deviceId === 'ROBOT-02' },
+]
+
+const serviceReady = computed(() => props.bootstrap?.serviceReady ?? null)
+const operationalReady = computed(
+  () => props.snapshot?.operationalReady ?? props.bootstrap?.operationalReady ?? null,
+)
+const readinessTitle = computed(() => {
+  const reasons =
+    props.snapshot?.operationalDisabledReasons ?? props.bootstrap?.operationalDisabledReasons ?? []
+  return reasons.length > 0 ? reasons.join('；') : '没有 Server 报告的阻断原因'
+})
+const serverReleaseId = computed(() => props.bootstrap?.serverReleaseId ?? 'Unknown')
+const releaseLabel = computed(() => `Server ${serverReleaseId.value}; HMI ${props.hmiReleaseId}`)
+const userLabel = computed(() => {
+  const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : 'No role'
+  return `${props.displayName} · ${roleLabel}`
+})
+const timeLabel = computed(() =>
+  props.now.toLocaleString(props.locale, {
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }),
+)
+
+function findDevice(slot: DeviceSlot): DeviceHealth | null {
+  return props.snapshot?.devices.find((device) => slot.match(device.deviceId.toUpperCase())) ?? null
+}
+
+function booleanTone(value: boolean | null): StatusTone {
+  if (value === null) return 'neutral'
+  return value ? 'success' : 'danger'
+}
+
+function clientTone(state: ClientRuntimeState): StatusTone {
+  if (state === 'Live') return 'success'
+  if (state === 'Resyncing' || state === 'Reconnecting' || state === 'Bootstrapping') return 'info'
+  return 'danger'
+}
+
+function deviceTone(device: DeviceHealth | null): StatusTone {
+  if (!device) return 'neutral'
+  if (
+    device.quality === 'Bad' ||
+    device.quality === 'Stale' ||
+    device.quality === 'Unknown' ||
+    device.freshness === 'Stale' ||
+    device.freshness === 'Unknown'
+  ) {
+    return 'danger'
+  }
+  if (device.quality === 'Uncertain' || device.freshness === 'Aging') return 'warning'
+  return 'success'
+}
+
+function deviceLabel(device: DeviceHealth | null): string {
+  if (!device) return 'Unknown · Unknown'
+  return `${device.runtimeState} · ${device.quality}/${device.freshness}`
+}
+
+function statusIcon(tone: StatusTone): string {
+  const icons: Record<StatusTone, string> = {
+    success: '●',
+    warning: '◆',
+    danger: '▲',
+    info: '↻',
+    neutral: '○',
+  }
+  return icons[tone]
+}
+</script>
+
+<template>
+  <footer class="runtime-rail" aria-label="DPS 持续运行状态">
+    <div class="runtime-rail__cell runtime-rail__cell--mode">
+      <span class="runtime-rail__label">MODE / STATE</span>
+      <span class="runtime-rail__facts">
+        <strong class="runtime-rail__value">Mode {{ snapshot?.operatingMode ?? 'Unknown' }}</strong>
+        <strong class="runtime-rail__value">State {{ snapshot?.runtimeState ?? 'Unknown' }}</strong>
+      </span>
+    </div>
+
+    <div class="runtime-rail__cell" :title="readinessTitle">
+      <span class="runtime-rail__label">READINESS</span>
+      <span class="runtime-rail__readiness">
+        <strong :class="`runtime-state--${booleanTone(serviceReady)}`">
+          <span aria-hidden="true">{{ statusIcon(booleanTone(serviceReady)) }}</span>
+          Service {{ serviceReady === null ? 'Unknown' : serviceReady ? 'Ready' : 'Blocked' }}
+        </strong>
+        <strong :class="`runtime-state--${booleanTone(operationalReady)}`">
+          <span aria-hidden="true">{{ statusIcon(booleanTone(operationalReady)) }}</span>
+          Operational
+          {{ operationalReady === null ? 'Unknown' : operationalReady ? 'Ready' : 'Blocked' }}
+        </strong>
+      </span>
+    </div>
+
+    <div
+      v-for="slot in deviceSlots"
+      :key="slot.key"
+      class="runtime-rail__cell runtime-rail__cell--device"
+      :title="findDevice(slot)?.disabledReason ?? `${slot.label} Contract 尚未提供状态`"
+    >
+      <span class="runtime-rail__label">{{ slot.label }}</span>
+      <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
+        <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
+        {{ deviceLabel(findDevice(slot)) }}
+      </strong>
+    </div>
+
+    <div class="runtime-rail__cell">
+      <span class="runtime-rail__label">SIGNALR</span>
+      <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
+        <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>
+        {{ clientState }}
+      </strong>
+    </div>
+
+    <div class="runtime-rail__cell runtime-rail__cell--release" :title="releaseLabel">
+      <span class="runtime-rail__label">RELEASE</span>
+      <span class="runtime-rail__facts mono">
+        <strong class="runtime-rail__value">S {{ serverReleaseId }}</strong>
+        <strong class="runtime-rail__value">H {{ hmiReleaseId }}</strong>
+      </span>
+    </div>
+
+    <div class="runtime-rail__cell runtime-rail__cell--operator" :title="userLabel">
+      <span class="runtime-rail__label">OPERATOR / ROLE</span>
+      <span class="runtime-rail__facts">
+        <strong class="runtime-rail__value">{{ displayName }}</strong>
+        <strong class="runtime-rail__value">{{ roles.length > 0 ? roles.join(', ') : 'No role' }}</strong>
+      </span>
+    </div>
+
+    <time class="runtime-rail__cell runtime-rail__cell--time" :datetime="now.toISOString()">
+      <span class="runtime-rail__label">LOCAL TIME</span>
+      <strong class="runtime-rail__value mono">{{ timeLabel }}</strong>
+    </time>
+  </footer>
+</template>
+
+<style scoped>
+.runtime-rail {
+  display: grid;
+  grid-template-columns:
+    minmax(126px, 0.85fr) minmax(164px, 1.15fr) repeat(3, minmax(112px, 0.9fr))
+    minmax(94px, 0.7fr) minmax(166px, 1.15fr) minmax(138px, 0.95fr) minmax(150px, 1fr);
+  min-width: 1180px;
+  min-height: 58px;
+  overflow: hidden;
+  color: #f5f1e8;
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 3%) 1px, transparent 1px),
+    linear-gradient(180deg, #2c3032, #1f2325);
+  background-size:
+    18px 100%,
+    auto;
+  border-top: 3px solid var(--dps-accent);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 12%);
+}
+
+.runtime-rail__cell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 10px 6px;
+  border-right: 1px solid rgb(255 255 255 / 11%);
+}
+
+.runtime-rail__cell::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: rgb(255 255 255 / 7%);
+  content: '';
+}
+
+.runtime-rail__label {
+  overflow: hidden;
+  color: #aeb5b6;
+  font: 600 9px/1 var(--dps-font-display);
+  letter-spacing: 0.12em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-rail__value,
+.runtime-rail__facts,
+.runtime-rail__readiness strong {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-rail__facts {
+  display: grid;
+  gap: 2px;
+}
+
+.runtime-rail__readiness {
+  display: grid;
+  gap: 2px;
+}
+
+.runtime-rail__readiness strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.runtime-state--success {
+  color: #78d8a5;
+}
+
+.runtime-state--warning {
+  color: #f2bc62;
+}
+
+.runtime-state--danger {
+  color: #ff7a84;
+}
+
+.runtime-state--info {
+  color: #78bce9;
+}
+
+.runtime-state--neutral {
+  color: #c0c4c4;
+}
+
+.runtime-rail__cell--time {
+  border-right: 0;
+}
+
+@media (width <= 1500px) {
+  .runtime-rail {
+    grid-template-columns:
+      minmax(116px, 0.9fr) minmax(152px, 1.1fr) repeat(3, minmax(104px, 0.88fr))
+      minmax(88px, 0.68fr) minmax(140px, 1fr) minmax(120px, 0.85fr) minmax(134px, 0.95fr);
+  }
+
+  .runtime-rail__cell {
+    padding-inline: 7px;
+  }
+}
+</style>

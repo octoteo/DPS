@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { contractVersion, hmiReleaseId } from '@/build/release'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 
@@ -44,7 +45,7 @@ const disabledReason = computed(() => `${title.value} Command/Query Contract 尚
       <dl>
         <dt>HMI ReleaseId</dt>
         <dd class="mono">
-          {{ __HMI_RELEASE_ID__ }}
+          {{ hmiReleaseId }}
         </dd>
         <dt>Server ReleaseId</dt>
         <dd class="mono">
@@ -52,7 +53,7 @@ const disabledReason = computed(() => `${title.value} Command/Query Contract 尚
         </dd>
         <dt>ContractVersion</dt>
         <dd class="mono">
-          {{ runtime.bootstrap?.apiContractVersion ?? __CONTRACT_VERSION__ }}
+          {{ runtime.bootstrap?.apiContractVersion ?? contractVersion }}
         </dd>
       </dl>
     </article>

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { hmiReleaseId } from '@/build/release'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
@@ -117,7 +118,7 @@ async function submit(): Promise<void> {
     <section class="entry-window" aria-labelledby="change-password-title">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" />
-        <span>首次修改密码</span><span class="grow" /><span class="mono">{{ __HMI_RELEASE_ID__ }}</span>
+        <span>首次修改密码</span><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form novalidate @submit.prevent="submit">
         <div class="login-brand">

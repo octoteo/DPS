@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { hmiReleaseId } from '@/build/release'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
@@ -79,7 +80,7 @@ async function submit(): Promise<void> {
     <section class="entry-window">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" /><span>DPS 安全登录</span
-        ><span class="grow" /><span class="mono">{{ __HMI_RELEASE_ID__ }}</span>
+        ><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form @submit.prevent="submit">
         <div class="login-brand">

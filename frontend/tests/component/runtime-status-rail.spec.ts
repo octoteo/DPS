@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
+import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
+
+describe('RuntimeStatusRail', () => {
+  it('keeps required runtime facts visible and renders absent device contracts as Unknown', () => {
+    const wrapper = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap({ operationalReady: false }),
+        snapshot: makeSnapshot({
+          operationalReady: false,
+          operationalDisabledReasons: ['PLC quality is Stale'],
+          devices: [
+            {
+              deviceId: 'ROBOT-01',
+              runtimeState: 'Ready',
+              quality: 'Good',
+              freshness: 'Fresh',
+              sourceTimestamp: timestamp,
+              receivedAt: timestamp,
+              connectionEpoch: 2,
+              version: 3,
+              disabledReason: null,
+            },
+          ],
+        }),
+        clientState: 'Stale',
+        displayName: 'Line Operator',
+        roles: ['Operator'],
+        now: new Date(timestamp),
+        locale: 'zh-CN',
+        hmiReleaseId: 'test-release',
+      },
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('Mode Automatic')
+    expect(text).toContain('State Ready')
+    expect(text).toContain('Service Ready')
+    expect(text).toContain('Operational Blocked')
+    expect(text).toContain('PLC')
+    expect(text).toContain('Unknown · Unknown')
+    expect(text).toContain('ROBOT 1')
+    expect(text).toContain('Ready · Good/Fresh')
+    expect(text).toContain('ROBOT 2')
+    expect(text).toContain('Stale')
+    expect(text).toContain('S test-release')
+    expect(text).toContain('H test-release')
+    expect(text).toContain('Line Operator')
+    expect(text).toContain('Operator')
+    expect(wrapper.get('time').attributes('datetime')).toBe(new Date(timestamp).toISOString())
+  })
+
+  it('does not infer a PLC state from an unrelated logical device', () => {
+    const wrapper = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap(),
+        snapshot: makeSnapshot({
+          devices: [
+            {
+              deviceId: 'CONVEYOR-01',
+              runtimeState: 'Connected',
+              quality: 'Good',
+              freshness: 'Fresh',
+              sourceTimestamp: timestamp,
+              receivedAt: timestamp,
+              connectionEpoch: 1,
+              version: 1,
+              disabledReason: null,
+            },
+          ],
+        }),
+        clientState: 'Live',
+        displayName: 'Engineer',
+        roles: ['Engineer'],
+        now: new Date(timestamp),
+        locale: 'en-US',
+        hmiReleaseId: 'test-release',
+      },
+    })
+
+    const plcCell = wrapper.findAll('.runtime-rail__cell--device')[0]
+    expect(plcCell?.text()).toContain('PLC')
+    expect(plcCell?.text()).toContain('Unknown · Unknown')
+    expect(plcCell?.text()).not.toContain('Connected')
+  })
+})
