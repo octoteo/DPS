@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Auth;
@@ -18,6 +19,7 @@ internal static partial class PlatformEndpoints
 {
     private const string DpsDatabaseUnavailable = "DpsDatabaseUnavailable";
     private const string IdentityDatabaseUnavailable = "IdentityDatabaseUnavailable";
+    private const string RealtimeDeliveryUnavailable = "RealtimeDeliveryUnavailable";
 
     public static IEndpointRouteBuilder MapPlatformEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -40,6 +42,7 @@ internal static partial class PlatformEndpoints
         IRuntimeProjectionReader projectionReader,
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
+        IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
         UserManager<DpsUser> userManager,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -47,13 +50,20 @@ internal static partial class PlatformEndpoints
         var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
         var business = await businessMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
         var identity = await identityMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        var realtimeDelivery = realtimeDeliveryHealth.GetStatus();
         var currentUser = httpContext.User.Identity?.IsAuthenticated == true
             ? await CreateCurrentUserAsync(httpContext, userManager).ConfigureAwait(false)
             : null;
-        var serviceReady = business.Writable && identity.Writable && projection.ServiceReady;
+        var serviceReady = business.Writable &&
+            identity.Writable &&
+            realtimeDelivery.Ready &&
+            projection.ServiceReady;
         var reasons = projection.OperationalDisabledReasons
             .Concat(business.Writable ? [] : [DpsDatabaseUnavailable])
             .Concat(identity.Writable ? [] : [IdentityDatabaseUnavailable])
+            .Concat(realtimeDelivery.Ready
+                ? []
+                : [realtimeDelivery.DisabledReason ?? RealtimeDeliveryUnavailable])
             .ToArray();
         LogUnavailableDatabase(
             loggerFactory.CreateLogger(typeof(PlatformEndpoints).FullName!),
@@ -84,9 +94,26 @@ internal static partial class PlatformEndpoints
 
     private static async Task<IResult> GetSnapshotAsync(
         IRuntimeProjectionReader projectionReader,
+        IBusinessDatabaseMigrator businessMigrator,
+        IIdentityDatabaseMigrator identityMigrator,
+        IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
         CancellationToken cancellationToken)
     {
         var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var business = await businessMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        var identity = await identityMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+        var realtimeDelivery = realtimeDeliveryHealth.GetStatus();
+        var serviceReady = projection.ServiceReady &&
+            business.Writable &&
+            identity.Writable &&
+            realtimeDelivery.Ready;
+        var disabledReasons = projection.OperationalDisabledReasons
+            .Concat(business.Writable ? [] : [DpsDatabaseUnavailable])
+            .Concat(identity.Writable ? [] : [IdentityDatabaseUnavailable])
+            .Concat(realtimeDelivery.Ready
+                ? []
+                : [realtimeDelivery.DisabledReason ?? RealtimeDeliveryUnavailable])
+            .ToArray();
         var mode = Enum.TryParse<OperatingMode>(projection.OperatingMode, out var parsed)
             ? parsed
             : OperatingMode.Unknown;
@@ -100,9 +127,9 @@ internal static partial class PlatformEndpoints
             projection.GeneratedAt,
             mode,
             runtimeState,
-            projection.ServiceReady,
-            projection.OperationalReady,
-            projection.OperationalDisabledReasons,
+            serviceReady,
+            serviceReady && projection.OperationalReady,
+            disabledReasons,
             [],
             projection.ActiveCommandCount,
             projection.ActiveCommandsTruncated,

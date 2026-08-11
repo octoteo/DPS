@@ -40,6 +40,14 @@ public sealed class ContractManifestTests
         Assert.Equal(1, root.GetProperty("api").GetProperty("routeMajor").GetInt32());
         Assert.Equal("/hubs/runtime", root.GetProperty("realtime").GetProperty("hubPath").GetString());
         Assert.Equal("RuntimeEvent", root.GetProperty("realtime").GetProperty("clientMethod").GetString());
+        var deliveryReadiness = root.GetProperty("realtime").GetProperty("deliveryReadiness");
+        Assert.Equal(
+            "required",
+            deliveryReadiness.GetProperty("bootstrapAndSnapshotProjection").GetString());
+        Assert.True(deliveryReadiness.GetProperty("hubAdmissionRequiresReady").GetBoolean());
+        Assert.True(deliveryReadiness.GetProperty("activeConnectionsRevokedWhenUnready").GetBoolean());
+        Assert.Equal("blocked-503", deliveryReadiness.GetProperty("newCommandsWhenUnready").GetString());
+        Assert.Equal(15_000, deliveryReadiness.GetProperty("staleAfterMilliseconds").GetInt32());
         Assert.Equal(
             "required",
             root.GetProperty("releaseCompatibility").GetProperty("productionReleaseIdMatch").GetString());

@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
 using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.Runtime;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -108,6 +111,61 @@ public sealed class PlatformLifecycleTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
     }
 
+    [Fact]
+    public async Task RealtimeDeliveryFailureDegradesHealthBootstrapAndSnapshot()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRealtimeDeliveryHealthReader>();
+            services.AddSingleton<IRealtimeDeliveryHealthReader, UnavailableRealtimeDeliveryHealth>();
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "delivery-health-operator";
+        const string password = "Delivery-Health-Passw0rd!";
+        await factory.SeedOperatorAsync(userName, password);
+        await SetAntiforgeryAsync(client);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+
+        var bootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.False(bootstrap?.ServiceReady);
+        Assert.False(bootstrap?.OperationalReady);
+        Assert.Contains("RealtimeDeliveryPublishFailed", bootstrap?.OperationalDisabledReasons ?? []);
+        Assert.Equal(
+            HttpStatusCode.ServiceUnavailable,
+            (await client.GetAsync("/health/service-ready")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await client.PostAsync("/hubs/runtime/negotiate?negotiateVersion=1", content: null)).StatusCode);
+
+        await SetAntiforgeryAsync(client);
+        var blockedCommand = new CommandRequest(
+            Guid.NewGuid(),
+            null,
+            "delivery readiness test",
+            DateTimeOffset.UtcNow,
+            JsonSerializer.SerializeToElement(new { probe = "delivery-unready" }));
+        using var blockedResponse = await client.PostAsJsonAsync(
+            "/api/v1/commands/System.Ping",
+            blockedCommand);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, blockedResponse.StatusCode);
+        using var problem = JsonDocument.Parse(await blockedResponse.Content.ReadAsStringAsync());
+        Assert.Equal("RealtimeDeliveryUnavailable", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(
+            "RealtimeDeliveryUnavailable",
+            problem.RootElement.GetProperty("disabledReason").GetString());
+
+        var snapshot = await client.GetFromJsonAsync<RuntimeSnapshotResponse>("/api/v1/runtime/snapshot");
+        Assert.False(snapshot?.ServiceReady);
+        Assert.False(snapshot?.OperationalReady);
+        Assert.Contains("RealtimeDeliveryPublishFailed", snapshot?.OperationalDisabledReasons ?? []);
+    }
+
     private static async Task SetAntiforgeryAsync(HttpClient client)
     {
         var token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
@@ -132,5 +190,17 @@ public sealed class PlatformLifecycleTests
         }
 
         throw new TimeoutException($"Command {commandId} did not reach a terminal state.");
+    }
+
+    private sealed class UnavailableRealtimeDeliveryHealth : IRealtimeDeliveryHealthReader
+    {
+        public RealtimeDeliveryHealth GetStatus() => new(
+            false,
+            null,
+            DateTimeOffset.UtcNow,
+            3,
+            1,
+            false,
+            "RealtimeDeliveryPublishFailed");
     }
 }

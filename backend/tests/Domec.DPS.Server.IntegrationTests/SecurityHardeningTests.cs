@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
@@ -415,6 +416,24 @@ public sealed class SecurityHardeningTests
     }
 
     [Fact]
+    public async Task HubRevalidationAbortsAllConnectionsWhenRealtimeDeliveryIsUnavailable()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRealtimeDeliveryHealthReader>();
+            services.AddSingleton<IRealtimeDeliveryHealthReader, UnavailableRealtimeDeliveryHealth>();
+        });
+        var registry = factory.Services.GetRequiredService<RuntimeHubConnectionRegistry>();
+        var reaper = factory.Services.GetRequiredService<DpsSessionConnectionReaper>();
+        var aborts = 0;
+        registry.Register("delivery-unavailable-1", "user-1", "session-1", () => aborts++);
+        registry.Register("delivery-unavailable-2", "user-2", "session-2", () => aborts++);
+
+        Assert.Equal(2, await reaper.RevalidateOnceAsync());
+        Assert.Equal(2, aborts);
+    }
+
+    [Fact]
     public async Task UnlockRejectsAUserDisabledAfterTheWorkstationWasLocked()
     {
         using var factory = new DpsWebApplicationFactory();
@@ -710,6 +729,18 @@ public sealed class SecurityHardeningTests
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(new IdentitySchemaStatus("unknown", false, SensitiveDiagnostic));
         }
+    }
+
+    private sealed class UnavailableRealtimeDeliveryHealth : IRealtimeDeliveryHealthReader
+    {
+        public RealtimeDeliveryHealth GetStatus() => new(
+            false,
+            null,
+            DateTimeOffset.UtcNow,
+            1,
+            0,
+            false,
+            "RealtimeDeliveryReadFailed");
     }
 
     private sealed class FailingExplicitUpdateUserManager(

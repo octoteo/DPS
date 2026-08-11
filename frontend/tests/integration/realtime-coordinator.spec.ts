@@ -101,6 +101,32 @@ class ReconnectDuringSnapshotQuery extends FakeQuery {
   }
 }
 
+class RecoveringServiceQuery extends FakeQuery {
+  override bootstrap(): Promise<BootstrapResponse> {
+    this.bootstrapCalls += 1
+    const ready = this.bootstrapCalls > 1
+    return Promise.resolve({
+      ...structuredClone(this.bootstrapValue),
+      serviceReady: ready,
+      operationalReady: ready,
+      operationalDisabledReasons: ready ? [] : ['RealtimeDeliveryReadFailed'],
+    })
+  }
+}
+
+class TransientServiceFailureQuery extends FakeQuery {
+  override bootstrap(): Promise<BootstrapResponse> {
+    this.bootstrapCalls += 1
+    const ready = this.bootstrapCalls !== 2
+    return Promise.resolve({
+      ...structuredClone(this.bootstrapValue),
+      serviceReady: ready,
+      operationalReady: ready,
+      operationalDisabledReasons: ready ? [] : ['RealtimeDeliveryPublishFailed'],
+    })
+  }
+}
+
 describe('Realtime Coordinator integration', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
@@ -183,6 +209,58 @@ describe('Realtime Coordinator integration', () => {
     expect(query.snapshotCalls).toBe(0)
     expect(useRuntimeStore().snapshot).toBeNull()
     expect(useRuntimeStore().clientState).toBe('Stale')
+  })
+
+  it('keeps the projection Stale and performs a bounded Bootstrap retry until ServiceReady', async () => {
+    vi.useFakeTimers()
+    const query = new RecoveringServiceQuery()
+    const realtime = new FakeRealtime()
+    const coordinator = new RealtimeCoordinator(query, realtime, [])
+    try {
+      await coordinator.start()
+
+      expect(query.bootstrapCalls).toBe(1)
+      expect(query.snapshotCalls).toBe(0)
+      expect(realtime.handlers).toBeNull()
+      expect(useRuntimeStore().clientState).toBe('Stale')
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(query.bootstrapCalls).toBe(2)
+      expect(query.snapshotCalls).toBe(1)
+      expect(useRuntimeStore().clientState).toBe('Live')
+    } finally {
+      await coordinator.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('recovers when ServiceReady becomes false during an already-connected resync', async () => {
+    vi.useFakeTimers()
+    const query = new TransientServiceFailureQuery()
+    const realtime = new FakeRealtime()
+    const coordinator = new RealtimeCoordinator(query, realtime, [])
+    try {
+      await coordinator.start()
+      expect(useRuntimeStore().clientState).toBe('Live')
+
+      await expect(coordinator.resync('delivery health probe')).resolves.toBe(false)
+      expect(query.bootstrapCalls).toBe(2)
+      expect(useRuntimeStore().clientState).toBe('Stale')
+      expect(realtime.handlers).toBeNull()
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(query.bootstrapCalls).toBe(3)
+      expect(useRuntimeStore().clientState).toBe('Live')
+    } finally {
+      await coordinator.stop()
+      vi.useRealTimers()
+    }
   })
 
   it('replays an event emitted after Hub subscription but before Snapshot completes', async () => {

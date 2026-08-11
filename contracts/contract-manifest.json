@@ -12,7 +12,14 @@
     "hubPath": "/hubs/runtime",
     "clientMethod": "RuntimeEvent",
     "contractVersion": "2.0.0-draft",
-    "generatedSchemas": "generated/realtime"
+    "generatedSchemas": "generated/realtime",
+    "deliveryReadiness": {
+      "bootstrapAndSnapshotProjection": "required",
+      "hubAdmissionRequiresReady": true,
+      "activeConnectionsRevokedWhenUnready": true,
+      "newCommandsWhenUnready": "blocked-503",
+      "staleAfterMilliseconds": 15000
+    }
   },
   "releaseCompatibility": {
     "productionReleaseIdMatch": "required",

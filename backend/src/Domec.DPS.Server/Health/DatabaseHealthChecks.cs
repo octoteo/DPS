@@ -1,3 +1,4 @@
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Identity.Persistence;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -28,6 +29,21 @@ internal sealed class IdentityDatabaseHealthCheck(IIdentityDatabaseMigrator migr
         return status.Writable
             ? HealthCheckResult.Healthy($"Schema {status.Version}")
             : HealthCheckResult.Unhealthy(status.DisabledReason);
+    }
+}
+
+internal sealed class RealtimeDeliveryHealthCheck(IRealtimeDeliveryHealthReader deliveryHealth) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var status = deliveryHealth.GetStatus();
+        return Task.FromResult(status.Ready
+            ? HealthCheckResult.Healthy(
+                $"Last successful cycle {status.LastSuccessfulCycleAt:O}; batch={status.LastBatchSize}")
+            : HealthCheckResult.Unhealthy(status.DisabledReason));
     }
 }
 

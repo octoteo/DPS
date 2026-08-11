@@ -9,6 +9,7 @@
 | RTM-001～005 | 10 | realtime/stores | disconnect、gap、epoch、resync tests |
 | SEC-004～008/011/012 | 22 | auth/api/components | re-auth、anti-forgery、XSS、CSP review |
 | SEC-003/004/013、SAD 22.1 | 22、32 | `AuthClient`、`WorkstationLockOverlay`、`HighRiskConfirmDialog`、Session Store | Server Integration、Auth/Component/Coordinator tests、1366/1920 visual |
+| RTM-001～007、HMI-015/016、NFR-REL | 10、23、27 | `RealtimeCoordinator`、Runtime Store、Status Rail | Delivery Unready → Stale、5s Bootstrap Retry、Snapshot → Live Integration |
 | MIG-UI-001～005 | 23, 30 | modules/simulator | architecture、2D/3D fallback、production scan |
 | NFR-PERF-002/003 | 26 | layout/virtual-table | interaction、10万级分页 projection |
 | NFR-UX-001～003 | 9, 23 | styles/components | 1366/1920、100/125/150%、touch visual |

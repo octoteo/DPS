@@ -48,6 +48,26 @@ internal static class CommandEndpoints
         IProductionCoordinator coordinator,
         CancellationToken cancellationToken)
     {
+        var deliveryAuthorization = await authorizationService.AuthorizeAsync(
+            context.User,
+            resource: null,
+            DpsPolicies.RealtimeDeliveryReady).ConfigureAwait(false);
+        if (!deliveryAuthorization.Succeeded)
+        {
+            return Results.Problem(
+                type: "https://domec.local/problems/RealtimeDeliveryUnavailable",
+                title: "Realtime delivery is unavailable",
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                detail: "New Commands are blocked until durable realtime delivery is healthy.",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = "RealtimeDeliveryUnavailable",
+                    ["correlationId"] = context.TraceIdentifier,
+                    ["disabledReason"] = "RealtimeDeliveryUnavailable",
+                    ["recoveryHint"] = "Wait for ServiceReady and a fresh Bootstrap/Snapshot before retrying.",
+                });
+        }
+
         if (!CommandPermissions.TryGetValue(commandType, out var permission))
         {
             return Results.Problem(

@@ -8,6 +8,7 @@ import type { RealtimeHandlers, RealtimePort } from './realtime-port'
 const maximumBufferedEnvelopes = 1_024
 const defaultInitialEpochRetryDelays = [100, 500, 1_500] as const
 const runtimeReadPermission = 'Production.Read'
+const recoveryBootstrapDelay = 5_000
 
 type SnapshotSynchronizationOutcome = 'Synchronized' | 'EpochMismatch' | 'Superseded' | 'Failed'
 type InitialCycleOutcome = 'Finished' | 'RetryEpoch'
@@ -22,6 +23,7 @@ export class RealtimeCoordinator {
   private connectionGeneration = 0
   private synchronizationCycle = 0
   private streamInvalidationVersion = 0
+  private recoveryTimer: number | null = null
 
   constructor(
     private readonly query: QueryPort,
@@ -31,6 +33,7 @@ export class RealtimeCoordinator {
   ) {}
 
   async start(): Promise<void> {
+    this.clearRecoveryTimer()
     if (this.connected) await this.stop()
     this.stopping = false
     this.connected = false
@@ -107,7 +110,10 @@ export class RealtimeCoordinator {
       }
       await this.disconnectTransport()
       if (isUnauthorized(error) && useSessionStore().status === 'Anonymous') runtime.resetForAnonymous()
-      else runtime.markOffline(error)
+      else {
+        runtime.markOffline(error)
+        this.scheduleRecoveryStart()
+      }
       return 'Finished'
     }
   }
@@ -119,6 +125,7 @@ export class RealtimeCoordinator {
     this.connected = false
     this.acceptingEnvelopes = false
     this.bufferedEnvelopes = []
+    this.clearRecoveryTimer()
     await this.realtime.disconnect()
   }
 
@@ -193,6 +200,11 @@ export class RealtimeCoordinator {
     if (!bootstrap.currentUser) {
       runtime.resetForAnonymous()
       if (wasAuthenticated) this.onSessionInvalidated()
+      return false
+    }
+    if (!bootstrap.serviceReady) {
+      runtime.lockProjection('ServiceReady=false; waiting for Server recovery evidence')
+      this.scheduleRecoveryStart()
       return false
     }
     if (bootstrap.currentUser.requiresPasswordChange) {
@@ -310,8 +322,7 @@ export class RealtimeCoordinator {
       }
 
       runtime.markOffline(new Error('SignalR closed after the Server confirmed an active Session'))
-      await wait(1_000)
-      if (this.isCurrentSynchronization(synchronizationCycle) && !this.stopping) void this.start()
+      if (this.isCurrentSynchronization(synchronizationCycle)) this.scheduleRecoveryStart(1_000)
     } catch (error) {
       if (!this.isCurrentSynchronization(synchronizationCycle)) return
       if (isUnauthorized(error) || session.status === 'Anonymous') {
@@ -395,6 +406,20 @@ export class RealtimeCoordinator {
 
   private canSynchronize(): boolean {
     return !this.stopping && this.connected
+  }
+
+  private scheduleRecoveryStart(delayMs = recoveryBootstrapDelay): void {
+    if (this.stopping || this.recoveryTimer !== null) return
+    this.recoveryTimer = window.setTimeout(() => {
+      this.recoveryTimer = null
+      if (!this.stopping && !this.connected) void this.start()
+    }, delayMs)
+  }
+
+  private clearRecoveryTimer(): void {
+    if (this.recoveryTimer === null) return
+    window.clearTimeout(this.recoveryTimer)
+    this.recoveryTimer = null
   }
 
   private stopWasRequested(): boolean {

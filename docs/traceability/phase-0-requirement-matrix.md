@@ -124,6 +124,7 @@ Phase 0 必须补充每个 Route/Query/Command 的 Permission、Risk Level、Rea
 | Versioned Material | MAT P0、API-001/002/006 | create/query/edit、stale version 409、unique code、Audit/SignalR | P0F-002/008 |
 | Capability Activate + Recipe Publish | CAP/RCP P0、SEC-004 | Manual/permission/reauth/reason、immutable publish、NeedsRevalidation | P0F-005/007/010 |
 | Command + Deterministic Simulator | API/RTM、MIG-UI-004/005、NFR-REL | 202→lifecycle、duplicate/mismatch、Stale block、production exclusion | P0F-002/004/005/006 |
+| Outbox Delivery Ready → Hub Gate → HMI Stale/Recovery | RTM-001～007、HMI-015/016、NFR-REL/OBS | delivery health、Bootstrap/Snapshot、Hub authorization/reaper、bounded retry | P0F-003/004/008A |
 | S1 Exactly-once | INS、TCP、REC、NFR-REL/OBS | ReqSeq dedup、quality/freshness、Tx A/outbox/ack/Tx B、crash recovery | P0F-006/008/010/011 |
 
 ## 7. Phase 0 Exit Review

@@ -133,6 +133,11 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser();
         policy.AddRequirements(new RecentReauthenticationRequirement());
     });
+    options.AddPolicy(DpsPolicies.RealtimeDeliveryReady, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.AddRequirements(new RealtimeDeliveryReadyRequirement());
+    });
     foreach (var permission in Permissions.All)
     {
         options.AddPolicy(permission, policy =>
@@ -145,11 +150,13 @@ builder.Services.AddAuthorization(options =>
     }
 });
 builder.Services.AddSingleton<IAuthorizationHandler, RecentReauthenticationHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, RealtimeDeliveryReadyHandler>();
 
 builder.Services.AddHealthChecks()
     .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"])
     .AddCheck<BusinessDatabaseHealthCheck>("dps-database", tags: ["ready"])
     .AddCheck<IdentityDatabaseHealthCheck>("identity-database", tags: ["ready"])
+    .AddCheck<RealtimeDeliveryHealthCheck>("realtime-delivery", tags: ["ready"])
     .AddCheck<OperationalHealthCheck>("operational", tags: ["operational"]);
 
 var app = builder.Build();
@@ -190,7 +197,10 @@ app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {
         options.CloseOnAuthenticationExpiration = true;
     })
-    .RequireAuthorization(Permissions.ProductionRead, DpsPolicies.PasswordChanged);
+    .RequireAuthorization(
+        Permissions.ProductionRead,
+        DpsPolicies.PasswordChanged,
+        DpsPolicies.RealtimeDeliveryReady);
 app.MapFallbackToFile("index.html");
 
 await InitializeDatabasesAsync(app.Services, app.Lifetime.ApplicationStopping);

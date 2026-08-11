@@ -32,6 +32,9 @@ public sealed class CommandRecoveryTests
         await host.StartAsync();
         await stopping.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(lifetime.ApplicationStopping.IsCancellationRequested);
+        var deliveryHealth = host.Services.GetRequiredService<IRealtimeDeliveryHealthReader>().GetStatus();
+        Assert.False(deliveryHealth.Ready);
+        Assert.Equal("RealtimeDeliveryInvariantViolated", deliveryHealth.DisabledReason);
         await host.StopAsync(CancellationToken.None);
     }
 
@@ -74,6 +77,11 @@ public sealed class CommandRecoveryTests
             Assert.True(publisher.Delivered.TryDequeue(out var notification));
             Assert.Equal(command.Id, notification.CommandId);
             Assert.Equal(ProductionCommandStatus.Unknown, notification.State);
+            using var healthTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!host.Services.GetRequiredService<IRealtimeDeliveryHealthReader>().GetStatus().Ready)
+            {
+                await Task.Delay(10, healthTimeout.Token);
+            }
         }
         finally
         {

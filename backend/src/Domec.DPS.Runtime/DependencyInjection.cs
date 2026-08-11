@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Projection;
@@ -24,6 +25,10 @@ public static class DependencyInjection
                 "OutboxBatchSize must be between 1 and 1024.")
             .Validate(options => options.OutboxPollIntervalMilliseconds is >= 10 and <= 5000,
                 "OutboxPollIntervalMilliseconds must be between 10 and 5000.")
+            .Validate(
+                options => options.OutboxHealthStaleAfterMilliseconds is >= 1000 and <= 60000 &&
+                    options.OutboxHealthStaleAfterMilliseconds >= options.OutboxPollIntervalMilliseconds * 2,
+                "OutboxHealthStaleAfterMilliseconds must be 1000..60000 and at least twice the poll interval.")
             .ValidateOnStart();
 
         services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
@@ -37,6 +42,9 @@ public static class DependencyInjection
         services.AddSingleton<IProductionCoordinator>(provider => provider.GetRequiredService<ProductionCoordinator>());
         services.AddHostedService(provider => provider.GetRequiredService<ProductionCoordinator>());
         services.AddHostedService<CommandExecutionWorker>();
+        services.AddSingleton<RealtimeDeliveryHealthState>();
+        services.AddSingleton<IRealtimeDeliveryHealthReader>(
+            provider => provider.GetRequiredService<RealtimeDeliveryHealthState>());
         services.AddHostedService<RealtimeOutboxDispatcher>();
 
         services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();

@@ -42,6 +42,7 @@
 - [ ] Data Protection Key/数据库目录的可执行 ACL 安装与启动校验。
 - [x] Durable Outbox 投递/重试、ServerEpoch supersede、Accepted/Executing 启动恢复为 Unknown、内部 Outcome 背压与故障注入测试。
 - [x] `dps.db`/`identity.db` Readiness 使用事务回滚写探针，磁盘只读或写权限丢失不得误报 Writable。
+- [x] Realtime Outbox Delivery Health 纳入 Health/Bootstrap/Snapshot/Hub Gate，HMI 在恢复前保持 Stale。
 
 ### Phase 2 — Industrial Shell 与认证
 
@@ -75,8 +76,8 @@
 
 ## 当前工程证据（2026-08-11）
 
-- Backend：24 个项目可在锁定依赖模式还原；185 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
-- Frontend：37 个 Unit/Component test、22 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
+- Backend：24 个项目可在锁定依赖模式还原；188 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
+- Frontend：37 个 Unit/Component test、24 个 Integration test 通过；typecheck、ESLint、Stylelint、Prettier 与 Development artifact scan 通过。
 - Release：Engineering Smoke 已验证 HMI/Server/Updater/KioskLauncher、394 项 SHA256 manifest、ReleaseId/ContractVersion/ArtifactClass 一致性与 `dist → wwwroot` 映射。
 - Reference：RC3 69 文件、11,084,672 bytes 与源目录 SHA256 比对通过。
 

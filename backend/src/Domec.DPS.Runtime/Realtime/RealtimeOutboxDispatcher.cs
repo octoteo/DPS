@@ -13,6 +13,7 @@ internal sealed class RealtimeOutboxDispatcher(
     IRuntimeVersionClock versionClock,
     TimeProvider timeProvider,
     IOptions<RuntimeOptions> options,
+    RealtimeDeliveryHealthState deliveryHealth,
     IHostApplicationLifetime applicationLifetime,
     ILogger<RealtimeOutboxDispatcher> logger) : BackgroundService
 {
@@ -45,12 +46,14 @@ internal sealed class RealtimeOutboxDispatcher(
         }
         catch (InvalidDataException exception)
         {
+            deliveryHealth.MarkFailedCycle("RealtimeDeliveryInvariantViolated");
             RuntimeLog.OutboxInvariantViolated(logger, exception);
             applicationLifetime.StopApplication();
             return false;
         }
         catch (Exception exception)
         {
+            deliveryHealth.MarkFailedCycle("RealtimeDeliveryReadFailed");
             RuntimeLog.OutboxReadFailed(logger, exception);
             return false;
         }
@@ -71,6 +74,7 @@ internal sealed class RealtimeOutboxDispatcher(
             }
             catch (Exception exception)
             {
+                deliveryHealth.MarkFailedCycle("RealtimeDeliveryPublishFailed");
                 RuntimeLog.OutboxPublishFailed(
                     logger,
                     item.EventId,
@@ -97,6 +101,9 @@ internal sealed class RealtimeOutboxDispatcher(
             }
         }
 
+        deliveryHealth.MarkSuccessfulCycle(
+            pending.Count,
+            pending.Count == options.Value.OutboxBatchSize);
         return pending.Count > 0;
     }
 

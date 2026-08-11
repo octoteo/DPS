@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Contracts;
 using Domec.DPS.Identity.Sessions;
 using Domec.DPS.Server.Security;
@@ -8,6 +9,7 @@ namespace Domec.DPS.Server.Hubs;
 internal sealed partial class DpsSessionConnectionReaper(
     RuntimeHubConnectionRegistry connections,
     IServiceScopeFactory scopeFactory,
+    IRealtimeDeliveryHealthReader deliveryHealth,
     TimeProvider timeProvider,
     ILogger<DpsSessionConnectionReaper> logger) : BackgroundService
 {
@@ -16,6 +18,16 @@ internal sealed partial class DpsSessionConnectionReaper(
     internal async Task<int> RevalidateOnceAsync(CancellationToken cancellationToken = default)
     {
         var aborted = 0;
+        if (!deliveryHealth.GetStatus().Ready)
+        {
+            foreach (var connection in connections.Snapshot())
+            {
+                aborted += connections.AbortConnection(connection.ConnectionId) ? 1 : 0;
+            }
+
+            return aborted;
+        }
+
         foreach (var group in connections.Snapshot().GroupBy(
             connection => new { connection.UserId, connection.SessionId }))
         {

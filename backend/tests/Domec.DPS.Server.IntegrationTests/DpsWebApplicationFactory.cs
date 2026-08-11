@@ -67,6 +67,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Runtime:ExecutionQueueCapacity"] = "8",
                 ["Runtime:OutboxBatchSize"] = "64",
                 ["Runtime:OutboxPollIntervalMilliseconds"] = "10",
+                ["Runtime:OutboxHealthStaleAfterMilliseconds"] = "1000",
                 ["Security:TransportMode"] = "HttpLan",
                 ["Security:DataProtectionKeysPath"] = Path.Combine(_directory, "data-protection-keys"),
             };

@@ -11,4 +11,6 @@ public sealed class RuntimeOptions
     public int OutboxBatchSize { get; init; } = 128;
 
     public int OutboxPollIntervalMilliseconds { get; init; } = 50;
+
+    public int OutboxHealthStaleAfterMilliseconds { get; init; } = 15_000;
 }
