@@ -1,5 +1,7 @@
+using Domec.DPS.Application.Auditing;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
+using Domec.DPS.Persistence.SqlSugar.Auditing;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Microsoft.Extensions.Configuration;
@@ -41,6 +43,7 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<ICommandStore, SqlSugarCommandStore>();
+        services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IRealtimeOutboxStore, SqlSugarRealtimeOutboxStore>();
         services.AddSingleton<IBusinessDatabaseMigrator, BusinessDatabaseMigrator>();
         return services;

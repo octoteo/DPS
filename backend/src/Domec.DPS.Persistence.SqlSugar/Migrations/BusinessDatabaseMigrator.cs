@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0002";
+    public const string CurrentVersion = "0003";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -34,6 +34,7 @@ internal sealed class BusinessDatabaseMigrator(
     private static readonly string[] RequiredIndexes =
     [
         "ix_command_records_status_updated",
+        "ix_command_records_audit_updated",
         "ix_outbox_events_unpublished",
         "ux_outbox_events_epoch_sequence",
         "ix_outbox_events_epoch_pending",
@@ -81,7 +82,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON outbox_events(published_at, occurred_at);
             """),
         new(
-            CurrentVersion,
+            "0002",
             "Add durable realtime delivery cursor",
             """
             ALTER TABLE outbox_events ADD COLUMN server_epoch TEXT NULL;
@@ -94,6 +95,13 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_outbox_events_epoch_pending
             ON outbox_events(server_epoch, published_at, stream_sequence);
+            """),
+        new(
+            CurrentVersion,
+            "Add stable command audit pagination index",
+            """
+            CREATE INDEX IF NOT EXISTS ix_command_records_audit_updated
+            ON command_records(updated_at DESC, command_id DESC);
             """),
     ];
 

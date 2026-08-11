@@ -117,17 +117,17 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         var database = provider.GetRequiredService<ISqlSugarClient>();
         var historyBefore = database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;");
         var appliedAtBefore = database.Ado.GetString(
-            "SELECT applied_at FROM schema_history WHERE version = '0002';");
+            "SELECT applied_at FROM schema_history WHERE version = '0003';");
         await migrator.ValidateAsync(CancellationToken.None);
 
         Assert.Equal(historyBefore, database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;"));
         Assert.Equal(17_000, database.Ado.GetInt("PRAGMA busy_timeout;"));
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
-        Assert.Equal("0002", status.Version);
+        Assert.Equal("0003", status.Version);
         Assert.Equal(
             appliedAtBefore,
-            database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0002';"));
+            database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0003';"));
     }
 
     [Fact]
@@ -161,13 +161,13 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
         var database = provider.GetRequiredService<ISqlSugarClient>();
-        database.Ado.ExecuteCommand("DELETE FROM schema_history WHERE version = '0002';");
+        database.Ado.ExecuteCommand("DELETE FROM schema_history WHERE version = '0003';");
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("missing required migration 0002", exception.Message);
-        Assert.Equal(0, database.Ado.GetInt("SELECT COUNT(*) FROM schema_history WHERE version = '0002';"));
+        Assert.Contains("missing required migration 0003", exception.Message);
+        Assert.Equal(0, database.Ado.GetInt("SELECT COUNT(*) FROM schema_history WHERE version = '0003';"));
     }
 
     [Fact]

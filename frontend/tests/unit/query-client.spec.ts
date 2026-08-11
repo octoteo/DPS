@@ -6,23 +6,27 @@ import { QueryClient } from '@/api/query-client'
 class RecordingHttp implements HttpPort {
   readonly paths: string[] = []
 
+  constructor(private readonly response?: unknown) {}
+
   request<T>(path: `/${string}`, schema: ZodType<T>): Promise<T> {
     this.paths.push(path)
     return Promise.resolve(
-      schema.parse({
-        apiContractVersion: __CONTRACT_VERSION__,
-        realtimeContractVersion: __CONTRACT_VERSION__,
-        serverReleaseId: __HMI_RELEASE_ID__,
-        hmiReleaseId: __HMI_RELEASE_ID__,
-        schemaVersions: { dps: '1', identity: '1' },
-        serverEpoch: 'EPOCH-QUERY-1',
-        runtimeState: 'Maintenance',
-        serviceReady: true,
-        operationalReady: false,
-        operationalDisabledReasons: ['TODO_SITE_CONFIRMATION'],
-        currentUser: null,
-        serverTime: '2026-08-11T00:00:00.000Z',
-      }),
+      schema.parse(
+        this.response ?? {
+          apiContractVersion: __CONTRACT_VERSION__,
+          realtimeContractVersion: __CONTRACT_VERSION__,
+          serverReleaseId: __HMI_RELEASE_ID__,
+          hmiReleaseId: __HMI_RELEASE_ID__,
+          schemaVersions: { dps: '1', identity: '1' },
+          serverEpoch: 'EPOCH-QUERY-1',
+          runtimeState: 'Maintenance',
+          serviceReady: true,
+          operationalReady: false,
+          operationalDisabledReasons: ['TODO_SITE_CONFIRMATION'],
+          currentUser: null,
+          serverTime: '2026-08-11T00:00:00.000Z',
+        },
+      ),
     )
   }
 }
@@ -49,5 +53,35 @@ describe('Query Client contract gates', () => {
       queryType: 'RecipeList',
     })
     expect(http.paths).toEqual([])
+  })
+
+  it('requests sanitized Command audit history with bounded Server pagination', async () => {
+    const http = new RecordingHttp({
+      items: [
+        {
+          commandId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          commandType: 'System.Ping',
+          state: 'Completed',
+          actorUserId: 'user-1',
+          reason: 'diagnostic reason',
+          expectedVersion: null,
+          version: 3,
+          createdAt: '2026-08-11T00:00:00.000Z',
+          updatedAt: '2026-08-11T00:00:01.000Z',
+          correlationId: 'correlation-1',
+          failureCode: null,
+        },
+      ],
+      page: 2,
+      pageSize: 200,
+      total: 201,
+    })
+    const client = new QueryClient(http)
+
+    await expect(client.commandAudit({ page: 2.9, pageSize: 999 })).resolves.toMatchObject({
+      page: 2,
+      total: 201,
+    })
+    expect(http.paths).toEqual(['/api/v1/audit/commands?page=2&pageSize=200'])
   })
 })

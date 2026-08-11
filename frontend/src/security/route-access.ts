@@ -26,7 +26,7 @@ export const ROUTE_ACCESS = {
   '/alarms': policy(PERMISSIONS.alarmRead, true, true, 'ReadProjection'),
   '/traceability': policy(PERMISSIONS.traceRead, true, true, 'PlaceholderDisabled'),
   '/reports': policy(PERMISSIONS.reportRead, true, true, 'ReadProjection'),
-  '/audit': policy(PERMISSIONS.auditRead, true, true, 'PlaceholderDisabled'),
+  '/audit': policy(PERMISSIONS.auditRead, true, true, 'ReadProjection'),
   '/profile': policy(null, true, true, 'PlaceholderDisabled'),
   '/system/users': policy(PERMISSIONS.userManage, true, true, 'PlaceholderDisabled'),
   '/system/roles': policy(PERMISSIONS.roleManage, true, true, 'PlaceholderDisabled'),

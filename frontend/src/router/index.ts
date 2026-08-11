@@ -100,8 +100,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/audit',
-    component: () => import('@/modules/common/ProjectionTableView.vue'),
-    props: { module: 'audit' },
+    component: () => import('@/modules/audit/AuditView.vue'),
     meta: accessMeta('/audit', '审计日志', true),
   },
   {

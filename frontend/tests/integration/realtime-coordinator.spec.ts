@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { QueryPort } from '@/api/query-client'
+import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import { RealtimeEnvelopeSchema } from '@/contracts/schemas'
@@ -32,6 +33,10 @@ class FakeQuery implements QueryPort {
   }
 
   recipes(): Promise<PagedResult<RecipeSummary>> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  commandAudit(): Promise<PagedResult<CommandAuditItem>> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
   }
 }

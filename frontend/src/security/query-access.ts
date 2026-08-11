@@ -17,6 +17,7 @@ export const QUERY_POLICIES = {
   Bootstrap: query('/api/v1/bootstrap', null, 'Active', true, 'None'),
   RuntimeSnapshot: query('/api/v1/runtime/snapshot', PERMISSIONS.productionRead, 'Active', true, 'None'),
   CommandStatus: query('/api/v1/commands/{commandId}', null, 'Active', true, 'None'),
+  CommandAuditHistory: query('/api/v1/audit/commands', PERMISSIONS.auditRead, 'Active', true, 'Server'),
   MaterialList: query('/api/v1/materials', PERMISSIONS.materialRead, 'PlannedDisabled', true, 'Server'),
   RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'PlannedDisabled', true, 'Server'),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>

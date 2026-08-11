@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "1.0.0-draft.1",
+  "matrixVersion": "1.0.0-draft.2",
   "contractVersion": "2.0.0-draft",
   "status": "draft",
   "updatedAt": "2026-08-11",
@@ -35,7 +35,7 @@
     { "path": "/alarms", "permission": "Alarm.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/traceability", "permission": "Trace.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
     { "path": "/reports", "permission": "Report.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
-    { "path": "/audit", "permission": "Audit.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
+    { "path": "/audit", "permission": "Audit.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/profile", "permission": null, "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
     { "path": "/system/users", "permission": "User.Manage", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
     { "path": "/system/roles", "permission": "Role.Manage", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
@@ -53,6 +53,7 @@
     { "queryType": "Bootstrap", "method": "GET", "path": "/api/v1/bootstrap", "permission": null, "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "RuntimeSnapshot", "method": "GET", "path": "/api/v1/runtime/snapshot", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "CommandStatus", "method": "GET", "path": "/api/v1/commands/{commandId}", "permission": null, "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "CommandAuditHistory", "method": "GET", "path": "/api/v1/audit/commands", "permission": "Audit.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "MaterialList", "method": "GET", "path": "/api/v1/materials", "permission": "Material.Read", "implementation": "PlannedDisabled", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "RecipeList", "method": "GET", "path": "/api/v1/recipes", "permission": "Recipe.Read", "implementation": "PlannedDisabled", "allowsOperationalNotReady": true, "pagination": "Server" }
   ],

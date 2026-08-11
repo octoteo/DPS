@@ -1,8 +1,10 @@
 import type { PagedResult } from '@/contracts/common'
+import type { CommandAuditItem } from '@/contracts/audit'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import {
   BootstrapResponseSchema,
+  CommandAuditItemSchema,
   MaterialSchema,
   PagedResultSchema,
   RecipeSummarySchema,
@@ -21,6 +23,7 @@ export interface QueryPort {
   runtimeSnapshot(): Promise<RuntimeSnapshot>
   materials(request?: PageRequest): Promise<PagedResult<Material>>
   recipes(request?: PageRequest): Promise<PagedResult<RecipeSummary>>
+  commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
 }
 
 export class QueryClient implements QueryPort {
@@ -46,6 +49,14 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       pagePath('/api/v1/recipes', request),
       PagedResultSchema(RecipeSummarySchema),
+    )
+  }
+
+  async commandAudit(request: PageRequest = {}): Promise<PagedResult<CommandAuditItem>> {
+    assertQueryActive('CommandAuditHistory')
+    return await this.http.request(
+      pagePath('/api/v1/audit/commands', request),
+      PagedResultSchema(CommandAuditItemSchema),
     )
   }
 }

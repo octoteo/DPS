@@ -242,6 +242,22 @@ export const CommandStatusSchema = z.object({
   failureDetail: z.string().nullable(),
 })
 
+export const CommandAuditItemSchema = z
+  .object({
+    commandId: nonEmptyText,
+    commandType: nonEmptyText,
+    state: CommandStateSchema,
+    actorUserId: nonEmptyText,
+    reason: z.string().nullable(),
+    expectedVersion: version.nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    correlationId: nonEmptyText,
+    failureCode: z.string().nullable(),
+  })
+  .strict()
+
 const envelopeMetadata = {
   serverEpoch: nonEmptyText,
   snapshotVersion: version,

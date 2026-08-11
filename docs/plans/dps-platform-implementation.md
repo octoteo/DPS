@@ -55,6 +55,7 @@
 ### Phase 3～7 — 业务与设备
 
 - [ ] Read-only Overview/Alarm/Trace/Report/Audit/Observability。
+  - [x] Command Audit History：`Audit.Read`、SqlSugar Server Pagination、敏感字段排除与 Vue 只读页。
 - [ ] Material、Capability、Recipe、ProductionPallet 与版本并发。
 - [ ] Logical Device、Diagnostics、Manual/Jog Watchdog。
 - [ ] Versioned 1973×532 SVG 2D 和可选 Three.js 3D。

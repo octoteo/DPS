@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import StatusTag from '@/components/StatusTag.vue'
 
-const props = defineProps<{ module: 'batches' | 'traceability' | 'audit' }>()
+const props = defineProps<{ module: 'batches' | 'traceability' }>()
 
 const labels = {
   batches: { title: '批次', contract: 'Batch Query Contract' },
   traceability: { title: '追溯', contract: 'Traceability Query Contract' },
-  audit: { title: '审计日志', contract: 'Audit Query Contract' },
 } as const
 </script>
 

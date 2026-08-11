@@ -39,6 +39,7 @@ Authentication
 | `/pallets` | `Pallet.Read` | 可访问 | Read Projection / Contract Pending |
 | `/batches` | `Batch.Read` | 可访问 | PlaceholderDisabled |
 | `/reports` | `Report.Read` | 可访问 | Read Projection |
+| `/audit` | `Audit.Read` | 可访问 | Command Audit Read Projection |
 | `/devices` | `Device.Read` | 可访问 | Read Projection |
 | `/manual` | `Device.Control` | 不可执行 | PlaceholderDisabled |
 | `/diagnostics` | `Device.Debug` | 可访问 | Read Projection |
@@ -55,6 +56,7 @@ Authentication
 | `Bootstrap` | `GET /api/v1/bootstrap` | Optional Session | Active | 匿名响应不得泄露内部诊断细节 |
 | `RuntimeSnapshot` | `GET /api/v1/runtime/snapshot` | `Production.Read` | Active | OperationalReady=false 时仍可读 |
 | `CommandStatus` | `GET /api/v1/commands/{commandId}` | Owner 或该 Command Permission | Active | Locked/首次改密 Session 禁止对账 |
+| `CommandAuditHistory` | `GET /api/v1/audit/commands` | `Audit.Read` | Active | Server Pagination；列表排除 Payload 与原始 FailureDetail；OperationalReady=false 仍可读 |
 | `MaterialList` | `GET /api/v1/materials` | `Material.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 | `RecipeList` | `GET /api/v1/recipes` | `Recipe.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 

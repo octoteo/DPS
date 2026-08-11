@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { BootstrapResponseSchema, RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
+import {
+  BootstrapResponseSchema,
+  CommandAuditItemSchema,
+  RealtimeEnvelopeSchema,
+  RuntimeSnapshotSchema,
+} from '@/contracts/schemas'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
 
 describe('runtime Contract validation', () => {
@@ -44,5 +49,26 @@ describe('runtime Contract validation', () => {
       RuntimeSnapshotSchema.safeParse(makeSnapshot({ activeCommandCount: 1, activeCommandsTruncated: true }))
         .success,
     ).toBe(true)
+  })
+
+  it('rejects sensitive fields from the Command audit list Contract', () => {
+    const item = {
+      commandId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      commandType: 'System.Ping',
+      state: 'Completed',
+      actorUserId: 'user-1',
+      reason: null,
+      expectedVersion: null,
+      version: 3,
+      createdAt: '2026-08-11T00:00:00.000Z',
+      updatedAt: '2026-08-11T00:00:01.000Z',
+      correlationId: 'correlation-1',
+      failureCode: null,
+    }
+    expect(CommandAuditItemSchema.safeParse(item).success).toBe(true)
+    expect(CommandAuditItemSchema.safeParse({ ...item, payloadJson: '{"secret":true}' }).success).toBe(false)
+    expect(CommandAuditItemSchema.safeParse({ ...item, failureDetail: 'raw device response' }).success).toBe(
+      false,
+    )
   })
 })

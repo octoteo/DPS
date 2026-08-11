@@ -12,6 +12,7 @@ import type {
   UnlockWorkstationRequest,
 } from '@/contracts/auth'
 import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
+import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
@@ -232,6 +233,10 @@ class SimulatorQuery implements QueryPort {
 
   recipes(): Promise<PagedResult<RecipeSummary>> {
     return Promise.resolve({ items: structuredClone(recipes), page: 1, pageSize: 50, total: recipes.length })
+  }
+
+  commandAudit(): Promise<PagedResult<CommandAuditItem>> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
   }
 }
 
