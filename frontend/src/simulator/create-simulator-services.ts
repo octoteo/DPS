@@ -14,6 +14,7 @@ import type {
 import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
+import type { RuntimeObservability } from '@/contracts/observability'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
@@ -237,6 +238,38 @@ class SimulatorQuery implements QueryPort {
 
   commandAudit(): Promise<PagedResult<CommandAuditItem>> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  runtimeObservability(): Promise<RuntimeObservability> {
+    return Promise.resolve({
+      serverEpoch: epoch,
+      snapshotVersion: this.state.snapshot.snapshotVersion,
+      lastStreamSeq: this.state.snapshot.lastStreamSeq,
+      generatedAt: this.state.snapshot.generatedAt,
+      operatingMode: this.state.snapshot.operatingMode,
+      runtimeState: this.state.snapshot.runtimeState,
+      serviceReady: true,
+      operationalReady: false,
+      disabledReasons: ['SIMULATOR_NOT_PRODUCTION'],
+      dpsDatabase: { schemaVersion: 'simulator', writable: true, disabledReason: null },
+      identityDatabase: { schemaVersion: 'simulator', writable: true, disabledReason: null },
+      realtimeDelivery: {
+        ready: true,
+        lastSuccessfulCycleAt: timestamp,
+        lastAttemptAt: timestamp,
+        consecutiveFailures: 0,
+        lastBatchSize: 0,
+        lastBatchSaturated: false,
+        disabledReason: null,
+      },
+      process: {
+        startedAt: timestamp,
+        uptime: '00:00:00',
+        workingSetBytes: 0,
+        managedHeapBytes: 0,
+        threadCount: 0,
+      },
+    })
   }
 }
 

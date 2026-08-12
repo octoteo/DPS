@@ -56,6 +56,7 @@
 
 - [ ] Read-only Overview/Alarm/Trace/Report/Audit/Observability。
   - [x] Command Audit History：`Audit.Read`、SqlSugar Server Pagination、敏感字段排除与 Vue 只读页。
+  - [x] Runtime Observability：`Device.Read`、Runtime/Realtime/双库/进程资源只读诊断与敏感字段排除。
 - [ ] Material、Capability、Recipe、ProductionPallet 与版本并发。
 - [ ] Logical Device、Diagnostics、Manual/Jog Watchdog。
 - [ ] Versioned 1973×532 SVG 2D 和可选 Three.js 3D。

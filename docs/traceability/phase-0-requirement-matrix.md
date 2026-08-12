@@ -123,6 +123,7 @@ Phase 0 必须补充每个 Route/Query/Command 的 Permission、Risk Level、Rea
 | Persisted Session → Revoke/Expiry/Permission Downgrade | SEC-004/005/013、SAD 22.1/22.2 | `identity.db.sessions`、Cookie validation、SecurityStamp、Hub revalidation、restart/replay | P0F-002/007/008 |
 | Command Queue Saturation → Outcome Persistence | API-001/005、NFR-REL-001、SAD 20/21 | ADR-0007、bounded execution backpressure、Outcome direct consistency gate、retry without re-execution | P0F-001/004/006 |
 | Command Audit History | HMI-011、API-003/004/006、SEC-014 | `Audit.Read`、Server pagination、sanitized list DTO、SqlSugar ordering index、API/Contract/Component tests | P0F-002/007/008 |
+| Runtime Observability | NFR-OBS-001/002、NFR-MNT-002、REC-009 | `Device.Read`、Runtime cursor、Realtime delivery、双库 writable/schema、进程资源、sanitized Contract | P0F-002/003/008 |
 | Versioned Material | MAT P0、API-001/002/006 | create/query/edit、stale version 409、unique code、Audit/SignalR | P0F-002/008 |
 | Capability Activate + Recipe Publish | CAP/RCP P0、SEC-004 | Manual/permission/reauth/reason、immutable publish、NeedsRevalidation | P0F-005/007/010 |
 | Command + Deterministic Simulator | API/RTM、MIG-UI-004/005、NFR-REL | 202→lifecycle、duplicate/mismatch、Stale block、production exclusion | P0F-002/004/005/006 |

@@ -1,5 +1,6 @@
 import type { PagedResult } from '@/contracts/common'
 import type { CommandAuditItem } from '@/contracts/audit'
+import type { RuntimeObservability } from '@/contracts/observability'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import {
@@ -8,6 +9,7 @@ import {
   MaterialSchema,
   PagedResultSchema,
   RecipeSummarySchema,
+  RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
 import type { HttpPort } from './http-client'
@@ -24,6 +26,7 @@ export interface QueryPort {
   materials(request?: PageRequest): Promise<PagedResult<Material>>
   recipes(request?: PageRequest): Promise<PagedResult<RecipeSummary>>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
+  runtimeObservability(): Promise<RuntimeObservability>
 }
 
 export class QueryClient implements QueryPort {
@@ -58,6 +61,11 @@ export class QueryClient implements QueryPort {
       pagePath('/api/v1/audit/commands', request),
       PagedResultSchema(CommandAuditItemSchema),
     )
+  }
+
+  async runtimeObservability(): Promise<RuntimeObservability> {
+    assertQueryActive('RuntimeObservability')
+    return await this.http.request('/api/v1/observability/runtime', RuntimeObservabilitySchema)
   }
 }
 

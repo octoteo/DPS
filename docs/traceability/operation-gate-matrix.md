@@ -57,6 +57,7 @@ Authentication
 | `RuntimeSnapshot` | `GET /api/v1/runtime/snapshot` | `Production.Read` | Active | OperationalReady=false 时仍可读 |
 | `CommandStatus` | `GET /api/v1/commands/{commandId}` | Owner 或该 Command Permission | Active | Locked/首次改密 Session 禁止对账 |
 | `CommandAuditHistory` | `GET /api/v1/audit/commands` | `Audit.Read` | Active | Server Pagination；列表排除 Payload 与原始 FailureDetail；OperationalReady=false 仍可读 |
+| `RuntimeObservability` | `GET /api/v1/observability/runtime` | `Device.Read` | Active | Runtime/Delivery/DB/Process 只读诊断；排除路径、连接串、NodeId 与原始帧；OperationalReady=false 仍可读 |
 | `MaterialList` | `GET /api/v1/materials` | `Material.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 | `RecipeList` | `GET /api/v1/recipes` | `Recipe.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 

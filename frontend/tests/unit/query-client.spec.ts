@@ -84,4 +84,47 @@ describe('Query Client contract gates', () => {
     })
     expect(http.paths).toEqual(['/api/v1/audit/commands?page=2&pageSize=200'])
   })
+
+  it('requests the active Runtime Observability Contract', async () => {
+    const http = new RecordingHttp({
+      serverEpoch: 'epoch-observability-1',
+      snapshotVersion: 4,
+      lastStreamSeq: 3,
+      generatedAt: '2026-08-12T00:00:00.000Z',
+      operatingMode: 'Automatic',
+      runtimeState: 'Ready',
+      serviceReady: true,
+      operationalReady: false,
+      disabledReasons: ['TODO_SITE_CONFIRMATION'],
+      dpsDatabase: { schemaVersion: '0003', writable: true, disabledReason: null },
+      identityDatabase: {
+        schemaVersion: '20260811021020_PersistedSessions',
+        writable: true,
+        disabledReason: null,
+      },
+      realtimeDelivery: {
+        ready: true,
+        lastSuccessfulCycleAt: '2026-08-12T00:00:00.000Z',
+        lastAttemptAt: '2026-08-12T00:00:00.000Z',
+        consecutiveFailures: 0,
+        lastBatchSize: 0,
+        lastBatchSaturated: false,
+        disabledReason: null,
+      },
+      process: {
+        startedAt: '2026-08-12T00:00:00.000Z',
+        uptime: '00:05:00',
+        workingSetBytes: 1024,
+        managedHeapBytes: 512,
+        threadCount: 8,
+      },
+    })
+    const client = new QueryClient(http)
+
+    await expect(client.runtimeObservability()).resolves.toMatchObject({
+      serverEpoch: 'epoch-observability-1',
+      dpsDatabase: { schemaVersion: '0003' },
+    })
+    expect(http.paths).toEqual(['/api/v1/observability/runtime'])
+  })
 })

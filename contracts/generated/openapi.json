@@ -501,6 +501,31 @@
           }
         }
       }
+    },
+    "/api/v1/observability/runtime": {
+      "get": {
+        "tags": [
+          "Observability"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservabilityResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1179,6 +1204,101 @@
           }
         }
       },
+      "ObservabilityDatabaseResponse": {
+        "required": [
+          "schemaVersion",
+          "writable",
+          "disabledReason"
+        ],
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          },
+          "disabledReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ObservabilityResponse": {
+        "required": [
+          "serverEpoch",
+          "snapshotVersion",
+          "lastStreamSeq",
+          "generatedAt",
+          "operatingMode",
+          "runtimeState",
+          "serviceReady",
+          "operationalReady",
+          "disabledReasons",
+          "dpsDatabase",
+          "identityDatabase",
+          "realtimeDelivery",
+          "process"
+        ],
+        "type": "object",
+        "properties": {
+          "serverEpoch": {
+            "type": "string"
+          },
+          "snapshotVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lastStreamSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operatingMode": {
+            "$ref": "#/components/schemas/OperatingMode"
+          },
+          "runtimeState": {
+            "$ref": "#/components/schemas/RuntimeState"
+          },
+          "serviceReady": {
+            "type": "boolean"
+          },
+          "operationalReady": {
+            "type": "boolean"
+          },
+          "disabledReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dpsDatabase": {
+            "$ref": "#/components/schemas/ObservabilityDatabaseResponse"
+          },
+          "identityDatabase": {
+            "$ref": "#/components/schemas/ObservabilityDatabaseResponse"
+          },
+          "realtimeDelivery": {
+            "$ref": "#/components/schemas/RealtimeDeliveryResponse"
+          },
+          "process": {
+            "$ref": "#/components/schemas/ProcessResourceResponse"
+          }
+        }
+      },
       "OperatingMode": {
         "enum": [
           "Unknown",
@@ -1217,6 +1337,106 @@
             ]
           },
           "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ProcessResourceResponse": {
+        "required": [
+          "startedAt",
+          "uptime",
+          "workingSetBytes",
+          "managedHeapBytes",
+          "threadCount"
+        ],
+        "type": "object",
+        "properties": {
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uptime": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": "string"
+          },
+          "workingSetBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "managedHeapBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "threadCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RealtimeDeliveryResponse": {
+        "required": [
+          "ready",
+          "lastSuccessfulCycleAt",
+          "lastAttemptAt",
+          "consecutiveFailures",
+          "lastBatchSize",
+          "lastBatchSaturated",
+          "disabledReason"
+        ],
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "lastSuccessfulCycleAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastAttemptAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "consecutiveFailures": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastBatchSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastBatchSaturated": {
+            "type": "boolean"
+          },
+          "disabledReason": {
             "type": [
               "null",
               "string"
@@ -1393,6 +1613,9 @@
     },
     {
       "name": "Audit"
+    },
+    {
+      "name": "Observability"
     }
   ]
 }

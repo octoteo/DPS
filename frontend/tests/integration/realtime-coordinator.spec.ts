@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { QueryPort } from '@/api/query-client'
 import type { CommandAuditItem } from '@/contracts/audit'
+import type { RuntimeObservability } from '@/contracts/observability'
 import type { PagedResult } from '@/contracts/common'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import { RealtimeEnvelopeSchema } from '@/contracts/schemas'
@@ -38,6 +39,10 @@ class FakeQuery implements QueryPort {
 
   commandAudit(): Promise<PagedResult<CommandAuditItem>> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  runtimeObservability(): Promise<RuntimeObservability> {
+    return Promise.reject(new Error('Not used by RealtimeCoordinator tests.'))
   }
 }
 

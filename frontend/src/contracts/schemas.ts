@@ -258,6 +258,54 @@ export const CommandAuditItemSchema = z
   })
   .strict()
 
+const ObservabilityDatabaseSchema = z
+  .object({
+    schemaVersion: nonEmptyText,
+    writable: z.boolean(),
+    disabledReason: z.string().nullable(),
+  })
+  .strict()
+
+const RealtimeDeliveryObservabilitySchema = z
+  .object({
+    ready: z.boolean(),
+    lastSuccessfulCycleAt: timestamp.nullable(),
+    lastAttemptAt: timestamp.nullable(),
+    consecutiveFailures: version,
+    lastBatchSize: version,
+    lastBatchSaturated: z.boolean(),
+    disabledReason: z.string().nullable(),
+  })
+  .strict()
+
+const ProcessResourceObservabilitySchema = z
+  .object({
+    startedAt: timestamp,
+    uptime: nonEmptyText,
+    workingSetBytes: version,
+    managedHeapBytes: version,
+    threadCount: version,
+  })
+  .strict()
+
+export const RuntimeObservabilitySchema = z
+  .object({
+    serverEpoch: nonEmptyText,
+    snapshotVersion: version,
+    lastStreamSeq: version,
+    generatedAt: timestamp,
+    operatingMode: OperatingModeSchema,
+    runtimeState: RuntimeStateSchema,
+    serviceReady: z.boolean(),
+    operationalReady: z.boolean(),
+    disabledReasons: z.array(nonEmptyText),
+    dpsDatabase: ObservabilityDatabaseSchema,
+    identityDatabase: ObservabilityDatabaseSchema,
+    realtimeDelivery: RealtimeDeliveryObservabilitySchema,
+    process: ProcessResourceObservabilitySchema,
+  })
+  .strict()
+
 const envelopeMetadata = {
   serverEpoch: nonEmptyText,
   snapshotVersion: version,

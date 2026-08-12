@@ -4,6 +4,7 @@ import {
   CommandAuditItemSchema,
   RealtimeEnvelopeSchema,
   RuntimeSnapshotSchema,
+  RuntimeObservabilitySchema,
 } from '@/contracts/schemas'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
 
@@ -68,6 +69,46 @@ describe('runtime Contract validation', () => {
     expect(CommandAuditItemSchema.safeParse(item).success).toBe(true)
     expect(CommandAuditItemSchema.safeParse({ ...item, payloadJson: '{"secret":true}' }).success).toBe(false)
     expect(CommandAuditItemSchema.safeParse({ ...item, failureDetail: 'raw device response' }).success).toBe(
+      false,
+    )
+  })
+
+  it('rejects transport secrets from Runtime Observability', () => {
+    const model = {
+      serverEpoch: 'epoch-1',
+      snapshotVersion: 4,
+      lastStreamSeq: 3,
+      generatedAt: '2026-08-12T00:00:00.000Z',
+      operatingMode: 'Automatic',
+      runtimeState: 'Ready',
+      serviceReady: true,
+      operationalReady: false,
+      disabledReasons: ['TODO_SITE_CONFIRMATION'],
+      dpsDatabase: { schemaVersion: '0003', writable: true, disabledReason: null },
+      identityDatabase: {
+        schemaVersion: '20260811021020_PersistedSessions',
+        writable: true,
+        disabledReason: null,
+      },
+      realtimeDelivery: {
+        ready: true,
+        lastSuccessfulCycleAt: null,
+        lastAttemptAt: null,
+        consecutiveFailures: 0,
+        lastBatchSize: 0,
+        lastBatchSaturated: false,
+        disabledReason: null,
+      },
+      process: {
+        startedAt: '2026-08-12T00:00:00.000Z',
+        uptime: '00:05:00',
+        workingSetBytes: 1024,
+        managedHeapBytes: 512,
+        threadCount: 8,
+      },
+    }
+    expect(RuntimeObservabilitySchema.safeParse(model).success).toBe(true)
+    expect(RuntimeObservabilitySchema.safeParse({ ...model, databasePath: 'C:/secret/dps.db' }).success).toBe(
       false,
     )
   })

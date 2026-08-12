@@ -18,6 +18,7 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/commands/{commandType}",
         "/api/v1/commands/{commandId}",
         "/api/v1/audit/commands",
+        "/api/v1/observability/runtime",
         "/health/version",
     ];
 
@@ -52,6 +53,9 @@ public sealed class GeneratedOpenApiTests
         var commandAuditProperties = schemas.GetProperty("CommandAuditItemResponse").GetProperty("properties");
         Assert.False(commandAuditProperties.TryGetProperty("payloadJson", out _));
         Assert.False(commandAuditProperties.TryGetProperty("failureDetail", out _));
+        var observabilityProperties = schemas.GetProperty("ObservabilityResponse").GetProperty("properties");
+        Assert.True(observabilityProperties.TryGetProperty("realtimeDelivery", out _));
+        Assert.True(observabilityProperties.TryGetProperty("process", out _));
         Assert.Equal(
             "#/components/schemas/RuntimeSnapshotResponse",
             paths.GetProperty("/api/v1/runtime/snapshot")

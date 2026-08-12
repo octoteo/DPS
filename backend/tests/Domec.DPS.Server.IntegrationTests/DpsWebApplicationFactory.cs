@@ -94,20 +94,22 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool requiresPasswordChange = false,
         bool includeProductionRead = true,
         bool includeSystemRead = true,
-        bool includeAuditRead = false)
+        bool includeAuditRead = false,
+        bool includeDeviceRead = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
-        var roleName = (includeProductionRead, includeSystemRead, includeAuditRead) switch
+        var roleName = (includeProductionRead, includeSystemRead, includeAuditRead, includeDeviceRead) switch
         {
-            (true, true, false) => "TestOperator",
-            (true, false, false) => "TestProductionReader",
-            (false, true, false) => "TestSystemReader",
-            (false, false, true) => "TestAuditor",
-            (true, true, true) => "TestAuditOperator",
-            (true, false, true) => "TestAuditProductionReader",
-            (false, true, true) => "TestAuditSystemReader",
+            (true, true, false, false) => "TestOperator",
+            (true, false, false, false) => "TestProductionReader",
+            (false, true, false, false) => "TestSystemReader",
+            (false, false, true, false) => "TestAuditor",
+            (false, false, false, true) => "TestDeviceReader",
+            (true, true, true, false) => "TestAuditOperator",
+            (true, false, true, false) => "TestAuditProductionReader",
+            (false, true, true, false) => "TestAuditSystemReader",
             _ => "TestNoPermissions",
         };
         var role = await roleManager.FindByNameAsync(roleName);
@@ -139,6 +141,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.AuditRead)));
+            }
+
+            if (includeDeviceRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.DeviceRead)));
             }
         }
 

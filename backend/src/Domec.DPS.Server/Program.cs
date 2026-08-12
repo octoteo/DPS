@@ -196,6 +196,7 @@ app.MapAuthEndpoints();
 app.MapPlatformEndpoints();
 app.MapCommandEndpoints();
 app.MapAuditEndpoints();
+app.MapObservabilityEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {
