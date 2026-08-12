@@ -20,10 +20,16 @@ export interface PageRequest {
   pageSize?: number
 }
 
+export interface MaterialPageRequest extends PageRequest {
+  kind?: Material['kind']
+  status?: Material['status']
+  search?: string
+}
+
 export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
-  materials(request?: PageRequest): Promise<PagedResult<Material>>
+  materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
   recipes(request?: PageRequest): Promise<PagedResult<RecipeSummary>>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
@@ -42,9 +48,16 @@ export class QueryClient implements QueryPort {
     return await this.http.request('/api/v1/runtime/snapshot', RuntimeSnapshotSchema)
   }
 
-  async materials(request: PageRequest = {}): Promise<PagedResult<Material>> {
+  async materials(request: MaterialPageRequest = {}): Promise<PagedResult<Material>> {
     assertQueryActive('MaterialList')
-    return await this.http.request(pagePath('/api/v1/materials', request), PagedResultSchema(MaterialSchema))
+    const params = pageParams(request)
+    if (request.kind) params.set('kind', request.kind)
+    if (request.status) params.set('status', request.status)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(
+      `/api/v1/materials?${params.toString()}`,
+      PagedResultSchema(MaterialSchema),
+    )
   }
 
   async recipes(request: PageRequest = {}): Promise<PagedResult<RecipeSummary>> {
@@ -70,7 +83,11 @@ export class QueryClient implements QueryPort {
 }
 
 function pagePath(path: `/${string}`, request: PageRequest): `/${string}` {
+  return `${path}?${pageParams(request).toString()}`
+}
+
+function pageParams(request: PageRequest): URLSearchParams {
   const page = Math.max(1, Math.trunc(request.page ?? 1))
   const pageSize = Math.min(200, Math.max(1, Math.trunc(request.pageSize ?? 50)))
-  return `${path}?page=${String(page)}&pageSize=${String(pageSize)}`
+  return new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
 }

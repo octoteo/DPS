@@ -22,11 +22,18 @@ const liveContext: CommandGateContext = {
 }
 
 describe('Command gate catalog', () => {
-  it('allows only the implemented diagnostic command in the current Draft', () => {
+  it('allows only the implemented diagnostic and Material commands in the current Draft', () => {
     const active = Object.values(COMMAND_POLICIES).filter((policy) => policy.implementation === 'Active')
 
-    expect(active.map((policy) => policy.commandType)).toEqual(['System.Ping'])
+    expect(active.map((policy) => policy.commandType)).toEqual(['System.Ping', 'Material.Save'])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
+    expect(
+      evaluateCommandGate(COMMAND_POLICIES['Material.Save'], {
+        ...liveContext,
+        permissions: ['Material.Edit'],
+        targetStateEvidence: true,
+      }).allowed,
+    ).toBe(true)
   })
 
   it('keeps planned operations fail-closed even when all dynamic evidence is favorable', () => {

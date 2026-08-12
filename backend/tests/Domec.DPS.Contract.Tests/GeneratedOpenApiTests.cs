@@ -19,6 +19,7 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/commands/{commandId}",
         "/api/v1/audit/commands",
         "/api/v1/observability/runtime",
+        "/api/v1/materials",
         "/health/version",
     ];
 
@@ -56,6 +57,12 @@ public sealed class GeneratedOpenApiTests
         var observabilityProperties = schemas.GetProperty("ObservabilityResponse").GetProperty("properties");
         Assert.True(observabilityProperties.TryGetProperty("realtimeDelivery", out _));
         Assert.True(observabilityProperties.TryGetProperty("process", out _));
+        var materialPayload = schemas.GetProperty("MaterialSavePayload").GetProperty("properties");
+        Assert.True(materialPayload.TryGetProperty("materialId", out _));
+        Assert.True(materialPayload.TryGetProperty("enabledForPalletizing", out _));
+        Assert.Equal(
+            "#/components/schemas/MaterialSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Material.Save").GetString());
         Assert.Equal(
             "#/components/schemas/RuntimeSnapshotResponse",
             paths.GetProperty("/api/v1/runtime/snapshot")

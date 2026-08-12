@@ -50,4 +50,10 @@ public static class DependencyInjection
         services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();
         return services;
     }
+
+    public static IServiceCollection AddDpsMaterialRuntime(this IServiceCollection services)
+    {
+        services.AddSingleton<ICommandExecutor, MaterialSaveCommandExecutor>();
+        return services;
+    }
 }

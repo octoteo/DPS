@@ -7,12 +7,15 @@ import {
 } from './command-gates'
 import { currentCommandGateContext } from './current-command-gate'
 
-export function useCommandGate(commandType: CommandType): ComputedRef<CommandGateDecision> {
+export function useCommandGate(
+  commandType: CommandType,
+  evidence: { goodFreshDeviceEvidence?: boolean; targetStateEvidence?: boolean } = {},
+): ComputedRef<CommandGateDecision> {
   return computed(() => {
     return evaluateCommandGate(COMMAND_POLICIES[commandType], {
       ...currentCommandGateContext(),
-      goodFreshDeviceEvidence: false,
-      targetStateEvidence: false,
+      goodFreshDeviceEvidence: evidence.goodFreshDeviceEvidence ?? false,
+      targetStateEvidence: evidence.targetStateEvidence ?? false,
     })
   })
 }

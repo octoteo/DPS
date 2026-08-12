@@ -13,6 +13,7 @@ using Domec.DPS.Server.Health;
 using Domec.DPS.Server.Hosting;
 using Domec.DPS.Server.Hubs;
 using Domec.DPS.Server.Middleware;
+using Domec.DPS.Server.OpenApi;
 using Domec.DPS.Server.Realtime;
 using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -73,15 +74,17 @@ builder.Services.AddSingleton<RuntimeHubConnectionRegistry>();
 builder.Services.AddSingleton<DpsSessionConnectionReaper>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<DpsSessionConnectionReaper>());
 builder.Services.AddScoped<DpsCookieAuthenticationEvents>();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer<CommandPayloadDocumentTransformer>());
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDpsPersistence(builder.Configuration);
 builder.Services.AddDpsIdentity(builder.Configuration);
 builder.Services.AddDpsRuntime(builder.Configuration);
+builder.Services.AddDpsMaterialRuntime();
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialSaveGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -197,6 +200,7 @@ app.MapPlatformEndpoints();
 app.MapCommandEndpoints();
 app.MapAuditEndpoints();
 app.MapObservabilityEndpoints();
+app.MapMaterialEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {

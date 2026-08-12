@@ -22,6 +22,19 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: false,
                 Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
+            [CommandTypes.MaterialSave] = new(
+                CommandTypes.MaterialSave,
+                Permissions.MaterialEdit,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
+                RequiresReason: false,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
         };
 
     public IReadOnlyCollection<CommandGatePolicy> All => Policies.Values.ToArray();

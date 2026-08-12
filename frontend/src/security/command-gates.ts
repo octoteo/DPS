@@ -105,10 +105,10 @@ const COMMAND_POLICY_DEFINITIONS = {
   'Material.Save': command(
     PERMISSIONS.materialEdit,
     'Elevated',
-    'PlannedDisabled',
+    'Active',
     ALL_MODES,
     MANUAL_ENGINEERING_STATES,
-    { requiresExpectedVersion: true, requiresOperationalReady: false },
+    { requiresExpectedVersion: false, requiresOperationalReady: false, requiresTargetStateEvidence: true },
   ),
   'Material.Import': command(
     PERMISSIONS.materialEdit,

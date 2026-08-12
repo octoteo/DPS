@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "1.0.0-draft.3",
+  "matrixVersion": "1.0.0-draft.4",
   "contractVersion": "2.0.0-draft",
   "status": "draft",
   "updatedAt": "2026-08-11",
@@ -55,7 +55,7 @@
     { "queryType": "CommandStatus", "method": "GET", "path": "/api/v1/commands/{commandId}", "permission": null, "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "CommandAuditHistory", "method": "GET", "path": "/api/v1/audit/commands", "permission": "Audit.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "RuntimeObservability", "method": "GET", "path": "/api/v1/observability/runtime", "permission": "Device.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
-    { "queryType": "MaterialList", "method": "GET", "path": "/api/v1/materials", "permission": "Material.Read", "implementation": "PlannedDisabled", "allowsOperationalNotReady": true, "pagination": "Server" },
+    { "queryType": "MaterialList", "method": "GET", "path": "/api/v1/materials", "permission": "Material.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "RecipeList", "method": "GET", "path": "/api/v1/recipes", "permission": "Recipe.Read", "implementation": "PlannedDisabled", "allowsOperationalNotReady": true, "pagination": "Server" }
   ],
   "gateProfiles": {
@@ -82,7 +82,7 @@
     { "commandType": "Production.Start", "permission": "Production.Control", "implementation": "PlannedDisabled", "profile": "StandardOperational", "allowedOperatingModes": ["Automatic"], "allowedRuntimeStates": ["Ready"] },
     { "commandType": "Production.Pause", "permission": "Production.Control", "implementation": "PlannedDisabled", "profile": "StandardOperational", "allowedOperatingModes": ["Automatic"], "allowedRuntimeStates": ["Ready"] },
     { "commandType": "Production.Stop", "permission": "Production.Control", "implementation": "PlannedDisabled", "profile": "ElevatedOperational", "allowedOperatingModes": ["Automatic"], "allowedRuntimeStates": ["Ready", "Paused"] },
-    { "commandType": "Material.Save", "permission": "Material.Edit", "implementation": "PlannedDisabled", "profile": "ElevatedEngineeringVersioned", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },
+    { "commandType": "Material.Save", "permission": "Material.Edit", "implementation": "Active", "profile": "ElevatedEngineeringVersioned", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
     { "commandType": "Material.Import", "permission": "Material.Edit", "implementation": "PlannedDisabled", "profile": "ElevatedEngineeringReasoned", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },
     { "commandType": "Recipe.SaveDraft", "permission": "Recipe.Edit", "implementation": "PlannedDisabled", "profile": "ElevatedEngineeringVersioned", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },
     { "commandType": "Recipe.CreateRevision", "permission": "Recipe.Edit", "implementation": "PlannedDisabled", "profile": "ElevatedEngineeringReasonedVersioned", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },

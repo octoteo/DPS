@@ -58,6 +58,8 @@
   - [x] Command Audit History：`Audit.Read`、SqlSugar Server Pagination、敏感字段排除与 Vue 只读页。
   - [x] Runtime Observability：`Device.Read`、Runtime/Realtime/双库/进程资源只读诊断与敏感字段排除。
 - [ ] Material、Capability、Recipe、ProductionPallet 与版本并发。
+  - [x] Versioned Material：FinishedGoods/Packaging、Server Pagination、Code 唯一、Create/Edit、ExpectedVersion CAS、Command lifecycle 与 Capability fail-closed。
+  - [ ] Packaging Capability、Material Import/Export、Reverse References、引用感知停用/删除策略。
 - [ ] Logical Device、Diagnostics、Manual/Jog Watchdog。
 - [ ] Versioned 1973×532 SVG 2D 和可选 Three.js 3D。
 - [ ] Users/Roles/Settings/Calibration/Backup/Upgrade/Recovery。

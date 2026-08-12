@@ -1,0 +1,165 @@
+using Domec.DPS.Domain.Common;
+
+namespace Domec.DPS.Domain.Materials;
+
+public enum MaterialKind
+{
+    FinishedGoods,
+    Packaging,
+}
+
+public enum MaterialStatus
+{
+    Active,
+    Inactive,
+    NeedsMapping,
+}
+
+public sealed class Material
+{
+    private Material() { }
+
+    public Guid Id { get; private set; }
+    public string Code { get; private set; } = string.Empty;
+    public string Name { get; private set; } = string.Empty;
+    public MaterialKind Kind { get; private set; }
+    public MaterialStatus Status { get; private set; }
+    public decimal? LengthMm { get; private set; }
+    public decimal? WidthMm { get; private set; }
+    public decimal? HeightMm { get; private set; }
+    public string UnitOfMeasure { get; private set; } = string.Empty;
+    public string? Barcode { get; private set; }
+    public string? Gtin { get; private set; }
+    public decimal? TareWeightKg { get; private set; }
+    public bool EnabledForPalletizing { get; private set; }
+    public string? Notes { get; private set; }
+    public long Version { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public static Material Create(
+        Guid id,
+        string code,
+        string name,
+        MaterialKind kind,
+        MaterialStatus status,
+        decimal? lengthMm,
+        decimal? widthMm,
+        decimal? heightMm,
+        string unitOfMeasure,
+        string? barcode,
+        string? gtin,
+        decimal? tareWeightKg,
+        bool enabledForPalletizing,
+        string? notes,
+        DateTimeOffset now)
+    {
+        var material = new Material { Id = id, CreatedAt = now, Version = 1 };
+        material.Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
+            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: false);
+        return material;
+    }
+
+    public void Update(
+        string code,
+        string name,
+        MaterialKind kind,
+        MaterialStatus status,
+        decimal? lengthMm,
+        decimal? widthMm,
+        decimal? heightMm,
+        string unitOfMeasure,
+        string? barcode,
+        string? gtin,
+        decimal? tareWeightKg,
+        bool enabledForPalletizing,
+        string? notes,
+        DateTimeOffset now)
+    {
+        Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
+            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: true);
+    }
+
+    public static Material Rehydrate(
+        Guid id, string code, string name, MaterialKind kind, MaterialStatus status,
+        decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
+        string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
+        string? notes, long version, DateTimeOffset createdAt, DateTimeOffset updatedAt) => new()
+    {
+        Id = id, Code = code, Name = name, Kind = kind, Status = status,
+        LengthMm = lengthMm, WidthMm = widthMm, HeightMm = heightMm,
+        UnitOfMeasure = unitOfMeasure, Barcode = barcode, Gtin = gtin,
+        TareWeightKg = tareWeightKg, EnabledForPalletizing = enabledForPalletizing,
+        Notes = notes, Version = version, CreatedAt = createdAt, UpdatedAt = updatedAt,
+    };
+
+    private void Apply(
+        string code, string name, MaterialKind kind, MaterialStatus status,
+        decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
+        string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
+        string? notes, DateTimeOffset now, bool incrementVersion)
+    {
+        Code = Required(code, "MaterialCode", 64).ToUpperInvariant();
+        Name = Required(name, "MaterialName", 128);
+        UnitOfMeasure = Required(unitOfMeasure, "UnitOfMeasure", 16);
+        Barcode = Optional(barcode, 128);
+        Gtin = Optional(gtin, 32);
+        Notes = Optional(notes, 512);
+
+        if (kind == MaterialKind.Packaging)
+        {
+            RequirePositive(lengthMm, "LengthMm");
+            RequirePositive(widthMm, "WidthMm");
+            RequirePositive(heightMm, "HeightMm");
+        }
+        else if (lengthMm is not null || widthMm is not null || heightMm is not null || tareWeightKg is not null)
+        {
+            throw new DomainRuleException("FinishedGoodsPackagingFieldsNotAllowed",
+                "FinishedGoods cannot define packaging dimensions or tare weight.");
+        }
+
+        if (tareWeightKg is <= 0)
+        {
+            throw new DomainRuleException("InvalidTareWeight", "TareWeightKg must be positive when configured.");
+        }
+
+        if (enabledForPalletizing)
+        {
+            throw new DomainRuleException("PackagingCapabilityNotConfigured",
+                "EnabledForPalletizing cannot be enabled until an active Packaging Capability validates the material.");
+        }
+
+        Kind = kind;
+        Status = status;
+        LengthMm = lengthMm;
+        WidthMm = widthMm;
+        HeightMm = heightMm;
+        TareWeightKg = tareWeightKg;
+        EnabledForPalletizing = false;
+        UpdatedAt = now;
+        if (incrementVersion) Version++;
+    }
+
+    private static string Required(string value, string field, int maxLength)
+    {
+        var normalized = value.Trim();
+        if (normalized.Length is 0 || normalized.Length > maxLength)
+            throw new DomainRuleException($"Invalid{field}", $"{field} must contain 1..{maxLength} characters.");
+        return normalized;
+    }
+
+    private static string? Optional(string? value, int maxLength)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized)) return null;
+        if (normalized.Length > maxLength)
+            throw new DomainRuleException("FieldTooLong", $"Optional text must not exceed {maxLength} characters.");
+        return normalized;
+    }
+
+    private static void RequirePositive(decimal? value, string field)
+    {
+        if (value is null or <= 0 || value > 100_000)
+            throw new DomainRuleException($"Invalid{field}", $"{field} must be within 0..100000 mm.");
+    }
+}

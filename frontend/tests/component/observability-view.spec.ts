@@ -19,7 +19,7 @@ describe('ObservabilityView', () => {
       serviceReady: true,
       operationalReady: false,
       disabledReasons: ['TODO_SITE_CONFIRMATION'],
-      dpsDatabase: { schemaVersion: '0003', writable: true, disabledReason: null },
+      dpsDatabase: { schemaVersion: '0004', writable: true, disabledReason: null },
       identityDatabase: {
         schemaVersion: '20260811021020_PersistedSessions',
         writable: true,

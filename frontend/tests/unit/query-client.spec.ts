@@ -44,15 +44,46 @@ describe('Query Client contract gates', () => {
     const http = new RecordingHttp()
     const client = new QueryClient(http)
 
-    await expect(client.materials()).rejects.toMatchObject({
-      code: 'QueryContractNotImplemented',
-      queryType: 'MaterialList',
-    })
     await expect(client.recipes()).rejects.toMatchObject({
       code: 'QueryContractNotImplemented',
       queryType: 'RecipeList',
     })
     expect(http.paths).toEqual([])
+  })
+
+  it('requests active Material pages with bounded filters', async () => {
+    const http = new RecordingHttp({
+      items: [
+        {
+          id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          version: 2,
+          code: 'PKG-01',
+          name: 'Carton',
+          kind: 'Packaging',
+          status: 'Active',
+          dimensionsMm: { length: 100, width: 200, height: 300 },
+          unitOfMeasure: 'box',
+          barcode: 'BAR-01',
+          gtin: null,
+          tareWeightKg: null,
+          enabledForPalletizing: false,
+          notes: null,
+          createdAt: '2026-08-12T00:00:00.000Z',
+          updatedAt: '2026-08-12T00:01:00.000Z',
+        },
+      ],
+      page: 2,
+      pageSize: 200,
+      total: 201,
+    })
+    const client = new QueryClient(http)
+
+    await expect(
+      client.materials({ page: 2.9, pageSize: 999, kind: 'Packaging', status: 'Active', search: ' PKG ' }),
+    ).resolves.toMatchObject({ page: 2, total: 201 })
+    expect(http.paths).toEqual([
+      '/api/v1/materials?page=2&pageSize=200&kind=Packaging&status=Active&search=PKG',
+    ])
   })
 
   it('requests sanitized Command audit history with bounded Server pagination', async () => {
@@ -96,7 +127,7 @@ describe('Query Client contract gates', () => {
       serviceReady: true,
       operationalReady: false,
       disabledReasons: ['TODO_SITE_CONFIRMATION'],
-      dpsDatabase: { schemaVersion: '0003', writable: true, disabledReason: null },
+      dpsDatabase: { schemaVersion: '0004', writable: true, disabledReason: null },
       identityDatabase: {
         schemaVersion: '20260811021020_PersistedSessions',
         writable: true,
@@ -123,7 +154,7 @@ describe('Query Client contract gates', () => {
 
     await expect(client.runtimeObservability()).resolves.toMatchObject({
       serverEpoch: 'epoch-observability-1',
-      dpsDatabase: { schemaVersion: '0003' },
+      dpsDatabase: { schemaVersion: '0004' },
     })
     expect(http.paths).toEqual(['/api/v1/observability/runtime'])
   })

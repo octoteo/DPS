@@ -96,8 +96,9 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Single(active);
+        Assert.Equal(2, active.Count);
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
+        Assert.Contains(CommandTypes.MaterialSave, active.Keys);
     }
 
     [Fact]

@@ -106,21 +106,31 @@ export const BootstrapResponseSchema = z.object({
   serverTime: timestamp,
 })
 
-export const MaterialSchema = z.object({
-  id: nonEmptyText,
-  version,
-  code: nonEmptyText,
-  name: nonEmptyText,
-  kind: z.enum(['FinishedGoods', 'Packaging']),
-  status: z.enum(['Active', 'Inactive', 'NeedsMapping']),
-  dimensionsMm: z
-    .object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      height: z.number().positive(),
-    })
-    .nullable(),
-})
+export const MaterialSchema = z
+  .object({
+    id: nonEmptyText,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    kind: z.enum(['FinishedGoods', 'Packaging']),
+    status: z.enum(['Active', 'Inactive', 'NeedsMapping']),
+    dimensionsMm: z
+      .object({
+        length: z.number().positive(),
+        width: z.number().positive(),
+        height: z.number().positive(),
+      })
+      .nullable(),
+    unitOfMeasure: nonEmptyText,
+    barcode: z.string().nullable(),
+    gtin: z.string().nullable(),
+    tareWeightKg: z.number().positive().nullable(),
+    enabledForPalletizing: z.boolean(),
+    notes: z.string().nullable(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
 
 export const RecipeSummarySchema = z.object({
   id: nonEmptyText,

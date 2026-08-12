@@ -1,0 +1,14 @@
+using Domec.DPS.Domain.Materials;
+
+namespace Domec.DPS.Application.Materials;
+
+public interface IMaterialRepository
+{
+    ValueTask<Material?> FindAsync(Guid id, CancellationToken cancellationToken);
+    ValueTask<Material?> FindByCodeAsync(string code, CancellationToken cancellationToken);
+    ValueTask<MaterialPage> ReadPageAsync(MaterialQuery query, CancellationToken cancellationToken);
+    ValueTask SaveAsync(Material material, long? expectedVersion, CancellationToken cancellationToken);
+}
+
+public sealed record MaterialQuery(int Page, int PageSize, MaterialKind? Kind, MaterialStatus? Status, string? Search);
+public sealed record MaterialPage(IReadOnlyList<Material> Items, int Page, int PageSize, int Total);

@@ -23,7 +23,7 @@ Authentication
 
 - Vue Route、菜单和 `disabledReason` 只是 UX 投影；Server 每次 Query/Command 重新授权。
 - `PlannedDisabled` 不是可执行占位实现。Query Client 和 Command Client 均在发网络请求前 fail-closed。
-- 只有 `System.Ping` 当前为 `Active` Command；其余业务动作没有 Server Executor 前不得伪装为可用。
+- 当前 `Active` Command 为 `System.Ping` 与 `Material.Save`；其余业务动作没有 Server Executor 前不得伪装为可用。
 - `Bad`、`Unknown`、`Stale`、序列缺口、Release mismatch 或证据缺失时，危险动作保持阻断。
 - `Device.StopJog` 采用 Safety Stop profile：不要求 Recent Reauthentication、Reason、OperationalReady 或 Live Projection；但仍必须由 Server、设备 Watchdog 和 PLC 安全逻辑保证停止优先。本条当前仍为 `PlannedDisabled`。
 
@@ -34,7 +34,7 @@ Authentication
 | Route | Permission | OperationalReady=false | 当前实现 |
 | --- | --- | --- | --- |
 | `/overview`、`/layout` | `Production.Read` | 可访问 | Read Projection |
-| `/materials` | `Material.Read` | 可访问 | Read Projection；Server Query 尚未激活 |
+| `/materials` | `Material.Read` | 可访问 | Versioned Material Read/Command Projection |
 | `/recipes` | `Recipe.Read` | 可访问 | Read Projection；Server Query 尚未激活 |
 | `/pallets` | `Pallet.Read` | 可访问 | Read Projection / Contract Pending |
 | `/batches` | `Batch.Read` | 可访问 | PlaceholderDisabled |
@@ -58,7 +58,7 @@ Authentication
 | `CommandStatus` | `GET /api/v1/commands/{commandId}` | Owner 或该 Command Permission | Active | Locked/首次改密 Session 禁止对账 |
 | `CommandAuditHistory` | `GET /api/v1/audit/commands` | `Audit.Read` | Active | Server Pagination；列表排除 Payload 与原始 FailureDetail；OperationalReady=false 仍可读 |
 | `RuntimeObservability` | `GET /api/v1/observability/runtime` | `Device.Read` | Active | Runtime/Delivery/DB/Process 只读诊断；排除路径、连接串、NodeId 与原始帧；OperationalReady=false 仍可读 |
-| `MaterialList` | `GET /api/v1/materials` | `Material.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
+| `MaterialList` | `GET /api/v1/materials` | `Material.Read` | Active | Server pagination；kind/status/search filter；OperationalReady=false 仍可读 |
 | `RecipeList` | `GET /api/v1/recipes` | `Recipe.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 
 历史/大表 Query 激活时必须使用 Server Pagination；不得塞入 Runtime Snapshot。
@@ -80,6 +80,8 @@ Authentication
 | `SafetyStop` | StopJog | 停止优先；不以 Reauth/Reason/OperationalReady 阻断 Stop 请求 |
 
 Command 的完整 Permission、Risk、Mode、RuntimeState 和 Gate flags 见机器矩阵。High Risk profile 必须同时声明 `requiresRecentReauthentication=true` 与 `requiresReason=true`，并由 Contract Test 强制。
+
+`Material.Save` 使用条件版本规则：Create 必须省略 `expectedVersion`；Update 必须携带当前 Server Version。Server 在接收前执行 payload、Code 唯一性和 Version preflight，并在 Executor 写入时再次执行数据库 CAS。Packaging Capability 未激活前，`EnabledForPalletizing=true` 明确 fail-closed。
 
 ## 5. Activation Gate
 

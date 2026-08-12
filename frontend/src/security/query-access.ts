@@ -25,7 +25,7 @@ export const QUERY_POLICIES = {
     true,
     'None',
   ),
-  MaterialList: query('/api/v1/materials', PERMISSIONS.materialRead, 'PlannedDisabled', true, 'Server'),
+  MaterialList: query('/api/v1/materials', PERMISSIONS.materialRead, 'Active', true, 'Server'),
   RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'PlannedDisabled', true, 'Server'),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 

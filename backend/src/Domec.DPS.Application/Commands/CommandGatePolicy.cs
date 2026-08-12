@@ -3,6 +3,7 @@ namespace Domec.DPS.Application.Commands;
 public static class CommandTypes
 {
     public const string SystemPing = "System.Ping";
+    public const string MaterialSave = "Material.Save";
 }
 
 public enum CommandRiskLevel
@@ -69,7 +70,10 @@ public sealed record CommandTargetGateRequest(
 
 public sealed record CommandTargetGateEvidence(
     bool GoodFreshDeviceEvidence,
-    bool TargetStateEvidence)
+    bool TargetStateEvidence,
+    string? Code = null,
+    string? DisabledReason = null,
+    string? RecoveryHint = null)
 {
     public static CommandTargetGateEvidence NotRequired { get; } = new(true, true);
     public static CommandTargetGateEvidence Missing { get; } = new(false, false);

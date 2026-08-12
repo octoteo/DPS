@@ -118,6 +118,13 @@ internal static class CommandEndpoints
             return GateProblem(context, readinessGate);
         }
 
+        var existingCommand = await coordinator.FindAsync(request.CommandId, cancellationToken).ConfigureAwait(false);
+        if (existingCommand is not null)
+        {
+            return await SubmitToCoordinatorAsync(
+                commandType, request, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
+        }
+
         var targetEvidence = await targetGateEvidenceCatalog.EvaluateAsync(
             policy,
             new CommandTargetGateRequest(
@@ -126,6 +133,13 @@ internal static class CommandEndpoints
                 actor,
                 request.ExpectedVersion),
             cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(targetEvidence.Code))
+        {
+            return GateProblem(context, CommandGateDecision.Deny(
+                targetEvidence.Code,
+                targetEvidence.DisabledReason ?? targetEvidence.Code,
+                targetEvidence.RecoveryHint ?? "Reload the authoritative Server projection before retrying."));
+        }
         var targetGate = CommandGateEvaluator.EvaluateTargetEvidenceAndVersion(
             policy,
             request.ExpectedVersion,
@@ -136,6 +150,18 @@ internal static class CommandEndpoints
             return GateProblem(context, targetGate);
         }
 
+        return await SubmitToCoordinatorAsync(
+            commandType, request, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> SubmitToCoordinatorAsync(
+        string commandType,
+        CommandRequest request,
+        string actor,
+        HttpContext context,
+        IProductionCoordinator coordinator,
+        CancellationToken cancellationToken)
+    {
         var receipt = await coordinator.SubmitAsync(new CommandSubmission(
             request.CommandId,
             commandType,

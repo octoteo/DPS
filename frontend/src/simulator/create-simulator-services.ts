@@ -15,7 +15,7 @@ import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
 import type { RuntimeObservability } from '@/contracts/observability'
-import type { Material, RecipeSummary } from '@/contracts/domain'
+import type { Material, MaterialSavePayload, RecipeSummary } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
@@ -28,6 +28,7 @@ const timestamp = '2026-01-01T00:00:00.000Z'
 const permissions = [
   PERMISSIONS.productionRead,
   PERMISSIONS.materialRead,
+  PERMISSIONS.materialEdit,
   PERMISSIONS.recipeRead,
   PERMISSIONS.palletRead,
   PERMISSIONS.batchRead,
@@ -49,6 +50,14 @@ const materials: Material[] = [
     kind: 'FinishedGoods',
     status: 'Active',
     dimensionsMm: null,
+    unitOfMeasure: 'piece',
+    barcode: null,
+    gtin: null,
+    tareWeightKg: null,
+    enabledForPalletizing: false,
+    notes: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
   },
   {
     id: 'SIM-MAT-PKG-001',
@@ -58,6 +67,14 @@ const materials: Material[] = [
     kind: 'Packaging',
     status: 'Active',
     dimensionsMm: { length: 100, width: 100, height: 100 },
+    unitOfMeasure: 'box',
+    barcode: 'SIM-BARCODE-001',
+    gtin: null,
+    tareWeightKg: null,
+    enabledForPalletizing: false,
+    notes: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
   },
 ]
 
@@ -223,12 +240,30 @@ class SimulatorQuery implements QueryPort {
     return Promise.resolve(structuredClone(this.state.snapshot))
   }
 
-  materials(): Promise<PagedResult<Material>> {
+  materials(
+    request: {
+      page?: number
+      pageSize?: number
+      kind?: Material['kind']
+      status?: Material['status']
+      search?: string
+    } = {},
+  ): Promise<PagedResult<Material>> {
+    const filtered = materials.filter(
+      (material) =>
+        (!request.kind || material.kind === request.kind) &&
+        (!request.status || material.status === request.status) &&
+        (!request.search ||
+          `${material.code} ${material.name}`.toLowerCase().includes(request.search.toLowerCase())),
+    )
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 50
+    const start = (page - 1) * pageSize
     return Promise.resolve({
-      items: structuredClone(materials),
-      page: 1,
-      pageSize: 50,
-      total: materials.length,
+      items: structuredClone(filtered.slice(start, start + pageSize)),
+      page,
+      pageSize,
+      total: filtered.length,
     })
   }
 
@@ -329,6 +364,17 @@ class SimulatorCommands implements CommandPort {
     }
     this.state.snapshot.activeCommands.push(projection)
     this.state.emitCommand(projection)
+    window.setTimeout(() => {
+      if (commandType === 'Material.Save')
+        this.applyMaterial(request.payload as MaterialSavePayload, request.expectedVersion)
+      status.state = 'Completed'
+      status.version += 1
+      status.updatedAt = timestamp
+      projection.state = 'Completed'
+      projection.version = status.version
+      projection.updatedAt = status.updatedAt
+      this.state.emitCommand(projection)
+    }, 20)
     return Promise.resolve(receipt)
   }
 
@@ -337,6 +383,39 @@ class SimulatorCommands implements CommandPort {
     if (!status) return Promise.reject(new Error(`Unknown command ${commandId}`))
     return Promise.resolve(status)
   }
+
+  private applyMaterial(payload: MaterialSavePayload, expectedVersion: number | undefined): void {
+    const existing = payload.materialId
+      ? materials.find((material) => material.id === payload.materialId)
+      : undefined
+    if (existing && existing.version !== expectedVersion) return
+    const model: Material = {
+      id: existing?.id ?? `SIM-MAT-${String(materials.length + 1).padStart(3, '0')}`,
+      version: (existing?.version ?? 0) + 1,
+      code: payload.code.trim().toUpperCase(),
+      name: payload.name.trim(),
+      kind: payload.kind,
+      status: payload.status,
+      dimensionsMm: payload.kind === 'Packaging' ? packagingDimensions(payload) : null,
+      unitOfMeasure: payload.unitOfMeasure.trim(),
+      barcode: payload.barcode?.trim() || null,
+      gtin: payload.gtin?.trim() || null,
+      tareWeightKg: payload.kind === 'Packaging' ? payload.tareWeightKg : null,
+      enabledForPalletizing: false,
+      notes: payload.notes?.trim() || null,
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    }
+    if (existing) Object.assign(existing, model)
+    else materials.push(model)
+  }
+}
+
+function packagingDimensions(payload: MaterialSavePayload): Material['dimensionsMm'] {
+  if (payload.lengthMm === null || payload.widthMm === null || payload.heightMm === null) {
+    throw new Error('Simulator Material Contract requires Packaging dimensions.')
+  }
+  return { length: payload.lengthMm, width: payload.widthMm, height: payload.heightMm }
 }
 
 export function createSimulatorServices(): AppServices {

@@ -95,23 +95,16 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeProductionRead = true,
         bool includeSystemRead = true,
         bool includeAuditRead = false,
-        bool includeDeviceRead = false)
+        bool includeDeviceRead = false,
+        bool includeMaterialRead = false,
+        bool includeMaterialEdit = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
-        var roleName = (includeProductionRead, includeSystemRead, includeAuditRead, includeDeviceRead) switch
-        {
-            (true, true, false, false) => "TestOperator",
-            (true, false, false, false) => "TestProductionReader",
-            (false, true, false, false) => "TestSystemReader",
-            (false, false, true, false) => "TestAuditor",
-            (false, false, false, true) => "TestDeviceReader",
-            (true, true, true, false) => "TestAuditOperator",
-            (true, false, true, false) => "TestAuditProductionReader",
-            (false, true, true, false) => "TestAuditSystemReader",
-            _ => "TestNoPermissions",
-        };
+        var roleName = $"TestRole-{Convert.ToInt32(includeProductionRead)}{Convert.ToInt32(includeSystemRead)}" +
+            $"{Convert.ToInt32(includeAuditRead)}{Convert.ToInt32(includeDeviceRead)}" +
+            $"{Convert.ToInt32(includeMaterialRead)}{Convert.ToInt32(includeMaterialEdit)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -148,6 +141,20 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.DeviceRead)));
+            }
+
+            if (includeMaterialRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.MaterialRead)));
+            }
+
+            if (includeMaterialEdit)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.MaterialEdit)));
             }
         }
 
@@ -190,8 +197,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
-        var role = await roleManager.FindByNameAsync("TestOperator")
-            ?? throw new InvalidOperationException("TestOperator role does not exist.");
+        var role = await roleManager.FindByNameAsync("TestRole-110000")
+            ?? throw new InvalidOperationException("Default test operator role does not exist.");
         var claim = (await roleManager.GetClaimsAsync(role))
             .Single(item => item.Type == Permissions.ClaimType && item.Value == Permissions.ProductionRead);
         AssertSucceeded(await roleManager.RemoveClaimAsync(role, claim));

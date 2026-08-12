@@ -19,7 +19,7 @@ public sealed class ObservabilityContractTests
             true,
             false,
             ["TODO_SITE_CONFIRMATION"],
-            new ObservabilityDatabaseResponse("0003", true, null),
+            new ObservabilityDatabaseResponse("0004", true, null),
             new ObservabilityDatabaseResponse("20260811021020_PersistedSessions", true, null),
             new RealtimeDeliveryResponse(true, null, null, 0, 0, false, null),
             new ProcessResourceResponse(

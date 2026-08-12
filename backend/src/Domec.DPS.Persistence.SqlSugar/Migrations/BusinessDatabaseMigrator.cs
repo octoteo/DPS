@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0003";
+    public const string CurrentVersion = "0004";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -29,6 +29,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "event_id", "aggregate_id", "aggregate_type", "event_type", "payload_json", "occurred_at",
                 "published_at", "attempts", "last_error", "server_epoch", "snapshot_version", "stream_sequence",
             ],
+            ["materials"] =
+            [
+                "material_id", "code", "code_normalized", "name", "kind", "status",
+                "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
+                "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -38,6 +44,8 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_outbox_events_unpublished",
         "ux_outbox_events_epoch_sequence",
         "ix_outbox_events_epoch_pending",
+        "ux_materials_code_normalized",
+        "ix_materials_kind_status_code",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -97,11 +105,45 @@ internal sealed class BusinessDatabaseMigrator(
             ON outbox_events(server_epoch, published_at, stream_sequence);
             """),
         new(
-            CurrentVersion,
+            "0003",
             "Add stable command audit pagination index",
             """
             CREATE INDEX IF NOT EXISTS ix_command_records_audit_updated
             ON command_records(updated_at DESC, command_id DESC);
+            """),
+        new(
+            CurrentVersion,
+            "Add versioned Material master data",
+            """
+            CREATE TABLE IF NOT EXISTS materials (
+                material_id TEXT NOT NULL PRIMARY KEY,
+                code TEXT NOT NULL,
+                code_normalized TEXT NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                length_mm NUMERIC NULL,
+                width_mm NUMERIC NULL,
+                height_mm NUMERIC NULL,
+                unit_of_measure TEXT NOT NULL,
+                barcode TEXT NULL,
+                gtin TEXT NULL,
+                tare_weight_kg NUMERIC NULL,
+                enabled_for_palletizing INTEGER NOT NULL DEFAULT 0,
+                notes TEXT NULL,
+                version INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK (kind IN ('FinishedGoods', 'Packaging')),
+                CHECK (status IN ('Active', 'Inactive', 'NeedsMapping')),
+                CHECK (enabled_for_palletizing IN (0, 1))
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_materials_code_normalized
+            ON materials(code_normalized);
+
+            CREATE INDEX IF NOT EXISTS ix_materials_kind_status_code
+            ON materials(kind, status, code_normalized);
             """),
     ];
 
