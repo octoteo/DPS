@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0004";
+    public const string CurrentVersion = "0005";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -35,6 +35,14 @@ internal sealed class BusinessDatabaseMigrator(
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
             ],
+            ["packaging_capability_profiles"] =
+            [
+                "profile_id", "scope", "revision", "dimension_policy",
+                "min_length_mm", "max_length_mm", "min_width_mm", "max_width_mm",
+                "min_height_mm", "max_height_mm", "lifecycle", "based_on_profile_id",
+                "based_on_version", "reason", "created_by", "activated_by", "version",
+                "created_at", "updated_at", "activated_at", "superseded_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -46,6 +54,9 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_outbox_events_epoch_pending",
         "ux_materials_code_normalized",
         "ix_materials_kind_status_code",
+        "ux_capability_scope_revision",
+        "ux_capability_active_scope",
+        "ix_capability_scope_lifecycle_revision",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -112,7 +123,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON command_records(updated_at DESC, command_id DESC);
             """),
         new(
-            CurrentVersion,
+            "0004",
             "Add versioned Material master data",
             """
             CREATE TABLE IF NOT EXISTS materials (
@@ -144,6 +155,51 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_materials_kind_status_code
             ON materials(kind, status, code_normalized);
+            """),
+        new(
+            CurrentVersion,
+            "Add versioned Packaging Capability profiles",
+            """
+            CREATE TABLE IF NOT EXISTS packaging_capability_profiles (
+                profile_id TEXT NOT NULL PRIMARY KEY,
+                scope TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                dimension_policy TEXT NOT NULL,
+                min_length_mm NUMERIC NOT NULL,
+                max_length_mm NUMERIC NOT NULL,
+                min_width_mm NUMERIC NOT NULL,
+                max_width_mm NUMERIC NOT NULL,
+                min_height_mm NUMERIC NOT NULL,
+                max_height_mm NUMERIC NOT NULL,
+                lifecycle TEXT NOT NULL,
+                based_on_profile_id TEXT NULL,
+                based_on_version INTEGER NULL,
+                reason TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                activated_by TEXT NULL,
+                version INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                activated_at TEXT NULL,
+                superseded_at TEXT NULL,
+                CHECK (scope IN ('Mechanical', 'Operational')),
+                CHECK (dimension_policy IN ('NormalizedHorizontalSides', 'AxisLocked')),
+                CHECK (lifecycle IN ('Draft', 'Active', 'Superseded')),
+                CHECK (revision > 0),
+                CHECK (min_length_mm > 0 AND min_length_mm <= max_length_mm),
+                CHECK (min_width_mm > 0 AND min_width_mm <= max_width_mm),
+                CHECK (min_height_mm > 0 AND min_height_mm <= max_height_mm)
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_capability_scope_revision
+            ON packaging_capability_profiles(scope, revision);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_capability_active_scope
+            ON packaging_capability_profiles(scope)
+            WHERE lifecycle = 'Active';
+
+            CREATE INDEX IF NOT EXISTS ix_capability_scope_lifecycle_revision
+            ON packaging_capability_profiles(scope, lifecycle, revision DESC);
             """),
     ];
 

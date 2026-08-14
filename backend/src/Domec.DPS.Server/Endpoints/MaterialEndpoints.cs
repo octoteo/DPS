@@ -1,4 +1,6 @@
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Capabilities;
+using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Materials;
 using DomainMaterial = Domec.DPS.Domain.Materials.Material;
@@ -21,7 +23,9 @@ internal static class MaterialEndpoints
 
     private static async Task<IResult> GetPageAsync(
         int? page, int? pageSize, string? kind, string? status, string? search,
-        IMaterialRepository repository, CancellationToken cancellationToken)
+        IMaterialRepository repository,
+        ICapabilityRepository capabilityRepository,
+        CancellationToken cancellationToken)
     {
         var requestedPage = page ?? 1;
         var requestedPageSize = pageSize ?? 50;
@@ -36,8 +40,12 @@ internal static class MaterialEndpoints
         var result = await repository.ReadPageAsync(
             new MaterialQuery(requestedPage, requestedPageSize, parsedKind, parsedStatus, search),
             cancellationToken).ConfigureAwait(false);
+        var operational = await capabilityRepository.FindActiveAsync(
+            CapabilityScope.Operational,
+            cancellationToken).ConfigureAwait(false);
         return Results.Ok(new MaterialPageResponse(
-            result.Items.Select(Map).ToArray(), result.Page, result.PageSize, result.Total));
+            result.Items.Select(material => Map(material, operational)).ToArray(),
+            result.Page, result.PageSize, result.Total));
     }
 
     private static T? ParseEnum<T>(string? value, string field, Dictionary<string, string[]> errors)
@@ -49,12 +57,51 @@ internal static class MaterialEndpoints
         return null;
     }
 
-    private static MaterialResponse Map(DomainMaterial material) => new(
+    private static MaterialResponse Map(
+        DomainMaterial material,
+        PackagingCapabilityProfile? operational) => new(
         material.Id, material.Version, material.Code, material.Name,
         Enum.Parse<MaterialKind>(material.Kind.ToString()),
         Enum.Parse<MaterialStatus>(material.Status.ToString()),
         material.LengthMm is null ? null : new MaterialDimensionsResponse(
             material.LengthMm.Value, material.WidthMm!.Value, material.HeightMm!.Value),
         material.UnitOfMeasure, material.Barcode, material.Gtin, material.TareWeightKg,
-        material.EnabledForPalletizing, material.Notes, material.CreatedAt, material.UpdatedAt);
+        material.EnabledForPalletizing, Eligibility(material, operational), material.Notes,
+        material.CreatedAt, material.UpdatedAt);
+
+    private static MaterialPalletizingEligibilityResponse Eligibility(
+        DomainMaterial material,
+        PackagingCapabilityProfile? operational)
+    {
+        if (!material.EnabledForPalletizing)
+            return Ineligible("MaterialPalletizingNotEnabled",
+                "Material master data is not enabled for palletizing.", operational);
+        if (material.Kind != Domec.DPS.Domain.Materials.MaterialKind.Packaging)
+            return Ineligible("PackagingMaterialRequiredForPalletizing",
+                "Only Packaging Material can be eligible for palletizing.", operational);
+        if (material.Status != Domec.DPS.Domain.Materials.MaterialStatus.Active)
+            return Ineligible("ActiveMaterialRequiredForPalletizing",
+                "Material status must be Active for palletizing.", operational);
+        if (operational is null)
+            return Ineligible("ActiveOperationalCapabilityRequired",
+                "No Active Operational Capability is available.", null);
+        if (material.LengthMm is null || material.WidthMm is null || material.HeightMm is null)
+            return Ineligible("PackagingDimensionsRequired",
+                "Packaging dimensions are incomplete.", operational);
+        var validation = operational.Validate(new PackagingDimensions(
+            material.LengthMm.Value, material.WidthMm.Value, material.HeightMm.Value));
+        return new MaterialPalletizingEligibilityResponse(
+            validation.Eligible,
+            validation.Code,
+            validation.Eligible ? null : validation.Explanation,
+            operational.Id,
+            operational.Revision,
+            operational.Version);
+    }
+
+    private static MaterialPalletizingEligibilityResponse Ineligible(
+        string code,
+        string reason,
+        PackagingCapabilityProfile? operational) => new(
+            false, code, reason, operational?.Id, operational?.Revision, operational?.Version);
 }

@@ -1,4 +1,4 @@
-import type { QueryPort } from '@/api/query-client'
+import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import { ApplicationError } from '@/api/http-client'
 import type { ValidatedRealtimeEnvelope } from '@/contracts/schemas'
 import { useRuntimeStore } from '@/stores/runtime.store'
@@ -14,6 +14,11 @@ const recoveryBootstrapDelay = 5_000
 type SnapshotSynchronizationOutcome = 'Synchronized' | 'EpochMismatch' | 'Superseded' | 'Failed'
 type InitialCycleOutcome = 'Finished' | 'RetryEpoch'
 
+export interface RuntimeQueryPort {
+  bootstrap(): Promise<BootstrapResponse>
+  runtimeSnapshot(): Promise<RuntimeSnapshot>
+}
+
 export class RealtimeCoordinator {
   private resyncPromise: Promise<boolean> | null = null
   private bufferedEnvelopes: ValidatedRealtimeEnvelope[] = []
@@ -27,7 +32,7 @@ export class RealtimeCoordinator {
   private recoveryTimer: number | null = null
 
   constructor(
-    private readonly query: QueryPort,
+    private readonly query: RuntimeQueryPort,
     private readonly realtime: RealtimePort,
     private readonly initialEpochRetryDelays: readonly number[] = defaultInitialEpochRetryDelays,
     private readonly onSessionInvalidated: () => void = () => undefined,

@@ -40,6 +40,7 @@ const columns: { key: Extract<keyof Material, string>; label: string }[] = [
   { key: 'dimensionsMm', label: '包装尺寸 L×W×H' },
   { key: 'barcode', label: 'Barcode / GTIN' },
   { key: 'status', label: '状态' },
+  { key: 'palletizingEligibility', label: '码垛资格' },
   { key: 'version', label: 'Version' },
 ]
 
@@ -234,6 +235,15 @@ function message(cause: unknown, fallback: string): string {
           ><StatusTag
             :tone="row.status === 'Active' ? 'success' : row.status === 'NeedsMapping' ? 'danger' : 'neutral'"
             :label="row.status" /></template
+        ><template #cell-palletizingEligibility="{ row }"
+          ><span :title="row.palletizingEligibility.disabledReason ?? undefined"
+            ><StatusTag
+              :tone="row.palletizingEligibility.eligible ? 'success' : 'danger'"
+              :label="
+                row.palletizingEligibility.eligible
+                  ? `Eligible · r${String(row.palletizingEligibility.capabilityRevision)}`
+                  : (row.palletizingEligibility.code ?? 'Ineligible')
+              " /></span></template
       ></DataTable>
       <footer class="pager">
         <span>{{ pageStart }}–{{ pageEnd }} / {{ total }}</span

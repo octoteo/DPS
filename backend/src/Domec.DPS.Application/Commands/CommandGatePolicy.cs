@@ -4,6 +4,8 @@ public static class CommandTypes
 {
     public const string SystemPing = "System.Ping";
     public const string MaterialSave = "Material.Save";
+    public const string CapabilitySaveDraft = "Capability.SaveDraft";
+    public const string CapabilityActivate = "Capability.Activate";
 }
 
 public enum CommandRiskLevel

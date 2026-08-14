@@ -83,6 +83,17 @@ Command 的完整 Permission、Risk、Mode、RuntimeState 和 Gate flags 见机�
 
 `Material.Save` 使用条件版本规则：Create 必须省略 `expectedVersion`；Update 必须携带当前 Server Version。Server 在接收前执行 payload、Code 唯一性和 Version preflight，并在 Executor 写入时再次执行数据库 CAS。Packaging Capability 未激活前，`EnabledForPalletizing=true` 明确 fail-closed。
 
+## Capability Implementation Evidence (2026-08-13)
+
+- Active Commands: `System.Ping`, `Material.Save`, `Capability.SaveDraft`, `Capability.Activate`.
+- Active Query: `CapabilityOverview` at `GET /api/v1/system/capabilities`, authorized by `System.Read` and available while `OperationalReady=false`.
+- `Capability.SaveDraft` requires `System.Configure`, Reason, target evidence and conditional Version semantics. Operational Profile must use the same `DimensionPolicy` and remain inside the Active Mechanical Envelope.
+- `Capability.Activate` requires `Capability.Activate`, Recent Reauthentication, Reason, ExpectedVersion, Manual mode, an allowed RuntimeState, and no other Active Command. Acceptance and Executor execution both recheck authoritative evidence.
+- SQLite migration `0005` provides Draft/Active/Superseded persistence, one Active profile per Scope, revision uniqueness and atomic supersede/activate.
+- `Material.Save` enables palletizing only after Gate and Executor both validate Packaging dimensions against the current Active Operational Profile.
+- CAP-006/CAP-007 remain pending until Recipe and ProductionPallet slices exist. The Query explicitly returns `recipeEligibilityIntegrationAvailable=false`; a zero count is not presented as completed revalidation.
+- SITE-007 remains unsigned. No RC3 candidate dimensions are stored as production or Simulator defaults; Server OperatingMode is still `Unknown`, so real activation remains fail-closed.
+
 ## 5. Activation Gate
 
 任一 `PlannedDisabled` Query/Command 变更为 `Active` 前必须同时具备：

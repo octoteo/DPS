@@ -126,9 +126,62 @@ export const MaterialSchema = z
     gtin: z.string().nullable(),
     tareWeightKg: z.number().positive().nullable(),
     enabledForPalletizing: z.boolean(),
+    palletizingEligibility: z
+      .object({
+        eligible: z.boolean(),
+        code: z.string().nullable(),
+        disabledReason: z.string().nullable(),
+        capabilityProfileId: z.string().nullable(),
+        capabilityRevision: version.nullable(),
+        capabilityVersion: version.nullable(),
+      })
+      .strict(),
     notes: z.string().nullable(),
     createdAt: timestamp,
     updatedAt: timestamp,
+  })
+  .strict()
+
+const CapabilityRangeSchema = z
+  .object({ minimum: z.number().positive(), maximum: z.number().positive() })
+  .strict()
+
+export const CapabilityProfileSchema = z
+  .object({
+    id: nonEmptyText,
+    version,
+    scope: z.enum(['Mechanical', 'Operational']),
+    revision: z.number().int().positive(),
+    dimensionPolicy: z.enum(['NormalizedHorizontalSides', 'AxisLocked']),
+    lengthMm: CapabilityRangeSchema,
+    widthMm: CapabilityRangeSchema,
+    heightMm: CapabilityRangeSchema,
+    lifecycle: z.enum(['Draft', 'Active', 'Superseded']),
+    basedOnProfileId: z.string().nullable(),
+    basedOnVersion: version.nullable(),
+    reason: nonEmptyText,
+    createdBy: nonEmptyText,
+    activatedBy: z.string().nullable(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    activatedAt: timestamp.nullable(),
+    supersededAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const CapabilityOverviewSchema = z
+  .object({
+    activeMechanical: CapabilityProfileSchema.nullable(),
+    activeOperational: CapabilityProfileSchema.nullable(),
+    profiles: z.array(CapabilityProfileSchema),
+    impact: z
+      .object({
+        affectedPackagingMaterialCount: z.number().int().nonnegative(),
+        affectedPublishedRecipeCount: z.number().int().nonnegative(),
+        recipeEligibilityIntegrationAvailable: z.boolean(),
+        disabledReasons: z.array(nonEmptyText),
+      })
+      .strict(),
   })
   .strict()
 

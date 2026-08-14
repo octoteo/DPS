@@ -118,6 +118,14 @@ const COMMAND_POLICY_DEFINITIONS = {
     MANUAL_ENGINEERING_STATES,
     { requiresReason: true, requiresOperationalReady: false },
   ),
+  'Capability.SaveDraft': command(
+    PERMISSIONS.systemConfigure,
+    'Elevated',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresReason: true, requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
   'Recipe.SaveDraft': command(
     PERMISSIONS.recipeEdit,
     'Elevated',
@@ -241,10 +249,14 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresGoodFreshDeviceEvidence: true,
     requiresTargetStateEvidence: true,
   }),
-  'Capability.Activate': highRisk(PERMISSIONS.capabilityActivate, ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: true,
-  }),
+  'Capability.Activate': command(
+    PERMISSIONS.capabilityActivate,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    { requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
   'Backup.Create': command(
     PERMISSIONS.backupCreate,
     'Elevated',

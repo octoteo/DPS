@@ -56,4 +56,11 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, MaterialSaveCommandExecutor>();
         return services;
     }
+
+    public static IServiceCollection AddDpsCapabilityRuntime(this IServiceCollection services)
+    {
+        services.AddSingleton<ICommandExecutor, CapabilitySaveDraftCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, CapabilityActivateCommandExecutor>();
+        return services;
+    }
 }

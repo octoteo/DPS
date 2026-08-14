@@ -361,7 +361,7 @@ public sealed class SecurityHardeningTests
         await LoginAsync(client, UserName, Password);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/runtime/snapshot")).StatusCode);
 
-        await factory.RemoveProductionReadPermissionAsync();
+        await factory.RemoveProductionReadPermissionAsync(UserName);
 
         var bootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
         Assert.DoesNotContain(Permissions.ProductionRead, bootstrap?.CurrentUser?.Permissions ?? []);
@@ -409,7 +409,7 @@ public sealed class SecurityHardeningTests
             session.SessionId,
             () => aborts++);
 
-        await factory.RemoveProductionReadPermissionAsync();
+        await factory.RemoveProductionReadPermissionAsync(UserName);
 
         Assert.Equal(1, await reaper.RevalidateOnceAsync());
         Assert.Equal(1, aborts);

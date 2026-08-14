@@ -160,9 +160,18 @@ function fromMaterial(material: Material): MaterialSavePayload {
         <label class="full"
           ><span>备注</span><textarea v-model="form.notes" maxlength="512" rows="3" />
         </label>
-        <div class="full capability-block">
-          <StatusTag tone="warning" label="Capability Pending" /><span
-            >“可用于码垛”在 Packaging Capability Profile 激活前由 Server fail-closed。</span
+        <div v-if="material" class="full capability-block">
+          <StatusTag
+            :tone="material.palletizingEligibility.eligible ? 'success' : 'danger'"
+            :label="material.palletizingEligibility.eligible ? 'Eligible' : 'Ineligible'"
+          /><span>{{
+            material.palletizingEligibility.disabledReason ??
+            `Validated by Capability revision ${String(material.palletizingEligibility.capabilityRevision)}`
+          }}</span>
+        </div>
+        <div v-else class="full capability-block">
+          <StatusTag tone="neutral" label="Server Validation Required" /><span
+            >提交后由 Server 使用当前 Active Operational Profile 验证；HMI 不自行决定资格。</span
           >
         </div>
         <p v-if="validation" class="editor-error" role="alert">{{ validation }}</p>

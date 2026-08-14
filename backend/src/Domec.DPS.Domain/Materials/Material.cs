@@ -52,11 +52,13 @@ public sealed class Material
         decimal? tareWeightKg,
         bool enabledForPalletizing,
         string? notes,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool capabilityValidated = false)
     {
         var material = new Material { Id = id, CreatedAt = now, Version = 1 };
         material.Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
-            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: false);
+            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: false,
+            capabilityValidated);
         return material;
     }
 
@@ -74,10 +76,12 @@ public sealed class Material
         decimal? tareWeightKg,
         bool enabledForPalletizing,
         string? notes,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool capabilityValidated = false)
     {
         Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
-            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: true);
+            barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: true,
+            capabilityValidated);
     }
 
     public static Material Rehydrate(
@@ -97,7 +101,7 @@ public sealed class Material
         string code, string name, MaterialKind kind, MaterialStatus status,
         decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
         string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
-        string? notes, DateTimeOffset now, bool incrementVersion)
+        string? notes, DateTimeOffset now, bool incrementVersion, bool capabilityValidated)
     {
         Code = Required(code, "MaterialCode", 64).ToUpperInvariant();
         Name = Required(name, "MaterialName", 128);
@@ -123,10 +127,16 @@ public sealed class Material
             throw new DomainRuleException("InvalidTareWeight", "TareWeightKg must be positive when configured.");
         }
 
-        if (enabledForPalletizing)
+        if (enabledForPalletizing && kind != MaterialKind.Packaging)
+        {
+            throw new DomainRuleException("PackagingMaterialRequiredForPalletizing",
+                "Only Packaging Material can be enabled for palletizing.");
+        }
+
+        if (enabledForPalletizing && !capabilityValidated)
         {
             throw new DomainRuleException("PackagingCapabilityNotConfigured",
-                "EnabledForPalletizing cannot be enabled until an active Packaging Capability validates the material.");
+                "EnabledForPalletizing requires Server validation against the Active Operational Capability.");
         }
 
         Kind = kind;
@@ -135,7 +145,7 @@ public sealed class Material
         WidthMm = widthMm;
         HeightMm = heightMm;
         TareWeightKg = tareWeightKg;
-        EnabledForPalletizing = false;
+        EnabledForPalletizing = enabledForPalletizing;
         UpdatedAt = now;
         if (incrementVersion) Version++;
     }

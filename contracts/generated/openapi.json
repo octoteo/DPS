@@ -6,7 +6,7 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:5187/"
+      "url": "http://localhost/"
     }
   ],
   "paths": {
@@ -79,6 +79,31 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/system/capabilities": {
+      "get": {
+        "tags": [
+          "Capabilities"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityOverviewResponse"
                 }
               }
             }
@@ -725,6 +750,328 @@
           }
         }
       },
+      "CapabilityActivatePayload": {
+        "required": [
+          "profileId"
+        ],
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CapabilityImpactResponse": {
+        "required": [
+          "affectedPackagingMaterialCount",
+          "affectedPublishedRecipeCount",
+          "recipeEligibilityIntegrationAvailable",
+          "disabledReasons"
+        ],
+        "type": "object",
+        "properties": {
+          "affectedPackagingMaterialCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "affectedPublishedRecipeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recipeEligibilityIntegrationAvailable": {
+            "type": "boolean"
+          },
+          "disabledReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CapabilityLifecycle": {
+        "enum": [
+          "Draft",
+          "Active",
+          "Superseded"
+        ]
+      },
+      "CapabilityOverviewResponse": {
+        "required": [
+          "activeMechanical",
+          "activeOperational",
+          "profiles",
+          "impact"
+        ],
+        "type": "object",
+        "properties": {
+          "activeMechanical": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CapabilityProfileResponse"
+              }
+            ]
+          },
+          "activeOperational": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CapabilityProfileResponse"
+              }
+            ]
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityProfileResponse"
+            }
+          },
+          "impact": {
+            "$ref": "#/components/schemas/CapabilityImpactResponse"
+          }
+        }
+      },
+      "CapabilityProfileResponse": {
+        "required": [
+          "id",
+          "version",
+          "scope",
+          "revision",
+          "dimensionPolicy",
+          "lengthMm",
+          "widthMm",
+          "heightMm",
+          "lifecycle",
+          "basedOnProfileId",
+          "basedOnVersion",
+          "reason",
+          "createdBy",
+          "activatedBy",
+          "createdAt",
+          "updatedAt",
+          "activatedAt",
+          "supersededAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CapabilityScope"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "dimensionPolicy": {
+            "$ref": "#/components/schemas/DimensionPolicy"
+          },
+          "lengthMm": {
+            "$ref": "#/components/schemas/CapabilityRangeResponse"
+          },
+          "widthMm": {
+            "$ref": "#/components/schemas/CapabilityRangeResponse"
+          },
+          "heightMm": {
+            "$ref": "#/components/schemas/CapabilityRangeResponse"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/CapabilityLifecycle"
+          },
+          "basedOnProfileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "basedOnVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "activatedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "supersededAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "CapabilityRangeResponse": {
+        "required": [
+          "minimum",
+          "maximum"
+        ],
+        "type": "object",
+        "properties": {
+          "minimum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maximum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CapabilitySaveDraftPayload": {
+        "required": [
+          "profileId",
+          "scope",
+          "dimensionPolicy",
+          "minLengthMm",
+          "maxLengthMm",
+          "minWidthMm",
+          "maxWidthMm",
+          "minHeightMm",
+          "maxHeightMm"
+        ],
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "scope": {
+            "enum": [
+              "Mechanical",
+              "Operational"
+            ]
+          },
+          "dimensionPolicy": {
+            "enum": [
+              "NormalizedHorizontalSides",
+              "AxisLocked"
+            ]
+          },
+          "minLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "minWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "minHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CapabilityScope": {
+        "enum": [
+          "Mechanical",
+          "Operational"
+        ]
+      },
       "ChangePasswordRequest": {
         "required": [
           "currentPassword",
@@ -1180,6 +1527,12 @@
           }
         }
       },
+      "DimensionPolicy": {
+        "enum": [
+          "NormalizedHorizontalSides",
+          "AxisLocked"
+        ]
+      },
       "FreshnessState": {
         "enum": [
           "Unknown",
@@ -1367,6 +1720,59 @@
           }
         }
       },
+      "MaterialPalletizingEligibilityResponse": {
+        "required": [
+          "eligible",
+          "code",
+          "disabledReason",
+          "capabilityProfileId",
+          "capabilityRevision",
+          "capabilityVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "eligible": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disabledReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capabilityProfileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "capabilityRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "capabilityVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "MaterialResponse": {
         "required": [
           "id",
@@ -1381,6 +1787,7 @@
           "gtin",
           "tareWeightKg",
           "enabledForPalletizing",
+          "palletizingEligibility",
           "notes",
           "createdAt",
           "updatedAt"
@@ -1447,6 +1854,9 @@
           },
           "enabledForPalletizing": {
             "type": "boolean"
+          },
+          "palletizingEligibility": {
+            "$ref": "#/components/schemas/MaterialPalletizingEligibilityResponse"
           },
           "notes": {
             "type": [
@@ -1977,6 +2387,9 @@
       "name": "Materials"
     },
     {
+      "name": "Capabilities"
+    },
+    {
       "name": "Domec.DPS.Server"
     },
     {
@@ -1996,6 +2409,8 @@
     }
   ],
   "x-dps-command-payloads": {
-    "Material.Save": "#/components/schemas/MaterialSavePayload"
+    "Material.Save": "#/components/schemas/MaterialSavePayload",
+    "Capability.SaveDraft": "#/components/schemas/CapabilitySaveDraftPayload",
+    "Capability.Activate": "#/components/schemas/CapabilityActivatePayload"
   }
 }

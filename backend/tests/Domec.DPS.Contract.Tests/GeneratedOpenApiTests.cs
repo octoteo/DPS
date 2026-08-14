@@ -20,6 +20,7 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/audit/commands",
         "/api/v1/observability/runtime",
         "/api/v1/materials",
+        "/api/v1/system/capabilities",
         "/health/version",
     ];
 
@@ -63,6 +64,15 @@ public sealed class GeneratedOpenApiTests
         Assert.Equal(
             "#/components/schemas/MaterialSavePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Material.Save").GetString());
+        var capabilityDraft = schemas.GetProperty("CapabilitySaveDraftPayload").GetProperty("properties");
+        Assert.True(capabilityDraft.TryGetProperty("dimensionPolicy", out _));
+        Assert.True(capabilityDraft.TryGetProperty("minLengthMm", out _));
+        Assert.Equal(
+            "#/components/schemas/CapabilitySaveDraftPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Capability.SaveDraft").GetString());
+        Assert.Equal(
+            "#/components/schemas/CapabilityActivatePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Capability.Activate").GetString());
         Assert.Equal(
             "#/components/schemas/RuntimeSnapshotResponse",
             paths.GetProperty("/api/v1/runtime/snapshot")

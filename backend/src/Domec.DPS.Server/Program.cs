@@ -81,10 +81,13 @@ builder.Services.AddDpsPersistence(builder.Configuration);
 builder.Services.AddDpsIdentity(builder.Configuration);
 builder.Services.AddDpsRuntime(builder.Configuration);
 builder.Services.AddDpsMaterialRuntime();
+builder.Services.AddDpsCapabilityRuntime();
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDraftGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -201,6 +204,7 @@ app.MapCommandEndpoints();
 app.MapAuditEndpoints();
 app.MapObservabilityEndpoints();
 app.MapMaterialEndpoints();
+app.MapCapabilityEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {

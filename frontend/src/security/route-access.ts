@@ -32,7 +32,7 @@ export const ROUTE_ACCESS = {
   '/system/roles': policy(PERMISSIONS.roleManage, true, true, 'PlaceholderDisabled'),
   '/system/permissions': policy(PERMISSIONS.roleManage, true, true, 'PlaceholderDisabled'),
   '/system/settings': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),
-  '/system/capabilities': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),
+  '/system/capabilities': policy(PERMISSIONS.systemRead, true, true, 'ReadProjection'),
   '/system/calibration': policy(PERMISSIONS.calibrationRead, true, true, 'PlaceholderDisabled'),
   '/system/backups': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),
   '/system/upgrade': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),

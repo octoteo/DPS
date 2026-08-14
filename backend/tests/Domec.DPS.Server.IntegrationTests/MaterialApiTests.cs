@@ -52,6 +52,9 @@ public sealed class MaterialApiTests
         var material = Assert.Single(page!.Items);
         Assert.Equal(1, material.Version);
         Assert.Equal("BARCODE-NOT-CODE", material.Barcode);
+        Assert.False(material.PalletizingEligibility.Eligible);
+        Assert.Equal("MaterialPalletizingNotEnabled", material.PalletizingEligibility.Code);
+        Assert.Null(material.PalletizingEligibility.CapabilityRevision);
 
         using var stale = await editor.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}",
             Request(Guid.NewGuid(), 0, Packaging(material.Id, material.Code)));
@@ -75,7 +78,7 @@ public sealed class MaterialApiTests
         using var capability = await editor.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}",
             Request(Guid.NewGuid(), updated.Version, Packaging(updated.Id, updated.Code) with { EnabledForPalletizing = true }));
         Assert.Equal(HttpStatusCode.Conflict, capability.StatusCode);
-        Assert.Equal("PackagingCapabilityNotConfigured", await ProblemCodeAsync(capability));
+        Assert.Equal("ActiveOperationalCapabilityRequired", await ProblemCodeAsync(capability));
     }
 
     private static MaterialSavePayload Packaging(Guid? id, string code) => new(

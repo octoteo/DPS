@@ -2,12 +2,16 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Capabilities;
+using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
 
 namespace Domec.DPS.Server.Security;
 
-internal sealed class MaterialSaveGateEvidenceProvider(IMaterialRepository repository)
+internal sealed class MaterialSaveGateEvidenceProvider(
+    IMaterialRepository repository,
+    ICapabilityRepository capabilityRepository)
     : ICommandTargetGateEvidenceProvider
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -31,10 +35,11 @@ internal sealed class MaterialSaveGateEvidenceProvider(IMaterialRepository repos
 
         try
         {
+            var capabilityValidated = await ValidateCapabilityAsync(payload, cancellationToken).ConfigureAwait(false);
             _ = Material.Create(Guid.NewGuid(), payload.Code, payload.Name, payload.Kind, payload.Status,
                 payload.LengthMm, payload.WidthMm, payload.HeightMm, payload.UnitOfMeasure,
                 payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
-                payload.Notes, DateTimeOffset.UnixEpoch);
+                payload.Notes, DateTimeOffset.UnixEpoch, capabilityValidated);
         }
         catch (DomainRuleException exception)
         {
@@ -66,6 +71,26 @@ internal sealed class MaterialSaveGateEvidenceProvider(IMaterialRepository repos
                 $"Expected version {request.ExpectedVersion.Value}, but current version is {current.Version}.",
                 "Reload the Material, review the newer values, then submit a new CommandId.");
         return CommandTargetGateEvidence.NotRequired;
+    }
+
+    private async ValueTask<bool> ValidateCapabilityAsync(
+        MaterialSaveIntent payload,
+        CancellationToken cancellationToken)
+    {
+        if (!payload.EnabledForPalletizing) return false;
+        if (payload.Kind != MaterialKind.Packaging ||
+            payload.LengthMm is null || payload.WidthMm is null || payload.HeightMm is null)
+            throw new DomainRuleException("PackagingMaterialRequiredForPalletizing",
+                "Only Packaging Material with complete dimensions can be enabled for palletizing.");
+        var operational = await capabilityRepository.FindActiveAsync(CapabilityScope.Operational, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new DomainRuleException("ActiveOperationalCapabilityRequired",
+                "An Active Operational Capability is required before enabling palletizing.");
+        var result = operational.Validate(new PackagingDimensions(
+            payload.LengthMm.Value, payload.WidthMm.Value, payload.HeightMm.Value));
+        if (!result.Eligible)
+            throw new DomainRuleException(result.Code!, result.Explanation);
+        return true;
     }
 
     private static CommandTargetGateEvidence Deny(string code, string reason, string recoveryHint) =>

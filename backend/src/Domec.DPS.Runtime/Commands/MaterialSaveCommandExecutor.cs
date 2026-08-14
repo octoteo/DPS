@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Capabilities;
+using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using DomainMaterial = Domec.DPS.Domain.Materials.Material;
@@ -10,6 +12,7 @@ namespace Domec.DPS.Runtime.Commands;
 
 internal sealed class MaterialSaveCommandExecutor(
     IMaterialRepository repository,
+    ICapabilityRepository capabilityRepository,
     TimeProvider timeProvider) : ICommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -24,6 +27,7 @@ internal sealed class MaterialSaveCommandExecutor(
             var payload = JsonSerializer.Deserialize<MaterialSaveIntent>(command.PayloadJson, JsonOptions)
                 ?? throw new DomainRuleException("InvalidMaterialPayload", "Material payload is required.");
             var now = timeProvider.GetUtcNow();
+            var capabilityValidated = await ValidateCapabilityAsync(payload, cancellationToken).ConfigureAwait(false);
             DomainMaterial material;
             if (payload.MaterialId is null)
             {
@@ -33,7 +37,7 @@ internal sealed class MaterialSaveCommandExecutor(
                 material = DomainMaterial.Create(Guid.NewGuid(), payload.Code, payload.Name,
                     payload.Kind, payload.Status, payload.LengthMm, payload.WidthMm, payload.HeightMm,
                     payload.UnitOfMeasure, payload.Barcode, payload.Gtin, payload.TareWeightKg,
-                    payload.EnabledForPalletizing, payload.Notes, now);
+                    payload.EnabledForPalletizing, payload.Notes, now, capabilityValidated);
             }
             else
             {
@@ -45,7 +49,7 @@ internal sealed class MaterialSaveCommandExecutor(
                 material.Update(payload.Code, payload.Name, payload.Kind, payload.Status,
                     payload.LengthMm, payload.WidthMm, payload.HeightMm, payload.UnitOfMeasure,
                     payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
-                    payload.Notes, now);
+                    payload.Notes, now, capabilityValidated);
             }
             await repository.SaveAsync(material, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -58,6 +62,26 @@ internal sealed class MaterialSaveCommandExecutor(
         {
             return CommandExecutionResult.Failed(exception.Code, exception.Message);
         }
+    }
+
+    private async ValueTask<bool> ValidateCapabilityAsync(
+        MaterialSaveIntent payload,
+        CancellationToken cancellationToken)
+    {
+        if (!payload.EnabledForPalletizing) return false;
+        if (payload.Kind != Domec.DPS.Domain.Materials.MaterialKind.Packaging ||
+            payload.LengthMm is null || payload.WidthMm is null || payload.HeightMm is null)
+            throw new DomainRuleException("PackagingMaterialRequiredForPalletizing",
+                "Only Packaging Material with complete dimensions can be enabled for palletizing.");
+        var operational = await capabilityRepository.FindActiveAsync(CapabilityScope.Operational, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new DomainRuleException("ActiveOperationalCapabilityRequired",
+                "An Active Operational Capability is required before enabling palletizing.");
+        var result = operational.Validate(new PackagingDimensions(
+            payload.LengthMm.Value, payload.WidthMm.Value, payload.HeightMm.Value));
+        if (!result.Eligible)
+            throw new DomainRuleException(result.Code!, result.Explanation);
+        return true;
     }
 
     private static JsonSerializerOptions CreateJsonOptions()

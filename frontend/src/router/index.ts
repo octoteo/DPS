@@ -113,7 +113,10 @@ const routes: RouteRecordRaw[] = [
     const path: `/system/${typeof page}` = `/system/${page}`
     return {
       path,
-      component: () => import('@/modules/system/SystemPageView.vue'),
+      component:
+        page === 'capabilities'
+          ? () => import('@/modules/system/CapabilitiesView.vue')
+          : () => import('@/modules/system/SystemPageView.vue'),
       props: { page },
       meta: accessMeta(path, page, true),
     } satisfies RouteRecordRaw

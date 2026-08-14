@@ -1,19 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { QueryPort } from '@/api/query-client'
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { RuntimeObservability } from '@/contracts/observability'
 import type { PagedResult } from '@/contracts/common'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import { RealtimeEnvelopeSchema } from '@/contracts/schemas'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
-import { RealtimeCoordinator } from '@/realtime/realtime-coordinator'
+import { RealtimeCoordinator, type RuntimeQueryPort } from '@/realtime/realtime-coordinator'
 import type { RealtimeHandlers, RealtimePort } from '@/realtime/realtime-port'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
 
-class FakeQuery implements QueryPort {
+class FakeQuery implements RuntimeQueryPort {
   bootstrapValue: BootstrapResponse = makeBootstrap()
   snapshotValue: RuntimeSnapshot = makeSnapshot()
   bootstrapCalls = 0

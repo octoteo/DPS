@@ -15,7 +15,15 @@ import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
 import type { RuntimeObservability } from '@/contracts/observability'
-import type { Material, MaterialSavePayload, RecipeSummary } from '@/contracts/domain'
+import type {
+  CapabilityActivatePayload,
+  CapabilityOverview,
+  CapabilityProfile,
+  CapabilitySaveDraftPayload,
+  Material,
+  MaterialSavePayload,
+  RecipeSummary,
+} from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
@@ -39,6 +47,8 @@ const permissions = [
   PERMISSIONS.reportRead,
   PERMISSIONS.auditRead,
   PERMISSIONS.systemRead,
+  PERMISSIONS.systemConfigure,
+  PERMISSIONS.capabilityActivate,
 ]
 
 const materials: Material[] = [
@@ -55,6 +65,7 @@ const materials: Material[] = [
     gtin: null,
     tareWeightKg: null,
     enabledForPalletizing: false,
+    palletizingEligibility: ineligible('MaterialPalletizingNotEnabled'),
     notes: null,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -72,6 +83,7 @@ const materials: Material[] = [
     gtin: null,
     tareWeightKg: null,
     enabledForPalletizing: false,
+    palletizingEligibility: ineligible('MaterialPalletizingNotEnabled'),
     notes: null,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -93,6 +105,8 @@ const recipes: RecipeSummary[] = [
     nominalPackedUnitWeightKg: 1,
   },
 ]
+
+const capabilityProfiles: CapabilityProfile[] = []
 
 function initialSnapshot(): RuntimeSnapshot {
   return RuntimeSnapshotSchema.parse({
@@ -306,6 +320,26 @@ class SimulatorQuery implements QueryPort {
       },
     })
   }
+
+  capabilityOverview(): Promise<CapabilityOverview> {
+    const activeMechanical = capabilityProfiles.find(
+      (profile) => profile.scope === 'Mechanical' && profile.lifecycle === 'Active',
+    )
+    const activeOperational = capabilityProfiles.find(
+      (profile) => profile.scope === 'Operational' && profile.lifecycle === 'Active',
+    )
+    return Promise.resolve({
+      activeMechanical: activeMechanical ? structuredClone(activeMechanical) : null,
+      activeOperational: activeOperational ? structuredClone(activeOperational) : null,
+      profiles: structuredClone(capabilityProfiles),
+      impact: {
+        affectedPackagingMaterialCount: materials.filter((material) => material.kind === 'Packaging').length,
+        affectedPublishedRecipeCount: 0,
+        recipeEligibilityIntegrationAvailable: false,
+        disabledReasons: ['RECIPE_CAPABILITY_REVALIDATION_NOT_IMPLEMENTED'],
+      },
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -367,6 +401,14 @@ class SimulatorCommands implements CommandPort {
     window.setTimeout(() => {
       if (commandType === 'Material.Save')
         this.applyMaterial(request.payload as MaterialSavePayload, request.expectedVersion)
+      if (commandType === 'Capability.SaveDraft')
+        this.applyCapabilityDraft(
+          request.payload as CapabilitySaveDraftPayload,
+          request.reason,
+          request.expectedVersion,
+        )
+      if (commandType === 'Capability.Activate')
+        this.activateCapability(request.payload as CapabilityActivatePayload, request.expectedVersion)
       status.state = 'Completed'
       status.version += 1
       status.updatedAt = timestamp
@@ -402,12 +444,76 @@ class SimulatorCommands implements CommandPort {
       gtin: payload.gtin?.trim() || null,
       tareWeightKg: payload.kind === 'Packaging' ? payload.tareWeightKg : null,
       enabledForPalletizing: false,
+      palletizingEligibility: ineligible('MaterialPalletizingNotEnabled'),
       notes: payload.notes?.trim() || null,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
     }
     if (existing) Object.assign(existing, model)
     else materials.push(model)
+  }
+
+  private applyCapabilityDraft(
+    payload: CapabilitySaveDraftPayload,
+    reason: string | undefined,
+    expectedVersion: number | undefined,
+  ): void {
+    const existing = payload.profileId
+      ? capabilityProfiles.find((profile) => profile.id === payload.profileId)
+      : undefined
+    if (existing && existing.version !== expectedVersion) return
+    const revision =
+      existing?.revision ??
+      Math.max(
+        0,
+        ...capabilityProfiles
+          .filter((profile) => profile.scope === payload.scope)
+          .map((profile) => profile.revision),
+      ) + 1
+    const active = capabilityProfiles.find(
+      (profile) => profile.scope === payload.scope && profile.lifecycle === 'Active',
+    )
+    const model: CapabilityProfile = {
+      id: existing?.id ?? `SIM-CAP-${payload.scope}-${String(revision).padStart(3, '0')}`,
+      version: (existing?.version ?? 0) + 1,
+      scope: payload.scope,
+      revision,
+      dimensionPolicy: payload.dimensionPolicy,
+      lengthMm: { minimum: payload.minLengthMm, maximum: payload.maxLengthMm },
+      widthMm: { minimum: payload.minWidthMm, maximum: payload.maxWidthMm },
+      heightMm: { minimum: payload.minHeightMm, maximum: payload.maxHeightMm },
+      lifecycle: 'Draft',
+      basedOnProfileId: existing?.basedOnProfileId ?? active?.id ?? null,
+      basedOnVersion: existing?.basedOnVersion ?? active?.version ?? null,
+      reason: reason?.trim() || 'Simulator test change',
+      createdBy: existing?.createdBy ?? 'sim-user',
+      activatedBy: null,
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+      activatedAt: null,
+      supersededAt: null,
+    }
+    if (existing) Object.assign(existing, model)
+    else capabilityProfiles.push(model)
+  }
+
+  private activateCapability(payload: CapabilityActivatePayload, expectedVersion: number | undefined): void {
+    const draft = capabilityProfiles.find((profile) => profile.id === payload.profileId)
+    if (!draft || draft.version !== expectedVersion || draft.lifecycle !== 'Draft') return
+    const previous = capabilityProfiles.find(
+      (profile) => profile.scope === draft.scope && profile.lifecycle === 'Active',
+    )
+    if (previous) {
+      previous.lifecycle = 'Superseded'
+      previous.version += 1
+      previous.supersededAt = timestamp
+      previous.updatedAt = timestamp
+    }
+    draft.lifecycle = 'Active'
+    draft.version += 1
+    draft.activatedBy = 'sim-user'
+    draft.activatedAt = timestamp
+    draft.updatedAt = timestamp
   }
 }
 
@@ -416,6 +522,17 @@ function packagingDimensions(payload: MaterialSavePayload): Material['dimensions
     throw new Error('Simulator Material Contract requires Packaging dimensions.')
   }
   return { length: payload.lengthMm, width: payload.widthMm, height: payload.heightMm }
+}
+
+function ineligible(code: string): Material['palletizingEligibility'] {
+  return {
+    eligible: false,
+    code,
+    disabledReason: code,
+    capabilityProfileId: null,
+    capabilityRevision: null,
+    capabilityVersion: null,
+  }
 }
 
 export function createSimulatorServices(): AppServices {
