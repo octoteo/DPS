@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://domec.local/dps/contracts/device/binding-customtcp.schema.json",
+  "title": "DPS Binding Profile - Custom TCP",
+  "description": "L2 Binding Profile（Custom TCP）草案：Logical Point/Operation 到 Codec 数据源/命令的映射。TCP 只提供字节流，报文语义由 Vendor Codec 解释。对应 C# 模型 Domec.DPS.Communication.Abstractions.Bindings.BindingProfile。命令名/数据源名取值需现场签署确认（TODO_SITE_CONFIRMATION）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profileId", "protocol", "points"],
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "Binding Profile 引用名，如 CodeReader.V1.CognexDmcc"
+    },
+    "protocol": { "const": "CustomTcp" },
+    "points": {
+      "type": "object",
+      "description": "逻辑点 -> Codec 数据源映射；键为 Profile 点名（如 Data.LastCode）",
+      "additionalProperties": { "$ref": "#/$defs/customTcpPointBinding" }
+    },
+    "operations": {
+      "type": "object",
+      "description": "逻辑操作 -> Codec 命令映射；键为 Profile 操作名（如 Operation.Trigger）",
+      "additionalProperties": { "$ref": "#/$defs/customTcpOperationBinding" }
+    }
+  },
+  "$defs": {
+    "customTcpPointBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source"],
+      "properties": {
+        "kind": { "const": "Point" },
+        "source": {
+          "type": "string",
+          "description": "Codec 解析结果中的数据源名，如 ReadResult"
+        }
+      }
+    },
+    "customTcpOperationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "command"],
+      "properties": {
+        "kind": { "const": "Operation" },
+        "command": {
+          "type": "string",
+          "description": "Vendor Codec 命令名，如 Trigger/Reset"
+        }
+      }
+    }
+  }
+}

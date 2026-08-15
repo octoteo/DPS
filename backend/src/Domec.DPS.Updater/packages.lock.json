@@ -304,6 +304,12 @@
           "Domec.DPS.Domain": "[1.0.0, )"
         }
       },
+      "domec.dps.communication.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Domec.DPS.Communication.Abstractions": "[1.0.0, )"
+        }
+      },
       "domec.dps.contracts": {
         "type": "Project"
       },
@@ -322,6 +328,8 @@
         "type": "Project",
         "dependencies": {
           "Domec.DPS.Application": "[1.0.0, )",
+          "Domec.DPS.Communication.Abstractions": "[1.0.0, )",
+          "Domec.DPS.Communication.Runtime": "[1.0.0, )",
           "Domec.DPS.Domain": "[1.0.0, )",
           "Microsoft.Data.Sqlite": "[10.0.10, )",
           "SqlSugarCore": "[5.1.4.216, )"

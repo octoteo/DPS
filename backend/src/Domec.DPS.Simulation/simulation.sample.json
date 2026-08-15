@@ -1,0 +1,200 @@
+{
+  // Domec.DPS 设备模拟器预置配置（文档 #55 当前设备基线）：
+  // ROBOT-01/02 OPC UA | CONVEYOR-01 Modbus TCP | CAM-01/02 + SCALE-01 Custom TCP（待选型，按 Custom TCP 预置）。
+  // bindingProfiles/connectionProfiles 段结构对齐 Communication.Abstractions 的 BindingProfile/ConnectionProfile
+  // 契约，供 Task 13（Protocol Switching）测试与开发者直接引用；模拟器宿主仅做形状校验。
+  // 注意：OPC UA NodeId 的命名空间索引以模拟器启动日志（namespaceIndex）为准，此处预置 ns=2。
+  "devices": [
+    {
+      "id": "ROBOT-01",
+      "type": "opcua",
+      "host": "127.0.0.1",
+      "port": 48410,
+      "preset": "GantryRobot",
+      "executionDelayMs": 500,
+      "values": {
+        "Status.Ready": true,
+        "Status.AutoMode": true,
+        "Position.X": 1250.5,
+        "Position.Y": -320.25,
+        "Position.Z": 800.0,
+        "Position.R": 90.0
+      }
+    },
+    {
+      "id": "ROBOT-02",
+      "type": "opcua",
+      "host": "127.0.0.1",
+      "port": 48411,
+      "preset": "GantryRobot",
+      "executionDelayMs": 800
+    },
+    {
+      "id": "CONVEYOR-01",
+      "type": "modbustcp",
+      "host": "127.0.0.1",
+      "port": 15020,
+      "unitId": 1,
+      // Coil 0/1 = Status.Running/Status.Fault；Holding 100 = 命令字；Input 200/201 = Speed(Float32)；Input 202 = 心跳计数。
+      "coils": { "0": false, "1": false },
+      "holdingRegisters": { "100": 0 },
+      "inputRegisters": { "200": 0, "201": 0, "202": 0 },
+      "toggles": [
+        { "area": "Coil", "address": 0, "periodMs": 5000 }
+      ],
+      "counters": [
+        { "area": "InputRegister", "address": 202, "periodMs": 1000, "step": 1 }
+      ]
+    },
+    {
+      "id": "CAM-01",
+      "type": "customtcp",
+      "host": "127.0.0.1",
+      "port": 15030,
+      "preset": "CodeReader",
+      "pushIntervalMs": 0
+    },
+    {
+      "id": "CAM-02",
+      "type": "customtcp",
+      "host": "127.0.0.1",
+      "port": 15031,
+      "preset": "CodeReader",
+      "pushIntervalMs": 2000
+    },
+    {
+      "id": "SCALE-01",
+      "type": "customtcp",
+      "host": "127.0.0.1",
+      "port": 15040,
+      "preset": "Scale",
+      "pushIntervalMs": 500,
+      "values": {
+        "Data.Weight": 12.34,
+        "Data.Unit": "kg"
+      }
+    }
+  ],
+  "bindingProfiles": {
+    "GantryRobot.V1.OpcUa": {
+      "profileId": "GantryRobot.V1.OpcUa",
+      "protocol": "OpcUa",
+      "points": {
+        "Status.Ready": { "kind": "Point", "nodeId": "ns=2;s=Status.Ready" },
+        "Status.Running": { "kind": "Point", "nodeId": "ns=2;s=Status.Running" },
+        "Status.Fault": { "kind": "Point", "nodeId": "ns=2;s=Status.Fault" },
+        "Status.AutoMode": { "kind": "Point", "nodeId": "ns=2;s=Status.AutoMode" },
+        "Request.Seq": { "kind": "Point", "nodeId": "ns=2;s=Request.Seq" },
+        "Response.AcceptedSeq": { "kind": "Point", "nodeId": "ns=2;s=Response.AcceptedSeq" },
+        "Response.RejectedSeq": { "kind": "Point", "nodeId": "ns=2;s=Response.RejectedSeq" },
+        "Execution.DoneSeq": { "kind": "Point", "nodeId": "ns=2;s=Execution.DoneSeq" },
+        "Position.X": { "kind": "Point", "nodeId": "ns=2;s=Position.X" },
+        "Position.Y": { "kind": "Point", "nodeId": "ns=2;s=Position.Y" },
+        "Position.Z": { "kind": "Point", "nodeId": "ns=2;s=Position.Z" },
+        "Position.R": { "kind": "Point", "nodeId": "ns=2;s=Position.R" }
+      },
+      "operations": {
+        "Command.Reset": { "kind": "Operation", "nodeId": "ns=2;s=Command.Reset" }
+      }
+    },
+    "Conveyor.V1.ModbusTcp": {
+      "profileId": "Conveyor.V1.ModbusTcp",
+      "protocol": "ModbusTcp",
+      "points": {
+        "Status.Running": { "kind": "Point", "area": "Coil", "address": 0, "dataType": "Bool" },
+        "Status.Fault": { "kind": "Point", "area": "Coil", "address": 1, "dataType": "Bool" },
+        "Speed": { "kind": "Point", "area": "InputRegister", "address": 200, "dataType": "Float64", "wordOrder": "HighLow" }
+      },
+      "operations": {
+        "Command.Start": { "kind": "Operation", "writeSequence": [100], "writeValues": [1] },
+        "Command.Stop": { "kind": "Operation", "writeSequence": [100], "writeValues": [2] },
+        "Command.Reset": { "kind": "Operation", "writeSequence": [100], "writeValues": [3] }
+      }
+    },
+    "CodeReader.V1.CustomTcp": {
+      "profileId": "CodeReader.V1.CustomTcp",
+      "protocol": "CustomTcp",
+      "points": {
+        "Status.Ready": { "kind": "Point", "source": "Status.Ready" },
+        "Status.Fault": { "kind": "Point", "source": "Status.Fault" },
+        "Data.LastCode": { "kind": "Point", "source": "Data.LastCode" },
+        "Data.LastReadTime": { "kind": "Point", "source": "Data.LastReadTime" }
+      },
+      "operations": {
+        "Operation.Trigger": { "kind": "Operation", "command": "trigger" },
+        "Operation.Reset": { "kind": "Operation", "command": "reset" },
+        "Operation.ChangeJob": { "kind": "Operation", "command": "changeJob" }
+      }
+    },
+    "Scale.V1.CustomTcp": {
+      "profileId": "Scale.V1.CustomTcp",
+      "protocol": "CustomTcp",
+      "points": {
+        "Status.Ready": { "kind": "Point", "source": "Status.Ready" },
+        "Status.Stable": { "kind": "Point", "source": "Status.Stable" },
+        "Status.Fault": { "kind": "Point", "source": "Status.Fault" },
+        "Data.Weight": { "kind": "Point", "source": "Data.Weight" },
+        "Data.Unit": { "kind": "Point", "source": "Data.Unit" }
+      },
+      "operations": {
+        "Operation.Read": { "kind": "Operation", "command": "read" },
+        "Operation.ReadStable": { "kind": "Operation", "command": "readStable" },
+        "Operation.Zero": { "kind": "Operation", "command": "zero" },
+        "Operation.Tare": { "kind": "Operation", "command": "tare" },
+        "Operation.ClearTare": { "kind": "Operation", "command": "clearTare" }
+      }
+    }
+  },
+  "connectionProfiles": {
+    "ROBOT-01.OpcUa": {
+      "protocol": "OpcUa",
+      "host": "127.0.0.1",
+      "port": 48410,
+      "extraOptions": {
+        "endpointUrl": "opc.tcp://127.0.0.1:48410/",
+        "securityPolicy": "Basic256Sha256"
+      }
+    },
+    "ROBOT-02.OpcUa": {
+      "protocol": "OpcUa",
+      "host": "127.0.0.1",
+      "port": 48411,
+      "extraOptions": {
+        "endpointUrl": "opc.tcp://127.0.0.1:48411/",
+        "securityPolicy": "Basic256Sha256"
+      }
+    },
+    "CONVEYOR-01.ModbusTcp": {
+      "protocol": "ModbusTcp",
+      "host": "127.0.0.1",
+      "port": 15020,
+      "extraOptions": {
+        "unitId": "1"
+      }
+    },
+    "CAM-01.CustomTcp": {
+      "protocol": "CustomTcp",
+      "host": "127.0.0.1",
+      "port": 15030,
+      "extraOptions": {
+        "codecId": "LineDelimitedJson"
+      }
+    },
+    "CAM-02.CustomTcp": {
+      "protocol": "CustomTcp",
+      "host": "127.0.0.1",
+      "port": 15031,
+      "extraOptions": {
+        "codecId": "LineDelimitedJson"
+      }
+    },
+    "SCALE-01.CustomTcp": {
+      "protocol": "CustomTcp",
+      "host": "127.0.0.1",
+      "port": 15040,
+      "extraOptions": {
+        "codecId": "LineDelimitedJson"
+      }
+    }
+  }
+}

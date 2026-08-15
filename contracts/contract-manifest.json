@@ -1,17 +1,23 @@
 {
   "product": "DPS",
-  "status": "draft",
-  "updatedAt": "2026-08-11",
+  "status": "Candidate (pending PRD/SAD approval)",
+  "freezeStatus": "candidate",
+  "freezeConditions": [
+    "PRD/SAD approval",
+    "SITE-001~016 sign-off for SITE-dependent contracts"
+  ],
+  "candidateDate": "2026-08-14",
+  "updatedAt": "2026-08-14",
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
-    "contractVersion": "2.0.0-draft",
+    "contractVersion": "2.0.0-candidate",
     "generatedOpenApi": "generated/openapi.json"
   },
   "realtime": {
     "hubPath": "/hubs/runtime",
     "clientMethod": "RuntimeEvent",
-    "contractVersion": "2.0.0-draft",
+    "contractVersion": "2.0.0-candidate",
     "generatedSchemas": "generated/realtime",
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",
@@ -42,6 +48,28 @@
     "unlockVerification": "identity-password-with-lockout",
     "recentReauthenticationMinutes": 5,
     "highRiskPolicy": "DPS.RecentReauthentication"
+  },
+  "deviceBindings": {
+    "status": "Draft",
+    "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+    "schemas": [
+      {
+        "path": "device/binding-opcua.schema.json",
+        "protocol": "OpcUa",
+        "status": "Draft"
+      },
+      {
+        "path": "device/binding-modbustcp.schema.json",
+        "protocol": "ModbusTcp",
+        "status": "Draft"
+      },
+      {
+        "path": "device/binding-customtcp.schema.json",
+        "protocol": "CustomTcp",
+        "status": "Draft"
+      }
+    ],
+    "notes": "L2 Binding Profile 草案；NodeId/寄存器地址/命令名等待现场签署确认（TODO_SITE_CONFIRMATION）。"
   },
   "databaseSchemas": {
     "dpsDb": "unfrozen",

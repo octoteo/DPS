@@ -12,6 +12,8 @@ internal sealed class InMemoryRealtimeOutboxStore : IRealtimeOutboxStore
 
     public int FailureMarks => Volatile.Read(ref _failureMarks);
 
+    public int PendingCount => _pending.Count;
+
     public void Add(ProductionCommand command, RuntimeEventCursor cursor)
     {
         var eventId = Guid.NewGuid();

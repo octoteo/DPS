@@ -51,6 +51,8 @@ CreatedBy
 BackupMethod
 ```
 
+> **实现状态（2026-08-14）：** 已实现 `BackupManifestGenerator`（`backend/src/Domec.DPS.Persistence.SqlSugar/Backup/BackupManifestGenerator.cs`），生成符合上述字段的 `BackupManifest` JSON，包含双库 SHA256 和从 `schema_history` / `__EFMigrationsHistory` 读取的 SchemaVersion。首次安装时表不存在返回 `0000`。已通过 `BackupManifestGeneratorTests` 覆盖 Manifest 生成、SHA256 计算、JSON 序列化往返、VACUUM INTO 备份一致性和空库场景。DI 已在 `Persistence.SqlSugar/DependencyInjection.cs` 注册。
+
 Restore 必须在 Maintenance/受控停机执行，并在恢复后校验：
 
 1. 两库 integrity/schema；
@@ -59,6 +61,19 @@ Restore 必须在 Maintenance/受控停机执行，并在恢复后校验：
 4. PLC/设备权威状态；
 5. ReleaseId/Schema 兼容性；
 6. 重新计算 ServiceReady/OperationalReady。
+
+> **实现状态（2026-08-14）：** 已实现 `RestoreValidator`（`backend/src/Domec.DPS.Persistence.SqlSugar/Backup/RestoreValidator.cs`）和 `RestoreResult` 模型，覆盖以下校验项：
+>
+> | # | 校验项 | 实现状态 | 说明 |
+> | --- | --- | --- | --- |
+> | 1 | 双库 integrity/schema | ✅ 已实现 | `PRAGMA integrity_check`、`journal_mode=WAL`、`foreign_key_check` |
+> | 2 | Identity 与 Data Protection/Session 策略一致性 | ✅ 已实现 | 校验 `sessions` 表存在性与行数；详细策略由 Identity 模块加载时重算 |
+> | 3 | 未完成业务事务、Inbox/Outbox 可见性 | ✅ 已实现 | 查询 `command_records` 中 Validating/Accepted/Executing 状态和 `outbox_events` 未发布行 |
+> | 4 | PLC/设备权威状态 | ⚠️ TODO_SITE_CONFIRMATION | 需要现场设备证据（HIL/FAT/SAT + 签署 ICD），软件层返回 Warning |
+> | 5 | ReleaseId/Schema 兼容性 | ✅ 已实现 | 校验双库 SchemaVersion 与预期值一致；ReleaseId 严格匹配由调用方比对 BackupManifest |
+> | 6 | ServiceReady/OperationalReady 重新计算 | ✅ 已实现 | 基于前述校验结果重新计算 `ServiceReady` 和 `OperationalReady` |
+>
+> 演练脚本：`system-tests/backup-restore/Run-BackupRestoreDrill.ps1`（兼容 Windows PowerShell 5.1 和 PowerShell 7，显式检查 native command 退出码，输出 JSON 报告）。
 
 ## 3. LAN HTTP 门禁
 

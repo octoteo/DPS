@@ -1,0 +1,121 @@
+using System.Net.Sockets;
+using System.Text.Json;
+using Domec.DPS.Simulation.Tcp;
+
+namespace Domec.DPS.Simulation.Tests;
+
+/// <summary>Custom TCP 设备模拟器冒烟：起停+read/write、CodeReader/Scale 剧本、故障注入生效。</summary>
+public sealed class CustomTcpDeviceSimulatorTests
+{
+    private static string ReadFrame(string source, long id = 1) =>
+        $"{{\"cmd\":\"read\",\"id\":{id},\"payload\":{{\"source\":\"{source}\"}}}}";
+
+    private static string WriteFrame(string source, string valueJson, long id = 2) =>
+        $"{{\"cmd\":\"write\",\"id\":{id},\"payload\":{{\"source\":\"{source}\",\"value\":{valueJson}}}}}";
+
+    private static string OperationFrame(string command, long id = 3) =>
+        $"{{\"cmd\":\"{command}\",\"id\":{id}}}";
+
+    private static JsonElement ParseFrame(string frame)
+    {
+        using var document = JsonDocument.Parse(frame);
+        return document.RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task 起停_read写入点与write回写_Echo剧本基础读写()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "CAM-T01",
+            Preset = CustomTcpPreset.Echo,
+            InitialValues = new Dictionary<string, JsonElement>
+            {
+                ["speed"] = JsonDocument.Parse("1.5").RootElement.Clone(),
+            },
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // read 初始值。
+        var readResponse = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(client, ReadFrame("speed")));
+        Assert.Equal("read", readResponse.GetProperty("cmd").GetString());
+        Assert.Equal(1, readResponse.GetProperty("id").GetInt64());
+        Assert.Equal(1.5, readResponse.GetProperty("payload").GetProperty("value").GetDouble());
+
+        // write 后回读。
+        var writeResponse = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(client, WriteFrame("speed", "2.75")));
+        Assert.Equal("write", writeResponse.GetProperty("cmd").GetString());
+        var readBack = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(client, ReadFrame("speed")));
+        Assert.Equal(2.75, readBack.GetProperty("payload").GetProperty("value").GetDouble());
+        Assert.Equal(2.75, simulator.GetPointValue("speed"));
+    }
+
+    [Fact]
+    public async Task CodeReader与Scale剧本_Trigger返回递增code_ReadStable返回稳定重量()
+    {
+        await using var codeReader = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "CAM-T02",
+            Preset = CustomTcpPreset.CodeReader,
+        });
+        using var readerClient = new TcpClient();
+        await readerClient.ConnectAsync("127.0.0.1", codeReader.Port);
+
+        // Trigger 两次 → 递增 code（DPS000001/DPS000002），Data.LastCode 同步更新。
+        var first = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(readerClient, OperationFrame("trigger")));
+        Assert.Equal("DPS000001", first.GetProperty("payload").GetProperty("value").GetString());
+        var second = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(readerClient, OperationFrame("trigger")));
+        Assert.Equal("DPS000002", second.GetProperty("payload").GetProperty("value").GetString());
+        var lastCode = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(readerClient, ReadFrame("Data.LastCode")));
+        Assert.Equal("DPS000002", lastCode.GetProperty("payload").GetProperty("value").GetString());
+
+        // 未知命令 → 设备拒绝（顶层 error）。
+        var unknown = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(readerClient, OperationFrame("brewCoffee")));
+        Assert.True(unknown.TryGetProperty("error", out _));
+
+        await using var scale = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "SCALE-T01",
+            Preset = CustomTcpPreset.Scale,
+        });
+        using var scaleClient = new TcpClient();
+        await scaleClient.ConnectAsync("127.0.0.1", scale.Port);
+
+        // ReadStable：返回目标重量 ±0.01 且置稳定标志。
+        var stable = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(scaleClient, OperationFrame("readStable")));
+        var stableWeight = stable.GetProperty("payload").GetProperty("value").GetDouble();
+        Assert.InRange(stableWeight, 24.99, 25.01);
+        Assert.True((bool)scale.GetPointValue("Status.Stable")!);
+    }
+
+    [Fact]
+    public async Task 故障注入_不应答N次生效_第N加一个请求恢复应答()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "SCALE-T02",
+            Preset = CustomTcpPreset.Scale,
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 注入 noreply=2：前两个请求静默丢弃（短超时读到 EOF/超时），第三个请求正常应答。
+        simulator.InjectNoReply(2);
+        using var firstCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await client.GetStream().WriteAsync(
+            System.Text.Encoding.UTF8.GetBytes(ReadFrame("Data.Weight") + "\n"), firstCts.Token);
+        var buffer = new byte[1024];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetStream().ReadAsync(buffer, firstCts.Token).AsTask());
+
+        using var secondCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await client.GetStream().WriteAsync(
+            System.Text.Encoding.UTF8.GetBytes(ReadFrame("Data.Weight", id: 9) + "\n"), secondCts.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetStream().ReadAsync(buffer, secondCts.Token).AsTask());
+
+        var recovered = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(client, ReadFrame("Data.Unit", id: 10)));
+        Assert.Equal("kg", recovered.GetProperty("payload").GetProperty("value").GetString());
+    }
+}

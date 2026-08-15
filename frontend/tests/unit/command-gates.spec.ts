@@ -30,6 +30,8 @@ describe('Command gate catalog', () => {
       'Material.Save',
       'Capability.SaveDraft',
       'Capability.Activate',
+      'Device.LedgerSave',
+      'Device.LedgerActivate',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(

@@ -55,4 +55,10 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1010, LogLevel.Critical, "Durable realtime Outbox payload invariant failed; stopping the process so clients leave Live and the next ServerEpoch resynchronizes from Snapshot")]
     public static partial void OutboxInvariantViolated(ILogger logger, Exception exception);
+
+    [LoggerMessage(1011, LogLevel.Error, "Device '{deviceId}' ledger activation succeeded but the runtime catalog reload failed; the new revision applies on the next reload or restart")]
+    public static partial void DeviceCatalogReloadFailed(
+        ILogger logger,
+        string deviceId,
+        Exception exception);
 }

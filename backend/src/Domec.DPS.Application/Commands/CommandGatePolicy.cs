@@ -6,6 +6,8 @@ public static class CommandTypes
     public const string MaterialSave = "Material.Save";
     public const string CapabilitySaveDraft = "Capability.SaveDraft";
     public const string CapabilityActivate = "Capability.Activate";
+    public const string DeviceLedgerSave = "Device.LedgerSave";
+    public const string DeviceLedgerActivate = "Device.LedgerActivate";
 }
 
 public enum CommandRiskLevel

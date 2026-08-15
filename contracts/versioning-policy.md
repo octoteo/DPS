@@ -2,7 +2,7 @@
 
 - 文档状态：Draft
 - Policy Version：`1.0.0-draft.1`
-- 日期：2026-08-11
+- 日期：2026-08-14
 - 适用范围：HTTP API、SignalR、Bootstrap/Snapshot、Command、Problem Details、数据库 Schema、SITE ICD、发布包
 
 > 本策略是 Phase 0 冻结候选，不构成 PRD/SAD 批准。Production Candidate 版本必须经过产品、架构、前端、后端、测试、PLC/设备和交付评审。
@@ -15,8 +15,8 @@ DPS 不用单一版本号掩盖不同兼容边界：
 | --- | --- | --- |
 | Product Version | 产品功能版本 | `2.0.0` |
 | ReleaseId | 同一发布包内 Server/HMI/Updater 的不可变 Build Identity | CI 生成，不手填 |
-| API Contract Version | HTTP payload 与行为兼容性 | `2.0.0-draft` |
-| Realtime Contract Version | SignalR Envelope/Event 兼容性 | `2.0.0-draft` |
+| API Contract Version | HTTP payload 与行为兼容性 | `2.0.0-candidate` |
+| Realtime Contract Version | SignalR Envelope/Event 兼容性 | `2.0.0-candidate` |
 | DPS Schema Version | `dps.db` Schema/Migration 版本 | Phase 0 待冻结 |
 | Identity Schema Version | `identity.db` Schema/Migration 版本 | Phase 0 待冻结 |
 | SITE Contract Version | 已签署现场 ICD/机械/工艺 Contract 版本 | Site 独立版本 |
@@ -29,8 +29,26 @@ DPS 不用单一版本号掩盖不同兼容边界：
 - Minor：新增可选字段、新增 Event Type、新增 Endpoint、新增兼容枚举值。
 - Patch：不改变机器语义的说明、错误文案和 Schema 注释修正。
 - `-draft.N`：尚未冻结的 Phase 0 候选；允许迭代，但每次变更仍需更新 Manifest、Traceability 和 Contract Test。
+- `-candidate`：工程已准备冻结的 Phase 0 候选；OpenAPI、Realtime JSON Schema、Command/Error/Event Catalog 与 Contract Test 已对齐，但仍需 PRD/SAD 批准、SITE-001~016 签署以及 Phase 0 Freeze Gate 闭合后才能提升为正式 `2.0.0`。candidate 期间兼容性约束等同已冻结版本，任何破坏性变更必须形成新版本和 Change Record。
+
+### 2.1 candidate 期间的兼容性约束
+
+- candidate 不允许引入破坏性变更；如需破坏性变更，必须先回退至 `-draft.N` 并重新进入 Freeze Gate。
+- candidate 不允许隐式提升为正式 `2.0.0`；提升动作必须由 PRD/SAD 批准记录、`contract-manifest.json` 中 `freezeStatus` 字段同步更新为 `frozen`，并同步生成新版本 OpenAPI/Realtime Schema。
+- candidate 期间发现的所有不一致必须以 Contract Test 失败或 TODO 形式记录，不得在未批准情况下静默修改 Schema。
 
 已冻结版本禁止直接覆盖；任何变化形成新版本和 Change Record。
+
+## 2.2 从 candidate 提升至 2.0.0 的条件
+
+以下条件全部满足后，才能将 Contract 版本从 `2.0.0-candidate` 提升为 `2.0.0`：
+
+1. PRD/SAD 评审通过并签字，且 `sourceDocuments` 中 PRD/SAD 状态由 `draft` 改为 `approved`。
+2. SITE-001~016 中所有 SITE-dependent Contract 由责任方签字；其余 SITE 项保持 `TODO_SITE_CONFIRMATION`，但实现不得使用替代演示值激活。
+3. Snapshot/SignalR 无缝衔接方案已在 PRD/SAD 中选定一个并冻结。
+4. OpenAPI、Realtime JSON Schema 与 Contract Test 全部通过，且 Schema `$id` / `contractVersion` 字段同步更新为 `2.0.0`。
+5. `contract-manifest.json` 中 `freezeStatus` 由 `candidate` 改为 `frozen`，并记录 `frozenDate`。
+6. HTTP `SEC-RISK-001` 偏离和双数据库交付门禁仍按 `docs/governance/phase-0-deviations-and-gates.md` 处理。
 
 ## 3. HTTP API
 

@@ -1,8 +1,19 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\Domec.DPS.Communication.Abstractions\Domec.DPS.Communication.Abstractions.csproj" />
-    <ProjectReference Include="..\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
+    <ProjectReference Include="..\Domec.DPS.Communication.Runtime\Domec.DPS.Communication.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Domec.DPS.Communication.OpcUa.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

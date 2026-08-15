@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0005";
+    public const string CurrentVersion = "0006";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -43,6 +43,22 @@ internal sealed class BusinessDatabaseMigrator(
                 "based_on_version", "reason", "created_by", "activated_by", "version",
                 "created_at", "updated_at", "activated_at", "superseded_at",
             ],
+            ["device_ledger"] =
+            [
+                "device_id", "name", "device_type", "device_profile", "protocol",
+                "connection_profile", "binding_profile", "enabled", "criticality", "timing_profile",
+                "revision", "active_revision", "configuration_sha256", "created_at_utc", "updated_at_utc",
+            ],
+            ["device_config_assets"] =
+            [
+                "asset_id", "kind", "asset_key", "version", "content_json", "sha256", "created_at_utc",
+            ],
+            ["device_write_audit"] =
+            [
+                "audit_id", "device_id", "logical_key", "operation_kind", "value_summary", "protocol",
+                "correlation_id", "command_id", "user", "requested_at_utc", "completed_at_utc",
+                "duration_ms", "result_transport_status", "protocol_status",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -57,6 +73,10 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_capability_scope_revision",
         "ux_capability_active_scope",
         "ix_capability_scope_lifecycle_revision",
+        "ix_device_ledger_device_type_protocol",
+        "ux_device_config_assets_key_version",
+        "ix_device_write_audit_device_requested",
+        "ix_device_write_audit_command",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -157,7 +177,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON materials(kind, status, code_normalized);
             """),
         new(
-            CurrentVersion,
+            "0005",
             "Add versioned Packaging Capability profiles",
             """
             CREATE TABLE IF NOT EXISTS packaging_capability_profiles (
@@ -200,6 +220,68 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_capability_scope_lifecycle_revision
             ON packaging_capability_profiles(scope, lifecycle, revision DESC);
+            """),
+        new(
+            CurrentVersion,
+            "Add device communication ledger, config assets and write audit",
+            """
+            CREATE TABLE IF NOT EXISTS device_ledger (
+                device_id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                device_type TEXT NOT NULL,
+                device_profile TEXT NOT NULL,
+                protocol TEXT NOT NULL,
+                connection_profile TEXT NOT NULL,
+                binding_profile TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+                criticality TEXT NOT NULL DEFAULT 'Normal' CHECK (criticality IN ('Normal', 'Critical')),
+                timing_profile TEXT NOT NULL DEFAULT '',
+                revision INTEGER NOT NULL CHECK (revision >= 1),
+                active_revision INTEGER NULL,
+                configuration_sha256 TEXT NULL,
+                created_at_utc TEXT NOT NULL,
+                updated_at_utc TEXT NOT NULL,
+                CHECK (active_revision IS NULL OR active_revision <= revision)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_device_ledger_device_type_protocol
+            ON device_ledger(device_type, protocol, device_id);
+
+            CREATE TABLE IF NOT EXISTS device_config_assets (
+                asset_id TEXT NOT NULL PRIMARY KEY,
+                kind TEXT NOT NULL CHECK (kind IN ('Profile', 'BindingProfile', 'TimingProfile', 'ConnectionProfile')),
+                asset_key TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                content_json TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                created_at_utc TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_device_config_assets_key_version
+            ON device_config_assets(asset_key, kind, version);
+
+            CREATE TABLE IF NOT EXISTS device_write_audit (
+                audit_id TEXT NOT NULL PRIMARY KEY,
+                device_id TEXT NOT NULL,
+                logical_key TEXT NOT NULL,
+                operation_kind TEXT NOT NULL CHECK (operation_kind IN ('Write', 'Invoke')),
+                value_summary TEXT NOT NULL,
+                protocol TEXT NOT NULL,
+                correlation_id TEXT NULL,
+                command_id TEXT NOT NULL,
+                user TEXT NULL,
+                requested_at_utc TEXT NOT NULL,
+                completed_at_utc TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
+                result_transport_status TEXT NOT NULL,
+                protocol_status TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_device_write_audit_device_requested
+            ON device_write_audit(device_id, requested_at_utc DESC);
+
+            CREATE INDEX IF NOT EXISTS ix_device_write_audit_command
+            ON device_write_audit(command_id);
             """),
     ];
 

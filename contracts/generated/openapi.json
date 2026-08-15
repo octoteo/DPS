@@ -117,6 +117,81 @@
         }
       }
     },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "deviceType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLedgerPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/health/version": {
       "get": {
         "tags": [
@@ -1527,6 +1602,188 @@
           }
         }
       },
+      "DeviceLedgerActivatePayload": {
+        "required": [
+          "deviceId"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
+      "DeviceLedgerCriticality": {
+        "enum": [
+          "Normal",
+          "Critical"
+        ]
+      },
+      "DeviceLedgerItem": {
+        "required": [
+          "deviceId",
+          "name",
+          "deviceType",
+          "deviceProfile",
+          "protocol",
+          "connectionProfile",
+          "bindingProfile",
+          "timingProfile",
+          "enabled",
+          "criticality",
+          "revision",
+          "activeRevision",
+          "configurationSha256",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "deviceProfile": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "connectionProfile": {
+            "type": "string"
+          },
+          "bindingProfile": {
+            "type": "string"
+          },
+          "timingProfile": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "criticality": {
+            "$ref": "#/components/schemas/DeviceLedgerCriticality"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "configurationSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceLedgerPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceLedgerItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DeviceLedgerSavePayload": {
+        "required": [
+          "deviceId",
+          "name",
+          "deviceType",
+          "deviceProfile",
+          "protocol",
+          "connectionProfile",
+          "bindingProfile",
+          "timingProfile",
+          "enabled",
+          "criticality"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "deviceProfile": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "connectionProfile": { },
+          "bindingProfile": { },
+          "timingProfile": { },
+          "enabled": {
+            "type": "boolean"
+          },
+          "criticality": {
+            "type": "string"
+          }
+        }
+      },
       "DimensionPolicy": {
         "enum": [
           "NormalizedHorizontalSides",
@@ -2390,6 +2647,9 @@
       "name": "Capabilities"
     },
     {
+      "name": "Devices"
+    },
+    {
       "name": "Domec.DPS.Server"
     },
     {
@@ -2411,6 +2671,8 @@
   "x-dps-command-payloads": {
     "Material.Save": "#/components/schemas/MaterialSavePayload",
     "Capability.SaveDraft": "#/components/schemas/CapabilitySaveDraftPayload",
-    "Capability.Activate": "#/components/schemas/CapabilityActivatePayload"
+    "Capability.Activate": "#/components/schemas/CapabilityActivatePayload",
+    "Device.LedgerSave": "#/components/schemas/DeviceLedgerSavePayload",
+    "Device.LedgerActivate": "#/components/schemas/DeviceLedgerActivatePayload"
   }
 }

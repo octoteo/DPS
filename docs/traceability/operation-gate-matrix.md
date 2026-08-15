@@ -59,6 +59,7 @@ Authentication
 | `CommandAuditHistory` | `GET /api/v1/audit/commands` | `Audit.Read` | Active | Server Pagination；列表排除 Payload 与原始 FailureDetail；OperationalReady=false 仍可读 |
 | `RuntimeObservability` | `GET /api/v1/observability/runtime` | `Device.Read` | Active | Runtime/Delivery/DB/Process 只读诊断；排除路径、连接串、NodeId 与原始帧；OperationalReady=false 仍可读 |
 | `MaterialList` | `GET /api/v1/materials` | `Material.Read` | Active | Server pagination；kind/status/search filter；OperationalReady=false 仍可读 |
+| `DeviceLedgerList` | `GET /api/v1/devices` | `Device.Read` | Active | Server pagination（deviceType/protocol filter）；返回草稿/激活 Revision 投影；OperationalReady=false 仍可读 |
 | `RecipeList` | `GET /api/v1/recipes` | `Recipe.Read` | PlannedDisabled | Server endpoint 未实现，不发送请求 |
 
 历史/大表 Query 激活时必须使用 Server Pagination；不得塞入 Runtime Snapshot。
@@ -93,6 +94,17 @@ Command 的完整 Permission、Risk、Mode、RuntimeState 和 Gate flags 见机�
 - `Material.Save` enables palletizing only after Gate and Executor both validate Packaging dimensions against the current Active Operational Profile.
 - CAP-006/CAP-007 remain pending until Recipe and ProductionPallet slices exist. The Query explicitly returns `recipeEligibilityIntegrationAvailable=false`; a zero count is not presented as completed revalidation.
 - SITE-007 remains unsigned. No RC3 candidate dimensions are stored as production or Simulator defaults; Server OperatingMode is still `Unknown`, so real activation remains fail-closed.
+
+## Device Communication Implementation Evidence (2026-08-14)
+
+- Active Commands: `Device.LedgerSave`（Standard 风险，`Device.Configure` + Reason + 条件 ExpectedVersion）、`Device.LedgerActivate`（High 风险，`Device.Configure` + Recent Reauthentication + Reason + ExpectedVersion，工程配置类命令不限 OperatingMode，RuntimeState 限 Ready/Paused/Maintenance，profile `HighRiskEngineering`）。
+- Active Query: `DeviceLedgerList` at `GET /api/v1/devices`，`Device.Read` 授权，Server pagination，OperationalReady=false 仍可读。
+- SQLite migration `0006` 提供 `device_ledger`（每设备一行，revision 为乐观并发锚，active_revision 指向激活快照）、`device_config_assets`（版本化不可变 Profile/BindingProfile/TimingProfile/ConnectionProfile 快照 + SHA256）、`device_write_audit`（文档 #47 写审计，无敏感凭证字段）。
+- `Device.LedgerActivate` 在 Gate 与 Executor 双层执行 BindingCompiler 干跑编译验证（缺点位/协议不匹配等拒绝激活且不影响其他设备），激活形成 Revision N+1 + ConfigurationSha256，并经 `IDeviceCatalogReloader` 触发 DeviceRuntimeHost 滚动重建（停旧→重编译→起新）。
+- 激活后编辑草稿不改变运行定义：Device Catalog 从 `device_config_assets` 的不可变快照解析（引用名 `{deviceId}/{kind}@{activeRevision}`）；`enabled` 仍取台账行内实时值（设备启停）。
+- DeviceRuntime 在每设备命令队列消费任务上下文（非协议回调线程，文档 #30）经 `IDeviceWriteAuditSink` 把 Write/Invoke 结果写入 `device_write_audit`（值摘要截断 256 字符，审计失败仅记日志不影响命令结果）。
+- Health：`device-runtime` 检查（tags `ready`+`operational`）暴露全局就绪统计与每设备状态摘要（排除 LastError 原文与连接参数）；0 设备视为 Healthy，不阻塞就绪。
+- TODO_SITE_CONFIRMATION：`Communication` 配置节（DefaultRequestTimeoutMs/QueueCapacity/ReconnectMinMs/ReconnectMaxMs/OpcUaCertificateStorePath）的默认值未经现场签署，仅适用于开发/测试；生产部署必须按 Site Contract 显式配置，`OpcUaCertificateStorePath` 留空时 OPC UA Driver 使用开发默认 PKI 目录（文档 #46）。
 
 ## 5. Activation Gate
 

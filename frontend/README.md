@@ -1,8 +1,8 @@
 # DPS Frontend Platform Skeleton
 
-当前前端与 Server 对齐的权威 Contract Version 是 `2.0.0-draft`，ReleaseId 是
-`0.1.0-dev`。这是 Phase 0 期间的 Development/CI 集成基线，不是 Production
-Candidate，也不表示 PRD、SAD 或现场 Contract 已冻结。
+当前前端与 Server 对齐的权威 Contract Version 是 `2.0.0-candidate`，ReleaseId 是
+`0.1.0-dev`。这是 Phase 0 期间的 Development/CI 集成基线，标记为 candidate 表示
+工程已准备冻结，但 PRD、SAD 或现场 Contract 仍需评审批准后才能正式提升为 2.0.0。
 
 ## 开发与验证
 

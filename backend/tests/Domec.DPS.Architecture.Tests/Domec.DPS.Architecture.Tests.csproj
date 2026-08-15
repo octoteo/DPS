@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -22,6 +22,10 @@
     <ProjectReference Include="..\..\src\Domec.DPS.Domain\Domec.DPS.Domain.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Contracts\Domec.DPS.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Application\Domec.DPS.Application.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Communication.OpcUa\Domec.DPS.Communication.OpcUa.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Communication.Runtime\Domec.DPS.Communication.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Communication.Modbus\Domec.DPS.Communication.Modbus.csproj" />
+    <ProjectReference Include="..\..\src\Domec.DPS.Communication.Tcp\Domec.DPS.Communication.Tcp.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Runtime\Domec.DPS.Runtime.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Persistence.SqlSugar\Domec.DPS.Persistence.SqlSugar.csproj" />
     <ProjectReference Include="..\..\src\Domec.DPS.Identity\Domec.DPS.Identity.csproj" />

@@ -1,0 +1,92 @@
+using System.Diagnostics;
+using Domec.DPS.Simulation;
+using Microsoft.Extensions.Logging;
+using SimulationConfiguration = Domec.DPS.Simulation.Configuration.SimulationConfiguration;
+
+namespace Domec.DPS.Simulation;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.Contains("--help", StringComparer.OrdinalIgnoreCase) ||
+            args.Contains("-h", StringComparer.OrdinalIgnoreCase))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var configPath = ResolveConfigPath(args);
+        SimulationConfiguration configuration;
+        try
+        {
+            configuration = SimulationConfiguration.Load(configPath);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException)
+        {
+            WriteLog("ConfigurationError", exception.Message);
+            PrintUsage();
+            return 2;
+        }
+
+        using var shutdown = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            shutdown.Cancel();
+        };
+
+        using var loggerFactory = LoggerFactory.Create(builder =>
+            builder.AddSimpleConsole(options =>
+            {
+                options.SingleLine = true;
+                options.TimestampFormat = "O ";
+            }).SetMinimumLevel(LogLevel.Information));
+        var logger = loggerFactory.CreateLogger("Domec.DPS.Simulation");
+
+        try
+        {
+            var stopwatch = Stopwatch.StartNew();
+            await using var host = await SimulationHost.StartAsync(configuration, logger, shutdown.Token)
+                .ConfigureAwait(false);
+            WriteLog("Started", $"{configuration.Devices.Count} simulated devices from {configPath} in {stopwatch.ElapsedMilliseconds}ms.");
+            await host.RunConsoleAsync(shutdown.Token).ConfigureAwait(false);
+            WriteLog("Stopped", "Device simulator host exited.");
+            return 0;
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+            WriteLog("Stopped", "Device simulator host cancelled by operator (Ctrl+C).");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            WriteLog("Fatal", exception.ToString());
+            return 10;
+        }
+    }
+
+    private static string ResolveConfigPath(string[] args)
+    {
+        for (var index = 0; index < args.Length - 1; index++)
+        {
+            if (args[index].Equals("--config", StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.GetFullPath(args[index + 1]);
+            }
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, SimulationConfiguration.DefaultFileName);
+    }
+
+    private static void PrintUsage() => Console.WriteLine(
+        "Domec.DPS.Simulation [--config <simulation.json>]" + Environment.NewLine +
+        "  开发/CI 用设备模拟器宿主（OPC UA / Modbus TCP / Custom TCP 三类虚拟设备，文档 #55 设备基线）。" + Environment.NewLine +
+        "  默认配置文件为程序同目录 simulation.json；控制台命令：status/set/inject fault/resume/restart/quit。");
+
+    private static void WriteLog(string eventName, string detail) => Console.WriteLine(
+        "{0:O} event={1} detail={2}",
+        DateTimeOffset.UtcNow,
+        eventName,
+        detail.ReplaceLineEndings(" "));
+}

@@ -1,0 +1,166 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Runtime.Ledger;
+using SqlSugar;
+
+namespace Domec.DPS.Persistence.SqlSugar.Devices;
+
+/// <summary>
+/// 持久化台账来源（文档 #7/#43/#45）：读取 enabled 且已激活（active_revision 非空）的设备，
+/// 从不可变 Profile 快照资产（device_config_assets，kind='Profile'，version=active_revision）
+/// 反序列化 DeviceLedgerEntry——激活后行内草稿被编辑不影响运行定义；enabled 仍取行内实时值（设备启停）。
+/// 三段 Profile 的引用名（"{deviceId}/{kind}@{activeRevision}"）由
+/// <see cref="SqlSugarCommunicationProfileSource"/> 从资产表解析。
+/// </summary>
+internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDeviceLedgerSource
+{
+    internal const string BindingAssetSuffix = "binding";
+    internal const string ConnectionAssetSuffix = "connection";
+    internal const string TimingAssetSuffix = "timing";
+
+    private static readonly JsonSerializerOptions ProfileJsonOptions = CreateProfileJsonOptions();
+
+    public ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadActiveAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var rows = database.Queryable<DeviceLedgerEntity>()
+            .Where(row => row.Enabled && row.ActiveRevision != null)
+            .OrderBy(row => row.DeviceId, OrderByType.Asc)
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>([]);
+        }
+
+        var snapshots = database.Queryable<DeviceConfigAssetEntity>()
+            .Where(asset => asset.Kind == "Profile")
+            .ToList();
+        var snapshotByVersion = snapshots.ToDictionary(
+            asset => (asset.AssetKey, asset.Version),
+            asset => asset,
+            StringAndLongComparer.Instance);
+
+        var entries = new List<DeviceLedgerEntry>(rows.Count);
+        foreach (var row in rows)
+        {
+            var key = ($"{row.DeviceId}/profile", (long)row.ActiveRevision!.Value);
+            if (!snapshotByVersion.TryGetValue(key, out var snapshot))
+            {
+                continue;
+            }
+
+            var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(snapshot.ContentJson, ProfileJsonOptions);
+            if (entry is not null)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>(entries);
+    }
+
+    /// <summary>生成激活快照的引用名（"{deviceId}/{kind}@{revision}"）。</summary>
+    internal static string AssetReference(string deviceId, string kindSuffix, long revision) =>
+        $"{deviceId}/{kindSuffix}@{revision}";
+
+    private sealed class StringAndLongComparer : IEqualityComparer<(string AssetKey, long Version)>
+    {
+        public static readonly StringAndLongComparer Instance = new();
+
+        public bool Equals((string AssetKey, long Version) x, (string AssetKey, long Version) y) =>
+            string.Equals(x.AssetKey, y.AssetKey, StringComparison.Ordinal) && x.Version == y.Version;
+
+        public int GetHashCode((string AssetKey, long Version) obj) =>
+            HashCode.Combine(StringComparer.Ordinal.GetHashCode(obj.AssetKey), obj.Version);
+    }
+
+    private static JsonSerializerOptions CreateProfileJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+}
+
+/// <summary>
+/// 持久化 Profile 解析（ICommunicationProfileSource）：把台账引用名 "{deviceId}/{kind}@{revision}"
+/// 解析为 device_config_assets 中对应的不可变快照并反序列化。
+/// </summary>
+internal sealed class SqlSugarCommunicationProfileSource(ISqlSugarClient database) : ICommunicationProfileSource
+{
+    private static readonly JsonSerializerOptions ProfileJsonOptions = CreateProfileJsonOptions();
+
+    public BindingProfile? TryResolveBindingProfile(string profileId) =>
+        Resolve<BindingProfile>(profileId, "BindingProfile");
+
+    public ConnectionProfileDescriptor? TryResolveConnectionProfile(string profileId) =>
+        Resolve<ConnectionProfileDescriptor>(profileId, "ConnectionProfile");
+
+    public TimingProfile? TryResolveTimingProfile(string profileId) =>
+        Resolve<TimingProfile>(profileId, "TimingProfile");
+
+    private T? Resolve<T>(string reference, string kind)
+        where T : class
+    {
+        if (string.IsNullOrWhiteSpace(reference) ||
+            !TryParseReference(reference, out var deviceId, out var suffix, out var version))
+        {
+            return null;
+        }
+
+        var assetKey = $"{deviceId}/{suffix}";
+        var asset = database.Queryable<DeviceConfigAssetEntity>()
+            .Where(row => row.AssetKey == assetKey && row.Kind == kind && row.Version == version)
+            .First();
+        if (asset is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(asset.ContentJson, ProfileJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryParseReference(string reference, out string deviceId, out string suffix, out long version)
+    {
+        deviceId = string.Empty;
+        suffix = string.Empty;
+        version = 0;
+        var separator = reference.LastIndexOf('@');
+        if (separator <= 0 || separator == reference.Length - 1)
+        {
+            return false;
+        }
+
+        if (!long.TryParse(reference[(separator + 1)..], out version))
+        {
+            return false;
+        }
+
+        var key = reference[..separator];
+        var slash = key.LastIndexOf('/');
+        if (slash <= 0 || slash == key.Length - 1)
+        {
+            return false;
+        }
+
+        deviceId = key[..slash];
+        suffix = key[(slash + 1)..];
+        return true;
+    }
+
+    private static JsonSerializerOptions CreateProfileJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+}

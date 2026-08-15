@@ -14,6 +14,7 @@
 | `generated/openapi.json` | Draft / Generated | 从真实 Development Server 导出并由 Contract Test 校验。 |
 | `generated/realtime/*.schema.json` | Draft / Generated | SignalR Event JSON Schema，由 Contract Test 与 C# enum 对齐。 |
 | `generated/typescript/` | 尚未生成 | 由已冻结 OpenAPI/JSON Schema 生成的 TypeScript Client/Types。 |
+| `device/*.schema.json` | Draft / Schema Verified | L2 Binding Profile JSON Schema（OpcUa/ModbusTcp/CustomTcp），由 `Domec.DPS.Contract.Tests` 与 `Communication.Abstractions` C# 模型对齐；区域/地址/命令字等现场值保持 `TODO_SITE_CONFIRMATION`。 |
 
 ## Authoring Source
 

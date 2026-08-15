@@ -61,8 +61,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Persistence:Identity:BusyTimeoutSeconds"] = "5",
                 ["Release:ServerReleaseId"] = "test-release",
                 ["Release:HmiReleaseId"] = "test-release",
-                ["Release:ApiContractVersion"] = "2.0.0-draft",
-                ["Release:RealtimeContractVersion"] = "2.0.0-draft",
+                ["Release:ApiContractVersion"] = "2.0.0-candidate",
+                ["Release:RealtimeContractVersion"] = "2.0.0-candidate",
                 ["Runtime:ProductionQueueCapacity"] = "32",
                 ["Runtime:ExecutionQueueCapacity"] = "8",
                 ["Runtime:OutboxBatchSize"] = "64",
@@ -99,7 +99,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeMaterialRead = false,
         bool includeMaterialEdit = false,
         bool includeSystemConfigure = false,
-        bool includeCapabilityActivate = false)
+        bool includeCapabilityActivate = false,
+        bool includeDeviceConfigure = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -107,7 +108,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         var roleName = $"TestRole-{Convert.ToInt32(includeProductionRead)}{Convert.ToInt32(includeSystemRead)}" +
             $"{Convert.ToInt32(includeAuditRead)}{Convert.ToInt32(includeDeviceRead)}" +
             $"{Convert.ToInt32(includeMaterialRead)}{Convert.ToInt32(includeMaterialEdit)}" +
-            $"{Convert.ToInt32(includeSystemConfigure)}{Convert.ToInt32(includeCapabilityActivate)}";
+            $"{Convert.ToInt32(includeSystemConfigure)}{Convert.ToInt32(includeCapabilityActivate)}" +
+            $"{Convert.ToInt32(includeDeviceConfigure)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -172,6 +174,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.CapabilityActivate)));
+            }
+
+            if (includeDeviceConfigure)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.DeviceConfigure)));
             }
         }
 

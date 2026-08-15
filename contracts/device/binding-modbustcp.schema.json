@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://domec.local/dps/contracts/device/binding-modbustcp.schema.json",
+  "title": "DPS Binding Profile - Modbus TCP",
+  "description": "L2 Binding Profile（Modbus TCP）草案：Logical Point/Operation 到 Area/Address 的映射。对应 C# 模型 Domec.DPS.Communication.Abstractions.Bindings.BindingProfile。区域/地址/字序取值需现场签署确认（TODO_SITE_CONFIRMATION）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profileId", "protocol", "points"],
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "Binding Profile 引用名，如 Conveyor.V1.ModbusTcp"
+    },
+    "protocol": { "const": "ModbusTcp" },
+    "points": {
+      "type": "object",
+      "description": "逻辑点 -> 寄存器/线圈映射；键为 Profile 点名（如 Status.Running）",
+      "additionalProperties": { "$ref": "#/$defs/modbusPointBinding" }
+    },
+    "operations": {
+      "type": "object",
+      "description": "逻辑操作 -> 写寄存器序列映射；键为 Profile 操作名（如 Command.Start）",
+      "additionalProperties": { "$ref": "#/$defs/modbusOperationBinding" }
+    }
+  },
+  "$defs": {
+    "modbusPointBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "area", "address", "dataType"],
+      "properties": {
+        "kind": { "const": "Point" },
+        "area": {
+          "enum": ["Coil", "DiscreteInput", "InputRegister", "HoldingRegister"]
+        },
+        "address": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "dataType": {
+          "type": "string",
+          "description": "Bool/UInt16/Int16/UInt32/Int32/Float32/UInt64/Int64/Double 等"
+        },
+        "wordOrder": {
+          "type": ["string", "null"],
+          "description": "多字数据的字序，如 HighLow/LowHigh；TODO_SITE_CONFIRMATION 由现场确认"
+        }
+      }
+    },
+    "modbusOperationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "writeSequence"],
+      "properties": {
+        "kind": { "const": "Operation" },
+        "writeSequence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "description": "按顺序写入的寄存器地址序列（Invoke 映射为 Write Sequence）"
+        },
+        "writeValues": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "description": "Unit 请求（无负载命令）使用的常量字值序列（如命令字 1=Start/2=Stop/3=Reset）；长度必须与 writeSequence 一致，请求携带写入字时以请求值为准"
+        }
+      }
+    }
+  }
+}

@@ -63,4 +63,11 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, CapabilityActivateCommandExecutor>();
         return services;
     }
+
+    public static IServiceCollection AddDpsDeviceRuntime(this IServiceCollection services)
+    {
+        services.AddSingleton<ICommandExecutor, DeviceLedgerSaveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceLedgerActivateCommandExecutor>();
+        return services;
+    }
 }

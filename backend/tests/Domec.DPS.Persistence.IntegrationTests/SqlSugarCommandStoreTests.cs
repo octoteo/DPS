@@ -117,17 +117,17 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         var database = provider.GetRequiredService<ISqlSugarClient>();
         var historyBefore = database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;");
         var appliedAtBefore = database.Ado.GetString(
-            "SELECT applied_at FROM schema_history WHERE version = '0005';");
+            "SELECT applied_at FROM schema_history WHERE version = '0006';");
         await migrator.ValidateAsync(CancellationToken.None);
 
         Assert.Equal(historyBefore, database.Ado.GetInt("SELECT COUNT(*) FROM schema_history;"));
         Assert.Equal(17_000, database.Ado.GetInt("PRAGMA busy_timeout;"));
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
-        Assert.Equal("0005", status.Version);
+        Assert.Equal("0006", status.Version);
         Assert.Equal(
             appliedAtBefore,
-            database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0005';"));
+            database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0006';"));
     }
 
     [Fact]

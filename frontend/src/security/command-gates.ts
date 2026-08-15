@@ -257,6 +257,22 @@ const COMMAND_POLICY_DEFINITIONS = {
     MANUAL_ENGINEERING_STATES,
     { requiresOperationalReady: false, requiresTargetStateEvidence: true },
   ),
+  'Device.LedgerSave': command(
+    PERMISSIONS.deviceConfigure,
+    'Standard',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresReason: true, requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
+  'Device.LedgerActivate': command(
+    PERMISSIONS.deviceConfigure,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
   'Backup.Create': command(
     PERMISSIONS.backupCreate,
     'Elevated',

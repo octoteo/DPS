@@ -11,6 +11,7 @@ export const PERMISSIONS = {
   deviceRead: 'Device.Read',
   deviceDebug: 'Device.Debug',
   deviceControl: 'Device.Control',
+  deviceConfigure: 'Device.Configure',
   calibrationRead: 'Calibration.Read',
   calibrationEdit: 'Calibration.Edit',
   alarmRead: 'Alarm.Read',

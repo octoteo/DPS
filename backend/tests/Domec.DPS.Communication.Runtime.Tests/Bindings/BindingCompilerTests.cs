@@ -1,0 +1,257 @@
+using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Bindings;
+using Domec.DPS.Communication.Runtime.Protocols;
+using Domec.DPS.Communication.Runtime.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Domec.DPS.Communication.Runtime.Tests.Bindings;
+
+public sealed class BindingCompilerTests
+{
+    private static BindingCompiler CreateCompiler(params IProtocolDriver[] drivers) =>
+        new(new ProtocolDriverRegistry(drivers));
+
+    // ---- a 类：Profile 点位/操作缺 Binding（各 2 例） ----
+
+    [Fact]
+    public void CompileRejectsMissingPointBinding()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+        var binding = TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Speed"));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("缺少绑定", exception.Message);
+        Assert.Contains("Speed", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsMissingOperationBinding()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+        var binding = TestKit.ConveyorFakeBinding(mutate: static (_, operations) => operations.Remove("Command.Reset"));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("缺少绑定", exception.Message);
+        Assert.Contains("Command.Reset", exception.Message);
+    }
+
+    // ---- b 类：类型不兼容（4 例：Modbus 寄存器数/位区域、OpcUa NodeId、CustomTcp Source） ----
+
+    [Fact]
+    public void CompileRejectsModbusRegisterCountMismatchForUInt32Point()
+    {
+        // 文档 #17 示例：UInt32 点位但 DataType 只占 1 寄存器（UInt16）。
+        var compiler = CreateCompiler(new ScriptedDriver("ModbusTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorModbusBinding(mutate: static (points, _) =>
+            points["Speed"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 100, "UInt16"));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "ModbusTcp", bindingProfileId: "Conveyor.V1.ModbusTcp"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("类型不兼容", exception.Message);
+        Assert.Contains("Speed", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsModbusBitAreaForNonBoolPoint()
+    {
+        var compiler = CreateCompiler(new ScriptedDriver("ModbusTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorModbusBinding(mutate: static (points, _) =>
+            points["Speed"] = PointBindingEntry.Modbus(ModbusArea.Coil, 20, "Bool"));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "ModbusTcp", bindingProfileId: "Conveyor.V1.ModbusTcp"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("类型不兼容", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsOpcUaPointWithoutNodeId()
+    {
+        var compiler = CreateCompiler(new ScriptedDriver("OpcUa", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorOpcUaBinding(mutate: static (points, _) =>
+            points["Speed"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, "ignored"));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "OpcUa", bindingProfileId: "Conveyor.V1.OpcUa"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("类型不兼容", exception.Message);
+        Assert.Contains("NodeId", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsCustomTcpPointWithoutSource()
+    {
+        var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (points, _) =>
+            points["Speed"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, null));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("类型不兼容", exception.Message);
+        Assert.Contains("Source", exception.Message);
+    }
+
+    // ---- c 类：协议能力不足（2 例） ----
+
+    [Fact]
+    public void CompileRejectsObservePointWhenCapabilityMissing()
+    {
+        var driver = new FakeProtocolDriver
+        {
+            Capabilities = ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Invoke,
+        };
+        var compiler = CreateCompiler(driver);
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding()));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("协议能力不足", exception.Message);
+        Assert.Contains("Observe", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsOperationsWhenInvokeCapabilityMissing()
+    {
+        var driver = new FakeProtocolDriver
+        {
+            Capabilities = ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe,
+        };
+        var compiler = CreateCompiler(driver);
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding()));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("协议能力不足", exception.Message);
+        Assert.Contains("Invoke", exception.Message);
+    }
+
+    // ---- d 类：Codec 不存在（本期占位校验：Command 非空，2 例） ----
+
+    [Fact]
+    public void CompileRejectsCustomTcpOperationWithoutCommand()
+    {
+        var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (_, operations) =>
+            operations["Command.Start"] = new OperationBindingEntry(OperationBindingEntry.OperationKind, null, null, null, null));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("Codec 缺失", exception.Message);
+        Assert.Contains("Command.Start", exception.Message);
+    }
+
+    [Fact]
+    public void CompileRejectsCustomTcpOperationWithWhitespaceCommand()
+    {
+        var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
+        var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (_, operations) =>
+            operations["Command.Stop"] = OperationBindingEntry.CustomTcpCommand("   "));
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("Codec 缺失", exception.Message);
+    }
+
+    // ---- 额外引用一致性 ----
+
+    [Fact]
+    public void CompileRejectsUnknownProtocolDriver()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+
+        var exception = Assert.Throws<DeviceIoException>(
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "NoSuchProtocol"), TestKit.ConveyorFakeBinding()));
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+    }
+
+    // ---- 编译成功 + 缓存命中 ----
+
+    [Fact]
+    public void CompileSucceedsAndFillsDeviceIdFromLedger()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+
+        var compiled = compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding());
+
+        Assert.Equal(TestKit.ConveyorId, compiled.DeviceId);
+        Assert.Equal(FakeProtocolDriver.DriverProtocolId, compiled.ProtocolId);
+        Assert.Equal(ConveyorProfile.ProfileId, compiled.DeviceProfileId);
+        Assert.Equal(3, compiled.Points.Count);
+        Assert.Equal(3, compiled.Operations.Count);
+    }
+
+    [Fact]
+    public void CompileCachesPerProfileBindingAndRevision()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+
+        var first = compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding());
+        var second = compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding());
+
+        Assert.Same(first, second);
+
+        // 不同 Revision 视为不同资产版本（文档 #44），重新编译。
+        var newer = compiler.Compile(
+            TestKit.LedgerEntry(TestKit.ConveyorId, revision: 2),
+            TestKit.ConveyorFakeBinding());
+        Assert.NotSame(first, newer);
+    }
+
+    // ---- 批量编译隔离 ----
+
+    [Fact]
+    public void CompileBatchIsolatesPerDeviceFailures()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+        var goodEntry = TestKit.LedgerEntry(TestKit.ConveyorId);
+        var badEntry = TestKit.LedgerEntry(TestKit.SecondConveyorId, bindingProfileId: "Conveyor.V1.Broken");
+
+        var results = compiler.CompileBatch(
+        [
+            (goodEntry, TestKit.ConveyorFakeBinding()),
+            (badEntry, TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Speed")) with { ProfileId = "Conveyor.V1.Broken" }),
+        ]);
+
+        Assert.Equal(2, results.Count);
+        var good = Assert.Single(results, result => result.DeviceId.Equals(TestKit.ConveyorId));
+        Assert.True(good.Success);
+        var bad = Assert.Single(results, result => result.DeviceId.Equals(TestKit.SecondConveyorId));
+        Assert.False(bad.Success);
+        Assert.Contains(bad.Errors, error => error.Contains("缺少绑定"));
+    }
+
+    private sealed class ScriptedDriver(string protocolId, ProtocolCapabilities capabilities) : IProtocolDriver
+    {
+        public string ProtocolId { get; } = protocolId;
+
+        public ProtocolCapabilities Capabilities { get; } = capabilities;
+
+        public CompiledDeviceBindings Compile(BindingProfile profile, DeviceProfileDescriptor deviceProfile) =>
+            new FakeProtocolDriver().Compile(profile, deviceProfile) with { ProtocolId = ProtocolId };
+
+        public ValueTask<IProtocolConnection> ConnectAsync(
+            ProtocolConnectionOptions options,
+            CancellationToken cancellationToken) => throw new NotSupportedException("ScriptedDriver 仅用于编译校验测试");
+    }
+}

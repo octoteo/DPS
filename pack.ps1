@@ -11,7 +11,10 @@ param(
     [string]$ContractVersion,
 
     [Parameter()]
-    [switch]$EngineeringSmoke
+    [switch]$EngineeringSmoke,
+
+    [Parameter()]
+    [switch]$SkipSbom
 )
 
 Set-StrictMode -Version Latest
@@ -80,6 +83,27 @@ function Get-RelativeChildPath {
         throw "Path is outside the expected root: $canonicalPath"
     }
     return $canonicalPath.Substring($prefix.Length).Replace('\', '/')
+}
+
+function Write-ReleaseManifest {
+    param(
+        [Parameter(Mandatory)][string]$Root
+    )
+    $manifestPath = Join-Path $Root 'release-manifest.sha256'
+    $entries = Get-ChildItem -LiteralPath $Root -File -Recurse -Force |
+        Where-Object {
+            -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase)
+        } |
+        Sort-Object FullName |
+        ForEach-Object {
+            $relative = Get-RelativeChildPath -Root $Root -Path $_.FullName
+            $hash = Get-Sha256 -Path $_.FullName
+            "$hash  $relative"
+        }
+    [System.IO.File]::WriteAllLines(
+        $manifestPath,
+        $entries,
+        [System.Text.UTF8Encoding]::new($false))
 }
 
 $root = (Resolve-Path -LiteralPath $PSScriptRoot).Path
@@ -337,21 +361,37 @@ try {
         ($releaseMetadata | ConvertTo-Json -Depth 5) + [System.Environment]::NewLine,
         [System.Text.UTF8Encoding]::new($false))
 
-    $manifestPath = Join-Path $stagingOutput 'release-manifest.sha256'
-    $manifest = Get-ChildItem -LiteralPath $stagingOutput -File -Recurse -Force |
-        Where-Object {
-            -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase)
-        } |
-        Sort-Object FullName |
-        ForEach-Object {
-            $relative = Get-RelativeChildPath -Root $stagingOutput -Path $_.FullName
-            $hash = Get-Sha256 -Path $_.FullName
-            "$hash  $relative"
+    Write-ReleaseManifest -Root $stagingOutput
+
+    $sbomPath = Join-Path $stagingOutput 'sbom.cdx.json'
+    $vulnerabilityReportPath = Join-Path $stagingOutput 'vulnerability-report.json'
+    $licenseInventoryPath = Join-Path $stagingOutput 'license-inventory.json'
+
+    if (-not $SkipSbom) {
+        $generateSbomScript = Join-Path $root 'scripts\Generate-Sbom.ps1'
+        $scanVulnerabilitiesScript = Join-Path $root 'scripts\Scan-Vulnerabilities.ps1'
+        $generateLicenseInventoryScript = Join-Path $root 'scripts\Generate-LicenseInventory.ps1'
+        Assert-RequiredFile -Path $generateSbomScript
+        Assert-RequiredFile -Path $scanVulnerabilitiesScript
+        Assert-RequiredFile -Path $generateLicenseInventoryScript
+
+        & $generateSbomScript -ReleaseRoot $stagingOutput -OutputPath $sbomPath -RepositoryRoot $root
+        if (-not [System.IO.File]::Exists($sbomPath)) {
+            throw "Generate-Sbom.ps1 did not produce $sbomPath"
         }
-    [System.IO.File]::WriteAllLines(
-        $manifestPath,
-        $manifest,
-        [System.Text.UTF8Encoding]::new($false))
+
+        & $scanVulnerabilitiesScript -ReleaseRoot $stagingOutput -SbomPath $sbomPath -OutputPath $vulnerabilityReportPath
+        if (-not [System.IO.File]::Exists($vulnerabilityReportPath)) {
+            throw "Scan-Vulnerabilities.ps1 did not produce $vulnerabilityReportPath"
+        }
+
+        & $generateLicenseInventoryScript -ReleaseRoot $stagingOutput -OutputPath $licenseInventoryPath -RepositoryRoot $root
+        if (-not [System.IO.File]::Exists($licenseInventoryPath)) {
+            throw "Generate-LicenseInventory.ps1 did not produce $licenseInventoryPath"
+        }
+
+        Write-ReleaseManifest -Root $stagingOutput
+    }
 
     $verificationArguments = @{
         ReleaseRoot = $stagingOutput
@@ -374,6 +414,7 @@ try {
 
     Write-Output "PACKAGE_MODE=$(if ($EngineeringSmoke) { 'EngineeringSmoke' } else { 'ProductionCandidate' })"
     Write-Output "PACKAGE_OUTPUT=$output"
+    Write-Output "PACKAGE_SBOM=$(if ($SkipSbom) { 'Skipped' } else { 'Generated' })"
 }
 finally {
     if ($stagingCreated -and -not $promoted -and (Test-Path -LiteralPath $stagingOutput)) {

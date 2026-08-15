@@ -27,7 +27,7 @@
 - [x] 统一 Monorepo 与 Git 根。
 - [x] 冻结 RC3 参考资产和 SHA256。
 - [x] 建立 Requirement Matrix、SITE Mapping、ICD Template、ADR 与偏离登记。
-- [ ] PRD/SAD 技术路线批准。
+- [ ] PRD/SAD 技术路线批准。评审 checklist 见 `docs/governance/prd-sad-review-checklist.md`，批准记录模板见 `docs/governance/prd-sad-approval-record-template.md`；复选框仅在评审结论为 `Approved` 或 `Approved with Conditions` 且全部条件已关闭后才勾选。
 - [ ] 现场 `SITE-001～016` 责任人、值与签署状态冻结。
 - [ ] OpenAPI、Realtime、Snapshot/Stream handoff 和全部 Command payload 冻结。
 
@@ -61,6 +61,8 @@
   - [x] Versioned Material：FinishedGoods/Packaging、Server Pagination、Code 唯一、Create/Edit、ExpectedVersion CAS、Command lifecycle 与 Capability fail-closed。
   - [ ] Packaging Capability、Material Import/Export、Reverse References、引用感知停用/删除策略。
 - [ ] Logical Device、Diagnostics、Manual/Jog Watchdog。
+  - [x] 设备通信平台（`implement-device-communication-platform` spec，13/13 Task 完成）：L1 强类型 Profile（GantryRobot/Conveyor/CodeReader/Scale.V1）、L2 Binding/Timing/台账契约与 JSON Schema（`contracts/device/`）、L3 Communication.Runtime（状态机/Connection Epoch/有界优先级队列/受控重连/在线重载滚动替换）、L4 三协议 Driver（OpcUa=OPCFoundation SDK、ModbusTcp=自实现 MBAP、CustomTcp=Codec 框架，技术选型见 `docs/adr/0008-device-communication-technology-choices.md`）、台账持久化与 `Device.Ledger*` Command 激活、写操作审计、`Domec.DPS.Simulation` 三协议模拟器；P0 验收：Protocol Switching 双向用例（应用层调用代码零修改）、故障注入矩阵可自动化子集（FT-006 更新）、性能基准（模拟器对端 RTT/DataAge/QueueDelay/Reconnect 分位数）。
+  - [ ] Manual/Jog Watchdog、HIL/target hardware 与现场 `TODO_SITE_CONFIRMATION` 值签署。
 - [ ] Versioned 1973×532 SVG 2D 和可选 Three.js 3D。
 - [ ] Users/Roles/Settings/Calibration/Backup/Upgrade/Recovery。
 
@@ -78,6 +80,14 @@
 - `dps.db` 使用 SqlSugar，`identity.db` 使用 EF Core Identity；双库 Backup/Restore 与 Schema Manifest 必须原子编排或明确失败。
 - 可用性为 Single-node High Reliability，不宣称跨主机 Active-Active。
 
+## 当前工程证据（2026-08-15 设备通信平台）
+
+- Backend：全量回归 14 个测试项目 630 通过 / 0 失败（含 `Domec.DPS.Communication.IntegrationTests` 11/11：Protocol Switching 双向、故障注入 7 场景、性能基准）；`dotnet build backend/DPS.slnx` 0 warning。
+- Frontend：typecheck/ESLint/Stylelint/Prettier 全部通过；75 Unit/Component test（1 skipped 为既有计划项）+ 25 Integration test 通过；操作门矩阵前端投影与后端 `operation-gate-matrix.json` 深度一致（含 `DeviceLedgerList` 查询与 `Device.LedgerSave/Activate` 命令）。
+- 性能基准（模拟器对端、Development 环境，非 target hardware 声明）：Write RTT P99 0.48ms、Invoke RTT P99 0.28ms、Read（快照读，无设备 I/O）P99 0ms、Observe DataAge P50 62.6ms（OPC UA 采样/发布间隔 100ms 主导）、QueueDelay 上界 P99 0ms/Max 13ms、Reconnect Duration P50 2.0s（生产默认退避节奏主导）。
+- 修复记录：`DeviceRuntimeHost` 在线重载 WhenAll 自锁死（重载信号与 consumer 完成的因果倒置）与重载后 `DeviceStateStore` Epoch/Version 基线重置缺失（新会话更新被旧 Version 高水位拒绝）；前端操作门契约漂移（Device.Ledger 条目与 `Device.Configure` 权限补齐）。
+- Production 边界：`Domec.DPS.Simulation` 不进 Production build（pack/build 脚本与 Architecture Test 双重约束）。
+
 ## 当前工程证据（2026-08-11）
 
 - Backend：24 个项目可在锁定依赖模式还原；210 个 Unit/Integration/Architecture/Contract test 通过，0 warning。
@@ -86,6 +96,20 @@
 - Reference：RC3 69 文件、11,084,672 bytes 与源目录 SHA256 比对通过。
 
 这些证据只证明当前工程 baseline 可复现，不替代真实 Hub/Kestrel 竞态、磁盘只读/磁盘满、会话主动撤销、ACL、HIL/FAT/SAT 或现场签署。
+
+## Phase 0 Exit Review
+
+与 [Phase 0 Requirement Traceability Matrix §7](../traceability/phase-0-requirement-matrix.md) 和 [Phase 0 偏离登记与门禁 §4](../governance/phase-0-deviations-and-gates.md) 保持同步。
+
+- [ ] PRD/SAD 正式批准。评审 checklist 见 `docs/governance/prd-sad-review-checklist.md`，批准记录模板见 `docs/governance/prd-sad-approval-record-template.md`；复选框仅在评审结论为 `Approved` 或 `Approved with Conditions` 且全部条件已关闭后才勾选。
+- [x] Contract Manifest 提升到 candidate（待 PRD/SAD 批准后提升到 2.0.0）。
+- [ ] OpenAPI、Realtime Schema、Error/Command/Event Catalog 完整。当前 OpenAPI 可从运行中 Server 导出，Realtime JSON Schema/Contract Test 已建立；TypeScript 仍由 Zod 显式投影，自动 Client generation 待冻结后启用。
+- [ ] Snapshot/SignalR 无缺口方案经 PoC 验证。测试见 `SnapshotGapTests.cs`（gap/epoch/reconnect/race 场景）；PoC 与 target hardware 验证仍待完成。
+- [x] 双库 Schema/Migration/Backup/Restore 设计与测试计划批准。Backup/Restore 已实现并测试：`BackupManifestGeneratorTests`、`RestoreValidator`、`system-tests/backup-restore/Run-BackupRestoreDrill.ps1`；PLC/设备权威状态校验仍为 `TODO_SITE_CONFIRMATION`。
+- [ ] `SEC-RISK-001` 获站点具名风险签署，或恢复 HTTPS 基线。签署模板见 `docs/governance/sec-risk-001-sign-off-template.md`；补偿控制证据见 `docs/governance/sec-risk-001-compensating-controls.md`。
+- [ ] SITE Owner 与 ICD 模板得到责任方确认；实现所需值已签署。ICD 模板见 `docs/icd/site-contract-icd-template.md`；Owner 指派状态见 `docs/traceability/site-owner-tracking.md`。
+- [ ] Availability Claim 与 RTO/RPO/SLO 冻结。签署模板见 `docs/governance/availability-claim-template.md`；所有未签署值保持 `TODO_SITE_CONFIRMATION`。
+- [x] 每个 P0 Requirement 有独立 Test Case/Evidence ID，而非只停留在本矩阵的范围行。追踪矩阵已更新（`docs/traceability/phase-0-requirement-matrix.md` §3、§4）。
 
 ## 完成定义
 

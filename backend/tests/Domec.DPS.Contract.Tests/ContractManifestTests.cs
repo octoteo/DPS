@@ -13,7 +13,27 @@ public sealed class ContractManifestTests
         Assert.True(File.Exists(path), $"Contract manifest was not copied to '{path}'.");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
         Assert.Equal("DPS", document.RootElement.GetProperty("product").GetString());
-        Assert.Equal("draft", document.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            "Candidate (pending PRD/SAD approval)",
+            document.RootElement.GetProperty("status").GetString());
+        Assert.Equal("candidate", document.RootElement.GetProperty("freezeStatus").GetString());
+    }
+
+    [Fact]
+    public void Manifest_candidate_freeze_conditions_require_prd_sad_and_site_signoff()
+    {
+        using JsonDocument document = OpenManifest();
+        var conditions = document.RootElement.GetProperty("freezeConditions")
+            .EnumerateArray()
+            .Select(item => item.GetString()!)
+            .ToArray();
+
+        Assert.Contains("PRD/SAD approval", conditions);
+        Assert.Contains(
+            "SITE-001~016 sign-off for SITE-dependent contracts",
+            conditions);
+        var candidateDate = document.RootElement.GetProperty("candidateDate").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(candidateDate));
     }
 
     [Fact]

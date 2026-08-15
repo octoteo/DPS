@@ -3,13 +3,19 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Capabilities;
+using Domec.DPS.Application.Devices;
+using Domec.DPS.Communication.Runtime.Auditing;
+using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Persistence.SqlSugar.Auditing;
+using Domec.DPS.Persistence.SqlSugar.Backup;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Capabilities;
+using Domec.DPS.Persistence.SqlSugar.Devices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar;
@@ -52,7 +58,20 @@ public static class DependencyInjection
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();
         services.AddSingleton<ICapabilityImpactReader, SqlSugarCapabilityImpactReader>();
         services.AddSingleton<IRealtimeOutboxStore, SqlSugarRealtimeOutboxStore>();
+        services.AddSingleton<IDeviceLedgerRepository, SqlSugarDeviceLedgerRepository>();
+        services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
+        // 设备台账来源与 Profile 解析（覆盖 Communication.Runtime 注册的内存实现）。
+        services.AddSingleton<IDeviceLedgerSource, SqlSugarDeviceLedgerSource>();
+        services.AddSingleton<ICommunicationProfileSource, SqlSugarCommunicationProfileSource>();
+        // 写审计下沉：DeviceRuntime 经此端口把 device_write_audit 落库（与 Recorder 同一实例）。
+        services.AddSingleton<IDeviceWriteAuditSink>(static provider =>
+            provider.GetRequiredService<IDeviceWriteAuditRecorder>() is SqlSugarDeviceWriteAuditRecorder recorder
+                ? recorder
+                : throw new InvalidOperationException(
+                    "IDeviceWriteAuditRecorder must be implemented by SqlSugarDeviceWriteAuditRecorder."));
         services.AddSingleton<IBusinessDatabaseMigrator, BusinessDatabaseMigrator>();
+        services.AddSingleton<BackupManifestGenerator>();
+        services.AddSingleton<RestoreValidator>();
         return services;
     }
 }

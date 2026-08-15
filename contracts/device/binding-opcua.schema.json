@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://domec.local/dps/contracts/device/binding-opcua.schema.json",
+  "title": "DPS Binding Profile - OPC UA",
+  "description": "L2 Binding Profile（OPC UA）草案：Logical Point/Operation 到 NodeId/Method 的映射。对应 C# 模型 Domec.DPS.Communication.Abstractions.Bindings.BindingProfile。NodeId 取值需现场签署确认（TODO_SITE_CONFIRMATION）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profileId", "protocol", "points"],
+  "properties": {
+    "profileId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "Binding Profile 引用名，如 GantryRobot.V1.OpcUa"
+    },
+    "protocol": { "const": "OpcUa" },
+    "points": {
+      "type": "object",
+      "description": "逻辑点 -> NodeId 映射；键为 Profile 点名（如 Status.Ready）",
+      "additionalProperties": { "$ref": "#/$defs/opcUaPointBinding" }
+    },
+    "operations": {
+      "type": "object",
+      "description": "逻辑操作 -> Method/写策略映射；键为 Profile 操作名（如 Command.Reset）",
+      "additionalProperties": { "$ref": "#/$defs/opcUaOperationBinding" }
+    }
+  },
+  "$defs": {
+    "opcUaPointBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nodeId"],
+      "properties": {
+        "kind": { "const": "Point" },
+        "nodeId": {
+          "type": "string",
+          "description": "OPC UA NodeId，如 ns=3;s=Robot.Status.Ready"
+        }
+      }
+    },
+    "opcUaOperationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "Operation" },
+        "nodeId": {
+          "type": "string",
+          "description": "OPC UA Method NodeId（原生 Method 调用，NativeMethod 能力）"
+        },
+        "writeStrategy": {
+          "type": "string",
+          "description": "无原生 Method 时的写策略名（Invoke 映射为 Write Service 序列）"
+        }
+      },
+      "anyOf": [
+        { "required": ["kind", "nodeId"] },
+        { "required": ["kind", "writeStrategy"] }
+      ]
+    }
+  }
+}

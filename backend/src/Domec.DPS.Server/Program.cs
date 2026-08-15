@@ -1,6 +1,10 @@
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
+using Domec.DPS.Communication.Modbus;
+using Domec.DPS.Communication.OpcUa;
+using Domec.DPS.Communication.Runtime;
+using Domec.DPS.Communication.Tcp;
 using Domec.DPS.Contracts;
 using Domec.DPS.Identity;
 using Domec.DPS.Identity.Persistence;
@@ -82,12 +86,32 @@ builder.Services.AddDpsIdentity(builder.Configuration);
 builder.Services.AddDpsRuntime(builder.Configuration);
 builder.Services.AddDpsMaterialRuntime();
 builder.Services.AddDpsCapabilityRuntime();
+builder.Services.AddDpsDeviceRuntime();
+// 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
+// 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
+// DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
+// 天然满足"数据库初始化成功之后再加载台账"的时序要求（HostedService 由 RunAsync 启动）。
+builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
+    .AddDpsOpcUaDriver(options =>
+    {
+        // TODO_SITE_CONFIRMATION：证书存储位置由现场签署（Communication:OpcUaCertificateStorePath）；
+        // 未配置时保持 Driver 的开发默认值（用户本地数据目录，文档 #46 生产必须显式配置）。
+        var certificateStorePath = builder.Configuration["Communication:OpcUaCertificateStorePath"];
+        if (!string.IsNullOrWhiteSpace(certificateStorePath))
+        {
+            options.PkiRootPath = certificateStorePath;
+        }
+    })
+    .AddDpsModbusTcpDriver()
+    .AddDpsCustomTcpDriver();
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDraftGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerActivateGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -166,6 +190,7 @@ builder.Services.AddHealthChecks()
     .AddCheck<BusinessDatabaseHealthCheck>("dps-database", tags: ["ready"])
     .AddCheck<IdentityDatabaseHealthCheck>("identity-database", tags: ["ready"])
     .AddCheck<RealtimeDeliveryHealthCheck>("realtime-delivery", tags: ["ready"])
+    .AddCheck<DeviceRuntimeHealthCheck>("device-runtime", tags: ["ready", "operational"])
     .AddCheck<OperationalHealthCheck>("operational", tags: ["operational"]);
 
 var app = builder.Build();
@@ -173,6 +198,11 @@ var dataRoot = builder.Configuration["Paths:DataRoot"]
     ?? throw new InvalidOperationException("Paths:DataRoot was not resolved.");
 using var dataRootLock = DataRootExclusiveLock.Acquire(dataRoot);
 using var dataRootLockShutdownRegistration = app.Lifetime.ApplicationStopped.Register(dataRootLock.Dispose);
+
+// 启动选项先行验证：显式解析触发与 ValidateOnStart 相同的选项验证链，
+// 使 Release/DatabaseStartup/SecurityTransport 配置错误先于 ACL 校验与数据库初始化失败，
+// 避免 ACL 异常掩盖更根本的配置错误（如 SessionLifetimeMinutes 未现场签署）。
+ValidateStartupOptions(app.Services);
 
 app.UseExceptionHandler();
 app.UseMiddleware<CorrelationIdMiddleware>();
@@ -205,6 +235,7 @@ app.MapAuditEndpoints();
 app.MapObservabilityEndpoints();
 app.MapMaterialEndpoints();
 app.MapCapabilityEndpoints();
+app.MapDeviceEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {
@@ -217,7 +248,20 @@ app.MapHub<RuntimeHub>("/hubs/runtime", options =>
 app.MapFallbackToFile("index.html");
 
 await InitializeDatabasesAsync(app.Services, app.Lifetime.ApplicationStopping);
+
+// ACL 校验置于选项验证与数据库初始化之后、监听启动之前：
+// Production 下 ACL 违规仍拒绝启动（拦截语义保留），但不再掩盖选项/数据库校验错误。
+await ValidateDataRootAclAsync(app.Services, app.Environment, dataRoot, dataProtectionPath, app.Lifetime.ApplicationStopping);
+
 await app.RunAsync();
+
+static void ValidateStartupOptions(IServiceProvider services)
+{
+    // 解析 .Value 触发完整选项验证链（DataAnnotations + Validate 委托），与 ValidateOnStart 等价。
+    _ = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ReleaseOptions>>().Value;
+    _ = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<DatabaseStartupOptions>>().Value;
+    _ = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SecurityTransportOptions>>().Value;
+}
 
 static async Task InitializeDatabasesAsync(IServiceProvider services, CancellationToken cancellationToken)
 {
@@ -238,4 +282,62 @@ static async Task InitializeDatabasesAsync(IServiceProvider services, Cancellati
     await identity.ValidateAsync(cancellationToken);
 }
 
-public partial class Program;
+static async Task ValidateDataRootAclAsync(
+    IServiceProvider services,
+    IHostEnvironment environment,
+    string dataRoot,
+    string dataProtectionKeysPath,
+    CancellationToken cancellationToken)
+{
+    var logger = services.GetRequiredService<ILogger<DataRootAclValidator>>();
+    var startupOptions = services.GetRequiredService<
+        Microsoft.Extensions.Options.IOptions<DatabaseStartupOptions>>().Value;
+    var validator = new DataRootAclValidator(dataRoot, dataProtectionKeysPath, logger);
+    var result = await validator.ValidateAsync(cancellationToken);
+
+    if (result.IsCompliant)
+    {
+        return;
+    }
+
+    var isMaintenance = startupOptions.Mode == DatabaseStartupMode.Migrate;
+    var violationSummary = string.Join(
+        "; ",
+        result.Violations.Select(v => $"[{v.Category}] {v.Description}"));
+
+    if (isMaintenance)
+    {
+        Program.LogAclMaintenanceBypass(logger, violationSummary);
+        return;
+    }
+
+    if (environment.IsProduction())
+    {
+        throw new InvalidOperationException(
+            "DataRoot ACL validation failed in Production; the server refuses to start with an insecure ACL. " +
+            "Run Install-DpsAcl.ps1 to grant the Service Account FullControl, remove BUILTIN\\Users write access, " +
+            "and add Everyone write Deny on DataRoot and data-protection-keys. " +
+            "To bypass for repair, set DatabaseStartup:Mode=Migrate (Maintenance mode). " +
+            $"Violations: {violationSummary}");
+    }
+
+    Program.LogAclDevelopmentBypass(logger, violationSummary);
+}
+
+public partial class Program
+{
+    [LoggerMessage(
+        2301,
+        LogLevel.Warning,
+        "DataRoot ACL validation failed but Maintenance mode (DatabaseStartup:Migrate) is active; " +
+        "continuing startup for repair. Violations: {Violations}. " +
+        "Fix ACL via Install-DpsAcl.ps1 before switching to Operational mode.")]
+    private static partial void LogAclMaintenanceBypass(ILogger logger, string violations);
+
+    [LoggerMessage(
+        2302,
+        LogLevel.Warning,
+        "DataRoot ACL validation failed in Development; continuing startup. " +
+        "Fix ACL via Install-DpsAcl.ps1 before Production deployment. Violations: {Violations}.")]
+    private static partial void LogAclDevelopmentBypass(ILogger logger, string violations);
+}

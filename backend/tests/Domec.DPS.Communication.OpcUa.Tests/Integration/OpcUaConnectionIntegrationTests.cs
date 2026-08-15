@@ -1,0 +1,408 @@
+using System.Threading.Channels;
+using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Protocols;
+using Domec.DPS.Domain.Devices;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Opc.Ua;
+
+namespace Domec.DPS.Communication.OpcUa.Tests.Integration;
+
+/// <summary>
+/// OPC UA 集成测试（文档 #58.2）：in-proc 对端覆盖 连接/证书拒绝/Read/Write/Subscription/Method/
+/// 写策略/断连重连(Epoch+1)。每个测试方法独立端口 + 独立 PKI（xUnit 每测试新建类实例）。
+/// </summary>
+public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
+{
+    private InProcOpcUaServer _server = null!;
+    private string _clientPkiRoot = null!;
+    private OpcUaDriver _driver = null!;
+
+    private static readonly DeviceProfileDescriptor DeviceProfile = new(
+        "TestDevice.V1",
+        "V1",
+        [
+            new DevicePointDefinition("Status.Ready", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Counter", DeviceAccess.ReadWrite, typeof(uint)),
+            new DevicePointDefinition("Position", DeviceAccess.ReadObserve, typeof(double)),
+        ],
+        [
+            new DeviceOperationDefinition("Command.Reset", typeof(uint), typeof(Unit)),
+        ]);
+
+    public async Task InitializeAsync()
+    {
+        _server = new InProcOpcUaServer();
+        await _server.InitializeAsync();
+        _clientPkiRoot = Path.Combine(Path.GetTempPath(), $"dps-opcua-client-{Guid.NewGuid():N}");
+        _driver = new OpcUaDriver(
+            Options.Create(new OpcUaDriverOptions { PkiRootPath = _clientPkiRoot }),
+            NullLoggerFactory.Instance);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        TryDeleteDirectory(_clientPkiRoot);
+    }
+
+    [Fact]
+    public async Task Connect_RejectsUnknownServerCertificate_ThenSucceedsAfterExplicitTrust()
+    {
+        var options = ConnectionOptions();
+
+        // 第一次连接：客户端不信任服务端证书（BadCertificateUntrusted/安全校验失败），且绝不自动信任。
+        var firstAttempt = await Assert.ThrowsAsync<DeviceIoException>(
+            () => _driver.ConnectAsync(options, CancellationToken.None).AsTask());
+        Assert.Contains(
+            firstAttempt.FaultKind,
+            new[] { DeviceIoFaultKind.AuthenticationFailed, DeviceIoFaultKind.ConnectionFailed });
+
+        // 运维式显式信任（双方证书放入对端 trusted 目录）+ 服务端重启装载新信任表后连接成功。
+        _server.TrustServerCertificateIn(_clientPkiRoot);
+        _server.TrustClientCertificate(_clientPkiRoot);
+        await _server.RestartAsync();
+
+        var connection = await _driver.ConnectAsync(options, CancellationToken.None);
+        Assert.Equal(ProtocolConnectionState.Connected, connection.State);
+        Assert.Equal(1, connection.CurrentEpoch);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Connect_SelectsSignAndEncryptBaseline_EvenWhenNoneIsOffered()
+    {
+        // 服务器同时暴露 None 与 Basic256Sha256 端点；驱动必须选择安全基线端点（文档 #46）。
+        var connection = await ConnectTrustedAsync();
+        var opcUaConnection = Assert.IsType<OpcUaConnection>(connection);
+        Assert.Equal(SecurityPolicies.Basic256Sha256, opcUaConnection.SelectedSecurityPolicy);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Read_ReturnsValueQualityAndSourceTimestamp()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+
+        var counter = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, counter.TransportStatus);
+        Assert.Equal(0u, counter.Value);
+        Assert.Equal(DeviceQuality.Good, counter.Quality);
+        Assert.Null(counter.ProtocolStatus);
+        Assert.NotNull(counter.SourceTimestamp);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Read_UnknownNodeIdCarriesBadQualityAndProtocolStatus()
+    {
+        var connection = await ConnectTrustedAsync();
+        var profile = BindingProfileFor(resetAsMethod: true) with
+        {
+            Points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+            {
+                ["Status.Ready"] = PointBindingEntry.OpcUa($"ns={_server.NodeManager!.Index};s=Domec.Ready"),
+                ["Counter"] = PointBindingEntry.OpcUa($"ns={_server.NodeManager.Index};s=Domec.NoSuchNode"),
+                ["Position"] = PointBindingEntry.OpcUa($"ns={_server.NodeManager.Index};s=Domec.Position"),
+            },
+        };
+        var compiled = _driver.Compile(profile, DeviceProfile);
+
+        var result = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(DeviceQuality.Bad, result.Quality);
+        Assert.Equal("BadNodeIdUnknown", result.ProtocolStatus);
+        Assert.Null(result.Value);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Write_PointRoundTripsThroughServer()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+
+        var write = await connection.WritePointAsync(compiled.Points["Counter"], 42u, CancellationToken.None);
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, write.TransportStatus);
+        Assert.Equal(DeviceQuality.Good, write.Quality);
+
+        var read = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(42u, read.Value);
+        Assert.Equal(DeviceQuality.Good, read.Quality);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Subscription_ReceivesValueChangeWithSourceTimestamp()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+        var observed = new[] { compiled.Points["Counter"] };
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var notifications = Channel.CreateUnbounded<ProtocolNotification>();
+        var consume = Task.Run(async () =>
+        {
+            await foreach (var notification in connection.StartObservationAsync(observed, cancellation.Token))
+            {
+                await notifications.Writer.WriteAsync(notification, CancellationToken.None);
+            }
+        });
+
+        ProtocolNotification? matched = null;
+        try
+        {
+            // 跳过订阅建立时的初始值通知，等待服务端真实变化。
+            _server.SetVariable(InProcOpcUaServer.CounterIdentifier, 77u);
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+            while (matched is null && DateTimeOffset.UtcNow < deadline)
+            {
+                using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    while (await notifications.Reader.WaitToReadAsync(readTimeout.Token))
+                    {
+                        var notification = await notifications.Reader.ReadAsync(CancellationToken.None);
+                        if (notification.PointKey == "Counter" && Equals(notification.Value, 77u))
+                        {
+                            matched = notification;
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (readTimeout.IsCancellationRequested)
+                {
+                    // 单轮读超时，继续等待直到总超时。
+                }
+            }
+
+            Assert.NotNull(matched);
+            Assert.Equal(DeviceQuality.Good, matched!.Quality);
+            Assert.Equal(connection.CurrentEpoch, matched.ConnectionEpoch);
+            Assert.NotNull(matched.SourceTimestamp);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            notifications.Writer.TryComplete();
+            try
+            {
+                await consume;
+            }
+            catch (OperationCanceledException)
+            {
+                // 观察流被取消属于预期路径。
+            }
+
+            await connection.CloseAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Invoke_CallsNativeMethod()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+
+        var result = await connection.InvokeOperationAsync(
+            compiled.Operations["Command.Reset"], 99u, CancellationToken.None);
+        Assert.True(
+            result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded,
+            $"Invoke 失败：{result.TransportStatus} / {result.ProtocolStatus}");
+
+        var counter = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(99u, counter.Value);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Invoke_FallsBackToWriteStrategy()
+    {
+        // TODO_SITE_CONFIRMATION：无原生 Method 的降级路径——写策略 NodeId 序列（文档 #12）。
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: false), DeviceProfile);
+
+        var result = await connection.InvokeOperationAsync(
+            compiled.Operations["Command.Reset"], 55u, CancellationToken.None);
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, result.TransportStatus);
+
+        var counter = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(55u, counter.Value);
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ServerRestart_KeepAliveTriggersNativeReconnectAndEpochIncrement()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+        Assert.Equal(1, connection.CurrentEpoch);
+
+        await connection.WritePointAsync(compiled.Points["Counter"], 7u, CancellationToken.None);
+
+        // 模拟设备重启：监听消失 → KeepAlive 失败 → SDK SessionReconnectHandler 原生重连（同证书已互信）。
+        await _server.RestartAsync();
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        while (connection.CurrentEpoch < 2 && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(200, CancellationToken.None);
+        }
+
+        Assert.Equal(2, connection.CurrentEpoch);
+        Assert.Equal(ProtocolConnectionState.Connected, connection.State);
+
+        // 重连事件已通过 ConnectionEvents 通道通知 Runtime（文档 #23）。
+        var reconnected = false;
+        while (connection.ConnectionEvents.TryRead(out var connectionEvent))
+        {
+            reconnected |= connectionEvent.Reason.Contains("重连成功", StringComparison.Ordinal);
+        }
+
+        Assert.True(reconnected);
+
+        // 新会话可继续工作（服务器重启后地址空间回到初始值 0）。
+        var counter = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.True(
+            counter.Value is 0u,
+            $"重连后 Read 异常：{counter.TransportStatus} / {counter.ProtocolStatus} / Quality={counter.Quality}");
+        await connection.CloseAsync(CancellationToken.None);
+    }
+
+    private async Task<IProtocolConnection> ConnectTrustedAsync()
+    {
+        var options = ConnectionOptions();
+        var firstAttempt = await Assert.ThrowsAsync<DeviceIoException>(
+            () => _driver.ConnectAsync(options, CancellationToken.None).AsTask());
+        Assert.Contains(
+            firstAttempt.FaultKind,
+            new[] { DeviceIoFaultKind.AuthenticationFailed, DeviceIoFaultKind.ConnectionFailed });
+
+        _server.TrustServerCertificateIn(_clientPkiRoot);
+        _server.TrustClientCertificate(_clientPkiRoot);
+        await _server.RestartAsync();
+        return await _driver.ConnectAsync(options, CancellationToken.None);
+    }
+
+    private ProtocolConnectionOptions ConnectionOptions() => new(
+        new DeviceId("PLC-TEST-01"),
+        new ConnectionProfileDescriptor(
+            "OpcUa",
+            "127.0.0.1",
+            _server.Port,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["endpointUrl"] = _server.EndpointUrl,
+                ["certificateStorePath"] = _clientPkiRoot,
+                ["keepAliveIntervalMs"] = "500",
+                ["reconnectPeriodMs"] = "500",
+            }),
+        new TimingProfile(
+            SamplingIntervalMs: 50,
+            PublishingIntervalMs: 100,
+            PollIntervalMs: null,
+            RequestTimeoutMs: 5_000,
+            ReconnectMinMs: null,
+            ReconnectMaxMs: null));
+
+    private BindingProfile BindingProfileFor(bool resetAsMethod)
+    {
+        var ns = _server.NodeManager!.Index;
+        var resetBinding = resetAsMethod
+            ? OperationBindingEntry.OpcUaMethod($"ns={ns};s={InProcOpcUaServer.ResetMethodIdentifier}")
+            : OperationBindingEntry.OpcUaWriteStrategy($"ns={ns};s={InProcOpcUaServer.CounterIdentifier}");
+        return new BindingProfile(
+            "TestDevice.V1.OpcUa",
+            "OpcUa",
+            new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+            {
+                ["Status.Ready"] = PointBindingEntry.OpcUa($"ns={ns};s={InProcOpcUaServer.ReadyIdentifier}"),
+                ["Counter"] = PointBindingEntry.OpcUa($"ns={ns};s={InProcOpcUaServer.CounterIdentifier}"),
+                ["Position"] = PointBindingEntry.OpcUa($"ns={ns};s={InProcOpcUaServer.PositionIdentifier}"),
+            },
+            new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
+            {
+                ["Command.Reset"] = resetBinding,
+            });
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
+/// <summary>仅暴露 None 端点的服务器：驱动必须在端点选择阶段拒绝（ConfigurationError，不降级）。</summary>
+public sealed class OpcUaNoneOnlyServerTests : IAsyncLifetime
+{
+    private InProcOpcUaServer _server = null!;
+    private string _clientPkiRoot = null!;
+    private OpcUaDriver _driver = null!;
+
+    public async Task InitializeAsync()
+    {
+        _server = new InProcOpcUaServer(nonePolicyOnly: true);
+        await _server.InitializeAsync();
+        _clientPkiRoot = Path.Combine(Path.GetTempPath(), $"dps-opcua-client-none-{Guid.NewGuid():N}");
+        _driver = new OpcUaDriver(
+            Options.Create(new OpcUaDriverOptions { PkiRootPath = _clientPkiRoot }),
+            NullLoggerFactory.Instance);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        TryDeleteDirectory(_clientPkiRoot);
+    }
+
+    [Fact]
+    public async Task Connect_RejectsServerOfferingOnlyNoneEndpoints()
+    {
+        var options = new ProtocolConnectionOptions(
+            new DeviceId("PLC-NONE-01"),
+            new ConnectionProfileDescriptor(
+                "OpcUa", "127.0.0.1", _server.Port,
+                new Dictionary<string, string?>(StringComparer.Ordinal)
+                {
+                    ["endpointUrl"] = _server.EndpointUrl,
+                    ["certificateStorePath"] = _clientPkiRoot,
+                }),
+            new TimingProfile(null, null, null, null, null, null));
+
+        var exception = await Assert.ThrowsAsync<DeviceIoException>(
+            () => _driver.ConnectAsync(options, CancellationToken.None).AsTask());
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("安全基线", exception.Message);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

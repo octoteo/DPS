@@ -21,6 +21,7 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/observability/runtime",
         "/api/v1/materials",
         "/api/v1/system/capabilities",
+        "/api/v1/devices",
         "/health/version",
     ];
 
@@ -73,6 +74,16 @@ public sealed class GeneratedOpenApiTests
         Assert.Equal(
             "#/components/schemas/CapabilityActivatePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Capability.Activate").GetString());
+        Assert.Equal(
+            "#/components/schemas/DeviceLedgerSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Device.LedgerSave").GetString());
+        Assert.Equal(
+            "#/components/schemas/DeviceLedgerActivatePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Device.LedgerActivate").GetString());
+        var deviceLedgerSave = schemas.GetProperty("DeviceLedgerSavePayload").GetProperty("properties");
+        Assert.True(deviceLedgerSave.TryGetProperty("deviceId", out _));
+        Assert.True(deviceLedgerSave.TryGetProperty("bindingProfile", out _));
+        Assert.True(deviceLedgerSave.TryGetProperty("connectionProfile", out _));
         Assert.Equal(
             "#/components/schemas/RuntimeSnapshotResponse",
             paths.GetProperty("/api/v1/runtime/snapshot")

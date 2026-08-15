@@ -1,0 +1,10 @@
+{
+  "duration": "TODO_SITE_CONFIRMATION",
+  "memoryGrowthMaxMb": "TODO_SITE_CONFIRMATION",
+  "handleCountMax": "TODO_SITE_CONFIRMATION",
+  "websocketAccumulationMax": "TODO_SITE_CONFIRMATION",
+  "cpuAvgMaxPct": "TODO_SITE_CONFIRMATION",
+  "dbSizeGrowthMaxMb": "TODO_SITE_CONFIRMATION",
+  "crashCount": 0,
+  "oomCount": 0
+}

@@ -10,6 +10,28 @@
 - 修改已签署值必须创建新版本；禁止原地覆盖历史签署文件。
 - `Signed` 不等于 `Activated`；激活前仍需 Schema/Binding Validation、Contract Test 和 HIL/FAT。
 - Canonical SITE ID 以 `docs/traceability/site-id-mapping.md` 为准。
+- Owner/Approver 指派状态以 `docs/traceability/site-owner-tracking.md` 为追踪权威；本 Contract 只记录最终签署后的具名值。
+
+### 0.1 签署状态机
+
+```text
+Unconfigured → Drafted → Reviewed → Signed → Activated → Superseded
+                                                    │
+                                                    └── 回滚后标记 Superseded (Rolledback)
+```
+
+| 状态 | 含义 | 允许的下一状态 |
+| --- | --- | --- |
+| `Unconfigured` | 未指派 Owner，无 Contract 草稿 | `Drafted`（指派 Owner 后进入草稿） |
+| `Drafted` | Owner 已指派，ICD 草稿中 | `Reviewed`、`Unconfigured`（撤销指派） |
+| `Reviewed` | ICD 评审中或评审完成待签署 | `Signed`、`Drafted`（要求返工） |
+| `Signed` | 责任方完成签字，工件具备 Version/Hash | `Activated`、`Superseded`（被新版本取代） |
+| `Activated` | Server 完成 Schema/Binding 校验、受影响测试和受控激活 | `Superseded`、`Superseded (Rolledback)` |
+| `Superseded` | 被新版本取代，保留只读 | 终态 |
+| `Superseded (Rolledback)` | Activated 后回滚，保留只读和回滚原因 | 终态 |
+
+- 禁止跳过 `Reviewed` 直接 `Signed`；禁止跳过 `Signed` 直接 `Activated`。
+- 任何回退必须保留审计证据；禁止原地改写历史状态。
 
 ## 1. 文档控制
 
@@ -17,9 +39,12 @@
 | --- | --- |
 | Product | DPS |
 | SiteId | `TODO_SITE_CONFIRMATION` |
+| SiteName | `TODO_SITE_CONFIRMATION` |
+| Owner | `TODO_SITE_CONFIRMATION` |
+| Approver | `TODO_SITE_CONFIRMATION` |
 | ContractId | `TODO_SITE_CONFIRMATION` |
 | ContractVersion | `TODO_SITE_CONFIRMATION` |
-| Status | Draft / Reviewed / Signed / Activated / Superseded |
+| Status | Unconfigured / Drafted / Reviewed / Signed / Activated / Superseded |
 | Applicable ReleaseId | `TODO_SITE_CONFIRMATION` |
 | API Contract Version | `TODO_SITE_CONFIRMATION` |
 | Realtime Contract Version | `TODO_SITE_CONFIRMATION` |
@@ -229,6 +254,29 @@ S2 Contract 禁止包含最终 PalletStation/XYZR；最终托盘选择只在最�
 
 设备采集频率、业务计算预算、SignalR 展示频率分别定义，禁止用 HMI 刷新频率反向决定设备采集周期。
 
+### 14.1 生产运行参数
+
+本小节冻结的生产运行参数作为独立签署字段，与第 14 节 Timing/Freshness 表配合使用，但聚焦于"业务可观察的生产节拍、超时阈值、重试策略"，不替代设备采集与协议握手时序。
+
+| 项目 | 冻结值 | Owner | SITE ID | Verification |
+| --- | --- | --- | --- | --- |
+| 生产节拍 (Cycle Time / Target Throughput) | `TODO_SITE_CONFIRMATION` | 工艺/PLC/软件 | `SITE-012` | Timing Budget Test |
+| S1 端到端超时阈值 | `TODO_SITE_CONFIRMATION` | 设备/PLC/软件 | `SITE-012` | Timeout HIL |
+| S2 端到端超时阈值 | `TODO_SITE_CONFIRMATION` | 设备/PLC/软件 | `SITE-012` | Timeout HIL |
+| Pick 端到端超时阈值 | `TODO_SITE_CONFIRMATION` | 设备/PLC/软件 | `SITE-012` | Timeout HIL |
+| 设备读超时阈值 | `TODO_SITE_CONFIRMATION` | 设备/软件 | `TODO_SITE_CONFIRMATION` | Read Timeout Test |
+| 设备写超时阈值 | `TODO_SITE_CONFIRMATION` | 设备/软件 | `TODO_SITE_CONFIRMATION` | Write Timeout Test |
+| Command 重试策略（次数/退避/上限） | `TODO_SITE_CONFIRMATION` | 软件/产品 | `TODO_SITE_CONFIRMATION` | Idempotency / Backpressure Test |
+| 设备连接重试策略（间隔/上限/熔断） | `TODO_SITE_CONFIRMATION` | 软件/设备 | `TODO_SITE_CONFIRMATION` | Reconnect / Circuit Breaker Test |
+| Recovery 重试策略（动作集合 / 重新认证） | `TODO_SITE_CONFIRMATION` | 产品/工艺 | `TODO_SITE_CONFIRMATION` | Recovery Action Matrix Test |
+
+约束：
+
+- 生产节拍与设备采集周期、HMI 刷新频率分别签署，禁止互相推算。
+- 超时阈值必须区分设备读、设备写、端到端业务、PLC 物理确认，禁止用单一值覆盖多场景。
+- 重试策略必须明确幂等键（CommandId/ReqSeq/DoneSeq），重试不得产生重复机械动作或重复生产事实。
+- 所有未签署值保持 `TODO_SITE_CONFIRMATION`，不得使用 RC3 演示值或经验估计值。
+
 ## 15. Recovery / Reconciliation Contract
 
 | 本地事实 | PLC/设备事实 | 允许动作 | 禁止动作 | Audit Evidence |
@@ -314,3 +362,57 @@ S2 Contract 禁止包含最终 PalletStation/XYZR；最终托盘选择只在最�
 | ActivatedAtUtc | `TODO_SITE_CONFIRMATION` |
 | Previous Active Version | `TODO_SITE_CONFIRMATION` |
 | Rollback Result | `TODO_SITE_CONFIRMATION` |
+
+## 22. 变更管理
+
+本节冻结已签署 Contract 的变更流程、版本历史与回滚要求。`Signed` 或 `Activated` 工件禁止原地覆盖；任何现场值或责任变化必须创建新版本并完成相应评审/签署/激活。
+
+### 22.1 变更流程
+
+| 步骤 | 必需动作 | 责任方 | 产物 |
+| --- | --- | --- | --- |
+| 1. 变更申请 | 提交 ChangeRequest，说明 SITE ID、影响字段、原因、紧急度 | 发起方 | ChangeRequest Record |
+| 2. 影响分析 | 评估对 Contract/Binding/Schema/Test/Recovery 的影响，识别关联 SITE 项 | Owner / 软件架构 | Impact Analysis Report |
+| 3. 评审 | 评审会议决定 Approve / Reject / Defer；保留会议记录和异议 | Owner + Approver + 受影响责任方 | Review Minutes |
+| 4. 新版本起草 | 创建新 ContractVersion，所有未确认值保持 `TODO_SITE_CONFIRMATION` | Owner | 新版 Contract Draft |
+| 5. 测试验证 | Schema/Binding Validation、Contract Test、HIL/FAT（如适用） | 软件/设备/PLC | Test Evidence |
+| 6. 签署 | Approver 与受影响责任方按第 20 节签署 | Owner + Approver | Signed Version/Hash |
+| 7. 激活 | Dry Run → Diff → Validation → Activation Audit；激活失败回滚到上一 Active Version | 软件/交付 | Activation Record (第 21 节) |
+| 8. 旧版本归档 | 旧版本标记 `Superseded`，保留 SHA256、生效日期和归档位置 | Owner | Version History 条目 |
+
+紧急变更（如安全/生产阻断）必须事后补齐完整流程，并在 Activation Record 中标注 `EmergencyChange` 与追溯证据；不得通过紧急豁免跳过测试与签署。
+
+### 22.2 版本历史
+
+每条已签署版本至少记录以下字段；未签署版本不得进入版本历史。
+
+| 版本 | ContractVersion | SHA256 | Status | Owner | Approver | EffectiveAtUtc | Supersedes | ChangeRequest ID | 关键变更摘要 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` | `TODO_SITE_CONFIRMATION` |
+
+约束：
+
+- 版本号严格单调递增，禁止复用、回填或跳号后跳号补录。
+- 已 `Superseded` 版本保留只读，禁止删除或修改，确保审计可追溯。
+- 每个版本必须可独立计算 SHA256 并能完整重建对应 ConfigurationRevision。
+
+### 22.3 回滚要求
+
+| 项目 | 冻结值 |
+| --- | --- |
+| 允许回滚触发条件 | `TODO_SITE_CONFIRMATION` |
+| 回滚发起权限 | `TODO_SITE_CONFIRMATION` |
+| 回滚 Approver | `TODO_SITE_CONFIRMATION` |
+| 回滚目标版本限制（是否允许跨多版本） | `TODO_SITE_CONFIRMATION` |
+| 回滚前必需备份 | `TODO_SITE_CONFIRMATION` |
+| 回滚后验证项 | Schema/Binding Validation、Contract Test、HIL/FAT（如适用）、Recovery/Reconciliation、ServiceReady 重算 |
+| 回滚后 Activation Record | 必须填写新 Activation Record，记录 Previous Active Version 和 Rollback Result |
+| 回滚失败处置 | 立即停止生产流程，进入 Recovery，禁止自动 fallback 到旧 Active Version 之外的任何版本 |
+| 数据库与配置一致性 | 双库 Backup/Restore 必须遵循 `docs/governance/phase-0-deviations-and-gates.md` 第 2.3 节 |
+| 回滚演练 | `TODO_SITE_CONFIRMATION`（如适用，记录最近演练证据） |
+
+约束：
+
+- 回滚不得绕过 Single Writer、Identity `identity.db` 边界和 Command Contract。
+- 回滚后未完成业务事务、Inbox/Outbox、PLC/设备权威状态必须按第 15 节 Recovery / Reconciliation Contract 处理。
+- 已 `Activated` 的版本回滚后标记 `Superseded (Rolledback)`，保留旧 Activation Record 与回滚原因。

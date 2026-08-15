@@ -1,0 +1,635 @@
+using System.Globalization;
+using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Simulation.Configuration;
+using Domec.DPS.Simulation.Modbus;
+using Domec.DPS.Simulation.OpcUa;
+using Domec.DPS.Simulation.Tcp;
+using Microsoft.Extensions.Logging;
+
+namespace Domec.DPS.Simulation;
+
+/// <summary>已启动的虚拟设备条目（统一寻址：控制台命令按 Id 解析）。</summary>
+internal sealed record SimulatedDevice(string Id, SimulatedDeviceType Type, object Simulator);
+
+/// <summary>
+/// 模拟器宿主（Task 12.1）：按 simulation.json 启动三类虚拟设备，
+/// 提供控制台命令（stdin）运行时控制——set 点位值 / inject fault / resume / restart / status / quit。
+/// 不引入 ASP.NET：轻量宿主，日志走标准 ILogger 控制台。
+/// </summary>
+internal sealed class SimulationHost : IAsyncDisposable
+{
+    private static readonly string[] KnownFaultKinds =
+    [
+        "exception", "latency", "silent", "noreply", "delay", "duplicate", "garbage",
+        "split", "sticky", "disconnect", "uncertain", "bad", "timeout",
+    ];
+
+    private readonly SimulationConfiguration _configuration;
+    private readonly ILogger _logger;
+    private readonly List<SimulatedDevice> _devices = [];
+    private int _disposed;
+
+    private SimulationHost(SimulationConfiguration configuration, ILogger logger)
+    {
+        _configuration = configuration;
+        _logger = logger;
+    }
+
+    /// <summary>按配置启动全部虚拟设备（单台启动失败抛异常，宿主退出码非 0）。</summary>
+    public static async Task<SimulationHost> StartAsync(
+        SimulationConfiguration configuration,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var host = new SimulationHost(configuration, logger);
+        foreach (var device in configuration.Devices)
+        {
+            await host.StartDeviceAsync(device, cancellationToken).ConfigureAwait(false);
+        }
+
+        SimulationLog.HostReady(logger, host._devices.Count);
+        return host;
+    }
+
+    private async Task StartDeviceAsync(SimulatedDeviceConfiguration device, CancellationToken cancellationToken)
+    {
+        switch (device.Type)
+        {
+            case SimulatedDeviceType.OpcUa:
+            {
+                var options = new OpcUaDeviceSimulatorOptions
+                {
+                    DeviceId = device.Id,
+                    Host = device.Host ?? "127.0.0.1",
+                    Port = device.Port ?? 0,
+                    ExecutionDelayMs = device.ExecutionDelayMs ?? 500,
+                    ValueOverrides = ConvertValueOverrides(device.Values),
+                };
+                var simulator = await OpcUaDeviceSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);
+                _devices.Add(new SimulatedDevice(device.Id, device.Type, simulator));
+                break;
+            }
+
+            case SimulatedDeviceType.ModbusTcp:
+            {
+                var options = new ModbusSlaveSimulatorOptions
+                {
+                    DeviceId = device.Id,
+                    Host = device.Host ?? "127.0.0.1",
+                    Port = device.Port ?? 0,
+                    UnitId = device.UnitId ?? 1,
+                    InitialCoils = ParseAddressMap(device.Coils),
+                    InitialDiscreteInputs = ParseAddressMap(device.DiscreteInputs),
+                    InitialHoldingRegisters = ParseAddressMap(device.HoldingRegisters),
+                    InitialInputRegisters = ParseAddressMap(device.InputRegisters),
+                    Toggles = device.Toggles ?? [],
+                    Counters = device.Counters ?? [],
+                };
+                var simulator = await ModbusSlaveSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);
+                _devices.Add(new SimulatedDevice(device.Id, device.Type, simulator));
+                break;
+            }
+
+            case SimulatedDeviceType.CustomTcp:
+            {
+                var options = new CustomTcpDeviceSimulatorOptions
+                {
+                    DeviceId = device.Id,
+                    Host = device.Host ?? "127.0.0.1",
+                    Port = device.Port ?? 0,
+                    Preset = ParsePreset(device.Preset),
+                    PushIntervalMs = device.PushIntervalMs ?? 0,
+                    InitialValues = device.Values ?? new Dictionary<string, System.Text.Json.JsonElement>(),
+                };
+                var simulator = await CustomTcpDeviceSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);
+                _devices.Add(new SimulatedDevice(device.Id, device.Type, simulator));
+                break;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(device), device.Type, "未知虚拟设备类型");
+        }
+    }
+
+    /// <summary>执行一行控制台命令（quit 返回 false 表示退出）。</summary>
+    public bool ExecuteCommand(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return true;
+        }
+
+        var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        switch (parts[0].ToLowerInvariant())
+        {
+            case "help":
+                PrintHelp();
+                return true;
+            case "status":
+                PrintStatus();
+                return true;
+            case "set":
+                ExecuteSet(parts);
+                return true;
+            case "inject":
+                ExecuteInject(parts);
+                return true;
+            case "resume":
+                ExecuteResume(parts);
+                return true;
+            case "restart":
+                ExecuteRestart(parts);
+                return true;
+            case "quit":
+            case "exit":
+                return false;
+            default:
+                Console.WriteLine($"未知命令：{parts[0]}（输入 help 查看用法）");
+                return true;
+        }
+    }
+
+    /// <summary>等待控制台输入并分发命令，直到 quit/EOF/Ctrl+C。</summary>
+    public async Task RunConsoleAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            string? line;
+            try
+            {
+                line = await Console.In.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            if (line is null)
+            {
+                // stdin 关闭（EOF，如后台启动方收拢管道）：视为停机请求，优雅退出。
+                SimulationLog.HostConsoleInputClosed(_logger);
+                break;
+            }
+
+            if (!ExecuteCommand(line))
+            {
+                break;
+            }
+        }
+    }
+
+    private static void PrintHelp() => Console.WriteLine(
+        """
+        可用命令：
+          status                                  列出全部虚拟设备与端口
+          set <device> <path>=<value>             设置点位/变量/寄存器值
+                                                  Modbus: set CONVEYOR-01 holding[100]=1234 | coil[0]=true
+                                                  CustomTcp: set CAM-01 Data.LastCode=DPS000001
+                                                  OpcUa: set ROBOT-01 Status.Ready=false
+          inject fault <device> <kind>            故障注入（兼容 <devicePrefix>-<kind>，如 scale-timeout）
+                                                  Modbus: exception[=02]|latency-<ms>|silent|disconnect
+                                                  CustomTcp: noreply[=N]|delay-<ms>|duplicate|garbage|split-<ms>|sticky|disconnect
+                                                  OpcUa: uncertain|bad|disconnect
+          resume [device]                         清除故障注入（缺省=全部设备）
+          restart <device>                        重启设备模拟器（当前仅 OpcUa：模拟断电重启）
+          quit                                    退出模拟器
+        """);
+
+    private void PrintStatus()
+    {
+        foreach (var device in _devices)
+        {
+            var endpoint = device.Simulator switch
+            {
+                ModbusSlaveSimulator modbus => $"modbustcp tcp://{modbus.Host}:{modbus.Port} unitId={modbus.UnitId}",
+                CustomTcpDeviceSimulator tcp => $"customtcp tcp://127.0.0.1:{tcp.Port}",
+                OpcUaDeviceSimulator opcua => $"opcua {opcua.EndpointUrl} ns={opcua.NamespaceIndex}",
+                _ => device.Type.ToString(),
+            };
+            Console.WriteLine($"  {device.Id,-12} {endpoint}");
+        }
+    }
+
+    // ---- set 命令 -----------------------------------------------------------
+
+    private void ExecuteSet(string[] parts)
+    {
+        if (parts.Length != 3 || !parts[2].Contains('=', StringComparison.Ordinal))
+        {
+            Console.WriteLine("用法：set <device> <path>=<value>（示例：set ROBOT-01 Status.Ready=false）");
+            return;
+        }
+
+        var device = ResolveDevice(parts[1]);
+        if (device is null)
+        {
+            Console.WriteLine($"未找到设备：{parts[1]}");
+            return;
+        }
+
+        var separator = parts[2].IndexOf('=', StringComparison.Ordinal);
+        var path = parts[2][..separator];
+        var rawValue = parts[2][(separator + 1)..];
+        try
+        {
+            switch (device.Simulator)
+            {
+                case ModbusSlaveSimulator modbus:
+                    SetModbusValue(modbus, path, rawValue);
+                    break;
+                case CustomTcpDeviceSimulator tcp:
+                    tcp.SetPointValue(path, ParseScalarText(rawValue));
+                    break;
+                case OpcUaDeviceSimulator opcua:
+                    SetOpcUaValue(opcua, path, rawValue);
+                    break;
+            }
+
+            Console.WriteLine($"已设置 {device.Id} {path}={rawValue}");
+        }
+        catch (Exception exception) when (
+            exception is FormatException or ArgumentOutOfRangeException or KeyNotFoundException or OverflowException)
+        {
+            Console.WriteLine($"设置失败：{exception.Message}");
+        }
+    }
+
+    private static void SetModbusValue(ModbusSlaveSimulator simulator, string path, string rawValue)
+    {
+        var openBracket = path.IndexOf('[', StringComparison.Ordinal);
+        if (openBracket < 0 || !path.EndsWith(']'))
+        {
+            throw new FormatException($"Modbus 点位格式应为 area[address]（如 holding[100]）：{path}");
+        }
+
+        var areaName = path[..openBracket].ToLowerInvariant();
+        var address = ushort.Parse(path[(openBracket + 1)..^1], CultureInfo.InvariantCulture);
+        switch (areaName)
+        {
+            case "coil" or "coils":
+                simulator.SetCoil(ModbusArea.Coil, address, bool.Parse(rawValue));
+                break;
+            case "discrete" or "discreteinput" or "discreteinputs":
+                simulator.SetCoil(ModbusArea.DiscreteInput, address, bool.Parse(rawValue));
+                break;
+            case "holding" or "holdingregister" or "holdingregisters":
+                simulator.SetRegister(ModbusArea.HoldingRegister, address, ushort.Parse(rawValue, CultureInfo.InvariantCulture));
+                break;
+            case "input" or "inputregister" or "inputregisters":
+                simulator.SetRegister(ModbusArea.InputRegister, address, ushort.Parse(rawValue, CultureInfo.InvariantCulture));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(path), areaName, "未知 Modbus 区域");
+        }
+    }
+
+    private static void SetOpcUaValue(OpcUaDeviceSimulator simulator, string path, string rawValue)
+    {
+        var current = simulator.GetVariableValue(path) ?? throw new KeyNotFoundException($"模拟地址空间不存在变量 {path}");
+        object converted = current switch
+        {
+            bool => bool.Parse(rawValue),
+            uint => uint.Parse(rawValue, CultureInfo.InvariantCulture),
+            int => int.Parse(rawValue, CultureInfo.InvariantCulture),
+            double => double.Parse(rawValue, CultureInfo.InvariantCulture),
+            float => float.Parse(rawValue, CultureInfo.InvariantCulture),
+            string => rawValue,
+            _ => throw new ArgumentOutOfRangeException(nameof(path), current.GetType(), $"变量 {path} 的类型暂不支持控制台 set"),
+        };
+        simulator.SetVariable(path, converted);
+    }
+
+    /// <summary>标量文本解析：bool → long → double → string。</summary>
+    private static object ParseScalarText(string raw) =>
+        bool.TryParse(raw, out var flag) ? flag
+        : long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer) ? integer
+        : double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number
+        : raw;
+
+    // ---- inject/resume/restart 命令 ----------------------------------------
+
+    private void ExecuteInject(string[] parts)
+    {
+        // 形式一：inject fault <device> <kind>[=param]；形式二：inject fault <devicePrefix>-<kind>。
+        if (parts.Length is < 3 or > 4 || !parts[1].Equals("fault", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("用法：inject fault <device> <kind>（示例：inject fault SCALE-01 noreply=3）");
+            return;
+        }
+
+        string deviceSpec;
+        string kindSpec;
+        if (parts.Length == 4)
+        {
+            deviceSpec = parts[2];
+            kindSpec = parts[3];
+        }
+        else
+        {
+            var merged = parts[2];
+            var knownKind = KnownFaultKinds.FirstOrDefault(known => merged.EndsWith(known, StringComparison.OrdinalIgnoreCase));
+            if (knownKind is null || knownKind.Length >= merged.Length)
+            {
+                Console.WriteLine($"无法解析故障说明：{merged}（应为 <devicePrefix>-<kind>，如 scale-timeout）");
+                return;
+            }
+
+            deviceSpec = merged[..^knownKind.Length].TrimEnd('-', '_', '.');
+            kindSpec = knownKind;
+        }
+
+        var devices = ResolveDevices(deviceSpec);
+        if (devices.Count == 0)
+        {
+            Console.WriteLine($"未找到设备：{deviceSpec}");
+            return;
+        }
+
+        var separator = kindSpec.IndexOf('=');
+        var kind = (separator < 0 ? kindSpec : kindSpec[..separator]).ToLowerInvariant();
+        var parameter = separator < 0 ? null : kindSpec[(separator + 1)..];
+        foreach (var device in devices)
+        {
+            try
+            {
+                InjectFault(device, kind, parameter);
+                Console.WriteLine($"已注入故障 {device.Id} kind={kind}");
+            }
+            catch (Exception exception) when (exception is FormatException or NotSupportedException)
+            {
+                Console.WriteLine($"注入失败（{device.Id} {kind}）：{exception.Message}");
+            }
+        }
+    }
+
+    private static void InjectFault(SimulatedDevice device, string kind, string? parameter)
+    {
+        switch (device.Simulator)
+        {
+            case ModbusSlaveSimulator modbus:
+                switch (kind)
+                {
+                    case "exception":
+                        modbus.InjectGlobalException(parameter is null
+                            ? Mbap.SimulationModbusExceptionCode.IllegalDataAddress
+                            : byte.Parse(parameter, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                        return;
+                    case "latency":
+                        modbus.SetConstantResponseDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
+                        return;
+                    case "silent":
+                    case "timeout":
+                        modbus.SetSilentDrop(true);
+                        return;
+                    case "disconnect":
+                        modbus.DisconnectAllClients();
+                        return;
+                    default:
+                        throw new NotSupportedException($"Modbus 模拟器不支持故障 kind={kind}");
+                }
+
+            case CustomTcpDeviceSimulator tcp:
+                switch (kind)
+                {
+                    case "noreply":
+                    case "timeout":
+                        tcp.InjectNoReply(parameter is null ? 1 : int.Parse(parameter, CultureInfo.InvariantCulture));
+                        return;
+                    case "delay":
+                    case "latency":
+                        tcp.InjectReplyDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
+                        return;
+                    case "duplicate":
+                        tcp.InjectDuplicateReply();
+                        return;
+                    case "garbage":
+                        tcp.InjectGarbageFrame();
+                        return;
+                    case "split":
+                        tcp.InjectSplitFrame(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 100)));
+                        return;
+                    case "sticky":
+                        tcp.InjectStickyPush();
+                        return;
+                    case "disconnect":
+                        tcp.DisconnectAll();
+                        return;
+                    default:
+                        throw new NotSupportedException($"CustomTcp 模拟器不支持故障 kind={kind}");
+                }
+
+            case OpcUaDeviceSimulator opcua:
+                switch (kind)
+                {
+                    case "uncertain":
+                        opcua.InjectQualityForAll(OpcUaQualityMode.Uncertain);
+                        return;
+                    case "bad":
+                        opcua.InjectQualityForAll(OpcUaQualityMode.Bad);
+                        return;
+                    case "disconnect":
+                        _ = opcua.StopAsync();
+                        return;
+                    default:
+                        throw new NotSupportedException($"OpcUa 模拟器不支持故障 kind={kind}（可用：uncertain/bad/disconnect）");
+                }
+
+            default:
+                throw new NotSupportedException($"设备 {device.Id} 不支持故障注入");
+        }
+    }
+
+    private static int ParseParameterMs(string? parameter, int defaultValue) =>
+        parameter is null ? defaultValue : int.Parse(parameter, CultureInfo.InvariantCulture);
+
+    private void ExecuteResume(string[] parts)
+    {
+        if (parts.Length > 2)
+        {
+            Console.WriteLine("用法：resume [device]");
+            return;
+        }
+
+        var devices = parts.Length == 2 ? ResolveDevices(parts[1]) : _devices;
+        if (devices.Count == 0)
+        {
+            Console.WriteLine($"未找到设备：{parts[1]}");
+            return;
+        }
+
+        foreach (var device in devices)
+        {
+            switch (device.Simulator)
+            {
+                case ModbusSlaveSimulator modbus:
+                    modbus.Resume();
+                    break;
+                case CustomTcpDeviceSimulator tcp:
+                    tcp.ClearFaults();
+                    break;
+                case OpcUaDeviceSimulator opcua:
+                    opcua.InjectQualityForAll(OpcUaQualityMode.Good);
+                    _ = opcua.RestartAsync();
+                    break;
+            }
+
+            Console.WriteLine($"已恢复 {device.Id}");
+        }
+    }
+
+    private void ExecuteRestart(string[] parts)
+    {
+        if (parts.Length != 2)
+        {
+            Console.WriteLine("用法：restart <device>");
+            return;
+        }
+
+        var device = ResolveDevice(parts[1]);
+        if (device is null)
+        {
+            Console.WriteLine($"未找到设备：{parts[1]}");
+            return;
+        }
+
+        if (device.Simulator is not OpcUaDeviceSimulator opcua)
+        {
+            Console.WriteLine($"restart 当前仅支持 OpcUa 设备：{device.Id}");
+            return;
+        }
+
+        _ = RunRestartAsync(opcua);
+    }
+
+    private async Task RunRestartAsync(OpcUaDeviceSimulator opcua)
+    {
+        try
+        {
+            await opcua.RestartAsync().ConfigureAwait(false);
+            Console.WriteLine($"已重启 {opcua.DeviceId} endpoint={opcua.EndpointUrl}");
+        }
+        catch (Exception exception)
+        {
+            SimulationLog.OpcUaRestartFailed(_logger, exception, opcua.DeviceId);
+        }
+    }
+
+    // ---- 设备寻址 -----------------------------------------------------------
+
+    /// <summary>精确 Id 匹配（忽略大小写）；找不到则前缀匹配（scale → SCALE-01）。</summary>
+    private SimulatedDevice? ResolveDevice(string spec)
+    {
+        var exact = _devices.FirstOrDefault(device => device.Id.Equals(spec, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        var matches = ResolveDevices(spec);
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
+    private List<SimulatedDevice> ResolveDevices(string spec)
+    {
+        var exact = _devices.Where(device => device.Id.Equals(spec, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count > 0)
+        {
+            return exact;
+        }
+
+        return _devices.Where(device => device.Id.StartsWith(spec, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private static CustomTcpPreset ParsePreset(string? preset) => (preset ?? "Echo").ToLowerInvariant() switch
+    {
+        "codereader" => CustomTcpPreset.CodeReader,
+        "scale" => CustomTcpPreset.Scale,
+        "echo" => CustomTcpPreset.Echo,
+        _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, "未知 CustomTcp 预置剧本（可选：CodeReader/Scale/Echo）"),
+    };
+
+    private static Dictionary<ushort, bool> ParseAddressMap(IReadOnlyDictionary<string, bool>? map)
+    {
+        var result = new Dictionary<ushort, bool>();
+        if (map is null)
+        {
+            return result;
+        }
+
+        foreach (var (address, value) in map)
+        {
+            result[ushort.Parse(address, CultureInfo.InvariantCulture)] = value;
+        }
+
+        return result;
+    }
+
+    private static Dictionary<ushort, ushort> ParseAddressMap(IReadOnlyDictionary<string, ushort>? map)
+    {
+        var result = new Dictionary<ushort, ushort>();
+        if (map is null)
+        {
+            return result;
+        }
+
+        foreach (var (address, value) in map)
+        {
+            result[ushort.Parse(address, CultureInfo.InvariantCulture)] = value;
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, object?>? ConvertValueOverrides(
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? values)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (identifier, element) in values)
+        {
+            result[identifier] = element.ValueKind switch
+            {
+                System.Text.Json.JsonValueKind.True => true,
+                System.Text.Json.JsonValueKind.False => false,
+                System.Text.Json.JsonValueKind.Number => element.TryGetInt64(out var integer)
+                    ? Convert.ToUInt32(integer, CultureInfo.InvariantCulture)
+                    : element.GetDouble(),
+                System.Text.Json.JsonValueKind.String => element.GetString(),
+                _ => null,
+            };
+        }
+
+        return result;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        foreach (var device in _devices)
+        {
+            switch (device.Simulator)
+            {
+                case ModbusSlaveSimulator modbus:
+                    await modbus.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case CustomTcpDeviceSimulator tcp:
+                    await tcp.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case OpcUaDeviceSimulator opcua:
+                    await opcua.DisposeAsync().ConfigureAwait(false);
+                    break;
+            }
+        }
+
+        _devices.Clear();
+        SimulationLog.HostStopped(_logger, _configuration.Devices.Count);
+    }
+}

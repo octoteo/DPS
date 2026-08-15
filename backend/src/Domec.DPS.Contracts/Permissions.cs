@@ -16,6 +16,7 @@ public static class Permissions
     public const string DeviceRead = "Device.Read";
     public const string DeviceDebug = "Device.Debug";
     public const string DeviceControl = "Device.Control";
+    public const string DeviceConfigure = "Device.Configure";
     public const string CalibrationRead = "Calibration.Read";
     public const string CalibrationEdit = "Calibration.Edit";
     public const string AlarmRead = "Alarm.Read";
@@ -45,7 +46,7 @@ public static class Permissions
         MaterialRead, MaterialEdit,
         RecipeRead, RecipeEdit, RecipePublish,
         PalletRead, PalletChange,
-        DeviceRead, DeviceDebug, DeviceControl,
+        DeviceRead, DeviceDebug, DeviceControl, DeviceConfigure,
         CalibrationRead, CalibrationEdit,
         AlarmRead, AlarmAcknowledge, AlarmReset,
         TraceRead, TraceExport, AuditRead,

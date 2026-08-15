@@ -13,7 +13,7 @@ public sealed class OperationGateMatrixTests
         using var document = OpenMatrix();
         var root = document.RootElement;
 
-        Assert.Equal("2.0.0-draft", root.GetProperty("contractVersion").GetString());
+        Assert.Equal("2.0.0-candidate", root.GetProperty("contractVersion").GetString());
         Assert.Equal("draft", root.GetProperty("status").GetString());
         Assert.StartsWith("1.0.0-draft.", root.GetProperty("matrixVersion").GetString(), StringComparison.Ordinal);
         AssertUnique(root.GetProperty("routePolicies"), "path");
@@ -96,11 +96,13 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(4, active.Count);
+        Assert.Equal(6, active.Count);
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
         Assert.Contains(CommandTypes.MaterialSave, active.Keys);
         Assert.Contains(CommandTypes.CapabilitySaveDraft, active.Keys);
         Assert.Contains(CommandTypes.CapabilityActivate, active.Keys);
+        Assert.Contains(CommandTypes.DeviceLedgerSave, active.Keys);
+        Assert.Contains(CommandTypes.DeviceLedgerActivate, active.Keys);
     }
 
     [Fact]
