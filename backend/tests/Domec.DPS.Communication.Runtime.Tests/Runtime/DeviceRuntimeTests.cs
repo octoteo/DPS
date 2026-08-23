@@ -162,8 +162,8 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
     public async Task RetryThresholdTransitionsToFaultedAndAuthorizedRetryRecovers()
     {
         // 触发真实断连，随后注入 2 次建连失败（= MaxConsecutiveReconnects）→ Faulted。
-        _driver.Connections.Single().SimulateConnectionLost("触发重连");
         _driver.QueueConnectFailures(2);
+        _driver.Connections.Single().SimulateConnectionLost("触发重连");
         await WaitForStateAsync(DeviceRuntimeState.Faulted);
 
         // Faulted 后入队被拒绝（Disconnected）。
@@ -179,8 +179,8 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
     public async Task DriverContractErrorTransitionsStraightToFaulted()
     {
         // 契约错误（非 DeviceIoException）直接 Faulted，需授权重试（文档 #22 Contract Error）。
-        _driver.Connections.Single().SimulateConnectionLost("触发重连");
         _driver.QueueContractErrors(1);
+        _driver.Connections.Single().SimulateConnectionLost("触发重连");
         await WaitForStateAsync(DeviceRuntimeState.Faulted);
 
         _runtime.RequestAuthorizedRetry();

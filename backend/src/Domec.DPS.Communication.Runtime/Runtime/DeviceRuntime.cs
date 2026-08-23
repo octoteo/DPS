@@ -28,7 +28,8 @@ internal sealed class DeviceRuntime : IDisposable
     private const int ChangeStreamCapacity = 1024;
 
     private readonly CompiledDeviceBindings _bindings;
-    private readonly IProtocolDriver _driver;
+    private readonly ConnectionRuntime _connectionRuntime;
+    private readonly bool _ownsConnectionRuntime;
     private readonly ProtocolConnectionOptions _connectionOptions;
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
@@ -60,12 +61,45 @@ internal sealed class DeviceRuntime : IDisposable
         Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? auditSink = null)
     {
         _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
-        _driver = driver ?? throw new ArgumentNullException(nameof(driver));
+        ArgumentNullException.ThrowIfNull(driver);
         _connectionOptions = connectionOptions ?? throw new ArgumentNullException(nameof(connectionOptions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _auditSink = auditSink;
+        _connectionRuntime = new ConnectionRuntime(
+            $"{bindings.DeviceId.Value}.{driver.ProtocolId}",
+            driver,
+            connectionOptions,
+            options,
+            timeProvider,
+            logger);
+        _ownsConnectionRuntime = true;
+
+        _stateChanges = Channel.CreateBounded<DeviceRuntimeStateChange>(
+            new BoundedChannelOptions(StateChangeCapacity) { FullMode = BoundedChannelFullMode.DropOldest });
+        _changes = Channel.CreateBounded<DeviceChange>(
+            new BoundedChannelOptions(ChangeStreamCapacity) { FullMode = BoundedChannelFullMode.DropOldest });
+        _queue = new DeviceCommandQueue(DeviceId, options);
+    }
+
+    internal DeviceRuntime(
+        CompiledDeviceBindings bindings,
+        ConnectionRuntime connectionRuntime,
+        ProtocolConnectionOptions connectionOptions,
+        ILogger logger,
+        TimeProvider timeProvider,
+        DeviceRuntimeOptions options,
+        Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? auditSink = null)
+    {
+        _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
+        _connectionRuntime = connectionRuntime ?? throw new ArgumentNullException(nameof(connectionRuntime));
+        _connectionOptions = connectionOptions ?? throw new ArgumentNullException(nameof(connectionOptions));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _auditSink = auditSink;
+        _ownsConnectionRuntime = false;
 
         _stateChanges = Channel.CreateBounded<DeviceRuntimeStateChange>(
             new BoundedChannelOptions(StateChangeCapacity) { FullMode = BoundedChannelFullMode.DropOldest });
@@ -153,6 +187,11 @@ internal sealed class DeviceRuntime : IDisposable
         }
 
         _queue.CompletePending();
+        if (_ownsConnectionRuntime)
+        {
+            await _connectionRuntime.DisposeAsync();
+        }
+
         TryTransition(DeviceRuntimeState.Stopped, "停止完成", DeviceRuntimeState.Stopping);
         _changes.Writer.TryComplete();
         _stateChanges.Writer.TryComplete();
@@ -168,7 +207,11 @@ internal sealed class DeviceRuntime : IDisposable
     }
 
     /// <summary>Faulted→Connecting 的授权入口：现场确认后允许重试（文档 #22 Authorized Retry）。</summary>
-    public void RequestAuthorizedRetry() => _authorizedRetrySignal.TrySetResult();
+    public void RequestAuthorizedRetry()
+    {
+        _connectionRuntime.RequestAuthorizedRetry();
+        _authorizedRetrySignal.TrySetResult();
+    }
 
     /// <summary>等待进入 Ready/Degraded；超时返回 false（后台继续重连，不阻塞启动，文档 #42）。</summary>
     public async Task<bool> WaitForReadyAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
@@ -229,6 +272,65 @@ internal sealed class DeviceRuntime : IDisposable
         return await work.Completion.Task.WaitAsync(cancellationToken);
     }
 
+    /// <summary>通过与写/调用相同的 Runtime 与 Scheduler 执行 RequireFresh 读取。</summary>
+    public async Task<FreshDeviceRead> ExecuteFreshReadAsync(
+        CompiledPointBinding binding,
+        DeviceIoOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var work = new DeviceCommandWork(
+            Guid.NewGuid(),
+            DeviceCommandKind.Read,
+            options.RequestClass switch
+            {
+                DeviceIoRequestClass.Recovery => DeviceIoPriority.P0System,
+                DeviceIoRequestClass.ProductionCommand => DeviceIoPriority.P1Control,
+                DeviceIoRequestClass.Observation => DeviceIoPriority.P3Observation,
+                _ => DeviceIoPriority.P2ConfirmRead,
+            },
+            binding,
+            operation: null,
+            value: null,
+            correlationId: null,
+            _timeProvider.GetUtcNow(),
+            timeout: options.Timeout,
+            requestClass: options.RequestClass ?? DeviceIoRequestClass.FreshRead);
+
+        var outcome = await ExecuteCommandAsync(work, TimeSpan.FromSeconds(5), cancellationToken);
+        if (outcome.Status != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            throw new DeviceIoException(
+                outcome.Status == DeviceTransportStatus.ProtocolRejected
+                    ? DeviceIoFaultKind.ProtocolError
+                    : DeviceIoFaultKind.Unknown,
+                outcome.Detail ?? $"设备 {DeviceId} 点位 {binding.PointKey} Fresh Read 失败",
+                outcome.ProtocolStatus);
+        }
+
+        var receivedAt = _timeProvider.GetUtcNow();
+        var epoch = CurrentEpoch;
+        var version = await ApplyNotificationAsync(epoch, new ProtocolNotification(
+            binding.PointKey,
+            outcome.Value,
+            outcome.Quality,
+            epoch,
+            outcome.SourceTimestamp,
+            receivedAt,
+            outcome.ProtocolStatus));
+
+        return new FreshDeviceRead(
+            outcome.Value,
+            outcome.Quality,
+            outcome.SourceTimestamp,
+            receivedAt,
+            epoch,
+            version,
+            outcome.ProtocolStatus);
+    }
+
     /// <summary>健康快照（文档 #48 的结构子集，HealthCheck 注册留后续任务）。</summary>
     public DeviceRuntimeHealthEntry CaptureHealth()
     {
@@ -250,7 +352,7 @@ internal sealed class DeviceRuntime : IDisposable
     /// 应用一条协议通知：校验会话 Epoch（旧 Epoch 直接丢弃，文档 #23），
     /// 驱动 Ready↔Degraded 质量转移，并发布统一 <see cref="DeviceChange"/>。
     /// </summary>
-    internal ValueTask ApplyNotificationAsync(long sessionEpoch, ProtocolNotification notification)
+    internal ValueTask<long> ApplyNotificationAsync(long sessionEpoch, ProtocolNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
 
@@ -258,7 +360,7 @@ internal sealed class DeviceRuntime : IDisposable
         if (sessionEpoch != currentEpoch)
         {
             CommunicationRuntimeLog.StaleNotificationDropped(_logger, DeviceId.Value, sessionEpoch, currentEpoch);
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult(Volatile.Read(ref _version));
         }
 
         if (notification.Quality == DeviceQuality.Bad)
@@ -270,6 +372,7 @@ internal sealed class DeviceRuntime : IDisposable
             TryTransition(DeviceRuntimeState.Ready, "质量恢复", DeviceRuntimeState.Degraded);
         }
 
+        var version = Interlocked.Increment(ref _version);
         var change = new DeviceChange(
             DeviceId,
             new DevicePointKey(_bindings.DeviceProfileId, notification.PointKey),
@@ -279,10 +382,10 @@ internal sealed class DeviceRuntime : IDisposable
             notification.SourceTimestamp,
             _timeProvider.GetUtcNow(),
             sessionEpoch,
-            Interlocked.Increment(ref _version));
+            version);
 
         _changes.Writer.TryWrite(change);
-        return ValueTask.CompletedTask;
+        return ValueTask.FromResult(version);
     }
 
     /// <summary>指数退避序列：min·2^(attempt-1)，封顶 max（文档 #22 Reconnecting）。</summary>
@@ -300,10 +403,12 @@ internal sealed class DeviceRuntime : IDisposable
         {
             try
             {
-                var connection = await _driver.ConnectAsync(_connectionOptions, runToken);
+                var connection = await _connectionRuntime.AcquireAsync(DeviceId, runToken);
                 if (connection is null)
                 {
-                    throw new DeviceIoException(DeviceIoFaultKind.ConnectionFailed, $"驱动 {_driver.ProtocolId} 返回空连接");
+                    throw new DeviceIoException(
+                        DeviceIoFaultKind.ConnectionFailed,
+                        $"ConnectionRuntime {_connectionRuntime.ConnectionId} 返回空 lease");
                 }
 
                 var epoch = Interlocked.Increment(ref _epoch);
@@ -442,7 +547,7 @@ internal sealed class DeviceRuntime : IDisposable
         var observePoints = _bindings.Points.Values
             .Where(binding => binding.Definition.Access == DeviceAccess.ReadObserve)
             .ToArray();
-        if (observePoints.Length > 0 && _driver.Capabilities.HasFlag(ProtocolCapabilities.Observe))
+        if (observePoints.Length > 0 && _connectionRuntime.Capabilities.HasFlag(ProtocolCapabilities.Observe))
         {
             tasks.Add(Task.Run(
                 () => ObserveAsync(connection, epoch, observePoints, connectionLost, sessionToken), sessionToken));
@@ -570,7 +675,10 @@ internal sealed class DeviceRuntime : IDisposable
             work.Completion.TrySetResult(outcome);
             CommunicationRuntimeLog.CommandCompleted(
                 _logger, DeviceId.Value, work.CommandId, work.Priority.ToString(), outcome.Status.ToString());
-            await RecordWriteAuditAsync(work, outcome);
+            if (work.Kind is DeviceCommandKind.Write or DeviceCommandKind.Invoke)
+            {
+                await RecordWriteAuditAsync(work, outcome);
+            }
 
             if (fatal)
             {
@@ -640,13 +748,20 @@ internal sealed class DeviceRuntime : IDisposable
         CancellationToken sessionToken)
     {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
-        timeoutSource.CancelAfter(TimeSpan.FromMilliseconds(RequestTimeoutMs));
+        timeoutSource.CancelAfter(work.Timeout ?? TimeSpan.FromMilliseconds(RequestTimeoutMs));
 
         try
         {
             var result = work.Kind switch
             {
+                DeviceCommandKind.Read when connection is IConnectionRuntimeLease lease =>
+                    await lease.ReadPointAsync(work.Point!, work.RequestClass, timeoutSource.Token),
+                DeviceCommandKind.Read => await connection.ReadPointAsync(work.Point!, timeoutSource.Token),
+                DeviceCommandKind.Write when connection is IConnectionRuntimeLease lease =>
+                    await lease.WritePointAsync(work.Point!, work.Value, work.RequestClass, timeoutSource.Token),
                 DeviceCommandKind.Write => await connection.WritePointAsync(work.Point!, work.Value, timeoutSource.Token),
+                DeviceCommandKind.Invoke when connection is IConnectionRuntimeLease lease =>
+                    await lease.InvokeOperationAsync(work.Operation!, work.Value, work.RequestClass, timeoutSource.Token),
                 DeviceCommandKind.Invoke => await connection.InvokeOperationAsync(work.Operation!, work.Value, timeoutSource.Token),
                 _ => throw new DeviceIoException(DeviceIoFaultKind.ConfigurationError, $"未知命令种类 {work.Kind}"),
             };
@@ -673,7 +788,11 @@ internal sealed class DeviceRuntime : IDisposable
     private static CommandOutcome MapOperationResult(ProtocolOperationResult result) => result.TransportStatus switch
     {
         DeviceTransportStatus.ProtocolSucceeded => new CommandOutcome(
-            DeviceTransportStatus.ProtocolSucceeded, result.Value, result.ProtocolStatus),
+            DeviceTransportStatus.ProtocolSucceeded,
+            result.Value,
+            result.ProtocolStatus,
+            Quality: result.Quality,
+            SourceTimestamp: result.SourceTimestamp),
         DeviceTransportStatus.ProtocolRejected => new CommandOutcome(
             DeviceTransportStatus.ProtocolRejected, null, result.ProtocolStatus),
         _ => new CommandOutcome(
@@ -691,7 +810,7 @@ internal sealed class DeviceRuntime : IDisposable
         var readable = _bindings.Points.Values
             .Where(binding => binding.Definition.Access != DeviceAccess.WriteOnly)
             .ToArray();
-        if (readable.Length == 0 || !_driver.Capabilities.HasFlag(ProtocolCapabilities.Read))
+        if (readable.Length == 0 || !_connectionRuntime.Capabilities.HasFlag(ProtocolCapabilities.Read))
         {
             return (0, 0);
         }
@@ -803,3 +922,12 @@ internal sealed class DeviceRuntime : IDisposable
         return true;
     }
 }
+
+internal sealed record FreshDeviceRead(
+    object? Value,
+    DeviceQuality Quality,
+    DateTimeOffset? SourceTimestamp,
+    DateTimeOffset ReceivedAt,
+    long ConnectionEpoch,
+    long Version,
+    string? ProtocolStatus);

@@ -1,7 +1,7 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.2.0",
+  "traceabilityVersion": "1.3.0",
   "updatedAt": "2026-08-24",
   "canonicalSources": [
     "docs/product/prd.md",
@@ -114,10 +114,29 @@
     },
     {
       "id": "TRACE-DEVICE-COMMUNICATION",
-      "requirementIds": ["TCP-NEW-001..004"],
+      "requirementIds": [
+        "TCP-NEW-001..004",
+        "COM-ADR-001..040",
+        "WI-DRC-001..006"
+      ],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/device-communication.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Communication.Runtime"],
-      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Communication.Abstractions",
+        "backend/src/Domec.DPS.Communication.Runtime",
+        "backend/src/Domec.DPS.Communication.OpcUa",
+        "backend/src/Domec.DPS.Communication.Modbus",
+        "backend/src/Domec.DPS.Communication.Tcp"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Communication.Abstractions.Tests",
+        "backend/tests/Domec.DPS.Communication.Runtime.Tests",
+        "backend/tests/Domec.DPS.Communication.OpcUa.Tests",
+        "backend/tests/Domec.DPS.Communication.Modbus.Tests",
+        "backend/tests/Domec.DPS.Communication.Tcp.Tests",
+        "backend/tests/Domec.DPS.Communication.IntegrationTests",
+        "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1",
+        "docs/work-items/device-runtime-convergence"
+      ],
       "tbcIds": ["SITE-002", "SITE-003", "SITE-012", "SITE-017", "ENV-HIL-001"],
       "status": "BlockedTbc"
     },

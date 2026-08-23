@@ -18,6 +18,43 @@ public sealed class DeviceIoContractTests
     }
 
     [Fact]
+    public void ReadModeAndDeviceIoOptionsExposeTheCanonicalThreeModeContract()
+    {
+        Assert.Equal(
+            ["CacheOnly", "PreferCache", "RequireFresh"],
+            Enum.GetNames<ReadMode>());
+
+        var defaults = DeviceIoOptions.Default;
+        Assert.Equal(ReadMode.CacheOnly, defaults.ReadMode);
+        Assert.Null(defaults.Timeout);
+        Assert.Null(defaults.MaxDataAge);
+
+        var fresh = defaults with
+        {
+            ReadMode = ReadMode.RequireFresh,
+            Timeout = TimeSpan.FromSeconds(2),
+            MaxDataAge = TimeSpan.Zero,
+        };
+        Assert.Equal(ReadMode.RequireFresh, fresh.ReadMode);
+        Assert.Equal(TimeSpan.FromSeconds(2), fresh.Timeout);
+    }
+
+    [Fact]
+    public void DeviceIoContractProvidesAlignedSyncAndAsyncOperations()
+    {
+        var methods = typeof(IDeviceIo).GetMethods().Select(method => method.Name).ToArray();
+
+        Assert.Contains("Read", methods);
+        Assert.Contains("ReadAsync", methods);
+        Assert.Contains("Write", methods);
+        Assert.Contains("WriteAsync", methods);
+        Assert.Contains("Observe", methods);
+        Assert.Contains("ObserveAsync", methods);
+        Assert.Contains("Invoke", methods);
+        Assert.Contains("InvokeAsync", methods);
+    }
+
+    [Fact]
     public void ContractRecordsAreImmutableAndSupportValueEquality()
     {
         var commandId = Guid.NewGuid();

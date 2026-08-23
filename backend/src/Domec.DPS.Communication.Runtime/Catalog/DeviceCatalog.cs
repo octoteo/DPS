@@ -10,6 +10,7 @@ namespace Domec.DPS.Communication.Runtime.Catalog;
 /// <summary>单个设备的不可变运行定义（文档 #43）。</summary>
 public sealed record DeviceCatalogEntry(
     DeviceId DeviceId,
+    string ConnectionId,
     CompiledDeviceBindings Bindings,
     ProtocolConnectionOptions ConnectionOptions,
     DeviceCriticality Criticality,
@@ -129,7 +130,13 @@ public sealed class DeviceCatalog
         {
             var bindings = _compiler.Compile(entry, bindingProfile);
             var options = new ProtocolConnectionOptions(entry.DeviceId, connectionProfile, timingProfile);
-            return (new DeviceCatalogEntry(entry.DeviceId, bindings, options, entry.DeviceCriticality, revision), []);
+            return (new DeviceCatalogEntry(
+                entry.DeviceId,
+                entry.ConnectionProfile,
+                bindings,
+                options,
+                entry.DeviceCriticality,
+                revision), []);
         }
         catch (DeviceIoException exception)
         {

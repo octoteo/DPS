@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
@@ -78,9 +79,6 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         TestKit.LedgerEntry(TestKit.SecondConveyorId),
     ];
 
-    private DeviceRuntime? FindRuntime(DeviceId deviceId) =>
-        Array.Find(_registry.ActivationOrder, runtime => runtime.DeviceId.Equals(deviceId));
-
     [Fact]
     public async Task MultipleDevicesStartAndReportReady()
     {
@@ -94,34 +92,28 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         var health = _registry.CaptureHealthSnapshot(TimeProvider.System);
         Assert.Equal(2, health.TotalDeviceCount);
         Assert.Equal(2, health.ReadyDeviceCount);
+        Assert.Single(_driver.Connections);
+        Assert.Single(_registry.ActiveGraph!.Connections);
     }
 
     [Fact]
-    public async Task SingleFaultedDeviceDoesNotAffectOthers()
+    public async Task ProbeFailureRejectsWholeCandidateGraph()
     {
-        // 定向注入：仅 CONV-01 永久建连失败 → Faulted；CONV-02 正常运行（文档 #54）。
+        // 候选图任一独立连接 Probe 失败时，不得部分激活其余设备。
+        const string isolatedConnection = "Conveyor.V1.Fake.Connection.Isolated";
+        _profiles.RegisterConnectionProfile(isolatedConnection, TestKit.ConnectionProfile());
         _driver.QueueConnectFailures(99, TestKit.ConveyorId);
-        await StartHostAsync(DefaultTwoDevices());
+        await StartHostAsync(
+            TestKit.LedgerEntry(TestKit.ConveyorId),
+            TestKit.LedgerEntry(TestKit.SecondConveyorId, connectionProfileId: isolatedConnection));
 
         await TestKit.WaitForAsync(
-            () => FindRuntime(TestKit.ConveyorId) is { State: DeviceRuntimeState.Faulted },
-            context: "第一台进入 Faulted");
-        var first = FindRuntime(TestKit.ConveyorId);
-        Assert.NotNull(first);
+            () => _host.CandidateAttemptCount == 1,
+            timeout: TimeSpan.FromSeconds(10),
+            context: "候选运行图 Probe 完成");
 
-        var second = Array.Find(_registry.ActivationOrder, runtime => runtime.DeviceId.Equals(TestKit.SecondConveyorId));
-        Assert.NotNull(second);
-        await TestKit.WaitForAsync(
-            () => second.State is DeviceRuntimeState.Ready or DeviceRuntimeState.Degraded,
-            context: "第二台保持就绪");
-
-        // Faulted 设备不影响他设备命令通道。
-        var outcome = await _io.WriteAsync(
-            TestKit.SecondConveyorId,
-            new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Speed"), DeviceAccess.ReadObserve),
-            1.25,
-            new DeviceIoContext());
-        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, outcome.TransportStatus);
+        Assert.Null(_registry.ActiveGraph);
+        Assert.Empty(_registry.ActivationOrder);
     }
 
     [Fact]
@@ -175,6 +167,45 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ReadModesDistinguishCacheFromFreshDeviceIoForSyncAndAsyncCalls()
+    {
+        await StartHostAsync(TestKit.LedgerEntry(TestKit.ConveyorId));
+        await TestKit.WaitForAsync(
+            () => _registry.ActivationOrder.Length == 1 && _registry.ActivationOrder[0].State == DeviceRuntimeState.Ready,
+            context: "设备 Ready");
+
+        var connection = _driver.Connections.Single();
+        var speed = new DevicePoint<double>(
+            new DevicePointKey(ConveyorProfile.ProfileId, "Speed"),
+            DeviceAccess.ReadObserve);
+
+        connection.PublishNotification("Speed", 1.5);
+        await TestKit.WaitForAsync(
+            () => _store.GetEntry(TestKit.ConveyorId, "Speed") is { Value: 1.5 },
+            context: "缓存写入 1.5");
+
+        connection.ScriptedReads["Speed"] = new ProtocolOperationResult(
+            DeviceTransportStatus.ProtocolSucceeded,
+            9.25,
+            Quality: DeviceQuality.Good);
+
+        var cached = await _io.ReadAsync(TestKit.ConveyorId, speed);
+        var fresh = await _io.ReadAsync(
+            TestKit.ConveyorId,
+            speed,
+            new DeviceIoOptions { ReadMode = ReadMode.RequireFresh, Timeout = TimeSpan.FromSeconds(1) });
+        var syncFresh = _io.Read(
+            TestKit.ConveyorId,
+            speed,
+            new DeviceIoOptions { ReadMode = ReadMode.RequireFresh, Timeout = TimeSpan.FromSeconds(1) });
+
+        Assert.Equal(1.5, cached.Value);
+        Assert.Equal(9.25, fresh.Value);
+        Assert.Equal(DeviceFreshness.Fresh, fresh.Freshness);
+        Assert.Equal(9.25, syncFresh.Value);
+    }
+
+    [Fact]
     public async Task ObserveViaDeviceIoDeliversChanges()
     {
         await StartHostAsync(TestKit.LedgerEntry(TestKit.ConveyorId));
@@ -206,7 +237,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task CompileFailureSkipsDeviceAndLogsOthersRun()
+    public async Task CompileFailureRejectsWholeCandidateGraph()
     {
         // CONV-01 绑定缺失点位（编译失败、不激活）；CONV-02 正常。
         var brokenBinding = TestKit.ConveyorFakeBinding(
@@ -221,11 +252,104 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
             TestKit.LedgerEntry(TestKit.SecondConveyorId));
 
         await TestKit.WaitForAsync(
-            () => _registry.ActivationOrder.Length == 1 &&
-                _registry.ActivationOrder[0].DeviceId.Equals(TestKit.SecondConveyorId),
-            context: "仅合法设备激活");
+            () => _host.CandidateAttemptCount == 1,
+            context: "候选运行图编译结束");
 
-        Assert.DoesNotContain(_registry.ActivationOrder, runtime => runtime.DeviceId.Equals(TestKit.ConveyorId));
+        Assert.Null(_registry.ActiveGraph);
+        Assert.Empty(_registry.ActivationOrder);
+    }
+
+    [Fact]
+    public async Task FailedReloadKeepsOldSnapshotAndNextValidRevisionActivatesAtomically()
+    {
+        await StartHostAsync(TestKit.LedgerEntry(TestKit.ConveyorId));
+        await TestKit.WaitForAsync(
+            () => _registry.ActiveGraph is { Revision: 1 },
+            context: "Revision 1 激活");
+        var original = _registry.ActiveGraph!;
+
+        var brokenBinding = TestKit.ConveyorFakeBinding(
+            profileId: "Conveyor.V1.ReloadBroken",
+            mutate: static (points, _) => points.Remove("Speed"));
+        _profiles.RegisterBindingProfile(brokenBinding);
+        _profiles.RegisterConnectionProfile("Conveyor.V1.ReloadBroken.Connection", TestKit.ConnectionProfile());
+        _profiles.RegisterTimingProfile(
+            "Conveyor.V1.ReloadBroken.Timing",
+            new TimingProfile(null, null, null, 200, 1, 4));
+        _ledger.SetEntries([TestKit.LedgerEntry(
+            TestKit.ConveyorId,
+            bindingProfileId: "Conveyor.V1.ReloadBroken",
+            revision: 2)]);
+
+        await _host.ReloadAsync(CancellationToken.None);
+
+        Assert.Equal(original.SnapshotId, _registry.ActiveGraph!.SnapshotId);
+        Assert.Equal(1, _registry.ActiveGraph.Revision);
+        Assert.Single(_registry.ActivationOrder);
+        Assert.Equal(DeviceRuntimeState.Ready, _registry.ActivationOrder[0].State);
+
+        _ledger.SetEntries([TestKit.LedgerEntry(TestKit.ConveyorId, revision: 2)]);
+        await _host.ReloadAsync(CancellationToken.None);
+
+        Assert.NotEqual(original.SnapshotId, _registry.ActiveGraph!.SnapshotId);
+        Assert.Equal(2, _registry.ActiveGraph.Revision);
+        Assert.Single(_registry.ActivationOrder);
+        Assert.Equal(DeviceRuntimeState.Ready, _registry.ActivationOrder[0].State);
+    }
+
+    [Fact]
+    public async Task ConcurrentReadersNeverObserveMixedGraphCatalogOrRuntimeRevision()
+    {
+        await StartHostAsync(TestKit.LedgerEntry(TestKit.ConveyorId));
+        await TestKit.WaitForAsync(
+            () => _registry.ActiveGraph is { Revision: 1 },
+            context: "Revision 1 激活");
+
+        var violations = new ConcurrentQueue<string>();
+        using var readerSource = new CancellationTokenSource();
+        var reader = Task.Run(async () =>
+        {
+            while (!readerSource.IsCancellationRequested)
+            {
+                var activation = _registry.CaptureActivation();
+                if (activation is not null &&
+                    (activation.Graph.Revision != activation.Catalog.Revision ||
+                     activation.DeviceIds.Any(deviceId => !activation.Graph.Devices.ContainsKey(deviceId)) ||
+                     activation.ConnectionIds.Any(connectionId =>
+                         !activation.Graph.Connections.ContainsKey(connectionId))))
+                {
+                    violations.Enqueue(
+                        $"Graph={activation.Graph.Revision}, Catalog={activation.Catalog.Revision}");
+                }
+
+                await Task.Yield();
+            }
+        });
+
+        _ledger.SetEntries([TestKit.LedgerEntry(TestKit.ConveyorId, revision: 2)]);
+        await _host.ReloadAsync(CancellationToken.None);
+        readerSource.Cancel();
+        await reader;
+
+        Assert.Empty(violations);
+        Assert.Equal(2, _registry.CaptureActivation()!.Graph.Revision);
+    }
+
+    [Fact]
+    public async Task SharedConnectionWithMixedTimingBudgetIsRejected()
+    {
+        const string slowTiming = "Conveyor.V1.Fake.Timing.Slow";
+        _profiles.RegisterTimingProfile(slowTiming, new TimingProfile(null, null, null, 800, 1, 4));
+
+        await StartHostAsync(
+            TestKit.LedgerEntry(TestKit.ConveyorId),
+            TestKit.LedgerEntry(TestKit.SecondConveyorId, timingProfileId: slowTiming));
+        await TestKit.WaitForAsync(
+            () => _host.CandidateAttemptCount == 1,
+            context: "共享连接资源预算校验完成");
+
+        Assert.Null(_registry.ActiveGraph);
+        Assert.Empty(_registry.ActivationOrder);
     }
 
     [Fact]

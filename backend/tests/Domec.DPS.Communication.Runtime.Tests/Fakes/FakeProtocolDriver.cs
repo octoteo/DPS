@@ -187,6 +187,10 @@ internal sealed class FakeProtocolConnection : IProtocolConnection
 
     public ConcurrentQueue<(string OperationKey, object? Value)> Invocations { get; } = [];
 
+    public int ObservationStarts => Volatile.Read(ref _observationStarts);
+
+    private int _observationStarts;
+
     public async ValueTask<ProtocolOperationResult> ReadPointAsync(
         CompiledPointBinding binding,
         CancellationToken cancellationToken)
@@ -247,6 +251,7 @@ internal sealed class FakeProtocolConnection : IProtocolConnection
         IReadOnlyCollection<CompiledPointBinding> bindings,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _observationStarts);
         await foreach (var notification in _notifications.Reader.ReadAllAsync(cancellationToken))
         {
             yield return notification;

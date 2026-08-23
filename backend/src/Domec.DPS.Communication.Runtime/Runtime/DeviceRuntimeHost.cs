@@ -1,5 +1,7 @@
 using Domec.DPS.Communication.Runtime.Bindings;
 using Domec.DPS.Communication.Runtime.Catalog;
+using Domec.DPS.Communication.Runtime.Graph;
+using Domec.DPS.Communication.Runtime.Integration;
 using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Communication.Runtime.State;
@@ -12,11 +14,10 @@ namespace Domec.DPS.Communication.Runtime.Runtime;
 
 /// <summary>
 /// Device Runtime Host（文档 #42）：与 DPS.Server 生命周期绑定的后台服务。
-/// 启动时序：Load Ledger → BindingCompiler 批量编译（失败设备跳过并日志）→
-/// 为每台合法设备创建 DeviceRuntime → Enable+Start → 等待 Ready 或超时（不阻塞启动，后台继续重连）→
+/// 启动时序：Load Ledger → 整图 Validate/Compile → Candidate Runtime Probe → 原子 Activate →
 /// 聚合 DeviceChange 流进 DeviceStateStore；停机时逆序有序 Stop 全部 Runtime。
-/// 台账激活（Revision N+1）通过 <see cref="IDeviceCatalogReloader"/> 触发在线重载：
-/// 停旧 Runtime → 重建 Catalog → 起新 Runtime（滚动替换，文档 #43）。
+/// 台账激活（Revision N+1）通过 <see cref="IDeviceCatalogReloader"/> 触发在线重载；
+/// 候选图失败时保留旧 Active Snapshot，成功时使用 ColdSwitch 完成整图替换（文档 #43）。
 /// 单设备故障隔离（文档 #54）：任何设备层故障不影响其他设备与宿主进程。
 /// </summary>
 internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloader, IDeviceRuntimeHealthReader
@@ -37,11 +38,14 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
     private readonly ILoggerFactory _loggerFactory;
     private readonly TimeSpan _startupReadyTimeout;
     private readonly Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? _auditSink;
+    private readonly PlcErrorMappingCatalog _errorMappingCatalog;
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
     private readonly object _reloadSignalGate = new();
     private TaskCompletionSource _reloadSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _reloadCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile DeviceRuntime[] _activationOrder = [];
+    private volatile ConnectionRuntime[] _activeConnections = [];
+    private int _candidateAttemptCount;
 
     public DeviceRuntimeHost(
         IDeviceLedgerSource ledgerSource,
@@ -54,7 +58,8 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         ILogger<DeviceRuntimeHost> logger,
         ILoggerFactory loggerFactory,
         TimeSpan? startupReadyTimeout = null,
-        Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? auditSink = null)
+        Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? auditSink = null,
+        PlcErrorMappingCatalog? errorMappingCatalog = null)
     {
         _ledgerSource = ledgerSource;
         _catalog = catalog;
@@ -67,11 +72,14 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         _loggerFactory = loggerFactory;
         _startupReadyTimeout = startupReadyTimeout ?? DefaultStartupReadyTimeout;
         _auditSink = auditSink;
+        _errorMappingCatalog = errorMappingCatalog ?? PlcErrorMappingCatalog.Unconfigured;
     }
 
     /// <inheritdoc cref="IDeviceRuntimeHealthReader.CaptureSnapshot" />
     public Domec.DPS.Communication.Runtime.Health.DeviceRuntimeHealthSnapshot CaptureSnapshot() =>
         _registry.CaptureHealthSnapshot(_timeProvider);
+
+    internal int CandidateAttemptCount => Volatile.Read(ref _candidateAttemptCount);
 
     /// <summary>
     /// 台账激活后的在线重载（文档 #43）：通知主循环停旧起新，并等待本轮重载完成。
@@ -116,6 +124,8 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             }
         }
 
+        await StopConnectionsAsync(Interlocked.Exchange(ref _activeConnections, []));
+
         lock (_reloadSignalGate)
         {
             // 通知潜在等待者：宿主已停机，不再产生重载。
@@ -127,25 +137,65 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        Task[] activeConsumers = [];
+        TaskCompletionSource? requestedReload = null;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var entries = await _ledgerSource.LoadActiveAsync(stoppingToken);
-                var rebuild = await _catalog.RebuildAsync(entries, stoppingToken);
-
-                foreach (var failure in rebuild.FailedDevices)
+                RuntimeCandidate? candidate = null;
+                try
                 {
-                    CommunicationRuntimeLog.CompileFailed(
-                        _logger, failure.DeviceId.Value, string.Join("；", failure.Errors));
+                    candidate = await PrepareCandidateAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    CommunicationRuntimeLog.HostFatal(_logger, exception);
+                    requestedReload?.TrySetException(exception);
                 }
 
-                var runtimes = CreateRuntimes(rebuild.Catalog, stoppingToken);
-                _activationOrder = runtimes;
-                _registry.Activate(rebuild.Catalog, runtimes);
+                if (candidate is not null)
+                {
+                    var oldRuntimes = _activationOrder;
+                    var oldConnections = _activeConnections;
 
-                // 先启动聚合消费（单设备不 Ready 不得阻塞其他设备数据流，文档 #54）。
-                var consumers = runtimes.Select(ConsumeChangesAsync).ToArray();
+                    // ColdSwitch：候选已完成 Probe 后才收敛旧图；停止旧 consumer 后再发布新图，
+                    // 避免旧 Epoch 数据在新 Snapshot 激活后污染可重建 Projection。
+                    await StopRuntimesAsync(oldRuntimes, stoppingToken).ConfigureAwait(false);
+                    await StopConnectionsAsync(oldConnections).ConfigureAwait(false);
+                    if (activeConsumers.Length > 0)
+                    {
+                        try
+                        {
+                            await Task.WhenAll(activeConsumers).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
+                    }
+
+                    foreach (var runtime in oldRuntimes)
+                    {
+                        _store.ResetDevice(runtime.DeviceId);
+                    }
+
+                    _registry.Activate(
+                        candidate.Graph,
+                        candidate.Catalog,
+                        candidate.Runtimes,
+                        candidate.Connections);
+                    _activationOrder = candidate.Runtimes;
+                    _activeConnections = candidate.Connections.Values.ToArray();
+                    activeConsumers = candidate.Runtimes.Select(ConsumeChangesAsync).ToArray();
+                }
+
+                CompleteReloadAttempt(requestedReload);
+                requestedReload = null;
 
                 Task reloadSignal;
                 lock (_reloadSignalGate)
@@ -153,29 +203,9 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
                     reloadSignal = _reloadSignal.Task;
                 }
 
-                // 等待 Ready 仅用于启动汇总日志（超时不阻塞、后台继续重连，文档 #42）；
-                // 台账重载信号可随时中断该等待，避免激活命令被启动等待期拖住。
-                using var readyWaitCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                var readyWait = WaitForRuntimesReadyAsync(runtimes, readyWaitCts.Token);
-                var readyCount = 0;
-                if (await Task.WhenAny(readyWait, reloadSignal) == reloadSignal)
-                {
-                    readyWaitCts.Cancel();
-                }
-                else
-                {
-                    readyCount = await readyWait;
-                }
-
-                CommunicationRuntimeLog.HostStartupSummary(
-                    _logger, readyCount, runtimes.Length, rebuild.FailedDevices.Count);
-
-                // 等待重载信号或任一 consumer 结束（停机由 Task.Delay 取消唤醒）：
-                // 不得使用 WhenAll(consumers + reloadSignal)——consumer 仅在 Runtime 停止后结束，
-                // 而 Runtime 停止又由本分支的重载路径触发，WhenAll 语义自锁死（重载永不完成）。
-                var finished = await Task.WhenAny(
-                    Task.WhenAny(consumers.Append(reloadSignal).ToArray()),
-                    Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken));
+                await Task.WhenAny(
+                    reloadSignal,
+                    Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken)).ConfigureAwait(false);
                 if (stoppingToken.IsCancellationRequested)
                 {
                     break;
@@ -183,36 +213,12 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
                 if (reloadSignal.IsCompleted)
                 {
-                    // 台账重载：有序停旧（consumer 随 Changes 通道完成而退出）→ 回到循环重建。
-                    await StopRuntimesAsync(runtimes, stoppingToken);
-                    try
-                    {
-                        await Task.WhenAll(consumers);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // 停机路径。
-                    }
-
-                    // 清旧会话快照（必须在 consumer 泵完残留变更后，否则新会话 Epoch/Version 基线
-                    // 被旧会话 Version 高水位拒绝——新 Runtime 的 epoch/version 均从 1 重新计，文档 #23）。
-                    foreach (var runtime in runtimes)
-                    {
-                        _store.ResetDevice(runtime.DeviceId);
-                    }
-
                     lock (_reloadSignalGate)
                     {
+                        requestedReload = _reloadCompletion;
                         _reloadSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        _reloadCompletion.TrySetResult();
-                        _reloadCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     }
-
-                    continue;
                 }
-
-                // consumers 全部结束且无重载信号：仅停机场景可达，等待取消。
-                await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -226,6 +232,84 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             lock (_reloadSignalGate)
             {
                 _reloadCompletion.TrySetException(exception);
+            }
+        }
+    }
+
+    private async Task<RuntimeCandidate?> PrepareCandidateAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            var entries = await _ledgerSource.LoadActiveAsync(stoppingToken).ConfigureAwait(false);
+            var baseCatalog = _registry.CurrentCatalog ?? _catalog;
+            var rebuild = await baseCatalog.RebuildAsync(entries, stoppingToken).ConfigureAwait(false);
+
+            foreach (var failure in rebuild.FailedDevices)
+            {
+                CommunicationRuntimeLog.CompileFailed(
+                    _logger, failure.DeviceId.Value, string.Join("；", failure.Errors));
+            }
+
+            // 整图语义：任一设备 Validate/Compile 失败都拒绝候选，不能激活部分 Revision。
+            if (rebuild.FailedDevices.Count > 0)
+            {
+                CommunicationRuntimeLog.HostStartupSummary(
+                    _logger, 0, rebuild.ActivatedDeviceCount + rebuild.FailedDevices.Count, rebuild.FailedDevices.Count);
+                return null;
+            }
+
+            var activation = CreateRuntimes(rebuild.Catalog, stoppingToken);
+            var readyCount = await WaitForRuntimesReadyAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+            CommunicationRuntimeLog.HostStartupSummary(
+                _logger, readyCount, activation.Runtimes.Length, rebuild.FailedDevices.Count);
+
+            if (readyCount != activation.Runtimes.Length)
+            {
+                await StopRuntimesAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+                await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
+                return null;
+            }
+
+            try
+            {
+                var graph = ActiveRuntimeGraphSnapshot.Create(
+                    rebuild.Catalog.Revision,
+                    _options.RuntimeGraphContractVersion,
+                    rebuild.Catalog.Devices.Values.Select(entry => new RuntimeGraphDevice(
+                        entry.DeviceId,
+                        entry.ConnectionId,
+                        entry.Bindings.ProtocolId,
+                        entry.Revision)),
+                    _errorMappingCatalog,
+                    _timeProvider.GetUtcNow());
+                return new RuntimeCandidate(rebuild.Catalog, graph, activation.Runtimes, activation.Connections);
+            }
+            catch
+            {
+                await StopRuntimesAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+                await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            Interlocked.Increment(ref _candidateAttemptCount);
+        }
+    }
+
+    private void CompleteReloadAttempt(TaskCompletionSource? requestedReload)
+    {
+        if (requestedReload is null)
+        {
+            return;
+        }
+
+        requestedReload.TrySetResult();
+        lock (_reloadSignalGate)
+        {
+            if (ReferenceEquals(_reloadCompletion, requestedReload))
+            {
+                _reloadCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
         }
     }
@@ -247,10 +331,20 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         }
     }
 
-    private DeviceRuntime[] CreateRuntimes(DeviceCatalog catalog, CancellationToken stoppingToken)
+    private static async Task StopConnectionsAsync(ConnectionRuntime[] connections)
     {
+        foreach (var connection in connections.Reverse())
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    private RuntimeActivation CreateRuntimes(DeviceCatalog catalog, CancellationToken stoppingToken)
+    {
+        ValidateSharedConnectionOptions(catalog);
         var runtimeLogger = _loggerFactory.CreateLogger(RuntimeLogCategory);
         var runtimes = new List<DeviceRuntime>();
+        var connections = new Dictionary<string, ConnectionRuntime>(StringComparer.OrdinalIgnoreCase);
 
         // 启动顺序：Critical 优先，其次按 DeviceId 稳定排序（停机按逆序）。
         var orderedEntries = catalog.Devices.Values
@@ -262,9 +356,27 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             stoppingToken.ThrowIfCancellationRequested();
 
             var driver = _drivers.Resolve(entry.Bindings.ProtocolId);
+            if (!connections.TryGetValue(entry.ConnectionId, out var connectionRuntime))
+            {
+                connectionRuntime = new ConnectionRuntime(
+                    entry.ConnectionId,
+                    driver,
+                    entry.ConnectionOptions,
+                    _options,
+                    _timeProvider,
+                    runtimeLogger);
+                connections.Add(entry.ConnectionId, connectionRuntime);
+            }
+            else if (!string.Equals(connectionRuntime.ProtocolId, driver.ProtocolId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"ConnectionRuntime {entry.ConnectionId} 的协议不一致：" +
+                    $"{connectionRuntime.ProtocolId} / {driver.ProtocolId}");
+            }
+
             var runtime = new DeviceRuntime(
                 entry.Bindings,
-                driver,
+                connectionRuntime,
                 entry.ConnectionOptions,
                 runtimeLogger,
                 _timeProvider,
@@ -275,8 +387,36 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             runtimes.Add(runtime);
         }
 
-        return runtimes.ToArray();
+        return new RuntimeActivation(runtimes.ToArray(), connections);
     }
+
+    private static void ValidateSharedConnectionOptions(DeviceCatalog catalog)
+    {
+        foreach (var group in catalog.Devices.Values.GroupBy(
+                     entry => entry.ConnectionId,
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            var baseline = group.First().ConnectionOptions;
+            if (group.Skip(1).Any(entry =>
+                    !Equals(entry.ConnectionOptions.ConnectionProfile, baseline.ConnectionProfile) ||
+                    !Equals(entry.ConnectionOptions.Timing, baseline.Timing) ||
+                    !Equals(entry.ConnectionOptions.RetryPolicy, baseline.RetryPolicy)))
+            {
+                throw new InvalidOperationException(
+                    $"ConnectionRuntime {group.Key} 的共享 Connection/Timing/Retry 预算不一致");
+            }
+        }
+    }
+
+    private sealed record RuntimeActivation(
+        DeviceRuntime[] Runtimes,
+        IReadOnlyDictionary<string, ConnectionRuntime> Connections);
+
+    private sealed record RuntimeCandidate(
+        DeviceCatalog Catalog,
+        ActiveRuntimeGraphSnapshot Graph,
+        DeviceRuntime[] Runtimes,
+        IReadOnlyDictionary<string, ConnectionRuntime> Connections);
 
     private async Task<int> WaitForRuntimesReadyAsync(DeviceRuntime[] runtimes, CancellationToken stoppingToken)
     {

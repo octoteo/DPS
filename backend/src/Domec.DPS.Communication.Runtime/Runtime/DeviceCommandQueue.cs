@@ -8,11 +8,14 @@ namespace Domec.DPS.Communication.Runtime.Runtime;
 /// <summary>命令种类。</summary>
 internal enum DeviceCommandKind
 {
+    /// <summary>要求访问设备的 Fresh Read。</summary>
+    Read = 0,
+
     /// <summary>写点位。</summary>
-    Write = 0,
+    Write = 1,
 
     /// <summary>调用操作。</summary>
-    Invoke = 1,
+    Invoke = 2,
 }
 
 /// <summary>命令执行结果（Unknown 必须是一等结果，文档 #53）。</summary>
@@ -20,7 +23,9 @@ internal sealed record CommandOutcome(
     DeviceTransportStatus Status,
     object? Value = null,
     string? ProtocolStatus = null,
-    string? Detail = null);
+    string? Detail = null,
+    Domec.DPS.Domain.Devices.DeviceQuality Quality = Domec.DPS.Domain.Devices.DeviceQuality.Unknown,
+    DateTimeOffset? SourceTimestamp = null);
 
 /// <summary>单条设备命令工作项。</summary>
 internal sealed class DeviceCommandWork(
@@ -32,7 +37,9 @@ internal sealed class DeviceCommandWork(
     object? value,
     string? correlationId,
     DateTimeOffset enqueuedAt,
-    string? user = null)
+    string? user = null,
+    TimeSpan? timeout = null,
+    DeviceIoRequestClass? requestClass = null)
 {
     public Guid CommandId { get; } = commandId;
 
@@ -52,6 +59,16 @@ internal sealed class DeviceCommandWork(
 
     /// <summary>发起用户（审计用，文档 #47；来自 DeviceIoContext.User）。</summary>
     public string? User { get; } = user;
+
+    public TimeSpan? Timeout { get; } = timeout;
+
+    public DeviceIoRequestClass RequestClass { get; } = requestClass ?? priority switch
+    {
+        DeviceIoPriority.P0System => DeviceIoRequestClass.Recovery,
+        DeviceIoPriority.P2ConfirmRead => DeviceIoRequestClass.FreshRead,
+        DeviceIoPriority.P3Observation => DeviceIoRequestClass.Observation,
+        _ => DeviceIoRequestClass.ProductionCommand,
+    };
 
     public TaskCompletionSource<CommandOutcome> Completion { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);

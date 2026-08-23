@@ -2,6 +2,7 @@ using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Bindings;
 using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Communication.Runtime.Io;
+using Domec.DPS.Communication.Runtime.Integration;
 using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Communication.Runtime.Runtime;
@@ -23,6 +24,8 @@ public static class DependencyInjection
     public static IServiceCollection AddDpsCommunicationRuntime(this IServiceCollection services)
     {
         services.AddOptions<DeviceRuntimeOptions>()
+            .Validate(options => !string.IsNullOrWhiteSpace(options.RuntimeGraphContractVersion),
+                "RuntimeGraphContractVersion is required.")
             .Validate(options => options.QueueCapacity is >= 1 and <= 65536,
                 "QueueCapacity must be between 1 and 65536.")
             .Validate(options => options.ReconnectMinMs >= 1,
@@ -48,6 +51,8 @@ public static class DependencyInjection
     {
         services.AddOptions<DeviceRuntimeOptions>()
             .Bind(configuration.GetSection("Communication"))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.RuntimeGraphContractVersion),
+                "RuntimeGraphContractVersion is required.")
             .Validate(options => options.QueueCapacity is >= 1 and <= 65536,
                 "QueueCapacity must be between 1 and 65536.")
             .Validate(options => options.ReconnectMinMs >= 1,
@@ -74,6 +79,7 @@ public static class DependencyInjection
                 provider.GetRequiredService<BindingCompiler>(),
                 provider.GetRequiredService<ICommunicationProfileSource>()));
         services.AddSingleton<DeviceRuntimeRegistry>();
+        services.AddSingleton(PlcErrorMappingCatalog.Unconfigured);
         services.AddSingleton<IDeviceIo, DeviceIoService>();
         services.AddSingleton<IDeviceLedgerSource, InMemoryDeviceLedgerSource>();
         services.AddSingleton<ICommunicationProfileSource, InMemoryCommunicationProfileSource>();

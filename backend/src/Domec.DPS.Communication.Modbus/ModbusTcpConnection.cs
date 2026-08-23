@@ -23,7 +23,7 @@ namespace Domec.DPS.Communication.Modbus;
 /// - Observe = 受控周期读（文档 #12/#25.1）：按 ReadPlanner 合并扫描计划轮询，
 ///   无设备源时间戳（SourceTimestamp = null，文档 #29）。
 /// </summary>
-internal sealed class ModbusTcpConnection : IProtocolConnection
+internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledObservationConnection
 {
     private readonly TcpClient _client;
     private readonly NetworkStream _stream;
@@ -76,6 +76,9 @@ internal sealed class ModbusTcpConnection : IProtocolConnection
     public long CurrentEpoch => _epoch;
 
     public ChannelReader<ProtocolConnectionEvent> ConnectionEvents => _events.Reader;
+
+    /// <inheritdoc />
+    public TimeSpan ObservationPollInterval => TimeSpan.FromMilliseconds(_pollIntervalMs);
 
     /// <summary>连接是否仍可用（原语前置检查）。</summary>
     private bool IsConnected => State == ProtocolConnectionState.Connected;

@@ -19,18 +19,20 @@ internal static class TestKit
         string bindingProfileId = "Conveyor.V1.Fake",
         int revision = 1,
         bool enabled = true,
-        string deviceProfile = ConveyorProfile.ProfileId) =>
+        string deviceProfile = ConveyorProfile.ProfileId,
+        string? connectionProfileId = null,
+        string? timingProfileId = null) =>
         new(
             deviceId,
             $"设备 {deviceId}",
             "Conveyor",
             deviceProfile,
             protocol,
-            $"{bindingProfileId}.Connection",
+            connectionProfileId ?? $"{bindingProfileId}.Connection",
             bindingProfileId,
             enabled,
             DeviceCriticality.Normal,
-            $"{bindingProfileId}.Timing",
+            timingProfileId ?? $"{bindingProfileId}.Timing",
             revision);
 
     /// <summary>Conveyor.V1 的 Fake 协议完整绑定（3 点 + 3 操作）。</summary>

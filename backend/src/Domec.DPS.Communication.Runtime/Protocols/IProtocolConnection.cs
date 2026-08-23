@@ -70,3 +70,13 @@ public interface IProtocolConnection : IAsyncDisposable
     /// <summary>关闭连接（幂等）；关闭后所有原语返回 ConnectionLost 结果或抛 <see cref="DeviceIoException"/>。</summary>
     ValueTask CloseAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// 标记由 Runtime 统一调度轮询的观察连接。Driver 仍保留直接观察实现，供协议级测试与独立使用；
+/// 进入 ConnectionRuntime 后，所有轮询读必须经过连接级 Scheduler。
+/// </summary>
+public interface IRuntimePolledObservationConnection
+{
+    /// <summary>Runtime 执行相邻观察轮询周期的最小间隔。</summary>
+    TimeSpan ObservationPollInterval { get; }
+}
