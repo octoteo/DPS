@@ -239,24 +239,25 @@ try {
         $evidence = Add-Evidence -Evidence $evidence -Description 'Tx A failureCode after recovery' -Value $txAAfterRecovery.failureCode
         $evidence = Add-Evidence -Evidence $evidence -Description 'Tx A version after recovery' -Value $txAAfterRecovery.version
 
-        # Invariant: if the command was in-flight (Accepted/Executing) at crash time,
-        # it must have converged to Unknown.
+        # The HTTP 202 receipt can race with execution. After restart, an accepted
+        # receipt may therefore be either a recovered Unknown or a durable Completed.
         $inFlightStates = @('Accepted', 'Executing', 'Validating', 'Requested')
         if ($inFlightStates -contains $txAStateBeforeCrash) {
             if ($txAAfterRecovery.state -eq 'Unknown') {
                 $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: in-flight -> Unknown' -Value 'PASS'
                 Write-TestLog -Env $env -Message 'PASS: In-flight command converged to Unknown.'
+                if ($txAAfterRecovery.failureCode -eq 'CommandOutcomeUnknownAfterRestart') {
+                    $evidence = Add-Evidence -Evidence $evidence -Description 'failureCode=CommandOutcomeUnknownAfterRestart' -Value 'PASS'
+                } else {
+                    $evidence = Add-Evidence -Evidence $evidence -Description 'failureCode=CommandOutcomeUnknownAfterRestart' -Value "FAIL (got $($txAAfterRecovery.failureCode))"
+                    $testStatus = 'Fail'
+                }
+            } elseif ($txAAfterRecovery.state -eq 'Completed') {
+                $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: accepted receipt raced with durable completion' -Value 'PASS'
+                Write-TestLog -Env $env -Message 'PASS: Command completed durably before process termination.'
             } else {
-                $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: in-flight -> Unknown' -Value "FAIL (got $($txAAfterRecovery.state))"
-                Write-Warning "FAIL: Expected Unknown but got $($txAAfterRecovery.state) for in-flight command."
-                $testStatus = 'Fail'
-            }
-
-            # Verify the failureCode is set.
-            if ($txAAfterRecovery.failureCode -eq 'CommandOutcomeUnknownAfterRestart') {
-                $evidence = Add-Evidence -Evidence $evidence -Description 'failureCode=CommandOutcomeUnknownAfterRestart' -Value 'PASS'
-            } else {
-                $evidence = Add-Evidence -Evidence $evidence -Description 'failureCode=CommandOutcomeUnknownAfterRestart' -Value "FAIL (got $($txAAfterRecovery.failureCode))"
+                $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: accepted receipt recovery' -Value "FAIL (got $($txAAfterRecovery.state))"
+                Write-Warning "FAIL: Expected Unknown or Completed but got $($txAAfterRecovery.state)."
                 $testStatus = 'Fail'
             }
         } elseif ($txAStateBeforeCrash -eq 'Completed') {

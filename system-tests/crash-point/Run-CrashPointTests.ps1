@@ -128,6 +128,7 @@ function Invoke-FaultTest {
         [string]$Id,
         [string]$Script,
         [string]$CrashPointParam,
+        [switch]$SupportsCrashPoint,
         [string]$ConfigParam,
         [string]$PortParam
     )
@@ -150,12 +151,19 @@ function Invoke-FaultTest {
         '-Configuration', $ConfigParam
         '-Port', $PortParam
     )
-    if ($CrashPointParam -and $CrashPointParam -ne 'All') {
+    if ($SupportsCrashPoint -and $CrashPointParam -and $CrashPointParam -ne 'All') {
         $testArgs += @('-CrashPoint', $CrashPointParam)
     }
 
-    & powershell.exe @testArgs
-    $exitCode = $LASTEXITCODE
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & powershell.exe @testArgs 2>&1 | Out-Host
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
 
     $status = if ($exitCode -eq 0) { 'Pass' } else { "Fail(exit=$exitCode)" }
     return @{ FaultId = $Id; Status = $status; Script = $Script }
@@ -177,7 +185,8 @@ if ($RunAll -or (-not $FaultId)) {
     )
     foreach ($test in $allTests) {
         $result = Invoke-FaultTest -Id $test.Id -Script $test.Script `
-            -CrashPointParam $CrashPoint -ConfigParam $Configuration -PortParam $Port
+            -CrashPointParam $CrashPoint -SupportsCrashPoint:($test.Id -eq 'FT-003') `
+            -ConfigParam $Configuration -PortParam $Port
         $results += $result
     }
 } else {
@@ -193,7 +202,8 @@ if ($RunAll -or (-not $FaultId)) {
         throw "Unknown FaultId '$FaultId'. Valid: FT-003, FT-004, FT-006, FT-007, FT-008."
     }
     $result = Invoke-FaultTest -Id $FaultId -Script $scriptMap[$FaultId] `
-        -CrashPointParam $CrashPoint -ConfigParam $Configuration -PortParam $Port
+        -CrashPointParam $CrashPoint -SupportsCrashPoint:($FaultId -eq 'FT-003') `
+        -ConfigParam $Configuration -PortParam $Port
     $results += $result
 }
 

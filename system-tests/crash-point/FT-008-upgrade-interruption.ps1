@@ -135,36 +135,20 @@ function Invoke-InterruptedInitialize {
 
     # Prepare password on stdin.
     $passwordBytes = [System.Text.Encoding]::UTF8.GetBytes($Env.TempPassword + "`n")
-    $tempPwdFile = Join-Path $env:TEMP "dps-updater-interrupt-pwd-$([Guid]::NewGuid().ToString('N')).txt"
+    $tempPwdFile = Join-Path $Env.RunRoot 'updater-interrupt-password.stdin'
     [System.IO.File]::WriteAllBytes($tempPwdFile, $passwordBytes)
 
-    $stdOutFile = Join-Path $Env.DataRoot 'updater-interrupt-stdout.log'
-    $stdErrFile = Join-Path $Env.DataRoot 'updater-interrupt-stderr.log'
+    $stdOutFile = Join-Path $Env.RunRoot 'updater-interrupt-stdout.log'
+    $stdErrFile = Join-Path $Env.RunRoot 'updater-interrupt-stderr.log'
 
     try {
         Write-TestLog -Env $Env -Message "Starting Updater (will kill after ${KillAfterMs}ms)."
 
-        # Start the process with stdin pipe.
-        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $startInfo.FileName = 'dotnet'
-        foreach ($a in $runArgs) {
-            $startInfo.ArgumentList.Add($a)
-        }
-        $startInfo.UseShellExecute = $false
-        $startInfo.RedirectStandardInput = $true
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $startInfo.CreateNoWindow = $true
-        $startInfo.WorkingDirectory = $repoRoot
-
-        $process = New-Object System.Diagnostics.Process
-        $process.StartInfo = $startInfo
-
-        $null = $process.Start()
-
-        # Write the password to stdin and close it.
-        $process.StandardInput.BaseStream.Write($passwordBytes, 0, $passwordBytes.Length)
-        $process.StandardInput.Close()
+        $quotedArgs = @($runArgs | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' })
+        $process = Start-Process -FilePath 'dotnet' -ArgumentList ($quotedArgs -join ' ') `
+            -WorkingDirectory $repoRoot -NoNewWindow -PassThru `
+            -RedirectStandardInput $tempPwdFile -RedirectStandardOutput $stdOutFile `
+            -RedirectStandardError $stdErrFile
 
         # Wait for the kill delay, then hard-kill.
         Start-Sleep -Milliseconds $KillAfterMs
@@ -179,10 +163,8 @@ function Invoke-InterruptedInitialize {
         }
 
         # Capture output.
-        $stdout = $process.StandardOutput.ReadToEnd()
-        $stderr = $process.StandardError.ReadToEnd()
-        if ($stdout) { [System.IO.File]::WriteAllText($stdOutFile, $stdout) }
-        if ($stderr) { [System.IO.File]::WriteAllText($stdErrFile, $stderr) }
+        $stdout = if (Test-Path -LiteralPath $stdOutFile) { Get-Content -LiteralPath $stdOutFile -Raw } else { '' }
+        $stderr = if (Test-Path -LiteralPath $stdErrFile) { Get-Content -LiteralPath $stdErrFile -Raw } else { '' }
 
         return @{
             Killed = -not $process.HasExited -or $process.ExitCode -ne 0
@@ -225,15 +207,19 @@ function Invoke-ReinitializeAttempt {
     )
 
     $passwordBytes = [System.Text.Encoding]::UTF8.GetBytes($Env.TempPassword + "`n")
-    $tempPwdFile = Join-Path $env:TEMP "dps-updater-reinit-pwd-$([Guid]::NewGuid().ToString('N')).txt"
+    $tempPwdFile = Join-Path $Env.RunRoot 'updater-reinit-password.stdin'
     [System.IO.File]::WriteAllBytes($tempPwdFile, $passwordBytes)
 
-    $stdOutFile = Join-Path $Env.DataRoot 'updater-reinit-stdout.log'
-    $stdErrFile = Join-Path $Env.DataRoot 'updater-reinit-stderr.log'
+    $stdOutFile = Join-Path $Env.RunRoot 'updater-reinit-stdout.log'
+    $stdErrFile = Join-Path $Env.RunRoot 'updater-reinit-stderr.log'
 
     try {
-        Get-Content -LiteralPath $tempPwdFile -Raw | & dotnet @runArgs 1>$stdOutFile 2>$stdErrFile
-        $exitCode = $LASTEXITCODE
+        $quotedArgs = @($runArgs | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' })
+        $process = Start-Process -FilePath 'dotnet' -ArgumentList ($quotedArgs -join ' ') `
+            -WorkingDirectory $repoRoot -NoNewWindow -PassThru -Wait `
+            -RedirectStandardInput $tempPwdFile -RedirectStandardOutput $stdOutFile `
+            -RedirectStandardError $stdErrFile
+        $exitCode = $process.ExitCode
 
         $stdout = ''
         $stderr = ''

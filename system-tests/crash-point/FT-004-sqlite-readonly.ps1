@@ -118,12 +118,13 @@ try {
     $evidence = Add-Evidence -Evidence $evidence -Description 'Baseline operationalReady' -Value $bootstrapHealthy.operationalReady
     $evidence = Add-Evidence -Evidence $evidence -Description 'Baseline disabledReasons' -Value ($bootstrapHealthy.operationalDisabledReasons -join ', ')
 
-    if (-not $bootstrapHealthy.operationalReady) {
-        $evidence = Add-Evidence -Evidence $evidence -Description 'Baseline operationalReady' -Value 'FAIL: server not operational at start'
-        Write-Warning 'Server was not operational at baseline; test environment may be misconfigured.'
+    if (-not $bootstrapHealthy.serviceReady) {
+        $evidence = Add-Evidence -Evidence $evidence -Description 'Baseline serviceReady' -Value 'FAIL: service unavailable at start'
+        Write-Warning 'Server service was not ready at baseline.'
         $testStatus = 'Fail'
     } else {
-        Write-TestLog -Env $env -Message 'PASS: Baseline OperationalReady=true.'
+        $evidence = Add-Evidence -Evidence $evidence -Description 'Baseline engineering availability' -Value 'PASS'
+        Write-TestLog -Env $env -Message 'PASS: Baseline service is ready; Production TBC may keep OperationalReady=false.'
     }
 
     # Step 4: Stop server.
@@ -274,12 +275,13 @@ try {
     }
     $evidence = Add-Evidence -Evidence $evidence -Description 'Recovered disabledReasons' -Value $recoveredReasons
 
-    if ($bootstrapRecovered.operationalReady) {
-        $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: recovery -> OperationalReady=true' -Value 'PASS'
-        Write-TestLog -Env $env -Message 'PASS: OperationalReady=true after recovery.'
+    if ($bootstrapRecovered.serviceReady -and
+        $bootstrapRecovered.operationalReady -eq $bootstrapHealthy.operationalReady) {
+        $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: recovery restores baseline readiness' -Value 'PASS'
+        Write-TestLog -Env $env -Message 'PASS: Service and baseline readiness state restored after recovery.'
     } else {
-        $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: recovery -> OperationalReady=true' -Value "FAIL (reasons: $recoveredReasons)"
-        Write-Warning "FAIL: OperationalReady not restored after recovery. Reasons: $recoveredReasons"
+        $evidence = Add-Evidence -Evidence $evidence -Description 'Invariant: recovery restores baseline readiness' -Value "FAIL (reasons: $recoveredReasons)"
+        Write-Warning "FAIL: Baseline readiness was not restored after recovery. Reasons: $recoveredReasons"
         $testStatus = 'Fail'
     }
 

@@ -103,19 +103,21 @@ function New-TestEnvironment {
 
     $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss')
     $tempBase = Join-Path $env:TEMP 'dps-crashpoint-tests'
-    $dataRoot = Join-Path $tempBase "$TestName-$stamp"
+    $runRoot = Join-Path $tempBase "$TestName-$stamp"
+    $dataRoot = Join-Path $runRoot 'data'
 
-    if (Test-Path -LiteralPath $dataRoot -PathType Container) {
-        Remove-Item -LiteralPath $dataRoot -Recurse -Force
+    if (Test-Path -LiteralPath $runRoot -PathType Container) {
+        Remove-Item -LiteralPath $runRoot -Recurse -Force
     }
     New-Item -Path $dataRoot -ItemType Directory -Force | Out-Null
 
-    $reportsDir = Join-Path $dataRoot 'reports'
+    $reportsDir = Join-Path $runRoot 'reports'
     New-Item -Path $reportsDir -ItemType Directory -Force | Out-Null
 
     return @{
         RepoRoot              = $RepoRoot
         TestName              = $TestName
+        RunRoot               = $runRoot
         DataRoot              = $dataRoot
         ReportsDir            = $reportsDir
         Port                  = $Port
@@ -141,9 +143,9 @@ function Remove-TestEnvironment {
     if ($null -ne $Env.ServerProcess -and -not $Env.ServerProcess.HasExited) {
         try { $Env.ServerProcess | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
     }
-    if ($null -ne $Env.DataRoot -and (Test-Path -LiteralPath $Env.DataRoot -PathType Container)) {
+    if ($null -ne $Env.RunRoot -and (Test-Path -LiteralPath $Env.RunRoot -PathType Container)) {
         # Best-effort cleanup; WAL files may be locked briefly after kill.
-        try { Remove-Item -LiteralPath $Env.DataRoot -Recurse -Force -ErrorAction SilentlyContinue } catch {}
+        try { Remove-Item -LiteralPath $Env.RunRoot -Recurse -Force -ErrorAction SilentlyContinue } catch {}
     }
 }
 
@@ -167,15 +169,8 @@ function Initialize-TestDataRoot {
 
     Write-TestLog -Env $Env -Message "Initializing data root via Updater: $($Env.DataRoot)"
 
-    $passwordArg = $Env.TempPassword
     # Use --password-stdin so the password is not visible in the process list.
-    # dotnet run passes stdin through to the application.
-    $args = @(
-        'run'
-        '--no-build'
-        '--configuration', $Configuration
-        '--project', $updaterProject
-        '--'
+    $updaterArgs = @(
         'initialize'
         '--data-root', $Env.DataRoot
         '--user', $Env.AdminUserName
@@ -188,59 +183,53 @@ function Initialize-TestDataRoot {
     & dotnet @buildArgs 2>&1 | ForEach-Object { Write-TestLog -Env $Env -Message "[dotnet build] $_" }
     Assert-NativeSuccess -CommandName 'dotnet build (Updater)'
 
-    $process = Start-Process -FilePath 'dotnet' -ArgumentList $args `
-        -NoNewWindow -PassThru -RedirectStandardInput - (New-Object System.IO.StringWriter) `
-        -ErrorAction Stop
-
-    # Actually, Start-Process with -RedirectStandardInput needs a file or pipe.
-    # Use a simpler approach: pipe the password via stdin using & dotnet.
-    if ($process) {
-        try { $process | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
+    $updaterAssembly = Join-Path ([System.IO.Path]::GetDirectoryName($updaterProject)) `
+        "bin/$Configuration/net10.0/Domec.DPS.Updater.dll"
+    if (-not (Test-Path -LiteralPath $updaterAssembly -PathType Leaf)) {
+        throw "Built Updater assembly not found at '$updaterAssembly'."
     }
 
-    # Use direct invocation with stdin pipe for password.
-    $passwordBytes = [System.Text.Encoding]::UTF8.GetBytes($Env.TempPassword + "`n")
-    $tempPwdFile = Join-Path $env:TEMP "dps-updater-pwd-$([Guid]::NewGuid().ToString('N')).txt"
-    [System.IO.File]::WriteAllBytes($tempPwdFile, $passwordBytes)
+    $processArgs = @($updaterAssembly) + $updaterArgs
+    $quotedArgs = @($processArgs | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' })
+    $stdOutFile = Join-Path $Env.RunRoot 'updater-stdout.log'
+    $stdErrFile = Join-Path $Env.RunRoot 'updater-stderr.log'
+    $passwordFile = Join-Path $Env.RunRoot 'updater-password.stdin'
+    $passwordBytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Env.TempPassword + "`n")
+    [System.IO.File]::WriteAllBytes($passwordFile, $passwordBytes)
 
     try {
-        $stdOutFile = Join-Path $Env.DataRoot 'updater-stdout.log'
-        $stdErrFile = Join-Path $Env.DataRoot 'updater-stderr.log'
-
-        Get-Content -LiteralPath $tempPwdFile -Raw | & dotnet @args 1>$stdOutFile 2>$stdErrFile
-        Assert-NativeSuccess -CommandName 'dotnet run (Updater initialize)'
-
-        $stdout = ''
-        if (Test-Path -LiteralPath $stdOutFile -PathType Leaf) {
-            $stdout = Get-Content -LiteralPath $stdOutFile -Raw
-        }
-        $stderr = ''
-        if (Test-Path -LiteralPath $stdErrFile -PathType Leaf) {
+        $process = Start-Process -FilePath 'dotnet' -ArgumentList ($quotedArgs -join ' ') `
+            -WorkingDirectory $repoRoot -NoNewWindow -PassThru -Wait `
+            -RedirectStandardInput $passwordFile -RedirectStandardOutput $stdOutFile `
+            -RedirectStandardError $stdErrFile
+        if ($process.ExitCode -ne 0) {
             $stderr = Get-Content -LiteralPath $stdErrFile -Raw
+            throw "dotnet Updater initialize failed with exit code $($process.ExitCode): $stderr"
         }
-        Write-TestLog -Env $Env -Message "Updater stdout: $stdout"
-        if ($stderr) {
-            Write-TestLog -Env $Env -Message "Updater stderr: $stderr"
-        }
-
-        # Verify databases exist.
-        $dpsDbPath = Join-Path $Env.DataRoot 'dps.db'
-        $identityDbPath = Join-Path $Env.DataRoot 'identity.db'
-        if (-not (Test-Path -LiteralPath $dpsDbPath -PathType Leaf)) {
-            throw "Updater did not create dps.db at '$dpsDbPath'. stderr: $stderr"
-        }
-        if (-not (Test-Path -LiteralPath $identityDbPath -PathType Leaf)) {
-            throw "Updater did not create identity.db at '$identityDbPath'. stderr: $stderr"
-        }
-
-        Write-TestLog -Env $Env -Message "Data root initialized successfully."
-        return $true
     }
     finally {
-        if (Test-Path -LiteralPath $tempPwdFile -PathType Leaf) {
-            Remove-Item -LiteralPath $tempPwdFile -Force -ErrorAction SilentlyContinue
-        }
+        Remove-Item -LiteralPath $passwordFile -Force -ErrorAction SilentlyContinue
     }
+
+    $stdout = Get-Content -LiteralPath $stdOutFile -Raw
+    $stderr = Get-Content -LiteralPath $stdErrFile -Raw
+    Write-TestLog -Env $Env -Message "Updater stdout: $stdout"
+    if ($stderr) {
+        Write-TestLog -Env $Env -Message "Updater stderr: $stderr"
+    }
+
+    # Verify databases exist.
+    $dpsDbPath = Join-Path $Env.DataRoot 'dps.db'
+    $identityDbPath = Join-Path $Env.DataRoot 'identity.db'
+    if (-not (Test-Path -LiteralPath $dpsDbPath -PathType Leaf)) {
+        throw "Updater did not create dps.db at '$dpsDbPath'. stderr: $stderr"
+    }
+    if (-not (Test-Path -LiteralPath $identityDbPath -PathType Leaf)) {
+        throw "Updater did not create identity.db at '$identityDbPath'. stderr: $stderr"
+    }
+
+    Write-TestLog -Env $Env -Message "Data root initialized successfully."
+    return $true
 }
 
 # ---------------------------------------------------------------------------
@@ -267,8 +256,8 @@ function Start-DpsServer {
     & dotnet @buildArgs 2>&1 | ForEach-Object { Write-TestLog -Env $Env -Message "[dotnet build] $_" }
     Assert-NativeSuccess -CommandName 'dotnet build (Server)'
 
-    $stdOutFile = Join-Path $Env.DataRoot 'server-stdout.log'
-    $stdErrFile = Join-Path $Env.DataRoot 'server-stderr.log'
+    $stdOutFile = Join-Path $Env.RunRoot 'server-stdout.log'
+    $stdErrFile = Join-Path $Env.RunRoot 'server-stderr.log'
 
     # Build environment variables for the child process.
     # ASP.NET Core uses __ as the separator for environment variable configuration keys.
@@ -289,21 +278,18 @@ function Start-DpsServer {
     $processEnv['Release__ApiContractVersion'] = $Env.ApiContractVersion
     $processEnv['Release__RealtimeContractVersion'] = $Env.RealtimeContractVersion
 
-    $runArgs = @(
-        'run'
-        '--no-build'
-        '--configuration', $Configuration
-        '--project', $serverProject
-    )
+    $serverAssembly = Join-Path ([System.IO.Path]::GetDirectoryName($serverProject)) `
+        "bin/$Configuration/net10.0/Domec.DPS.Server.dll"
+    if (-not (Test-Path -LiteralPath $serverAssembly -PathType Leaf)) {
+        throw "Built Server assembly not found at '$serverAssembly'."
+    }
 
     Write-TestLog -Env $Env -Message "Starting DPS Server on $($Env.BaseUrl), data root: $($Env.DataRoot)"
 
     # Start the process with redirected output and custom environment.
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = 'dotnet'
-    foreach ($a in $runArgs) {
-        $startInfo.ArgumentList.Add($a)
-    }
+    $startInfo.Arguments = '"' + $serverAssembly + '"'
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
@@ -320,13 +306,13 @@ function Start-DpsServer {
     $outBuilder = New-Object System.Text.StringBuilder
     $errBuilder = New-Object System.Text.StringBuilder
     $outAction = {
-        if ($EventArgs.Line) {
-            [System.IO.File]::AppendAllText($Event.MessageData, $EventArgs.Line + "`n")
+        if ($EventArgs.Data) {
+            [System.IO.File]::AppendAllText($Event.MessageData, $EventArgs.Data + "`n")
         }
     }
     $errAction = {
-        if ($EventArgs.Line) {
-            [System.IO.File]::AppendAllText($Event.MessageData, $EventArgs.Line + "`n")
+        if ($EventArgs.Data) {
+            [System.IO.File]::AppendAllText($Event.MessageData, $EventArgs.Data + "`n")
         }
     }
 
@@ -344,6 +330,13 @@ function Start-DpsServer {
 
     # Wait for the server to become ready.
     $ready = Wait-ForServerReady -Env $Env -TimeoutSeconds $TimeoutSeconds
+    if ($process.HasExited) {
+        $tail = ''
+        if (Test-Path -LiteralPath $stdErrFile -PathType Leaf) {
+            $tail = Get-Content -LiteralPath $stdErrFile -Raw
+        }
+        throw "DPS Server exited during startup with code $($process.ExitCode). stderr: $tail"
+    }
     if (-not $ready) {
         $tail = ''
         if (Test-Path -LiteralPath $stdErrFile -PathType Leaf) {
@@ -373,8 +366,8 @@ function Stop-DpsServer {
     $pid = $Env.ServerProcess.Id
     Write-TestLog -Env $Env -Message "Graceful stop of server PID=$pid."
 
-    # Use taskkill to send Ctrl+C to the process tree (Windows 10+).
-    & taskkill /PID $pid /T 2>&1 | Out-Null
+    # Test processes must not survive a lane and occupy the next test port.
+    & taskkill /PID $pid /T /F 2>&1 | Out-Null
     $exited = $Env.ServerProcess.WaitForExit($TimeoutSeconds * 1000)
     if (-not $exited) {
         Write-TestLog -Env $Env -Message "Server did not exit gracefully within ${TimeoutSeconds}s; forcing."
@@ -437,6 +430,9 @@ function Wait-ForServerReady {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $url = "$($Env.BaseUrl)/health/live"
     while ((Get-Date) -lt $deadline) {
+        if ($null -ne $Env.ServerProcess -and $Env.ServerProcess.HasExited) {
+            return $false
+        }
         try {
             $response = Invoke-RestMethod -Uri $url -Method Get -TimeoutSec 3 -ErrorAction Stop
             Write-TestLog -Env $Env -Message "Health probe OK: $url"
@@ -518,8 +514,15 @@ function Get-AntiforgeryToken {
         [hashtable]$Env
     )
     $url = "$($Env.BaseUrl)/api/v1/security/antiforgery"
-    $response = Invoke-RestMethod -Uri $url -Method Get -SessionVariable session -TimeoutSec 10 -ErrorAction Stop
-    $Env.Session = $session
+    if ($null -eq $Env.Session) {
+        $response = Invoke-RestMethod -Uri $url -Method Get -SessionVariable session `
+            -TimeoutSec 10 -ErrorAction Stop
+        $Env.Session = $session
+    }
+    else {
+        $response = Invoke-RestMethod -Uri $url -Method Get -WebSession $Env.Session `
+            -TimeoutSec 10 -ErrorAction Stop
+    }
     $Env.AntiforgeryToken = $response.requestToken
     $Env.AntiforgeryHeaderName = $response.headerName
     Write-TestLog -Env $Env -Message "Antiforgery token acquired. Header=$($Env.AntiforgeryHeaderName)."
@@ -556,8 +559,21 @@ function Invoke-DpsLogin {
     } | ConvertTo-Json -Compress
     $headers = Get-AuthHeaders -Env $Env
     $headers['Content-Type'] = 'application/json'
-    $response = Invoke-RestMethod -Uri $url -Method Post -Body $body -Headers $headers `
-        -WebSession $Env.Session -TimeoutSec 10 -ErrorAction Stop
+    try {
+        $response = Invoke-RestMethod -Uri $url -Method Post -Body $body -Headers $headers `
+            -WebSession $Env.Session -TimeoutSec 10 -ErrorAction Stop
+    }
+    catch {
+        $responseBody = ''
+        if ($null -ne $_.Exception.Response) {
+            try {
+                $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+                $responseBody = $reader.ReadToEnd()
+            }
+            catch {}
+        }
+        throw "Login failed for '$UserName': $($_.Exception.Message) $responseBody"
+    }
     Write-TestLog -Env $Env -Message "Login successful for '$UserName'. requiresPasswordChange=$($response.requiresPasswordChange)."
     return $response
 }
@@ -795,8 +811,8 @@ function Write-TestLog {
     $timestamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
     $line = "[$timestamp] $Message"
     Write-Host $line
-    if ($null -ne $Env -and $null -ne $Env.DataRoot) {
-        $logFile = Join-Path $Env.DataRoot 'test.log'
+    if ($null -ne $Env -and $null -ne $Env.RunRoot) {
+        $logFile = Join-Path $Env.RunRoot 'test.log'
         [System.IO.File]::AppendAllText($logFile, $line + "`n")
     }
 }
@@ -835,6 +851,7 @@ function Add-Evidence {
     #>
     param(
         [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
         [array]$Evidence,
         [Parameter(Mandatory = $true)]
         [string]$Description,
