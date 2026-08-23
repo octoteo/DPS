@@ -278,11 +278,11 @@ try {
     }
 
     # Check if databases were created (depends on kill timing).
-    $dpsDbPath = Join-Path $env.DataRoot 'dps.db'
+    $dpsDbPath = Get-ProductionDatabasePath -DataRoot $env.DataRoot
     $identityDbPath = Join-Path $env.DataRoot 'identity.db'
     $dpsDbExists = Test-Path -LiteralPath $dpsDbPath -PathType Leaf
     $identityDbExists = Test-Path -LiteralPath $identityDbPath -PathType Leaf
-    $evidence = Add-Evidence -Evidence $evidence -Description 'Interrupted: dps.db created' -Value $dpsDbExists
+    $evidence = Add-Evidence -Evidence $evidence -Description 'Interrupted: production database created' -Value $dpsDbExists
     $evidence = Add-Evidence -Evidence $evidence -Description 'Interrupted: identity.db created' -Value $identityDbExists
 
     # Verify the lock file is released (OS should release it after process kill).
@@ -337,9 +337,9 @@ try {
         $evidence = Add-Evidence -Evidence $evidence -Description 'Fresh init: success' -Value $freshInitResult
 
         # Verify databases exist on the fresh data root.
-        $freshDpsDb = Join-Path $freshEnv.DataRoot 'dps.db'
+        $freshDpsDb = Get-ProductionDatabasePath -DataRoot $freshEnv.DataRoot
         $freshIdentityDb = Join-Path $freshEnv.DataRoot 'identity.db'
-        $evidence = Add-Evidence -Evidence $evidence -Description 'Fresh init: dps.db exists' -Value (Test-Path -LiteralPath $freshDpsDb -PathType Leaf)
+        $evidence = Add-Evidence -Evidence $evidence -Description 'Fresh init: production database exists' -Value (Test-Path -LiteralPath $freshDpsDb -PathType Leaf)
         $evidence = Add-Evidence -Evidence $evidence -Description 'Fresh init: identity.db exists' -Value (Test-Path -LiteralPath $freshIdentityDb -PathType Leaf)
 
         if ($freshInitResult) {

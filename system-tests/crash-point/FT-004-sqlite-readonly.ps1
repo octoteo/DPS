@@ -5,7 +5,7 @@
     OperationalReady=false and no false Writable reporting.
 
 .DESCRIPTION
-    Fault injection: Set the SQLite database files (dps.db, identity.db) and
+    Fault injection: Set the SQLite database files (production.db, identity.db) and
     the data root directory to read-only using Windows `attrib +r`.  This
     causes SQLite to fail on write operations, simulating a read-only
     filesystem or disk-full condition.
@@ -21,7 +21,7 @@
        to OperationalReady=true.
 
     Fault injection method:
-    - attrib +r on dps.db, identity.db, and the data root directory.
+    - attrib +r on production.db, identity.db, and the data root directory.
     - This prevents SQLite from opening in ReadWrite mode and from creating
       WAL sidecar files, which simulates both read-only and disk-full scenarios.
 
@@ -74,7 +74,7 @@ if ($DryRun) {
     Write-Host '  2. Start DPS Server (healthy baseline)'
     Write-Host '  3. Verify OperationalReady=true and no disabled reasons'
     Write-Host '  4. Stop server'
-    Write-Host '  5. FAULT INJECTION: attrib +r on dps.db, identity.db, data root'
+    Write-Host '  5. FAULT INJECTION: attrib +r on production.db, identity.db, data root'
     Write-Host '  6. Restart server'
     Write-Host '  7. Verify OperationalReady=false, reasons contain DpsDatabaseUnavailable'
     Write-Host '  8. Verify command submission rejected with 503 DpsDatabaseUnavailable'
@@ -137,10 +137,10 @@ try {
     Set-DatabaseReadOnly -Env $env
 
     # Verify the read-only attribute is actually set.
-    $dpsDbPath = Join-Path $env.DataRoot 'dps.db'
+    $dpsDbPath = Get-ProductionDatabasePath -DataRoot $env.DataRoot
     $fileInfo = Get-Item -LiteralPath $dpsDbPath -Force
     $isReadOnly = $fileInfo.IsReadOnly
-    $evidence = Add-Evidence -Evidence $evidence -Description 'dps.db IsReadOnly after attrib +r' -Value $isReadOnly
+    $evidence = Add-Evidence -Evidence $evidence -Description 'production database IsReadOnly after attrib +r' -Value $isReadOnly
     if (-not $isReadOnly) {
         $evidence = Add-Evidence -Evidence $evidence -Description 'Fault injection' -Value 'FAIL: attrib +r did not set IsReadOnly'
         $testStatus = 'Fail'
@@ -253,7 +253,7 @@ try {
     # Verify read-only is cleared.
     $fileInfoAfter = Get-Item -LiteralPath $dpsDbPath -Force
     $isReadOnlyAfter = $fileInfoAfter.IsReadOnly
-    $evidence = Add-Evidence -Evidence $evidence -Description 'dps.db IsReadOnly after attrib -r' -Value $isReadOnlyAfter
+    $evidence = Add-Evidence -Evidence $evidence -Description 'production database IsReadOnly after attrib -r' -Value $isReadOnlyAfter
     if ($isReadOnlyAfter) {
         $evidence = Add-Evidence -Evidence $evidence -Description 'Fault recovery' -Value 'FAIL: could not clear read-only'
         $testStatus = 'Fail'

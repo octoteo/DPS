@@ -108,8 +108,8 @@ function New-LongRunEnvironment {
         [int]$Port = 5043,
         [string]$ServerReleaseId = '0.1.0-test',
         [string]$HmiReleaseId = '0.1.0-test',
-        [string]$ApiContractVersion = '2.0.0-draft',
-        [string]$RealtimeContractVersion = '2.0.0-draft',
+        [string]$ApiContractVersion = '2.1.0-candidate',
+        [string]$RealtimeContractVersion = '2.1.0-candidate',
         [string]$DataRoot,
         [string]$OutputDir
     )
@@ -531,7 +531,7 @@ function Invoke-LightFault {
 
         - DiskDelay: writes and removes a 256 MiB temporary file under the
           data root to induce short I/O pressure on the same volume as
-          dps.db.  No process is killed and no SQLite file is touched.
+          production.db.  No process is killed and no SQLite file is touched.
     #>
     param(
         [Parameter(Mandatory = $true)]

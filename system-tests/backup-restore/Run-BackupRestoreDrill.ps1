@@ -19,7 +19,7 @@
     默认 backend/src/Domec.DPS.Server/bin/Debug/net10.0。
 
 .PARAMETER DataRoot
-    数据根目录，包含 dps.db、identity.db。默认与 ServerRoot 相同。
+    数据根目录，包含 production.db（或兼容的 dps.db）、identity.db。默认与 ServerRoot 相同。
     演练会在此目录下创建 backup-restore-drill/<timestamp> 子目录。
 
 .PARAMETER ReleaseId
@@ -246,6 +246,7 @@ if (-not $ReleaseId) {
 
 $dpsDbPath = Join-Path $DataRoot $configuredDpsPath
 $identityDbPath = Join-Path $DataRoot $configuredIdentityPath
+$productionDbFileName = [System.IO.Path]::GetFileName($dpsDbPath)
 
 Write-Log "DpsDb path:      $dpsDbPath"
 Write-Log "IdentityDb path: $identityDbPath"
@@ -341,7 +342,7 @@ try {
 
     $backupDir = Join-Path $drillRoot 'backup'
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-    $dpsBackupPath = Join-Path $backupDir 'dps.db'
+    $dpsBackupPath = Join-Path $backupDir $productionDbFileName
     $identityBackupPath = Join-Path $backupDir 'identity.db'
 
     # 使用 sqlite3.exe 执行 VACUUM INTO；如无 sqlite3，可调用 server-side endpoint 备份。
@@ -351,13 +352,13 @@ try {
     }
 
     if (-not (Test-Path -LiteralPath $dpsDbPath)) {
-        throw "dps.db 不存在: $dpsDbPath"
+        throw "生产数据库不存在: $dpsDbPath"
     }
     if (-not (Test-Path -LiteralPath $identityDbPath)) {
         throw "identity.db 不存在: $identityDbPath"
     }
 
-    Invoke-NativeCommand -Description "VACUUM INTO dps.db -> $dpsBackupPath" -ScriptBlock {
+    Invoke-NativeCommand -Description "VACUUM INTO production database -> $dpsBackupPath" -ScriptBlock {
         & $sqlite3.Source $dpsDbPath "VACUUM INTO '$dpsBackupPath';"
     }
     Invoke-NativeCommand -Description "VACUUM INTO identity.db -> $identityBackupPath" -ScriptBlock {
@@ -455,7 +456,7 @@ try {
     # 备份 live 文件到 pre-restore 目录，便于回滚
     $preRestoreDir = Join-Path $drillRoot 'pre-restore'
     New-Item -ItemType Directory -Path $preRestoreDir -Force | Out-Null
-    Copy-Item -LiteralPath $dpsDbPath -Destination (Join-Path $preRestoreDir 'dps.db') -Force
+    Copy-Item -LiteralPath $dpsDbPath -Destination (Join-Path $preRestoreDir $productionDbFileName) -Force
     Copy-Item -LiteralPath $identityDbPath -Destination (Join-Path $preRestoreDir 'identity.db') -Force
 
     # 同时清理 WAL/SHM（VACUUM INTO 产物不包含 WAL，覆盖后旧 WAL 会被 SQLite 重建）
@@ -577,7 +578,7 @@ try {
     $validation.checks += [pscustomobject]@{
         name   = 'SchemaCompatibility'
         status = if ($schemaMatch) { 'Pass' } else { 'Fail' }
-        detail = "dps.db expected=$dpsSchemaVersion, actual=$actualDpsSchema; " +
+        detail = "production database expected=$dpsSchemaVersion, actual=$actualDpsSchema; " +
                  "identity.db expected=$identitySchemaVersion, actual=$actualIdentitySchema."
     }
 

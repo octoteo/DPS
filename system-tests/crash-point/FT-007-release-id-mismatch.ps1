@@ -68,7 +68,7 @@ $repoRoot = Resolve-DpsRepoRoot
 # The "expected HMI release ID" simulates the compiled-in __HMI_RELEASE_ID__
 # that the frontend uses for comparison.
 $expectedHmiReleaseId = '0.1.0-test'
-$expectedContractVersion = '2.0.0-draft'
+$expectedContractVersion = '2.1.0-candidate'
 
 # ---------------------------------------------------------------------------
 # DryRun

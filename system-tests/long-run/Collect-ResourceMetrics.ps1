@@ -30,7 +30,7 @@
       disk_pct     : % Disk Time on the logical disk that hosts the data
                        root, queried via Get-Counter.  N/A when the counter
                        is unavailable.
-      db_size_mb   : Size of dps.db + identity.db + WAL/SHM sidecars in MiB.
+      db_size_mb   : Size of production.db + identity.db + WAL/SHM sidecars in MiB.
 
 .PARAMETER ProcessName
     Process name (without .exe) of the DPS Server host process.  When
@@ -50,7 +50,7 @@
     Server instance.
 
 .PARAMETER DataRoot
-    Data root containing dps.db and identity.db.  Used to compute
+    Data root containing production.db and identity.db.  Used to compute
     db_size_mb.  Defaults to $env:TEMP\dps-longrun-tests when not
     provided so the script can still run standalone.
 
@@ -340,7 +340,8 @@ function Get-DiskPct {
 
 function Get-DatabaseSizeMb {
     <#
-        Sums dps.db, identity.db and their WAL/SHM sidecars under $DataRoot.
+        Sums the canonical production database (or legacy dps.db), identity.db,
+        and their WAL/SHM sidecars under $DataRoot.
         Returns 0 when $DataRoot is not provided or files are missing so
         the column stays numeric and Import-Csv can compute growth deltas.
     #>
@@ -348,8 +349,13 @@ function Get-DatabaseSizeMb {
     if (-not $Root) { return 0 }
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return 0 }
     $totalBytes = [long]0
+    $productionBaseName = if (Test-Path -LiteralPath (Join-Path $Root 'production.db') -PathType Leaf) {
+        'production.db'
+    } else {
+        'dps.db'
+    }
     $files = @(
-        'dps.db', 'dps.db-wal', 'dps.db-shm',
+        $productionBaseName, "$productionBaseName-wal", "$productionBaseName-shm",
         'identity.db', 'identity.db-wal', 'identity.db-shm'
     )
     foreach ($name in $files) {

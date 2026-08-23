@@ -68,6 +68,30 @@ function Get-DpsUpdaterProjectPath {
     return $path
 }
 
+function Get-ProductionDatabasePath {
+    <#
+        Resolves the production database using the same compatibility order as
+        the Server: production.db first, then the legacy dps.db.  When neither
+        file exists yet, returns the canonical path for a new installation.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$DataRoot
+    )
+
+    $canonicalPath = Join-Path $DataRoot 'production.db'
+    if (Test-Path -LiteralPath $canonicalPath -PathType Leaf) {
+        return $canonicalPath
+    }
+
+    $legacyPath = Join-Path $DataRoot 'dps.db'
+    if (Test-Path -LiteralPath $legacyPath -PathType Leaf) {
+        return $legacyPath
+    }
+
+    return $canonicalPath
+}
+
 # ---------------------------------------------------------------------------
 # Native command exit code assertion
 # ---------------------------------------------------------------------------
@@ -97,8 +121,8 @@ function New-TestEnvironment {
         [int]$Port = 5043,
         [string]$ServerReleaseId = '0.1.0-test',
         [string]$HmiReleaseId = '0.1.0-test',
-        [string]$ApiContractVersion = '2.0.0-draft',
-        [string]$RealtimeContractVersion = '2.0.0-draft'
+        [string]$ApiContractVersion = '2.1.0-candidate',
+        [string]$RealtimeContractVersion = '2.1.0-candidate'
     )
 
     $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss')
@@ -155,7 +179,7 @@ function Remove-TestEnvironment {
 
 function Initialize-TestDataRoot {
     <#
-        Runs the DPS Updater to create dps.db, identity.db, and the initial
+        Runs the DPS Updater to create production.db, identity.db, and the initial
         administrator account.  Must be called BEFORE Start-DpsServer.
     #>
     param(
@@ -219,10 +243,10 @@ function Initialize-TestDataRoot {
     }
 
     # Verify databases exist.
-    $dpsDbPath = Join-Path $Env.DataRoot 'dps.db'
+    $dpsDbPath = Get-ProductionDatabasePath -DataRoot $Env.DataRoot
     $identityDbPath = Join-Path $Env.DataRoot 'identity.db'
     if (-not (Test-Path -LiteralPath $dpsDbPath -PathType Leaf)) {
-        throw "Updater did not create dps.db at '$dpsDbPath'. stderr: $stderr"
+        throw "Updater did not create the production database at '$dpsDbPath'. stderr: $stderr"
     }
     if (-not (Test-Path -LiteralPath $identityDbPath -PathType Leaf)) {
         throw "Updater did not create identity.db at '$identityDbPath'. stderr: $stderr"
@@ -757,7 +781,7 @@ function Set-DatabaseReadOnly {
         [Parameter(Mandatory = $true)]
         [hashtable]$Env
     )
-    $dpsDb = Join-Path $Env.DataRoot 'dps.db'
+    $dpsDb = Get-ProductionDatabasePath -DataRoot $Env.DataRoot
     $identityDb = Join-Path $Env.DataRoot 'identity.db'
     foreach ($path in @($dpsDb, $identityDb)) {
         if (Test-Path -LiteralPath $path -PathType Leaf) {
@@ -780,7 +804,7 @@ function Set-DatabaseReadWrite {
     )
     # Clear directory readonly first so we can modify files.
     & attrib -r $Env.DataRoot 2>&1 | Out-Null
-    $dpsDb = Join-Path $Env.DataRoot 'dps.db'
+    $dpsDb = Get-ProductionDatabasePath -DataRoot $Env.DataRoot
     $identityDb = Join-Path $Env.DataRoot 'identity.db'
     foreach ($path in @($dpsDb, $identityDb)) {
         if (Test-Path -LiteralPath $path -PathType Leaf) {
@@ -900,21 +924,21 @@ function Get-UpdaterEvidence {
         [hashtable]$Env
     )
     $evidence = @()
-    $dpsDb = Join-Path $Env.DataRoot 'dps.db'
+    $dpsDb = Get-ProductionDatabasePath -DataRoot $Env.DataRoot
     $identityDb = Join-Path $Env.DataRoot 'identity.db'
     $schemaHistory = Join-Path $Env.DataRoot 'schema-history.json'
 
     if (Test-Path -LiteralPath $dpsDb -PathType Leaf) {
         $info = Get-Item -LiteralPath $dpsDb
         $evidence += [PSCustomObject]@{
-            item = 'dps.db'
+            item = [System.IO.Path]::GetFileName($dpsDb)
             exists = $true
             sizeBytes = $info.Length
             lastModified = $info.LastWriteTime.ToString('O')
         }
     } else {
         $evidence += [PSCustomObject]@{
-            item = 'dps.db'
+            item = [System.IO.Path]::GetFileName($dpsDb)
             exists = $false
             sizeBytes = 0
             lastModified = $null
@@ -964,6 +988,7 @@ Export-ModuleMember -Function @(
     'Resolve-DpsRepoRoot',
     'Get-DpsServerProjectPath',
     'Get-DpsUpdaterProjectPath',
+    'Get-ProductionDatabasePath',
     'Assert-NativeSuccess',
     'New-TestEnvironment',
     'Remove-TestEnvironment',

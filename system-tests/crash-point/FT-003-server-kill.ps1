@@ -80,7 +80,7 @@ if ($DryRun) {
     Write-Host ''
     Write-Host 'Planned actions:'
     Write-Host '  1. Create temp data root'
-    Write-Host '  2. Initialize via Updater (create dps.db, identity.db, admin user)'
+    Write-Host '  2. Initialize via Updater (create production.db, identity.db, admin user)'
     Write-Host '  3. Start DPS Server'
     Write-Host '  4. Login and bootstrap test session'
     Write-Host "  5. Submit Tx A (System.Ping)"

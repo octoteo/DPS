@@ -34,7 +34,7 @@
     auto-detection via Resolve-DpsRepoRoot from CrashPoint-Harness.
 
 .PARAMETER DataRoot
-    Data root for dps.db, identity.db and Server logs.  Defaults to a fresh
+    Data root for production.db, identity.db and Server logs.  Defaults to a fresh
     timestamped directory under $env:TEMP\dps-longrun-tests.
 
 .PARAMETER DurationHours
@@ -148,7 +148,7 @@ if ($DryRun) {
     Write-Host ''
     Write-Host 'Planned actions:'
     Write-Host '  1. Create temp data root'
-    Write-Host '  2. Initialize via Updater (dps.db, identity.db, admin user)'
+    Write-Host '  2. Initialize via Updater (production.db, identity.db, admin user)'
     Write-Host '  3. Start DPS Server and wait for /health/live=200'
     Write-Host '  4. Authenticate test admin session'
     Write-Host '  5. Launch background metrics collector (Collect-ResourceMetrics.ps1)'
