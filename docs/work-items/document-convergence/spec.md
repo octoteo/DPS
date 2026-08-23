@@ -2,7 +2,7 @@
 documentId: DPS-WI-DOCUMENT-CONVERGENCE
 title: DPS 事实源与工程文档收敛
 version: 1.0.0
-status: Active
+status: Completed
 canonical: false
 ---
 
