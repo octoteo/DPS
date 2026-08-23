@@ -1,13 +1,14 @@
 {
   "product": "DPS",
-  "status": "Candidate (pending PRD/SAD approval)",
-  "freezeStatus": "candidate",
-  "freezeConditions": [
-    "PRD/SAD approval",
-    "SITE-001~016 sign-off for SITE-dependent contracts"
+  "status": "Active engineering baseline",
+  "freezeStatus": "active-engineering-baseline",
+  "releaseConditions": [
+    "Full verification PASS",
+    "Production-blocking items in tbc-register.json closed",
+    "Required environment Evidence available"
   ],
   "candidateDate": "2026-08-14",
-  "updatedAt": "2026-08-14",
+  "updatedAt": "2026-08-24",
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
@@ -69,7 +70,7 @@
         "status": "Draft"
       }
     ],
-    "notes": "L2 Binding Profile 草案；NodeId/寄存器地址/命令名等待现场签署确认（TODO_SITE_CONFIRMATION）。"
+    "notes": "L2 Binding Profile 草案；NodeId、寄存器地址与命令名保持 TODO_SITE_CONFIRMATION，直到版本化现场 Contract 可用。"
   },
   "databaseSchemas": {
     "dpsDb": "unfrozen",
@@ -78,24 +79,38 @@
   "siteContract": {
     "canonicalIds": "SITE-001..SITE-016",
     "status": "TODO_SITE_CONFIRMATION",
-    "mappingDocument": "../docs/traceability/site-id-mapping.md",
-    "template": "../docs/icd/site-contract-icd-template.md"
+    "tbcRegister": "tbc-register.json"
   },
+  "traceability": {
+    "path": "traceability.json",
+    "schema": "schemas/traceability.schema.json"
+  },
+  "evidenceSchema": "schemas/evidence.schema.json",
   "sourceDocuments": [
     {
-      "path": "../docs/DPS_PRD_v2.0.0_ASPNETCore_Vue_生产级产品需求文档.md",
-      "version": "v2.0.0-DRAFT",
-      "status": "draft"
+      "path": "../docs/product/prd.md",
+      "version": "2.2.0",
+      "status": "active"
     },
     {
-      "path": "../docs/DPS_SAD_v2.0.0_ASPNETCore_Vue_生产级架构设计.md",
-      "version": "v2.0.0-DRAFT",
-      "status": "draft"
+      "path": "../docs/product/features/recipe.md",
+      "version": "1.1.0",
+      "status": "active"
     },
     {
-      "path": "../docs/dps-device-communication-architecture-v1.0.md",
-      "version": "v1.0",
-      "status": "design-input"
+      "path": "../docs/architecture/sad.md",
+      "version": "2.2.0",
+      "status": "active"
+    },
+    {
+      "path": "../docs/architecture/core-business.md",
+      "version": "2.1.1",
+      "status": "active"
+    },
+    {
+      "path": "../docs/architecture/device-communication.md",
+      "version": "1.2.0",
+      "status": "active"
     }
   ]
 }

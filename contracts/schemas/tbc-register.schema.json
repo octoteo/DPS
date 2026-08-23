@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://domec.example/dps/tbc-register.schema.json",
+  "title": "DPS TBC Register",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "registerVersion", "updatedAt", "items"],
+  "properties": {
+    "$schema": { "type": "string", "minLength": 1 },
+    "schemaVersion": { "const": "1.0.0" },
+    "registerVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "updatedAt": { "type": "string", "format": "date" },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "title", "status", "canonicalSource", "affectedCapabilities", "configurationKeys", "failClosedBehavior", "releaseImpact", "evidenceRequirements"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(SITE|SEC-RISK|ENV)-[A-Z0-9-]+$" },
+        "type": { "enum": ["SiteInput", "SecurityDeviation", "EnvironmentEvidence"] },
+        "title": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["Open", "Accepted", "Configured", "Verified", "Superseded"] },
+        "canonicalSource": { "$ref": "#/$defs/reference" },
+        "affectedCapabilities": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+        "configurationKeys": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "failClosedBehavior": { "type": "string", "minLength": 1 },
+        "releaseImpact": { "enum": ["BlocksProduction", "AllowsWithCompensatingControls", "Informational"] },
+        "evidenceRequirements": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+        "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "anchor": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

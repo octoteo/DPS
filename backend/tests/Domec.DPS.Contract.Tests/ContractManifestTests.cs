@@ -14,24 +14,26 @@ public sealed class ContractManifestTests
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
         Assert.Equal("DPS", document.RootElement.GetProperty("product").GetString());
         Assert.Equal(
-            "Candidate (pending PRD/SAD approval)",
+            "Active engineering baseline",
             document.RootElement.GetProperty("status").GetString());
-        Assert.Equal("candidate", document.RootElement.GetProperty("freezeStatus").GetString());
+        Assert.Equal(
+            "active-engineering-baseline",
+            document.RootElement.GetProperty("freezeStatus").GetString());
     }
 
     [Fact]
-    public void Manifest_candidate_freeze_conditions_require_prd_sad_and_site_signoff()
+    public void Manifest_release_conditions_are_machine_verifiable_and_fail_closed()
     {
         using JsonDocument document = OpenManifest();
-        var conditions = document.RootElement.GetProperty("freezeConditions")
+        var conditions = document.RootElement.GetProperty("releaseConditions")
             .EnumerateArray()
             .Select(item => item.GetString()!)
             .ToArray();
 
-        Assert.Contains("PRD/SAD approval", conditions);
-        Assert.Contains(
-            "SITE-001~016 sign-off for SITE-dependent contracts",
-            conditions);
+        Assert.Contains("Full verification PASS", conditions);
+        Assert.Contains("Production-blocking items in tbc-register.json closed", conditions);
+        Assert.DoesNotContain(conditions, item => item.Contains("approval", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(conditions, item => item.Contains("sign-off", StringComparison.OrdinalIgnoreCase));
         var candidateDate = document.RootElement.GetProperty("candidateDate").GetString();
         Assert.False(string.IsNullOrWhiteSpace(candidateDate));
     }
@@ -87,6 +89,26 @@ public sealed class ContractManifestTests
 
         Assert.Equal("SITE-001..SITE-016", siteContract.GetProperty("canonicalIds").GetString());
         Assert.Equal("TODO_SITE_CONFIRMATION", siteContract.GetProperty("status").GetString());
+        Assert.Equal("tbc-register.json", siteContract.GetProperty("tbcRegister").GetString());
+    }
+
+    [Fact]
+    public void Manifest_uses_stable_canonical_source_paths()
+    {
+        using JsonDocument document = OpenManifest();
+        var paths = document.RootElement.GetProperty("sourceDocuments")
+            .EnumerateArray()
+            .Select(item => item.GetProperty("path").GetString()!)
+            .ToArray();
+
+        Assert.Equal(5, paths.Length);
+        Assert.Contains("../docs/product/prd.md", paths);
+        Assert.Contains("../docs/product/features/recipe.md", paths);
+        Assert.Contains("../docs/architecture/sad.md", paths);
+        Assert.Contains("../docs/architecture/core-business.md", paths);
+        Assert.Contains("../docs/architecture/device-communication.md", paths);
+        Assert.All(document.RootElement.GetProperty("sourceDocuments").EnumerateArray(),
+            item => Assert.Equal("active", item.GetProperty("status").GetString()));
     }
 
     [Fact]

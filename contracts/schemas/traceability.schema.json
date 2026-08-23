@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://domec.example/dps/traceability.schema.json",
+  "title": "DPS Requirement Traceability",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "traceabilityVersion", "updatedAt", "canonicalSources", "entries"],
+  "properties": {
+    "$schema": { "type": "string", "minLength": 1 },
+    "schemaVersion": { "const": "1.0.0" },
+    "traceabilityVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "updatedAt": { "type": "string", "format": "date" },
+    "canonicalSources": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "requirementIds", "canonicalSources", "implementationEvidence", "verificationEvidence", "tbcIds", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^TRACE-[A-Z0-9-]+$" },
+          "requirementIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+          "canonicalSources": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+          "implementationEvidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+          "verificationEvidence": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+          "tbcIds": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+          "status": { "enum": ["Partial", "Implemented", "Verified", "BlockedTbc", "BlockedEnvironment"] }
+        }
+      }
+    }
+  }
+}
