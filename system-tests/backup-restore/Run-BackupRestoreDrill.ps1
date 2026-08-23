@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    DPS 双库 Backup/Restore 演练脚本（Phase 0 Backup/Restore Gate 第 2.3 节）。
+    DPS 双库 Backup/Restore 演练脚本。
 
 .DESCRIPTION
     执行一次完整的 Backup/Restore 演练：

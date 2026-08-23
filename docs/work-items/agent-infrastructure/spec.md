@@ -2,7 +2,7 @@
 documentId: DPS-WI-AGENT-INFRASTRUCTURE
 title: Agent 基础设施与文档表达体系收敛
 version: 1.0.0
-status: Active
+status: Completed
 canonical: false
 ---
 
@@ -32,7 +32,7 @@ flowchart LR
 - `docs/engineering/document-style.md` 与 `docs/engineering/agent-workflow.md`。
 - 现有源码、Migration、测试和构建脚本仅作为当前状态证据。
 
-## Current → Target
+## 当前状态与目标状态
 
 | 范围 | Current | Target |
 |---|---|---|
@@ -50,7 +50,7 @@ flowchart LR
 - 新增 PowerShell 5.1/7 兼容的本地验证与打包门禁。
 - 删除已迁移的重复历史、人工治理和任务包资料。
 
-## Non-goals
+## 非目标
 
 - 不修改业务 Runtime、数据库行为或设备通信实现。
 - 不改变现有 HTTP/API/Realtime wire contract。

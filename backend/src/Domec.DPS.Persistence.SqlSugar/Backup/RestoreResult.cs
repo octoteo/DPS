@@ -33,7 +33,7 @@ public enum RestoreCheckStatus
 }
 
 /// <summary>
-/// 完整 Restore 校验结果，对应 Phase 0 Backup/Restore Gate 第 2.3 节 6 项校验。
+/// 完整 Restore 校验结果，对应 Backup/Restore Gate 的六项校验。
 /// </summary>
 public sealed record RestoreResult
 {

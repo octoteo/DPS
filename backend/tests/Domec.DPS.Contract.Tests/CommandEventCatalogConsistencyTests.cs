@@ -59,7 +59,7 @@ public sealed class CommandEventCatalogConsistencyTests
     /// <summary>
     /// Closed Catalog of Error Codes that may appear in Problem Details <c>code</c> extensions.
     /// Adding a new code requires updating this Catalog, the ApiExceptionHandler/Endpoint mappings
-    /// and the Phase 0 traceability matrix in the same change.
+    /// and the machine traceability contract in the same change.
     /// </summary>
     private static readonly HashSet<string> ExpectedErrorCodes =
         new(StringComparer.Ordinal)

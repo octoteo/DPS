@@ -1,17 +1,42 @@
-# ADR-0002：SqlSugar 业务库与 ASP.NET Core Identity 分库
+---
+documentId: ADR-0002
+title: 生产持久化与身份分库
+version: 1.0.0
+status: Accepted
+canonical: true
+documentType: architecture-decision
+---
 
-- 状态：Accepted
-- 日期：2026-08-11
+# ADR-0002：生产持久化与身份分库
+
+## 决策摘要图
+
+```mermaid
+flowchart LR
+    Runtime[生产 Runtime] --> Writer[Single Writer]
+    Writer --> Prod[(production.db)]
+    Identity[ASP.NET Core Identity] --> IdentityDb[(identity.db)]
+    Runtime --> Audit[Audit Contract]
+    Identity --> Audit
+```
+
+| 中文概念 | Code / API 映射 | 含义 |
+|---|---|---|
+| 生产数据库 | `production.db` | 业务与 Runtime 事实 |
+| 身份数据库 | `identity.db` | 用户、角色、Claims 与 Session |
+| 单一写入者 | `Single Writer` | 串行提交生产写入 |
 
 ## 决策
 
-- 业务与 Runtime 数据使用 SqlSugar + SQLite，数据库文件为 `dps.db`。
-- 用户、角色、Claims、Lockout、Security Stamp 使用 ASP.NET Core Identity + EF Core SQLite，数据库文件为 `identity.db`。
-- 两个数据库不执行跨库事务；审计事件通过明确的 Application Contract 关联 `UserId`、`CommandId` 和 `CorrelationId`。
+- 业务与 Runtime 数据使用 SqlSugar + SQLite。
+- 用户、角色、Claims、Lockout 与 Security Stamp 使用 ASP.NET Core Identity + EF Core SQLite。
+- 两个数据库不执行跨库事务；审计通过 `UserId`、`CommandId` 与 `CorrelationId` 关联。
 
 ## 生产约束
 
-- 生产环境禁止启动时 Auto CodeFirst。
-- Schema 通过有版本、Checksum、Dry Run、Backup 和 Rollback 说明的 Migration 执行。
-- `dps.db` 的生产写入必须进入 Single Writer/ProductionCoordinator。
-- Identity 不开放 Public Registration，不内置默认密码；安装器创建一次性管理员并强制首次改密。
+| 约束 | 门禁 |
+|---|---|
+| Schema | 禁止启动时 Auto CodeFirst；必须使用版本化 Migration |
+| Migration | 必须包含 Checksum、Dry Run、Backup 与 Rollback 说明 |
+| 生产写入 | 必须经过 Single Writer / Production Coordinator |
+| 初始化身份 | 不开放 Public Registration，不内置默认密码 |

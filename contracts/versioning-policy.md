@@ -1,148 +1,170 @@
+---
+documentId: DPS-CONTRACT-VERSIONING
+title: DPS Contract 版本与兼容策略
+version: 1.1.0
+status: Active
+canonical: true
+documentType: contract-policy
+---
+
 # DPS Contract 版本与兼容策略
 
-- Policy Version：`1.0.0`
-- 状态：Active engineering baseline
-- 适用范围：HTTP API、SignalR、Bootstrap/Snapshot、Command、Problem Details、数据库 Schema、SITE Contract 与发布包。
+## 一页版本流
 
-## 版本轴
+```mermaid
+flowchart LR
+    Author[DTO / Schema Authoring] --> Generate[生成 OpenAPI / Realtime Schema]
+    Generate --> Diff[Compatibility Diff]
+    Diff --> Test[Contract Test]
+    Test --> Trace[Manifest / Traceability]
+    Trace --> Gate[TBC / Release Gate]
+    Gate -->|通过| Publish[发布]
+    Gate -->|阻断| Blocked[BLOCKED_TBC / FAIL]
+```
 
-| 版本 | 语义 |
+| 中文概念 | Code / API 映射 | 语义 |
+|---|---|---|
+| 发布身份 | `ReleaseId` | 同一包内 Server、HMI 与 Updater 的不可变 Build Identity |
+| API 合同版本 | `apiContractVersion` | HTTP payload 与行为兼容性 |
+| 实时合同版本 | `realtimeContractVersion` | SignalR Envelope 与 Event 兼容性 |
+| 生产数据库版本 | `dpsSchemaVersion` | 生产数据库 Migration 版本 |
+| 身份数据库版本 | `identitySchemaVersion` | `identity.db` Migration 版本 |
+| 现场合同版本 | `siteContractVersion` | 现场配置 Revision 与 Hash |
+
+适用范围包括 HTTP API、SignalR、Bootstrap/Snapshot、Command、Problem Details、数据库 Schema、SITE Contract 与发布包。
+
+## 版本语义
+
+| 变化 | SemVer | 示例 |
+|---|---|---|
+| 删除或改名字段、改变类型/单位/状态机、删除 Event 或 endpoint | Major | `2.x → 3.0` |
+| 新增可选字段、Event Type、endpoint 或兼容枚举值 | Minor | `2.0 → 2.1` |
+| 仅说明、错误文案或 Schema 注释 | Patch | `2.0.0 → 2.0.1` |
+| 可迭代草案 | `-draft.N` | 每次同步 Manifest、Traceability 与 Test |
+| 工程候选 | `-candidate` | 破坏性变更仍必须形成新版本 |
+
+候选提升为稳定版本必须满足 Schema/Test、兼容性 Diff、Snapshot/Realtime、Manifest、阻断 TBC 与可复现 Evidence 门禁。
+
+## HTTP API 规则
+
+API Major 进入 route `/api/v1`。Minor/Patch 通过 Manifest、Bootstrap 与 OpenAPI 标识。
+
+| 项目 | Contract |
 |---|---|
-| Product Version | 产品功能版本 |
-| `ReleaseId` | 同一发布包内 Server/HMI/Updater 的不可变 Build Identity |
-| API Contract Version | HTTP payload 与行为兼容性 |
-| Realtime Contract Version | SignalR Envelope/Event 兼容性 |
-| DPS Schema Version | `dps.db` Migration 版本 |
-| Identity Schema Version | `identity.db` Migration 版本 |
-| SITE Contract Version | 版本化现场参数与配置 Hash |
+| JSON 字段 | `camelCase` |
+| 时间 | UTC ISO 8601 / RFC 3339 |
+| 单位 | 重量、长度、角度显式携带单位 |
+| DTO | 不暴露 Domain、ORM、Identity 或协议 SDK 类型 |
+| 枚举 | 稳定字符串；发布后不得改名或复用 |
+| 并发 | `version` + `expectedVersion` 或等价 ETag |
+| 历史查询 | 必须分页 |
 
-## SemVer
+失败使用 `application/problem+json`，稳定字段为 `code`、`correlationId`、`fieldErrors`、`disabledReason` 与 `recoveryHint`。程序只按 `code` 分支，不依赖本地化文案。
 
-- Major：删除/改名字段、改变类型或单位、收紧既有有效值、改变状态机语义、删除 Event/endpoint。
-- Minor：新增可选字段、Event Type、endpoint 或兼容枚举值。
-- Patch：不改变机器语义的说明、错误文案和 Schema 注释修正。
-- `-draft.N`：仍可迭代；每次变更同步 Manifest、Traceability 与 Contract Test。
-- `-candidate`：工程候选；兼容性约束等同已发布版本，破坏性变更必须形成新版本。
+## Command 生命周期
 
-从 `2.0.0-candidate` 提升为 `2.0.0` 必须满足：Schema/Test 全绿、兼容性 Diff 可接受、Snapshot/Realtime 语义确定、Manifest 同步、阻断 TBC 关闭。是否提升由可复现 Evidence 决定，不依赖会议或签字状态。
-
-## HTTP API
-
-API Major 固定进入 route `/api/v1`。Minor/Patch 通过 Manifest、Bootstrap 和 OpenAPI 标识。
-
-- JSON 字段使用 `camelCase`。
-- 时间使用 UTC ISO 8601/RFC 3339；HMI 本地化显示。
-- 重量、长度、角度必须明确单位。
-- DTO 不暴露 Domain、SqlSugar、EF Identity 或协议 SDK 类型。
-- 枚举序列化为稳定字符串；已发布值不得改名或复用。
-- 并发资源携带 `version`，写入使用 `expectedVersion` 或等价 ETag。
-- 历史查询必须分页。
-
-失败使用 `application/problem+json`：
-
-```text
-code
-correlationId
-fieldErrors?
-disabledReason?
-recoveryHint?
+```mermaid
+stateDiagram-v2
+    [*] --> Requested
+    Requested --> Validating
+    Validating --> Accepted
+    Validating --> Rejected
+    Accepted --> Executing
+    Executing --> Completed
+    Executing --> Failed
+    Executing --> TimedOut
+    Executing --> Cancelled
+    Executing --> Unknown
+    Unknown --> Reconciling
+    Reconciling --> Completed
+    Reconciling --> Failed
 ```
 
-`code` 是机器 Contract；`title/detail` 可本地化，不用于程序分支。
+| 规则 | 结果 |
+|---|---|
+| 相同 `commandId`、主体与 canonical payload | 返回已有状态，不重复业务效果 |
+| 相同 `commandId` 但主体、类型或 payload 不同 | `409 CommandIdPayloadMismatch` |
+| 旧 `expectedVersion` | `409 VersionConflict` |
+| HTTP `202` | 只表示命令已持久化接收 |
+| `Unknown` | 必须查询与对账，不自动解释为成功或失败 |
 
-## Command Contract
-
-```text
-commandId
-expectedVersion?
-reason?
-clientTimestamp
-payload
-```
-
-Application Command 状态：
-
-```text
-Requested → Validating → Accepted → Executing
-→ Completed / Rejected / Failed / TimedOut / Cancelled / Unknown
-```
-
-`Queued`、`Sending`、`ProtocolSucceeded`、`ProtocolRejected` 与 `ConnectionLost` 是 Transport 状态，不等于机械完成。
-
-- 相同 `commandId`、主体和 canonical payload 返回已有状态，不重复业务效果。
-- 相同 `commandId` 但主体、类型或 payload 不同，返回 `409 CommandIdPayloadMismatch`。
-- 旧 `expectedVersion` 返回 `409 VersionConflict`。
-- HTTP `202` 只表示命令已持久化接收。
-- `Unknown` 必须进入查询/对账，不能自动解释为成功或失败。
+`Queued`、`Sending`、`ProtocolSucceeded`、`ProtocolRejected` 与 `ConnectionLost` 是 Transport 状态，不是机械完成。
 
 ## Session 与再认证
 
-- Workstation Lock 是 Server-signed Cookie claim，不是 Pinia、DOM 或 LocalStorage 事实。
-- Locked Session 阻断 Snapshot、Hub negotiation、Query、Command 与 Reauthenticate；Logout/Unlock 保持可达。
-- Unlock 使用当前用户密码并复用 Identity lockout；成功后重建 Cookie，不继承旧近期再认证。
-- 高风险 endpoint 同时要求权限、`DPS.RecentReauthentication`、Reason 和业务门禁。
+| 场景 | 行为 |
+|---|---|
+| Workstation Lock | 服务端持久化 Session 事实，不依赖 Pinia、DOM 或 LocalStorage |
+| Locked Session | 阻断 Snapshot、Hub negotiation、Query、Command 与 Reauthenticate |
+| Logout / Unlock | 保持可达；Unlock 复用 Identity lockout |
+| Unlock 成功 | 重建 Cookie，不继承旧近期再认证 |
+| 高风险 endpoint | 同时要求权限、`DPS.RecentReauthentication`、Reason 与业务门禁 |
 
-## Realtime Contract
+## Realtime 合同
 
-Hub 是 `/hubs/runtime`，客户端方法是 `RuntimeEvent`。统一 Envelope：
-
-```text
-serverEpoch
-snapshotVersion
-streamSeq
-occurredAt
-type
-data
+```mermaid
+sequenceDiagram
+    participant H as HMI
+    participant B as Bootstrap API
+    participant R as Runtime Hub
+    participant S as Snapshot API
+    H->>B: 获取 ReleaseId / Contract / serverEpoch
+    H->>R: 连接并开始缓冲
+    H->>S: 获取 Snapshot
+    S-->>H: snapshotVersion + lastStreamSeq
+    R-->>H: RuntimeEvent(streamSeq)
+    H->>H: 丢弃旧序列并连续回放
 ```
 
-- `serverEpoch` 在 Server Runtime 每次启动时变化。
-- `streamSeq` 在同一 Epoch 内严格单调递增。
-- Snapshot 携带完成时的最后序列。
-- 断线、缺号、乱序、Epoch 或 `ReleaseId` 变化后重新 Bootstrap/Snapshot。
-- Event 只在业务事务 commit 后发布；SignalR 失败不回滚业务事实。
+统一 Envelope 包含 `serverEpoch`、`snapshotVersion`、`streamSeq`、`occurredAt`、`type` 与 `data`。
+
+| 条件 | 客户端动作 |
+|---|---|
+| 同一 Epoch | `streamSeq` 严格单调递增 |
+| 断线、缺号或乱序 | 重新 Bootstrap/Snapshot |
+| `serverEpoch` 或 `ReleaseId` 变化 | 丢弃旧基线并完整重建 |
+| Event 发布失败 | 不回滚已提交业务事实；Realtime 进入 Unready |
 
 Snapshot 与 Hub 必须使用“先连接并缓冲”或 `afterStreamSeq` Replay，禁止无 Buffer/Replay 的有缺口衔接。
 
 ## Release 与数据库
 
-- Server、HMI、Updater Manifest 的 `ReleaseId` 必须相同。
-- HMI Bootstrap 同时校验 `ReleaseId` 和 Contract Major。
-- 不一致时进入 `VersionMismatch`，阻断高风险和依赖实时状态的 Command。
-- `index.html` 使用 no-cache，Hash Asset 可 immutable cache；禁止 PWA Service Worker。
-- `dps.db` 与 `identity.db` 分别维护 SchemaVersion 和 Migration History。
-- 禁止 Production 启动时 Auto CodeFirst。
-- Migration 记录版本、Checksum、前置版本、Dry Run、Backup 与回滚语义。
-- 两库没有分布式事务；跨库 Projection 使用显式 Outbox/补偿和可观察状态。
-- Backup Manifest 记录两库 Hash、SchemaVersion、`ReleaseId` 与 BackupEpoch。
+| 领域 | 规则 |
+|---|---|
+| 发布包 | Server、HMI、Updater 的 `ReleaseId` 必须相同 |
+| 版本不一致 | 进入 `VersionMismatch`，阻断高风险或依赖实时状态的 Command |
+| Web Cache | `index.html` no-cache；Hash Asset 可 immutable；禁止 PWA Service Worker |
+| Migration | 禁止 Production Auto CodeFirst；记录版本、Checksum、前置版本、Dry Run、Backup 与回滚 |
+| 双库 | 不做分布式事务；跨库 Projection 使用 Outbox/补偿与可观察状态 |
+| Backup | Manifest 记录两库 Hash、SchemaVersion、`ReleaseId` 与 BackupEpoch |
 
-## SITE Contract
+## 现场事实合同（SITE Contract）
 
-现场事实统一使用 `SITE-001`～`SITE-016`。未知值保持 `TODO_SITE_CONFIRMATION`、`Unconfigured` 或 `Unknown`；演示 IP、Port、NodeId、重量、公差、坐标与厂商命令不得成为 Production Default。
+现场事实使用 `SITE-001..SITE-021`，安全偏离使用 `SEC-RISK-*`，环境证据使用 `ENV-*`。未知值保持 `TODO_SITE_CONFIRMATION`、`Unconfigured` 或 `Unknown`。
 
-现场事实变化必须形成新版本，重新生成配置 Snapshot/Hash，执行 Binding 校验和受影响测试，再受控激活。状态与发布影响由 `tbc-register.json` 管理。
+演示 IP、Port、NodeId、重量、公差、坐标与厂商命令不得成为 Production Default。现场事实变化必须形成新版本、配置 Snapshot/Hash、Binding 校验和受影响测试。
 
-## Change workflow
+状态、别名、发布影响与 Evidence 要求由 [TBC Register](tbc-register.json) 管理。
 
-Contract 变更在同一 Change 中完成：
+## 变更工作流
 
-1. 更新 Authoring DTO/Schema。
+1. 更新 Authoring DTO 或 Schema。
 2. 更新 `contract-manifest.json`。
-3. 生成 OpenAPI/Realtime Schema。
-4. 执行兼容性 Diff。
-5. 更新前端生成类型。
-6. 更新 Contract Test。
-7. 更新 `traceability.json`。
-8. 记录 `ReleaseId` 兼容策略。
-9. 涉及现场事实时更新 `tbc-register.json` 和版本化配置。
+3. 生成 OpenAPI、Realtime Schema 与前端类型。
+4. 执行 Compatibility Diff 与 Contract Test。
+5. 更新 `traceability.json` 和 `ReleaseId` 兼容策略。
+6. 涉及现场事实时更新 `tbc-register.json` 与版本化配置。
 
-## Release gate
+## 发布门禁
 
-以下任一成立时不得发布 Production：
+| 阻断条件 | 状态 |
+|---|---|
+| Command、Payload、Error 或 Event Catalog 不闭合 | `FAIL` |
+| Snapshot/Realtime 无缺口语义未实现 | `FAIL` |
+| Schema 未生成或 Contract Test 失败 | `FAIL` |
+| Production TBC 开放 | `BLOCKED_TBC` |
+| 演示值绕过未配置状态 | `FAIL` |
+| `SEC-RISK-001` 补偿控制 Evidence 缺失 | `BLOCKED_ENVIRONMENT` |
+| 双数据库、Migration、Backup 或 Rollback 门禁失败 | `FAIL` |
 
-- Command/Payload/Error/Event Catalog 不闭合。
-- Snapshot/Realtime 无缺口语义未实现。
-- OpenAPI/Realtime Schema 未生成或 Contract Test 失败。
-- Production 阻断 TBC 仍开放。
-- 实现使用演示值绕过 `TODO_SITE_CONFIRMATION`。
-- `SEC-RISK-001` 补偿控制 Evidence 缺失。
-- 双数据库、迁移、Backup 或 rollback 门禁失败。
+机器入口见 [Contract Manifest](contract-manifest.json) 与 [Traceability](traceability.json)。

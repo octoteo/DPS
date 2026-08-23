@@ -1,7 +1,7 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.0.0",
+  "traceabilityVersion": "1.1.0",
   "updatedAt": "2026-08-24",
   "canonicalSources": [
     "docs/product/prd.md",
@@ -12,107 +12,82 @@
   ],
   "entries": [
     {
-      "id": "TRACE-ARCH-BOUNDARY",
-      "requirementIds": ["TECH-001", "TECH-002", "TECH-006", "TECH-007"],
-      "canonicalSources": ["docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain/Domec.DPS.Domain.csproj", "backend/src/Domec.DPS.Application/Domec.DPS.Application.csproj", "backend/src/Domec.DPS.Server/Domec.DPS.Server.csproj"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj"],
-      "tbcIds": [],
-      "status": "Verified"
-    },
-    {
       "id": "TRACE-MATERIAL-CAPABILITY",
-      "requirementIds": ["MAT-001..006", "MAT-010", "CAP-001..007"],
+      "requirementIds": ["MAT-001..010", "CAP-001..008"],
       "canonicalSources": ["docs/product/prd.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain/Domec.DPS.Domain.csproj", "frontend/src"],
-      "verificationEvidence": ["frontend/tests/component/materials-view.spec.ts", "frontend/tests/component/capabilities-view.spec.ts"],
-      "tbcIds": ["SITE-007"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Application", "frontend/src"],
+      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "tbcIds": ["SITE-007", "SITE-010"],
       "status": "BlockedTbc"
     },
     {
       "id": "TRACE-RECIPE",
-      "requirementIds": ["RCP-001..016"],
-      "canonicalSources": ["docs/product/features/recipe.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain/Domec.DPS.Domain.csproj", "backend/src/Domec.DPS.Application/Domec.DPS.Application.csproj"],
-      "verificationEvidence": ["backend/tests"],
-      "tbcIds": ["SITE-008", "SITE-009"],
-      "status": "Partial"
+      "requirementIds": [
+        "RCP-001..016",
+        "RCP-CORE-001..008",
+        "RCP-COORD-001..008",
+        "RCP-LAYOUT-001..007",
+        "RCP-LABEL-001..004",
+        "RCP-AUTO-001..006",
+        "RCP-PUB-001..004",
+        "RCP-RUN-001..004",
+        "RCP-VAL-001..003",
+        "RCP-GOV-001..003"
+      ],
+      "canonicalSources": ["docs/product/prd.md", "docs/product/features/recipe.md"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Application", "frontend/src"],
+      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "tbcIds": ["SITE-001", "SITE-008", "SITE-009"],
+      "status": "BlockedTbc"
     },
     {
       "id": "TRACE-BATCH-PALLET",
-      "requirementIds": ["BAT-001..003", "PAL-001..007"],
+      "requirementIds": ["BAT-001..003", "PAL-001..009"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain/Domec.DPS.Domain.csproj", "backend/src/Domec.DPS.Persistence.SqlSugar/Domec.DPS.Persistence.SqlSugar.csproj"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Persistence.SqlSugar"],
       "verificationEvidence": ["backend/tests"],
       "tbcIds": ["SITE-006", "SITE-009"],
-      "status": "Partial"
+      "status": "BlockedTbc"
+    },
+    {
+      "id": "TRACE-BOX-FLOW",
+      "requirementIds": ["BOX-001..005"],
+      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Runtime"],
+      "verificationEvidence": ["backend/tests", "system-tests/device-simulation"],
+      "tbcIds": ["SITE-004", "SITE-010", "SITE-017"],
+      "status": "BlockedTbc"
     },
     {
       "id": "TRACE-S1-INSPECTION",
-      "requirementIds": ["INS-001..010"],
+      "requirementIds": ["INS-001..013"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Runtime/Domec.DPS.Runtime.csproj", "backend/src/Domec.DPS.Communication.Runtime/Domec.DPS.Communication.Runtime.csproj"],
-      "verificationEvidence": ["system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
-      "tbcIds": ["SITE-001", "SITE-002", "SITE-003", "SITE-004"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Runtime", "backend/src/Domec.DPS.Communication.Runtime"],
+      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
+      "tbcIds": ["SITE-001", "SITE-002", "SITE-003", "SITE-004", "SITE-012", "SITE-017"],
       "status": "BlockedTbc"
     },
     {
       "id": "TRACE-S2-ROUTING",
       "requirementIds": ["RTE-001..007"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Runtime/Domec.DPS.Runtime.csproj"],
-      "verificationEvidence": ["system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Runtime"],
+      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
       "tbcIds": ["SITE-003", "SITE-004", "SITE-005"],
       "status": "BlockedTbc"
     },
     {
       "id": "TRACE-PICK-PLACE",
-      "requirementIds": ["PLZ-001..008", "ROB-001..004"],
+      "requirementIds": ["PLZ-001..008", "ROB-001..002"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain/Domec.DPS.Domain.csproj", "backend/src/Domec.DPS.Runtime/Domec.DPS.Runtime.csproj"],
-      "verificationEvidence": ["system-tests/crash-point/Run-CrashPointTests.ps1", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
-      "tbcIds": ["SITE-003", "SITE-006", "ENV-HIL-001"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Runtime"],
+      "verificationEvidence": ["backend/tests", "system-tests/crash-point", "system-tests/device-simulation"],
+      "tbcIds": ["SITE-003", "SITE-006", "SITE-008", "SITE-019", "ENV-HIL-001"],
       "status": "BlockedTbc"
-    },
-    {
-      "id": "TRACE-DEVICE-COMMUNICATION",
-      "requirementIds": ["TCP-001..006", "PLC-CONTRACT", "DEVICE-DIAGNOSTICS"],
-      "canonicalSources": ["docs/architecture/device-communication.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Communication.Runtime/Domec.DPS.Communication.Runtime.csproj"],
-      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
-      "tbcIds": ["SITE-002", "SITE-003", "SITE-012", "ENV-HIL-001"],
-      "status": "BlockedTbc"
-    },
-    {
-      "id": "TRACE-COMMAND-REALTIME",
-      "requirementIds": ["API-001..008", "RTM-001..007"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Server/Domec.DPS.Server.csproj", "frontend/src"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Contract.Tests/Domec.DPS.Contract.Tests.csproj", "frontend/tests/unit/command-client.spec.ts", "frontend/tests/integration/realtime-coordinator.spec.ts"],
-      "tbcIds": [],
-      "status": "Verified"
-    },
-    {
-      "id": "TRACE-SECURITY",
-      "requirementIds": ["SEC-001..014", "NFR-SEC-001..003"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md", "docs/adr/0003-lan-http-security-deviation.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Server/Domec.DPS.Server.csproj", "backend/src/Domec.DPS.Identity"],
-      "verificationEvidence": ["backend/tests", "frontend/tests/unit/command-gates.spec.ts"],
-      "tbcIds": ["SEC-RISK-001", "SITE-014"],
-      "status": "BlockedTbc"
-    },
-    {
-      "id": "TRACE-PERSISTENCE-RECOVERY",
-      "requirementIds": ["REC-001..009", "BAK-001..004", "NFR-REL-001..005"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Persistence.SqlSugar/Domec.DPS.Persistence.SqlSugar.csproj", "backend/src/Domec.DPS.Runtime/Domec.DPS.Runtime.csproj"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj", "system-tests/crash-point/Run-CrashPointTests.ps1", "system-tests/backup-restore/Run-BackupRestoreDrill.ps1"],
-      "tbcIds": ["ENV-SITE-ACCEPTANCE-001"],
-      "status": "Implemented"
     },
     {
       "id": "TRACE-HMI",
-      "requirementIds": ["HMI-001..016", "UI2D-001..007", "UI3D-001..006"],
+      "requirementIds": ["HMI-001..016", "UI2D-001..008", "UI3D-001..006", "MIG-UI-001..005"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
       "implementationEvidence": ["frontend/src"],
       "verificationEvidence": ["frontend/tests"],
@@ -120,11 +95,48 @@
       "status": "Partial"
     },
     {
-      "id": "TRACE-RELEASE-STABILITY",
-      "requirementIds": ["UPD-001..007", "NFR-STAB-001", "NFR-RES-001..002"],
+      "id": "TRACE-MULTI-TERMINAL-SECURITY",
+      "requirementIds": ["MTHMI-001..012", "SEC-001..020", "NFR-RC-001..007", "NFR-SEC-001..003"],
+      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md", "docs/adr/0003-lan-http-security-deviation.md"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Server", "backend/src/Domec.DPS.Identity", "frontend/src"],
+      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "tbcIds": ["SEC-RISK-001", "SITE-014", "SITE-018", "SITE-019", "SITE-020", "SITE-021"],
+      "status": "BlockedTbc"
+    },
+    {
+      "id": "TRACE-PERSISTENCE-RECOVERY",
+      "requirementIds": ["BAK-001..005", "NFR-DATA-001", "NFR-REL-001..005", "NFR-RES-001..002"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["deploy", "eng"],
-      "verificationEvidence": ["system-tests/long-run/Run-LongRunTest.ps1", "system-tests/crash-point/FT-008-upgrade-interruption.ps1"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Persistence.SqlSugar", "backend/src/Domec.DPS.Runtime"],
+      "verificationEvidence": ["backend/tests/Domec.DPS.Persistence.IntegrationTests", "system-tests/crash-point", "system-tests/backup-restore"],
+      "tbcIds": ["SITE-015", "ENV-AVAILABILITY-001", "ENV-SITE-ACCEPTANCE-001"],
+      "status": "BlockedEnvironment"
+    },
+    {
+      "id": "TRACE-DEVICE-COMMUNICATION",
+      "requirementIds": ["TCP-NEW-001..004"],
+      "canonicalSources": ["docs/product/prd.md", "docs/architecture/device-communication.md"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Communication.Runtime"],
+      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
+      "tbcIds": ["SITE-002", "SITE-003", "SITE-012", "SITE-017", "ENV-HIL-001"],
+      "status": "BlockedTbc"
+    },
+    {
+      "id": "TRACE-RELEASE-QUALITY",
+      "requirementIds": [
+        "UPD-001..008",
+        "MIG-DATA-001..007",
+        "NFR-COMP-001..002",
+        "NFR-MNT-001..002",
+        "NFR-OBS-001..002",
+        "NFR-PERF-001..004",
+        "NFR-SAFE-001..002",
+        "NFR-STAB-001",
+        "NFR-UX-001..003"
+      ],
+      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
+      "implementationEvidence": ["backend", "frontend", "deploy", "eng"],
+      "verificationEvidence": ["backend/tests", "frontend/tests", "system-tests"],
       "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001"],
       "status": "BlockedEnvironment"
     }

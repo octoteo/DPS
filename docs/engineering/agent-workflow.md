@@ -4,6 +4,7 @@ title: DPS Agent 工作流
 version: 1.0.0
 status: Active
 canonical: true
+documentType: engineering-workflow
 ---
 
 # DPS Agent 工作流

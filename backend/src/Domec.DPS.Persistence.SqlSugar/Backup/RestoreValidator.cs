@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Domec.DPS.Persistence.SqlSugar.Backup;
 
 /// <summary>
-/// Restore 后校验服务，实现 Phase 0 Backup/Restore Gate 第 2.3 节 6 项校验。
+/// Restore 后校验服务，实现 Backup/Restore Gate 的六项校验。
 /// 校验必须在 Maintenance/受控停机期间执行；不修改数据库内容。
 /// </summary>
 public sealed partial class RestoreValidator

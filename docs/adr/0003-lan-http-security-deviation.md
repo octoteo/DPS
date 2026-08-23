@@ -1,25 +1,42 @@
+---
+documentId: ADR-0003
+title: LAN HTTP 安全偏离
+version: 1.0.0
+status: AcceptedWithRisk
+canonical: true
+documentType: architecture-decision
+---
+
 # ADR-0003：LAN HTTP 安全偏离
 
-- 状态：Accepted with Risk
-- 工程状态：`Accepted`，机器登记见 `contracts/tbc-register.json`
-- 风险编号：SEC-RISK-001
-- 日期：2026-08-11
+## 决策摘要图
+
+```mermaid
+flowchart LR
+    Client[隔离 LAN 客户端] -->|HTTP| DPS[DPS Server]
+    Risk[SEC-RISK-001] --> Gate[Release Gate]
+    Controls[补偿控制] --> Gate
+    Gate -->|证据不足| Blocked[保持风险可见]
+```
+
+| 中文概念 | Code / API 映射 | 含义 |
+|---|---|---|
+| 安全偏离 | `SEC-RISK-001` | LAN HTTP 与 HTTPS P0 的明确冲突 |
+| 补偿控制 | `Compensating Controls` | VLAN、Firewall、Anti-forgery、Audit 与 Interlock |
+| 发布门禁 | `Release Gate` | 验证偏离状态与所需 Evidence |
 
 ## 决策
 
-现场客户端允许在隔离 LAN 内通过 HTTP 访问 DPS，远端与本机在相同 RBAC 权限下拥有相同功能。不采用 mTLS、Device Trust、Control Lease 或物理使能作为平台级前置条件。
+现场客户端允许在隔离 LAN 内通过 HTTP 访问 DPS。该决定不代表 HTTP 满足 HTTPS、终端可信或传输机密性要求。
 
-## 已知风险
+## 风险与补偿控制
 
-HTTP 无法保护登录凭据、Cookie、命令内容和设备状态的机密性与完整性。离线网络本身不能防止同网段监听、篡改、Session Hijack 或恶意终端接入。因此该决定与 PRD/SAD 的 HTTPS P0 要求冲突，发布证据必须明确标记，不得宣称通过该门禁。
+| 风险 | 最低控制 |
+|---|---|
+| 凭据、Cookie 与命令可被监听或篡改 | 独立 OT VLAN 与 Firewall allowlist |
+| 恶意终端接入 | RBAC、Anti-forgery、审计与 Server/PLC Interlock |
+| Session Hijack | HttpOnly、SameSite=Strict，并持续披露 HTTP 无法启用 Secure |
+| Manual/Jog 失联 | Server Hold Watchdog 与断线 Stop |
+| 后续收敛 | 保留切换同源 HTTPS 的部署能力 |
 
-## 最低补偿控制
-
-- 独立 OT VLAN，不与办公网或互联网路由互通。
-- Firewall 仅允许配置清单中的客户端地址访问服务器端口。
-- Cookie 使用 HttpOnly、SameSite=Strict；HTTP 模式无法启用 Secure，必须在风险报告中持续可见。
-- 所有副作用使用 Anti-forgery、RBAC、`commandId`、`expectedVersion`、审计和 Server/PLC Interlock。
-- Manual/Jog 仍要求 Server Hold Watchdog，并在连接丢失时自动 Stop。
-- 保留切换同源 HTTPS 的配置与部署能力。
-
-补偿控制的必需 Evidence 由 `contracts/tbc-register.json` 中 `SEC-RISK-001` 定义，并由 Release gate 校验。
+`SEC-RISK-001` 的状态与 Evidence 要求由 [TBC Register](../../contracts/tbc-register.json) 管理。不得因为软件测试通过而宣称该安全门禁已关闭。

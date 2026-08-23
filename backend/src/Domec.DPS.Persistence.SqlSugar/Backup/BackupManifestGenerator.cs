@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Domec.DPS.Persistence.SqlSugar.Backup;
 
 /// <summary>
-/// 生成双库 Backup Manifest（Phase 0 Backup/Restore Gate 第 2.3 节）。
+/// 生成双库 Backup Manifest，供 Backup/Restore Gate 复验。
 /// 该类只读取两个 SQLite 文件并计算 SHA256/SchemaVersion，不做跨库原子保证。
 /// </summary>
 public sealed partial class BackupManifestGenerator

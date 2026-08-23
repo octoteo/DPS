@@ -1,27 +1,43 @@
-# ADR-0006：Realtime Outbox Delivery 纳入 ServiceReady
+---
+documentId: ADR-0006
+title: Realtime 交付就绪
+version: 1.0.0
+status: Accepted
+canonical: true
+documentType: architecture-decision
+---
 
-- 状态：Accepted
-- 日期：2026-08-11
+# ADR-0006：Realtime 交付就绪
+
+## 决策摘要图
+
+```mermaid
+flowchart LR
+    Outbox[Realtime Outbox] --> Dispatcher[Dispatcher]
+    Dispatcher --> SignalR[SignalR]
+    Dispatcher --> Readiness[Delivery Readiness]
+    Readiness --> Health[ServiceReady]
+    Readiness --> Bootstrap[Bootstrap / Snapshot]
+    Readiness --> Hub[Runtime Hub Gate]
+```
+
+| 中文概念 | Code / API 映射 | 含义 |
+|---|---|---|
+| 实时交付就绪 | `RealtimeDeliveryReady` | Outbox 到 SignalR 发布循环健康 |
+| 服务就绪 | `ServiceReady` | 对外统一投影交付状态 |
+| 连接回收 | `Connection Reaper` | 就绪丢失后断开旧 Hub |
 
 ## 决策
 
-- SignalR Transport Connected 不等于 Runtime Event Delivery 可用。
-- `RealtimeOutboxDispatcher` 必须记录最近成功周期、最近尝试、连续失败、批次大小和稳定 Failure Code。
-- 未完成首次成功周期、读取失败、发布失败、Outbox 不变量损坏或超过 15 秒没有成功周期时，Realtime Delivery 为 Unready。
-- Bootstrap、Runtime Snapshot 和 `/health/service-ready` 必须投影同一 Delivery Readiness。
-- Runtime Hub 新连接必须满足 `DPS.RealtimeDeliveryReady`；Delivery 变为 Unready 后，Connection Reaper 强制断开现有 Runtime Hub。
-- Delivery Unready 时统一 Command Submit 入口返回 Problem Details 503；Command Status Query 继续开放用于对账。
-- HMI 在 `ServiceReady=false` 时清除 Runtime Snapshot、保持 Stale，并以 5 秒低频执行完整 Bootstrap 重试；不得继续显示 Live。
+| 条件 | 行为 |
+|---|---|
+| 未完成首次成功周期 | Realtime Delivery 为 Unready |
+| 读取/发布失败或 Outbox 损坏 | Unready，Poison Event Fail Stop |
+| 超过 15 秒没有成功周期 | Unready |
+| Unready 时新建 Hub | 拒绝连接 |
+| Unready 时已建 Hub | Connection Reaper 强制断开 |
+| Command Submit | 返回 Problem Details `503` |
+| Command Status Query | 保持开放用于对账 |
+| HMI | 清除快照、标记 Stale，每 5 秒完整 Bootstrap |
 
-## 边界
-
-- Delivery Readiness 只证明 Server Outbox → SignalR 发布循环健康，不证明 PLC、Robot、Camera、Scale 或 OperationalReady。
-- Poison Event 仍执行 Fail Stop，防止客户端在没有序列缺口信号的情况下无限保持过期投影。
-- 当前 15 秒 Stale 门槛属于平台运行策略，不是现场设备超时；如需修改必须同步 Manifest、Options Validation 和 Fault Test。
-
-## 验证
-
-- Health State 初始、成功、失败、过期与恢复 Unit Test。
-- Corrupt Outbox / Publish Retry Runtime Test。
-- Health、Bootstrap、Snapshot、Hub Negotiate 和 Connection Reaper Integration Test。
-- HMI Stale → 低频 Bootstrap → Snapshot → Live Integration Test。
+该 Readiness 只证明 Server Outbox 到 SignalR 的发布循环，不证明 PLC、Robot、Camera、Scale 或 OperationalReady。

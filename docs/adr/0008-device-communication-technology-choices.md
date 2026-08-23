@@ -1,44 +1,57 @@
-# ADR-0008：设备通信层技术选型（OPC UA SDK / Modbus MBAP 自实现 / Custom TCP Codec）
+---
+documentId: ADR-0008
+title: 设备通讯技术选择
+version: 1.0.0
+status: Accepted
+canonical: true
+documentType: architecture-decision
+---
 
-- 状态：Accepted（Engineering Baseline）
-- 日期：2026-08-15
-- 适用范围：`Domec.DPS.Communication.*`（L4 Protocol Driver 层）与 `Domec.DPS.Simulation`
+# ADR-0008：设备通讯技术选择
 
-## Context
+## 决策摘要图
 
-设备通信架构 v1.0（`dps-device-communication-architecture-v1.0.md`）要求首期支持三类协议：PLC 走 OPC UA、输送线走 Modbus TCP、读码器/电子秤走 Custom TCP（Line-Delimited JSON）。Driver 层必须统一满足：超时/断线语义（TimedOut/Unknown 绝不隐式成功）、Connection Epoch、受控重连、故障隔离与协议替换零上层修改（COM-ADR-006）。需要对三协议分别作出 SDK/自实现的选型决策。
+```mermaid
+flowchart LR
+    Runtime[统一 Device Runtime] --> OPC[OPC UA<br/>官方 SDK]
+    Runtime --> Modbus[Modbus TCP<br/>自实现 MBAP]
+    Runtime --> TCP[Custom TCP<br/>Transport + Codec]
+    OPC --> PLC[PLC]
+    Modbus --> Industrial[工业设备]
+    TCP --> Camera[相机 / 称重]
+```
 
-## Decision
+| 中文概念 | Code / API 映射 | 技术选择 |
+|---|---|---|
+| OPC UA 驱动 | `OpcUaConnection` | OPC Foundation 官方 SDK |
+| Modbus TCP 驱动 | `ModbusValueCodec` / `ModbusReadPlanner` | 自实现 MBAP |
+| 自定义 TCP 驱动 | `TcpSession` / `ICustomTcpCodec` | 自建 Transport、Framing 与 Codec |
+| 协议能力 | `ProtocolCapabilities` | 限制 Binding 与 Runtime 行为 |
 
-### 1. OPC UA：采用 OPC Foundation 官方 `OPCFoundation.NetStandard.Opc.Ua`
+## 决策背景
 
-- 版本 `1.5.378.156`（Central Package Management 锁定）。
-- Session/KeepAlive/SDK 原生 Reconnect/Subscription 由 SDK 承担；`OpcUaConnection` 只做统一契约适配（Read/Write/Method → `ProtocolOperationResult`、StatusCode → `DeviceQuality` 映射、SourceTimestamp 透传）。
-- 证书安全（文档 #46）：客户端绝不自动信任未知服务端证书；信任动作必须由运维显式放置（测试中由 `TrustOpcUaSimulatorCertificate` 模拟）；Endpoint 选择强制 SecurityPolicy 校验。
-- 模拟器（`Domec.DPS.Simulation/OpcUa`）基于同一 SDK 的 Server 侧实现，避免双栈行为漂移。
+三类 Driver 必须统一满足 Timeout/Unknown、Connection Epoch、受控重连、故障隔离与协议替换不修改上层。现场厂商命令未冻结时不得猜测。
 
-**评估结论**：自实现 OPC UA 二进制栈（含 SecureChannel/证书/订阅）成本与风险不可接受；商业 SDK（如 UA-.NET-Legacy 衍生产品）引入授权与审计负担。官方 SDK 是参考实现且 MIT/EPL 双许可（RIA/EULA 需在 SBOM 中登记），为工程上唯一合理选择。
+## 技术选择
 
-### 2. Modbus TCP：自实现 MBAP（不引入 NModbus 等第三方库）
+| 协议 | 选择 | 理由与边界 |
+|---|---|---|
+| OPC UA | `OPCFoundation.NetStandard.Opc.Ua` `1.5.378.156` | 官方 SDK 处理 Session、证书、Reconnect 与 Subscription；禁止自动信任未知证书 |
+| Modbus TCP | 自实现 MBAP | 协议面小，需要完整控制 TransactionId、Timeout、异常码、字序与故障注入 |
+| Custom TCP | `TcpSession` + `FrameBuffer` + Versioned Codec | 处理粘包、半包、超长帧、相关序列、迟到与重复响应 |
 
-- 自实现范围：7 字节 MBAP 头编解码、Function Code 01/02/03/04/05/06/0F/10、Exception 响应解析、TransactionId 配对的请求调度器（发送侧信号量串行化）、超时放弃事务与孤儿响应丢弃、`ModbusValueCodec`（Bool/UInt16/Int16/UInt32/Int32/UInt64/Int64/Float32/Float64 + 字序）与 `ModbusReadPlanner`（连续地址合并轮询）。
-- **评估结论**：NModbus4 等主流开源库维护停滞、异步模型与统一超时/Epoch 契约适配成本高；Modbus TCP 协议面小（无握手/加密/会话），自实现约 1k 行即达到全语义控制，且故障注入（异常码/静默丢请求）与协议状态透传（ExceptionCode → ProtocolStatus）可直接测试。自实现为本项目更优解。
+Modbus 支持 Function Code `01/02/03/04/05/06/0F/10`。Value Codec 覆盖 Bool、整数与浮点类型及字序，Read Planner 合并连续地址轮询。
 
-### 3. Custom TCP：自建 Transport/Framing/Codec 框架
+Custom TCP 首期内置 `LineDelimitedJsonCodec`。厂商专用 Codec 保持 `TODO_SITE_CONFIRMATION`，在现场协议 Contract 提供前不实现命令语义。
 
-- `TcpSession`（连接/KeepAlive/重连报告/SocketHealth）+ `FrameBuffer`（粘包/半包/超长帧 FailFast）+ `ICustomTcpCodec` 扩展点 + 请求关联（自增 id 配对、迟到/重复响应孤儿丢弃）。
-- 通用 `LineDelimitedJsonCodec` 首期内置；厂商专用 Codec（如 Cognex DMCC）保持 `TODO_SITE_CONFIRMATION` 不实现（现场协议文档未签署前不猜测命令语义）。
+## 后果
 
-## Consequences
+| 方面 | 结果 |
+|---|---|
+| 上层隔离 | Application 只看到 `DeviceInvokeResult` / `DeviceWriteResult`，不包含协议字段 |
+| 扩展 | 新协议只增加 `IProtocolDriver` 与 Binding Schema |
+| OPC UA | SDK 升级必须回归 certificate、subscription 与 reconnect |
+| 自实现协议 | 帧编解码、异常帧、迟到响应与超时必须有单元及集成测试 |
+| Production | HIL 与目标硬件仍由 TBC/Evidence 门禁决定 |
 
-- 协议语义（超时/Unknown/Epoch/质量）在三协议上由同一 Runtime 契约约束，Driver 差异不外泄到 Application 层（`DeviceInvokeResult`/`DeviceWriteResult` 无协议字段，由 Contract Test 断言）。
-- MBAP 自实现与 Custom TCP 框架的协议正确性由单测（帧编解码/异常帧/截断帧）+ 对模拟器的集成测试（含粘包/半包/重复/迟到响应注入）覆盖；OPC UA 安全与重连行为依赖 SDK 版本，升级需回归 certificate/reconnect 测试集。
-- 新增协议 = 新 `IProtocolDriver` 实现 + Binding Schema，不改 Application/Runtime（可扩展性目标达成）；但协议能力上限受 `ProtocolCapabilities` 声明约束（如 Modbus 无订阅，Observe 走受控轮询）。
-- 生产事实与诊断：协议状态文本（ExceptionCode、设备 error 帧）经 `ProtocolStatus` 透传，不解析进 Domain。
-
-## Verification
-
-- `Domec.DPS.Communication.Modbus.Tests`：MBAP 帧编解码（含非法/截断帧）、ValueCodec 全类型/字序、ReadPlanner 合并。
-- `Domec.DPS.Communication.Tcp.Tests`：分帧（粘包/半包/连续帧）、LineDelimitedJsonCodec、请求关联与超时。
-- `Domec.DPS.Communication.OpcUa.Tests` + `Domec.DPS.Communication.IntegrationTests`：连接/证书拒绝/订阅/Read/Write/Reconnect/Session 重建；Protocol Switching（CustomTcp↔OpcUa、ModbusTcp↔CustomTcp）、故障注入矩阵（FT-006 可自动化子集）、性能基准（RTT/DataAge/QueueDelay/Reconnect 分位数）。
-- HIL/target hardware 验证仍为 `SITE Blocked`，本 ADR 仅覆盖工程基线证据。
+详细统一语义见 [设备通讯架构](../architecture/device-communication.md)。

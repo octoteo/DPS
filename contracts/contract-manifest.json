@@ -77,7 +77,7 @@
     "identityDb": "unfrozen"
   },
   "siteContract": {
-    "canonicalIds": "SITE-001..SITE-016",
+    "canonicalIds": "SITE-001..SITE-021",
     "status": "TODO_SITE_CONFIRMATION",
     "tbcRegister": "tbc-register.json"
   },

@@ -36,7 +36,7 @@ flowchart LR
 - `docs/architecture/device-communication.md`
 - Contract、源码和测试用于校准当前实现，不覆盖以上目标事实。
 
-## Current → Target
+## 当前状态与目标状态
 
 | 能力 | Current | Target |
 |---|---|---|
@@ -51,7 +51,7 @@ flowchart LR
 - 只增量改造现有健康骨架，不创建平行 Runtime、第二套设备框架或第二套业务身份。
 - 每个能力切片独立建立 Work Item，实施前重新校准源码和测试证据。
 
-## Non-goals
+## 非目标
 
 - 不猜测 PLC NodeId、错误码、IP/Port、机器人坐标或安全参数。
 - 不在普通软件测试中宣称 HIL、FAT、SAT、72h 或 Production Ready。
@@ -86,7 +86,7 @@ stateDiagram-v2
 | 远端失败 | `RemoteFailed` | 按 Error Mapping 处理 |
 | 成功 | `Succeeded` | 仍需满足对应业务完成条件 |
 
-## TBC
+## 待确认项（TBC）
 
 现场参数、真实设备联调、PLC watchdog/dead-man、机械校准和长稳环境由 `contracts/tbc-register.json` 管理。软件边界可验证；Production Release 对阻断项 fail-closed。
 

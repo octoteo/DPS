@@ -4,6 +4,7 @@ title: DPS 文档设计规范
 version: 1.0.0
 status: Active
 canonical: true
+documentType: engineering-standard
 ---
 
 # DPS 文档设计规范
@@ -49,6 +50,7 @@ title: DPS 产品需求
 version: 2.2.0
 status: Active
 canonical: true
+documentType: product-overview
 ---
 ```
 
@@ -69,7 +71,7 @@ canonical: true
 一页系统上下文 → 架构边界与依赖 → 核心组件关系
 → Command/Query/Realtime 数据流 → Runtime 状态与恢复
 → Persistence/Device/Security → 部署与发布 → Failure Mode
-→ Architecture Gate → 接口映射
+→ Architecture Gate → Code/API Mapping
 ```
 
 ### 功能 PRD
@@ -95,16 +97,15 @@ canonical: true
 ```mermaid
 stateDiagram-v2
     [*] --> 草稿
-    草稿 --> 待复核
-    待复核 --> 已批准
-    已批准 --> 已发布
+    草稿 --> 已校验
+    已校验 --> 已发布
     已发布 --> 已停用
 ```
 
 | 中文状态 | Code / API 值 | 允许操作 |
 |---|---|---|
 | 草稿 | `Draft` | 编辑、校验 |
-| 待复核 | `ReviewReady` | 退回、批准 |
+| 已校验 | `Validated` | 发布、继续编辑 |
 | 已发布 | `Published` | 用于生产、停用 |
 
 ## Code 与 API 书写
@@ -119,4 +120,4 @@ stateDiagram-v2
 
 `eng/check-docs.ps1` 检查 metadata、摘要图、术语映射、生命周期、跨系统交互、段落长度、Heading、反引号、Mermaid fence、相对链接、Requirement ID 和 canonical path。
 
-迁移期间只对新增或修改文档严格阻断；canonical 重构完成后对全部 canonical 文档严格阻断。
+检查器动态发现全部 `canonical: true` 文档，并对其执行严格阻断。历史冻结参考集与 `canonical: false` 的一次性 Work Item 不冒充事实源。

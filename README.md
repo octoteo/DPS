@@ -1,4 +1,4 @@
-# DPS
+# DPS 生产调度与 HMI
 
 DPS 是面向工业现场的生产调度与 HMI 系统，采用 ASP.NET Core 10、Vue 3、SignalR 与 SQLite。`backend` 持有生产 Runtime 和业务事实，`frontend` 是可重建的操作 Projection。
 

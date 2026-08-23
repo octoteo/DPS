@@ -87,7 +87,7 @@ public sealed class ContractManifestTests
         using JsonDocument document = OpenManifest();
         JsonElement siteContract = document.RootElement.GetProperty("siteContract");
 
-        Assert.Equal("SITE-001..SITE-016", siteContract.GetProperty("canonicalIds").GetString());
+        Assert.Equal("SITE-001..SITE-021", siteContract.GetProperty("canonicalIds").GetString());
         Assert.Equal("TODO_SITE_CONFIRMATION", siteContract.GetProperty("status").GetString());
         Assert.Equal("tbc-register.json", siteContract.GetProperty("tbcRegister").GetString());
     }

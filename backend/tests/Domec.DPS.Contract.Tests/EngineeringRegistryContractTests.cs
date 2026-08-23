@@ -42,17 +42,67 @@ public sealed class EngineeringRegistryContractTests
         var ids = items.Select(item => item.GetProperty("id").GetString()!).ToArray();
 
         Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(16, ids.Count(id => Regex.IsMatch(id, "^SITE-[0-9]{3}$")));
+        Assert.Equal(21, ids.Count(id => Regex.IsMatch(id, "^SITE-[0-9]{3}$")));
         Assert.Contains("SEC-RISK-001", ids);
+        var aliases = items
+            .Where(item => item.TryGetProperty("aliases", out _))
+            .SelectMany(item => item.GetProperty("aliases")
+                .EnumerateArray()
+                .Select(alias => alias.GetString()!))
+            .ToArray();
+        Assert.Equal(aliases.Length, aliases.Distinct(StringComparer.Ordinal).Count());
+        Assert.Empty(ids.Intersect(aliases, StringComparer.Ordinal));
+        string repositoryRoot = FindRepositoryRoot();
         Assert.All(items, item =>
         {
             Assert.Contains(item.GetProperty("status").GetString(), TbcStatuses);
             Assert.Contains(item.GetProperty("releaseImpact").GetString(), ReleaseImpacts);
             Assert.NotEmpty(item.GetProperty("affectedCapabilities").EnumerateArray());
             Assert.NotEmpty(item.GetProperty("evidenceRequirements").EnumerateArray());
+            AssertRepositoryPathExists(
+                repositoryRoot,
+                item.GetProperty("canonicalSource").GetProperty("path").GetString()!);
         });
 
         AssertNoPeopleFields(root);
+    }
+
+    [Fact]
+    public void Traceability_covers_every_product_requirement_exactly_once()
+    {
+        using JsonDocument traceability = OpenContract("traceability.json");
+        string repositoryRoot = FindRepositoryRoot();
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+        var requirementPattern = new Regex(
+            @"(?m)^\|\s*`?(?<id>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[0-9]{3})`?\s*\|");
+
+        foreach (string relativePath in new[]
+                 {
+                     "docs/product/prd.md",
+                     "docs/product/features/recipe.md",
+                 })
+        {
+            string document = File.ReadAllText(Path.Combine(repositoryRoot, relativePath));
+            foreach (Match match in requirementPattern.Matches(document))
+            {
+                Assert.True(
+                    expected.Add(match.Groups["id"].Value),
+                    $"Duplicate canonical requirement: {match.Groups["id"].Value}");
+            }
+        }
+
+        string[] registered = traceability.RootElement
+            .GetProperty("entries")
+            .EnumerateArray()
+            .SelectMany(entry => entry.GetProperty("requirementIds")
+                .EnumerateArray()
+                .SelectMany(item => ExpandRequirementToken(item.GetString()!)))
+            .ToArray();
+
+        Assert.Equal(registered.Length, registered.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(
+            expected.OrderBy(id => id, StringComparer.Ordinal).ToArray(),
+            registered.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray());
     }
 
     [Fact]
@@ -133,6 +183,24 @@ public sealed class EngineeringRegistryContractTests
                 AssertNoPeopleFields(child);
             }
         }
+    }
+
+    private static IEnumerable<string> ExpandRequirementToken(string token)
+    {
+        Match match = Regex.Match(
+            token,
+            @"^(?<prefix>[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)-(?<start>[0-9]{3})\.\.(?<end>[0-9]{3})$");
+        if (!match.Success)
+        {
+            return [token];
+        }
+
+        int start = int.Parse(match.Groups["start"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        int end = int.Parse(match.Groups["end"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(end >= start, $"Invalid requirement range: {token}");
+        string prefix = match.Groups["prefix"].Value;
+        return Enumerable.Range(start, end - start + 1)
+            .Select(number => $"{prefix}-{number:000}");
     }
 
     private static void AssertRepositoryPathExists(string repositoryRoot, string relativePath)

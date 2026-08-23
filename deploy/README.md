@@ -1,53 +1,64 @@
-# Deployment
+# DPS 部署与发布
 
-发布包由根目录 `pack.ps1` 生成，支持 Windows PowerShell 5.1 与 PowerShell 7。Production Candidate 只在 Release Profile 与 TBC 门禁通过后生成：
+```mermaid
+flowchart LR
+    Full[Full profile] --> Release[Release profile]
+    Release --> TBC[Production TBC Gate]
+    TBC -->|通过| Package[确定性发布包]
+    TBC -->|阻断| Blocked[BLOCKED_TBC / BLOCKED_ENVIRONMENT]
+    Package --> Verify[离线复验]
+    Verify --> Install[Windows Service 安装]
+```
+
+## 发布入口
+
+Production Candidate 必须通过统一 Release profile：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\pack.ps1 `
-  -ReleaseId '<RELEASE_ID>' `
+pwsh -NoProfile -File .\eng\verify.ps1 -Profile Release `
+  -ReleaseId '<SEMVER_OR_RC>' `
   -ContractVersion '<CONTRACT_VERSION>'
 ```
 
-Engineering Smoke 使用 `-EngineeringSmoke`，输出到 `artifacts/smoke/` 且强制标记 `productionCandidate=false`；它不属于正式交付包。
-
-成功的 Release 目录至少包含：
-
-- `server/`：ASP.NET Core Server 与 `wwwroot` HMI；
-- `tools/updater/`：一次性初始化、数据库迁移和受控升级工具；
-- `tools/kiosk-launcher/`：Edge Kiosk 启动器；
-- `release-metadata.json`：ReleaseId、ContractVersion、ArtifactClass 和 `productionCandidate` 标记；
-- `release-manifest.sha256`：覆盖除自身之外全部发布文件的 SHA256 manifest。
-
-可在不依赖源码的情况下复验发布包：
+Engineering Smoke 只验证软件与打包链：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Verify-Release.ps1 `
+pwsh -NoProfile -File .\pack.ps1 `
+  -ReleaseId '<ENGINEERING_SMOKE_ID>' `
+  -ContractVersion '<CONTRACT_VERSION>' `
+  -EngineeringSmoke
+```
+
+Smoke 强制标记 `productionCandidate=false`，不能作为正式交付包。
+
+## 发布包内容
+
+| 路径 | 内容 |
+|---|---|
+| `server/` | ASP.NET Core Server 与同源 HMI |
+| `tools/updater/` | 初始化、Migration 与受控升级工具 |
+| `tools/kiosk-launcher/` | Edge Kiosk 启动器 |
+| `release-metadata.json` | ReleaseId、ContractVersion 与 ArtifactClass |
+| `release-manifest.sha256` | 除自身外全部文件的 SHA256 |
+
+离线复验：
+
+```powershell
+pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
   -ReleaseRoot '.\artifacts\release\<RELEASE_ID>' `
   -ExpectedReleaseId '<RELEASE_ID>' `
   -ExpectedContractVersion '<CONTRACT_VERSION>'
 ```
 
-生产安装必须在目标机上完成以下前置检查：
+## 目标机门禁
 
-1. 使用签名/Hash 验证后的不可变 Release 目录。
-2. 将 `Paths:DataRoot` 指向 Release 目录之外的持久化路径，Windows 推荐 `%ProgramData%\Domec\DPS`。
-3. 由安装器为 Windows Service Account 设置最小 ACL；普通 HMI 用户不得直接读写数据库或 Data Protection Key。使用 `deploy/windows/Install-DpsAcl.ps1` 完成安装：
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\Install-DpsAcl.ps1 `
-     -DataRoot "$env:ProgramData\Domec\DPS" `
-     -ServiceAccount '<DOMAIN\DpsServiceAccount>'
-   ```
-   安装后运行 `deploy/windows/Test-DpsAcl.ps1` 验证 ACL 配置是否符合预期（退出码 0 表示通过）：
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\Test-DpsAcl.ps1 `
-     -DataRoot "$env:ProgramData\Domec\DPS" `
-     -ServiceAccount '<DOMAIN\DpsServiceAccount>'
-   ```
-   Server 启动时会自动校验 DataRoot 与 `data-protection-keys` 目录的 ACL；权限不正确时 Production 环境拒绝启动，Development 环境记录警告。如需在 Maintenance 模式下绕过校验进行修复，将 `DatabaseStartup:Mode` 设为 `Migrate`。
-4. 运行 `Domec.DPS.Updater initialize` 创建一次性管理员；禁止默认账号/密码。
-5. 按版本化现场 Contract 配置 Host、Port、Firewall Allowlist、HTTP/HTTPS、证书和 `Security:SessionLifetimeMinutes`；Session Timeout 未配置为 5～1440 分钟整数时 Server 必须拒绝启动。
-6. 安装 Windows Service Recovery、KioskLauncher 和日志目录后执行 Health/Backup/Restore Smoke Test。
-7. 验证目标机已安装与发布基线一致的 .NET 10 ASP.NET Core Runtime；当前包为 framework-dependent deployment。
-8. 将代码签名、SBOM、许可证清单和漏洞报告作为独立 Evidence 归档；缺失项不得伪造为 PASS。
+1. 只使用签名/Hash 验证后的不可变 Release 目录。
+2. `Paths:DataRoot` 必须位于 Release 目录之外，推荐 `%ProgramData%\Domec\DPS`。
+3. 使用 [ACL 安装脚本](windows/Install-DpsAcl.ps1) 与 [ACL 验证脚本](windows/Test-DpsAcl.ps1) 配置最小权限。
+4. 运行 `Domec.DPS.Updater initialize` 创建一次性管理员；禁止默认凭据。
+5. 按版本化现场 Contract 配置 Host、Port、Firewall、HTTP/HTTPS、证书与 Session Lifetime。
+6. 安装 Windows Service Recovery 与 KioskLauncher，执行 Health、Backup、Restore Smoke。
+7. 验证目标机 .NET 10 ASP.NET Core Runtime 与发布基线一致。
+8. 归档代码签名、SBOM、许可证与漏洞报告；缺失项保持真实阻断状态。
 
-当前 `SEC-RISK-001` 允许隔离 LAN HTTP，但发布记录必须明确说明它未通过 HTTPS P0；模板默认保持 Host 未配置，避免误开放。
+代码签名步骤见 [Authenticode Runbook](windows/code-signing-runbook.md)。`SEC-RISK-001` 允许的 LAN HTTP 偏离必须持续披露，默认配置不得开放未知 Host。
