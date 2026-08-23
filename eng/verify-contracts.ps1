@@ -17,7 +17,7 @@ $contractFiles = @(
 
 foreach ($relativePath in $contractFiles) {
     $path = Join-Path $repositoryRoot $relativePath
-    Get-Content -LiteralPath $path -Raw | ConvertFrom-Json | Out-Null
+    Read-DpsJson -Path $path | Out-Null
 }
 
 Push-Location $repositoryRoot

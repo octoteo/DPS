@@ -54,7 +54,7 @@ try {
     if (-not (Test-Path -LiteralPath $summaryPath -PathType Leaf)) {
         throw "Verification did not create summary: $summaryPath"
     }
-    $summary = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
+    $summary = Read-DpsJson -Path $summaryPath
     $relativeLogPath = "artifacts/evidence/$runId/verify.log"
     $evidenceResults = @($summary.results | ForEach-Object {
         [ordered]@{

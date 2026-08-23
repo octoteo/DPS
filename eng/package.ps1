@@ -188,7 +188,7 @@ Assert-PathUnderRoot -Parent $stagingRoot -Child $stagingOutput -Description 'St
 Assert-RequiredFile -Path $verificationScript
 Assert-RequiredFile -Path $contractManifestPath
 
-$contractManifest = Get-Content -LiteralPath $contractManifestPath -Raw | ConvertFrom-Json
+$contractManifest = [System.IO.File]::ReadAllText($contractManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 $contractStatus = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'status' -Context 'Contract manifest'
 $apiContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'api' -Context 'Contract manifest'
 $realtimeContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'realtime' -Context 'Contract manifest'
@@ -268,7 +268,7 @@ try {
     Assert-RequiredFile -Path $frontendIndexPath
     Assert-RequiredFile -Path $frontendManifestPath
 
-    $frontendManifest = Get-Content -LiteralPath $frontendManifestPath -Raw | ConvertFrom-Json
+    $frontendManifest = [System.IO.File]::ReadAllText($frontendManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     Assert-EqualValue `
         -Name 'Frontend ReleaseId' `
         -Actual (Get-RequiredJsonValue -Object $frontendManifest -PropertyName 'releaseId' -Context 'Frontend release manifest') `
@@ -328,7 +328,7 @@ try {
         Assert-RequiredFile -Path $requiredPublishedFile
     }
 
-    $publishedSettings = Get-Content -LiteralPath $publishedSettingsPath -Raw | ConvertFrom-Json
+    $publishedSettings = [System.IO.File]::ReadAllText($publishedSettingsPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     $publishedRelease = Get-RequiredJsonValue -Object $publishedSettings -PropertyName 'Release' -Context 'Published Server settings'
     $publishedRelease.ServerReleaseId = $ReleaseId
     $publishedRelease.HmiReleaseId = $ReleaseId

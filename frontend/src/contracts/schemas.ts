@@ -36,6 +36,7 @@ export const ProblemDetailsSchema = z.object({
   status: z.number().int().min(100).max(599),
   code: nonEmptyText.optional(),
   detail: z.string().default(''),
+  instance: z.string().optional(),
   correlationId: nonEmptyText.optional(),
   fieldErrors: z.record(z.string(), z.array(z.string())).optional(),
   errors: z.record(z.string(), z.array(z.string())).optional(),

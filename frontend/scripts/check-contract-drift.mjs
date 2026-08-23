@@ -30,7 +30,12 @@ const TYPE_MAPPING = [
   { handWritten: 'LoginResponse', openApi: 'LoginResponse', source: 'auth.ts' },
   { handWritten: 'CurrentUserResponse', openApi: 'CurrentUserResponse', source: 'auth.ts' },
   { handWritten: 'AntiforgeryTokenResponse', openApi: 'AntiforgeryTokenResponse', source: 'auth.ts' },
-  { handWritten: 'ProblemDetails', openApi: 'ProblemDetails', source: 'common.ts' },
+  {
+    handWritten: 'ProblemDetails',
+    openApi: 'ProblemDetails',
+    source: 'common.ts',
+    handWrittenExtensions: ['code', 'correlationId', 'fieldErrors', 'disabledReason', 'recoveryHint'],
+  },
 ]
 
 /**
@@ -217,17 +222,23 @@ async function main() {
     } else {
       const handSet = new Set(handWrittenFieldSet)
       const genSet = new Set(generatedFieldSet)
-      const onlyHandWritten = [...handSet].filter((field) => !genSet.has(field))
+      const extensions = new Set(mapping.handWrittenExtensions ?? [])
+      const onlyHandWritten = [...handSet].filter((field) => !genSet.has(field) && !extensions.has(field))
       const onlyGenerated = [...genSet].filter((field) => !handSet.has(field))
-      if (onlyHandWritten.length === 0 && onlyGenerated.length === 0) {
+      const missingExtensions = [...extensions].filter((field) => !handSet.has(field))
+      if (onlyHandWritten.length === 0 && onlyGenerated.length === 0 && missingExtensions.length === 0) {
         status = 'MATCH'
-        detail = `${mapping.handWritten} ↔ ${mapping.openApi}：${handWrittenFieldSet.length} 个字段全部一致`
+        const extensionNote = extensions.size > 0 ? `，含 ${extensions.size} 个 RFC 7807 extension` : ''
+        detail = `${mapping.handWritten} ↔ ${mapping.openApi}：${generatedFieldSet.length} 个生成字段全部一致${extensionNote}`
       } else {
         status = 'DRIFT'
         driftCount++
         const parts = []
         if (onlyHandWritten.length > 0) parts.push(`仅手写有：${onlyHandWritten.join(', ')}`)
         if (onlyGenerated.length > 0) parts.push(`仅生成有：${onlyGenerated.join(', ')}`)
+        if (missingExtensions.length > 0) {
+          parts.push(`缺少约定 extension：${missingExtensions.join(', ')}`)
+        }
         detail = `${mapping.handWritten} ↔ ${mapping.openApi}：${parts.join('；')}`
       }
     }

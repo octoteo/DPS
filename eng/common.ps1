@@ -40,3 +40,11 @@ function Write-DpsJson {
         $json + [System.Environment]::NewLine,
         [System.Text.UTF8Encoding]::new($false))
 }
+
+function Read-DpsJson {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $json = [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::UTF8)
+    return $json | ConvertFrom-Json
+}

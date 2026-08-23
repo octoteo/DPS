@@ -12,7 +12,7 @@ Set-StrictMode -Version 2.0
 
 $repositoryRoot = Get-DpsRepositoryRoot
 $registerPath = Join-Path $repositoryRoot 'contracts/tbc-register.json'
-$register = Get-Content -LiteralPath $registerPath -Raw | ConvertFrom-Json
+$register = Read-DpsJson -Path $registerPath
 $items = @($register.items)
 $ids = @($items | ForEach-Object { $_.id })
 if ($ids.Count -ne @($ids | Sort-Object -Unique).Count) {

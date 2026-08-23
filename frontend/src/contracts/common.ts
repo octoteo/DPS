@@ -16,6 +16,7 @@ export interface ProblemDetails {
   status: number
   code: string
   detail: string
+  instance?: string | undefined
   correlationId: string
   fieldErrors?: Record<string, string[]> | undefined
   disabledReason?: string | undefined
