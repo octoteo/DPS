@@ -78,6 +78,9 @@ public sealed class ConnectionRuntimeTests
             context: "两个 Logical Device 均已订阅共享观察流");
 
         var connection = Assert.Single(driver.Connections);
+        await TestKit.WaitForAsync(
+            () => connection.ObservationStarts == 1,
+            context: "共享协议观察泵已启动");
         Assert.Equal(1, connection.ObservationStarts);
         connection.PublishNotification("Speed", 12.5d);
 

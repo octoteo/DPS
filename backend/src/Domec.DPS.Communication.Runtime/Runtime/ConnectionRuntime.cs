@@ -120,7 +120,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_session is { Cancellation.IsCancellationRequested: false } active)
+                if (_session is { Cancellation.IsCancellationRequested: false } active &&
+                    active.Connection.State == ProtocolConnectionState.Connected)
                 {
                     session = active;
                     wait = Task.FromResult(active);
@@ -148,7 +149,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             var lease = new ConnectionLease(this, leaseId, logicalDevice, session);
             lock (_gate)
             {
-                if (!ReferenceEquals(_session, session) || session.Cancellation.IsCancellationRequested)
+                if (!ReferenceEquals(_session, session) ||
+                    session.Cancellation.IsCancellationRequested ||
+                    session.Connection.State != ProtocolConnectionState.Connected)
                 {
                     continue;
                 }
@@ -428,7 +431,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             _session = session;
         }
 
-        public ProtocolConnectionState State => Volatile.Read(ref _closed) == 0 && !_session.Cancellation.IsCancellationRequested
+        public ProtocolConnectionState State => Volatile.Read(ref _closed) == 0 &&
+            !_session.Cancellation.IsCancellationRequested &&
+            _session.Connection.State == ProtocolConnectionState.Connected
             ? ProtocolConnectionState.Connected
             : ProtocolConnectionState.Closed;
 

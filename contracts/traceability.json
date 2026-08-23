@@ -114,11 +114,7 @@
     },
     {
       "id": "TRACE-DEVICE-COMMUNICATION",
-      "requirementIds": [
-        "TCP-NEW-001..004",
-        "COM-ADR-001..040",
-        "WI-DRC-001..006"
-      ],
+      "requirementIds": ["TCP-NEW-001..004"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/device-communication.md"],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Communication.Abstractions",
