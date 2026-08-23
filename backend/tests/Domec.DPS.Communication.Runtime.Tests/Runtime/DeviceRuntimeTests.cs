@@ -233,7 +233,9 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
             MaxConsecutiveReconnects = 5,
             SyncTimeoutMs = 1000,
         };
-        var timing = new TimingProfile(null, null, null, 200, 1, 2);
+        // Keep the in-flight write blocked well beyond the enqueue timeout so the
+        // capacity assertion cannot race with the command execution timeout.
+        var timing = new TimingProfile(null, null, null, 5000, 1, 2);
         using var runtime = CreateRuntime(timing, options);
         runtime.Enable();
         await runtime.StartAsync();
