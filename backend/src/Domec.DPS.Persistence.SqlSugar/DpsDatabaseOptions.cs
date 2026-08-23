@@ -4,7 +4,11 @@ public sealed class DpsDatabaseOptions
 {
     public const string SectionName = "Persistence:Dps";
 
-    public string DatabasePath { get; init; } = "dps.db";
+    public const string CanonicalFileName = "production.db";
+
+    public const string LegacyFileName = "dps.db";
+
+    public string DatabasePath { get; init; } = CanonicalFileName;
 
     public int BusyTimeoutSeconds { get; init; } = 5;
 }

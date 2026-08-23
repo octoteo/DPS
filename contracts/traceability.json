@@ -1,7 +1,7 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.1.0",
+  "traceabilityVersion": "1.2.0",
   "updatedAt": "2026-08-24",
   "canonicalSources": [
     "docs/product/prd.md",
@@ -89,8 +89,8 @@
       "id": "TRACE-HMI",
       "requirementIds": ["HMI-001..016", "UI2D-001..008", "UI3D-001..006", "MIG-UI-001..005"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["frontend/src"],
-      "verificationEvidence": ["frontend/tests"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Server", "contracts/contract-manifest.json", "frontend/src"],
+      "verificationEvidence": ["backend/tests/Domec.DPS.Contract.Tests", "backend/tests/Domec.DPS.Server.IntegrationTests", "frontend/tests"],
       "tbcIds": ["SITE-011", "SITE-013", "SITE-016"],
       "status": "Partial"
     },
@@ -107,8 +107,8 @@
       "id": "TRACE-PERSISTENCE-RECOVERY",
       "requirementIds": ["BAK-001..005", "NFR-DATA-001", "NFR-REL-001..005", "NFR-RES-001..002"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Persistence.SqlSugar", "backend/src/Domec.DPS.Runtime"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Persistence.IntegrationTests", "system-tests/crash-point", "system-tests/backup-restore"],
+      "implementationEvidence": ["backend/src/Domec.DPS.Persistence.SqlSugar", "backend/src/Domec.DPS.Runtime", "backend/src/Domec.DPS.Server/Hosting/DpsPathBootstrapper.cs", "backend/src/Domec.DPS.Updater"],
+      "verificationEvidence": ["backend/tests/Domec.DPS.Persistence.IntegrationTests", "backend/tests/Domec.DPS.Server.IntegrationTests", "system-tests/crash-point", "system-tests/backup-restore"],
       "tbcIds": ["SITE-015", "ENV-AVAILABILITY-001", "ENV-SITE-ACCEPTANCE-001"],
       "status": "BlockedEnvironment"
     },
@@ -135,8 +135,8 @@
         "NFR-UX-001..003"
       ],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend", "frontend", "deploy", "eng"],
-      "verificationEvidence": ["backend/tests", "frontend/tests", "system-tests"],
+      "implementationEvidence": ["backend", "contracts", "frontend", "deploy", "eng"],
+      "verificationEvidence": ["backend/tests", "backend/tests/Domec.DPS.Contract.Tests", "frontend/tests", "system-tests"],
       "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001"],
       "status": "BlockedEnvironment"
     }

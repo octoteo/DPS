@@ -237,6 +237,14 @@ app.MapMaterialEndpoints();
 app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();
 app.MapDpsHealthEndpoints();
+app.MapHub<RuntimeHub>("/hubs/dps", options =>
+    {
+        options.CloseOnAuthenticationExpiration = true;
+    })
+    .RequireAuthorization(
+        Permissions.ProductionRead,
+        DpsPolicies.PasswordChanged,
+        DpsPolicies.RealtimeDeliveryReady);
 app.MapHub<RuntimeHub>("/hubs/runtime", options =>
     {
         options.CloseOnAuthenticationExpiration = true;

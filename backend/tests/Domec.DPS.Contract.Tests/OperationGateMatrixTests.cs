@@ -13,7 +13,7 @@ public sealed class OperationGateMatrixTests
         using var document = OpenMatrix();
         var root = document.RootElement;
 
-        Assert.Equal("2.0.0-candidate", root.GetProperty("contractVersion").GetString());
+        Assert.Equal(ContractVersions.Api, root.GetProperty("contractVersion").GetString());
         Assert.Equal("draft", root.GetProperty("status").GetString());
         Assert.StartsWith("1.0.0-draft.", root.GetProperty("matrixVersion").GetString(), StringComparison.Ordinal);
         AssertUnique(root.GetProperty("routePolicies"), "path");

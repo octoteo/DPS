@@ -56,7 +56,7 @@ describe('ObservabilityView', () => {
     expect(runtimeObservability).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('epoch-observability-1')
     expect(wrapper.text()).toContain('RealtimeDeliveryPublishFailed')
-    expect(wrapper.text()).toContain('dps.db')
+    expect(wrapper.text()).toContain('production.db')
     expect(wrapper.text()).toContain('identity.db')
     expect(wrapper.text()).toContain('100.0 MiB')
     expect(wrapper.text()).toContain('TODO_SITE_CONFIRMATION')

@@ -8,7 +8,7 @@ export class SignalRClient implements RealtimePort {
   async connect(handlers: RealtimeHandlers): Promise<void> {
     if (this.connection?.state === HubConnectionState.Connected) return
     const connection = new HubConnectionBuilder()
-      .withUrl('/hubs/runtime', { withCredentials: true })
+      .withUrl('/hubs/dps', { withCredentials: true })
       .withAutomaticReconnect([0, 1_000, 3_000, 8_000, 15_000])
       .configureLogging(import.meta.env.DEV ? LogLevel.Warning : LogLevel.Error)
       .build()

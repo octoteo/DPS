@@ -28,6 +28,22 @@ public sealed class SecurityHardeningTests
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task CanonicalAndLegacyRuntimeHubPathsShareTheSameAdmissionPolicy()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await factory.SeedOperatorAsync(UserName, Password);
+        await LoginAsync(client, UserName, Password);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsync("/hubs/dps/negotiate?negotiateVersion=1", content: null)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PostAsync("/hubs/runtime/negotiate?negotiateVersion=1", content: null)).StatusCode);
+    }
+
+    [Fact]
     public async Task RuntimeHubRejectsUserWithoutProductionRead()
     {
         using var factory = new DpsWebApplicationFactory();
@@ -650,7 +666,7 @@ public sealed class SecurityHardeningTests
     }
 
     private static Task<HttpResponseMessage> NegotiateRuntimeHubAsync(HttpClient client) =>
-        client.PostAsync("/hubs/runtime/negotiate?negotiateVersion=1", content: null);
+        client.PostAsync("/hubs/dps/negotiate?negotiateVersion=1", content: null);
 
     private static async Task<string?> ReadProblemCodeAsync(HttpResponseMessage response)
     {

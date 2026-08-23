@@ -67,7 +67,7 @@ internal static partial class PlatformEndpoints
             .ToArray();
         LogUnavailableDatabase(
             loggerFactory.CreateLogger(typeof(PlatformEndpoints).FullName!),
-            "dps.db",
+            "production database",
             business.Writable,
             business.DisabledReason);
         LogUnavailableDatabase(

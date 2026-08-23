@@ -247,7 +247,7 @@ PLC 只接收 `PalletStationId`。数据库中 Place Done 与托盘计数、位�
 |---|---|---|
 | 产品需求 | `DPS-PRD` | [产品需求](../product/prd.md) |
 | 系统架构 | `DPS-SAD` | [系统架构](sad.md) |
-| 配方能力 | `DPS-FEATURE-RECIPE` | [配方需求](../product/features/recipe.md) |
+| 配方能力 | `DPS-PRD-RECIPE` | [配方需求](../product/features/recipe.md) |
 | 设备握手 | `RequestSeq / AcceptedSeq / DoneSeq` | [设备通讯架构](device-communication.md) |
 | 现场待确认事实 | `SITE-* / SEC-RISK-001` | [TBC Register](../../contracts/tbc-register.json) |
 | 需求映射 | `requirementId` | [Traceability](../../contracts/traceability.json) |

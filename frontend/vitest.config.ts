@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [vue()],
   define: {
     __HMI_RELEASE_ID__: JSON.stringify('test-release'),
-    __CONTRACT_VERSION__: JSON.stringify('2.0.0-candidate'),
+    __CONTRACT_VERSION__: JSON.stringify('2.1.0-candidate'),
   },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: {

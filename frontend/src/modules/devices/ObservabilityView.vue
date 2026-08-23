@@ -146,7 +146,7 @@ function time(value: string | null): string {
           <div class="database-list">
             <div class="database-row">
               <div>
-                <b>dps.db</b><small>Schema {{ model.dpsDatabase.schemaVersion }}</small>
+                <b>production.db</b><small>Schema {{ model.dpsDatabase.schemaVersion }}</small>
               </div>
               <StatusTag
                 :tone="databaseTone(model.dpsDatabase.writable)"

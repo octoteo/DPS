@@ -12,13 +12,14 @@
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
-    "contractVersion": "2.0.0-candidate",
+    "contractVersion": "2.1.0-candidate",
     "generatedOpenApi": "generated/openapi.json"
   },
   "realtime": {
-    "hubPath": "/hubs/runtime",
+    "hubPath": "/hubs/dps",
+    "legacyHubPaths": ["/hubs/runtime"],
     "clientMethod": "RuntimeEvent",
-    "contractVersion": "2.0.0-candidate",
+    "contractVersion": "2.1.0-candidate",
     "generatedSchemas": "generated/realtime",
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",

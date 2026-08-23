@@ -60,7 +60,12 @@ public sealed class ContractManifestTests
 
         Assert.Equal("/api/v1", root.GetProperty("api").GetProperty("basePath").GetString());
         Assert.Equal(1, root.GetProperty("api").GetProperty("routeMajor").GetInt32());
-        Assert.Equal("/hubs/runtime", root.GetProperty("realtime").GetProperty("hubPath").GetString());
+        Assert.Equal("/hubs/dps", root.GetProperty("realtime").GetProperty("hubPath").GetString());
+        Assert.Contains(
+            "/hubs/runtime",
+            root.GetProperty("realtime").GetProperty("legacyHubPaths")
+                .EnumerateArray()
+                .Select(item => item.GetString()));
         Assert.Equal("RuntimeEvent", root.GetProperty("realtime").GetProperty("clientMethod").GetString());
         var deliveryReadiness = root.GetProperty("realtime").GetProperty("deliveryReadiness");
         Assert.Equal(

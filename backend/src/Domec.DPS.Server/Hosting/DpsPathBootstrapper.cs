@@ -13,9 +13,22 @@ internal static class DpsPathBootstrapper
         var dataRoot = ResolveDataRoot(configuration[DataRootKey], environment);
         Directory.CreateDirectory(dataRoot);
 
-        configuration[$"{DpsDatabaseOptions.SectionName}:DatabasePath"] = ResolveUnderDataRoot(
-            dataRoot,
-            configuration[$"{DpsDatabaseOptions.SectionName}:DatabasePath"] ?? "dps.db");
+        var configuredBusinessDatabase =
+            configuration[$"{DpsDatabaseOptions.SectionName}:DatabasePath"] ??
+            DpsDatabaseOptions.CanonicalFileName;
+        var resolvedBusinessDatabase = ResolveUnderDataRoot(dataRoot, configuredBusinessDatabase);
+        var legacyBusinessDatabase = Path.Combine(dataRoot, DpsDatabaseOptions.LegacyFileName);
+        if (string.Equals(
+                configuredBusinessDatabase,
+                DpsDatabaseOptions.CanonicalFileName,
+                StringComparison.OrdinalIgnoreCase) &&
+            !File.Exists(resolvedBusinessDatabase) &&
+            File.Exists(legacyBusinessDatabase))
+        {
+            resolvedBusinessDatabase = legacyBusinessDatabase;
+        }
+
+        configuration[$"{DpsDatabaseOptions.SectionName}:DatabasePath"] = resolvedBusinessDatabase;
         configuration[$"{DpsIdentityOptions.SectionName}:DatabasePath"] = ResolveUnderDataRoot(
             dataRoot,
             configuration[$"{DpsIdentityOptions.SectionName}:DatabasePath"] ?? "identity.db");

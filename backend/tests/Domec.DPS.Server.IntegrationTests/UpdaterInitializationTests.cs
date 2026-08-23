@@ -37,7 +37,7 @@ public sealed class UpdaterInitializationTests : IDisposable
 
         Assert.Equal(0, result.ExitCode);
         Assert.Contains("must change the temporary password", result.StandardOutput);
-        var dpsDatabase = Path.Combine(dataRoot, "dps.db");
+        var dpsDatabase = Path.Combine(dataRoot, "production.db");
         var identityDatabase = Path.Combine(dataRoot, "identity.db");
         Assert.True(File.Exists(dpsDatabase));
         Assert.True(File.Exists(identityDatabase));
@@ -87,7 +87,7 @@ public sealed class UpdaterInitializationTests : IDisposable
 
         Assert.Equal(3, result.ExitCode);
         Assert.Contains("already in use by another process", result.StandardError);
-        Assert.False(File.Exists(Path.Combine(dataRoot, "dps.db")));
+        Assert.False(File.Exists(Path.Combine(dataRoot, "production.db")));
         Assert.False(File.Exists(Path.Combine(dataRoot, "identity.db")));
     }
 

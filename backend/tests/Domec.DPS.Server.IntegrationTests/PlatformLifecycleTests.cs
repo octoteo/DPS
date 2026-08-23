@@ -143,7 +143,7 @@ public sealed class PlatformLifecycleTests
             (await client.GetAsync("/health/service-ready")).StatusCode);
         Assert.Equal(
             HttpStatusCode.Forbidden,
-            (await client.PostAsync("/hubs/runtime/negotiate?negotiateVersion=1", content: null)).StatusCode);
+            (await client.PostAsync("/hubs/dps/negotiate?negotiateVersion=1", content: null)).StatusCode);
 
         await SetAntiforgeryAsync(client);
         var blockedCommand = new CommandRequest(

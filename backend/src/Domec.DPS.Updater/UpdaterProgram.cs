@@ -74,7 +74,9 @@ public static class UpdaterProgram
 
             var builder = Host.CreateApplicationBuilder();
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
-            builder.Configuration["Persistence:Dps:DatabasePath"] = Path.Combine(dataRoot, "dps.db");
+            builder.Configuration["Persistence:Dps:DatabasePath"] = Path.Combine(
+                dataRoot,
+                DpsDatabaseOptions.CanonicalFileName);
             builder.Configuration["Persistence:Dps:BusyTimeoutSeconds"] = "5";
             builder.Configuration["Persistence:Identity:DatabasePath"] = Path.Combine(dataRoot, "identity.db");
             builder.Configuration["Persistence:Identity:PasswordRequiredLength"] = "12";

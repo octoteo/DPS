@@ -175,7 +175,7 @@ public sealed class SnapshotGapTests
 
     [Fact(Skip = "TODO: Client-side Bootstrap → SignalR → Snapshot ordering is implemented by the HMI " +
         "Realtime Coordinator (frontend/src/stores/runtime.store.ts). The Server provides the three " +
-        "independent endpoints (Bootstrap, /hubs/runtime, runtime/snapshot) and the streamSeq/lastStreamSeq " +
+        "independent endpoints (Bootstrap, /hubs/dps, runtime/snapshot) and the streamSeq/lastStreamSeq " +
         "contract enforced by Server_stream_sequence_is_strictly_monotonic_without_gaps and " +
         "Snapshot_last_stream_sequence_lets_client_drop_buffered_events_without_losing_data. " +
         "End-to-end ordering verification requires a frontend integration test against a live Server.")]
