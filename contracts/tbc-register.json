@@ -212,6 +212,18 @@
       "evidenceRequirements": ["OT VLAN 隔离证据", "Firewall allowlist", "部署配置扫描"]
     },
     {
+      "id": "ENV-AVAILABILITY-001",
+      "type": "EnvironmentEvidence",
+      "title": "单节点 RTO、RPO、SLO 与恢复能力",
+      "status": "Open",
+      "canonicalSource": { "path": "docs/adr/0004-availability-profile.md" },
+      "affectedCapabilities": ["Availability", "Backup", "Recovery", "ProductionReady"],
+      "configurationKeys": ["Availability.Targets"],
+      "failClosedBehavior": "软件恢复测试可以完成；缺少目标值和目标环境 Evidence 时不得声明 Production Ready。",
+      "releaseImpact": "BlocksProduction",
+      "evidenceRequirements": ["版本化 RTO/RPO/SLO 目标", "Backup/Restore 演练", "Windows Service Recovery 报告"]
+    },
+    {
       "id": "ENV-HIL-001",
       "type": "EnvironmentEvidence",
       "title": "真实 PLC、相机、秤与机器人 HIL",

@@ -4,8 +4,7 @@ using System.Text.Json.Serialization;
 namespace Domec.DPS.Persistence.SqlSugar.Backup;
 
 /// <summary>
-/// 双库 Backup Manifest，遵循 Phase 0 Backup/Restore Gate（参见
-/// docs/governance/phase-0-deviations-and-gates.md 第 2.3 节）。
+/// 双库 Backup Manifest，遵循 docs/architecture/sad.md 的 Backup/Restore Gate。
 /// 两个 SQLite 数据库无法跨库原子提交，Manifest 仅是事后证据，
 /// 不等价于一致性快照。
 /// </summary>
@@ -29,10 +28,10 @@ public sealed record BackupManifest
     /// <summary>identity.db 文件 SHA256（小写十六进制）。</summary>
     public required string IdentityDbSha256 { get; init; }
 
-    /// <summary>Site Configuration 版本；未签署时为 "TODO_SITE_CONFIRMATION"。</summary>
+    /// <summary>Site Configuration 版本；未配置时为 "TODO_SITE_CONFIRMATION"。</summary>
     public required string ConfigurationVersion { get; init; }
 
-    /// <summary>Site Configuration 文件 SHA256；未签署时为空字符串。</summary>
+    /// <summary>Site Configuration 文件 SHA256；未配置时为空字符串。</summary>
     public required string ConfigurationSha256 { get; init; }
 
     /// <summary>Manifest 写入时刻（UTC）。</summary>

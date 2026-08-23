@@ -125,7 +125,7 @@
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
       "implementationEvidence": ["deploy", "eng"],
       "verificationEvidence": ["system-tests/long-run/Run-LongRunTest.ps1", "system-tests/crash-point/FT-008-upgrade-interruption.ps1"],
-      "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001"],
+      "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001"],
       "status": "BlockedEnvironment"
     }
   ]

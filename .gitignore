@@ -50,8 +50,6 @@ secrets.json
 
 # Local inputs and IDE files
 .tmp/
-.trae/
-docs/code-wiki/
 .vs/
 .vscode/
 .idea/

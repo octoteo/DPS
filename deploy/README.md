@@ -1,14 +1,14 @@
 # Deployment
 
-发布包由根目录 `pack.ps1` 生成，支持 Windows PowerShell 5.1 与 PowerShell 7。正式 Production Candidate 命令仅可在 Contract 获批后使用；下列占位符必须替换为审批记录中的真实值：
+发布包由根目录 `pack.ps1` 生成，支持 Windows PowerShell 5.1 与 PowerShell 7。Production Candidate 只在 Release Profile 与 TBC 门禁通过后生成：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\pack.ps1 `
-  -ReleaseId '<APPROVED_RELEASE_ID>' `
-  -ContractVersion '<APPROVED_CONTRACT_VERSION>'
+  -ReleaseId '<RELEASE_ID>' `
+  -ContractVersion '<CONTRACT_VERSION>'
 ```
 
-当前 `2.0.0-draft` 只能使用仓库 README 记录的 `-EngineeringSmoke`，输出到 `artifacts/smoke/` 且强制标记 `productionCandidate=false`；它不属于本部署流程的正式交付包。
+Engineering Smoke 使用 `-EngineeringSmoke`，输出到 `artifacts/smoke/` 且强制标记 `productionCandidate=false`；它不属于正式交付包。
 
 成功的 Release 目录至少包含：
 
@@ -22,9 +22,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\pack.ps1 `
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Verify-Release.ps1 `
-  -ReleaseRoot '.\artifacts\release\<APPROVED_RELEASE_ID>' `
-  -ExpectedReleaseId '<APPROVED_RELEASE_ID>' `
-  -ExpectedContractVersion '<APPROVED_CONTRACT_VERSION>'
+  -ReleaseRoot '.\artifacts\release\<RELEASE_ID>' `
+  -ExpectedReleaseId '<RELEASE_ID>' `
+  -ExpectedContractVersion '<CONTRACT_VERSION>'
 ```
 
 生产安装必须在目标机上完成以下前置检查：
@@ -45,9 +45,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Verify-Release.ps1
    ```
    Server 启动时会自动校验 DataRoot 与 `data-protection-keys` 目录的 ACL；权限不正确时 Production 环境拒绝启动，Development 环境记录警告。如需在 Maintenance 模式下绕过校验进行修复，将 `DatabaseStartup:Mode` 设为 `Migrate`。
 4. 运行 `Domec.DPS.Updater initialize` 创建一次性管理员；禁止默认账号/密码。
-5. 按现场签署值配置 Host、Port、Firewall Allowlist、HTTP/HTTPS、证书和 `Security:SessionLifetimeMinutes`；Session Timeout 未配置为 5～1440 分钟整数时 Server 必须拒绝启动。
+5. 按版本化现场 Contract 配置 Host、Port、Firewall Allowlist、HTTP/HTTPS、证书和 `Security:SessionLifetimeMinutes`；Session Timeout 未配置为 5～1440 分钟整数时 Server 必须拒绝启动。
 6. 安装 Windows Service Recovery、KioskLauncher 和日志目录后执行 Health/Backup/Restore Smoke Test。
 7. 验证目标机已安装与发布基线一致的 .NET 10 ASP.NET Core Runtime；当前包为 framework-dependent deployment。
-8. 将代码签名、SBOM、许可证清单、漏洞报告和审批记录作为独立证据归档。`pack.ps1` 不生成或伪造这些证据。
+8. 将代码签名、SBOM、许可证清单和漏洞报告作为独立 Evidence 归档；缺失项不得伪造为 PASS。
 
 当前 `SEC-RISK-001` 允许隔离 LAN HTTP，但发布记录必须明确说明它未通过 HTTPS P0；模板默认保持 Host 未配置，避免误开放。

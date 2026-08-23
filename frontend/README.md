@@ -2,7 +2,7 @@
 
 当前前端与 Server 对齐的权威 Contract Version 是 `2.0.0-candidate`，ReleaseId 是
 `0.1.0-dev`。这是 Phase 0 期间的 Development/CI 集成基线，标记为 candidate 表示
-工程已准备冻结，但 PRD、SAD 或现场 Contract 仍需评审批准后才能正式提升为 2.0.0。
+工程候选的 Schema/Test 与兼容性门禁通过，并关闭 Production 阻断 TBC 后，才能正式提升为 2.0.0。
 
 ## 开发与验证
 
@@ -22,7 +22,7 @@ pnpm build:draft
 该产物不能作为 Production Candidate 发布。
 
 默认构建身份始终是 `Development`，不能自行宣称 Production Candidate。Phase 0
-正式冻结后，仅发布流水线可以显式提供 `DPS_ARTIFACT_CLASS=ProductionCandidate`、
+正式版本就绪后，仅发布门禁可以显式提供 `DPS_ARTIFACT_CLASS=ProductionCandidate`、
 非 Draft 的 `DPS_CONTRACT_VERSION` 和正式 `DPS_RELEASE_ID`；同时不得设置
 `DPS_ALLOW_DRAFT_CONTRACT`。`dev`、`draft`、`smoke`（包括 `_dev`/`_smoke`）
 ReleaseId 均会被 Production Candidate 门禁拒绝。

@@ -1895,13 +1895,18 @@ V2.7.0-RC3 可作为以下**设计基线**：
 
 - PRD/SAD/Communication Architecture/ICD 版本可追溯；
 - P0 需求必须存在 Requirement → Code → Test 映射；
-- 所有 TBC 必须登记 Owner、ClosureGate、证据；
+- 所有 TBC 必须登记 canonical source、release impact、fail-closed behavior 与 Evidence；
 - Architecture Tests 阻止 Domain/Application 越层依赖协议 SDK、DB 或 Web；
 - 测试不得为了通过而使用生产 TBC 的臆造值。
 
 ## 36.2 软件与 Simulation
 
-必须覆盖：Material、Capability、Recipe、PalletStation/PalletCycle、BoxFlow、S1、S2、PickTask、HeldByRobot、Replan、PlaceTask、ClearPallet、Cancel/Reset、PLC Error Mapping、Single Writer、Inbox/Outbox、幂等、Unknown/Reconcile、API Idempotency、SignalR Resync、三协议通讯核心能力与 Simulator。
+必须覆盖以下能力：
+
+- Material、Capability、Recipe、PalletStation/PalletCycle 与 BoxFlow；
+- S1、S2、PickTask、HeldByRobot、Replan、PlaceTask 与 ClearPallet；
+- Cancel/Reset、PLC Error Mapping、Single Writer、Inbox/Outbox 与幂等；
+- Unknown/Reconcile、API Idempotency、SignalR Resync、三协议通讯与 Simulator。
 
 关键故障测试：
 
@@ -2108,7 +2113,7 @@ flowchart LR
 
 | Phase | 主要范围 | 退出条件 |
 | --- | --- | --- |
-| Phase 0 · Baseline & Source Calibration | PRD v2.2.0、SAD v2.2.0、Communication v1.2.0、Agent Pack、现场 TBC 登记；读取真实源码/测试校准当前进度 | Source of Truth 无冲突；任务状态有代码/测试证据；阻断 TBC 有责任人 |
+| Phase 0 · Baseline & Source Calibration | PRD、SAD、Communication、机器 Contract 与现场 TBC 登记；读取真实源码/测试校准当前进度 | Source of Truth 无冲突；任务状态有代码/测试证据；阻断 TBC 已登记 |
 | Phase 1 · Platform Foundation | Windows Service、Auth/Identity、SQLite WAL、Single Writer、Vue Shell、Edge Kiosk、ReleaseId、Health、基础 CI | Server/HMI 分离、离线启动、构建/测试/架构门禁通过 |
 | Phase 2 · Domain & Master Data | Material、Packaging Capability、RecipeVersion、PalletStation/PalletCycle、BoxFlow、Pick/Place、ControlCommand、HmiTerminal、ControlLease | 领域不变量和非法状态转换测试通过 |
 | Phase 3 · Unified Communication | Device Profile、Binding、Binding Compiler、DeviceRuntime、ConnectionRuntime、OPC UA/TCP、Error Mapping、InterfaceContractVersion、Simulator | Communication v1.2.0 合同和协议测试通过 |
@@ -2188,32 +2193,32 @@ flowchart LR
 
 ## 44.1 直接编制来源
 
-本 PRD 的信息不是重新从零推导，而按以下来源无损重编：
+本 PRD 已吸收历史版本中仍有效的产品范围、S1 两物理工位修订、核心业务规则和通讯边界。历史文件由 Git 保存，不再作为运行中的平行事实源。
 
-1. `DPS_PRD_v2.0.0_ASPNETCore_Vue_生产级产品需求文档`：完整产品范围、Material/Capability/Recipe、Web HMI、NFR、迁移、测试与交付底座；
-2. `DPS_PRD_v2.0.1_ASPNETCore_Vue_生产级产品需求文档_两工位流程修订`：在 v2.0.0 上修正 S1 两物理工位、身份交接、恢复与验收；
-3. `docs/architecture/core-business.md`：核心业务规则；
-4. `docs/architecture/device-communication.md`：通讯实现边界与错误合同；
-5. DPS V2.7.0-RC3：仅作为 UI/布局/交互设计资产，不覆盖正式业务事实。
+当前细化来源：
+
+1. `docs/product/features/recipe.md`：配方能力域详细规则；
+2. `docs/architecture/core-business.md`：核心业务流程与责任边界；
+3. `docs/architecture/device-communication.md`：通讯实现边界与错误合同；
+4. `reference/`：只读 UI、布局和视觉资产，不覆盖产品事实。
 
 ## 44.2 Coding Agent 文档优先级
 
 发生冲突时：
 
-1. 已签署 PLC/设备/机械/安全 ICD、参数表（仅对其明确冻结的现场事实有最高权威）；
-2. **本 PRD v2.2.0**（产品需求与业务事实）；
-3. **DPS SAD v2.2.0**（系统实现架构）；
-4. **DPS 统一多协议设备通讯架构 v1.2.0**（通讯子系统实现约束）；
-5. Coding Agent Implementation Pack（实施方法、测试合同、TBC 机制）；
-6. 当前源码与 Code Wiki（判断“现在已经实现什么”，不是覆盖产品事实）；
-7. v2.0.0/v2.0.1、v1.x、RC3（历史追溯/设计资产）。
+1. 用户最新明确决策；
+2. `docs/product/prd.md`，功能 PRD 只在委托能力域内细化；
+3. SAD 与 ADR；
+4. Contract Schema/Manifest；
+5. 源码、Migration 与测试只作为当前实现证据；
+6. Work Item 不得覆盖 canonical facts；同级冲突返回 `SPEC_CONFLICT`。
 
 ## 44.3 冲突处理
 
 - 本 PRD 已融合的 v2.1.1 后续业务决策覆盖 v2.0.x 中冲突的旧描述；
 - 不冲突的 v2.0.0/v2.0.1 功能需求继续保留；
 - SAD/通讯架构不得削弱本 PRD P0 业务不变量；
-- Code Wiki 只能证明当前实现状态，不能反向修改业务需求；
+- 当前实现证据不能反向修改业务需求；
 - 未冻结现场值保持 TBC；Agent 遇到阻断 TBC 必须标记并停止相关生产激活，不得猜值。
 
 # 45. 版本继承与覆盖矩阵（Coding Agent）
@@ -2227,9 +2232,9 @@ flowchart LR
 | PRD v2.2.0 | 当前正式产品基线 | 完整继承 v2.0.0/v2.0.1 与核心业务 v2.1.1，并新增多终端 HMI、远程控制权治理、断线收敛、LocalSupervisory Authority 与全量审计 |
 | 核心业务正式版 v2.1.1 | **业务覆盖源** | `BoxFlowId=Barcode`、S2 Barcode 往返、Robot 固定服务域、Pick/Place 拆分、HeldByRobot、PalletStationId、反向操作、Recovery |
 | 通讯架构正式版 v1.2.0 | **通讯实现约束源** | Logical Device/Binding/DeviceRuntime/ConnectionRuntime/Driver、Sync/Async、Error Mapping、Unknown、InterfaceContractVersion 等 |
-| Code Wiki / 当前源码 | 实现证据 | 只用于判断“当前已实现什么”，不得覆盖本 PRD 产品事实 |
+| 当前源码、Migration 与测试 | 实现证据 | 只用于判断“当前已实现什么”，不得覆盖本 PRD 产品事实 |
 
-Coding Agent 默认只需读取本 PRD、同版本 SAD、通讯架构 v1.2.0 和最新 Agent 基线说明；历史 PRD v2.0.0/v2.0.1 仅在审计或追溯时读取。
+Agent 默认读取文档地图中的 canonical sources；历史版本只通过 Git 审计或追溯。
 
 ---
 

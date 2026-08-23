@@ -1,7 +1,7 @@
 # ADR-0003：LAN HTTP 安全偏离
 
 - 状态：Accepted with Risk
-- 签署状态：待站点具名签署（见 docs/governance/sec-risk-001-sign-off-template.md）
+- 工程状态：`Accepted`，机器登记见 `contracts/tbc-register.json`
 - 风险编号：SEC-RISK-001
 - 日期：2026-08-11
 
@@ -16,10 +16,10 @@ HTTP 无法保护登录凭据、Cookie、命令内容和设备状态的机密性
 ## 最低补偿控制
 
 - 独立 OT VLAN，不与办公网或互联网路由互通。
-- Firewall 仅允许批准的客户端地址访问服务器端口。
+- Firewall 仅允许配置清单中的客户端地址访问服务器端口。
 - Cookie 使用 HttpOnly、SameSite=Strict；HTTP 模式无法启用 Secure，必须在风险报告中持续可见。
 - 所有副作用使用 Anti-forgery、RBAC、`commandId`、`expectedVersion`、审计和 Server/PLC Interlock。
 - Manual/Jog 仍要求 Server Hold Watchdog，并在连接丢失时自动 Stop。
 - 保留切换同源 HTTPS 的配置与部署能力。
 
-> 详见 docs/governance/sec-risk-001-compensating-controls.md（每项控制的必需证据、检查方法与当前覆盖状态）。
+补偿控制的必需 Evidence 由 `contracts/tbc-register.json` 中 `SEC-RISK-001` 定义，并由 Release gate 校验。

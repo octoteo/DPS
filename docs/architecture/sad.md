@@ -23,7 +23,7 @@ canonical: true
 **文档状态：** 正式实施基线 · 面向 Coding Agent / 开发 / 测试  
 **需求基线：** DPS PRD v2.2.0（由 PRD v2.0.0 + v2.0.1 + 核心业务正式版 v2.1.1 无损继承，并新增多终端工业 HMI / 远程控制正式需求）  
 **通讯基线：** DPS 统一多协议设备通讯架构 v1.2.0 正式版  
-**现有工程证据：** 2026-08-17 Code Wiki 工作区快照，仅用于判断当前实现状态与增量收敛，不覆盖目标架构事实  
+**现有工程证据：** 当前源码、Migration 与自动化测试，仅用于判断实现状态，不覆盖目标架构事实
 **技术路线：** Windows · .NET 10 · ASP.NET Core Windows Service · Vue 3 · TypeScript · Vite · SQLite WAL · HTTPS REST · SignalR · Edge Kiosk + Managed Remote HMI  
 **当前现场通信：** PLC ↔ DPS：OPC UA；CAM-01 / CAM-02 / SCALE-01 ↔ DPS：TCP  
 **日期：** 2026-08-17  
@@ -32,7 +32,7 @@ canonical: true
 
 > **文档定位：** 本 SAD 不从零重新设计 DPS。它完整继承 SAD v2.0.0/v2.0.1 的部署、Web HMI、Single Writer、SQLite、恢复、安全、2D/3D、升级、测试等生产设计，并融合已批准核心业务 v2.1.1 与通讯架构 v1.2.0。对于当前已在搭建的真实仓库，本 SAD 要求“增量收敛，不重复脚手架、不推翻已正确实现的基础设施”。
 >
-> **工程实施原则：** `Current Source/Code Wiki` 回答“现在是什么”；本 SAD 回答“目标应该是什么”。Coding Agent 必须先做 Gap Analysis，再对现有项目最小化重构与增量开发。
+> **工程实施原则：** 源码、Migration 与测试回答“现在是什么”；本 SAD 回答“目标应该是什么”。Agent 必须先做 Gap Analysis，再对现有项目最小化重构与增量开发。
 >
 > **现场事实门禁：** NodeId、PLC ErrorCode 数值、Seq 位宽、IP/Port、厂商 TCP 命令、机械坐标、安全参数等未冻结值保持 TBC；任何实现不得以演示值充当 Production Active 配置。
 
@@ -56,7 +56,7 @@ canonical: true
 
 - **【FROZEN】**：来自已批准 PRD v2.2.0 / 核心业务 v2.1.1 / 通讯 v1.2.0 的不可擅自修改约束。
 - **【INHERITED】**：v2.0.0/v2.0.1 中未被后续决策替换的有效设计。
-- **【CURRENT】**：Code Wiki/源码当前实现证据；不是目标真值。
+- **【CURRENT】**：源码、Migration 与测试提供的当前实现证据；不是目标真值。
 - **【TARGET】**：本 SAD 要求的收敛目标。
 - **【TBC】**：需现场/ICD 冻结的参数。
 
@@ -172,7 +172,9 @@ PLC / CAM / SCALE
 
 ## 1.2 当前仓库实施原则
 
-2026-08-17 Code Wiki 已证明仓库拥有 Domain/Application/Runtime/Contracts、SqlSugar Persistence、Identity、Communication.Abstractions/Runtime/OpcUa/Modbus/Tcp、Server、Simulation、KioskLauncher、Updater、Vue HMI 和测试工程。**Coding Agent 不得重新创建一套平行 Solution**；必须在现有项目上收敛到本 SAD。
+当前源码与项目文件证明仓库已具备 Domain、Application、Runtime、Contracts、Persistence、Identity、Communication、Server、Simulation、KioskLauncher、Updater、Vue HMI 与测试工程。
+
+Agent 不得重新创建平行 Solution；必须在现有项目上收敛到本 SAD。
 # 2. 架构变更范围与基线继承
 
 ## 2.1 从 v2.0.0 / v2.0.1 无损继承
@@ -223,7 +225,7 @@ Application
 
 ## 2.4 当前代码与目标架构
 
-当前源码/Code Wiki 只用于差距分析。若当前 `DeviceRuntime` 仍直接调用 `IProtocolDriver.ConnectAsync`，Coding Agent 应进行增量重构引入 ConnectionRuntime，而不是以“已有代码”为理由降低正式通讯架构要求。
+当前源码与测试只用于差距分析。若 `DeviceRuntime` 仍直接调用 `IProtocolDriver.ConnectAsync`，Agent 应增量引入 ConnectionRuntime，不能以“已有代码”为理由降低通讯架构要求。
 ## 2.5 v2.2.0 多终端 HMI 架构覆盖
 
 新增但不改变生产 Runtime 主线：
@@ -452,7 +454,7 @@ flowchart TB
 
 ## 7.2 当前真实仓库基线（2026-08-17）
 
-当前 Code Wiki 已证明以下项目存在；本 SAD 以此为**增量开发起点**：
+当前源码和项目文件已证明以下项目存在；本 SAD 以此为**增量开发起点**：
 
 ```text
 backend/src/
@@ -2306,11 +2308,11 @@ flowchart TB
 ---
 # 34. 当前工程收敛阶段与实施门禁
 
-旧 SAD v2.0.x 的 “Phase 1 Platform Skeleton” 已不再代表当前实际起点。2026-08-17 Code Wiki 显示平台骨架、命令 Runtime、Identity、Persistence、三协议 Driver、Simulation、Vue 框架和测试体系已有实现。因此当前实施顺序调整为：
+旧 SAD v2.0.x 的 “Phase 1 Platform Skeleton” 已不再代表当前实际起点。源码与测试表明平台骨架、命令 Runtime、Identity、Persistence、三协议 Driver、Simulation、Vue 框架和测试体系已有实现。因此当前实施顺序调整为：
 
 ## C0 · Current Repository Re-baseline
 
-- 以源码 + Code Wiki 验证当前真实实现；
+- 以源码、Migration 与测试验证当前真实实现；
 - 建立 PRD v2.2.0 / SAD v2.2.0 / Communication v1.2.0 与代码 Gap Matrix；
 - 不重新创建已有 Solution/Project/CI 基础设施。
 
@@ -2618,13 +2620,12 @@ Raw Frame 采用有限 ring buffer + 重要错误持久化 + 支持包导出。
 
 目标事实优先级：
 
-1. 已签署现场 ICD/参数表（仅其冻结字段）；
-2. `DPS PRD v2.2.0`；
-3. `DPS SAD v2.2.0`；
-4. `DPS 统一多协议设备通讯架构 v1.2.0`；
-5. Coding Agent Implementation Pack；
-6. 当前源码/Code Wiki（Implementation Evidence）；
-7. v2.0.0/v2.0.1、v1.x、RC3 历史资料。
+1. 用户最新明确决策；
+2. `docs/product/prd.md`，功能 PRD 只在委托能力域内细化；
+3. 本 SAD 与 ADR；
+4. Contract Schema/Manifest；
+5. 源码、Migration 与测试只作为 Current Evidence；
+6. Work Item 不得覆盖 canonical facts；同级冲突返回 `SPEC_CONFLICT`。
 
 本 SAD 的直接结构底座是 SAD v2.0.0/v2.0.1；后续覆盖来自核心业务 v2.1.1 与通讯 v1.2.0。未被覆盖的旧架构内容继续保留，因此无需 Coding Agent 同时读取旧 SAD 才能获得完整要求。
 
@@ -2679,11 +2680,11 @@ Timeout → assume Failed
 Restart → blind retry side-effect command
 ```
 
-现有仓库应增量收敛到该架构，不重建平行框架。所有 Coding Agent 实现必须以本 SAD + PRD v2.2.0 + Communication v1.2.0 为最新目标事实源。
+现有仓库应增量收敛到该架构，不重建平行框架。所有 Agent 实现按 `AGENTS.md` 和 `docs/README.md` 的事实源优先级执行。
 
 # 42. 版本继承与覆盖矩阵（Coding Agent）
 
-本 SAD 采用“历史架构有效信息无损继承 + 已批准新架构定向覆盖”的策略。
+本 SAD 采用“历史架构有效信息无损继承 + 新 canonical 架构定向覆盖”的策略。
 
 v2.2.0 在 v2.1.1 目标架构上新增多终端 HMI/远程控制控制面；v2.0.0/v2.0.1 与核心业务 v2.1.1 的未冲突内容继续有效。
 
@@ -2694,7 +2695,7 @@ v2.2.0 在 v2.1.1 目标架构上新增多终端 HMI/远程控制控制面；v2.
 | 核心业务正式版 v2.1.1 | 业务架构覆盖 | PickTask/PlaceTask、HeldByRobot、Replan、PalletStation/PalletCycle、S2 Barcode、Robot 固定服务域、控制命令/恢复 |
 | PRD/SAD v2.2.0 | 多终端 HMI 正式覆盖 | LocalSupervisory、ManagedRemote、TerminalTrust、ControlLease、DisconnectPolicy、ForceTakeover、全量审计 |
 | 通讯架构正式版 v1.2.0 | **通讯子系统覆盖** | `DeviceRuntime → ConnectionRuntime → ProtocolDriver`、共享 PLC Session、Binding Compiler、Sync/Async、ReadMode、Error Mapping、ActiveRuntimeGraphSnapshot |
-| Code Wiki / 当前源码 | Current Evidence | 作为增量收敛起点；保留已正确实现代码，缺口按最新目标架构重构/补齐，不重新搭平行框架 |
+| 当前源码、Migration 与测试 | Current Evidence | 作为增量收敛起点；保留已正确实现代码，缺口按最新目标架构重构/补齐，不重新搭平行框架 |
 
 若本 SAD 与历史 SAD 发生冲突，以本 SAD 为准；若通讯子系统细节与本 SAD 摘要发生冲突，以通讯架构 v1.2.0 的更具体条款为准，但不得改变 PRD v2.2.0 的业务语义。
 
