@@ -1,17 +1,42 @@
-# DPS 工程规则
+# DPS Agent 工程规则
 
-1. 默认使用简体中文交流，代码标识与专业术语保留 English。
-2. `backend` 是生产 Runtime 与事实所有者；`frontend` 只保存可重建 Projection。
-3. 页面不得直接访问设备、SQLite、PLC、SignalR connection 或散落的 HTTP endpoint。
-4. 所有副作用必须经过 Command Contract；HTTP `202` 不等于机械完成。
-5. Runtime 生产写入必须经过 Single Writer；Identity 使用独立 `identity.db`。
-6. SignalR 断线、`streamSeq` 缺口或 `serverEpoch` 变化后必须重新 Bootstrap/Snapshot。
-7. 未经现场签署的配置保持 `TODO_SITE_CONFIRMATION`、`Unknown` 或 `Unconfigured`。
-8. `Domec.DPS.Domain` 不依赖 Framework、Persistence、Identity 或设备 Driver。
-9. Contract 变更必须同步 Schema/Contract Test、追踪矩阵与兼容策略。
-10. Production build 不得包含 Simulator、演示凭据、CDN、Service Worker 或现场秘密。
-11. 当前 LAN HTTP 是已接受的安全偏离 `SEC-RISK-001`，不得隐瞒为满足 Web Security P0。
-12. 开发模式：Agent 以 spec 为目标全自动开发，人工治理签署（PRD/SAD 批准、SITE 现场值、SEC-RISK-001、Availability Claim）不作为开发前置条件；`docs/governance/` 待签署项保持原样不勾选、不删除，作为验收评审的已知偏离背景。
-13. 不强制为每个业务垂片创建 `spec.md` / `tasks.md` / `checklist.md` 三件套；跨层、Contract 或高风险变更应在 `docs/work-items/<id>/spec.md` 记录范围、事实源、验收标准和兼容策略，简单变更可直接以清晰 commit 与测试证据交付。
-14. Task 状态由当前执行计划管理；Evidence 只记录实际执行的命令、结果、commit 和已知阻断，不得以手工勾选代替可复现验证，也不得把计划项描述为已完成事实。
-15. 每个可交付变更必须包含实现 commit、与风险相称的回归证据和必要的事实源/追踪文档同步；真实设备依赖项可由测试与 Simulator 验证到工程边界，但不得伪造 HIL、FAT、SAT 或现场签署结论。
+## 架构不变量
+
+1. `backend` 是生产 Runtime 与业务事实所有者；`frontend` 只保存可重建 Projection，不得直接访问设备、SQLite、PLC 或散落的 HTTP endpoint。
+2. 所有副作用必须经过 Command Contract；HTTP `202` 只表示已受理。外部调用必须区分未派发、已派发但结果未知、协议拒绝、远端拒绝、远端失败与成功。
+3. Runtime 生产写入必须经过 Single Writer；Identity 独立使用 `identity.db`；活动 WAL 不得用普通文件复制备份。
+4. SignalR 断线、`streamSeq` 缺口或 `serverEpoch` 变化后必须重新 Bootstrap/Snapshot。
+5. `Domec.DPS.Domain` 不依赖 Framework、Persistence、Identity 或设备 Driver。
+6. Contract 变更必须同步 Schema/Contract Test、兼容策略和 `contracts/traceability.json`。
+7. Production build 不得包含 Simulator、演示凭据、CDN、Service Worker 或现场秘密。
+8. LAN HTTP 是已登记偏离 `SEC-RISK-001`；不得将其描述为满足 Web Security P0。
+
+## 事实源优先级
+
+1. 用户最新明确决策。
+2. 主 PRD；功能 PRD 只在委托能力域内细化。
+3. SAD 与 ADR。
+4. Contract Schema/Manifest。
+5. 源码、Migration 与测试只作为当前实现证据。
+6. Work Item 不得覆盖 canonical facts；同级冲突返回 `SPEC_CONFLICT`。
+
+## 文档表达
+
+1. 中文业务概念优先；English 仅用于代码、API、Schema、协议与必要行业专名映射。
+2. 先用流程图、状态图、时序图或关系图表达整体，再给规则、异常与验收表。
+3. 使用短段落、决策表和状态转换表；图示不能替代可测试 Contract。
+4. 同一概念只允许一个中文 canonical name；详细规范见 `docs/engineering/document-style.md`。
+
+## Work Item 与 TBC
+
+- 高风险、跨层、Contract、Migration、Persistence、Security、Recovery 或 Release 变更必须创建 `docs/work-items/<id>/spec.md`；任务状态由当前 Agent 计划管理，不创建 `tasks.md` 或 `checklist.md`。
+- Work Item 完成后只提交小型 `evidence.json`；原始日志写入 ignored `artifacts/evidence/`。
+- 未知现场事实保持 `TODO_SITE_CONFIRMATION`、`Unknown` 或 `Unconfigured`，并登记到 `contracts/tbc-register.json`；不得猜测生产值。
+- Evidence 状态只允许 `PASS`、`FAIL`、`NOT_RUN`、`BLOCKED_TBC`、`BLOCKED_ENVIRONMENT`、`SPEC_CONFLICT`。
+
+## 验证与交付
+
+- 验证范围必须与风险匹配；不得删除、跳过或放宽 P0 测试来获得成功结果。
+- 可交付变更先创建实现 commit，再在 clean commit 上执行 canonical verify，最后用独立 Evidence commit 引用 `testedCommit`。
+- Production TBC 未关闭时软件验证可以完成，但 Release 必须 fail-closed。
+- 未取得真实环境证据时，不得宣称 HIL、FAT、SAT、72h 长稳或 Production Ready。

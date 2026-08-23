@@ -1,69 +1,76 @@
 # DPS
 
-DPS 是面向工业现场的 ASP.NET Core 10 + Vue 3 模块化 Monorepo。仓库根目录负责统一构建、测试、打包、Contract 和发布证据；前后端保持明确边界。
+DPS 是面向工业现场的生产调度与 HMI 系统，采用 ASP.NET Core 10、Vue 3、SignalR 与 SQLite。`backend` 持有生产 Runtime 和业务事实，`frontend` 是可重建的操作 Projection。
 
-## 目录
-
-- `frontend/`：Vue 3 + TypeScript Web HMI。
-- `backend/`：ASP.NET Core Runtime、Identity、Persistence、Device Adapter 与工具。
-- `contracts/`：生成和冻结的 OpenAPI、Realtime 与设备 Contract。
-- `system-tests/`：跨进程、故障矩阵和长稳测试。
-- `deploy/`：Windows Service、Kiosk、升级与发布配置。
-- `docs/`：PRD、SAD、ADR、计划与追踪证据。
-- `reference/`：只读原型和视觉参考。
-
-## 当前基线
-
-PRD/SAD 仍为 `v2.0.0-DRAFT`。在 Phase 0 评审、现场 Contract 和 ICD 冻结前，工程可继续实现与验证，但不得宣称已经成为 Production Candidate。
-
-LAN HTTP 是用户确认的部署决定，登记为 `SEC-RISK-001`。它需要隔离 OT VLAN、Firewall allowlist 和可审计的风险接受，并不满足原 PRD 的 HTTPS 安全门禁。
-
-## 常用命令
-
-### 工具前置
-
-- Windows PowerShell 5.1 或 PowerShell 7；脚本避免依赖单一 Shell 版本，并显式检查每个 native command 的退出码。
-- `.NET SDK 10.0.302`，以 `global.json` 为准。
-- Node.js 22、Corepack 和 `pnpm 10.26.1`，以 `frontend/package.json` 的 `packageManager` 为准；根脚本统一通过 `corepack pnpm` 调用锁定版本。
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\test.ps1
+```mermaid
+flowchart LR
+    操作员 --> HMI[Web HMI\nVue]
+    HMI -->|Command / Query| Runtime[生产 Runtime\nASP.NET Core]
+    Runtime -->|Realtime Projection| HMI
+    Runtime --> 数据库[(SQLite)]
+    Runtime --> 设备[PLC / Camera / Scale]
 ```
 
-`build.ps1` 始终生成带 `artifactClass=Development` 的开发产物，并通过显式 draft 工程模式运行完整 artifact scanner；它不能生成 Production Candidate。
+## 仓库目录
 
-当前 Contract 仍是 `2.0.0-draft`，只能通过显式 Engineering Smoke 模式验证工程链，不能伪造 RC 或 Production Candidate 版本：
+| 路径 | 职责 |
+|---|---|
+| `backend/` | Domain、Application、Runtime、Persistence、Identity 与设备适配 |
+| `frontend/` | Vue HMI、Projection、UI 测试 |
+| `contracts/` | API、Realtime、TBC、追踪与机器 Schema |
+| `system-tests/` | 跨进程、故障恢复、Simulator 与长稳验证 |
+| `deploy/` | Windows Service、Kiosk、升级与部署配置 |
+| `eng/` | Bootstrap、验证、Evidence 与确定性打包入口 |
+| `docs/` | 产品、架构、ADR、工程规范与 Work Item |
+| `reference/` | 只读原型和视觉参考 |
+
+## 事实源入口
+
+- [文档地图](docs/README.md)
+- [Agent 工程规则](AGENTS.md)
+- `contracts/contract-manifest.json`
+- `contracts/tbc-register.json`
+- `contracts/traceability.json`
+
+事实冲突按 `AGENTS.md` 的优先级处理。源码和测试说明当前实现，不反向覆盖产品或架构目标。
+
+## 环境与 Bootstrap
+
+| 工具 | 要求 |
+|---|---|
+| PowerShell | Windows PowerShell 5.1 或 PowerShell 7 |
+| .NET SDK | `10.0.400`，以 `global.json` 为准 |
+| Node.js | `>=22` |
+| pnpm | `10.26.1`，通过 Corepack 调用 |
+
+Bootstrap 只验证工具并执行 locked restore，不安装系统软件：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\pack.ps1 `
-  -EngineeringSmoke `
-  -ReleaseId '0.1.0-engineering-smoke' `
-  -ContractVersion '2.0.0-draft'
+pwsh -NoProfile -File .\eng\bootstrap.ps1
 ```
 
-Engineering Smoke 固定输出到 `artifacts/smoke/`，并在 `release-metadata.json` 中写入 `productionCandidate=false`。正式模式不带 `-EngineeringSmoke`，继续拒绝 draft Contract 和 development/smoke ReleaseId；只有 Contract 获批后才能使用。
-
-`pack.ps1` 会运行前后端门禁，将 Vue `dist` 原样发布到 Server `wwwroot`，并发布 Updater 与 KioskLauncher。成功前会验证 HMI/Server ReleaseId、ContractVersion、完整文件集合和 SHA256 manifest。当前 Smoke 包的独立复验命令：
+## 统一验证
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Verify-Release.ps1 `
-  -EngineeringSmoke `
-  -ReleaseRoot .\artifacts\smoke\0.1.0-engineering-smoke `
-  -ExpectedReleaseId '0.1.0-engineering-smoke' `
-  -ExpectedContractVersion '2.0.0-draft'
+pwsh -NoProfile -File .\eng\verify.ps1 -Profile Build
+pwsh -NoProfile -File .\eng\verify.ps1 -Profile Full
+pwsh -NoProfile -File .\eng\verify.ps1 -Profile Release
 ```
 
-该 Smoke Test 不能替代 PRD/SAD 审批、现场 Contract、HIL/FAT/SAT、安全签署或 Production Candidate 批准。发布脚本不会伪造代码签名、SBOM、许可证或漏洞报告；这些证据必须由正式 Release Pipeline 独立生成并归档。
+| Profile | 结论 |
+|---|---|
+| `Build` | locked restore、0-warning backend build、frontend typecheck/build |
+| `Full` | `Build` 加全量软件测试、Contract、架构、Migration、Simulator、文档、secret 与 TBC 检查 |
+| `Release` | `Full` 加 Production TBC、SBOM、漏洞/许可证、确定性 package 与 release verification |
 
-开发阶段也可分别执行：
+根目录 `build.ps1`、`test.ps1`、`pack.ps1` 是兼容包装器。未来 CI 只需调用 `eng/verify.ps1`。
 
-```powershell
-dotnet build .\backend\DPS.slnx
-corepack pnpm@10.26.1 --dir .\frontend install --frozen-lockfile
-corepack pnpm@10.26.1 --dir .\frontend typecheck
-corepack pnpm@10.26.1 --dir .\frontend test:unit
-corepack pnpm@10.26.1 --dir .\frontend test:integration
-```
+## Engineering Smoke 与 Production Release
 
-直接调用 Frontend `build` 时必须自行提供 Release/Contract 环境变量；优先使用根 `build.ps1`，避免生成未标识的产物。
+Engineering Smoke 用于验证软件和打包链，不代表真实设备或现场就绪。Production Release 还必须通过阻断 TBC、真实环境证据和发布完整性门禁；缺失时返回 `BLOCKED_TBC` 或 `BLOCKED_ENVIRONMENT`，不得伪造通过。
+
+## Work Item 与 Evidence
+
+高风险或跨层变更使用 `docs/work-items/<id>/spec.md`。实现先提交，再在 clean commit 上验证，随后单独提交引用该 commit 的 `evidence.json`。原始日志保存在 ignored `artifacts/evidence/`。
+
+TBC 与发布影响见 `contracts/tbc-register.json`，Requirement 到代码和测试的关系见 `contracts/traceability.json`。
