@@ -19,9 +19,19 @@ function Invoke-DpsNative {
     )
 
     Write-Host "> $Executable $($Arguments -join ' ')"
-    & $Executable @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Command failed (exit $LASTEXITCODE): $Executable $($Arguments -join ' ')"
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5.1 wraps native stderr as ErrorRecord. Preserve it
+        # in the verification log, but use the native exit code as the gate.
+        $ErrorActionPreference = 'Continue'
+        & $Executable @Arguments 2>&1 | ForEach-Object { Write-Output $_ }
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
+        throw "Command failed (exit $exitCode): $Executable $($Arguments -join ' ')"
     }
 }
 
