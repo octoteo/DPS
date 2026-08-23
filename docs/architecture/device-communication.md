@@ -1,4 +1,12 @@
-# DPS · 统一多协议设备通讯架构设计文档
+---
+documentId: DPS-ARCH-DEVICE-COMMUNICATION
+title: DPS 统一多协议设备通讯架构
+version: 1.2.0
+status: Active
+canonical: true
+---
+
+# DPS 统一多协议设备通讯架构
 
 **Domec Palletizing System · Unified Industrial Device Communication Architecture**
 
@@ -7,7 +15,7 @@
 | 文档版本 | **v1.2.0** |
 | 文档状态 | **正式发布版 · 评审通过** |
 | 产品 | DPS · Domec Palletizing System · 多麦智能码垛系统 |
-| 业务基线 | `DPS_核心业务流程与整体系统架构_正式版_v2.1.1` |
+| 业务基线 | `docs/architecture/core-business.md` |
 | 服务端技术栈 | ASP.NET Core · .NET 10 · Windows Service |
 | 前端技术栈 | Vue 3 · TypeScript · Edge Kiosk |
 | 数据存储 | SQLite WAL |
@@ -211,7 +219,7 @@ DPS 是码垛 WCS/HMI，设备通讯必须服务于确定的生产业务闭环�
 
 ## 2.2 与业务正式基线的关系
 
-`DPS_核心业务流程与整体系统架构_正式版_v2.1.1` 已正式确定：
+`docs/architecture/core-business.md` 已定义：
 
 - `BoxFlowId = Barcode`；
 - PLC 通过 OPC UA 与 DPS 交互；

@@ -1,6 +1,23 @@
-# DPS · 多麦智能码垛系统
+---
+documentId: DPS-SAD
+title: DPS 系统架构设计
+version: 2.2.0
+status: Active
+canonical: true
+---
 
-## 系统架构设计文档（SAD）—— ASP.NET Core + Vue 生产实施架构
+# DPS 系统架构设计
+
+## 多麦智能码垛系统生产架构
+
+### 中文术语与代码映射
+
+| 中文概念 | Code / API 映射 | 架构含义 |
+|---|---|---|
+| 生产运行时 | `Domec.DPS.Server` | 唯一生产进程与业务事实所有者 |
+| 命令运行时 | `Command Runtime` | 接收、排队并追踪副作用命令 |
+| 实时投影 | `SignalR Projection` | 可丢弃并通过 Snapshot 重建的 HMI 视图 |
+| 单一写入者 | `Single Writer` | 串行推进生产业务事实 |
 
 **文档版本：** v2.2.0  
 **文档状态：** 正式实施基线 · 面向 Coding Agent / 开发 / 测试  
@@ -53,7 +70,7 @@
 | 通讯 v1.2.0 | 2026-08-16 | 已批准子架构 | DeviceRuntime/ConnectionRuntime、Binding Compiler、Sync/Async、Error Mapping、Unknown、接口版本门禁。 |
 | **SAD v2.1.1** | **2026-08-17** | **正式实施基线** | 将以上事实融合到单一目标架构，并加入当前仓库增量收敛原则。 |
 | **SAD v2.2.0** | **2026-08-17** | **正式实施基线** | 在 v2.1.1 上融合多终端 HMI、Terminal Trust、ControlLease、LocalSupervisory 超级管理员控制权、断线安全收敛、全量审计与 Remote HMI 网络安全；原生产业务与统一设备通讯 v1.2.0 保持不变。 |
-# 1. 执行摘要
+# 1. 一页系统上下文
 
 DPS 是 Windows 工业一体机上的码垛 WCS/HMI。Server 负责所有业务事实与生产 Runtime；Vue HMI 可以运行在本机 Edge Kiosk（LocalSupervisory）或已登记受管平板/浏览器（ManagedRemote），但所有终端都只是 Client。系统的正式生产主线为：
 

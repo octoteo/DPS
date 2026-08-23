@@ -1,11 +1,20 @@
-# DPS · 配方引擎产品需求文档PRD
+---
+documentId: DPS-PRD-RECIPE
+title: DPS 配方引擎产品需求
+version: 1.1.0
+status: Active
+canonical: true
+parent: docs/product/prd.md
+---
 
-**文档名称：** DPS_配方引擎_PRD.md  
+# DPS 配方引擎产品需求
+
+**稳定路径：** `docs/product/features/recipe.md`
 **文档版本：** v1.1.0  
 **所属产品：** DPS · Domec Palletizing System · 多麦智能码垛系统  
-**母 PRD：** `DPS_PRD_v2.2.0_正式版.md`  
-**关联 SAD：** `DPS_SAD_v2.2.0_正式版.md`  
-**关联核心业务：** `DPS_核心业务流程与整体系统架构_正式版_v2.1.1.md`  
+**母 PRD：** `docs/product/prd.md`
+**关联 SAD：** `docs/architecture/sad.md`
+**关联核心业务：** `docs/architecture/core-business.md`
 **目标读者：** 产品、工艺、机械、PLC、软件、测试、Coding Agent、FAT/SAT  
 **日期：** 2026-08-22  
 **责任组织：** Domec Industrial / 多麦智能制造

@@ -4,15 +4,13 @@
 
 ## Canonical facts
 
-| 类型 | 稳定路径 | 当前迁移来源 |
-|---|---|---|
-| 主 PRD | `product/prd.md` | `DPS_PRD_v2.2.0_正式版.md` |
-| 配方能力 PRD | `product/features/recipe.md` | `prds/DPS配方引擎PRD.md` |
-| 主 SAD | `architecture/sad.md` | `DPS_SAD_v2.2.0_正式版.md` |
-| 核心业务架构 | `architecture/core-business.md` | `DPS_核心业务流程与整体系统架构_正式版_v2.1.1.md` |
-| 设备通讯架构 | `architecture/device-communication.md` | `DPS_统一多协议设备通讯架构_正式版_v1.2.0.md` |
-
-稳定路径将在 canonical 文档迁移提交中替换来源文件；迁移前以“当前迁移来源”列为读取入口。
+| 类型 | 稳定路径 |
+|---|---|
+| 主 PRD | [产品需求](product/prd.md) |
+| 配方能力 PRD | [配方引擎产品需求](product/features/recipe.md) |
+| 主 SAD | [系统架构设计](architecture/sad.md) |
+| 核心业务架构 | [核心业务流程与系统架构](architecture/core-business.md) |
+| 设备通讯架构 | [统一多协议设备通讯架构](architecture/device-communication.md) |
 
 ## 工程资料
 

@@ -1,6 +1,12 @@
-# DPS · 多麦智能码垛系统
+---
+documentId: DPS-ARCH-CORE-BUSINESS
+title: DPS 核心业务流程与系统架构
+version: 2.1.1
+status: Active
+canonical: true
+---
 
-## 核心业务流程与整体系统架构
+# DPS 核心业务流程与系统架构
 
 **文档版本：** v2.1.1  
 **文档状态：** 正式发布版 · 评审通过  

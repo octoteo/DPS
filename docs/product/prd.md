@@ -1,6 +1,14 @@
-# DPS · 多麦智能码垛系统
+---
+documentId: DPS-PRD
+title: DPS 产品需求
+version: 2.2.0
+status: Active
+canonical: true
+---
 
-## 产品需求文档（PRD）—— ASP.NET Core + Vue 生产实施基线
+# DPS 产品需求
+
+## 多麦智能码垛系统业务基线
 
 **文档版本：** v2.2.0  
 **文档状态：** 正式实施基线 · 供 Coding Agent / 开发 / 测试直接执行  
@@ -52,7 +60,7 @@
 | 单一 `PalletizingTask` | 拆为 `PickTask` 与 `PlaceTask` 两个独立业务事务和握手。 |
 | 旧版候选独立单箱业务 ID | 首期取消；正式业务身份为 `BoxFlowId = Barcode`。如数据库需要技术主键，只能作为内部存储键，不能形成第二套业务身份。 |
 | S2 只返回 UPPER/LOWER | 更新为返回 `Barcode + UPPER/LOWER`；抓取点到位时 PLC 再把当前 Barcode 提供给 DPS。 |
-# 1. 执行摘要
+# 1. 一页业务全景
 
 DPS 是运行于 Windows 工业一体机的上层码垛 WCS/HMI。系统负责 Material 主数据、Packaging Capability、版本化码垛配方、托盘工位运行事实、二维码采集、称重与 NG 判定、S2 上下层分流、抓取点单箱身份恢复、PickTask、放箱前重新规划、PlaceTask、PLC 业务握手、设备通讯、报警、追溯、权限、诊断、备份、升级和异常恢复。
 
@@ -2184,8 +2192,8 @@ flowchart LR
 
 1. `DPS_PRD_v2.0.0_ASPNETCore_Vue_生产级产品需求文档`：完整产品范围、Material/Capability/Recipe、Web HMI、NFR、迁移、测试与交付底座；
 2. `DPS_PRD_v2.0.1_ASPNETCore_Vue_生产级产品需求文档_两工位流程修订`：在 v2.0.0 上修正 S1 两物理工位、身份交接、恢复与验收；
-3. `DPS_核心业务流程与整体系统架构_正式版_v2.1.1`：已经开发团队与项目领导评审通过的最新核心业务规则；
-4. `DPS_统一多协议设备通讯架构_正式版_v1.2.0`：通讯实现边界与错误合同；
+3. `docs/architecture/core-business.md`：核心业务规则；
+4. `docs/architecture/device-communication.md`：通讯实现边界与错误合同；
 5. DPS V2.7.0-RC3：仅作为 UI/布局/交互设计资产，不覆盖正式业务事实。
 
 ## 44.2 Coding Agent 文档优先级
