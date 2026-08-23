@@ -1,0 +1,422 @@
+#requires -Version 5.1
+
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [ValidatePattern('^[0-9A-Za-z][0-9A-Za-z._-]{2,63}$')]
+    [string]$ReleaseId,
+
+    [Parameter(Mandatory)]
+    [ValidatePattern('^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$')]
+    [string]$ContractVersion,
+
+    [Parameter()]
+    [switch]$EngineeringSmoke,
+
+    [Parameter()]
+    [switch]$SkipSbom
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+if ($EngineeringSmoke) {
+    if ($ReleaseId -notmatch '(?i)(?:^|[-._])(engineering|smoke)(?:$|[-._])') {
+        throw 'Engineering smoke ReleaseId must contain an engineering or smoke token.'
+    }
+    $artifactLane = 'smoke'
+    $artifactClass = 'Development'
+    $productionCandidate = $false
+}
+else {
+    if ($ReleaseId -notmatch '^\d+\.\d+\.\d+(?:-(?:rc|candidate)\.\d+)?(?:\+[0-9A-Za-z.-]+)?$') {
+        throw 'Production Candidate ReleaseId must be a SemVer release or an explicit rc/candidate sequence.'
+    }
+    if ($ContractVersion -match '(?i)draft') {
+        throw 'Production Candidate packaging requires an approved, non-draft ContractVersion.'
+    }
+
+    $artifactLane = 'release'
+    $artifactClass = 'ProductionCandidate'
+    $productionCandidate = $true
+}
+
+foreach ($command in @('dotnet', 'corepack')) {
+    if ($null -eq (Get-Command $command -ErrorAction SilentlyContinue)) {
+        throw "Required command is unavailable: $command"
+    }
+}
+
+function Assert-NativeSuccess {
+    param([Parameter(Mandatory)][string]$CommandName)
+    if ($LASTEXITCODE -ne 0) {
+        throw "$CommandName failed with exit code $LASTEXITCODE."
+    }
+}
+
+function Get-Sha256 {
+    param([Parameter(Mandatory)][string]$Path)
+    $stream = [System.IO.File]::OpenRead($Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
+}
+
+function Get-RelativeChildPath {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Path
+    )
+    $canonicalRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd([char[]]'\/')
+    $prefix = $canonicalRoot + [System.IO.Path]::DirectorySeparatorChar
+    $canonicalPath = [System.IO.Path]::GetFullPath($Path)
+    if (-not $canonicalPath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Path is outside the expected root: $canonicalPath"
+    }
+    return $canonicalPath.Substring($prefix.Length).Replace('\', '/')
+}
+
+function Write-ReleaseManifest {
+    param(
+        [Parameter(Mandatory)][string]$Root
+    )
+    $manifestPath = Join-Path $Root 'release-manifest.sha256'
+    $entries = Get-ChildItem -LiteralPath $Root -File -Recurse -Force |
+        Where-Object {
+            -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase)
+        } |
+        Sort-Object FullName |
+        ForEach-Object {
+            $relative = Get-RelativeChildPath -Root $Root -Path $_.FullName
+            $hash = Get-Sha256 -Path $_.FullName
+            "$hash  $relative"
+        }
+    [System.IO.File]::WriteAllLines(
+        $manifestPath,
+        $entries,
+        [System.Text.UTF8Encoding]::new($false))
+}
+
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$artifactsRoot = [System.IO.Path]::GetFullPath((Join-Path $root 'artifacts'))
+$laneRoot = [System.IO.Path]::GetFullPath((Join-Path $artifactsRoot $artifactLane))
+$output = [System.IO.Path]::GetFullPath((Join-Path $laneRoot $ReleaseId))
+$stagingRoot = [System.IO.Path]::GetFullPath((Join-Path $artifactsRoot ".staging\$artifactLane"))
+$stagingOutput = [System.IO.Path]::GetFullPath(
+    (Join-Path $stagingRoot "$ReleaseId-$([System.Guid]::NewGuid().ToString('N'))"))
+$frontendDist = [System.IO.Path]::GetFullPath((Join-Path $root 'frontend\dist'))
+$verificationScript = Join-Path $root 'scripts\Verify-Release.ps1'
+$contractManifestPath = Join-Path $root 'contracts\contract-manifest.json'
+
+function Assert-PathUnderRoot {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Parent,
+
+        [Parameter(Mandatory)]
+        [string]$Child,
+
+        [Parameter(Mandatory)]
+        [string]$Description
+    )
+
+    $canonicalParent = [System.IO.Path]::GetFullPath($Parent).TrimEnd([char[]]'\/')
+    $parentPrefix = $canonicalParent + [System.IO.Path]::DirectorySeparatorChar
+    $canonicalChild = [System.IO.Path]::GetFullPath($Child)
+    if (-not $canonicalChild.StartsWith($parentPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "$Description resolves outside '$canonicalParent': $canonicalChild"
+    }
+}
+
+function Assert-RequiredFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    if (-not [System.IO.File]::Exists($Path)) {
+        throw "Required file does not exist: $Path"
+    }
+}
+
+function Get-RequiredJsonValue {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Object,
+
+        [Parameter(Mandatory)]
+        [string]$PropertyName,
+
+        [Parameter(Mandatory)]
+        [string]$Context
+    )
+
+    $property = $Object.PSObject.Properties[$PropertyName]
+    if ($null -eq $property -or $null -eq $property.Value) {
+        throw "$Context is missing required property '$PropertyName'."
+    }
+
+    return $property.Value
+}
+
+function Assert-EqualValue {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [AllowNull()]
+        [object]$Actual,
+
+        [AllowNull()]
+        [object]$Expected
+    )
+
+    if (-not [object]::Equals([string]$Actual, [string]$Expected)) {
+        throw "$Name mismatch. Expected '$Expected', found '$Actual'."
+    }
+}
+
+Assert-PathUnderRoot -Parent $artifactsRoot -Child $laneRoot -Description 'Artifact lane'
+Assert-PathUnderRoot -Parent $laneRoot -Child $output -Description 'Release output'
+Assert-PathUnderRoot -Parent $artifactsRoot -Child $stagingRoot -Description 'Staging root'
+Assert-PathUnderRoot -Parent $stagingRoot -Child $stagingOutput -Description 'Staging output'
+Assert-RequiredFile -Path $verificationScript
+Assert-RequiredFile -Path $contractManifestPath
+
+$contractManifest = Get-Content -LiteralPath $contractManifestPath -Raw | ConvertFrom-Json
+$contractStatus = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'status' -Context 'Contract manifest'
+$apiContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'api' -Context 'Contract manifest'
+$realtimeContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'realtime' -Context 'Contract manifest'
+$apiContractVersion = Get-RequiredJsonValue -Object $apiContract -PropertyName 'contractVersion' -Context 'API Contract manifest'
+$realtimeContractVersion = Get-RequiredJsonValue -Object $realtimeContract -PropertyName 'contractVersion' -Context 'Realtime Contract manifest'
+Assert-EqualValue -Name 'API Contract manifest version' -Actual $apiContractVersion -Expected $ContractVersion
+Assert-EqualValue -Name 'Realtime Contract manifest version' -Actual $realtimeContractVersion -Expected $ContractVersion
+if (-not [string]::Equals(
+        [string]$contractStatus,
+        'Active engineering baseline',
+        [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Packaging requires the active engineering Contract baseline, found '$contractStatus'."
+}
+
+if (-not $EngineeringSmoke) {
+    & (Join-Path $PSScriptRoot 'check-tbc.ps1') -Production
+
+    $databaseSchemas = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'databaseSchemas' -Context 'Contract manifest'
+    foreach ($databaseName in @('dpsDb', 'identityDb')) {
+        $schemaVersion = Get-RequiredJsonValue -Object $databaseSchemas -PropertyName $databaseName -Context 'Database Schema manifest'
+        if ([string]::IsNullOrWhiteSpace([string]$schemaVersion) -or
+            [string]$schemaVersion -match '(?i)^(unfrozen|draft|unknown)$') {
+            throw "Production Candidate packaging requires a frozen $databaseName schema version."
+        }
+    }
+
+    $sourceDocuments = @(Get-RequiredJsonValue -Object $contractManifest -PropertyName 'sourceDocuments' -Context 'Contract manifest')
+    foreach ($document in $sourceDocuments) {
+        Assert-EqualValue -Name "Canonical source status ($($document.path))" -Actual $document.status -Expected 'active'
+    }
+}
+
+$previousReleaseId = [System.Environment]::GetEnvironmentVariable('DPS_RELEASE_ID', 'Process')
+$previousContractVersion = [System.Environment]::GetEnvironmentVariable('DPS_CONTRACT_VERSION', 'Process')
+$previousDraftPermission = [System.Environment]::GetEnvironmentVariable('DPS_ALLOW_DRAFT_CONTRACT', 'Process')
+$previousArtifactClass = [System.Environment]::GetEnvironmentVariable('DPS_ARTIFACT_CLASS', 'Process')
+$previousCI = [System.Environment]::GetEnvironmentVariable('CI', 'Process')
+$stagingCreated = $false
+$promoted = $false
+
+Push-Location $root
+try {
+    [System.Environment]::SetEnvironmentVariable('CI', 'true', 'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_RELEASE_ID', $ReleaseId, 'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_CONTRACT_VERSION', $ContractVersion, 'Process')
+    [System.Environment]::SetEnvironmentVariable(
+        'DPS_ALLOW_DRAFT_CONTRACT',
+        $(if ($EngineeringSmoke) { 'true' } else { $null }),
+        'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_ARTIFACT_CLASS', $artifactClass, 'Process')
+
+    corepack pnpm@10.26.1 --dir .\frontend install --frozen-lockfile
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 install'
+    corepack pnpm@10.26.1 --dir .\frontend lint
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 lint'
+    corepack pnpm@10.26.1 --dir .\frontend lint:style
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 lint:style'
+    corepack pnpm@10.26.1 --dir .\frontend format:check
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 format:check'
+    corepack pnpm@10.26.1 --dir .\frontend test:unit
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 test:unit'
+    corepack pnpm@10.26.1 --dir .\frontend test:integration
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 test:integration'
+    corepack pnpm@10.26.1 --dir .\frontend build
+    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 build'
+
+    if (-not [System.IO.Directory]::Exists($frontendDist)) {
+        throw "Frontend build did not create dist: $frontendDist"
+    }
+    $frontendFiles = @(Get-ChildItem -LiteralPath $frontendDist -File -Recurse -Force)
+    if ($frontendFiles.Count -eq 0) {
+        throw "Frontend dist is empty: $frontendDist"
+    }
+
+    $frontendIndexPath = Join-Path $frontendDist 'index.html'
+    $frontendManifestPath = Join-Path $frontendDist 'release-manifest.json'
+    Assert-RequiredFile -Path $frontendIndexPath
+    Assert-RequiredFile -Path $frontendManifestPath
+
+    $frontendManifest = Get-Content -LiteralPath $frontendManifestPath -Raw | ConvertFrom-Json
+    Assert-EqualValue `
+        -Name 'Frontend ReleaseId' `
+        -Actual (Get-RequiredJsonValue -Object $frontendManifest -PropertyName 'releaseId' -Context 'Frontend release manifest') `
+        -Expected $ReleaseId
+    Assert-EqualValue `
+        -Name 'Frontend ContractVersion' `
+        -Actual (Get-RequiredJsonValue -Object $frontendManifest -PropertyName 'contractVersion' -Context 'Frontend release manifest') `
+        -Expected $ContractVersion
+    Assert-EqualValue `
+        -Name 'Frontend ArtifactClass' `
+        -Actual (Get-RequiredJsonValue -Object $frontendManifest -PropertyName 'artifactClass' -Context 'Frontend release manifest') `
+        -Expected $artifactClass
+
+    dotnet restore .\backend\DPS.slnx --locked-mode
+    Assert-NativeSuccess -CommandName 'dotnet restore'
+    dotnet test .\backend\DPS.slnx --configuration Release --no-restore
+    Assert-NativeSuccess -CommandName 'dotnet test'
+
+    New-Item -ItemType Directory -Force -Path $stagingOutput | Out-Null
+    $stagingCreated = $true
+
+    dotnet publish .\backend\src\Domec.DPS.Server\Domec.DPS.Server.csproj `
+        --configuration Release `
+        --self-contained false `
+        --no-restore `
+        --output (Join-Path $stagingOutput 'server') `
+        -p:ContinuousIntegrationBuild=true `
+        -p:IncludeFrontendAssets=true `
+        -p:ReleaseId=$ReleaseId
+    Assert-NativeSuccess -CommandName 'dotnet publish Server'
+    dotnet publish .\backend\src\Domec.DPS.Updater\Domec.DPS.Updater.csproj `
+        --configuration Release `
+        --self-contained false `
+        --no-restore `
+        --output (Join-Path $stagingOutput 'tools\updater') `
+        -p:ContinuousIntegrationBuild=true
+    Assert-NativeSuccess -CommandName 'dotnet publish Updater'
+    dotnet publish .\backend\src\Domec.DPS.KioskLauncher\Domec.DPS.KioskLauncher.csproj `
+        --configuration Release `
+        --self-contained false `
+        --no-restore `
+        --output (Join-Path $stagingOutput 'tools\kiosk-launcher') `
+        -p:ContinuousIntegrationBuild=true
+    Assert-NativeSuccess -CommandName 'dotnet publish KioskLauncher'
+
+    $publishedSettingsPath = Join-Path $stagingOutput 'server\appsettings.json'
+    $publishedHmiRoot = Join-Path $stagingOutput 'server\wwwroot'
+    $requiredPublishedFiles = @(
+        (Join-Path $stagingOutput 'server\Domec.DPS.Server.dll'),
+        $publishedSettingsPath,
+        (Join-Path $publishedHmiRoot 'index.html'),
+        (Join-Path $publishedHmiRoot 'release-manifest.json'),
+        (Join-Path $stagingOutput 'tools\updater\Domec.DPS.Updater.dll'),
+        (Join-Path $stagingOutput 'tools\kiosk-launcher\Domec.DPS.KioskLauncher.dll')
+    )
+    foreach ($requiredPublishedFile in $requiredPublishedFiles) {
+        Assert-RequiredFile -Path $requiredPublishedFile
+    }
+
+    $publishedSettings = Get-Content -LiteralPath $publishedSettingsPath -Raw | ConvertFrom-Json
+    $publishedRelease = Get-RequiredJsonValue -Object $publishedSettings -PropertyName 'Release' -Context 'Published Server settings'
+    $publishedRelease.ServerReleaseId = $ReleaseId
+    $publishedRelease.HmiReleaseId = $ReleaseId
+    $publishedRelease.ApiContractVersion = $ContractVersion
+    $publishedRelease.RealtimeContractVersion = $ContractVersion
+    $publishedSettingsJson = $publishedSettings | ConvertTo-Json -Depth 20
+    [System.IO.File]::WriteAllText(
+        $publishedSettingsPath,
+        $publishedSettingsJson + [System.Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false))
+
+    $releaseMetadata = [ordered]@{
+        releaseId = $ReleaseId
+        contractVersion = $ContractVersion
+        productionCandidate = $productionCandidate
+        artifactClass = $artifactClass
+    }
+    $releaseMetadataPath = Join-Path $stagingOutput 'release-metadata.json'
+    [System.IO.File]::WriteAllText(
+        $releaseMetadataPath,
+        ($releaseMetadata | ConvertTo-Json -Depth 5) + [System.Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false))
+
+    Write-ReleaseManifest -Root $stagingOutput
+
+    $sbomPath = Join-Path $stagingOutput 'sbom.cdx.json'
+    $vulnerabilityReportPath = Join-Path $stagingOutput 'vulnerability-report.json'
+    $licenseInventoryPath = Join-Path $stagingOutput 'license-inventory.json'
+
+    if (-not $SkipSbom) {
+        $generateSbomScript = Join-Path $root 'scripts\Generate-Sbom.ps1'
+        $scanVulnerabilitiesScript = Join-Path $root 'scripts\Scan-Vulnerabilities.ps1'
+        $generateLicenseInventoryScript = Join-Path $root 'scripts\Generate-LicenseInventory.ps1'
+        Assert-RequiredFile -Path $generateSbomScript
+        Assert-RequiredFile -Path $scanVulnerabilitiesScript
+        Assert-RequiredFile -Path $generateLicenseInventoryScript
+
+        & $generateSbomScript -ReleaseRoot $stagingOutput -OutputPath $sbomPath -RepositoryRoot $root
+        if (-not [System.IO.File]::Exists($sbomPath)) {
+            throw "Generate-Sbom.ps1 did not produce $sbomPath"
+        }
+
+        & $scanVulnerabilitiesScript -ReleaseRoot $stagingOutput -SbomPath $sbomPath -OutputPath $vulnerabilityReportPath
+        if (-not [System.IO.File]::Exists($vulnerabilityReportPath)) {
+            throw "Scan-Vulnerabilities.ps1 did not produce $vulnerabilityReportPath"
+        }
+
+        & $generateLicenseInventoryScript -ReleaseRoot $stagingOutput -OutputPath $licenseInventoryPath -RepositoryRoot $root
+        if (-not [System.IO.File]::Exists($licenseInventoryPath)) {
+            throw "Generate-LicenseInventory.ps1 did not produce $licenseInventoryPath"
+        }
+
+        Write-ReleaseManifest -Root $stagingOutput
+    }
+
+    $verificationArguments = @{
+        ReleaseRoot = $stagingOutput
+        ExpectedReleaseId = $ReleaseId
+        ExpectedContractVersion = $ContractVersion
+        FrontendDist = $frontendDist
+    }
+    if ($EngineeringSmoke) {
+        $verificationArguments['EngineeringSmoke'] = $true
+    }
+    & $verificationScript @verificationArguments
+
+    New-Item -ItemType Directory -Force -Path $laneRoot | Out-Null
+    if (Test-Path -LiteralPath $output) {
+        Assert-PathUnderRoot -Parent $laneRoot -Child $output -Description 'Existing release output'
+        Remove-Item -LiteralPath $output -Recurse -Force
+    }
+    Move-Item -LiteralPath $stagingOutput -Destination $output
+    $promoted = $true
+
+    Write-Output "PACKAGE_MODE=$(if ($EngineeringSmoke) { 'EngineeringSmoke' } else { 'ProductionCandidate' })"
+    Write-Output "PACKAGE_OUTPUT=$output"
+    Write-Output "PACKAGE_SBOM=$(if ($SkipSbom) { 'Skipped' } else { 'Generated' })"
+}
+finally {
+    if ($stagingCreated -and -not $promoted -and (Test-Path -LiteralPath $stagingOutput)) {
+        Assert-PathUnderRoot -Parent $stagingRoot -Child $stagingOutput -Description 'Failed staging output'
+        Remove-Item -LiteralPath $stagingOutput -Recurse -Force
+    }
+
+    [System.Environment]::SetEnvironmentVariable('DPS_RELEASE_ID', $previousReleaseId, 'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_CONTRACT_VERSION', $previousContractVersion, 'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_ALLOW_DRAFT_CONTRACT', $previousDraftPermission, 'Process')
+    [System.Environment]::SetEnvironmentVariable('DPS_ARTIFACT_CLASS', $previousArtifactClass, 'Process')
+    [System.Environment]::SetEnvironmentVariable('CI', $previousCI, 'Process')
+    Pop-Location
+}
