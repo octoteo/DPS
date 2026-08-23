@@ -105,14 +105,32 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # ---------------------------------------------------------------------------
-# Generate a randomized-port runtime configuration.
+# Generate an OS-assigned-port runtime configuration.
 # ---------------------------------------------------------------------------
-Write-Host '[2/5] generating randomized-port configuration ...'
+function Get-AvailableLoopbackTcpPort {
+    param([Parameter(Mandatory)][hashtable]$UsedPorts)
+
+    for ($attempt = 1; $attempt -le 20; $attempt++) {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        try {
+            $listener.Start()
+            $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+            if (-not $UsedPorts.ContainsKey($port)) {
+                return $port
+            }
+        }
+        finally {
+            $listener.Stop()
+        }
+    }
+
+    throw 'Unable to allocate a unique loopback TCP port after 20 attempts.'
+}
+
+Write-Host '[2/5] generating OS-assigned-port configuration ...'
 $usedPorts = @{}
 foreach ($device in @($sample.devices)) {
-    do {
-        $port = Get-Random -Minimum 20000 -Maximum 60000
-    } while ($usedPorts.ContainsKey($port))
+    $port = Get-AvailableLoopbackTcpPort -UsedPorts $usedPorts
     $usedPorts[$port] = $device.id
     $device.port = $port
 }
