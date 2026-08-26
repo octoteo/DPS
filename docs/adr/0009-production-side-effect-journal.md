@@ -4,11 +4,12 @@ title: Production Single Writer 与设备副作用日志
 version: 1.0.0
 status: Accepted
 canonical: true
+documentType: architecture-decision
 ---
 
 # ADR-0009：Production Single Writer 与设备副作用日志
 
-## 决策
+## 决策摘要图
 
 ```mermaid
 flowchart LR
@@ -21,6 +22,17 @@ flowchart LR
     Result --> Writer
     Writer --> TxB[Tx B: Inbox + Fact + Audit + Realtime Outbox]
 ```
+
+| 中文概念 | Code / API 映射 | 含义 |
+|---|---|---|
+| 生产单写者 | `ProductionCoordinator` | 串行提交生产与配置事实，不等待设备网络 I/O |
+| 设备副作用意图 | `ProductionSideEffectPlan` | 将业务意图与待派发设备操作绑定并持久化 |
+| 设备发件箱 | `device_outbox` | 保存尚未终结的设备副作用及当前派发状态 |
+| 派发日志 | `device_dispatch_journal` | 在外部调用前固化一次派发尝试的边界证据 |
+| 设备收件箱 | `device_inbox` | 按 `result_id` 去重并保存设备结果 |
+| 已派发但结果未知 | `DispatchedButUnknown` | 设备调用可能已生效，但当前无法证明最终结果 |
+
+## 决策
 
 - 生产或配置事实写入由 `ISingleWriterCommandExecutor` 显式标记，并只在 `ProductionCoordinator` 的串行边界内执行。
 - `ICommandExecutor` 本身不代表可进入 Single Writer；慢计算和外部 I/O 不得占用 Writer。
