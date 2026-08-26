@@ -61,4 +61,18 @@ internal static partial class RuntimeLog
         ILogger logger,
         string deviceId,
         Exception exception);
+
+    [LoggerMessage(1012, LogLevel.Error, "Device side effect {effectId} dispatch {dispatchId} failed after its Dispatch Journal was committed")]
+    public static partial void SideEffectDispatchFailed(
+        ILogger logger,
+        Guid effectId,
+        Guid dispatchId,
+        Exception exception);
+
+    [LoggerMessage(1013, LogLevel.Error, "Device side-effect infrastructure operation {operation} failed for effect {effectId}")]
+    public static partial void SideEffectInfrastructureFailed(
+        ILogger logger,
+        Guid? effectId,
+        string operation,
+        Exception exception);
 }

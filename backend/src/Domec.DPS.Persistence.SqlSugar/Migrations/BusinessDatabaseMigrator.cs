@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0006";
+    public const string CurrentVersion = "0007";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -59,6 +59,31 @@ internal sealed class BusinessDatabaseMigrator(
                 "correlation_id", "command_id", "user", "requested_at_utc", "completed_at_utc",
                 "duration_ms", "result_transport_status", "protocol_status",
             ],
+            ["production_intents"] =
+            [
+                "intent_id", "command_id", "intent_type", "payload_json", "status",
+                "created_at", "completed_at",
+            ],
+            ["device_outbox"] =
+            [
+                "effect_id", "command_id", "intent_id", "device_id", "operation_key",
+                "payload_json", "idempotency_key", "state", "attempt_count", "current_dispatch_id",
+                "outcome", "created_at", "updated_at", "completed_at",
+            ],
+            ["device_dispatch_journal"] =
+            [
+                "dispatch_id", "effect_id", "command_id", "attempt", "server_epoch",
+                "started_at", "completed_at", "outcome", "protocol_code", "detail",
+            ],
+            ["device_inbox"] =
+            [
+                "result_id", "dispatch_id", "effect_id", "command_id", "outcome", "received_at",
+            ],
+            ["side_effect_audit"] =
+            [
+                "audit_id", "result_id", "dispatch_id", "effect_id", "command_id", "outcome",
+                "protocol_code", "detail", "recorded_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -77,6 +102,15 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_device_config_assets_key_version",
         "ix_device_write_audit_device_requested",
         "ix_device_write_audit_command",
+        "ux_production_intents_command",
+        "ux_device_outbox_intent",
+        "ux_device_outbox_idempotency",
+        "ix_device_outbox_pending",
+        "ux_device_dispatch_effect_attempt",
+        "ix_device_dispatch_incomplete",
+        "ix_device_inbox_effect",
+        "ux_side_effect_audit_result",
+        "ix_side_effect_audit_command",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -222,7 +256,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON packaging_capability_profiles(scope, lifecycle, revision DESC);
             """),
         new(
-            CurrentVersion,
+            "0006",
             "Add device communication ledger, config assets and write audit",
             """
             CREATE TABLE IF NOT EXISTS device_ledger (
@@ -282,6 +316,108 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_device_write_audit_command
             ON device_write_audit(command_id);
+            """),
+        new(
+            CurrentVersion,
+            "Add production intent and durable device side-effect journal",
+            """
+            CREATE TABLE IF NOT EXISTS production_intents (
+                intent_id TEXT NOT NULL PRIMARY KEY,
+                command_id TEXT NOT NULL,
+                intent_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN (
+                    'Staged', 'Completed', 'DispatchedButUnknown', 'ProtocolRejected',
+                    'RemoteRejected', 'RemoteFailed')),
+                created_at TEXT NOT NULL,
+                completed_at TEXT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_production_intents_command
+            ON production_intents(command_id);
+
+            CREATE TABLE IF NOT EXISTS device_outbox (
+                effect_id TEXT NOT NULL PRIMARY KEY,
+                command_id TEXT NOT NULL,
+                intent_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                operation_key TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('Pending', 'Dispatching', 'Completed')),
+                attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+                current_dispatch_id TEXT NULL,
+                outcome TEXT NULL CHECK (outcome IS NULL OR outcome IN (
+                    'DispatchedButUnknown', 'ProtocolRejected', 'RemoteRejected',
+                    'RemoteFailed', 'Succeeded')),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                completed_at TEXT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_device_outbox_intent
+            ON device_outbox(intent_id);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_device_outbox_idempotency
+            ON device_outbox(idempotency_key);
+
+            CREATE INDEX IF NOT EXISTS ix_device_outbox_pending
+            ON device_outbox(state, created_at);
+
+            CREATE TABLE IF NOT EXISTS device_dispatch_journal (
+                dispatch_id TEXT NOT NULL PRIMARY KEY,
+                effect_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                attempt INTEGER NOT NULL CHECK (attempt >= 1),
+                server_epoch TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                completed_at TEXT NULL,
+                outcome TEXT NULL CHECK (outcome IS NULL OR outcome IN (
+                    'NotDispatched', 'DispatchedButUnknown', 'ProtocolRejected',
+                    'RemoteRejected', 'RemoteFailed', 'Succeeded')),
+                protocol_code TEXT NULL,
+                detail TEXT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_device_dispatch_effect_attempt
+            ON device_dispatch_journal(effect_id, attempt);
+
+            CREATE INDEX IF NOT EXISTS ix_device_dispatch_incomplete
+            ON device_dispatch_journal(completed_at, started_at);
+
+            CREATE TABLE IF NOT EXISTS device_inbox (
+                result_id TEXT NOT NULL PRIMARY KEY,
+                dispatch_id TEXT NOT NULL,
+                effect_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                outcome TEXT NOT NULL CHECK (outcome IN (
+                    'NotDispatched', 'DispatchedButUnknown', 'ProtocolRejected',
+                    'RemoteRejected', 'RemoteFailed', 'Succeeded')),
+                received_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_device_inbox_effect
+            ON device_inbox(effect_id, received_at);
+
+            CREATE TABLE IF NOT EXISTS side_effect_audit (
+                audit_id TEXT NOT NULL PRIMARY KEY,
+                result_id TEXT NOT NULL,
+                dispatch_id TEXT NOT NULL,
+                effect_id TEXT NOT NULL,
+                command_id TEXT NOT NULL,
+                outcome TEXT NOT NULL CHECK (outcome IN (
+                    'NotDispatched', 'DispatchedButUnknown', 'ProtocolRejected',
+                    'RemoteRejected', 'RemoteFailed', 'Succeeded')),
+                protocol_code TEXT NULL,
+                detail TEXT NULL,
+                recorded_at TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_side_effect_audit_result
+            ON side_effect_audit(result_id);
+
+            CREATE INDEX IF NOT EXISTS ix_side_effect_audit_command
+            ON side_effect_audit(command_id, recorded_at);
             """),
     ];
 

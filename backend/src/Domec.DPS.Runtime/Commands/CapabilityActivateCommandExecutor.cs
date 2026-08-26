@@ -12,7 +12,7 @@ internal sealed class CapabilityActivateCommandExecutor(
     ICapabilityRepository repository,
     ICommandStore commandStore,
     IRuntimeProjectionReader projectionReader,
-    TimeProvider timeProvider) : ICommandExecutor
+    TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     public string CommandType => CommandTypes.CapabilityActivate;

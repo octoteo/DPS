@@ -1,0 +1,122 @@
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Domain.Commands;
+
+namespace Domec.DPS.Application.Commands;
+
+/// <summary>
+/// 设备副作用的可证明结果。该状态机独立于公开的 <see cref="ProductionCommandStatus"/>。
+/// </summary>
+public enum SideEffectOutcome
+{
+    NotDispatched,
+    DispatchedButUnknown,
+    ProtocolRejected,
+    RemoteRejected,
+    RemoteFailed,
+    Succeeded,
+}
+
+public static class SideEffectOutcomeExtensions
+{
+    public static ProductionCommandStatus ToCommandStatus(this SideEffectOutcome outcome) => outcome switch
+    {
+        SideEffectOutcome.DispatchedButUnknown => ProductionCommandStatus.Unknown,
+        SideEffectOutcome.ProtocolRejected => ProductionCommandStatus.Failed,
+        SideEffectOutcome.RemoteRejected => ProductionCommandStatus.Rejected,
+        SideEffectOutcome.RemoteFailed => ProductionCommandStatus.Failed,
+        SideEffectOutcome.Succeeded => ProductionCommandStatus.Completed,
+        SideEffectOutcome.NotDispatched => throw new InvalidOperationException(
+            "A side effect that was not dispatched has no terminal command projection."),
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
+    };
+}
+
+public sealed record ProductionIntent(
+    Guid IntentId,
+    Guid CommandId,
+    string IntentType,
+    string PayloadJson,
+    DateTimeOffset CreatedAt);
+
+public sealed record DeviceSideEffectIntent(
+    Guid EffectId,
+    Guid CommandId,
+    string DeviceId,
+    string OperationKey,
+    string PayloadJson,
+    string IdempotencyKey,
+    DateTimeOffset CreatedAt);
+
+public sealed record ProductionSideEffectPlan(
+    ProductionIntent BusinessIntent,
+    DeviceSideEffectIntent SideEffect);
+
+public sealed record DeviceSideEffectDispatch(
+    Guid DispatchId,
+    Guid EffectId,
+    Guid CommandId,
+    string DeviceId,
+    string OperationKey,
+    string PayloadJson,
+    string IdempotencyKey,
+    int Attempt,
+    string ServerEpoch,
+    DateTimeOffset DispatchStartedAt);
+
+public sealed record SideEffectDispatchResult(
+    Guid ResultId,
+    Guid DispatchId,
+    Guid EffectId,
+    Guid CommandId,
+    SideEffectOutcome Outcome,
+    DateTimeOffset CompletedAt,
+    string? ProtocolCode = null,
+    string? Detail = null);
+
+public enum SideEffectStageKind
+{
+    Created,
+    Duplicate,
+    Conflict,
+}
+
+public sealed record SideEffectStageResult(SideEffectStageKind Kind, Guid EffectId);
+
+public sealed record SideEffectCompletion(bool Duplicate, ProductionCommand Command);
+
+/// <summary>
+/// Tx A、Dispatch Journal 与 Tx B 的持久化端口。实现必须保证每个方法声明的事务原子性。
+/// </summary>
+public interface IProductionSideEffectStore
+{
+    ValueTask<SideEffectStageResult> StageAsync(
+        ProductionCommand command,
+        ProductionSideEffectPlan plan,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken);
+
+    ValueTask<DeviceSideEffectDispatch?> TryClaimPendingAsync(
+        string serverEpoch,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    ValueTask<SideEffectCompletion> CompleteAsync(
+        ProductionCommand command,
+        SideEffectDispatchResult result,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<DeviceSideEffectDispatch>> GetIncompleteDispatchesAsync(
+        int batchSize,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 外部 I/O 端口。仅 Device Dispatch Worker 可以调用；Production Single Writer 不得依赖此端口。
+/// </summary>
+public interface IDeviceSideEffectDispatcher
+{
+    ValueTask<SideEffectDispatchResult> DispatchAsync(
+        DeviceSideEffectDispatch dispatch,
+        CancellationToken cancellationToken);
+}

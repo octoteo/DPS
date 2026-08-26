@@ -11,10 +11,11 @@ namespace Domec.DPS.Runtime.Commands;
 
 internal sealed class ProductionCoordinator : BackgroundService, IProductionCoordinator
 {
-    private readonly Channel<SubmitWorkItem> _channel;
+    private readonly Channel<CoordinatorWorkItem> _channel;
     private readonly CommandExecutionQueue _executionQueue;
     private readonly ICommandExecutorCatalog _executors;
     private readonly ICommandStore _store;
+    private readonly IProductionSideEffectStore _sideEffects;
     private readonly RuntimeConsistencyGate _consistencyGate;
     private readonly IRuntimeVersionClock _versionClock;
     private readonly TimeProvider _timeProvider;
@@ -25,6 +26,7 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         CommandExecutionQueue executionQueue,
         ICommandExecutorCatalog executors,
         ICommandStore store,
+        IProductionSideEffectStore sideEffects,
         RuntimeConsistencyGate consistencyGate,
         IRuntimeVersionClock versionClock,
         TimeProvider timeProvider,
@@ -33,11 +35,12 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         _executionQueue = executionQueue;
         _executors = executors;
         _store = store;
+        _sideEffects = sideEffects;
         _consistencyGate = consistencyGate;
         _versionClock = versionClock;
         _timeProvider = timeProvider;
         _logger = logger;
-        _channel = Channel.CreateBounded<SubmitWorkItem>(new BoundedChannelOptions(options.Value.ProductionQueueCapacity)
+        _channel = Channel.CreateBounded<CoordinatorWorkItem>(new BoundedChannelOptions(options.Value.ProductionQueueCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
             SingleReader = true,
@@ -62,11 +65,27 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
     public ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken) =>
         _store.FindAsync(commandId, cancellationToken);
 
+    public async ValueTask<CommandExecutionResult> ExecuteCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken)
+    {
+        var completion = NewCompletion<CommandExecutionResult>();
+        await _channel.Writer.WriteAsync(
+            new ExecuteCommandWorkItem(commandId, completion),
+            cancellationToken).ConfigureAwait(false);
+        return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public ValueTask RecordOutcomeAsync(
         Guid commandId,
         CommandExecutionResult result,
         CancellationToken cancellationToken) =>
         ProcessOutcomeAsync(commandId, result, cancellationToken);
+
+    public ValueTask RecordSideEffectResultAsync(
+        SideEffectDispatchResult result,
+        CancellationToken cancellationToken) =>
+        ProcessSideEffectResultAsync(result, cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -74,7 +93,18 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         {
             try
             {
-                await ProcessSubmissionAsync(workItem, stoppingToken).ConfigureAwait(false);
+                switch (workItem)
+                {
+                    case SubmitWorkItem submission:
+                        await ProcessSubmissionAsync(submission, stoppingToken).ConfigureAwait(false);
+                        break;
+                    case ExecuteCommandWorkItem execution:
+                        await ProcessExecutionAsync(execution, stoppingToken).ConfigureAwait(false);
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unsupported production coordinator work item '{workItem.GetType().Name}'.");
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -89,6 +119,37 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
                 RuntimeLog.CoordinatorWorkFailed(_logger, workItem.GetType().Name, exception);
                 workItem.Fail(exception);
             }
+        }
+    }
+
+    private async Task ProcessExecutionAsync(
+        ExecuteCommandWorkItem workItem,
+        CancellationToken cancellationToken)
+    {
+        await _consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var command = await _store.FindAsync(workItem.CommandId, cancellationToken).ConfigureAwait(false)
+                ?? throw new CommandNotFoundException(workItem.CommandId);
+            if (command.Status != ProductionCommandStatus.Executing)
+            {
+                throw new InvalidOperationException(
+                    $"Command '{command.Id}' cannot execute from persisted state '{command.Status}'.");
+            }
+
+            if (!_executors.TryGet(command.CommandType, out var executor) ||
+                executor is not ISingleWriterCommandExecutor)
+            {
+                throw new InvalidOperationException(
+                    $"Command executor '{command.CommandType}' is not registered as a Single Writer executor.");
+            }
+
+            var result = await executor.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            workItem.Completion.TrySetResult(result);
+        }
+        finally
+        {
+            _consistencyGate.Exit();
         }
     }
 
@@ -189,6 +250,37 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
             var command = await _store.FindAsync(commandId, cancellationToken).ConfigureAwait(false)
                 ?? throw new CommandNotFoundException(commandId);
 
+            if (result.SideEffectPlan is not null)
+            {
+                if (result.FinalState != ProductionCommandStatus.Executing ||
+                    command.Status != ProductionCommandStatus.Executing)
+                {
+                    throw new InvalidOperationException(
+                        "A device side-effect plan can only be staged while its command is Executing.");
+                }
+
+                var staged = await _sideEffects.StageAsync(
+                    command,
+                    result.SideEffectPlan,
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+                if (staged.Kind == SideEffectStageKind.Conflict)
+                {
+                    command.TransitionTo(
+                        ProductionCommandStatus.Failed,
+                        _timeProvider.GetUtcNow(),
+                        "SideEffectIdempotencyConflict",
+                        $"The side-effect identity '{staged.EffectId}' conflicts with another durable intent.");
+                    await _store.UpdateAsync(
+                        command,
+                        "CommandFailed",
+                        NextCursor(),
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             if (command.Status != result.FinalState && !IsTerminal(command.Status))
             {
                 command.TransitionTo(
@@ -202,6 +294,46 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
             }
+        }
+        finally
+        {
+            _consistencyGate.Exit();
+        }
+    }
+
+    private async ValueTask ProcessSideEffectResultAsync(
+        SideEffectDispatchResult result,
+        CancellationToken cancellationToken)
+    {
+        await _consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var command = await _store.FindAsync(result.CommandId, cancellationToken).ConfigureAwait(false)
+                ?? throw new CommandNotFoundException(result.CommandId);
+            if (result.Outcome == SideEffectOutcome.DispatchedButUnknown &&
+                command.Status is ProductionCommandStatus.TimedOut or ProductionCommandStatus.Cancelled)
+            {
+                command.TransitionTo(
+                    ProductionCommandStatus.Unknown,
+                    result.CompletedAt,
+                    FailureCode(result.Outcome),
+                    result.Detail);
+            }
+            else if (result.Outcome != SideEffectOutcome.NotDispatched && !IsTerminal(command.Status))
+            {
+                var status = result.Outcome.ToCommandStatus();
+                command.TransitionTo(
+                    status,
+                    result.CompletedAt,
+                    FailureCode(result.Outcome),
+                    result.Detail);
+            }
+
+            await _sideEffects.CompleteAsync(
+                command,
+                result,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -242,15 +374,42 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
         ProductionCommandStatus.TimedOut or
         ProductionCommandStatus.Cancelled;
 
+    private static string? FailureCode(SideEffectOutcome outcome) => outcome switch
+    {
+        SideEffectOutcome.DispatchedButUnknown => "SideEffectDispatchedButUnknown",
+        SideEffectOutcome.ProtocolRejected => "SideEffectProtocolRejected",
+        SideEffectOutcome.RemoteRejected => "SideEffectRemoteRejected",
+        SideEffectOutcome.RemoteFailed => "SideEffectRemoteFailed",
+        SideEffectOutcome.Succeeded => null,
+        SideEffectOutcome.NotDispatched => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
+    };
+
     private static TaskCompletionSource<T> NewCompletion<T>() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private abstract record CoordinatorWorkItem
+    {
+        public abstract void Fail(Exception exception);
+
+        public abstract void Cancel(CancellationToken cancellationToken);
+    }
+
     private sealed record SubmitWorkItem(
         CommandSubmission Submission,
-        TaskCompletionSource<CommandReceipt> Completion)
+        TaskCompletionSource<CommandReceipt> Completion) : CoordinatorWorkItem
     {
-        public void Fail(Exception exception) => Completion.TrySetException(exception);
+        public override void Fail(Exception exception) => Completion.TrySetException(exception);
 
-        public void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
+        public override void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
+    }
+
+    private sealed record ExecuteCommandWorkItem(
+        Guid CommandId,
+        TaskCompletionSource<CommandExecutionResult> Completion) : CoordinatorWorkItem
+    {
+        public override void Fail(Exception exception) => Completion.TrySetException(exception);
+
+        public override void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
     }
 }

@@ -10,8 +10,10 @@ public sealed class ProductionCommand
             [ProductionCommandStatus.Requested] = [ProductionCommandStatus.Validating, ProductionCommandStatus.Rejected],
             [ProductionCommandStatus.Validating] = [ProductionCommandStatus.Accepted, ProductionCommandStatus.Rejected],
             [ProductionCommandStatus.Accepted] = [ProductionCommandStatus.Executing, ProductionCommandStatus.Cancelled, ProductionCommandStatus.Failed, ProductionCommandStatus.Unknown],
-            [ProductionCommandStatus.Executing] = [ProductionCommandStatus.Completed, ProductionCommandStatus.Failed, ProductionCommandStatus.TimedOut, ProductionCommandStatus.Cancelled, ProductionCommandStatus.Unknown],
+            [ProductionCommandStatus.Executing] = [ProductionCommandStatus.Completed, ProductionCommandStatus.Rejected, ProductionCommandStatus.Failed, ProductionCommandStatus.TimedOut, ProductionCommandStatus.Cancelled, ProductionCommandStatus.Unknown],
             [ProductionCommandStatus.Unknown] = [ProductionCommandStatus.Executing, ProductionCommandStatus.Completed, ProductionCommandStatus.Failed, ProductionCommandStatus.Cancelled],
+            [ProductionCommandStatus.TimedOut] = [ProductionCommandStatus.Unknown],
+            [ProductionCommandStatus.Cancelled] = [ProductionCommandStatus.Unknown],
         };
 
     private ProductionCommand()

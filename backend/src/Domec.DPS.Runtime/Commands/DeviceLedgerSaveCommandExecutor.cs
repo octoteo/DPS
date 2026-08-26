@@ -13,7 +13,7 @@ namespace Domec.DPS.Runtime.Commands;
 /// </summary>
 internal sealed class DeviceLedgerSaveCommandExecutor(
     IDeviceLedgerRepository repository,
-    TimeProvider timeProvider) : ICommandExecutor
+    TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.DeviceLedgerSave;
 

@@ -53,6 +53,7 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<ICommandStore, SqlSugarCommandStore>();
+        services.AddSingleton<IProductionSideEffectStore, SqlSugarProductionSideEffectStore>();
         services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();

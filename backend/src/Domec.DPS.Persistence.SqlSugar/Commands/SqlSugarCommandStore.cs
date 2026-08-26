@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
@@ -31,7 +30,7 @@ internal sealed class SqlSugarCommandStore(ISqlSugarClient database) : ICommandS
         }
 
         var entity = CommandRecordEntity.FromDomain(command);
-        var outbox = CreateOutbox(command, "CommandAccepted", cursor);
+        var outbox = CommandRealtimeOutboxFactory.Create(command, "CommandAccepted", cursor);
         var result = database.Ado.UseTran(() =>
         {
             database.Insertable(entity).ExecuteCommand();
@@ -55,7 +54,7 @@ internal sealed class SqlSugarCommandStore(ISqlSugarClient database) : ICommandS
         cancellationToken.ThrowIfCancellationRequested();
         var entity = CommandRecordEntity.FromDomain(command);
         var expectedPreviousVersion = command.Version - 1;
-        var outbox = CreateOutbox(command, eventType, cursor);
+        var outbox = CommandRealtimeOutboxFactory.Create(command, eventType, cursor);
         var updatedRows = 0;
 
         var result = database.Ado.UseTran(() =>
@@ -125,30 +124,4 @@ internal sealed class SqlSugarCommandStore(ISqlSugarClient database) : ICommandS
                 record.Status != "TimedOut" &&
                 record.Status != "Cancelled");
 
-    private static OutboxEventEntity CreateOutbox(
-        ProductionCommand command,
-        string eventType,
-        RuntimeEventCursor cursor) => new()
-    {
-        EventId = Guid.NewGuid().ToString("D"),
-        AggregateId = command.Id.ToString("D"),
-        AggregateType = "ProductionCommand",
-        EventType = eventType,
-        PayloadJson = JsonSerializer.Serialize(new
-        {
-            commandId = command.Id,
-            command.CommandType,
-            status = command.Status.ToString(),
-            command.Version,
-            updatedAt = command.UpdatedAt,
-            command.CorrelationId,
-            command.FailureCode,
-            command.FailureDetail,
-        }),
-        OccurredAt = command.UpdatedAt.ToString("O"),
-        ServerEpoch = cursor.ServerEpoch,
-        SnapshotVersion = cursor.SnapshotVersion,
-        StreamSequence = cursor.StreamSequence,
-        Attempts = 0,
-    };
 }

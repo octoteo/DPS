@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.3.0",
-  "updatedAt": "2026-08-24",
+  "traceabilityVersion": "1.4.0",
+  "updatedAt": "2026-08-26",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -106,9 +106,28 @@
     {
       "id": "TRACE-PERSISTENCE-RECOVERY",
       "requirementIds": ["BAK-001..005", "NFR-DATA-001", "NFR-REL-001..005", "NFR-RES-001..002"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Persistence.SqlSugar", "backend/src/Domec.DPS.Runtime", "backend/src/Domec.DPS.Server/Hosting/DpsPathBootstrapper.cs", "backend/src/Domec.DPS.Updater"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Persistence.IntegrationTests", "backend/tests/Domec.DPS.Server.IntegrationTests", "system-tests/crash-point", "system-tests/backup-restore"],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md",
+        "docs/adr/0009-production-side-effect-journal.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Application/Commands/ProductionSideEffects.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Commands/SqlSugarProductionSideEffectStore.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/ProductionCoordinator.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/DeviceSideEffectDispatchWorker.cs",
+        "backend/src/Domec.DPS.Server/Hosting/DpsPathBootstrapper.cs",
+        "backend/src/Domec.DPS.Updater"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Application.Tests/ProductionSideEffectContractTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionSideEffectStoreTests.cs",
+        "backend/tests/Domec.DPS.Runtime.Tests/ProductionSideEffectRuntimeTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests",
+        "system-tests/crash-point",
+        "system-tests/backup-restore",
+        "docs/work-items/production-single-writer-kernel"
+      ],
       "tbcIds": ["SITE-015", "ENV-AVAILABILITY-001", "ENV-SITE-ACCEPTANCE-001"],
       "status": "BlockedEnvironment"
     },

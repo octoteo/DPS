@@ -19,7 +19,7 @@ internal sealed class DeviceLedgerActivateCommandExecutor(
     IDeviceLedgerRepository repository,
     DeviceCatalog catalog,
     IDeviceCatalogReloader catalogReloader,
-    ILogger<DeviceLedgerActivateCommandExecutor> logger) : ICommandExecutor
+    ILogger<DeviceLedgerActivateCommandExecutor> logger) : ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.DeviceLedgerActivate;
 

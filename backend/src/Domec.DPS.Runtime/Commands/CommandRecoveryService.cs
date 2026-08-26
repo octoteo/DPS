@@ -1,7 +1,6 @@
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
-using Domec.DPS.Domain.Commands;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -9,9 +8,10 @@ namespace Domec.DPS.Runtime.Commands;
 
 internal sealed class CommandRecoveryService(
     ICommandStore commandStore,
+    IProductionSideEffectStore sideEffects,
+    IProductionCoordinator coordinator,
     IRealtimeOutboxStore outbox,
     IRuntimeVersionClock versionClock,
-    RuntimeConsistencyGate consistencyGate,
     TimeProvider timeProvider,
     ILogger<CommandRecoveryService> logger) : IHostedService
 {
@@ -29,39 +29,60 @@ internal sealed class CommandRecoveryService(
             RuntimeLog.OutboxEventsSuperseded(logger, superseded, versionClock.ServerEpoch);
         }
 
-        await consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
-        try
+        while (true)
         {
-            while (true)
+            var incomplete = await sideEffects.GetIncompleteDispatchesAsync(
+                RecoveryBatchSize,
+                cancellationToken).ConfigureAwait(false);
+            if (incomplete.Count == 0)
             {
-                var interrupted = await commandStore.GetRecoveryCandidatesAsync(
-                    RecoveryBatchSize,
-                    cancellationToken).ConfigureAwait(false);
-                if (interrupted.Count == 0)
-                {
-                    break;
-                }
+                break;
+            }
 
-                foreach (var command in interrupted)
-                {
-                    command.TransitionTo(
-                        ProductionCommandStatus.Unknown,
+            foreach (var dispatch in incomplete)
+            {
+                await coordinator.RecordSideEffectResultAsync(
+                    new SideEffectDispatchResult(
+                        dispatch.DispatchId,
+                        dispatch.DispatchId,
+                        dispatch.EffectId,
+                        dispatch.CommandId,
+                        SideEffectOutcome.DispatchedButUnknown,
                         now,
-                        "CommandOutcomeUnknownAfterRestart",
-                        "The server restarted before a mechanically authoritative final outcome was recorded; reconciliation is required.");
-                    var (snapshotVersion, streamSequence) = versionClock.Advance();
-                    await commandStore.UpdateAsync(
-                        command,
-                        "CommandRecoveryRequired",
-                        new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence),
-                        cancellationToken).ConfigureAwait(false);
-                    RuntimeLog.CommandRecoveredAsUnknown(logger, command.Id, command.Status);
-                }
+                        "ProcessRestartAfterDispatch",
+                        "The process restarted with an incomplete Dispatch Journal; the physical result cannot be proven."),
+                    cancellationToken).ConfigureAwait(false);
+                RuntimeLog.CommandRecoveredAsUnknown(
+                    logger,
+                    dispatch.CommandId,
+                    Domec.DPS.Domain.Commands.ProductionCommandStatus.Unknown);
             }
         }
-        finally
+
+        while (true)
         {
-            consistencyGate.Exit();
+            var interrupted = await commandStore.GetRecoveryCandidatesAsync(
+                RecoveryBatchSize,
+                cancellationToken).ConfigureAwait(false);
+            if (interrupted.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var command in interrupted)
+            {
+                await coordinator.RecordOutcomeAsync(
+                    command.Id,
+                    new CommandExecutionResult(
+                        Domec.DPS.Domain.Commands.ProductionCommandStatus.Unknown,
+                        "CommandOutcomeUnknownAfterRestart",
+                        "The server restarted before a mechanically authoritative final outcome was recorded; reconciliation is required."),
+                    cancellationToken).ConfigureAwait(false);
+                RuntimeLog.CommandRecoveredAsUnknown(
+                    logger,
+                    command.Id,
+                    Domec.DPS.Domain.Commands.ProductionCommandStatus.Unknown);
+            }
         }
     }
 

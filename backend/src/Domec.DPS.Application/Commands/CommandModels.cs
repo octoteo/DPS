@@ -23,7 +23,8 @@ public sealed record CommandReceipt(
 public sealed record CommandExecutionResult(
     ProductionCommandStatus FinalState,
     string? FailureCode = null,
-    string? FailureDetail = null)
+    string? FailureDetail = null,
+    ProductionSideEffectPlan? SideEffectPlan = null)
 {
     public static CommandExecutionResult Completed() => new(ProductionCommandStatus.Completed);
 
@@ -35,6 +36,9 @@ public sealed record CommandExecutionResult(
 
     public static CommandExecutionResult Unknown(string detail) =>
         new(ProductionCommandStatus.Unknown, "CommandOutcomeUnknown", detail);
+
+    public static CommandExecutionResult RequiresDispatch(ProductionSideEffectPlan plan) =>
+        new(ProductionCommandStatus.Executing, SideEffectPlan: plan);
 }
 
 public enum CommandAcceptanceKind

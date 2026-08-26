@@ -12,3 +12,4 @@
 | [0006](0006-realtime-delivery-readiness.md) | Realtime 交付就绪 |
 | [0007](0007-command-execution-backpressure.md) | 命令执行与背压 |
 | [0008](0008-device-communication-technology-choices.md) | 设备通讯技术选择 |
+| [0009](0009-production-side-effect-journal.md) | Production Single Writer 与设备副作用日志 |

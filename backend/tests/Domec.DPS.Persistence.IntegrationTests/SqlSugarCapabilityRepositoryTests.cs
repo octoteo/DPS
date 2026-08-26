@@ -22,7 +22,7 @@ public sealed class SqlSugarCapabilityRepositoryTests : IAsyncLifetime
         await using var provider = CreateProvider();
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
-        Assert.Equal("0006", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0007", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
         var repository = provider.GetRequiredService<ICapabilityRepository>();
         var first = Draft(CapabilityScope.Mechanical, 1, 100, 500);
         await repository.SaveDraftAsync(first, null, CancellationToken.None);

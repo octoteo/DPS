@@ -6,6 +6,7 @@ using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Realtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Domec.DPS.Runtime;
 
@@ -36,12 +37,15 @@ public static class DependencyInjection
         services.AddSingleton<CommandExecutionQueue>();
         services.AddSingleton<ICommandExecutor, SystemPingCommandExecutor>();
         services.AddSingleton<ICommandExecutorCatalog, CommandExecutorCatalog>();
+        services.TryAddSingleton<IProductionSideEffectStore, UnavailableProductionSideEffectStore>();
+        services.TryAddSingleton<IDeviceSideEffectDispatcher, UnavailableDeviceSideEffectDispatcher>();
 
-        services.AddHostedService<CommandRecoveryService>();
         services.AddSingleton<ProductionCoordinator>();
         services.AddSingleton<IProductionCoordinator>(provider => provider.GetRequiredService<ProductionCoordinator>());
         services.AddHostedService(provider => provider.GetRequiredService<ProductionCoordinator>());
+        services.AddHostedService<CommandRecoveryService>();
         services.AddHostedService<CommandExecutionWorker>();
+        services.AddHostedService<DeviceSideEffectDispatchWorker>();
         services.AddSingleton<RealtimeDeliveryHealthState>();
         services.AddSingleton<IRealtimeDeliveryHealthReader>(
             provider => provider.GetRequiredService<RealtimeDeliveryHealthState>());

@@ -8,8 +8,16 @@ public interface IProductionCoordinator
 
     ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken);
 
+    ValueTask<CommandExecutionResult> ExecuteCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken);
+
     ValueTask RecordOutcomeAsync(
         Guid commandId,
         CommandExecutionResult result,
+        CancellationToken cancellationToken);
+
+    ValueTask RecordSideEffectResultAsync(
+        SideEffectDispatchResult result,
         CancellationToken cancellationToken);
 }

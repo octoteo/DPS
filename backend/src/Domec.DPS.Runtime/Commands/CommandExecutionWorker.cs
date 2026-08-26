@@ -34,7 +34,9 @@ internal sealed class CommandExecutionWorker(
             {
                 try
                 {
-                    result = await executor.ExecuteAsync(command, stoppingToken).ConfigureAwait(false);
+                    result = executor is ISingleWriterCommandExecutor
+                        ? await coordinator.ExecuteCommandAsync(command.Id, stoppingToken).ConfigureAwait(false)
+                        : await executor.ExecuteAsync(command, stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

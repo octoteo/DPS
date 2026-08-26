@@ -13,7 +13,7 @@ namespace Domec.DPS.Runtime.Commands;
 internal sealed class MaterialSaveCommandExecutor(
     IMaterialRepository repository,
     ICapabilityRepository capabilityRepository,
-    TimeProvider timeProvider) : ICommandExecutor
+    TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     public string CommandType => CommandTypes.MaterialSave;

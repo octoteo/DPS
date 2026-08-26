@@ -19,6 +19,7 @@ public sealed class ProductionCommandTests
         (ProductionCommandStatus.Accepted, ProductionCommandStatus.Failed),
         (ProductionCommandStatus.Accepted, ProductionCommandStatus.Unknown),
         (ProductionCommandStatus.Executing, ProductionCommandStatus.Completed),
+        (ProductionCommandStatus.Executing, ProductionCommandStatus.Rejected),
         (ProductionCommandStatus.Executing, ProductionCommandStatus.Failed),
         (ProductionCommandStatus.Executing, ProductionCommandStatus.TimedOut),
         (ProductionCommandStatus.Executing, ProductionCommandStatus.Cancelled),
@@ -27,6 +28,8 @@ public sealed class ProductionCommandTests
         (ProductionCommandStatus.Unknown, ProductionCommandStatus.Completed),
         (ProductionCommandStatus.Unknown, ProductionCommandStatus.Failed),
         (ProductionCommandStatus.Unknown, ProductionCommandStatus.Cancelled),
+        (ProductionCommandStatus.TimedOut, ProductionCommandStatus.Unknown),
+        (ProductionCommandStatus.Cancelled, ProductionCommandStatus.Unknown),
     ];
 
     public static TheoryData<ProductionCommandStatus, ProductionCommandStatus> AllowedTransitions
