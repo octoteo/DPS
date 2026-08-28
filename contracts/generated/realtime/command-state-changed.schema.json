@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:domec:dps:realtime:2.0.0-draft:command-state-changed",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:command-state-changed",
   "title": "DPS CommandStateChanged realtime envelope",
   "type": "object",
   "additionalProperties": false,

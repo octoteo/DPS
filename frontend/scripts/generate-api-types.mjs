@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { format, resolveConfig } from 'prettier'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(scriptDir, '..', '..')
@@ -10,7 +11,7 @@ const outputPath = resolve(scriptDir, '..', 'src', 'contracts', 'generated', 'ap
 const HEADER = `/**
  * 此文件由 generate-api-types.mjs 自动生成，请勿手动编辑。
  * 源：contracts/generated/openapi.json
- * 生成时间：${new Date().toISOString()}
+ * 生成基线：由 tracked OpenAPI artifact 确定（输出不包含 wall-clock timestamp）。
  * 说明：此处仅保留 OpenAPI 描述的 DTO 形状；手写 Zod 投影位于 src/contracts/schemas.ts，
  *       作为运行时 Schema 验证层继续保留。两份定义之间的漂移由 check-contract-drift.mjs 检测。
  */
@@ -24,7 +25,8 @@ const HEADER = `/**
 async function tryLoadOpenApiTypescript() {
   try {
     const imported = await import('openapi-typescript')
-    return imported.default ?? imported.openapiTS ?? null
+    const generate = imported.default ?? imported.openapiTS ?? null
+    return generate ? { generate, print: imported.astToString ?? null } : null
   } catch {
     return null
   }
@@ -34,14 +36,15 @@ async function tryLoadOpenApiTypescript() {
  * 使用 openapi-typescript 生成 TypeScript 类型。
  */
 async function generateWithOpenApiTypescript(spec) {
-  const openApiTypescript = await tryLoadOpenApiTypescript()
-  if (!openApiTypescript) return null
-  const output = await openApiTypescript(spec, {
+  const generator = await tryLoadOpenApiTypescript()
+  if (!generator) return null
+  const output = await generator.generate(spec, {
     exportType: true,
     immutable: false,
     alphabetize: false,
   })
-  return typeof output === 'string' ? output : output.toString()
+  if (typeof output === 'string') return output
+  return generator.print ? generator.print(output) : null
 }
 
 /**
@@ -159,8 +162,8 @@ async function main() {
   try {
     const generated = await generateWithOpenApiTypescript(spec)
     if (generated) {
-      body = generated
-      generator = 'openapi-typescript'
+      body = `${generated}\n${generateWithFallback(spec)}`
+      generator = 'openapi-typescript+flat-schema-aliases'
     }
   } catch (error) {
     console.warn(`[generate-api-types] openapi-typescript 调用失败，回退到内置解析器：${error.message}`)
@@ -172,7 +175,8 @@ async function main() {
   await mkdir(dirname(outputPath), { recursive: true })
   const schemaCount = Object.keys(spec?.components?.schemas ?? {}).length
   const content = `${HEADER}// Generator: ${generator}\n// Schemas: ${schemaCount}\n\n${body}\n`
-  await writeFile(outputPath, content, 'utf8')
+  const prettierConfig = (await resolveConfig(outputPath, { editorconfig: true })) ?? {}
+  await writeFile(outputPath, await format(content, { ...prettierConfig, parser: 'typescript' }), 'utf8')
   console.log(`[generate-api-types] 已生成 ${outputPath}（generator=${generator}, schemas=${schemaCount}）`)
 }
 

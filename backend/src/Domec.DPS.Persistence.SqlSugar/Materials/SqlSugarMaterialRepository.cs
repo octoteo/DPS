@@ -1,6 +1,8 @@
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
+using Domec.DPS.Persistence.SqlSugar.Recipes;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Materials;
@@ -42,6 +44,31 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
     public ValueTask SaveAsync(Material material, long? expectedVersion, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        SaveCore(material, expectedVersion);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask SaveAndInvalidateRecipesAsync(
+        Material material,
+        long? expectedVersion,
+        IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = database.Ado.UseTran(() =>
+        {
+            SaveCore(material, expectedVersion);
+            RecipeRevalidationPersistence.Apply(database, recipeInvalidations);
+        });
+        if (!result.IsSuccess)
+        {
+            ThrowPersistenceFailure(material, result.ErrorException!);
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    private void SaveCore(Material material, long? expectedVersion)
+    {
         var entity = MaterialEntity.FromDomain(material);
         try
         {
@@ -63,7 +90,19 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
         {
             throw new DomainRuleException("MaterialCodeConflict", $"MaterialCode '{material.Code}' already exists.");
         }
-        return ValueTask.CompletedTask;
+    }
+
+    private static void ThrowPersistenceFailure(Material material, Exception exception)
+    {
+        if (exception is DomainRuleException domain)
+        {
+            throw domain;
+        }
+        if (IsUniqueConstraint(exception))
+        {
+            throw new DomainRuleException("MaterialCodeConflict", $"MaterialCode '{material.Code}' already exists.");
+        }
+        throw new InvalidOperationException("Material and Recipe dependency transaction failed.", exception);
     }
 
     private static bool IsUniqueConstraint(Exception exception) =>

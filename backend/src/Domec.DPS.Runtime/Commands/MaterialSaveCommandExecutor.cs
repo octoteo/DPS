@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Materials;
-using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Runtime.Recipes;
 using DomainMaterial = Domec.DPS.Domain.Materials.Material;
 
 namespace Domec.DPS.Runtime.Commands;
@@ -13,6 +14,7 @@ namespace Domec.DPS.Runtime.Commands;
 internal sealed class MaterialSaveCommandExecutor(
     IMaterialRepository repository,
     ICapabilityRepository capabilityRepository,
+    RecipeDependencyInvalidationPlanner recipeInvalidationPlanner,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -51,7 +53,16 @@ internal sealed class MaterialSaveCommandExecutor(
                     payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
                     payload.Notes, now, capabilityValidated);
             }
-            await repository.SaveAsync(material, command.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<Domec.DPS.Application.Recipes.RecipeRevalidationWrite> recipeInvalidations =
+                payload.MaterialId is null
+                    ? []
+                    : await recipeInvalidationPlanner.PrepareAsync(payload.MaterialId, now, cancellationToken)
+                        .ConfigureAwait(false);
+            await repository.SaveAndInvalidateRecipesAsync(
+                material,
+                command.ExpectedVersion,
+                recipeInvalidations,
+                cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         catch (JsonException exception)

@@ -1,5 +1,6 @@
 import type { CurrentUserResponse } from './auth'
 import type { DataQuality, FreshnessState, OperatingMode, RuntimeState } from './common'
+import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
 
 export type ClientRuntimeState =
   'Bootstrapping' | 'Live' | 'Stale' | 'Reconnecting' | 'Resyncing' | 'Offline' | 'VersionMismatch'
@@ -76,6 +77,17 @@ export interface CommandStateChanged {
   correlationId: string
   failureCode: string | null
   failureDetail: string | null
+}
+
+export interface RecipeVersionChanged {
+  recipeVersionId: string
+  recipeId: string
+  revision: number
+  version: number
+  lifecycle: RecipeLifecycle
+  productionEligibility: ProductionEligibilityStatus
+  contentHash: string | null
+  updatedAt: string
 }
 
 export interface AlarmProjection {

@@ -100,7 +100,10 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeMaterialEdit = false,
         bool includeSystemConfigure = false,
         bool includeCapabilityActivate = false,
-        bool includeDeviceConfigure = false)
+        bool includeDeviceConfigure = false,
+        bool includeRecipeRead = false,
+        bool includeRecipeEdit = false,
+        bool includeRecipePublish = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -109,7 +112,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeAuditRead)}{Convert.ToInt32(includeDeviceRead)}" +
             $"{Convert.ToInt32(includeMaterialRead)}{Convert.ToInt32(includeMaterialEdit)}" +
             $"{Convert.ToInt32(includeSystemConfigure)}{Convert.ToInt32(includeCapabilityActivate)}" +
-            $"{Convert.ToInt32(includeDeviceConfigure)}";
+            $"{Convert.ToInt32(includeDeviceConfigure)}{Convert.ToInt32(includeRecipeRead)}" +
+            $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -181,6 +185,27 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.DeviceConfigure)));
+            }
+
+            if (includeRecipeRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.RecipeRead)));
+            }
+
+            if (includeRecipeEdit)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.RecipeEdit)));
+            }
+
+            if (includeRecipePublish)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.RecipePublish)));
             }
         }
 

@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Persistence.SqlSugar.Materials;
+using Domec.DPS.Persistence.SqlSugar.Recipes;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Capabilities;
@@ -22,10 +23,26 @@ internal sealed class SqlSugarCapabilityImpactReader(ISqlSugarClient database) :
                 material.LengthMm.Value,
                 material.WidthMm.Value,
                 material.HeightMm.Value)).Eligible);
+        var affectedRecipes = database.Queryable<RecipeVersionEntity>()
+            .Where(recipe =>
+                recipe.Lifecycle == "Published" ||
+                recipe.Lifecycle == "NeedsRevalidation")
+            .ToList()
+            .Count(recipe =>
+            {
+                var publication = recipe.ToDomain().Publication
+                    ?? throw new InvalidDataException(
+                        $"Published RecipeVersion '{recipe.RecipeVersionId}' has no frozen publication snapshot.");
+                var frozen = publication.Dependencies.PackagingMaterial;
+                return !candidate.Validate(new PackagingDimensions(
+                    frozen.LengthMm,
+                    frozen.WidthMm,
+                    frozen.HeightMm)).Eligible;
+            });
         return ValueTask.FromResult(new CapabilityImpact(
             affected,
-            0,
-            RecipeEligibilityIntegrationAvailable: false,
-            ["RECIPE_CAPABILITY_REVALIDATION_NOT_IMPLEMENTED"]));
+            affectedRecipes,
+            RecipeEligibilityIntegrationAvailable: true,
+            []));
     }
 }

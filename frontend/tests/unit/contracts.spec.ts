@@ -41,6 +41,28 @@ describe('runtime Contract validation', () => {
     ).toBe(false)
   })
 
+  it('accepts the strict RecipeVersionChanged envelope', () => {
+    expect(
+      RealtimeEnvelopeSchema.safeParse({
+        serverEpoch: 'EPOCH-TEST-1',
+        snapshotVersion: 11,
+        streamSeq: 11,
+        occurredAt: '2026-08-26T00:00:01.000Z',
+        type: 'RecipeVersionChanged',
+        data: {
+          recipeVersionId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          recipeId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+          revision: 2,
+          version: 4,
+          lifecycle: 'Published',
+          productionEligibility: 'NotEvaluated',
+          contentHash: 'ABCDEF',
+          updatedAt: '2026-08-26T00:00:01.000Z',
+        },
+      }).success,
+    ).toBe(true)
+  })
+
   it('requires active command truncation metadata to match the projected array', () => {
     expect(
       RuntimeSnapshotSchema.safeParse(makeSnapshot({ activeCommandCount: 1, activeCommandsTruncated: false }))

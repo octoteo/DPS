@@ -8,6 +8,9 @@ public static class CommandTypes
     public const string CapabilityActivate = "Capability.Activate";
     public const string DeviceLedgerSave = "Device.LedgerSave";
     public const string DeviceLedgerActivate = "Device.LedgerActivate";
+    public const string RecipeSaveDraft = "Recipe.SaveDraft";
+    public const string RecipeCreateRevision = "Recipe.CreateRevision";
+    public const string RecipePublish = "Recipe.Publish";
 }
 
 public enum CommandRiskLevel

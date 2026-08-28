@@ -83,7 +83,7 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         Assert.Equal([1L, 2L, 3L], pending.Select(item => item.Notification.StreamSequence).ToArray());
         Assert.Equal(
             [ProductionCommandStatus.Accepted, ProductionCommandStatus.Executing, ProductionCommandStatus.Completed],
-            pending.Select(item => item.Notification.State).ToArray());
+            pending.Select(item => Assert.IsType<CommandStateNotification>(item.Notification).State).ToArray());
 
         await outbox.MarkFailedAsync(pending[0].EventId, "Injected delivery failure", CancellationToken.None);
         var retried = await outbox.GetPendingAsync("test-epoch", 10, CancellationToken.None);
@@ -124,7 +124,7 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         Assert.Equal(17_000, database.Ado.GetInt("PRAGMA busy_timeout;"));
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
-        Assert.Equal("0007", status.Version);
+        Assert.Equal("0008", status.Version);
         Assert.Equal(
             appliedAtBefore,
             database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0007';"));

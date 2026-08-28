@@ -1,15 +1,24 @@
 import type { PagedResult } from '@/contracts/common'
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { RuntimeObservability } from '@/contracts/observability'
-import type { CapabilityOverview, Material, RecipeSummary } from '@/contracts/domain'
+import type {
+  AutoLayoutResponse,
+  CapabilityOverview,
+  Material,
+  RecipeLifecycle,
+  RecipeSummary,
+  RecipeVersion,
+} from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import {
   BootstrapResponseSchema,
+  AutoLayoutResponseSchema,
   CapabilityOverviewSchema,
   CommandAuditItemSchema,
   MaterialSchema,
   PagedResultSchema,
   RecipeSummarySchema,
+  RecipeVersionSchema,
   RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
@@ -27,11 +36,24 @@ export interface MaterialPageRequest extends PageRequest {
   search?: string
 }
 
+export interface RecipePageRequest extends PageRequest {
+  lifecycle?: RecipeLifecycle
+  search?: string
+}
+
+export interface RecipeLayoutCandidatesRequest {
+  packagingMaterialId: string
+  gapMm?: number
+  labelFace?: string
+}
+
 export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
   materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
-  recipes(request?: PageRequest): Promise<PagedResult<RecipeSummary>>
+  recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
+  recipe(recipeVersionId: string): Promise<RecipeVersion>
+  recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
@@ -62,11 +84,33 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async recipes(request: PageRequest = {}): Promise<PagedResult<RecipeSummary>> {
+  async recipes(request: RecipePageRequest = {}): Promise<PagedResult<RecipeSummary>> {
     assertQueryActive('RecipeList')
+    const params = pageParams(request)
+    if (request.lifecycle) params.set('lifecycle', request.lifecycle)
+    if (request.search?.trim()) params.set('search', request.search.trim())
     return await this.http.request(
-      pagePath('/api/v1/recipes', request),
+      `/api/v1/recipes?${params.toString()}`,
       PagedResultSchema(RecipeSummarySchema),
+    )
+  }
+
+  async recipe(recipeVersionId: string): Promise<RecipeVersion> {
+    assertQueryActive('RecipeDetail')
+    return await this.http.request(
+      `/api/v1/recipes/${encodeURIComponent(recipeVersionId)}`,
+      RecipeVersionSchema,
+    )
+  }
+
+  async recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse> {
+    assertQueryActive('RecipeLayoutCandidates')
+    const params = new URLSearchParams({ packagingMaterialId: request.packagingMaterialId })
+    if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
+    if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
+    return await this.http.request(
+      `/api/v1/recipes/layout-candidates?${params.toString()}`,
+      AutoLayoutResponseSchema,
     )
   }
 

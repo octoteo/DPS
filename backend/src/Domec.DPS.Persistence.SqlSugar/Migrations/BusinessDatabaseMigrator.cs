@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0007";
+    public const string CurrentVersion = "0008";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -84,6 +84,14 @@ internal sealed class BusinessDatabaseMigrator(
                 "audit_id", "result_id", "dispatch_id", "effect_id", "command_id", "outcome",
                 "protocol_code", "detail", "recorded_at",
             ],
+            ["recipe_versions"] =
+            [
+                "recipe_version_id", "recipe_id", "revision", "code", "code_normalized", "name",
+                "lifecycle", "finished_material_id", "packaging_material_id",
+                "nominal_packed_unit_weight_kg", "definition_json", "publication_json",
+                "eligibility_status", "content_hash", "created_by", "published_by",
+                "publish_reason", "version", "created_at", "updated_at", "published_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -111,6 +119,10 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_device_inbox_effect",
         "ux_side_effect_audit_result",
         "ix_side_effect_audit_command",
+        "ux_recipe_family_revision",
+        "ux_recipe_code_revision",
+        "ix_recipe_lifecycle_updated",
+        "ix_recipe_material_dependencies",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -318,7 +330,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON device_write_audit(command_id);
             """),
         new(
-            CurrentVersion,
+            "0007",
             "Add production intent and durable device side-effect journal",
             """
             CREATE TABLE IF NOT EXISTS production_intents (
@@ -418,6 +430,50 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_side_effect_audit_command
             ON side_effect_audit(command_id, recorded_at);
+            """),
+        new(
+            CurrentVersion,
+            "Add immutable Recipe versions and publication snapshots",
+            """
+            CREATE TABLE IF NOT EXISTS recipe_versions (
+                recipe_version_id TEXT NOT NULL PRIMARY KEY,
+                recipe_id TEXT NOT NULL,
+                revision INTEGER NOT NULL CHECK (revision >= 1),
+                code TEXT NOT NULL,
+                code_normalized TEXT NOT NULL,
+                name TEXT NOT NULL,
+                lifecycle TEXT NOT NULL CHECK (lifecycle IN (
+                    'Draft', 'ReviewReady', 'Approved', 'Published', 'NeedsRevalidation', 'Disabled')),
+                finished_material_id TEXT NOT NULL,
+                packaging_material_id TEXT NOT NULL,
+                nominal_packed_unit_weight_kg NUMERIC NULL,
+                definition_json TEXT NOT NULL,
+                publication_json TEXT NULL,
+                eligibility_status TEXT NOT NULL CHECK (eligibility_status IN (
+                    'Eligible', 'Ineligible', 'NotEvaluated')),
+                content_hash TEXT NULL,
+                created_by TEXT NOT NULL,
+                published_by TEXT NULL,
+                publish_reason TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                published_at TEXT NULL,
+                CHECK ((lifecycle = 'Published' AND publication_json IS NOT NULL AND content_hash IS NOT NULL AND published_at IS NOT NULL)
+                    OR lifecycle <> 'Published')
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_recipe_family_revision
+            ON recipe_versions(recipe_id, revision);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_recipe_code_revision
+            ON recipe_versions(code_normalized, revision);
+
+            CREATE INDEX IF NOT EXISTS ix_recipe_lifecycle_updated
+            ON recipe_versions(lifecycle, updated_at DESC, recipe_version_id DESC);
+
+            CREATE INDEX IF NOT EXISTS ix_recipe_material_dependencies
+            ON recipe_versions(finished_material_id, packaging_material_id, lifecycle);
             """),
     ];
 

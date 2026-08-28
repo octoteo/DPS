@@ -5,6 +5,7 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Runtime.Recipes;
 
 namespace Domec.DPS.Runtime.Commands;
 
@@ -12,6 +13,7 @@ internal sealed class CapabilityActivateCommandExecutor(
     ICapabilityRepository repository,
     ICommandStore commandStore,
     IRuntimeProjectionReader projectionReader,
+    RecipeDependencyInvalidationPlanner recipeInvalidationPlanner,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -40,8 +42,16 @@ internal sealed class CapabilityActivateCommandExecutor(
             var now = timeProvider.GetUtcNow();
             previous?.Supersede(now);
             draft.Activate(command.ActorUserId, now);
-            await repository.ActivateAsync(draft, previous, command.ExpectedVersion.Value, cancellationToken)
-                .ConfigureAwait(false);
+            IReadOnlyList<Domec.DPS.Application.Recipes.RecipeRevalidationWrite> recipeInvalidations =
+                draft.Scope == CapabilityScope.Operational
+                    ? await recipeInvalidationPlanner.PrepareAsync(null, now, cancellationToken).ConfigureAwait(false)
+                    : [];
+            await repository.ActivateAndInvalidateRecipesAsync(
+                draft,
+                previous,
+                command.ExpectedVersion.Value,
+                recipeInvalidations,
+                cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         catch (JsonException exception)

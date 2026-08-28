@@ -96,9 +96,165 @@ export interface CapabilityActivatePayload {
   profileId: string
 }
 
-export type RecipeLifecycle = 'Draft' | 'ReviewReady' | 'Approved' | 'Published'
+export type RecipeLifecycle =
+  'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+export type LayerRuleKind = 'SinglePatternRepeat' | 'Alternating'
+export type BoxRotation = 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+export type RecipeValidationSeverity = 'Blocking' | 'Warning' | 'NotEvaluated'
+export type ProductionEligibilityStatus = 'Eligible' | 'Ineligible' | 'NotEvaluated'
+
+export interface BoxPlacement {
+  placementId: string
+  sequence: number
+  xMm: number
+  yMm: number
+  rotation: BoxRotation
+  labelFace: string
+}
+
+export interface LayerPattern {
+  key: string
+  placements: BoxPlacement[]
+}
+
+export interface LayerRule {
+  kind: LayerRuleKind
+  primaryPatternKey: string
+  alternatePatternKey: string | null
+  layerCount: number
+}
+
+export interface RecipeSaveDraftPayload {
+  recipeVersionId: string | null
+  recipeId: string | null
+  lifecycle: RecipeLifecycle
+  code: string
+  name: string
+  finishedMaterialId: string
+  packagingMaterialId: string
+  nominalPackedUnitWeightKg: number | null
+  patterns: LayerPattern[]
+  layerRule: LayerRule
+}
+
+export interface RecipeCreateRevisionPayload {
+  sourceRecipeVersionId: string
+}
+
+export interface RecipePublishPayload {
+  recipeVersionId: string
+}
+
+export interface AutoLayoutCandidate {
+  key: string
+  boxCount: number
+  placements: BoxPlacement[]
+}
+
+export interface AutoLayoutResponse {
+  packagingMaterialId: string
+  packagingMaterialVersion: number
+  candidates: AutoLayoutCandidate[]
+}
+
+export interface MaterialRevisionSnapshot {
+  materialId: string
+  version: number
+  code: string
+  name: string
+  kind: string
+  status: string
+}
+
+export interface PackagingMaterialRevisionSnapshot extends MaterialRevisionSnapshot {
+  lengthMm: number
+  widthMm: number
+  heightMm: number
+  enabledForPalletizing: boolean
+}
+
+export interface CapabilityRevisionSnapshot {
+  profileId: string
+  revision: number
+  version: number
+  dimensionPolicy: string
+  minLengthMm: number
+  maxLengthMm: number
+  minWidthMm: number
+  maxWidthMm: number
+  minHeightMm: number
+  maxHeightMm: number
+}
+
+export interface RecipeDependencySnapshot {
+  finishedMaterial: MaterialRevisionSnapshot
+  packagingMaterial: PackagingMaterialRevisionSnapshot
+  operationalCapability: CapabilityRevisionSnapshot
+}
+
+export interface PalletSpecificationSnapshot {
+  version: string
+  usableLengthMm: number
+  usableWidthMm: number
+  maximumHeightMm: number
+  maximumLoadKg: number
+}
+
+export interface RecipeConstraintSnapshot {
+  gripperAndLabelRulesVersion: string | null
+  allowedLabelFaces: string[]
+  minimumSupportRatio: number | null
+  maximumCenterOfMassOffsetMm: number | null
+  palletSpecification: PalletSpecificationSnapshot | null
+}
+
+export interface ExpandedBoxPlacement {
+  globalSequence: number
+  layerNumber: number
+  patternKey: string
+  placementId: string
+  layerSequence: number
+  xMm: number
+  yMm: number
+  zMm: number
+  rotation: BoxRotation
+  labelFace: string
+}
+
+export interface ExpandedPalletLayout {
+  nominalPalletLengthMm: number
+  nominalPalletWidthMm: number
+  layerCount: number
+  totalBoxes: number
+  totalHeightMm: number
+  placements: ExpandedBoxPlacement[]
+}
+
+export interface RecipeValidationIssue {
+  code: string
+  severity: RecipeValidationSeverity
+  path: string
+  message: string
+}
+
+export interface ProductionEligibility {
+  status: ProductionEligibilityStatus
+  reasonCodes: string[]
+}
+
+export interface RecipePublication {
+  ruleSetVersion: string
+  dependencies: RecipeDependencySnapshot
+  constraints: RecipeConstraintSnapshot
+  layout: ExpandedPalletLayout
+  issues: RecipeValidationIssue[]
+  productionEligibility: ProductionEligibility
+  contentHash: string
+}
 
 export interface RecipeSummary extends VersionedEntity {
+  recipeId: string
+  revision: number
   code: string
   name: string
   lifecycle: RecipeLifecycle
@@ -107,7 +263,31 @@ export interface RecipeSummary extends VersionedEntity {
   layerCount: number
   boxesPerLayer: number
   totalBoxes: number
-  nominalPackedUnitWeightKg: number
+  nominalPackedUnitWeightKg: number | null
+  productionEligibility: ProductionEligibility
+  contentHash: string | null
+  updatedAt: string
+}
+
+export interface RecipeVersion extends VersionedEntity {
+  recipeId: string
+  revision: number
+  code: string
+  name: string
+  lifecycle: RecipeLifecycle
+  finishedMaterialId: string
+  packagingMaterialId: string
+  nominalPackedUnitWeightKg: number | null
+  patterns: LayerPattern[]
+  layerRule: LayerRule
+  publication: RecipePublication | null
+  currentEvaluation: RecipePublication | null
+  createdBy: string
+  publishedBy: string | null
+  publishReason: string | null
+  createdAt: string
+  updatedAt: string
+  publishedAt: string | null
 }
 
 export interface LogicalPoint<T> {

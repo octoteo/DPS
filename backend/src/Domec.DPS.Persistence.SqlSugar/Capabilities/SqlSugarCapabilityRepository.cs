@@ -1,6 +1,8 @@
 using Domec.DPS.Application.Capabilities;
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Persistence.SqlSugar.Recipes;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Capabilities;
@@ -87,6 +89,28 @@ internal sealed class SqlSugarCapabilityRepository(ISqlSugarClient database) : I
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        ActivateCore(draft, previousActive, expectedVersion, []);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ActivateAndInvalidateRecipesAsync(
+        PackagingCapabilityProfile draft,
+        PackagingCapabilityProfile? previousActive,
+        long expectedVersion,
+        IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ActivateCore(draft, previousActive, expectedVersion, recipeInvalidations);
+        return ValueTask.CompletedTask;
+    }
+
+    private void ActivateCore(
+        PackagingCapabilityProfile draft,
+        PackagingCapabilityProfile? previousActive,
+        long expectedVersion,
+        IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations)
+    {
         var draftEntity = CapabilityProfileEntity.FromDomain(draft);
         var previousEntity = previousActive is null ? null : CapabilityProfileEntity.FromDomain(previousActive);
         var result = database.Ado.UseTran(() =>
@@ -106,10 +130,11 @@ internal sealed class SqlSugarCapabilityRepository(ISqlSugarClient database) : I
                 .ExecuteCommand();
             if (activated != 1)
                 throw VersionConflict(draft.Id, expectedVersion);
+
+            RecipeRevalidationPersistence.Apply(database, recipeInvalidations);
         });
         if (!result.IsSuccess)
             throw result.ErrorException ?? new InvalidOperationException("Capability activation transaction failed.");
-        return ValueTask.CompletedTask;
     }
 
     private static DomainRuleException VersionConflict(Guid profileId, long expectedVersion) =>

@@ -20,9 +20,11 @@ import type {
   CapabilityOverview,
   CapabilityProfile,
   CapabilitySaveDraftPayload,
+  AutoLayoutResponse,
   Material,
   MaterialSavePayload,
   RecipeSummary,
+  RecipeVersion,
 } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
@@ -38,6 +40,8 @@ const permissions = [
   PERMISSIONS.materialRead,
   PERMISSIONS.materialEdit,
   PERMISSIONS.recipeRead,
+  PERMISSIONS.recipeEdit,
+  PERMISSIONS.recipePublish,
   PERMISSIONS.palletRead,
   PERMISSIONS.batchRead,
   PERMISSIONS.deviceRead,
@@ -93,6 +97,8 @@ const materials: Material[] = [
 const recipes: RecipeSummary[] = [
   {
     id: 'SIM-RCP-001-V1',
+    recipeId: 'SIM-RCP-001',
+    revision: 1,
     version: 1,
     code: 'SIM-RCP-001',
     name: '模拟配方',
@@ -103,6 +109,53 @@ const recipes: RecipeSummary[] = [
     boxesPerLayer: 1,
     totalBoxes: 1,
     nominalPackedUnitWeightKg: 1,
+    productionEligibility: { status: 'NotEvaluated', reasonCodes: ['SITE-008', 'SITE-009'] },
+    contentHash: 'simulated-recipe-content-hash',
+    updatedAt: timestamp,
+  },
+]
+
+const recipeVersions: RecipeVersion[] = [
+  {
+    id: 'SIM-RCP-001-V1',
+    recipeId: 'SIM-RCP-001',
+    revision: 1,
+    version: 1,
+    code: 'SIM-RCP-001',
+    name: '模拟配方',
+    lifecycle: 'Published',
+    finishedMaterialId: 'SIM-MAT-FG-001',
+    packagingMaterialId: 'SIM-MAT-PKG-001',
+    nominalPackedUnitWeightKg: 1,
+    patterns: [
+      {
+        key: 'GRID-0',
+        placements: [
+          {
+            placementId: 'SIM-PLC-001',
+            sequence: 1,
+            xMm: 0,
+            yMm: 0,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+        ],
+      },
+    ],
+    layerRule: {
+      kind: 'SinglePatternRepeat',
+      primaryPatternKey: 'GRID-0',
+      alternatePatternKey: null,
+      layerCount: 1,
+    },
+    publication: null,
+    currentEvaluation: null,
+    createdBy: 'simulator',
+    publishedBy: 'simulator',
+    publishReason: 'Simulator fixture',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    publishedAt: timestamp,
   },
 ]
 
@@ -283,6 +336,26 @@ class SimulatorQuery implements QueryPort {
 
   recipes(): Promise<PagedResult<RecipeSummary>> {
     return Promise.resolve({ items: structuredClone(recipes), page: 1, pageSize: 50, total: recipes.length })
+  }
+
+  recipe(recipeVersionId: string): Promise<RecipeVersion> {
+    const recipe = recipeVersions.find((item) => item.id === recipeVersionId)
+    if (!recipe) return Promise.reject(new Error('RecipeVersionNotFound'))
+    return Promise.resolve(structuredClone(recipe))
+  }
+
+  recipeLayoutCandidates(): Promise<AutoLayoutResponse> {
+    return Promise.resolve({
+      packagingMaterialId: 'SIM-MAT-PKG-001',
+      packagingMaterialVersion: 1,
+      candidates: [
+        {
+          key: 'GRID-0',
+          boxCount: 1,
+          placements: structuredClone(recipeVersions[0]?.patterns[0]?.placements ?? []),
+        },
+      ],
+    })
   }
 
   commandAudit(): Promise<PagedResult<CommandAuditItem>> {

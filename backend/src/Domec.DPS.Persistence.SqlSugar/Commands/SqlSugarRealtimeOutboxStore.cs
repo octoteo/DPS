@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Recipes;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Commands;
@@ -116,10 +117,31 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
 
     private static PendingRealtimeNotification ToPending(OutboxEventEntity entity)
     {
+        if (!Guid.TryParse(entity.EventId, out var eventId) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid identity or cursor.");
+        }
+        var occurredAt = DateTimeOffset.Parse(entity.OccurredAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        RealtimeNotification notification = entity.EventType switch
+        {
+            "RecipeVersionChanged" => ToRecipeNotification(entity, occurredAt),
+            _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
+                ToCommandNotification(entity, occurredAt),
+            _ => throw new InvalidOperationException(
+                $"Outbox event '{entity.EventId}' has unsupported type '{entity.EventType}'."),
+        };
+        return new PendingRealtimeNotification(eventId, notification, entity.Attempts);
+    }
+
+    private static CommandStateNotification ToCommandNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
         var payload = JsonSerializer.Deserialize<CommandOutboxPayload>(entity.PayloadJson, SerializerOptions)
             ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
-        if (!Guid.TryParse(entity.EventId, out var eventId) ||
-            !Guid.TryParse(payload.CommandId, out var commandId) ||
+        if (!Guid.TryParse(payload.CommandId, out var commandId) ||
             !Enum.TryParse<ProductionCommandStatus>(payload.Status, ignoreCase: false, out var status) ||
             entity.SnapshotVersion is null ||
             entity.StreamSequence is null)
@@ -127,8 +149,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid command payload or cursor.");
         }
 
-        var occurredAt = DateTimeOffset.Parse(entity.OccurredAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-        var notification = new CommandStateNotification(
+        return new CommandStateNotification(
             commandId,
             payload.CommandType,
             status,
@@ -139,7 +160,37 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             payload.FailureDetail,
             entity.SnapshotVersion.Value,
             entity.StreamSequence.Value);
-        return new PendingRealtimeNotification(eventId, notification, entity.Attempts);
+    }
+
+    private static RecipeVersionNotification ToRecipeNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<RecipeOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (!Guid.TryParse(payload.RecipeVersionId, out var recipeVersionId) ||
+            !Guid.TryParse(payload.RecipeId, out var recipeId) ||
+            !Enum.TryParse<RecipeLifecycle>(payload.Lifecycle, ignoreCase: false, out var lifecycle) ||
+            !Enum.TryParse<ProductionEligibilityStatus>(
+                payload.ProductionEligibility,
+                ignoreCase: false,
+                out var productionEligibility) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid Recipe payload or cursor.");
+        }
+        return new RecipeVersionNotification(
+            recipeVersionId,
+            recipeId,
+            payload.Revision,
+            payload.Version,
+            lifecycle,
+            productionEligibility,
+            payload.ContentHash,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
     }
 
     private sealed record CommandOutboxPayload(
@@ -150,4 +201,13 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string CorrelationId,
         string? FailureCode,
         string? FailureDetail);
+
+    private sealed record RecipeOutboxPayload(
+        string RecipeVersionId,
+        string RecipeId,
+        long Revision,
+        long Version,
+        string Lifecycle,
+        string ProductionEligibility,
+        string? ContentHash);
 }

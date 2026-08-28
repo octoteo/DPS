@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:recipe-version-changed",
+  "title": "DPS RecipeVersionChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "serverEpoch",
+    "snapshotVersion",
+    "streamSeq",
+    "occurredAt",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "RecipeVersionChanged" },
+    "data": { "$ref": "#/$defs/recipeVersionChanged" }
+  },
+  "$defs": {
+    "recipeVersionChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipeVersionId",
+        "recipeId",
+        "revision",
+        "version",
+        "lifecycle",
+        "productionEligibility",
+        "contentHash",
+        "updatedAt"
+      ],
+      "properties": {
+        "recipeVersionId": { "type": "string", "format": "uuid" },
+        "recipeId": { "type": "string", "format": "uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "lifecycle": {
+          "type": "string",
+          "enum": [
+            "Draft",
+            "ReviewReady",
+            "Approved",
+            "Published",
+            "NeedsRevalidation",
+            "Disabled"
+          ]
+        },
+        "productionEligibility": {
+          "type": "string",
+          "enum": ["Eligible", "Ineligible", "NotEvaluated"]
+        },
+        "contentHash": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

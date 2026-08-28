@@ -29,6 +29,9 @@ describe('Command gate catalog', () => {
       'System.Ping',
       'Material.Save',
       'Capability.SaveDraft',
+      'Recipe.SaveDraft',
+      'Recipe.CreateRevision',
+      'Recipe.Publish',
       'Capability.Activate',
       'Device.LedgerSave',
       'Device.LedgerActivate',
@@ -44,7 +47,7 @@ describe('Command gate catalog', () => {
   })
 
   it('keeps planned operations fail-closed even when all dynamic evidence is favorable', () => {
-    const policy = COMMAND_POLICIES['Recipe.Publish']
+    const policy = COMMAND_POLICIES['Batch.Open']
     const decision = evaluateCommandGate(policy, {
       ...liveContext,
       permissions: [policy.permission],
@@ -73,8 +76,7 @@ describe('Command gate catalog', () => {
   })
 
   it('requires high-risk evidence at Submit but permits entering the confirmation flow', () => {
-    const planned = COMMAND_POLICIES['Recipe.Publish']
-    const activeHighRisk: CommandGatePolicy = { ...planned, implementation: 'Active' }
+    const activeHighRisk: CommandGatePolicy = COMMAND_POLICIES['Recipe.Publish']
     const context: CommandGateContext = {
       ...liveContext,
       permissions: [activeHighRisk.permission],

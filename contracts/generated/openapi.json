@@ -192,6 +192,185 @@
         }
       }
     },
+    "/api/v1/recipes": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "lifecycle",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeVersionPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/layout-candidates": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "packagingMaterialId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "gapMm",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          {
+            "name": "labelFace",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoLayoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/recipes/{recipeVersionId}": {
+      "get": {
+        "tags": [
+          "Recipes"
+        ],
+        "parameters": [
+          {
+            "name": "recipeVersionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeVersionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/health/version": {
       "get": {
         "tags": [
@@ -759,6 +938,61 @@
           }
         }
       },
+      "AutoLayoutCandidateResponse": {
+        "required": [
+          "key",
+          "boxCount",
+          "placements"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "boxCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxPlacementResponse"
+            }
+          }
+        }
+      },
+      "AutoLayoutResponse": {
+        "required": [
+          "packagingMaterialId",
+          "packagingMaterialVersion",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packagingMaterialVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoLayoutCandidateResponse"
+            }
+          }
+        }
+      },
       "BootstrapResponse": {
         "required": [
           "apiContractVersion",
@@ -824,6 +1058,61 @@
             "format": "date-time"
           }
         }
+      },
+      "BoxPlacementResponse": {
+        "required": [
+          "placementId",
+          "sequence",
+          "xMm",
+          "yMm",
+          "rotation",
+          "labelFace"
+        ],
+        "type": "object",
+        "properties": {
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "xMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "yMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rotation": {
+            "$ref": "#/components/schemas/BoxRotation"
+          },
+          "labelFace": {
+            "type": "string"
+          }
+        }
+      },
+      "BoxRotation": {
+        "enum": [
+          "Deg0",
+          "Deg90",
+          "Deg180",
+          "Deg270"
+        ]
       },
       "CapabilityActivatePayload": {
         "required": [
@@ -1049,6 +1338,94 @@
             "format": "double"
           },
           "maximum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CapabilityRevisionSnapshotResponse": {
+        "required": [
+          "profileId",
+          "revision",
+          "version",
+          "dimensionPolicy",
+          "minLengthMm",
+          "maxLengthMm",
+          "minWidthMm",
+          "maxWidthMm",
+          "minHeightMm",
+          "maxHeightMm"
+        ],
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "dimensionPolicy": {
+            "type": "string"
+          },
+          "minLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "minWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "minHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maxHeightMm": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "number",
@@ -1790,6 +2167,143 @@
           "AxisLocked"
         ]
       },
+      "ExpandedBoxPlacementResponse": {
+        "required": [
+          "globalSequence",
+          "layerNumber",
+          "patternKey",
+          "placementId",
+          "layerSequence",
+          "xMm",
+          "yMm",
+          "zMm",
+          "rotation",
+          "labelFace"
+        ],
+        "type": "object",
+        "properties": {
+          "globalSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "layerNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "patternKey": {
+            "type": "string"
+          },
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layerSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "xMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "yMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "zMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rotation": {
+            "$ref": "#/components/schemas/BoxRotation"
+          },
+          "labelFace": {
+            "type": "string"
+          }
+        }
+      },
+      "ExpandedPalletLayoutResponse": {
+        "required": [
+          "nominalPalletLengthMm",
+          "nominalPalletWidthMm",
+          "layerCount",
+          "totalBoxes",
+          "totalHeightMm",
+          "placements"
+        ],
+        "type": "object",
+        "properties": {
+          "nominalPalletLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalPalletWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "layerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalBoxes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpandedBoxPlacementResponse"
+            }
+          }
+        }
+      },
       "FreshnessState": {
         "enum": [
           "Unknown",
@@ -1846,6 +2360,61 @@
         }
       },
       "JsonElement": { },
+      "LayerPatternResponse": {
+        "required": [
+          "key",
+          "placements"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxPlacementResponse"
+            }
+          }
+        }
+      },
+      "LayerRuleKind": {
+        "enum": [
+          "SinglePatternRepeat",
+          "Alternating"
+        ]
+      },
+      "LayerRuleResponse": {
+        "required": [
+          "kind",
+          "primaryPatternKey",
+          "alternatePatternKey",
+          "layerCount"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LayerRuleKind"
+          },
+          "primaryPatternKey": {
+            "type": "string"
+          },
+          "alternatePatternKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "layerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LoginRequest": {
         "required": [
           "userName",
@@ -2131,6 +2700,43 @@
           }
         }
       },
+      "MaterialRevisionSnapshotResponse": {
+        "required": [
+          "materialId",
+          "version",
+          "code",
+          "name",
+          "kind",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "MaterialSavePayload": {
         "required": [
           "materialId",
@@ -2347,6 +2953,121 @@
           "Automatic"
         ]
       },
+      "PackagingMaterialRevisionSnapshotResponse": {
+        "required": [
+          "materialId",
+          "version",
+          "code",
+          "name",
+          "kind",
+          "status",
+          "lengthMm",
+          "widthMm",
+          "heightMm",
+          "enabledForPalletizing"
+        ],
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "lengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "widthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "heightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "enabledForPalletizing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PalletSpecificationSnapshotResponse": {
+        "required": [
+          "version",
+          "usableLengthMm",
+          "usableWidthMm",
+          "maximumHeightMm",
+          "maximumLoadKg"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "usableLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "usableWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maximumHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maximumLoadKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -2429,6 +3150,31 @@
           }
         }
       },
+      "ProductionEligibilityResponse": {
+        "required": [
+          "status",
+          "reasonCodes"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ProductionEligibilityStatus"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProductionEligibilityStatus": {
+        "enum": [
+          "Eligible",
+          "Ineligible",
+          "NotEvaluated"
+        ]
+      },
       "RealtimeDeliveryResponse": {
         "required": [
           "ready",
@@ -2503,6 +3249,632 @@
         "type": "object",
         "properties": {
           "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecipeConstraintSnapshotResponse": {
+        "required": [
+          "gripperAndLabelRulesVersion",
+          "allowedLabelFaces",
+          "minimumSupportRatio",
+          "maximumCenterOfMassOffsetMm",
+          "palletSpecification"
+        ],
+        "type": "object",
+        "properties": {
+          "gripperAndLabelRulesVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "allowedLabelFaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minimumSupportRatio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "maximumCenterOfMassOffsetMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "palletSpecification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PalletSpecificationSnapshotResponse"
+              }
+            ]
+          }
+        }
+      },
+      "RecipeCreateRevisionPayload": {
+        "required": [
+          "sourceRecipeVersionId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceRecipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecipeDependencySnapshotResponse": {
+        "required": [
+          "finishedMaterial",
+          "packagingMaterial",
+          "operationalCapability"
+        ],
+        "type": "object",
+        "properties": {
+          "finishedMaterial": {
+            "$ref": "#/components/schemas/MaterialRevisionSnapshotResponse"
+          },
+          "packagingMaterial": {
+            "$ref": "#/components/schemas/PackagingMaterialRevisionSnapshotResponse"
+          },
+          "operationalCapability": {
+            "$ref": "#/components/schemas/CapabilityRevisionSnapshotResponse"
+          }
+        }
+      },
+      "RecipeLifecycle": {
+        "enum": [
+          "Draft",
+          "ReviewReady",
+          "Approved",
+          "Published",
+          "NeedsRevalidation",
+          "Disabled"
+        ]
+      },
+      "RecipePublicationResponse": {
+        "required": [
+          "ruleSetVersion",
+          "dependencies",
+          "constraints",
+          "layout",
+          "issues",
+          "productionEligibility",
+          "contentHash"
+        ],
+        "type": "object",
+        "properties": {
+          "ruleSetVersion": {
+            "type": "string"
+          },
+          "dependencies": {
+            "$ref": "#/components/schemas/RecipeDependencySnapshotResponse"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/RecipeConstraintSnapshotResponse"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ExpandedPalletLayoutResponse"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeValidationIssueResponse"
+            }
+          },
+          "productionEligibility": {
+            "$ref": "#/components/schemas/ProductionEligibilityResponse"
+          },
+          "contentHash": {
+            "type": "string"
+          }
+        }
+      },
+      "RecipePublishPayload": {
+        "required": [
+          "recipeVersionId"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecipeSaveDraftPayload": {
+        "required": [
+          "recipeVersionId",
+          "recipeId",
+          "lifecycle",
+          "code",
+          "name",
+          "finishedMaterialId",
+          "packagingMaterialId",
+          "nominalPackedUnitWeightKg",
+          "patterns",
+          "layerRule"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeVersionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "lifecycle": {
+            "enum": [
+              "Draft",
+              "ReviewReady",
+              "Approved",
+              "Published",
+              "NeedsRevalidation",
+              "Disabled"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "patterns": {
+            "type": "array",
+            "items": {
+              "required": [
+                "key",
+                "placements"
+              ],
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "placements": {
+                  "type": "array",
+                  "items": {
+                    "required": [
+                      "placementId",
+                      "sequence",
+                      "xMm",
+                      "yMm",
+                      "rotation",
+                      "labelFace"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "placementId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "sequence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "xMm": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "yMm": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "rotation": {
+                        "enum": [
+                          "Deg0",
+                          "Deg90",
+                          "Deg180",
+                          "Deg270"
+                        ]
+                      },
+                      "labelFace": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "layerRule": {
+            "required": [
+              "kind",
+              "primaryPatternKey",
+              "alternatePatternKey",
+              "layerCount"
+            ],
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "SinglePatternRepeat",
+                  "Alternating"
+                ]
+              },
+              "primaryPatternKey": {
+                "type": "string"
+              },
+              "alternatePatternKey": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "layerCount": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "format": "int32"
+              }
+            }
+          }
+        }
+      },
+      "RecipeValidationIssueResponse": {
+        "required": [
+          "code",
+          "severity",
+          "path",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/RecipeValidationSeverity"
+          },
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "RecipeValidationSeverity": {
+        "enum": [
+          "Blocking",
+          "Warning",
+          "NotEvaluated"
+        ]
+      },
+      "RecipeVersionPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipeVersionSummaryResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RecipeVersionResponse": {
+        "required": [
+          "id",
+          "recipeId",
+          "revision",
+          "version",
+          "code",
+          "name",
+          "lifecycle",
+          "finishedMaterialId",
+          "packagingMaterialId",
+          "nominalPackedUnitWeightKg",
+          "patterns",
+          "layerRule",
+          "publication",
+          "currentEvaluation",
+          "createdBy",
+          "publishedBy",
+          "publishReason",
+          "createdAt",
+          "updatedAt",
+          "publishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/RecipeLifecycle"
+          },
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "patterns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayerPatternResponse"
+            }
+          },
+          "layerRule": {
+            "$ref": "#/components/schemas/LayerRuleResponse"
+          },
+          "publication": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecipePublicationResponse"
+              }
+            ]
+          },
+          "currentEvaluation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecipePublicationResponse"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "publishedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RecipeVersionSummaryResponse": {
+        "required": [
+          "id",
+          "recipeId",
+          "revision",
+          "version",
+          "code",
+          "name",
+          "lifecycle",
+          "finishedMaterialCode",
+          "packagingMaterialCode",
+          "layerCount",
+          "boxesPerLayer",
+          "totalBoxes",
+          "nominalPackedUnitWeightKg",
+          "productionEligibility",
+          "contentHash",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/RecipeLifecycle"
+          },
+          "finishedMaterialCode": {
+            "type": "string"
+          },
+          "packagingMaterialCode": {
+            "type": "string"
+          },
+          "layerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "boxesPerLayer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalBoxes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "productionEligibility": {
+            "$ref": "#/components/schemas/ProductionEligibilityResponse"
+          },
+          "contentHash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
             "type": "string",
             "format": "date-time"
           }
@@ -2650,6 +4022,9 @@
       "name": "Devices"
     },
     {
+      "name": "Recipes"
+    },
+    {
       "name": "Domec.DPS.Server"
     },
     {
@@ -2673,6 +4048,9 @@
     "Capability.SaveDraft": "#/components/schemas/CapabilitySaveDraftPayload",
     "Capability.Activate": "#/components/schemas/CapabilityActivatePayload",
     "Device.LedgerSave": "#/components/schemas/DeviceLedgerSavePayload",
-    "Device.LedgerActivate": "#/components/schemas/DeviceLedgerActivatePayload"
+    "Device.LedgerActivate": "#/components/schemas/DeviceLedgerActivatePayload",
+    "Recipe.SaveDraft": "#/components/schemas/RecipeSaveDraftPayload",
+    "Recipe.CreateRevision": "#/components/schemas/RecipeCreateRevisionPayload",
+    "Recipe.Publish": "#/components/schemas/RecipePublishPayload"
   }
 }

@@ -25,5 +25,5 @@ public interface IRealtimeOutboxStore
 
 public sealed record PendingRealtimeNotification(
     Guid EventId,
-    CommandStateNotification Notification,
+    RealtimeNotification Notification,
     int Attempts);

@@ -186,19 +186,230 @@ export const CapabilityOverviewSchema = z
   })
   .strict()
 
-export const RecipeSummarySchema = z.object({
-  id: nonEmptyText,
-  version,
-  code: nonEmptyText,
-  name: nonEmptyText,
-  lifecycle: z.enum(['Draft', 'ReviewReady', 'Approved', 'Published']),
-  finishedMaterialCode: nonEmptyText,
-  packagingMaterialCode: nonEmptyText,
-  layerCount: z.number().int().positive(),
-  boxesPerLayer: z.number().int().positive(),
-  totalBoxes: z.number().int().nonnegative(),
-  nominalPackedUnitWeightKg: z.number().nonnegative(),
-})
+export const RecipeLifecycleSchema = z.enum([
+  'Draft',
+  'ReviewReady',
+  'Approved',
+  'Published',
+  'NeedsRevalidation',
+  'Disabled',
+])
+export const LayerRuleKindSchema = z.enum(['SinglePatternRepeat', 'Alternating'])
+export const BoxRotationSchema = z.enum(['Deg0', 'Deg90', 'Deg180', 'Deg270'])
+export const RecipeValidationSeveritySchema = z.enum(['Blocking', 'Warning', 'NotEvaluated'])
+export const ProductionEligibilityStatusSchema = z.enum(['Eligible', 'Ineligible', 'NotEvaluated'])
+
+export const BoxPlacementSchema = z
+  .object({
+    placementId: nonEmptyText,
+    sequence: z.number().int().positive(),
+    xMm: z.number().nonnegative(),
+    yMm: z.number().nonnegative(),
+    rotation: BoxRotationSchema,
+    labelFace: nonEmptyText,
+  })
+  .strict()
+
+export const LayerPatternSchema = z
+  .object({
+    key: nonEmptyText,
+    placements: z.array(BoxPlacementSchema),
+  })
+  .strict()
+
+export const LayerRuleSchema = z
+  .object({
+    kind: LayerRuleKindSchema,
+    primaryPatternKey: nonEmptyText,
+    alternatePatternKey: nonEmptyText.nullable(),
+    layerCount: z.number().int().positive(),
+  })
+  .strict()
+
+export const AutoLayoutCandidateSchema = z
+  .object({
+    key: nonEmptyText,
+    boxCount: z.number().int().nonnegative(),
+    placements: z.array(BoxPlacementSchema),
+  })
+  .strict()
+
+export const AutoLayoutResponseSchema = z
+  .object({
+    packagingMaterialId: nonEmptyText,
+    packagingMaterialVersion: version,
+    candidates: z.array(AutoLayoutCandidateSchema),
+  })
+  .strict()
+
+const MaterialRevisionSnapshotSchema = z
+  .object({
+    materialId: nonEmptyText,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    kind: nonEmptyText,
+    status: nonEmptyText,
+  })
+  .strict()
+
+const PackagingMaterialRevisionSnapshotSchema = z
+  .object({
+    materialId: nonEmptyText,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    kind: nonEmptyText,
+    status: nonEmptyText,
+    lengthMm: z.number().positive(),
+    widthMm: z.number().positive(),
+    heightMm: z.number().positive(),
+    enabledForPalletizing: z.boolean(),
+  })
+  .strict()
+
+const CapabilityRevisionSnapshotSchema = z
+  .object({
+    profileId: nonEmptyText,
+    revision: version,
+    version,
+    dimensionPolicy: nonEmptyText,
+    minLengthMm: z.number().positive(),
+    maxLengthMm: z.number().positive(),
+    minWidthMm: z.number().positive(),
+    maxWidthMm: z.number().positive(),
+    minHeightMm: z.number().positive(),
+    maxHeightMm: z.number().positive(),
+  })
+  .strict()
+
+const RecipeDependencySnapshotSchema = z
+  .object({
+    finishedMaterial: MaterialRevisionSnapshotSchema,
+    packagingMaterial: PackagingMaterialRevisionSnapshotSchema,
+    operationalCapability: CapabilityRevisionSnapshotSchema,
+  })
+  .strict()
+
+const PalletSpecificationSnapshotSchema = z
+  .object({
+    version: nonEmptyText,
+    usableLengthMm: z.number().positive(),
+    usableWidthMm: z.number().positive(),
+    maximumHeightMm: z.number().positive(),
+    maximumLoadKg: z.number().positive(),
+  })
+  .strict()
+
+const RecipeConstraintSnapshotSchema = z
+  .object({
+    gripperAndLabelRulesVersion: nonEmptyText.nullable(),
+    allowedLabelFaces: z.array(nonEmptyText),
+    minimumSupportRatio: z.number().min(0).max(1).nullable(),
+    maximumCenterOfMassOffsetMm: z.number().nonnegative().nullable(),
+    palletSpecification: PalletSpecificationSnapshotSchema.nullable(),
+  })
+  .strict()
+
+const ExpandedBoxPlacementSchema = z
+  .object({
+    globalSequence: z.number().int().positive(),
+    layerNumber: z.number().int().positive(),
+    patternKey: nonEmptyText,
+    placementId: nonEmptyText,
+    layerSequence: z.number().int().positive(),
+    xMm: z.number().nonnegative(),
+    yMm: z.number().nonnegative(),
+    zMm: z.number().nonnegative(),
+    rotation: BoxRotationSchema,
+    labelFace: nonEmptyText,
+  })
+  .strict()
+
+const ExpandedPalletLayoutSchema = z
+  .object({
+    nominalPalletLengthMm: z.number().positive(),
+    nominalPalletWidthMm: z.number().positive(),
+    layerCount: z.number().int().positive(),
+    totalBoxes: z.number().int().nonnegative(),
+    totalHeightMm: z.number().nonnegative(),
+    placements: z.array(ExpandedBoxPlacementSchema),
+  })
+  .strict()
+
+const RecipeValidationIssueSchema = z
+  .object({
+    code: nonEmptyText,
+    severity: RecipeValidationSeveritySchema,
+    path: nonEmptyText,
+    message: nonEmptyText,
+  })
+  .strict()
+
+export const ProductionEligibilitySchema = z
+  .object({
+    status: ProductionEligibilityStatusSchema,
+    reasonCodes: z.array(nonEmptyText),
+  })
+  .strict()
+
+export const RecipePublicationSchema = z
+  .object({
+    ruleSetVersion: nonEmptyText,
+    dependencies: RecipeDependencySnapshotSchema,
+    constraints: RecipeConstraintSnapshotSchema,
+    layout: ExpandedPalletLayoutSchema,
+    issues: z.array(RecipeValidationIssueSchema),
+    productionEligibility: ProductionEligibilitySchema,
+    contentHash: nonEmptyText,
+  })
+  .strict()
+
+export const RecipeSummarySchema = z
+  .object({
+    id: nonEmptyText,
+    recipeId: nonEmptyText,
+    revision: version,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    lifecycle: RecipeLifecycleSchema,
+    finishedMaterialCode: nonEmptyText,
+    packagingMaterialCode: nonEmptyText,
+    layerCount: z.number().int().positive(),
+    boxesPerLayer: z.number().int().nonnegative(),
+    totalBoxes: z.number().int().nonnegative(),
+    nominalPackedUnitWeightKg: z.number().nonnegative().nullable(),
+    productionEligibility: ProductionEligibilitySchema,
+    contentHash: nonEmptyText.nullable(),
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const RecipeVersionSchema = z
+  .object({
+    id: nonEmptyText,
+    recipeId: nonEmptyText,
+    revision: version,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    lifecycle: RecipeLifecycleSchema,
+    finishedMaterialId: nonEmptyText,
+    packagingMaterialId: nonEmptyText,
+    nominalPackedUnitWeightKg: z.number().nonnegative().nullable(),
+    patterns: z.array(LayerPatternSchema),
+    layerRule: LayerRuleSchema,
+    publication: RecipePublicationSchema.nullable(),
+    currentEvaluation: RecipePublicationSchema.nullable(),
+    createdBy: nonEmptyText,
+    publishedBy: nonEmptyText.nullable(),
+    publishReason: z.string().nullable(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    publishedAt: timestamp.nullable(),
+  })
+  .strict()
 
 export function PagedResultSchema<T extends z.ZodType>(itemSchema: T) {
   return z.object({
@@ -241,6 +452,19 @@ export const CommandStateChangedSchema = z.object({
   failureCode: z.string().nullable(),
   failureDetail: z.string().nullable(),
 })
+
+export const RecipeVersionChangedSchema = z
+  .object({
+    recipeVersionId: nonEmptyText,
+    recipeId: nonEmptyText,
+    revision: version,
+    version,
+    lifecycle: RecipeLifecycleSchema,
+    productionEligibility: ProductionEligibilityStatusSchema,
+    contentHash: nonEmptyText.nullable(),
+    updatedAt: timestamp,
+  })
+  .strict()
 
 export const AlarmProjectionSchema = z.object({
   alarmId: nonEmptyText,
@@ -382,6 +606,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('CommandStateChanged'),
     data: CommandStateChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('RecipeVersionChanged'),
+    data: RecipeVersionChangedSchema,
   }),
 ])
 

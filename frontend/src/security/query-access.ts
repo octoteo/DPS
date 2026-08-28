@@ -28,7 +28,15 @@ export const QUERY_POLICIES = {
   MaterialList: query('/api/v1/materials', PERMISSIONS.materialRead, 'Active', true, 'Server'),
   CapabilityOverview: query('/api/v1/system/capabilities', PERMISSIONS.systemRead, 'Active', true, 'None'),
   DeviceLedgerList: query('/api/v1/devices', PERMISSIONS.deviceRead, 'Active', true, 'Server'),
-  RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'PlannedDisabled', true, 'Server'),
+  RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'Active', true, 'Server'),
+  RecipeDetail: query('/api/v1/recipes/{recipeVersionId}', PERMISSIONS.recipeRead, 'Active', true, 'None'),
+  RecipeLayoutCandidates: query(
+    '/api/v1/recipes/layout-candidates',
+    PERMISSIONS.recipeEdit,
+    'Active',
+    true,
+    'None',
+  ),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

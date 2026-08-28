@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.4.0",
-  "updatedAt": "2026-08-26",
+  "traceabilityVersion": "1.5.0",
+  "updatedAt": "2026-08-28",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -35,8 +35,25 @@
         "RCP-GOV-001..003"
       ],
       "canonicalSources": ["docs/product/prd.md", "docs/product/features/recipe.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Application", "frontend/src"],
-      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Recipes",
+        "backend/src/Domec.DPS.Application/Recipes",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Recipes",
+        "backend/src/Domec.DPS.Runtime/Recipes",
+        "backend/src/Domec.DPS.Runtime/Commands/RecipeCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/RecipeEndpoints.cs",
+        "backend/src/Domec.DPS.Contracts/Recipes",
+        "frontend/src/modules/recipes",
+        "contracts/generated/realtime/recipe-version-changed.schema.json"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/RecipeEngineTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/RecipeContractTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarRecipeRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/RecipeApiTests.cs",
+        "frontend/tests/component/recipes-view.spec.ts",
+        "docs/work-items/recipe-engine"
+      ],
       "tbcIds": ["SITE-001", "SITE-008", "SITE-009"],
       "status": "BlockedTbc"
     },

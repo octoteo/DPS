@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts.Commands;
+using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.Runtime;
 using Domec.DPS.Server.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -11,29 +12,51 @@ internal sealed class SignalRRealtimeEventPublisher(
     IHubContext<RuntimeHub> hubContext,
     IRuntimeVersionClock versionClock) : IRealtimeEventPublisher
 {
-    public async ValueTask PublishCommandChangedAsync(
+    public ValueTask PublishCommandChangedAsync(
         CommandStateNotification notification,
+        CancellationToken cancellationToken) => PublishAsync(notification, cancellationToken);
+
+    public async ValueTask PublishAsync(
+        RealtimeNotification notification,
         CancellationToken cancellationToken)
     {
-        var change = new CommandStateChanged(
+        object envelope = notification switch
+        {
+            CommandStateNotification command => CommandEnvelope(command),
+            RecipeVersionNotification recipe => RecipeEnvelope(recipe),
+            _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
+        };
+        await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
+    }
+
+    private RealtimeEnvelope<CommandStateChanged> CommandEnvelope(CommandStateNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new CommandStateChanged(
             notification.CommandId,
             notification.CommandType,
             Enum.Parse<CommandState>(notification.State.ToString()),
             notification.Version,
             notification.CorrelationId,
             notification.FailureCode,
-            notification.FailureDetail);
-        var envelope = new RealtimeEnvelope<CommandStateChanged>(
-            versionClock.ServerEpoch,
-            notification.SnapshotVersion,
-            notification.StreamSequence,
-            notification.OccurredAt,
-            "CommandStateChanged",
-            change);
+            notification.FailureDetail));
 
-        await hubContext.Clients.All.SendAsync(
-            "RuntimeEvent",
-            envelope,
-            cancellationToken).ConfigureAwait(false);
-    }
+    private RealtimeEnvelope<RecipeVersionChanged> RecipeEnvelope(RecipeVersionNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new RecipeVersionChanged(
+            notification.RecipeVersionId,
+            notification.RecipeId,
+            notification.Revision,
+            notification.Version,
+            Enum.Parse<RecipeLifecycle>(notification.Lifecycle.ToString()),
+            Enum.Parse<ProductionEligibilityStatus>(notification.ProductionEligibility.ToString()),
+            notification.ContentHash,
+            notification.OccurredAt));
 }

@@ -87,6 +87,7 @@ builder.Services.AddDpsRuntime(builder.Configuration);
 builder.Services.AddDpsMaterialRuntime();
 builder.Services.AddDpsCapabilityRuntime();
 builder.Services.AddDpsDeviceRuntime();
+builder.Services.AddDpsRecipeRuntime();
 // 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
 // DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
@@ -112,6 +113,9 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDra
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerActivateGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeSaveDraftGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeCreateRevisionGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipePublishGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -236,6 +240,7 @@ app.MapObservabilityEndpoints();
 app.MapMaterialEndpoints();
 app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();
+app.MapRecipeEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/dps", options =>
     {

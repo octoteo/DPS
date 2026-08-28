@@ -1,3 +1,4 @@
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Domain.Capabilities;
 
 namespace Domec.DPS.Application.Capabilities;
@@ -13,6 +14,13 @@ public interface ICapabilityRepository
         PackagingCapabilityProfile draft,
         PackagingCapabilityProfile? previousActive,
         long expectedVersion,
+        CancellationToken cancellationToken);
+
+    ValueTask ActivateAndInvalidateRecipesAsync(
+        PackagingCapabilityProfile draft,
+        PackagingCapabilityProfile? previousActive,
+        long expectedVersion,
+        IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations,
         CancellationToken cancellationToken);
 }
 

@@ -53,4 +53,34 @@ describe('Runtime Projection state machine', () => {
     expect(runtime.applyEnvelope(gap)).toBe(false)
     expect(runtime.snapshot?.lastStreamSeq).toBe(11)
   })
+
+  it('advances the durable cursor and invalidates Recipe projections for Recipe events', () => {
+    const runtime = useRuntimeStore()
+    runtime.markResyncing('test')
+    runtime.acceptBootstrap(makeBootstrap())
+    runtime.replaceSnapshot(makeSnapshot())
+    runtime.markLive()
+    const envelope = RealtimeEnvelopeSchema.parse({
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 11,
+      streamSeq: 11,
+      occurredAt: '2026-08-26T00:00:01.000Z',
+      type: 'RecipeVersionChanged',
+      data: {
+        recipeVersionId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        recipeId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        revision: 2,
+        version: 4,
+        lifecycle: 'Published',
+        productionEligibility: 'NotEvaluated',
+        contentHash: 'ABCDEF',
+        updatedAt: '2026-08-26T00:00:01.000Z',
+      },
+    })
+
+    expect(runtime.applyEnvelope(envelope)).toBe(true)
+    expect(runtime.recipeProjectionRevision).toBe(1)
+    expect(runtime.snapshot?.lastStreamSeq).toBe(11)
+    expect(runtime.snapshot?.activeCommands).toEqual([])
+  })
 })

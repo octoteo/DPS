@@ -1,9 +1,11 @@
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Realtime;
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Realtime;
+using Domec.DPS.Runtime.Recipes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -72,6 +74,17 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICommandExecutor, DeviceLedgerSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceLedgerActivateCommandExecutor>();
+        return services;
+    }
+
+    public static IServiceCollection AddDpsRecipeRuntime(this IServiceCollection services)
+    {
+        services.TryAddSingleton<IRecipeConstraintSource, UnconfiguredRecipeConstraintSource>();
+        services.AddSingleton<IRecipeCompilationService, RecipeCompilationService>();
+        services.AddSingleton<RecipeDependencyInvalidationPlanner>();
+        services.AddSingleton<ICommandExecutor, RecipeSaveDraftCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, RecipeCreateRevisionCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, RecipePublishCommandExecutor>();
         return services;
     }
 }

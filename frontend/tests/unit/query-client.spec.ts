@@ -40,15 +40,38 @@ describe('Query Client contract gates', () => {
     expect(http.paths).toEqual(['/api/v1/bootstrap'])
   })
 
-  it('does not request Server endpoints whose Contract is still planned', async () => {
-    const http = new RecordingHttp()
+  it('requests the active Recipe page Contract', async () => {
+    const http = new RecordingHttp({
+      items: [
+        {
+          id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          recipeId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+          revision: 1,
+          version: 4,
+          code: 'RCP-01',
+          name: 'Recipe',
+          lifecycle: 'Published',
+          finishedMaterialCode: 'FG-01',
+          packagingMaterialCode: 'PKG-01',
+          layerCount: 2,
+          boxesPerLayer: 2,
+          totalBoxes: 4,
+          nominalPackedUnitWeightKg: 2.5,
+          productionEligibility: { status: 'NotEvaluated', reasonCodes: ['SITE-008', 'SITE-009'] },
+          contentHash: 'ABCDEF',
+          updatedAt: '2026-08-26T00:00:00.000Z',
+        },
+      ],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    })
     const client = new QueryClient(http)
 
-    await expect(client.recipes()).rejects.toMatchObject({
-      code: 'QueryContractNotImplemented',
-      queryType: 'RecipeList',
+    await expect(client.recipes({ lifecycle: 'Published', search: ' RCP ' })).resolves.toMatchObject({
+      total: 1,
     })
-    expect(http.paths).toEqual([])
+    expect(http.paths).toEqual(['/api/v1/recipes?page=1&pageSize=50&lifecycle=Published&search=RCP'])
   })
 
   it('requests active Material pages with bounded filters', async () => {

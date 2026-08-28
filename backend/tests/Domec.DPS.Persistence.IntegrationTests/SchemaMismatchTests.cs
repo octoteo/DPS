@@ -50,8 +50,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("missing required migration 0007", exception.Message);
-        Assert.Contains("current is 0007", exception.Message);
+        Assert.Contains("missing required migration 0008", exception.Message);
+        Assert.Contains("current is 0008", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0007 schema", exception.Message);
+        Assert.Contains("does not match the required 0008 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -98,7 +98,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         Assert.False(status.Writable);
         Assert.NotNull(status.DisabledReason);
-        Assert.Contains("missing required migration 0007", status.DisabledReason);
+        Assert.Contains("missing required migration 0008", status.DisabledReason);
         Assert.Equal("unknown", status.Version);
     }
 
@@ -124,7 +124,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
     public async Task MigrateAsync_UpgradesLegacySchemaToCurrentVersion()
     {
         var dbPath = await CreateLegacySchemaDatabaseAsync();
-        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0007");
+        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0008");
 
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
@@ -141,9 +141,11 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         Assert.Equal(1, await CountIndexAsync(dbPath, "ix_capability_scope_lifecycle_revision"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_device_outbox_idempotency"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ix_device_dispatch_incomplete"));
+        Assert.Equal(1, await CountIndexAsync(dbPath, "ux_recipe_family_revision"));
+        Assert.Equal(1, await CountIndexAsync(dbPath, "ix_recipe_lifecycle_updated"));
         Assert.Equal(
             historicalChecksums.ToArray(),
-            (await ReadChecksumsAsync(dbPath, "0007")).ToArray());
+            (await ReadChecksumsAsync(dbPath, "0008")).ToArray());
     }
 
     [Fact]
@@ -155,8 +157,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
-        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0007"）。
-        const string currentVersion = "0007";
+        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0008"）。
+        const string currentVersion = "0008";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -179,8 +181,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0007）。
-            Assert.Equal(7, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0008）。
+            Assert.Equal(8, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -190,15 +192,15 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(7, rowCountAfterRemigrate);
+            Assert.Equal(8, rowCountAfterRemigrate);
         }
     }
 
     /// <summary>
-    /// 创建一个停留在 0006 版本的"旧 Schema"数据库：
-    /// 先 Migrate 到当前版本（0007），然后回退——删除 0007 引入的表和索引，
-    /// 并从 schema_history 中删除 0007 记录。
-    /// 这模拟了升级前已部署但尚未应用 0007 迁移的现场数据库。
+    /// 创建一个停留在 0007 版本的"旧 Schema"数据库：
+    /// 先 Migrate 到当前版本（0008），然后回退——删除 0008 引入的表和索引，
+    /// 并从 schema_history 中删除 0008 记录。
+    /// 这模拟了升级前已部署但尚未应用 0008 迁移的现场数据库。
     /// </summary>
     private async Task<string> CreateLegacySchemaDatabaseAsync()
     {
@@ -211,15 +213,10 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         foreach (var indexName in new[]
         {
-            "ux_production_intents_command",
-            "ux_device_outbox_intent",
-            "ux_device_outbox_idempotency",
-            "ix_device_outbox_pending",
-            "ux_device_dispatch_effect_attempt",
-            "ix_device_dispatch_incomplete",
-            "ix_device_inbox_effect",
-            "ux_side_effect_audit_result",
-            "ix_side_effect_audit_command",
+            "ux_recipe_family_revision",
+            "ux_recipe_code_revision",
+            "ix_recipe_lifecycle_updated",
+            "ix_recipe_material_dependencies",
         })
         {
             await using var dropDeviceIndex = connection.CreateCommand();
@@ -230,11 +227,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         foreach (var tableName in new[]
         {
-            "side_effect_audit",
-            "device_inbox",
-            "device_dispatch_journal",
-            "device_outbox",
-            "production_intents",
+            "recipe_versions",
         })
         {
             await using var dropDeviceTable = connection.CreateCommand();
@@ -246,7 +239,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var deleteDeviceHistory = connection.CreateCommand();
         deleteDeviceHistory.Transaction = (SqliteTransaction)transaction;
         deleteDeviceHistory.CommandText =
-            "DELETE FROM schema_history WHERE version = '0007';";
+            "DELETE FROM schema_history WHERE version = '0008';";
         await deleteDeviceHistory.ExecuteNonQueryAsync();
 
         await transaction.CommitAsync();

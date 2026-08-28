@@ -1,3 +1,4 @@
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Domain.Materials;
 
 namespace Domec.DPS.Application.Materials;
@@ -8,6 +9,12 @@ public interface IMaterialRepository
     ValueTask<Material?> FindByCodeAsync(string code, CancellationToken cancellationToken);
     ValueTask<MaterialPage> ReadPageAsync(MaterialQuery query, CancellationToken cancellationToken);
     ValueTask SaveAsync(Material material, long? expectedVersion, CancellationToken cancellationToken);
+
+    ValueTask SaveAndInvalidateRecipesAsync(
+        Material material,
+        long? expectedVersion,
+        IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations,
+        CancellationToken cancellationToken);
 }
 
 public sealed record MaterialQuery(int Page, int PageSize, MaterialKind? Kind, MaterialStatus? Status, string? Search);

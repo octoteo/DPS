@@ -62,7 +62,7 @@ internal sealed class RealtimeOutboxDispatcher(
         {
             try
             {
-                await publisher.PublishCommandChangedAsync(item.Notification, cancellationToken).ConfigureAwait(false);
+                await publisher.PublishAsync(item.Notification, cancellationToken).ConfigureAwait(false);
                 await outbox.MarkPublishedAsync(
                     item.EventId,
                     timeProvider.GetUtcNow(),
@@ -78,7 +78,7 @@ internal sealed class RealtimeOutboxDispatcher(
                 RuntimeLog.OutboxPublishFailed(
                     logger,
                     item.EventId,
-                    item.Notification.CommandId,
+                    NotificationId(item.Notification),
                     item.Attempts + 1,
                     exception);
                 try
@@ -113,4 +113,11 @@ internal sealed class RealtimeOutboxDispatcher(
         var delayMilliseconds = options.Value.OutboxPollIntervalMilliseconds * Math.Pow(2, exponent);
         return TimeSpan.FromMilliseconds(Math.Min(delayMilliseconds, 5_000));
     }
+
+    private static Guid NotificationId(RealtimeNotification notification) => notification switch
+    {
+        CommandStateNotification command => command.CommandId,
+        RecipeVersionNotification recipe => recipe.RecipeVersionId,
+        _ => Guid.Empty,
+    };
 }

@@ -115,6 +115,7 @@ public sealed class CommandEventCatalogConsistencyTests
         new(StringComparer.Ordinal)
         {
             "CommandStateChanged",
+            "RecipeVersionChanged",
         };
 
     [Fact]
@@ -268,16 +269,20 @@ public sealed class CommandEventCatalogConsistencyTests
     [Fact]
     public void Realtime_event_type_catalog_matches_generated_schema_const()
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(RealtimeSchemaPath));
-        var schemaTypeConst = document.RootElement
-            .GetProperty("properties")
-            .GetProperty("type")
-            .GetProperty("const")
-            .GetString();
+        var schemaDirectory = Path.GetDirectoryName(RealtimeSchemaPath)!;
+        var schemaTypes = Directory.GetFiles(schemaDirectory, "*.schema.json")
+            .Select(path =>
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(path));
+                return document.RootElement
+                    .GetProperty("properties")
+                    .GetProperty("type")
+                    .GetProperty("const")
+                    .GetString()!;
+            })
+            .ToHashSet(StringComparer.Ordinal);
 
-        Assert.NotNull(schemaTypeConst);
-        Assert.Contains(schemaTypeConst!, ExpectedRealtimeEventTypes);
-        Assert.Single(ExpectedRealtimeEventTypes);
+        Assert.Equal(ExpectedRealtimeEventTypes, schemaTypes);
     }
 
     [Fact]

@@ -1,0 +1,329 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppServices } from '@/app/services'
+import { appServicesKey } from '@/app/service-key'
+import RecipesView from '@/modules/recipes/RecipesView.vue'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
+
+describe('RecipesView', () => {
+  let pinia: ReturnType<typeof createPinia>
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    useSessionStore().replaceUser({
+      userId: 'user-1',
+      userName: 'recipe-engineer',
+      displayName: 'Recipe Engineer',
+      roles: ['Engineer'],
+      permissions: ['Recipe.Read', 'Recipe.Edit', 'Recipe.Publish', 'Material.Read'],
+      requiresPasswordChange: false,
+      sessionLocked: false,
+      sessionExpiresAt: null,
+      recentReauthenticationUntil: null,
+    })
+    const runtime = useRuntimeStore()
+    runtime.clientState = 'Live'
+    runtime.bootstrap = {
+      apiContractVersion: __CONTRACT_VERSION__,
+      realtimeContractVersion: __CONTRACT_VERSION__,
+      serverReleaseId: __HMI_RELEASE_ID__,
+      hmiReleaseId: __HMI_RELEASE_ID__,
+      schemaVersions: { dps: '0008', identity: 'identity' },
+      serverEpoch: 'epoch-1',
+      runtimeState: 'Maintenance',
+      serviceReady: true,
+      operationalReady: false,
+      operationalDisabledReasons: ['TODO_SITE_CONFIRMATION'],
+      currentUser: useSessionStore().user,
+      serverTime: '2026-08-26T00:00:00.000Z',
+    }
+    runtime.snapshot = {
+      serverEpoch: 'epoch-1',
+      snapshotVersion: 1,
+      lastStreamSeq: 0,
+      generatedAt: '2026-08-26T00:00:00.000Z',
+      operatingMode: 'Manual',
+      runtimeState: 'Maintenance',
+      serviceReady: true,
+      operationalReady: false,
+      operationalDisabledReasons: ['TODO_SITE_CONFIRMATION'],
+      devices: [],
+      activeCommandCount: 0,
+      activeCommandsTruncated: false,
+      activeCommands: [],
+      activeAlarms: [],
+    }
+  })
+
+  it('renders Server placements and fail-closed eligibility in the pure 2D editor', async () => {
+    const services = {
+      query: {
+        materials: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(recipe()),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('RCP-01 · r1')
+    expect(wrapper.text()).toContain('SITE-008 · NotEvaluated')
+    expect(wrapper.text()).toContain('NotEvaluated')
+    expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('尚未执行 Server Validation')
+  })
+
+  it('edits coordinates, selects deterministic candidates and previews alternating layers without 3D', async () => {
+    const layoutCandidates = vi.fn().mockResolvedValue({
+      packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      packagingMaterialVersion: 1,
+      candidates: [
+        {
+          key: 'GRID-0',
+          boxCount: 2,
+          placements: [
+            {
+              placementId: 'candidate-1',
+              sequence: 1,
+              xMm: 100,
+              yMm: 50,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+            {
+              placementId: 'candidate-2',
+              sequence: 2,
+              xMm: 300,
+              yMm: 50,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+          ],
+        },
+        {
+          key: 'ORTHO-ROWS-0-90',
+          boxCount: 1,
+          placements: [
+            {
+              placementId: 'candidate-3',
+              sequence: 1,
+              xMm: 50,
+              yMm: 100,
+              rotation: 'Deg90' as const,
+              labelFace: 'Front',
+            },
+          ],
+        },
+      ],
+    })
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+        recipeLayoutCandidates: layoutCandidates,
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    const autoLayoutButton = wrapper.findAll('button').find((button) => button.text().includes('自动布局'))
+    if (!autoLayoutButton) throw new Error('Auto layout button was not rendered.')
+    await autoLayoutButton.trigger('click')
+    await flushPromises()
+
+    expect(layoutCandidates).toHaveBeenCalledWith({
+      packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      gapMm: 0,
+      labelFace: 'Front',
+    })
+    expect(wrapper.findAll('.candidate-list button')).toHaveLength(2)
+    expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
+    expect(wrapper.text()).toContain('PendingServerValidation')
+
+    await wrapper.find('.placement-list > div').trigger('click')
+    const alignButton = wrapper.findAll('button').find((button) => button.text().includes('水平居中'))
+    if (!alignButton) throw new Error('Align button was not rendered.')
+    await alignButton.trigger('click')
+    expect((wrapper.find('.placement-list input[type="number"]').element as HTMLInputElement).value).toBe(
+      '700',
+    )
+
+    await wrapper.find('select[aria-label="Layer Rule"]').setValue('Alternating')
+    expect(wrapper.find('option[value="ALTERNATE"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="整托层规则预览"]').text()).toContain('L1')
+  })
+})
+
+function material(kind: 'FinishedGoods' | 'Packaging') {
+  const packaging = kind === 'Packaging'
+  return {
+    id: packaging ? 'dddddddd-dddd-dddd-dddd-dddddddddddd' : 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    version: 1,
+    code: packaging ? 'PKG-01' : 'FG-01',
+    name: packaging ? 'Carton' : 'Finished',
+    kind,
+    status: 'Active' as const,
+    dimensionsMm: packaging ? { length: 200, width: 100, height: 50 } : null,
+    unitOfMeasure: packaging ? 'box' : 'piece',
+    barcode: null,
+    gtin: null,
+    tareWeightKg: null,
+    enabledForPalletizing: packaging,
+    palletizingEligibility: {
+      eligible: packaging,
+      code: null,
+      disabledReason: null,
+      capabilityProfileId: packaging ? 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' : null,
+      capabilityRevision: packaging ? 1 : null,
+      capabilityVersion: packaging ? 2 : null,
+    },
+    notes: null,
+    createdAt: '2026-08-26T00:00:00.000Z',
+    updatedAt: '2026-08-26T00:00:00.000Z',
+  }
+}
+
+function summary() {
+  return {
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    recipeId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    revision: 1,
+    version: 4,
+    code: 'RCP-01',
+    name: 'Recipe',
+    lifecycle: 'Published' as const,
+    finishedMaterialCode: 'FG-01',
+    packagingMaterialCode: 'PKG-01',
+    layerCount: 2,
+    boxesPerLayer: 2,
+    totalBoxes: 4,
+    nominalPackedUnitWeightKg: 2.5,
+    productionEligibility: { status: 'NotEvaluated' as const, reasonCodes: ['SITE-008', 'SITE-009'] },
+    contentHash: 'ABCDEF',
+    updatedAt: '2026-08-26T00:00:00.000Z',
+  }
+}
+
+function recipe() {
+  const publication = {
+    ruleSetVersion: 'recipe-rules/1.0.0',
+    dependencies: {
+      finishedMaterial: {
+        materialId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        version: 1,
+        code: 'FG-01',
+        name: 'Finished',
+        kind: 'FinishedGoods',
+        status: 'Active',
+      },
+      packagingMaterial: {
+        materialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        version: 1,
+        code: 'PKG-01',
+        name: 'Carton',
+        kind: 'Packaging',
+        status: 'Active',
+        lengthMm: 200,
+        widthMm: 100,
+        heightMm: 50,
+        enabledForPalletizing: true,
+      },
+      operationalCapability: {
+        profileId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+        revision: 1,
+        version: 2,
+        dimensionPolicy: 'AxisLocked',
+        minLengthMm: 50,
+        maxLengthMm: 500,
+        minWidthMm: 50,
+        maxWidthMm: 400,
+        minHeightMm: 10,
+        maxHeightMm: 300,
+      },
+    },
+    constraints: {
+      gripperAndLabelRulesVersion: null,
+      allowedLabelFaces: [],
+      minimumSupportRatio: null,
+      maximumCenterOfMassOffsetMm: null,
+      palletSpecification: null,
+    },
+    layout: {
+      nominalPalletLengthMm: 1400,
+      nominalPalletWidthMm: 1200,
+      layerCount: 2,
+      totalBoxes: 4,
+      totalHeightMm: 100,
+      placements: [],
+    },
+    issues: [
+      {
+        code: 'SITE-008',
+        severity: 'NotEvaluated' as const,
+        path: 'siteConstraints',
+        message: 'Gripper constraints are not frozen.',
+      },
+    ],
+    productionEligibility: { status: 'NotEvaluated' as const, reasonCodes: ['SITE-008', 'SITE-009'] },
+    contentHash: 'ABCDEF',
+  }
+  return {
+    ...summary(),
+    finishedMaterialId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    patterns: [
+      {
+        key: 'PRIMARY',
+        placements: [
+          {
+            placementId: 'p-1',
+            sequence: 1,
+            xMm: 100,
+            yMm: 50,
+            rotation: 'Deg0' as const,
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'p-2',
+            sequence: 2,
+            xMm: 300,
+            yMm: 50,
+            rotation: 'Deg0' as const,
+            labelFace: 'Front',
+          },
+        ],
+      },
+    ],
+    layerRule: {
+      kind: 'SinglePatternRepeat' as const,
+      primaryPatternKey: 'PRIMARY',
+      alternatePatternKey: null,
+      layerCount: 2,
+    },
+    publication,
+    currentEvaluation: publication,
+    createdBy: 'engineer',
+    publishedBy: 'publisher',
+    publishReason: 'verified',
+    createdAt: '2026-08-26T00:00:00.000Z',
+    publishedAt: '2026-08-26T00:00:00.000Z',
+  }
+}

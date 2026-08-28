@@ -87,7 +87,46 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: true,
                 Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
-    };
+            [CommandTypes.RecipeSaveDraft] = new(
+                CommandTypes.RecipeSaveDraft,
+                Permissions.RecipeEdit,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
+                RequiresReason: false,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+            [CommandTypes.RecipeCreateRevision] = new(
+                CommandTypes.RecipeCreateRevision,
+                Permissions.RecipeEdit,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
+                RequiresReason: true,
+                RequiresExpectedVersion: true,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+            [CommandTypes.RecipePublish] = new(
+                CommandTypes.RecipePublish,
+                Permissions.RecipePublish,
+                CommandRiskLevel.High,
+                RequiresRecentReauthentication: true,
+                RequiresReason: true,
+                RequiresExpectedVersion: true,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
+        };
 
     public IReadOnlyCollection<CommandGatePolicy> All => Policies.Values.ToArray();
 

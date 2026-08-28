@@ -1,13 +1,1881 @@
 /**
  * 此文件由 generate-api-types.mjs 自动生成，请勿手动编辑。
  * 源：contracts/generated/openapi.json
- * 生成时间：2026-08-15T08:44:27.306Z
+ * 生成基线：由 tracked OpenAPI artifact 确定（输出不包含 wall-clock timestamp）。
  * 说明：此处仅保留 OpenAPI 描述的 DTO 形状；手写 Zod 投影位于 src/contracts/schemas.ts，
  *       作为运行时 Schema 验证层继续保留。两份定义之间的漂移由 check-contract-drift.mjs 检测。
  */
 
-// Generator: fallback
-// Schemas: 52
+// Generator: openapi-typescript+flat-schema-aliases
+// Schemas: 79
+
+export type paths = {
+  '/api/v1/materials': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          kind?: string
+          status?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['MaterialPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/capabilities': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CapabilityOverviewResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/devices': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          deviceType?: string
+          protocol?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceLedgerPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recipes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          lifecycle?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['RecipeVersionPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recipes/layout-candidates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query: {
+          packagingMaterialId: string
+          gapMm?: number | string
+          labelFace?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['AutoLayoutResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recipes/{recipeVersionId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          recipeVersionId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['RecipeVersionResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/health/version': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/security/antiforgery': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['AntiforgeryTokenResponse']
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/login': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['LoginRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['LoginResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Locked */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/logout': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/change-password': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['ChangePasswordRequest']
+        }
+      }
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/lock': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/unlock': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['UnlockWorkstationRequest']
+        }
+      }
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Conflict */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Locked */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/reauthenticate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['ReauthenticateRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ReauthenticateResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Locked */
+        423: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/bootstrap': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BootstrapResponse']
+          }
+        }
+        /** @description Internal Server Error */
+        500: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/runtime/snapshot': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['RuntimeSnapshotResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/commands/{commandType}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          commandType: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['CommandRequest']
+        }
+      }
+      responses: {
+        /** @description Accepted */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CommandAcceptedResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Conflict */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+        /** @description Service Unavailable */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/commands/{commandId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          commandId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CommandStatusResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/audit/commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CommandAuditPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/observability/runtime': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ObservabilityResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+}
+export type webhooks = Record<string, never>
+export type components = {
+  schemas: {
+    AlarmProjectionResponse: {
+      alarmId: string
+      severity: string
+      code: string
+      message: string
+      /** Format: date-time */
+      raisedAt: string
+      acknowledged: boolean
+    }
+    AntiforgeryTokenResponse: {
+      headerName: string
+      requestToken: string
+    }
+    AutoLayoutCandidateResponse: {
+      key: string
+      /** Format: int32 */
+      boxCount: number | string
+      placements: components['schemas']['BoxPlacementResponse'][]
+    }
+    AutoLayoutResponse: {
+      /** Format: uuid */
+      packagingMaterialId: string
+      /** Format: int64 */
+      packagingMaterialVersion: number | string
+      candidates: components['schemas']['AutoLayoutCandidateResponse'][]
+    }
+    BootstrapResponse: {
+      apiContractVersion: string
+      realtimeContractVersion: string
+      serverReleaseId: string
+      hmiReleaseId: string
+      schemaVersions: components['schemas']['SchemaVersionsResponse']
+      serverEpoch: string
+      runtimeState: string
+      serviceReady: boolean
+      operationalReady: boolean
+      operationalDisabledReasons: string[]
+      currentUser: null | components['schemas']['CurrentUserResponse']
+      /** Format: date-time */
+      serverTime: string
+    }
+    BoxPlacementResponse: {
+      /** Format: uuid */
+      placementId: string
+      /** Format: int32 */
+      sequence: number | string
+      /** Format: double */
+      xMm: number | string
+      /** Format: double */
+      yMm: number | string
+      rotation: components['schemas']['BoxRotation']
+      labelFace: string
+    }
+    /** @enum {unknown} */
+    BoxRotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+    CapabilityActivatePayload: {
+      /** Format: uuid */
+      profileId: string
+    }
+    CapabilityImpactResponse: {
+      /** Format: int32 */
+      affectedPackagingMaterialCount: number | string
+      /** Format: int32 */
+      affectedPublishedRecipeCount: number | string
+      recipeEligibilityIntegrationAvailable: boolean
+      disabledReasons: string[]
+    }
+    /** @enum {unknown} */
+    CapabilityLifecycle: 'Draft' | 'Active' | 'Superseded'
+    CapabilityOverviewResponse: {
+      activeMechanical: null | components['schemas']['CapabilityProfileResponse']
+      activeOperational: null | components['schemas']['CapabilityProfileResponse']
+      profiles: components['schemas']['CapabilityProfileResponse'][]
+      impact: components['schemas']['CapabilityImpactResponse']
+    }
+    CapabilityProfileResponse: {
+      /** Format: uuid */
+      id: string
+      /** Format: int64 */
+      version: number | string
+      scope: components['schemas']['CapabilityScope']
+      /** Format: int64 */
+      revision: number | string
+      dimensionPolicy: components['schemas']['DimensionPolicy']
+      lengthMm: components['schemas']['CapabilityRangeResponse']
+      widthMm: components['schemas']['CapabilityRangeResponse']
+      heightMm: components['schemas']['CapabilityRangeResponse']
+      lifecycle: components['schemas']['CapabilityLifecycle']
+      /** Format: uuid */
+      basedOnProfileId: null | string
+      /** Format: int64 */
+      basedOnVersion: null | number | string
+      reason: string
+      createdBy: string
+      activatedBy: null | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      activatedAt: null | string
+      /** Format: date-time */
+      supersededAt: null | string
+    }
+    CapabilityRangeResponse: {
+      /** Format: double */
+      minimum: number | string
+      /** Format: double */
+      maximum: number | string
+    }
+    CapabilityRevisionSnapshotResponse: {
+      /** Format: uuid */
+      profileId: string
+      /** Format: int64 */
+      revision: number | string
+      /** Format: int64 */
+      version: number | string
+      dimensionPolicy: string
+      /** Format: double */
+      minLengthMm: number | string
+      /** Format: double */
+      maxLengthMm: number | string
+      /** Format: double */
+      minWidthMm: number | string
+      /** Format: double */
+      maxWidthMm: number | string
+      /** Format: double */
+      minHeightMm: number | string
+      /** Format: double */
+      maxHeightMm: number | string
+    }
+    CapabilitySaveDraftPayload: {
+      /** Format: uuid */
+      profileId: null | string
+      /** @enum {unknown} */
+      scope: 'Mechanical' | 'Operational'
+      /** @enum {unknown} */
+      dimensionPolicy: 'NormalizedHorizontalSides' | 'AxisLocked'
+      /** Format: double */
+      minLengthMm: number | string
+      /** Format: double */
+      maxLengthMm: number | string
+      /** Format: double */
+      minWidthMm: number | string
+      /** Format: double */
+      maxWidthMm: number | string
+      /** Format: double */
+      minHeightMm: number | string
+      /** Format: double */
+      maxHeightMm: number | string
+    }
+    /** @enum {unknown} */
+    CapabilityScope: 'Mechanical' | 'Operational'
+    ChangePasswordRequest: {
+      currentPassword: string
+      newPassword: string
+    }
+    CommandAcceptedResponse: {
+      /** Format: uuid */
+      commandId: string
+      correlationId: string
+      currentState: components['schemas']['CommandState']
+      /** Format: date-time */
+      acceptedAt: string
+      /** Format: int64 */
+      version: number | string
+      duplicate: boolean
+    }
+    CommandAuditItemResponse: {
+      /** Format: uuid */
+      commandId: string
+      commandType: string
+      state: components['schemas']['CommandState']
+      actorUserId: string
+      reason: null | string
+      /** Format: int64 */
+      expectedVersion: null | number | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      correlationId: string
+      failureCode: null | string
+    }
+    CommandAuditPageResponse: {
+      items: components['schemas']['CommandAuditItemResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    CommandProjectionResponse: {
+      commandId: string
+      commandType: string
+      state: string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      updatedAt: string
+      correlationId: string
+      failureCode: null | string
+      failureDetail: null | string
+    }
+    CommandRequest: {
+      /** Format: uuid */
+      commandId: string
+      /** Format: int64 */
+      expectedVersion: null | number | string
+      reason: null | string
+      /** Format: date-time */
+      clientTimestamp: string
+      payload: components['schemas']['JsonElement']
+    }
+    /** @enum {unknown} */
+    CommandState:
+      | 'Requested'
+      | 'Validating'
+      | 'Accepted'
+      | 'Executing'
+      | 'Completed'
+      | 'Rejected'
+      | 'Failed'
+      | 'TimedOut'
+      | 'Cancelled'
+      | 'Unknown'
+    CommandStatusResponse: {
+      /** Format: uuid */
+      commandId: string
+      commandType: string
+      state: components['schemas']['CommandState']
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      correlationId: string
+      failureCode: null | string
+      failureDetail: null | string
+    }
+    CurrentUserResponse: {
+      userId: string
+      userName: string
+      displayName: string
+      roles: string[]
+      permissions: string[]
+      requiresPasswordChange: boolean
+      sessionLocked: boolean
+      /** Format: date-time */
+      sessionExpiresAt: null | string
+      /** Format: date-time */
+      recentReauthenticationUntil: null | string
+    }
+    /** @enum {unknown} */
+    DataQuality: 'Unknown' | 'Good' | 'Uncertain' | 'Bad' | 'Stale'
+    DeviceHealthResponse: {
+      deviceId: string
+      runtimeState: string
+      quality: components['schemas']['DataQuality']
+      freshness: components['schemas']['FreshnessState']
+      /** Format: date-time */
+      sourceTimestamp: null | string
+      /** Format: date-time */
+      receivedAt: null | string
+      /** Format: int64 */
+      connectionEpoch: number | string
+      /** Format: int64 */
+      version: number | string
+      disabledReason: null | string
+    }
+    DeviceLedgerActivatePayload: {
+      deviceId: string
+    }
+    /** @enum {unknown} */
+    DeviceLedgerCriticality: 'Normal' | 'Critical'
+    DeviceLedgerItem: {
+      deviceId: string
+      name: string
+      deviceType: string
+      deviceProfile: string
+      protocol: string
+      connectionProfile: string
+      bindingProfile: string
+      timingProfile: string
+      enabled: boolean
+      criticality: components['schemas']['DeviceLedgerCriticality']
+      /** Format: int32 */
+      revision: number | string
+      /** Format: int32 */
+      activeRevision: null | number | string
+      configurationSha256: null | string
+      /** Format: date-time */
+      createdAtUtc: string
+      /** Format: date-time */
+      updatedAtUtc: string
+    }
+    DeviceLedgerPageResponse: {
+      items: components['schemas']['DeviceLedgerItem'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    DeviceLedgerSavePayload: {
+      deviceId: string
+      name: string
+      deviceType: string
+      deviceProfile: string
+      protocol: string
+      connectionProfile: unknown
+      bindingProfile: unknown
+      timingProfile: unknown
+      enabled: boolean
+      criticality: string
+    }
+    /** @enum {unknown} */
+    DimensionPolicy: 'NormalizedHorizontalSides' | 'AxisLocked'
+    ExpandedBoxPlacementResponse: {
+      /** Format: int32 */
+      globalSequence: number | string
+      /** Format: int32 */
+      layerNumber: number | string
+      patternKey: string
+      /** Format: uuid */
+      placementId: string
+      /** Format: int32 */
+      layerSequence: number | string
+      /** Format: double */
+      xMm: number | string
+      /** Format: double */
+      yMm: number | string
+      /** Format: double */
+      zMm: number | string
+      rotation: components['schemas']['BoxRotation']
+      labelFace: string
+    }
+    ExpandedPalletLayoutResponse: {
+      /** Format: double */
+      nominalPalletLengthMm: number | string
+      /** Format: double */
+      nominalPalletWidthMm: number | string
+      /** Format: int32 */
+      layerCount: number | string
+      /** Format: int32 */
+      totalBoxes: number | string
+      /** Format: double */
+      totalHeightMm: number | string
+      placements: components['schemas']['ExpandedBoxPlacementResponse'][]
+    }
+    /** @enum {unknown} */
+    FreshnessState: 'Unknown' | 'Fresh' | 'Aging' | 'Stale'
+    HttpValidationProblemDetails: {
+      type?: null | string
+      title?: null | string
+      /** Format: int32 */
+      status?: null | number | string
+      detail?: null | string
+      instance?: null | string
+      errors?: {
+        [key: string]: string[]
+      }
+    }
+    JsonElement: unknown
+    LayerPatternResponse: {
+      key: string
+      placements: components['schemas']['BoxPlacementResponse'][]
+    }
+    /** @enum {unknown} */
+    LayerRuleKind: 'SinglePatternRepeat' | 'Alternating'
+    LayerRuleResponse: {
+      kind: components['schemas']['LayerRuleKind']
+      primaryPatternKey: string
+      alternatePatternKey: null | string
+      /** Format: int32 */
+      layerCount: number | string
+    }
+    LoginRequest: {
+      userName: string
+      password: string
+      /** @default false */
+      rememberMe: boolean
+    }
+    LoginResponse: {
+      userId: string
+      userName: string
+      displayName: string
+      requiresPasswordChange: boolean
+      /** Format: date-time */
+      sessionExpiresAt: null | string
+    }
+    MaterialDimensionsResponse: {
+      /** Format: double */
+      length: number | string
+      /** Format: double */
+      width: number | string
+      /** Format: double */
+      height: number | string
+    }
+    /** @enum {unknown} */
+    MaterialKind: 'FinishedGoods' | 'Packaging'
+    MaterialPageResponse: {
+      items: components['schemas']['MaterialResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    MaterialPalletizingEligibilityResponse: {
+      eligible: boolean
+      code: null | string
+      disabledReason: null | string
+      /** Format: uuid */
+      capabilityProfileId: null | string
+      /** Format: int64 */
+      capabilityRevision: null | number | string
+      /** Format: int64 */
+      capabilityVersion: null | number | string
+    }
+    MaterialResponse: {
+      /** Format: uuid */
+      id: string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      kind: components['schemas']['MaterialKind']
+      status: components['schemas']['MaterialStatus']
+      dimensionsMm: null | components['schemas']['MaterialDimensionsResponse']
+      unitOfMeasure: string
+      barcode: null | string
+      gtin: null | string
+      /** Format: double */
+      tareWeightKg: null | number | string
+      enabledForPalletizing: boolean
+      palletizingEligibility: components['schemas']['MaterialPalletizingEligibilityResponse']
+      notes: null | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    MaterialRevisionSnapshotResponse: {
+      /** Format: uuid */
+      materialId: string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      kind: string
+      status: string
+    }
+    MaterialSavePayload: {
+      /** Format: uuid */
+      materialId: null | string
+      code: string
+      name: string
+      /** @enum {unknown} */
+      kind: 'FinishedGoods' | 'Packaging'
+      /** @enum {unknown} */
+      status: 'Active' | 'Inactive' | 'NeedsMapping'
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      unitOfMeasure: string
+      barcode: null | string
+      gtin: null | string
+      /** Format: double */
+      tareWeightKg: null | number | string
+      enabledForPalletizing: boolean
+      notes: null | string
+    }
+    /** @enum {unknown} */
+    MaterialStatus: 'Active' | 'Inactive' | 'NeedsMapping'
+    ObservabilityDatabaseResponse: {
+      schemaVersion: string
+      writable: boolean
+      disabledReason: null | string
+    }
+    ObservabilityResponse: {
+      serverEpoch: string
+      /** Format: int64 */
+      snapshotVersion: number | string
+      /** Format: int64 */
+      lastStreamSeq: number | string
+      /** Format: date-time */
+      generatedAt: string
+      operatingMode: components['schemas']['OperatingMode']
+      runtimeState: components['schemas']['RuntimeState']
+      serviceReady: boolean
+      operationalReady: boolean
+      disabledReasons: string[]
+      dpsDatabase: components['schemas']['ObservabilityDatabaseResponse']
+      identityDatabase: components['schemas']['ObservabilityDatabaseResponse']
+      realtimeDelivery: components['schemas']['RealtimeDeliveryResponse']
+      process: components['schemas']['ProcessResourceResponse']
+    }
+    /** @enum {unknown} */
+    OperatingMode: 'Unknown' | 'Manual' | 'Automatic'
+    PackagingMaterialRevisionSnapshotResponse: {
+      /** Format: uuid */
+      materialId: string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      kind: string
+      status: string
+      /** Format: double */
+      lengthMm: number | string
+      /** Format: double */
+      widthMm: number | string
+      /** Format: double */
+      heightMm: number | string
+      enabledForPalletizing: boolean
+    }
+    PalletSpecificationSnapshotResponse: {
+      version: string
+      /** Format: double */
+      usableLengthMm: number | string
+      /** Format: double */
+      usableWidthMm: number | string
+      /** Format: double */
+      maximumHeightMm: number | string
+      /** Format: double */
+      maximumLoadKg: number | string
+    }
+    ProblemDetails: {
+      type?: null | string
+      title?: null | string
+      /** Format: int32 */
+      status?: null | number | string
+      detail?: null | string
+      instance?: null | string
+    }
+    ProcessResourceResponse: {
+      /** Format: date-time */
+      startedAt: string
+      uptime: string
+      /** Format: int64 */
+      workingSetBytes: number | string
+      /** Format: int64 */
+      managedHeapBytes: number | string
+      /** Format: int32 */
+      threadCount: number | string
+    }
+    ProductionEligibilityResponse: {
+      status: components['schemas']['ProductionEligibilityStatus']
+      reasonCodes: string[]
+    }
+    /** @enum {unknown} */
+    ProductionEligibilityStatus: 'Eligible' | 'Ineligible' | 'NotEvaluated'
+    RealtimeDeliveryResponse: {
+      ready: boolean
+      /** Format: date-time */
+      lastSuccessfulCycleAt: null | string
+      /** Format: date-time */
+      lastAttemptAt: null | string
+      /** Format: int32 */
+      consecutiveFailures: number | string
+      /** Format: int32 */
+      lastBatchSize: number | string
+      lastBatchSaturated: boolean
+      disabledReason: null | string
+    }
+    ReauthenticateRequest: {
+      password: string
+    }
+    ReauthenticateResponse: {
+      /** Format: date-time */
+      validUntil: string
+    }
+    RecipeConstraintSnapshotResponse: {
+      gripperAndLabelRulesVersion: null | string
+      allowedLabelFaces: string[]
+      /** Format: double */
+      minimumSupportRatio: null | number | string
+      /** Format: double */
+      maximumCenterOfMassOffsetMm: null | number | string
+      palletSpecification: null | components['schemas']['PalletSpecificationSnapshotResponse']
+    }
+    RecipeCreateRevisionPayload: {
+      /** Format: uuid */
+      sourceRecipeVersionId: string
+    }
+    RecipeDependencySnapshotResponse: {
+      finishedMaterial: components['schemas']['MaterialRevisionSnapshotResponse']
+      packagingMaterial: components['schemas']['PackagingMaterialRevisionSnapshotResponse']
+      operationalCapability: components['schemas']['CapabilityRevisionSnapshotResponse']
+    }
+    /** @enum {unknown} */
+    RecipeLifecycle: 'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+    RecipePublicationResponse: {
+      ruleSetVersion: string
+      dependencies: components['schemas']['RecipeDependencySnapshotResponse']
+      constraints: components['schemas']['RecipeConstraintSnapshotResponse']
+      layout: components['schemas']['ExpandedPalletLayoutResponse']
+      issues: components['schemas']['RecipeValidationIssueResponse'][]
+      productionEligibility: components['schemas']['ProductionEligibilityResponse']
+      contentHash: string
+    }
+    RecipePublishPayload: {
+      /** Format: uuid */
+      recipeVersionId: string
+    }
+    RecipeSaveDraftPayload: {
+      /** Format: uuid */
+      recipeVersionId: null | string
+      /** Format: uuid */
+      recipeId: null | string
+      /** @enum {unknown} */
+      lifecycle: 'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+      code: string
+      name: string
+      /** Format: uuid */
+      finishedMaterialId: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      /** Format: double */
+      nominalPackedUnitWeightKg: null | number | string
+      patterns: {
+        key: string
+        placements: {
+          /** Format: uuid */
+          placementId: string
+          /** Format: int32 */
+          sequence: number | string
+          /** Format: double */
+          xMm: number | string
+          /** Format: double */
+          yMm: number | string
+          /** @enum {unknown} */
+          rotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+          labelFace: string
+        }[]
+      }[]
+      layerRule: {
+        /** @enum {unknown} */
+        kind: 'SinglePatternRepeat' | 'Alternating'
+        primaryPatternKey: string
+        alternatePatternKey: null | string
+        /** Format: int32 */
+        layerCount: number | string
+      }
+    }
+    RecipeValidationIssueResponse: {
+      code: string
+      severity: components['schemas']['RecipeValidationSeverity']
+      path: string
+      message: string
+    }
+    /** @enum {unknown} */
+    RecipeValidationSeverity: 'Blocking' | 'Warning' | 'NotEvaluated'
+    RecipeVersionPageResponse: {
+      items: components['schemas']['RecipeVersionSummaryResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    RecipeVersionResponse: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      recipeId: string
+      /** Format: int64 */
+      revision: number | string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      lifecycle: components['schemas']['RecipeLifecycle']
+      /** Format: uuid */
+      finishedMaterialId: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      /** Format: double */
+      nominalPackedUnitWeightKg: null | number | string
+      patterns: components['schemas']['LayerPatternResponse'][]
+      layerRule: components['schemas']['LayerRuleResponse']
+      publication: null | components['schemas']['RecipePublicationResponse']
+      currentEvaluation: null | components['schemas']['RecipePublicationResponse']
+      createdBy: string
+      publishedBy: null | string
+      publishReason: null | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      publishedAt: null | string
+    }
+    RecipeVersionSummaryResponse: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      recipeId: string
+      /** Format: int64 */
+      revision: number | string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      lifecycle: components['schemas']['RecipeLifecycle']
+      finishedMaterialCode: string
+      packagingMaterialCode: string
+      /** Format: int32 */
+      layerCount: number | string
+      /** Format: int32 */
+      boxesPerLayer: number | string
+      /** Format: int32 */
+      totalBoxes: number | string
+      /** Format: double */
+      nominalPackedUnitWeightKg: null | number | string
+      productionEligibility: components['schemas']['ProductionEligibilityResponse']
+      contentHash: null | string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    RuntimeSnapshotResponse: {
+      serverEpoch: string
+      /** Format: int64 */
+      snapshotVersion: number | string
+      /** Format: int64 */
+      lastStreamSeq: number | string
+      /** Format: date-time */
+      generatedAt: string
+      operatingMode: components['schemas']['OperatingMode']
+      runtimeState: components['schemas']['RuntimeState']
+      serviceReady: boolean
+      operationalReady: boolean
+      operationalDisabledReasons: string[]
+      devices: components['schemas']['DeviceHealthResponse'][]
+      /** Format: int32 */
+      activeCommandCount: number | string
+      activeCommandsTruncated: boolean
+      activeCommands: components['schemas']['CommandProjectionResponse'][]
+      activeAlarms: components['schemas']['AlarmProjectionResponse'][]
+    }
+    /** @enum {unknown} */
+    RuntimeState:
+      'Unknown' | 'Initializing' | 'Ready' | 'Paused' | 'Recovery' | 'Faulted' | 'Maintenance' | 'Stopping'
+    SchemaVersionsResponse: {
+      dps: string
+      identity: string
+    }
+    UnlockWorkstationRequest: {
+      password: string
+    }
+  }
+  responses: never
+  parameters: never
+  requestBodies: never
+  headers: never
+  pathItems: never
+}
+export type $defs = Record<string, never>
+export type operations = Record<string, never>
 
 // 生成方式：fallback 解析器（openapi-typescript 未安装）
 // 警告：仅生成结构形状，不包含 JSON Schema 的 format/pattern 等约束。
@@ -26,6 +1894,18 @@ export type AntiforgeryTokenResponse = {
   requestToken: string
 }
 
+export type AutoLayoutCandidateResponse = {
+  key: string
+  boxCount: number | string
+  placements: BoxPlacementResponse[]
+}
+
+export type AutoLayoutResponse = {
+  packagingMaterialId: string
+  packagingMaterialVersion: number | string
+  candidates: AutoLayoutCandidateResponse[]
+}
+
 export type BootstrapResponse = {
   apiContractVersion: string
   realtimeContractVersion: string
@@ -40,6 +1920,17 @@ export type BootstrapResponse = {
   currentUser: null | CurrentUserResponse
   serverTime: string
 }
+
+export type BoxPlacementResponse = {
+  placementId: string
+  sequence: number | string
+  xMm: number | string
+  yMm: number | string
+  rotation: BoxRotation
+  labelFace: string
+}
+
+export type BoxRotation = 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
 
 export type CapabilityActivatePayload = {
   profileId: string
@@ -85,6 +1976,19 @@ export type CapabilityProfileResponse = {
 export type CapabilityRangeResponse = {
   minimum: number | string
   maximum: number | string
+}
+
+export type CapabilityRevisionSnapshotResponse = {
+  profileId: string
+  revision: number | string
+  version: number | string
+  dimensionPolicy: string
+  minLengthMm: number | string
+  maxLengthMm: number | string
+  minWidthMm: number | string
+  maxWidthMm: number | string
+  minHeightMm: number | string
+  maxHeightMm: number | string
 }
 
 export type CapabilitySaveDraftPayload = {
@@ -251,6 +2155,28 @@ export type DeviceLedgerSavePayload = {
 
 export type DimensionPolicy = 'NormalizedHorizontalSides' | 'AxisLocked'
 
+export type ExpandedBoxPlacementResponse = {
+  globalSequence: number | string
+  layerNumber: number | string
+  patternKey: string
+  placementId: string
+  layerSequence: number | string
+  xMm: number | string
+  yMm: number | string
+  zMm: number | string
+  rotation: BoxRotation
+  labelFace: string
+}
+
+export type ExpandedPalletLayoutResponse = {
+  nominalPalletLengthMm: number | string
+  nominalPalletWidthMm: number | string
+  layerCount: number | string
+  totalBoxes: number | string
+  totalHeightMm: number | string
+  placements: ExpandedBoxPlacementResponse[]
+}
+
 export type FreshnessState = 'Unknown' | 'Fresh' | 'Aging' | 'Stale'
 
 export type HttpValidationProblemDetails = {
@@ -263,6 +2189,20 @@ export type HttpValidationProblemDetails = {
 }
 
 export type JsonElement = unknown
+
+export type LayerPatternResponse = {
+  key: string
+  placements: BoxPlacementResponse[]
+}
+
+export type LayerRuleKind = 'SinglePatternRepeat' | 'Alternating'
+
+export type LayerRuleResponse = {
+  kind: LayerRuleKind
+  primaryPatternKey: string
+  alternatePatternKey: string | null
+  layerCount: number | string
+}
 
 export type LoginRequest = {
   userName: string
@@ -321,6 +2261,15 @@ export type MaterialResponse = {
   updatedAt: string
 }
 
+export type MaterialRevisionSnapshotResponse = {
+  materialId: string
+  version: number | string
+  code: string
+  name: string
+  kind: string
+  status: string
+}
+
 export type MaterialSavePayload = {
   materialId: string | null
   code: string
@@ -364,6 +2313,27 @@ export type ObservabilityResponse = {
 
 export type OperatingMode = 'Unknown' | 'Manual' | 'Automatic'
 
+export type PackagingMaterialRevisionSnapshotResponse = {
+  materialId: string
+  version: number | string
+  code: string
+  name: string
+  kind: string
+  status: string
+  lengthMm: number | string
+  widthMm: number | string
+  heightMm: number | string
+  enabledForPalletizing: boolean
+}
+
+export type PalletSpecificationSnapshotResponse = {
+  version: string
+  usableLengthMm: number | string
+  usableWidthMm: number | string
+  maximumHeightMm: number | string
+  maximumLoadKg: number | string
+}
+
 export type ProblemDetails = {
   type?: string | null
   title?: string | null
@@ -379,6 +2349,13 @@ export type ProcessResourceResponse = {
   managedHeapBytes: number | string
   threadCount: number | string
 }
+
+export type ProductionEligibilityResponse = {
+  status: ProductionEligibilityStatus
+  reasonCodes: string[]
+}
+
+export type ProductionEligibilityStatus = 'Eligible' | 'Ineligible' | 'NotEvaluated'
 
 export type RealtimeDeliveryResponse = {
   ready: boolean
@@ -396,6 +2373,127 @@ export type ReauthenticateRequest = {
 
 export type ReauthenticateResponse = {
   validUntil: string
+}
+
+export type RecipeConstraintSnapshotResponse = {
+  gripperAndLabelRulesVersion: string | null
+  allowedLabelFaces: string[]
+  minimumSupportRatio: number | string | null
+  maximumCenterOfMassOffsetMm: number | string | null
+  palletSpecification: null | PalletSpecificationSnapshotResponse
+}
+
+export type RecipeCreateRevisionPayload = {
+  sourceRecipeVersionId: string
+}
+
+export type RecipeDependencySnapshotResponse = {
+  finishedMaterial: MaterialRevisionSnapshotResponse
+  packagingMaterial: PackagingMaterialRevisionSnapshotResponse
+  operationalCapability: CapabilityRevisionSnapshotResponse
+}
+
+export type RecipeLifecycle =
+  'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+
+export type RecipePublicationResponse = {
+  ruleSetVersion: string
+  dependencies: RecipeDependencySnapshotResponse
+  constraints: RecipeConstraintSnapshotResponse
+  layout: ExpandedPalletLayoutResponse
+  issues: RecipeValidationIssueResponse[]
+  productionEligibility: ProductionEligibilityResponse
+  contentHash: string
+}
+
+export type RecipePublishPayload = {
+  recipeVersionId: string
+}
+
+export type RecipeSaveDraftPayload = {
+  recipeVersionId: string | null
+  recipeId: string | null
+  lifecycle: 'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+  code: string
+  name: string
+  finishedMaterialId: string
+  packagingMaterialId: string
+  nominalPackedUnitWeightKg: number | string | null
+  patterns: {
+    key: string
+    placements: {
+      placementId: string
+      sequence: number | string
+      xMm: number | string
+      yMm: number | string
+      rotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+      labelFace: string
+    }[]
+  }[]
+  layerRule: {
+    kind: 'SinglePatternRepeat' | 'Alternating'
+    primaryPatternKey: string
+    alternatePatternKey: string | null
+    layerCount: number | string
+  }
+}
+
+export type RecipeValidationIssueResponse = {
+  code: string
+  severity: RecipeValidationSeverity
+  path: string
+  message: string
+}
+
+export type RecipeValidationSeverity = 'Blocking' | 'Warning' | 'NotEvaluated'
+
+export type RecipeVersionPageResponse = {
+  items: RecipeVersionSummaryResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type RecipeVersionResponse = {
+  id: string
+  recipeId: string
+  revision: number | string
+  version: number | string
+  code: string
+  name: string
+  lifecycle: RecipeLifecycle
+  finishedMaterialId: string
+  packagingMaterialId: string
+  nominalPackedUnitWeightKg: number | string | null
+  patterns: LayerPatternResponse[]
+  layerRule: LayerRuleResponse
+  publication: null | RecipePublicationResponse
+  currentEvaluation: null | RecipePublicationResponse
+  createdBy: string
+  publishedBy: string | null
+  publishReason: string | null
+  createdAt: string
+  updatedAt: string
+  publishedAt: string | null
+}
+
+export type RecipeVersionSummaryResponse = {
+  id: string
+  recipeId: string
+  revision: number | string
+  version: number | string
+  code: string
+  name: string
+  lifecycle: RecipeLifecycle
+  finishedMaterialCode: string
+  packagingMaterialCode: string
+  layerCount: number | string
+  boxesPerLayer: number | string
+  totalBoxes: number | string
+  nominalPackedUnitWeightKg: number | string | null
+  productionEligibility: ProductionEligibilityResponse
+  contentHash: string | null
+  updatedAt: string
 }
 
 export type RuntimeSnapshotResponse = {
