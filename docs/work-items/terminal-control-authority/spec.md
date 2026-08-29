@@ -2,7 +2,7 @@
 documentId: DPS-WI-TERMINAL-CONTROL-AUTHORITY
 title: 终端控制权运行时（TerminalTrust、RemoteControlPolicy 与 ControlLease）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
