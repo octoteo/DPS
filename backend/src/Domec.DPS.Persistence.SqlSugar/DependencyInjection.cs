@@ -67,6 +67,7 @@ public static class DependencyInjection
         services.AddSingleton<IRecipeRepository, SqlSugarRecipeRepository>();
         services.AddSingleton<IProductionRepository, SqlSugarProductionRepository>();
         services.AddSingleton<IInspectionRepository, SqlSugarInspectionRepository>();
+        services.AddSingleton<IRecoveryRepository, SqlSugarRecoveryRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
         // 设备台账来源与 Profile 解析（覆盖 Communication.Runtime 注册的内存实现）。
         services.AddSingleton<IDeviceLedgerSource, SqlSugarDeviceLedgerSource>();

@@ -207,6 +207,19 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
             // Inspection.ProcessSignal 不注册到 HTTP 门禁目录：它只允许系统编排 Worker 经
             // Runtime Coordinator 提交；HTTP 通道收到该类型直接返回 UnsupportedCommandType，
             // 这比"授予不可获得的权限"更严格地 fail-closed。
+            [CommandTypes.RecoveryResolveTask] = new(
+                CommandTypes.RecoveryResolveTask,
+                Permissions.RecoveryResolve,
+                CommandRiskLevel.High,
+                RequiresRecentReauthentication: true,
+                RequiresReason: true,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                new HashSet<string>(["Recovery", "Maintenance"], StringComparer.Ordinal)),
         };
 
     public IReadOnlyCollection<CommandGatePolicy> All => Policies.Values.ToArray();

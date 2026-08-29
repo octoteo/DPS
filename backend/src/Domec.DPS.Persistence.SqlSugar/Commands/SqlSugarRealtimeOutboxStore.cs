@@ -131,6 +131,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "BatchChanged" => ToBatchNotification(entity, occurredAt),
             "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
             "BoxFlowChanged" => ToBoxFlowNotification(entity, occurredAt),
+            "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -310,4 +311,37 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string? Verdict,
         string? Route,
         string? BlockedReason);
+
+    private static RecoveryCaseNotification ToRecoveryCaseNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<RecoveryCaseOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (payload.CaseId == Guid.Empty ||
+            !Enum.TryParse<RecoveryTargetKind>(payload.TargetKind, ignoreCase: false, out var targetKind) ||
+            !Enum.TryParse<RecoveryCaseStatus>(payload.Status, ignoreCase: false, out var status) ||
+            (payload.Verdict is not null && !Enum.TryParse<RecoveryVerdict>(payload.Verdict, ignoreCase: false, out _)) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid RecoveryCase payload or cursor.");
+        }
+        return new RecoveryCaseNotification(
+            payload.CaseId,
+            targetKind,
+            payload.TargetId,
+            status,
+            payload.Verdict is null ? null : Enum.Parse<RecoveryVerdict>(payload.Verdict, ignoreCase: false),
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
+    private sealed record RecoveryCaseOutboxPayload(
+        Guid CaseId,
+        string TargetKind,
+        string TargetId,
+        string Status,
+        string? Verdict);
 }

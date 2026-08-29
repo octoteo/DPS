@@ -99,3 +99,17 @@ public sealed record BoxFlowNotification(
         OccurredAt,
         SnapshotVersion,
         StreamSequence);
+
+public sealed record RecoveryCaseNotification(
+    Guid CaseId,
+    RecoveryTargetKind TargetKind,
+    string TargetId,
+    RecoveryCaseStatus Status,
+    RecoveryVerdict? Verdict,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "RecoveryCaseChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);

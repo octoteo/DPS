@@ -41,6 +41,7 @@ describe('Command gate catalog', () => {
       'Capability.Activate',
       'Device.LedgerSave',
       'Device.LedgerActivate',
+      'Recovery.ResolveTask',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(

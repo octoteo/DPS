@@ -201,7 +201,12 @@
         "backend/src/Domec.DPS.Runtime/Commands/ProductionCoordinator.cs",
         "backend/src/Domec.DPS.Runtime/Commands/DeviceSideEffectDispatchWorker.cs",
         "backend/src/Domec.DPS.Server/Hosting/DpsPathBootstrapper.cs",
-        "backend/src/Domec.DPS.Updater"
+        "backend/src/Domec.DPS.Updater",
+        "backend/src/Domec.DPS.Domain/Production/RecoveryCase.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarRecoveryRepository.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/RecoveryCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Inspection/StartupReconcileWorker.cs",
+        "docs/work-items/production-recovery"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Application.Tests/ProductionSideEffectContractTests.cs",

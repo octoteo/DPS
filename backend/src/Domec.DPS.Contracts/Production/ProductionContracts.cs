@@ -278,3 +278,65 @@ public sealed record BoxFlowChanged(
     BoxFlowBlockReason? BlockedReason,
     DateTimeOffset ChangedAt);
 
+
+[JsonConverter(typeof(JsonStringEnumConverter<RecoveryCaseStatus>))]
+public enum RecoveryCaseStatus
+{
+    Open,
+    Resolved,
+    Cancelled,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RecoveryTargetKind>))]
+public enum RecoveryTargetKind
+{
+    PickTask,
+    PlaceTask,
+    BoxFlow,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RecoveryReason>))]
+public enum RecoveryReason
+{
+    RobotTaskUnknown,
+    HeldByRobotStalled,
+    BoxFlowBlocked,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RecoveryVerdict>))]
+public enum RecoveryVerdict
+{
+    ConfirmedStillAtPickStation,
+    ConfirmedHeldByRobot,
+    ConfirmedPlaced,
+}
+
+public sealed record RecoveryCaseResponse(
+    Guid CaseId,
+    RecoveryTargetKind TargetKind,
+    string TargetId,
+    string? Barcode,
+    RecoveryReason Reason,
+    string ReasonDetail,
+    RecoveryCaseStatus Status,
+    RecoveryVerdict? Verdict,
+    string? ResolvedBy,
+    string? ResolutionReason,
+    long Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? ResolvedAt);
+
+public sealed record RecoveryCasePageResponse(
+    IReadOnlyList<RecoveryCaseResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record RecoveryCaseChanged(
+    Guid CaseId,
+    RecoveryTargetKind TargetKind,
+    string TargetId,
+    RecoveryCaseStatus Status,
+    RecoveryVerdict? Verdict,
+    DateTimeOffset ChangedAt);

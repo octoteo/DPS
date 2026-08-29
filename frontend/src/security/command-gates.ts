@@ -363,6 +363,18 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: true,
   }),
+  'Recovery.ResolveTask': command(
+    PERMISSIONS.recoveryResolve,
+    'High',
+    'Active',
+    ['Manual'],
+    ['Recovery', 'Maintenance'],
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'User.Disable': highRisk(PERMISSIONS.userManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
   }),

@@ -1177,6 +1177,81 @@
           }
         }
       }
+    },
+    "/api/v1/recovery-cases": {
+      "get": {
+        "tags": [
+          "Recovery"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCasePageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5305,6 +5380,167 @@
           }
         }
       },
+      "RecoveryCasePageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecoveryCaseResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RecoveryCaseResponse": {
+        "required": [
+          "caseId",
+          "targetKind",
+          "targetId",
+          "barcode",
+          "reason",
+          "reasonDetail",
+          "status",
+          "verdict",
+          "resolvedBy",
+          "resolutionReason",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "resolvedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetKind": {
+            "$ref": "#/components/schemas/RecoveryTargetKind"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RecoveryReason"
+          },
+          "reasonDetail": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecoveryCaseStatus"
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecoveryVerdict"
+              }
+            ]
+          },
+          "resolvedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolutionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RecoveryCaseStatus": {
+        "enum": [
+          "Open",
+          "Resolved",
+          "Cancelled"
+        ]
+      },
+      "RecoveryReason": {
+        "enum": [
+          "RobotTaskUnknown",
+          "HeldByRobotStalled",
+          "BoxFlowBlocked"
+        ]
+      },
+      "RecoveryTargetKind": {
+        "enum": [
+          "PickTask",
+          "PlaceTask",
+          "BoxFlow"
+        ]
+      },
+      "RecoveryVerdict": {
+        "enum": [
+          "ConfirmedStillAtPickStation",
+          "ConfirmedHeldByRobot",
+          "ConfirmedPlaced",
+          null
+        ]
+      },
       "RuntimeSnapshotResponse": {
         "required": [
           "serverEpoch",
@@ -5482,6 +5718,9 @@
     },
     {
       "name": "Inspections"
+    },
+    {
+      "name": "Recovery"
     }
   ],
   "x-dps-command-payloads": {

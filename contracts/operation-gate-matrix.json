@@ -67,7 +67,8 @@
     { "queryType": "PalletStationList", "method": "GET", "path": "/api/v1/pallet-stations", "permission": "Pallet.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "PalletStationDetail", "method": "GET", "path": "/api/v1/pallet-stations/{palletStationId}", "permission": "Pallet.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "BoxFlowList", "method": "GET", "path": "/api/v1/box-flows", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
-    { "queryType": "BoxFlowDetail", "method": "GET", "path": "/api/v1/box-flows/{barcode}", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
+    { "queryType": "BoxFlowDetail", "method": "GET", "path": "/api/v1/box-flows/{barcode}", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "RecoveryCaseList", "method": "GET", "path": "/api/v1/recovery-cases", "permission": "Recovery.Resolve", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" }
   ],
   "gateProfiles": {
     "StandardDiagnostic": { "riskLevel": "Standard", "requiresLiveProjection": true, "requiresRecentReauthentication": false, "requiresReason": false, "requiresExpectedVersion": false, "requiresServiceReady": true, "requiresOperationalReady": false, "requiresGoodFreshDeviceEvidence": false, "requiresTargetStateEvidence": false },
@@ -128,6 +129,7 @@
     { "commandType": "Upgrade.Install", "permission": "Upgrade.Install", "implementation": "PlannedDisabled", "profile": "HighRiskMaintenance", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Maintenance"] },
     { "commandType": "Upgrade.Rollback", "permission": "Upgrade.Rollback", "implementation": "PlannedDisabled", "profile": "HighRiskMaintenance", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Maintenance"] },
     { "commandType": "Recovery.Resolve", "permission": "Recovery.Resolve", "implementation": "PlannedDisabled", "profile": "HighRiskRecovery", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Recovery"] },
+    { "commandType": "Recovery.ResolveTask", "permission": "Recovery.Resolve", "implementation": "Active", "profile": "HighRiskRecovery", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Recovery", "Maintenance"], "overrides": { "requiresExpectedVersion": false } },
     { "commandType": "User.Disable", "permission": "User.Manage", "implementation": "PlannedDisabled", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },
     { "commandType": "User.ResetPassword", "permission": "User.Manage", "implementation": "PlannedDisabled", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false } },
     { "commandType": "Role.SavePermissions", "permission": "Role.Manage", "implementation": "PlannedDisabled", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] },

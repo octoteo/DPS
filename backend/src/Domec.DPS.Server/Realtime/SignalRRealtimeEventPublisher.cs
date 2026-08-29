@@ -28,6 +28,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             BatchNotification batch => BatchEnvelope(batch),
             PalletStationNotification pallet => PalletEnvelope(pallet),
             BoxFlowNotification boxFlow => BoxFlowEnvelope(boxFlow),
+            RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -104,5 +105,19 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.Verdict is null ? null : Enum.Parse<WeightVerdict>(notification.Verdict.Value.ToString()),
             notification.Route is null ? null : Enum.Parse<PalletRoute>(notification.Route.Value.ToString()),
             notification.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(notification.BlockedReason.Value.ToString()),
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<RecoveryCaseChanged> RecoveryCaseEnvelope(RecoveryCaseNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new RecoveryCaseChanged(
+            notification.CaseId,
+            Enum.Parse<RecoveryTargetKind>(notification.TargetKind.ToString()),
+            notification.TargetId,
+            Enum.Parse<RecoveryCaseStatus>(notification.Status.ToString()),
+            notification.Verdict is null ? null : Enum.Parse<RecoveryVerdict>(notification.Verdict.Value.ToString()),
             notification.OccurredAt));
 }

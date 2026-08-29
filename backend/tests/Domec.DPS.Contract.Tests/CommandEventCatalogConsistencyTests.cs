@@ -119,6 +119,7 @@ public sealed class CommandEventCatalogConsistencyTests
             "BatchChanged",
             "PalletStationChanged",
             "BoxFlowChanged",
+            "RecoveryCaseChanged",
         };
 
     [Fact]

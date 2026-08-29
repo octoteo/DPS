@@ -49,6 +49,15 @@ internal static class ProductionEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        var recoveryCases = endpoints.MapGroup("/api/v1/recovery-cases")
+            .WithTags("Recovery")
+            .RequireAuthorization(Permissions.RecoveryResolve);
+        recoveryCases.MapGet("", ReadRecoveryCasesAsync)
+            .Produces<RecoveryCasePageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
         return endpoints;
     }
 
@@ -152,6 +161,33 @@ internal static class ProductionEndpoints
             cancellationToken).ConfigureAwait(false);
         return Results.Ok(new BoxFlowPageResponse(
             result.Items.Select(ProductionContractMapper.BoxFlow).ToArray(),
+            result.Page,
+            result.PageSize,
+            result.Total));
+    }
+
+    private static async Task<IResult> ReadRecoveryCasesAsync(
+        int? page,
+        int? pageSize,
+        string? status,
+        string? search,
+        IRecoveryRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var resolvedPage = page ?? 1;
+        var resolvedPageSize = pageSize ?? 50;
+        if (resolvedPage < 1 || resolvedPageSize is < 1 or > 200)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["pagination"] = ["page must be >= 1 and pageSize must be within 1..200."],
+            });
+        }
+        var result = await repository.ReadCasesAsync(
+            new RecoveryCaseQuery(resolvedPage, resolvedPageSize, status, search),
+            cancellationToken).ConfigureAwait(false);
+        return Results.Ok(new RecoveryCasePageResponse(
+            result.Items.Select(ProductionContractMapper.RecoveryCase).ToArray(),
             result.Page,
             result.PageSize,
             result.Total));
@@ -263,6 +299,22 @@ internal static class ProductionContractMapper
             item.ZMm,
             Parse<Domec.DPS.Contracts.Recipes.BoxRotation>(item.Rotation),
             item.LabelFace)).ToArray());
+
+    public static RecoveryCaseResponse RecoveryCase(DomainProduction.RecoveryCase recoveryCase) => new(
+        recoveryCase.Id,
+        Parse<RecoveryTargetKind>(recoveryCase.TargetKind),
+        recoveryCase.TargetId,
+        recoveryCase.Barcode,
+        Parse<RecoveryReason>(recoveryCase.Reason),
+        recoveryCase.ReasonDetail,
+        Parse<RecoveryCaseStatus>(recoveryCase.Status),
+        recoveryCase.Verdict is null ? null : Parse<RecoveryVerdict>(recoveryCase.Verdict),
+        recoveryCase.ResolvedBy,
+        recoveryCase.ResolutionReason,
+        recoveryCase.Version,
+        recoveryCase.CreatedAt,
+        recoveryCase.UpdatedAt,
+        recoveryCase.ResolvedAt);
 
     public static BoxFlowResponse BoxFlow(DomainProduction.BoxFlow flow) => new(
         flow.Id,

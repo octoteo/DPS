@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddHostedService<CommandExecutionWorker>();
         services.AddHostedService<DeviceSideEffectDispatchWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
+        services.AddHostedService<StartupReconcileWorker>();
         services.AddSingleton<RealtimeDeliveryHealthState>();
         services.AddSingleton<IRealtimeDeliveryHealthReader>(
             provider => provider.GetRequiredService<RealtimeDeliveryHealthState>());
@@ -118,6 +119,7 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, PalletRequestClearCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();
         services.AddSingleton<ICommandExecutor, InspectionProcessSignalCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, RecoveryResolveTaskCommandExecutor>();
         return services;
     }
 }

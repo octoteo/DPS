@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:recovery-case-changed",
+  "title": "DPS RecoveryCaseChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "RecoveryCaseChanged" },
+    "data": { "$ref": "#/$defs/recoveryCaseChanged" }
+  },
+  "$defs": {
+    "recoveryCaseChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caseId", "targetKind", "targetId", "status", "verdict", "changedAt"],
+      "properties": {
+        "caseId": { "type": "string", "format": "uuid" },
+        "targetKind": { "type": "string", "enum": ["PickTask", "PlaceTask", "BoxFlow"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Open", "Resolved", "Cancelled"] },
+        "verdict": {
+          "type": ["string", "null"],
+          "enum": ["ConfirmedStillAtPickStation", "ConfirmedHeldByRobot", "ConfirmedPlaced", null]
+        },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

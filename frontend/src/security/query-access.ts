@@ -41,6 +41,7 @@ export const QUERY_POLICIES = {
   BatchDetail: query('/api/v1/batches/{batchId}', PERMISSIONS.batchRead, 'Active', true, 'None'),
   PalletStationList: query('/api/v1/pallet-stations', PERMISSIONS.palletRead, 'Active', true, 'None'),
   BoxFlowList: query('/api/v1/box-flows', PERMISSIONS.inspectionRead, 'Active', true, 'Server'),
+  RecoveryCaseList: query('/api/v1/recovery-cases', PERMISSIONS.recoveryResolve, 'Active', true, 'Server'),
   BoxFlowDetail: query('/api/v1/box-flows/{barcode}', PERMISSIONS.inspectionRead, 'Active', true, 'None'),
   PalletStationDetail: query(
     '/api/v1/pallet-stations/{palletStationId}',

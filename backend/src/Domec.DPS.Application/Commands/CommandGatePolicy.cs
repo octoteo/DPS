@@ -18,6 +18,7 @@ public static class CommandTypes
     public const string PalletRequestClear = "Pallet.RequestClear";
     public const string PalletConfirmCleared = "Pallet.ConfirmCleared";
     public const string InspectionProcessSignal = "Inspection.ProcessSignal";
+    public const string RecoveryResolveTask = "Recovery.ResolveTask";
 }
 
 public enum CommandRiskLevel

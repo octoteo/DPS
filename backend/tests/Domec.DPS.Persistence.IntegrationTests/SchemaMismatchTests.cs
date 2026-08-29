@@ -50,8 +50,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("missing required migration 0012", exception.Message);
-        Assert.Contains("current is 0012", exception.Message);
+        Assert.Contains("missing required migration 0013", exception.Message);
+        Assert.Contains("current is 0013", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0012 schema", exception.Message);
+        Assert.Contains("does not match the required 0013 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -98,7 +98,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         Assert.False(status.Writable);
         Assert.NotNull(status.DisabledReason);
-        Assert.Contains("missing required migration 0012", status.DisabledReason);
+        Assert.Contains("missing required migration 0013", status.DisabledReason);
         Assert.Equal("unknown", status.Version);
     }
 
@@ -124,7 +124,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
     public async Task MigrateAsync_UpgradesLegacySchemaToCurrentVersion()
     {
         var dbPath = await CreateLegacySchemaDatabaseAsync();
-        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0012");
+        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0013");
 
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
@@ -149,7 +149,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_sequence"));
         Assert.Equal(
             historicalChecksums.ToArray(),
-            (await ReadChecksumsAsync(dbPath, "0012")).ToArray());
+            (await ReadChecksumsAsync(dbPath, "0013")).ToArray());
     }
 
     [Fact]
@@ -161,8 +161,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
-        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0012"）。
-        const string currentVersion = "0012";
+        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0013"）。
+        const string currentVersion = "0013";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -185,8 +185,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0012）。
-            Assert.Equal(12, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0013）。
+            Assert.Equal(13, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -196,15 +196,15 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(12, rowCountAfterRemigrate);
+            Assert.Equal(13, rowCountAfterRemigrate);
         }
     }
 
     /// <summary>
     /// 创建一个停留在 0011 版本的"旧 Schema"数据库：
-    /// 先 Migrate 到当前版本（0012），然后回退——删除 0012 引入的任务表，
+    /// 先 Migrate 到当前版本（0012），然后回退——删除 0013 引入的恢复案例表，
     /// 并从 schema_history 中删除 0012 记录。
-    /// 这模拟了升级前已部署但尚未应用 0012 迁移的现场数据库。
+    /// 这模拟了升级前已部署但尚未应用 0013 迁移的现场数据库。
     /// </summary>
     private async Task<string> CreateLegacySchemaDatabaseAsync()
     {
@@ -217,8 +217,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         foreach (var tableName in new[]
         {
-            "place_tasks",
-            "pick_tasks",
+            "recovery_cases",
         })
         {
             await using var dropDeviceTable = connection.CreateCommand();
@@ -230,7 +229,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var deleteDeviceHistory = connection.CreateCommand();
         deleteDeviceHistory.Transaction = (SqliteTransaction)transaction;
         deleteDeviceHistory.CommandText =
-            "DELETE FROM schema_history WHERE version = '0012';";
+            "DELETE FROM schema_history WHERE version = '0013';";
         await deleteDeviceHistory.ExecuteNonQueryAsync();
 
         await transaction.CommitAsync();

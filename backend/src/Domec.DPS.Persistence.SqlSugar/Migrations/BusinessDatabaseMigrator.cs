@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0012";
+    public const string CurrentVersion = "0013";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -141,6 +141,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "layer_number", "placement_id", "task_seq", "status", "version", "failure_detail",
                 "created_at", "updated_at", "finished_at",
             ],
+            ["recovery_cases"] =
+            [
+                "case_id", "target_kind", "target_id", "barcode", "reason", "reason_detail",
+                "status", "verdict", "resolved_by", "resolution_reason", "version",
+                "created_at", "updated_at", "resolved_at",
+            ],
             ["inspection_seq_cursors"] =
             [
                 "cursor_key", "last_seq", "updated_at",
@@ -190,6 +196,8 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_pick_tasks_barcode",
         "ix_place_tasks_robot_status",
         "ix_place_tasks_barcode",
+        "ix_recovery_cases_target",
+        "ix_recovery_cases_status_updated",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -767,7 +775,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON box_flows(stage, updated_at DESC, barcode DESC);
             """),
         new(
-            CurrentVersion,
+            "0012",
             "Add robot pick/place task runtime",
             """
             CREATE TABLE IF NOT EXISTS pick_tasks (
@@ -817,6 +825,33 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_place_tasks_barcode
             ON place_tasks(barcode, updated_at DESC);
+            """),
+        new(
+            CurrentVersion,
+            "Add production recovery cases",
+            """
+            CREATE TABLE IF NOT EXISTS recovery_cases (
+                case_id TEXT NOT NULL PRIMARY KEY,
+                target_kind TEXT NOT NULL CHECK (target_kind IN ('PickTask', 'PlaceTask', 'BoxFlow')),
+                target_id TEXT NOT NULL,
+                barcode TEXT NULL,
+                reason TEXT NOT NULL CHECK (reason IN ('RobotTaskUnknown', 'HeldByRobotStalled', 'BoxFlowBlocked')),
+                reason_detail TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Open', 'Resolved', 'Cancelled')),
+                verdict TEXT NULL CHECK (verdict IN ('ConfirmedStillAtPickStation', 'ConfirmedHeldByRobot', 'ConfirmedPlaced')),
+                resolved_by TEXT NULL,
+                resolution_reason TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                resolved_at TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_recovery_cases_target
+            ON recovery_cases(target_kind, target_id, status);
+
+            CREATE INDEX IF NOT EXISTS ix_recovery_cases_status_updated
+            ON recovery_cases(status, updated_at DESC, case_id DESC);
             """),
     ];
 
