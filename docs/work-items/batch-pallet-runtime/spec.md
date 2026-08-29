@@ -2,7 +2,7 @@
 documentId: DPS-WI-BATCH-PALLET-RUNTIME
 title: 批次与托盘周期运行时
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
