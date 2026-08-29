@@ -2,7 +2,7 @@
 documentId: DPS-WI-S2-ROUTING-RUNTIME
 title: S2 分流运行时（二次读码与 UPPER/LOWER 路由）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
