@@ -102,6 +102,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.Version,
             Enum.Parse<BoxFlowStage>(notification.Stage.ToString()),
             notification.Verdict is null ? null : Enum.Parse<WeightVerdict>(notification.Verdict.Value.ToString()),
+            notification.Route is null ? null : Enum.Parse<PalletRoute>(notification.Route.Value.ToString()),
             notification.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(notification.BlockedReason.Value.ToString()),
             notification.OccurredAt));
 }

@@ -20,6 +20,11 @@ public sealed class BoxFlow
     public long? QrResultSeq { get; private set; }
     public long? ScaleReqSeq { get; private set; }
     public long? WeightResultSeq { get; private set; }
+    public long? RoutingReqSeq { get; private set; }
+    public PalletRoute? Route { get; private set; }
+    public string? RoutingPolicyVersion { get; private set; }
+    public long? RouteResultSeq { get; private set; }
+    public DateTimeOffset? RoutedAt { get; private set; }
     public decimal? WeightKg { get; private set; }
     public string? WeightUnit { get; private set; }
     public DeviceQuality WeightQuality { get; private set; }
@@ -171,7 +176,7 @@ public sealed class BoxFlow
     /// <summary>称重派发结果未知或完成证据冲突时的 fail-closed 阻断（INS-010）。</summary>
     public void Block(BoxFlowBlockReason reason, string? detail, DateTimeOffset now)
     {
-        if (Stage is BoxFlowStage.Weighed or BoxFlowStage.RejectedNg)
+        if (Stage is BoxFlowStage.Weighed or BoxFlowStage.RejectedNg or BoxFlowStage.Routed)
         {
             throw new DomainRuleException(
                 "BoxFlowAlreadyTerminal",
@@ -185,6 +190,75 @@ public sealed class BoxFlow
         Version++;
     }
 
+    /// <summary>
+    /// S2 到位且身份一致（RTE-001/002）：只接受 Weighed 阶段；同 Seq 幂等。
+    /// NG（RejectedNg）与阻断流程不进入 S2 路由。
+    /// </summary>
+    public bool BeginRouting(long routingReqSeq, DateTimeOffset now)
+    {
+        if (Stage == BoxFlowStage.Routing && RoutingReqSeq == routingReqSeq)
+        {
+            return false;
+        }
+        if (Stage != BoxFlowStage.Weighed)
+        {
+            throw new DomainRuleException(
+                "RouteIdentityMismatch",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot begin routing.");
+        }
+        RoutingReqSeq = routingReqSeq;
+        Stage = BoxFlowStage.Routing;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
+    /// 提交路由决策（RTE-003/004，Tx A）：身份一致与策略判定完成后落库；
+    /// 回写 Route + Barcode + RouteResultSeq 派发完成后仍需物理完成证据才转 Routed（RTE-005）。
+    /// </summary>
+    public void ApplyRouteDecision(PalletRoute route, string routingPolicyVersion, DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Routing)
+        {
+            throw new DomainRuleException(
+                "RoutingStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot accept a routing decision.");
+        }
+        Route = route;
+        RoutingPolicyVersion = routingPolicyVersion;
+        Stage = BoxFlowStage.RouteCommitted;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>消费 PLC 分流物理完成证据（RTE-005）：证据路由与判定一致才提交 Routed 终态。</summary>
+    public bool CompleteRouting(PalletRoute physicalRoute, long doneSeq, DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.RouteCommitted)
+        {
+            throw new DomainRuleException(
+                "RouteCommittedStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot consume routing completion evidence.");
+        }
+        if (Route is null || physicalRoute != Route)
+        {
+            Stage = BoxFlowStage.Blocked;
+            BlockedReason = BoxFlowBlockReason.RouteCompletionConflict;
+            BlockDetail = $"PLC routing done evidence (seq {doneSeq}) reports {physicalRoute} while the committed route is {Route}.";
+            EndedAt = now;
+            UpdatedAt = now;
+            Version++;
+            return true;
+        }
+        Stage = BoxFlowStage.Routed;
+        RoutedAt = now;
+        EndedAt = null;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
     public static BoxFlow Rehydrate(
         string id,
         Guid? batchId,
@@ -195,6 +269,11 @@ public sealed class BoxFlow
         long? qrResultSeq,
         long? scaleReqSeq,
         long? weightResultSeq,
+        long? routingReqSeq,
+        PalletRoute? route,
+        string? routingPolicyVersion,
+        long? routeResultSeq,
+        DateTimeOffset? routedAt,
         decimal? weightKg,
         string? weightUnit,
         DeviceQuality weightQuality,
@@ -223,6 +302,11 @@ public sealed class BoxFlow
             QrResultSeq = qrResultSeq,
             ScaleReqSeq = scaleReqSeq,
             WeightResultSeq = weightResultSeq,
+            RoutingReqSeq = routingReqSeq,
+            Route = route,
+            RoutingPolicyVersion = routingPolicyVersion,
+            RouteResultSeq = routeResultSeq,
+            RoutedAt = routedAt,
             WeightKg = weightKg,
             WeightUnit = weightUnit,
             WeightQuality = weightQuality,
@@ -258,4 +342,6 @@ public sealed class BoxFlow
     public void MarkQrResultSeqAllocated(long resultSeq) => QrResultSeq = resultSeq;
 
     public void MarkWeightResultSeqAllocated(long resultSeq) => WeightResultSeq = resultSeq;
+
+    public void MarkRouteResultSeqAllocated(long resultSeq) => RouteResultSeq = resultSeq;
 }

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime.Commands;
 
-/// <summary>S1 检测运行时的设备身份与编排开关（Inspection 配置节）。</summary>
+/// <summary>S1/S2 检测与分流运行时的设备身份与编排开关（Inspection 配置节）。</summary>
 public sealed class InspectionRuntimeOptions
 {
     public const string SectionName = "Inspection";
@@ -21,6 +21,9 @@ public sealed class InspectionRuntimeOptions
     public string CameraDeviceId { get; set; } = "CAM-01";
 
     public string ScaleDeviceId { get; set; } = "SCALE-01";
+
+    /// <summary>S2 分流工位二次读码相机（RTE-002）。</summary>
+    public string RoutingCameraDeviceId { get; set; } = "CAM-02";
 
     /// <summary>Inspection 编排 Worker 总开关；设备台账未登记 PLC 前可关闭以避免恢复轮询噪音。</summary>
     public bool OrchestrationEnabled { get; set; } = true;
@@ -32,6 +35,14 @@ public sealed class InspectionWeightPolicyOptions
     public string? PolicyVersion { get; set; }
 
     public decimal? TolerancePercent { get; set; }
+}
+
+/// <summary>版本化 S2 路由策略配置（SITE-005）。任一字段缺失时路由 fail-closed。</summary>
+public sealed class InspectionRoutingPolicyOptions
+{
+    public string? PolicyVersion { get; set; }
+
+    public string? Priority { get; set; }
 }
 
 internal sealed class ConfiguredWeightJudgmentPolicyProvider(
@@ -51,15 +62,33 @@ internal sealed class ConfiguredWeightJudgmentPolicyProvider(
     }
 }
 
+internal sealed class ConfiguredRoutingPolicyProvider(
+    IOptions<InspectionRoutingPolicyOptions> options) : IRoutingPolicyProvider
+{
+    public ValueTask<RoutingPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var settings = options.Value;
+        if (string.IsNullOrWhiteSpace(settings.PolicyVersion) ||
+            !Enum.TryParse<PalletRoute>(settings.Priority, ignoreCase: true, out var priority))
+        {
+            return ValueTask.FromResult<RoutingPolicyV1?>(null);
+        }
+        return ValueTask.FromResult<RoutingPolicyV1?>(
+            RoutingPolicyV1.Create(settings.PolicyVersion!, priority));
+    }
+}
+
 /// <summary>
 /// Inspection.ProcessSignal 的 Single Writer executor。
-/// 五类 PLC/设备信号共用一个内部 CommandType：每条信号提交一次业务事实，
+/// S1/S2 全部 PLC/设备信号共用一个内部 CommandType：每条信号提交一次业务事实，
 /// 设备副作用只通过 SideEffectPlan 交给 Device Dispatch Worker，绝不在 Single Writer 内等待 I/O。
 /// </summary>
 internal sealed class InspectionProcessSignalCommandExecutor(
     IInspectionRepository inspectionRepository,
     IProductionRepository productionRepository,
     IWeightJudgmentPolicyProvider weightPolicyProvider,
+    IRoutingPolicyProvider routingPolicyProvider,
     IOptions<InspectionRuntimeOptions> runtimeOptions,
     IRuntimeVersionClock versionClock,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
@@ -73,6 +102,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     private string CameraDeviceId => runtimeOptions.Value.CameraDeviceId;
 
     private string ScaleDeviceId => runtimeOptions.Value.ScaleDeviceId;
+
+    private string RoutingCameraDeviceId => runtimeOptions.Value.RoutingCameraDeviceId;
 
     public async ValueTask<CommandExecutionResult> ExecuteAsync(
         ProductionCommand command,
@@ -98,6 +129,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.ScaleRequest => await HandleScaleRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.ScaleResult => await HandleScaleResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.CompletionEvidence => await HandleCompletionEvidenceAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.RoutingRequest => await HandleRoutingRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.RoutingResult => await HandleRoutingResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.RoutingCompletionEvidence => await HandleRoutingCompletionEvidenceAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 _ => throw new DomainRuleException("InvalidProductionPayload", $"Unknown inspection signal kind '{intent.Kind}'."),
             };
         }
@@ -360,6 +394,281 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
+    }
+
+    // S2 到位请求（RTE-001/002）：Seq 幂等；只接受 Weighed 阶段且 PLC Barcode 命中活动 BoxFlow。
+    private async ValueTask<CommandExecutionResult> HandleRoutingRequestAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.RoutingRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var barcode = intent.Barcode?.Trim();
+        var flow = string.IsNullOrEmpty(barcode)
+            ? null
+            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        if (flow is null || (flow.Stage != BoxFlowStage.Weighed && !(flow.Stage == BoxFlowStage.Routing && flow.RoutingReqSeq == intent.Seq)))
+        {
+            return await RejectRoutingRequestAsync(
+                command,
+                intent.Seq,
+                barcode,
+                flow is null
+                    ? "RouteIdentityMismatch: PLC barcode has no active BoxFlow."
+                    : $"RouteIdentityMismatch: BoxFlow '{flow.Id}' is in stage {flow.Stage} and cannot begin routing.",
+                cancellationToken).ConfigureAwait(false);
+        }
+        if (flow.Stage == BoxFlowStage.Routing)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var expectedVersion = flow.Version;
+        if (!flow.BeginRouting(intent.Seq, UtcNow()))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var committed = await inspectionRepository.TryCommitRoutingRequestAsync(flow, expectedVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        if (!committed)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var payload = JsonSerializer.Serialize(new { routingReqSeq = intent.Seq, barcode = flow.Id }, JsonOptions);
+        return CommandExecutionResult.RequiresDispatch(Plan(
+            command,
+            "Inspection.RouteTrigger",
+            RoutingCameraDeviceId,
+            "CodeReader.V1:Operation.Trigger",
+            payload));
+    }
+
+    // 二次读码结果（RTE-002/003/004）：CAM-02 Barcode 必须命中且与 PLC Barcode 一致才允许路由。
+    private async ValueTask<CommandExecutionResult> HandleRoutingResultAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var barcode = intent.Barcode?.Trim();
+        var flow = string.IsNullOrEmpty(barcode)
+            ? null
+            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        if (flow is null || flow.Stage != BoxFlowStage.Routing || flow.RoutingReqSeq != intent.Seq)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null,
+                null,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
+                    "OrphanRoutingResult",
+                    $"CAM-02 result does not match a Routing BoxFlow (seq {intent.Seq})."),
+                intent.Seq,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var quality = ParseQuality(intent.Quality);
+        var freshness = ParseFreshness(intent.Freshness);
+        var code = intent.Code?.Trim();
+        if (string.IsNullOrWhiteSpace(code) || code.Length > 128 || quality != DeviceQuality.Good || freshness != DeviceFreshness.Fresh)
+        {
+            return await RejectRoutingAsync(
+                command,
+                flow,
+                InspectionEventKinds.RouteReadFailed,
+                "RouteReadFailed",
+                $"CAM-02 result is not a usable identity (Quality={intent.Quality}, Freshness={intent.Freshness}).",
+                cancellationToken).ConfigureAwait(false);
+        }
+        if (!string.Equals(code, flow.Id, StringComparison.Ordinal))
+        {
+            return await RejectRoutingAsync(
+                command,
+                flow,
+                InspectionEventKinds.RouteIdentityMismatch,
+                "RouteIdentityMismatch",
+                $"RouteIdentityMismatch: CAM-02 Barcode '{code}' does not match BoxFlow '{flow.Id}'.",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var policy = await routingPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
+        var availability = await ComputeRouteAvailabilityAsync(cancellationToken).ConfigureAwait(false);
+        var decision = Routing.Evaluate(policy, availability);
+        if (decision is not RoutingDecisionOutcome.Decided decided)
+        {
+            // SITE-005：策略未配置或无可用层 → 阻断，不输出任何路由（RTE-006）。
+            var notRoutable = (RoutingDecisionOutcome.NotRoutable)decision;
+            var expectedBlockedVersion = flow.Version;
+            flow.Block(
+                notRoutable.Code == "RouteDomainUnavailable" ? BoxFlowBlockReason.RouteDomainUnavailable : BoxFlowBlockReason.RoutePolicyUnconfigured,
+                notRoutable.Reason,
+                UtcNow());
+            await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var expectedVersion = flow.Version;
+        flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow());
+        var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        return CommandExecutionResult.RequiresDispatch(
+            WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null));
+    }
+
+    // 物理分流完成证据（RTE-005）：证据路由与判定路由一致才提交 Routed 终态。
+    private async ValueTask<CommandExecutionResult> HandleRoutingCompletionEvidenceAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.RoutingDone, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        if (!TryParseRoute(intent.Decision, out var physicalRoute))
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null,
+                null,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, null,
+                    "InvalidRoutingDecision",
+                    $"PLC routing done evidence seq {intent.Seq} carries route '{intent.Decision}'."),
+                intent.Seq,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+        var flow = await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.RouteCommitted, cancellationToken).ConfigureAwait(false);
+        if (flow is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null,
+                null,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, null,
+                    "OrphanRoutingEvidence",
+                    $"PLC routing done evidence seq {intent.Seq} has no RouteCommitted BoxFlow."),
+                intent.Seq,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+        var expectedVersion = flow.Version;
+        flow.CompleteRouting(physicalRoute, intent.Seq, UtcNow());
+        await inspectionRepository.TryCommitRoutingCompletionAsync(
+            flow,
+            expectedVersion,
+            null,
+            intent.Seq,
+            NextCursor(),
+            cancellationToken).ConfigureAwait(false);
+        return CommandExecutionResult.Completed();
+    }
+
+    private async ValueTask<CommandExecutionResult> RejectRoutingRequestAsync(
+        ProductionCommand command,
+        long seq,
+        string? barcode,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
+            BuildEvent(InspectionEventKinds.RouteIdentityMismatch, seq, barcode, "RouteIdentityMismatch", detail),
+            NextCursor(),
+            cancellationToken).ConfigureAwait(false);
+        if (!rejection.Committed)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(
+            WriteRoutingResultPlan(command, rejection.ResultSeq, null, null, "RouteIdentityMismatch"));
+    }
+
+    private async ValueTask<CommandExecutionResult> RejectRoutingAsync(
+        ProductionCommand command,
+        BoxFlow flow,
+        string eventKind,
+        string code,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
+            BuildEvent(eventKind, flow.RoutingReqSeq ?? 0, flow.Id, code, detail),
+            NextCursor(),
+            cancellationToken).ConfigureAwait(false);
+        if (!rejection.Committed)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(
+            WriteRoutingResultPlan(command, rejection.ResultSeq, null, null, code));
+    }
+
+    /// <summary>
+    /// 层可用性（RTE-007 固定映射）：Layer 2 = UPPER（Robot1/上层托盘），Layer 1 = LOWER（Robot2/下层托盘）。
+    /// 只统计 Active/Full 工位当前周期：层内仍有空位才算可用；无活动周期时两域均不可用。
+    /// </summary>
+    private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(CancellationToken cancellationToken)
+    {
+        var availability = new Dictionary<PalletRoute, bool>
+        {
+            [PalletRoute.Upper] = false,
+            [PalletRoute.Lower] = false,
+        };
+        var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var station in stations)
+        {
+            var cycle = station.CurrentCycle;
+            if (cycle is null || station.State is not (PalletStationState.Active or PalletStationState.Full))
+            {
+                continue;
+            }
+            foreach (PalletRoute route in Enum.GetValues<PalletRoute>())
+            {
+                if (availability[route])
+                {
+                    continue;
+                }
+                var layerNumber = route == PalletRoute.Upper ? 2 : 1;
+                var layerTotal = cycle.Recipe.Positions.Count(position => position.LayerNumber == layerNumber);
+                var layerPlaced = cycle.Placements.Count(placement => placement.LayerNumber == layerNumber);
+                availability[route] = layerTotal > layerPlaced;
+            }
+        }
+        return availability;
+    }
+
+    private ProductionSideEffectPlan WriteRoutingResultPlan(
+        ProductionCommand command,
+        long resultSeq,
+        PalletRoute? route,
+        string? barcode,
+        string? rejectReason) => Plan(
+        command,
+        "Inspection.RouteWriteback",
+        PlcDeviceId,
+        "PlcHandshake.V1:Operation.WriteRoutingResult",
+        JsonSerializer.Serialize(new
+        {
+            resultSeq,
+            route = route?.ToString() ?? string.Empty,
+            barcode = barcode ?? string.Empty,
+            rejectReason = rejectReason ?? string.Empty,
+        }, JsonOptions));
+
+    private static bool TryParseRoute(string? decision, out PalletRoute route)
+    {
+        if (string.Equals(decision, PalletRoute.Upper.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            route = PalletRoute.Upper;
+            return true;
+        }
+        if (string.Equals(decision, PalletRoute.Lower.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            route = PalletRoute.Lower;
+            return true;
+        }
+        route = default;
+        return false;
     }
 
     private async ValueTask<CommandExecutionResult> RejectQrAsync(

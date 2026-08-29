@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 102
+// Schemas: 103
 
 export type paths = {
   '/api/v1/materials': {
@@ -1578,6 +1578,11 @@ export type components = {
       | 'WeightBaselineMissing'
       | 'ScaleResultUnknown'
       | 'CompletionConflict'
+      | 'RouteIdentityMismatch'
+      | 'RouteReadFailed'
+      | 'RoutePolicyUnconfigured'
+      | 'RouteDomainUnavailable'
+      | 'RouteCompletionConflict'
       | null
     BoxFlowPageResponse: {
       items: components['schemas']['BoxFlowResponse'][]
@@ -1606,6 +1611,14 @@ export type components = {
       scaleReqSeq: null | number | string
       /** Format: int64 */
       weightResultSeq: null | number | string
+      /** Format: int64 */
+      routingReqSeq: null | number | string
+      route: null | components['schemas']['PalletRoute']
+      routingPolicyVersion: null | string
+      /** Format: int64 */
+      routeResultSeq: null | number | string
+      /** Format: date-time */
+      routedAt: null | string
       /** Format: double */
       weightKg: null | number | string
       weightUnit: null | string
@@ -1633,7 +1646,16 @@ export type components = {
       endedAt: null | string
     }
     /** @enum {unknown} */
-    BoxFlowStage: 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
+    BoxFlowStage:
+      | 'Identified'
+      | 'Weighing'
+      | 'Judged'
+      | 'Weighed'
+      | 'RejectedNg'
+      | 'Routing'
+      | 'RouteCommitted'
+      | 'Routed'
+      | 'Blocked'
     BoxPlacementResponse: {
       /** Format: uuid */
       placementId: string
@@ -2189,6 +2211,8 @@ export type components = {
     PalletRequestClearPayload: {
       palletStationId: string
     }
+    /** @enum {unknown} */
+    PalletRoute: 'Upper' | 'Lower' | null
     PalletSpecificationSnapshotResponse: {
       version: string
       /** Format: double */
@@ -2599,6 +2623,11 @@ export type BoxFlowBlockReason =
   | 'WeightBaselineMissing'
   | 'ScaleResultUnknown'
   | 'CompletionConflict'
+  | 'RouteIdentityMismatch'
+  | 'RouteReadFailed'
+  | 'RoutePolicyUnconfigured'
+  | 'RouteDomainUnavailable'
+  | 'RouteCompletionConflict'
   | null
 
 export type BoxFlowPageResponse = {
@@ -2619,6 +2648,11 @@ export type BoxFlowResponse = {
   qrResultSeq: number | string | null
   scaleReqSeq: number | string | null
   weightResultSeq: number | string | null
+  routingReqSeq: number | string | null
+  route: null | PalletRoute
+  routingPolicyVersion: string | null
+  routeResultSeq: number | string | null
+  routedAt: string | null
   weightKg: number | string | null
   weightUnit: string | null
   weightQuality: string | null
@@ -2638,7 +2672,16 @@ export type BoxFlowResponse = {
   endedAt: string | null
 }
 
-export type BoxFlowStage = 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
+export type BoxFlowStage =
+  | 'Identified'
+  | 'Weighing'
+  | 'Judged'
+  | 'Weighed'
+  | 'RejectedNg'
+  | 'Routing'
+  | 'RouteCommitted'
+  | 'Routed'
+  | 'Blocked'
 
 export type BoxPlacementResponse = {
   placementId: string
@@ -3097,6 +3140,8 @@ export type PalletPositionSnapshotResponse = {
 export type PalletRequestClearPayload = {
   palletStationId: string
 }
+
+export type PalletRoute = 'Upper' | 'Lower' | null
 
 export type PalletSpecificationSnapshotResponse = {
   version: string

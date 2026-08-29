@@ -538,6 +538,9 @@ export const BoxFlowStageSchema = z.enum([
   'Judged',
   'Weighed',
   'RejectedNg',
+  'Routing',
+  'RouteCommitted',
+  'Routed',
   'Blocked',
 ])
 
@@ -547,7 +550,14 @@ export const BoxFlowBlockReasonSchema = z.enum([
   'WeightBaselineMissing',
   'ScaleResultUnknown',
   'CompletionConflict',
+  'RouteIdentityMismatch',
+  'RouteReadFailed',
+  'RoutePolicyUnconfigured',
+  'RouteDomainUnavailable',
+  'RouteCompletionConflict',
 ])
+
+export const PalletRouteSchema = z.enum(['Upper', 'Lower'])
 
 export const WeightVerdictSchema = z.enum(['Continue', 'Ng'])
 
@@ -557,6 +567,7 @@ export const BoxFlowChangedSchema = z
     version,
     stage: BoxFlowStageSchema,
     verdict: WeightVerdictSchema.nullable(),
+    route: PalletRouteSchema.nullable(),
     blockedReason: BoxFlowBlockReasonSchema.nullable(),
     changedAt: timestamp,
   })
@@ -574,6 +585,11 @@ export const BoxFlowSchema = z
     qrResultSeq: version.nullable(),
     scaleReqSeq: version.nullable(),
     weightResultSeq: version.nullable(),
+    routingReqSeq: version.nullable(),
+    route: PalletRouteSchema.nullable(),
+    routingPolicyVersion: z.string().nullable(),
+    routeResultSeq: version.nullable(),
+    routedAt: timestamp.nullable(),
     weightKg: z.number().nullable(),
     weightUnit: z.string().nullable(),
     weightQuality: nonEmptyText,

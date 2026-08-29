@@ -5,6 +5,7 @@ import type {
   BatchStatus,
   BoxFlowBlockReason,
   BoxFlowStage,
+  PalletRoute,
   PalletStationState,
   WeightVerdict,
 } from './production'
@@ -119,6 +120,7 @@ export interface BoxFlowChanged {
   version: number
   stage: BoxFlowStage
   verdict: WeightVerdict | null
+  route: PalletRoute | null
   blockedReason: BoxFlowBlockReason | null
   changedAt: string
 }

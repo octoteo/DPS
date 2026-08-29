@@ -42,6 +42,8 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(InspectionRuntimeOptions.SectionName));
         services.AddOptions<InspectionWeightPolicyOptions>()
             .Bind(configuration.GetSection("Inspection:WeightPolicy"));
+        services.AddOptions<InspectionRoutingPolicyOptions>()
+            .Bind(configuration.GetSection("Inspection:RoutingPolicy"));
 
         services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
         services.AddSingleton<RuntimeConsistencyGate>();
@@ -58,6 +60,7 @@ public static class DependencyInjection
         services.AddSingleton<InspectionOrchestrationWorker>();
         services.AddSingleton<ISideEffectResultObserver>(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
         services.AddSingleton<IWeightJudgmentPolicyProvider, ConfiguredWeightJudgmentPolicyProvider>();
+        services.AddSingleton<IRoutingPolicyProvider, ConfiguredRoutingPolicyProvider>();
 
         services.AddSingleton<ProductionCoordinator>();
         services.AddSingleton<IProductionCoordinator>(provider => provider.GetRequiredService<ProductionCoordinator>());

@@ -7,6 +7,7 @@ using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -137,6 +138,83 @@ public sealed class InspectionApiTests
 
         Assert.Equal(ProductionCommandStatus.Unknown, command.Status);
         Assert.Null(await repository.FindBoxFlowAsync("BOX-UNKNOWN", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Routing_request_rejects_unknown_identity_without_touching_cam02()
+    {
+        using var factory = CreateFactory();
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+
+        // S2 到位但 PLC Barcode 未命中任何 BoxFlow：不触发 CAM-02，拒绝并回写（RTE-002）。
+        var first = await SubmitSignalAsync(
+            factory,
+            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
+        Assert.Equal(ProductionCommandStatus.Unknown, first.Status);
+
+        // 同 Seq 重放：拒绝事实幂等，无第二个业务效果。
+        var second = await SubmitSignalAsync(
+            factory,
+            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
+        Assert.Equal(ProductionCommandStatus.Completed, second.Status);
+        Assert.Null(await repository.FindBoxFlowAsync("BOX-ROUTE-UNKNOWN", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Unconfigured_routing_policy_blocks_the_flow_without_a_route()
+    {
+        using var factory = CreateFactory();
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+
+        var flow = await CreateWeighedFlowAsync(factory, "BOX-ROUTE-BLOCK-1");
+        flow.BeginRouting(31, DateTimeOffset.UtcNow);
+        Assert.True(await repository.TryCommitRoutingRequestAsync(
+            flow, flow.Version - 1, 31, Cursor(factory), CancellationToken.None));
+
+        // CAM-02 结果 Good/Fresh 且身份一致，但 SITE-005 策略未配置 → 路由 fail-closed 阻断（RTE-006）。
+        await SubmitSignalAsync(
+            factory,
+            Signal(
+                InspectionSignalKinds.RoutingResult,
+                31,
+                barcode: "BOX-ROUTE-BLOCK-1",
+                code: "BOX-ROUTE-BLOCK-1",
+                quality: "Good",
+                freshness: "Fresh"));
+
+        var blocked = await repository.FindBoxFlowAsync("BOX-ROUTE-BLOCK-1", CancellationToken.None);
+        Assert.NotNull(blocked);
+        Assert.Equal(BoxFlowStage.Blocked, blocked!.Stage);
+        Assert.Equal(BoxFlowBlockReason.RoutePolicyUnconfigured, blocked.BlockedReason);
+        Assert.Null(blocked.Route);
+    }
+
+    private static async Task<BoxFlow> CreateWeighedFlowAsync(
+        DpsWebApplicationFactory factory,
+        string barcode)
+    {
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var flow = BoxFlow.Create(barcode, null, PublishedSnapshot(), 1, DateTimeOffset.UtcNow);
+        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(factory), CancellationToken.None);
+        var persisted = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        persisted.BeginWeighing(3, DateTimeOffset.UtcNow);
+        await repository.TryCommitScaleRequestAsync(
+            persisted, persisted.Version - 1, 3, Cursor(factory), CancellationToken.None);
+        var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        weighing.ApplyWeightResult(
+            WeightJudgment.Evaluate(
+                weighing.Recipe.NominalPackedUnitWeightKg,
+                WeightPolicyV1.Create("WeightPolicy-V1", 5),
+                new WeightEvidence(10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow)),
+            10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow,
+            "WeightPolicy-V1", DateTimeOffset.UtcNow);
+        await repository.CommitWeightResultAsync(
+            weighing, weighing.Version - 1, Cursor(factory), CancellationToken.None);
+        var judged = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        judged.CompleteFromEvidence(WeightVerdict.Continue, 2, DateTimeOffset.UtcNow);
+        await repository.TryCommitCompletionEvidenceAsync(
+            judged, judged.Version - 1, null, 2, Cursor(factory), CancellationToken.None);
+        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
     }
 
     private static async Task SetAntiforgeryAsync(HttpClient client)

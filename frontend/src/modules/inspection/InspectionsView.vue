@@ -14,7 +14,13 @@ const error = ref<string | null>(null)
 const stageFilter = ref<BoxFlowStage | ''>('')
 let requestGeneration = 0
 
-const INACTIVE_STAGES: readonly BoxFlowStage[] = ['Weighed', 'RejectedNg', 'Blocked']
+const INACTIVE_STAGES: readonly BoxFlowStage[] = [
+  'Weighed',
+  'RejectedNg',
+  'RouteCommitted',
+  'Routed',
+  'Blocked',
+]
 
 const activeCount = computed(() => flows.value.filter((flow) => !INACTIVE_STAGES.includes(flow.stage)).length)
 
@@ -92,6 +98,9 @@ function message(cause: unknown, fallback: string): string {
             <option value="Judged">已判定（等待完成证据）</option>
             <option value="Weighed">合格完成</option>
             <option value="RejectedNg">NG</option>
+            <option value="Routing">分流中</option>
+            <option value="RouteCommitted">已定路由（等待证据）</option>
+            <option value="Routed">已分流</option>
             <option value="Blocked">阻断</option>
           </select></label
         >
@@ -112,6 +121,7 @@ function message(cause: unknown, fallback: string): string {
             <th>基准 (kg)</th>
             <th>偏差</th>
             <th>判定</th>
+            <th>路由</th>
             <th>策略版本</th>
             <th>阻断原因</th>
             <th>更新时间</th>
@@ -130,12 +140,13 @@ function message(cause: unknown, fallback: string): string {
               }}</span>
               <span v-else>—</span>
             </td>
+            <td class="mono">{{ flow.route ?? '—' }}</td>
             <td class="mono">{{ flow.policyVersion ?? 'Unconfigured' }}</td>
             <td :title="flow.blockDetail ?? undefined">{{ flow.blockedReason ?? '—' }}</td>
             <td class="mono">{{ flow.updatedAt }}</td>
           </tr>
           <tr v-if="!loading && flows.length === 0">
-            <td colspan="9" class="empty-state">尚无单箱流程</td>
+            <td colspan="10" class="empty-state">尚无单箱流程</td>
           </tr>
         </tbody>
       </table>

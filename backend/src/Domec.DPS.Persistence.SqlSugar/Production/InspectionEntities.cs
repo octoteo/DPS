@@ -20,6 +20,11 @@ internal sealed class BoxFlowEntity
     [SugarColumn(ColumnName = "qr_result_seq", IsNullable = true)] public long? QrResultSeq { get; set; }
     [SugarColumn(ColumnName = "scale_req_seq", IsNullable = true)] public long? ScaleReqSeq { get; set; }
     [SugarColumn(ColumnName = "weight_result_seq", IsNullable = true)] public long? WeightResultSeq { get; set; }
+    [SugarColumn(ColumnName = "routing_req_seq", IsNullable = true)] public long? RoutingReqSeq { get; set; }
+    [SugarColumn(ColumnName = "route", IsNullable = true)] public string? Route { get; set; }
+    [SugarColumn(ColumnName = "routing_policy_version", IsNullable = true)] public string? RoutingPolicyVersion { get; set; }
+    [SugarColumn(ColumnName = "route_result_seq", IsNullable = true)] public long? RouteResultSeq { get; set; }
+    [SugarColumn(ColumnName = "routed_at", IsNullable = true)] public string? RoutedAt { get; set; }
     [SugarColumn(ColumnName = "weight_kg", IsNullable = true)] public double? WeightKg { get; set; }
     [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
     [SugarColumn(ColumnName = "weight_quality")] public string WeightQuality { get; set; } = string.Empty;
@@ -49,6 +54,11 @@ internal sealed class BoxFlowEntity
         QrResultSeq = flow.QrResultSeq,
         ScaleReqSeq = flow.ScaleReqSeq,
         WeightResultSeq = flow.WeightResultSeq,
+        RoutingReqSeq = flow.RoutingReqSeq,
+        Route = flow.Route?.ToString(),
+        RoutingPolicyVersion = flow.RoutingPolicyVersion,
+        RouteResultSeq = flow.RouteResultSeq,
+        RoutedAt = flow.RoutedAt?.ToString("O"),
         WeightKg = flow.WeightKg is null ? null : (double)flow.WeightKg,
         WeightUnit = flow.WeightUnit,
         WeightQuality = flow.WeightQuality.ToString(),
@@ -78,6 +88,11 @@ internal sealed class BoxFlowEntity
         QrResultSeq,
         ScaleReqSeq,
         WeightResultSeq,
+        RoutingReqSeq,
+        Route is null ? null : Enum.Parse<PalletRoute>(Route, ignoreCase: false),
+        RoutingPolicyVersion,
+        RouteResultSeq,
+        ParseNullable(RoutedAt),
         (decimal?)WeightKg,
         WeightUnit,
         Enum.Parse<DeviceQuality>(WeightQuality, ignoreCase: false),

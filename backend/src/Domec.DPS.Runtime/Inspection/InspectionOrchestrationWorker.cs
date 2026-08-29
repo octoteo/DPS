@@ -28,6 +28,10 @@ internal sealed class InspectionOrchestrationWorker(
 
     private long? _pendingQrReqSeq;
 
+    private PendingRoutingRequest? _pendingRoutingRequest;
+
+    private sealed record PendingRoutingRequest(long Seq, string Barcode);
+
     private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -80,10 +84,17 @@ internal sealed class InspectionOrchestrationWorker(
         {
             if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
             {
+                // CAM-01（QR）与 CAM-02（Routing）共用 Trigger 操作，以载荷字段区分归属。
                 var payload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
                 if (payload is { QrReqSeq: >= 0 })
                 {
                     _pendingQrReqSeq = payload.QrReqSeq;
+                    return;
+                }
+                var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
+                if (routingPayload is { RoutingReqSeq: >= 0 } && !string.IsNullOrWhiteSpace(routingPayload.Barcode))
+                {
+                    _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode);
                 }
                 return;
             }
@@ -97,7 +108,6 @@ internal sealed class InspectionOrchestrationWorker(
             RuntimeLog.InspectionOrchestrationRetry(logger, "side-effect-observer", exception);
         }
     }
-
     /// <summary>启动扫描：把当前 PLC 握手点值作为信号重放，executor 端 Seq 游标负责去重。</summary>
     private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
@@ -119,6 +129,18 @@ internal sealed class InspectionOrchestrationWorker(
         {
             await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, done, stoppingToken).ConfigureAwait(false);
         }
+
+        var routingReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingReqSeq, stoppingToken).ConfigureAwait(false);
+        if (routingReqSeq.Value is long routingSeq && routingSeq >= 0 && routingReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitRoutingRequestSignalAsync(deviceIo, plc, routingSeq, stoppingToken).ConfigureAwait(false);
+        }
+
+        var routingDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneSeq, stoppingToken).ConfigureAwait(false);
+        if (routingDoneSeq.Value is long routingDone && routingDone >= 0 && routingDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitRoutingCompletionSignalAsync(deviceIo, plc, routingDone, stoppingToken).ConfigureAwait(false);
+        }
     }
 
     private async Task ObservePlcAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
@@ -129,10 +151,14 @@ internal sealed class InspectionOrchestrationWorker(
             PlcHandshakeProfile.Inspection.QrReqSeq.Key,
             PlcHandshakeProfile.Inspection.ScaleReqSeq.Key,
             PlcHandshakeProfile.Inspection.DoneSeq.Key,
+            PlcHandshakeProfile.Inspection.RoutingReqSeq.Key,
+            PlcHandshakeProfile.Inspection.RoutingDoneSeq.Key,
         };
         var lastQrSeq = -1L;
         var lastScaleSeq = -1L;
         var lastDoneSeq = -1L;
+        var lastRoutingSeq = -1L;
+        var lastRoutingDoneSeq = -1L;
         await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
         {
             var value = ToLong(change.Value);
@@ -156,11 +182,29 @@ internal sealed class InspectionOrchestrationWorker(
                     lastDoneSeq = value.Value;
                     await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
                     break;
+                case "Inspection.RoutingReqSeq" when value.Value > lastRoutingSeq:
+                    lastRoutingSeq = value.Value;
+                    await SubmitRoutingRequestSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.RoutingDoneSeq" when value.Value > lastRoutingDoneSeq:
+                    lastRoutingDoneSeq = value.Value;
+                    await SubmitRoutingCompletionSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
             }
         }
     }
 
     private async Task ObserveCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var tasks = new[]
+        {
+            ObserveQrCameraAsync(deviceIo, stoppingToken),
+            ObserveRoutingCameraAsync(deviceIo, stoppingToken),
+        };
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    private async Task ObserveQrCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var camera = new DeviceId(options.Value.CameraDeviceId);
         var keys = new[] { CodeReaderProfile.Data.LastCode.Key };
@@ -183,6 +227,58 @@ internal sealed class InspectionOrchestrationWorker(
                 SourceTimestamp: change.SourceTimestamp,
                 ObservedAt: change.ReceivedAt), stoppingToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task ObserveRoutingCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var camera = new DeviceId(options.Value.RoutingCameraDeviceId);
+        var keys = new[] { CodeReaderProfile.Data.LastCode.Key };
+        await foreach (var change in deviceIo.ObserveAsync(camera, keys, stoppingToken).ConfigureAwait(false))
+        {
+            var pending = _pendingRoutingRequest;
+            if (pending is null)
+            {
+                // 无在途 S2 触发的读码变化视为孤儿信号，不产生路由事实。
+                continue;
+            }
+            _pendingRoutingRequest = null;
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.RoutingResult,
+                pending.Seq,
+                Barcode: pending.Barcode,
+                Code: change.Value as string,
+                Quality: change.Quality.ToString(),
+                Freshness: change.Freshness.ToString(),
+                SourceTimestamp: change.SourceTimestamp,
+                ObservedAt: change.ReceivedAt), stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask SubmitRoutingRequestSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long routingReqSeq,
+        CancellationToken stoppingToken)
+    {
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingBarcode, stoppingToken).ConfigureAwait(false);
+        var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.RoutingRequest,
+            routingReqSeq,
+            Barcode: barcode), stoppingToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitRoutingCompletionSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long routingDoneSeq,
+        CancellationToken stoppingToken)
+    {
+        var routeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneRoute, stoppingToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.RoutingCompletionEvidence,
+            routingDoneSeq,
+            Decision: routeValue.Quality is Domain.Devices.DeviceQuality.Good ? routeValue.Value : null), stoppingToken).ConfigureAwait(false);
     }
 
     private async ValueTask SubmitScaleRequestSignalAsync(
@@ -278,6 +374,8 @@ internal sealed class InspectionOrchestrationWorker(
     };
 
     private sealed record CameraTriggerPayload(long QrReqSeq);
+
+    private sealed record RoutingTriggerPayload(long RoutingReqSeq, string? Barcode);
 
     private sealed record ScaleReadPayload(string? Barcode, long ScaleReqSeq);
 }

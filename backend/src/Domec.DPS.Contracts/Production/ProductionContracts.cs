@@ -185,6 +185,9 @@ public enum BoxFlowStage
     Judged,
     Weighed,
     RejectedNg,
+    Routing,
+    RouteCommitted,
+    Routed,
     Blocked,
 }
 
@@ -196,6 +199,11 @@ public enum BoxFlowBlockReason
     WeightBaselineMissing,
     ScaleResultUnknown,
     CompletionConflict,
+    RouteIdentityMismatch,
+    RouteReadFailed,
+    RoutePolicyUnconfigured,
+    RouteDomainUnavailable,
+    RouteCompletionConflict,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<WeightVerdict>))]
@@ -203,6 +211,13 @@ public enum WeightVerdict
 {
     Continue,
     Ng,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PalletRoute>))]
+public enum PalletRoute
+{
+    Upper,
+    Lower,
 }
 
 public sealed record BoxFlowResponse(
@@ -216,6 +231,11 @@ public sealed record BoxFlowResponse(
     long? QrResultSeq,
     long? ScaleReqSeq,
     long? WeightResultSeq,
+    long? RoutingReqSeq,
+    PalletRoute? Route,
+    string? RoutingPolicyVersion,
+    long? RouteResultSeq,
+    DateTimeOffset? RoutedAt,
     decimal? WeightKg,
     string? WeightUnit,
     string? WeightQuality,
@@ -245,6 +265,7 @@ public sealed record BoxFlowChanged(
     long Version,
     BoxFlowStage Stage,
     WeightVerdict? Verdict,
+    PalletRoute? Route,
     BoxFlowBlockReason? BlockedReason,
     DateTimeOffset ChangedAt);
 

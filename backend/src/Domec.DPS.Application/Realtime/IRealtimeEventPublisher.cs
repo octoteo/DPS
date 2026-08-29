@@ -90,6 +90,7 @@ public sealed record BoxFlowNotification(
     long Version,
     BoxFlowStage Stage,
     WeightVerdict? Verdict,
+    PalletRoute? Route,
     BoxFlowBlockReason? BlockedReason,
     DateTimeOffset OccurredAt,
     long SnapshotVersion,

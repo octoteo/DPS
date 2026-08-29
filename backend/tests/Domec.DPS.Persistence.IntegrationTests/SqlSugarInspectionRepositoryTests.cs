@@ -166,6 +166,68 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(1, page.Total);
     }
 
+    [Fact]
+    public async Task Routing_facts_commit_idempotently_and_persist_route_decision()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("BOX-ROUTE-0001", 3);
+        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
+
+        // Weighed → Routing：游标与流程同事务推进（RTE-001）。
+        var stored = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        stored.BeginWeighing(5, Now.AddMinutes(1));
+        await repository.TryCommitScaleRequestAsync(stored, 1, 5, Cursor(2), CancellationToken.None);
+        var weighed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        weighed.ApplyWeightResult(
+            WeightJudgment.Evaluate(weighed.Recipe.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
+            10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
+            "WeightPolicy-V1", Now.AddMinutes(2));
+        await repository.CommitWeightResultAsync(weighed, weighed.Version - 1, Cursor(3), CancellationToken.None);
+        var judged = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        judged.CompleteFromEvidence(WeightVerdict.Continue, 2, Now.AddMinutes(3));
+        await repository.TryCommitCompletionEvidenceAsync(judged, judged.Version - 1, null, 2, Cursor(4), CancellationToken.None);
+
+        var weighedFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.Weighed, weighedFlow.Stage);
+        weighedFlow.BeginRouting(7, Now.AddMinutes(4));
+        Assert.True(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(5), CancellationToken.None));
+        Assert.False(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(6), CancellationToken.None));
+
+        // 路由决策提交（RTE-003）：分配回写序号并持久化 RouteCommitted。
+        var routing = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.Routing, routing.Stage);
+        routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now.AddMinutes(5));
+        var routeResultSeq = await repository.CommitRouteDecisionAsync(routing, routing.Version - 1, Cursor(7), CancellationToken.None);
+        Assert.Equal(1, routeResultSeq);
+
+        // 路由完成证据（RTE-005）：证据一致才提交 Routed；同 Seq 幂等。
+        var committed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.RouteCommitted, committed.Stage);
+        Assert.Equal(PalletRoute.Upper, committed.Route);
+        committed.CompleteRouting(PalletRoute.Upper, 3, Now.AddMinutes(6));
+        Assert.True(await repository.TryCommitRoutingCompletionAsync(committed, committed.Version - 1, null, 3, Cursor(8), CancellationToken.None));
+        var routed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.Routed, routed.Stage);
+        Assert.Equal(routeResultSeq, routed.RouteResultSeq);
+        Assert.NotNull(routed.RoutedAt);
+        Assert.False(await repository.TryCommitRoutingCompletionAsync(null, null, null, 3, Cursor(9), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Routing_rejections_are_idempotent_per_seq_and_allocate_result_seqs()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var rejection = NewEvent(InspectionEventKinds.RouteIdentityMismatch, 6, "RouteIdentityMismatch");
+
+        var first = await repository.TryCommitRoutingRejectionAsync(rejection, Cursor(1), CancellationToken.None);
+        var second = await repository.TryCommitRoutingRejectionAsync(rejection, Cursor(2), CancellationToken.None);
+
+        Assert.True(first.Committed);
+        Assert.Equal(1, first.ResultSeq);
+        Assert.False(second.Committed);
+        Assert.Equal(first.ResultSeq, second.ResultSeq);
+    }
+
     private static BoxFlow NewFlow(string barcode, long qrReqSeq) =>
         BoxFlow.Create(barcode, null, ProductionSnapshot, qrReqSeq, Now);
 

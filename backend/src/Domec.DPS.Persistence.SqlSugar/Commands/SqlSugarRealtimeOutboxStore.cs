@@ -284,6 +284,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         if (string.IsNullOrWhiteSpace(payload.Barcode) ||
             !Enum.TryParse<BoxFlowStage>(payload.Stage, ignoreCase: false, out var stage) ||
             (payload.Verdict is not null && !Enum.TryParse<WeightVerdict>(payload.Verdict, ignoreCase: false, out _)) ||
+            (payload.Route is not null && !Enum.TryParse<PalletRoute>(payload.Route, ignoreCase: false, out _)) ||
             (payload.BlockedReason is not null && !Enum.TryParse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false, out _)) ||
             entity.SnapshotVersion is null ||
             entity.StreamSequence is null)
@@ -295,6 +296,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             payload.Version,
             stage,
             payload.Verdict is null ? null : Enum.Parse<WeightVerdict>(payload.Verdict, ignoreCase: false),
+            payload.Route is null ? null : Enum.Parse<PalletRoute>(payload.Route, ignoreCase: false),
             payload.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false),
             occurredAt,
             entity.SnapshotVersion.Value,
@@ -306,5 +308,6 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         long Version,
         string Stage,
         string? Verdict,
+        string? Route,
         string? BlockedReason);
 }

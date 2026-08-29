@@ -130,7 +130,16 @@ export interface PalletConfirmClearedPayload {
   plcResult: string
 }
 
-export type BoxFlowStage = 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
+export type BoxFlowStage =
+  | 'Identified'
+  | 'Weighing'
+  | 'Judged'
+  | 'Weighed'
+  | 'RejectedNg'
+  | 'Routing'
+  | 'RouteCommitted'
+  | 'Routed'
+  | 'Blocked'
 
 export type BoxFlowBlockReason =
   | 'WeightEvidenceInvalid'
@@ -138,8 +147,15 @@ export type BoxFlowBlockReason =
   | 'WeightBaselineMissing'
   | 'ScaleResultUnknown'
   | 'CompletionConflict'
+  | 'RouteIdentityMismatch'
+  | 'RouteReadFailed'
+  | 'RoutePolicyUnconfigured'
+  | 'RouteDomainUnavailable'
+  | 'RouteCompletionConflict'
 
 export type WeightVerdict = 'Continue' | 'Ng'
+
+export type PalletRoute = 'Upper' | 'Lower'
 
 export interface BoxFlow {
   barcode: string
@@ -152,6 +168,11 @@ export interface BoxFlow {
   qrResultSeq: number | null
   scaleReqSeq: number | null
   weightResultSeq: number | null
+  routingReqSeq: number | null
+  route: PalletRoute | null
+  routingPolicyVersion: string | null
+  routeResultSeq: number | null
+  routedAt: string | null
   weightKg: number | null
   weightUnit: string | null
   weightQuality: string

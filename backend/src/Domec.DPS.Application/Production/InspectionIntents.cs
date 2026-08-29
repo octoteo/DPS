@@ -13,9 +13,13 @@ public static class InspectionSignalKinds
     public const string ScaleRequest = "ScaleRequest";
     public const string ScaleResult = "ScaleResult";
     public const string CompletionEvidence = "CompletionEvidence";
+    public const string RoutingRequest = "RoutingRequest";
+    public const string RoutingResult = "RoutingResult";
+    public const string RoutingCompletionEvidence = "RoutingCompletionEvidence";
 
     public static bool IsValid(string kind) => kind is
-        QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence;
+        QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
+        RoutingRequest or RoutingResult or RoutingCompletionEvidence;
 }
 
 /// <summary>

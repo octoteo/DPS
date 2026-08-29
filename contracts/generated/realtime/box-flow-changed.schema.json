@@ -17,18 +17,22 @@
     "boxFlowChanged": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["barcode", "version", "stage", "verdict", "blockedReason", "changedAt"],
+      "required": ["barcode", "version", "stage", "verdict", "route", "blockedReason", "changedAt"],
       "properties": {
         "barcode": { "type": "string", "minLength": 1, "maxLength": 128 },
         "version": { "type": "integer", "minimum": 1 },
-        "stage": { "type": "string", "enum": ["Identified", "Weighing", "Judged", "Weighed", "RejectedNg", "Blocked"] },
+        "stage": { "type": "string", "enum": ["Identified", "Weighing", "Judged", "Weighed", "RejectedNg", "Routing", "RouteCommitted", "Routed", "Blocked"] },
         "verdict": {
           "type": ["string", "null"],
           "enum": ["Continue", "Ng", null]
         },
+        "route": {
+          "type": ["string", "null"],
+          "enum": ["Upper", "Lower", null]
+        },
         "blockedReason": {
           "type": ["string", "null"],
-          "enum": ["WeightEvidenceInvalid", "WeightPolicyUnconfigured", "WeightBaselineMissing", "ScaleResultUnknown", "CompletionConflict", null]
+          "enum": ["WeightEvidenceInvalid", "WeightPolicyUnconfigured", "WeightBaselineMissing", "ScaleResultUnknown", "CompletionConflict", "RouteIdentityMismatch", "RouteReadFailed", "RoutePolicyUnconfigured", "RouteDomainUnavailable", "RouteCompletionConflict", null]
         },
         "changedAt": { "type": "string", "format": "date-time" }
       }

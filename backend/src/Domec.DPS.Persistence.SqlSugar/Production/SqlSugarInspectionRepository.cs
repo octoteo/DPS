@@ -17,6 +17,9 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     private const string QrResultCursor = InspectionSeqCursors.QrResult;
     private const string WeightResultCursor = InspectionSeqCursors.WeightResult;
     private const string DoneEvidenceCursor = InspectionSeqCursors.DoneEvidence;
+    private const string RoutingRequestCursor = InspectionSeqCursors.RoutingRequest;
+    private const string RoutingResultCursor = InspectionSeqCursors.RoutingResult;
+    private const string RoutingDoneCursor = InspectionSeqCursors.RoutingDone;
 
     public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
     {
@@ -273,6 +276,133 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             flow is null ? null : BoxFlowChangedOutbox(flow, cursor)));
     }
 
+    public ValueTask<bool> TryCommitRoutingRequestAsync(
+        BoxFlow flow,
+        long expectedVersion,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Inspection routing request transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(RoutingRequestCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var updated = database.Updateable(entity)
+                    .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor)));
+    }
+
+    public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(
+        InspectionEvent inspectionEvent,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long resultSeq = 0;
+        var result = ExecuteAtomic(
+            "Inspection routing rejection transaction failed.",
+            () =>
+            {
+                var existing = database.Queryable<InspectionEventEntity>()
+                    .Where(item => item.Kind == inspectionEvent.Kind && item.Seq == inspectionEvent.Seq)
+                    .First();
+                if (existing is not null)
+                {
+                    resultSeq = existing.ResultSeq ?? 0;
+                    return false;
+                }
+                resultSeq = AllocateResultSeq(RoutingResultCursor);
+                InsertEvent(inspectionEvent, resultSeq);
+                return true;
+            },
+            null);
+        return ValueTask.FromResult(new InspectionRejectionCommit(result, resultSeq));
+    }
+
+    public ValueTask<long> CommitRouteDecisionAsync(
+        BoxFlow flow,
+        long expectedVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long resultSeq = 0;
+        ExecuteAtomic(
+            "BoxFlow route decision transaction failed.",
+            () =>
+            {
+                resultSeq = AllocateResultSeq(RoutingResultCursor);
+                flow.MarkRouteResultSeqAllocated(resultSeq);
+                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var updated = database.Updateable(entity)
+                    .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor));
+        return ValueTask.FromResult(resultSeq);
+    }
+
+    public ValueTask<bool> TryCommitRoutingCompletionAsync(
+        BoxFlow? flow,
+        long? expectedVersion,
+        InspectionEvent? inspectionEvent,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Inspection routing completion transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(RoutingDoneCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                if (flow is not null)
+                {
+                    var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                    var updated = database.Updateable(entity)
+                        .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
+                        .ExecuteCommand();
+                    if (updated != 1)
+                    {
+                        throw new DomainRuleException(
+                            "BoxFlowVersionConflict",
+                            $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                    }
+                }
+                if (inspectionEvent is not null)
+                {
+                    InsertEvent(inspectionEvent);
+                }
+                return true;
+            },
+            flow is null ? null : BoxFlowChangedOutbox(flow, cursor)));
+    }
+
     private int AdvanceCursor(string cursorKey, long seq, string now)
     {
         var updated = database.Updateable<InspectionSeqCursorEntity>()
@@ -385,6 +515,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             flow.Version,
             stage = flow.Stage.ToString(),
             verdict = flow.Verdict?.ToString(),
+            route = flow.Route?.ToString(),
             blockedReason = flow.BlockedReason?.ToString(),
         }, JsonOptions),
         OccurredAt = flow.UpdatedAt.ToString("O"),

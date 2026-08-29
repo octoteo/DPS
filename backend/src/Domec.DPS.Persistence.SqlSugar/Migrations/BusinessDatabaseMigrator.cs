@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0010";
+    public const string CurrentVersion = "0011";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -117,8 +117,10 @@ internal sealed class BusinessDatabaseMigrator(
             ],
             ["box_flows"] =
             [
+                // 列序与 0011 重建后的实际 schema 一致（S2 路由列位于称重列之后）。
                 "barcode", "batch_id", "recipe_version_id", "recipe_snapshot_json", "stage", "version",
                 "qr_req_seq", "qr_result_seq", "scale_req_seq", "weight_result_seq",
+                "routing_req_seq", "route", "routing_policy_version", "route_result_seq", "routed_at",
                 "weight_kg", "weight_unit", "weight_quality", "weight_freshness", "weight_stable",
                 "weight_observed_at", "policy_version", "deviation_kg", "deviation_percent",
                 "verdict", "judgment_reason", "blocked_reason", "block_detail",
@@ -624,7 +626,7 @@ internal sealed class BusinessDatabaseMigrator(
             FROM station_number;
             """),
         new(
-            CurrentVersion,
+            "0010",
             "Add S1 box flow inspection runtime",
             """
             CREATE TABLE IF NOT EXISTS box_flows (
@@ -682,6 +684,72 @@ internal sealed class BusinessDatabaseMigrator(
                 last_seq INTEGER NOT NULL CHECK (last_seq >= 0),
                 updated_at TEXT NOT NULL
             );
+            """),
+        new(
+            CurrentVersion,
+            "Add S2 routing facts and stages to box flows",
+            """
+            -- SQLite 不能修改 CHECK 约束：按标准 12 步流程重建 box_flows，
+            -- 放宽 stage 域并追加 S2 路由事实列。
+            CREATE TABLE box_flows_new (
+                barcode TEXT NOT NULL PRIMARY KEY,
+                batch_id TEXT NULL,
+                recipe_version_id TEXT NOT NULL,
+                recipe_snapshot_json TEXT NOT NULL,
+                stage TEXT NOT NULL CHECK (stage IN ('Identified', 'Weighing', 'Judged', 'Weighed', 'RejectedNg', 'Routing', 'RouteCommitted', 'Routed', 'Blocked')),
+                version INTEGER NOT NULL CHECK (version >= 1),
+                qr_req_seq INTEGER NOT NULL CHECK (qr_req_seq >= 0),
+                qr_result_seq INTEGER NULL,
+                scale_req_seq INTEGER NULL,
+                weight_result_seq INTEGER NULL,
+                routing_req_seq INTEGER NULL,
+                route TEXT NULL CHECK (route IN ('Upper', 'Lower')),
+                routing_policy_version TEXT NULL,
+                route_result_seq INTEGER NULL,
+                routed_at TEXT NULL,
+                weight_kg REAL NULL,
+                weight_unit TEXT NULL,
+                weight_quality TEXT NOT NULL CHECK (weight_quality IN ('Unknown', 'Good', 'Uncertain', 'Bad', 'Stale')),
+                weight_freshness TEXT NOT NULL CHECK (weight_freshness IN ('Unknown', 'Fresh', 'Aging', 'Stale')),
+                weight_stable INTEGER NOT NULL CHECK (weight_stable IN (0, 1)),
+                weight_observed_at TEXT NULL,
+                policy_version TEXT NULL,
+                deviation_kg REAL NULL,
+                deviation_percent REAL NULL,
+                verdict TEXT NULL CHECK (verdict IN ('Continue', 'Ng')),
+                judgment_reason TEXT NULL,
+                blocked_reason TEXT NULL CHECK (blocked_reason IN ('WeightEvidenceInvalid', 'WeightPolicyUnconfigured', 'WeightBaselineMissing', 'ScaleResultUnknown', 'CompletionConflict', 'RouteIdentityMismatch', 'RouteReadFailed', 'RoutePolicyUnconfigured', 'RouteDomainUnavailable', 'RouteCompletionConflict')),
+                block_detail TEXT NULL,
+                identified_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                ended_at TEXT NULL,
+                FOREIGN KEY (batch_id) REFERENCES batches(batch_id)
+            );
+
+            INSERT INTO box_flows_new (
+                barcode, batch_id, recipe_version_id, recipe_snapshot_json, stage, version,
+                qr_req_seq, qr_result_seq, scale_req_seq, weight_result_seq,
+                routing_req_seq, route, routing_policy_version, route_result_seq, routed_at,
+                weight_kg, weight_unit, weight_quality, weight_freshness, weight_stable,
+                weight_observed_at, policy_version, deviation_kg, deviation_percent,
+                verdict, judgment_reason, blocked_reason, block_detail,
+                identified_at, updated_at, ended_at)
+            SELECT
+                barcode, batch_id, recipe_version_id, recipe_snapshot_json, stage, version,
+                qr_req_seq, qr_result_seq, scale_req_seq, weight_result_seq,
+                NULL, NULL, NULL, NULL, NULL,
+                weight_kg, weight_unit, weight_quality, weight_freshness, weight_stable,
+                weight_observed_at, policy_version, deviation_kg, deviation_percent,
+                verdict, judgment_reason, blocked_reason, block_detail,
+                identified_at, updated_at, ended_at
+            FROM box_flows;
+
+            DROP TABLE box_flows;
+
+            ALTER TABLE box_flows_new RENAME TO box_flows;
+
+            CREATE INDEX IF NOT EXISTS ix_box_flows_stage_updated
+            ON box_flows(stage, updated_at DESC, barcode DESC);
             """),
     ];
 

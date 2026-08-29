@@ -116,6 +116,7 @@ describe('runtime Contract validation', () => {
           version: 3,
           stage: 'Weighed',
           verdict: 'Continue',
+          route: 'Upper',
           blockedReason: null,
           changedAt: metadata.occurredAt,
         },

@@ -1645,6 +1645,11 @@
           "WeightBaselineMissing",
           "ScaleResultUnknown",
           "CompletionConflict",
+          "RouteIdentityMismatch",
+          "RouteReadFailed",
+          "RoutePolicyUnconfigured",
+          "RouteDomainUnavailable",
+          "RouteCompletionConflict",
           null
         ]
       },
@@ -1701,6 +1706,11 @@
           "qrResultSeq",
           "scaleReqSeq",
           "weightResultSeq",
+          "routingReqSeq",
+          "route",
+          "routingPolicyVersion",
+          "routeResultSeq",
+          "routedAt",
           "weightKg",
           "weightUnit",
           "weightQuality",
@@ -1783,6 +1793,47 @@
               "string"
             ],
             "format": "int64"
+          },
+          "routingReqSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "route": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PalletRoute"
+              }
+            ]
+          },
+          "routingPolicyVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "routeResultSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "routedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           },
           "weightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -1910,6 +1961,9 @@
           "Judged",
           "Weighed",
           "RejectedNg",
+          "Routing",
+          "RouteCommitted",
+          "Routed",
           "Blocked"
         ]
       },
@@ -4153,6 +4207,13 @@
             "type": "string"
           }
         }
+      },
+      "PalletRoute": {
+        "enum": [
+          "Upper",
+          "Lower",
+          null
+        ]
       },
       "PalletSpecificationSnapshotResponse": {
         "required": [

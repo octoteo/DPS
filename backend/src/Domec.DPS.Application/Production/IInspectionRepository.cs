@@ -37,6 +37,9 @@ public static class InspectionEventKinds
     public const string ScaleIdentityMismatch = "ScaleIdentityMismatch";
     public const string OrphanScaleResult = "OrphanScaleResult";
     public const string OrphanCompletionEvidence = "OrphanCompletionEvidence";
+    public const string RouteIdentityMismatch = "RouteIdentityMismatch";
+    public const string RouteReadFailed = "RouteReadFailed";
+    public const string OrphanRoutingEvidence = "OrphanRoutingEvidence";
 }
 
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
@@ -49,6 +52,9 @@ public static class InspectionSeqCursors
     public const string QrResult = "qr-result";
     public const string WeightResult = "weight-result";
     public const string DoneEvidence = "done-evidence";
+    public const string RoutingRequest = "routing-request";
+    public const string RoutingResult = "routing-result";
+    public const string RoutingDone = "routing-done";
 }
 
 /// <summary>
@@ -91,6 +97,22 @@ public interface IInspectionRepository
     /// <summary>消费 PLC 完成证据（INS-007）：推进 Done 游标，可选更新流程终态，可选登记孤儿证据事件。</summary>
     ValueTask<bool> TryCommitCompletionEvidenceAsync(
         BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>推进 S2 到位游标并把流程推进到 Routing；重复 Seq 返回 false。</summary>
+    ValueTask<bool> TryCommitRoutingRequestAsync(
+        BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>登记 S2 拒绝并分配回写结果序号；同一 Seq 幂等。</summary>
+    ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(
+        InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>提交路由决策事实（Tx A），分配路由回写结果序号并持久化流程。</summary>
+    ValueTask<long> CommitRouteDecisionAsync(
+        BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>消费 PLC 分流完成证据（RTE-005）：推进 RoutingDone 游标，可选更新流程终态。</summary>
+    ValueTask<bool> TryCommitRoutingCompletionAsync(
+        BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -99,4 +121,12 @@ public interface IInspectionRepository
 public interface IWeightJudgmentPolicyProvider
 {
     ValueTask<WeightPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 版本化 S2 路由策略端口（SITE-005）。未配置时返回 null，路由判定 fail-closed。
+/// </summary>
+public interface IRoutingPolicyProvider
+{
+    ValueTask<RoutingPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken);
 }

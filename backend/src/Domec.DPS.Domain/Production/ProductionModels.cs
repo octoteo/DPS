@@ -37,6 +37,9 @@ public enum BoxFlowStage
     Judged,
     Weighed,
     RejectedNg,
+    Routing,
+    RouteCommitted,
+    Routed,
     Blocked,
 }
 
@@ -47,6 +50,11 @@ public enum BoxFlowBlockReason
     WeightBaselineMissing,
     ScaleResultUnknown,
     CompletionConflict,
+    RouteIdentityMismatch,
+    RouteReadFailed,
+    RoutePolicyUnconfigured,
+    RouteDomainUnavailable,
+    RouteCompletionConflict,
 }
 
 public sealed record PalletPositionSnapshot(
