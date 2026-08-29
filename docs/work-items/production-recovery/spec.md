@@ -2,7 +2,7 @@
 documentId: DPS-WI-PRODUCTION-RECOVERY
 title: 生产恢复运行时（RecoveryCase 与对账处置）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
