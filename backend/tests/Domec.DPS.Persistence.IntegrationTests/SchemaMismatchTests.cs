@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0014", exception.Message);
+        Assert.Contains("current is 0015", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0014 schema", exception.Message);
+        Assert.Contains("does not match the required 0015 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -124,7 +124,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
     public async Task MigrateAsync_UpgradesLegacySchemaToCurrentVersion()
     {
         var dbPath = await CreateLegacySchemaDatabaseAsync();
-        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0014");
+        var historicalChecksums = await ReadChecksumsAsync(dbPath, "0015");
 
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
@@ -134,6 +134,13 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
 
         // 升级后 ValidateAsync 必须通过（对应 Server 切回 ValidateOnly 模式后能正常启动 Operational Runtime）。
         await migrator.ValidateAsync(CancellationToken.None);
+
+        // 升级不得改写既有历史记录：旧迁移的 checksum 原样保留。
+        var checksumsAfterUpgrade = await ReadChecksumsAsync(dbPath, "0015");
+        foreach (var (version, checksum) in historicalChecksums)
+        {
+            Assert.Equal(checksum, checksumsAfterUpgrade[version]);
+        }
 
         // 升级后的表必须存在且结构正确。
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_capability_active_scope"));
@@ -147,9 +154,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_batches_single_active"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallet_cycles_station_started"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_sequence"));
-        Assert.Equal(
-            historicalChecksums.ToArray(),
-            (await ReadChecksumsAsync(dbPath, "0014")).ToArray());
+        // 0015 撤销了 placement_id 在层间复用导致的唯一约束（码放身份以 global_sequence 为准）。
+        Assert.Equal(0, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_placement"));
     }
 
     [Fact]
@@ -161,8 +167,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
-        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0014"）。
-        const string currentVersion = "0014";
+        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0015"）。
+        const string currentVersion = "0015";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -185,8 +191,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0014）。
-            Assert.Equal(14, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0015）。
+            Assert.Equal(15, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -196,14 +202,14 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(14, rowCountAfterRemigrate);
+            Assert.Equal(15, rowCountAfterRemigrate);
         }
     }
 
     /// <summary>
     /// 创建一个停留在 0011 版本的"旧 Schema"数据库：
-    /// 先 Migrate 到当前版本（0012），然后回退——删除 0014 引入的租约与策略表，
-    /// 并从 schema_history 中删除 0012 记录。
+    /// 先 Migrate 到当前版本（0015），然后回退——删除 0014 引入的租约与策略表，
+    /// 并从 schema_history 中删除 0014 记录。
     /// 这模拟了升级前已部署但尚未应用 0014 迁移的现场数据库。
     /// </summary>
     private async Task<string> CreateLegacySchemaDatabaseAsync()

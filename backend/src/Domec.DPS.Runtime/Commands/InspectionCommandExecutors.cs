@@ -798,7 +798,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var station = await productionRepository.FindPalletStationAsync(task.PalletStationId, cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("PalletStationNotFound", $"PalletStation '{task.PalletStationId}' was not found.");
         var expectedStationVersion = station.StateVersion;
+        // Place Done 成功证据：任务进入 Done 终态（PLZ-004），否则机器人永久占用（PLZ-003/004）。
+        task.MarkDone(UtcNow());
         station.RecordPlacement(task.GlobalSequence, UtcNow(), expectedStationVersion);
+        // PLZ-007：码放事实与流程终点同事务落库，BoxFlow 进入 Placed 终态。
+        flow.MarkPlaced(UtcNow());
         var placed = await inspectionRepository.TryCommitPlaceDoneAsync(
             task, expectedTaskVersion,
             station, expectedStationVersion,

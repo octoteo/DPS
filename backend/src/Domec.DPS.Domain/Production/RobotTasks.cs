@@ -80,7 +80,13 @@ public sealed class PickTask
 
     public void MarkFailed(string detail, DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Executing);
+        // R8 恢复语义：Unknown 任务经 Recovery 处置可确认为 Failed（Submitted 仍不可直接 Failed）。
+        if (Status is not (RobotTaskStatus.Executing or RobotTaskStatus.Unknown))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PickTask '{Id}' is {Status}, expected Executing or Unknown.");
+        }
         Status = RobotTaskStatus.Failed;
         FailureDetail = detail;
         FinishedAt = now;
@@ -229,7 +235,13 @@ public sealed class PlaceTask
 
     public void MarkFailed(string detail, DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Executing);
+        // R8 恢复语义：Unknown 任务经 Recovery 处置可确认为 Failed（Submitted 仍不可直接 Failed）。
+        if (Status is not (RobotTaskStatus.Executing or RobotTaskStatus.Unknown))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PlaceTask '{Id}' is {Status}, expected Executing or Unknown.");
+        }
         Status = RobotTaskStatus.Failed;
         FailureDetail = detail;
         FinishedAt = now;

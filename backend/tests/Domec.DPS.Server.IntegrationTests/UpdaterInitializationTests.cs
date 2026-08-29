@@ -41,7 +41,7 @@ public sealed class UpdaterInitializationTests : IDisposable
         var identityDatabase = Path.Combine(dataRoot, "identity.db");
         Assert.True(File.Exists(dpsDatabase));
         Assert.True(File.Exists(identityDatabase));
-        Assert.Equal("0014", await ScalarAsync(
+        Assert.Equal("0015", await ScalarAsync(
             dpsDatabase,
             "SELECT MAX(version) FROM schema_history;"));
         Assert.Equal("1", await ScalarAsync(

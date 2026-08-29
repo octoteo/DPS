@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0014";
+    public const string CurrentVersion = "0015";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -197,7 +197,6 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_pallet_cycles_station_started",
         "ix_pallet_cycles_batch",
         "ux_pallet_placements_cycle_sequence",
-        "ux_pallet_placements_cycle_placement",
         "ix_box_flows_stage_updated",
         "ux_inspection_events_kind_seq",
         "ix_inspection_events_occurred",
@@ -864,7 +863,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON recovery_cases(status, updated_at DESC, case_id DESC);
             """),
         new(
-            CurrentVersion,
+            "0014",
             "Add control lease and remote control policy",
             """
             CREATE TABLE IF NOT EXISTS control_leases (
@@ -893,6 +892,12 @@ internal sealed class BusinessDatabaseMigrator(
 
             INSERT OR IGNORE INTO remote_control_policy (id, enabled, changed_by, changed_at, version)
             VALUES (1, 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 1);
+            """),
+        new(
+            "0015",
+            "Drop pallet placement id uniqueness (pattern repeats share placement ids across layers)",
+            """
+            DROP INDEX IF EXISTS ux_pallet_placements_cycle_placement;
             """),
     ];
 

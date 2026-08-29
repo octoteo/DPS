@@ -12,6 +12,10 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    // SqlSugar 对括号包裹的 OR 组翻译不可靠：机器人任务状态过滤统一用 In() 表达。
+    private static readonly string[] ActiveRobotTaskStatuses = ["Submitted", "Executing"];
+    private static readonly string[] UnfinishedRobotTaskStatuses = ["Planned", "Submitted", "Executing", "Unknown"];
+
     private const string QrRequestCursor = InspectionSeqCursors.QrRequest;
     private const string ScaleRequestCursor = InspectionSeqCursors.ScaleRequest;
     private const string QrResultCursor = InspectionSeqCursors.QrResult;
@@ -456,12 +460,12 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     {
         cancellationToken.ThrowIfCancellationRequested();
         var pickUnfinished = database.Queryable<PickTaskEntity>()
-            .Where(item => item.RobotId == robotId &&
-                (item.Status == "Planned" || item.Status == "Submitted" || item.Status == "Executing" || item.Status == "Unknown"))
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, UnfinishedRobotTaskStatuses)
             .Any();
         var placeUnfinished = database.Queryable<PlaceTaskEntity>()
-            .Where(item => item.RobotId == robotId &&
-                (item.Status == "Planned" || item.Status == "Submitted" || item.Status == "Executing" || item.Status == "Unknown"))
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, UnfinishedRobotTaskStatuses)
             .Any();
         return ValueTask.FromResult(pickUnfinished || placeUnfinished);
     }
@@ -470,8 +474,8 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     {
         cancellationToken.ThrowIfCancellationRequested();
         var entity = database.Queryable<PickTaskEntity>()
-            .Where(item => item.RobotId == robotId &&
-                (item.Status == "Submitted" || item.Status == "Executing"))
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, ActiveRobotTaskStatuses)
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .First();
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
@@ -568,8 +572,8 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     {
         cancellationToken.ThrowIfCancellationRequested();
         var entity = database.Queryable<PlaceTaskEntity>()
-            .Where(item => item.RobotId == robotId &&
-                (item.Status == "Submitted" || item.Status == "Executing"))
+            .Where(item => item.RobotId == robotId)
+            .In(item => item.Status, ActiveRobotTaskStatuses)
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .First();
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
@@ -644,6 +648,17 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 var cycle = station.CurrentCycle
                     ?? throw new DomainRuleException("PalletCycleRequired", "PalletStation has no current cycle.");
                 PersistCyclePlacements(cycle);
+                // 周期完成状态（Completed/ForceEnded 等）必须与工位事实同事务落库，避免重启对账读到 Active 旧投影。
+                var cycleIdText = cycle.Id.ToString("D");
+                var updatedCycle = database.Updateable(PalletCycleEntity.FromDomain(cycle, JsonOptions))
+                    .Where(current => current.PalletCycleId == cycleIdText)
+                    .ExecuteCommand();
+                if (updatedCycle != 1)
+                {
+                    throw new DomainRuleException(
+                        "PalletCycleVersionConflict",
+                        $"PalletCycle '{cycle.Id}' could not be persisted on placement.");
+                }
                 var flowEntity = BoxFlowEntity.FromDomain(flow, JsonOptions);
                 var updatedFlow = database.Updateable(flowEntity)
                     .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
