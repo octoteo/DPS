@@ -27,6 +27,7 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
+import type { Batch, BatchSummary, PalletStation } from '@/contracts/production'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
 import { PERMISSIONS } from '@/security/permissions'
@@ -355,6 +356,39 @@ class SimulatorQuery implements QueryPort {
           placements: structuredClone(recipeVersions[0]?.patterns[0]?.placements ?? []),
         },
       ],
+    })
+  }
+
+  batches(): Promise<PagedResult<BatchSummary>> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  batch(): Promise<Batch> {
+    return Promise.reject(new Error('BatchNotFound'))
+  }
+
+  palletStations(): Promise<PalletStation[]> {
+    return Promise.resolve(
+      Array.from({ length: 20 }, (_, index) => {
+        const stationNumber = String(index + 1).padStart(2, '0')
+        return {
+          palletStationId: `P${stationNumber}`,
+          state: 'Empty' as const,
+          stateVersion: 1,
+          currentCycle: null,
+          blockedReason: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }
+      }),
+    )
+  }
+
+  palletStation(palletStationId: string): Promise<PalletStation> {
+    return this.palletStations().then((items) => {
+      const station = items.find((item) => item.palletStationId === palletStationId)
+      if (!station) throw new Error('PalletStationNotFound')
+      return station
     })
   }
 

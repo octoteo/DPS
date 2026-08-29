@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
@@ -85,6 +86,17 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, RecipeSaveDraftCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RecipeCreateRevisionCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RecipePublishCommandExecutor>();
+        return services;
+    }
+
+    public static IServiceCollection AddDpsProductionRuntime(this IServiceCollection services)
+    {
+        services.AddSingleton<ICommandExecutor, BatchCreateCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BatchStartCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BatchCompleteCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletStartCycleCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletRequestClearCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();
         return services;
     }
 }

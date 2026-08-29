@@ -27,6 +27,33 @@ const TYPE_MAPPING = [
   },
   { handWritten: 'RecipePublishPayload', openApi: 'RecipePublishPayload', source: 'domain.ts' },
   { handWritten: 'AutoLayoutResponse', openApi: 'AutoLayoutResponse', source: 'domain.ts' },
+  {
+    handWritten: 'RecipeProductionSnapshot',
+    openApi: 'RecipeProductionSnapshotResponse',
+    source: 'production.ts',
+  },
+  { handWritten: 'BatchSummary', openApi: 'BatchSummaryResponse', source: 'production.ts' },
+  { handWritten: 'Batch', openApi: 'BatchResponse', source: 'production.ts' },
+  { handWritten: 'PalletCycle', openApi: 'PalletCycleResponse', source: 'production.ts' },
+  { handWritten: 'PalletStation', openApi: 'PalletStationResponse', source: 'production.ts' },
+  { handWritten: 'BatchCreatePayload', openApi: 'BatchCreatePayload', source: 'production.ts' },
+  { handWritten: 'BatchStartPayload', openApi: 'BatchStartPayload', source: 'production.ts' },
+  { handWritten: 'BatchCompletePayload', openApi: 'BatchCompletePayload', source: 'production.ts' },
+  {
+    handWritten: 'PalletStartCyclePayload',
+    openApi: 'PalletStartCyclePayload',
+    source: 'production.ts',
+  },
+  {
+    handWritten: 'PalletRequestClearPayload',
+    openApi: 'PalletRequestClearPayload',
+    source: 'production.ts',
+  },
+  {
+    handWritten: 'PalletConfirmClearedPayload',
+    openApi: 'PalletConfirmClearedPayload',
+    source: 'production.ts',
+  },
   { handWritten: 'CommandRequest', openApi: 'CommandRequest', source: 'commands.ts' },
   { handWritten: 'CommandReceipt', openApi: 'CommandAcceptedResponse', source: 'commands.ts' },
   { handWritten: 'CommandStatus', openApi: 'CommandStatusResponse', source: 'commands.ts' },
@@ -176,6 +203,7 @@ async function loadHandWrittenSources() {
     'auth.ts',
     'common.ts',
     'observability.ts',
+    'production.ts',
   ]
   const sources = {}
   for (const file of files) {

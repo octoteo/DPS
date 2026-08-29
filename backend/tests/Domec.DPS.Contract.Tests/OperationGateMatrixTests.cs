@@ -96,7 +96,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(9, active.Count);
+        Assert.Equal(15, active.Count);
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
         Assert.Contains(CommandTypes.MaterialSave, active.Keys);
         Assert.Contains(CommandTypes.CapabilitySaveDraft, active.Keys);
@@ -106,6 +106,12 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.RecipeSaveDraft, active.Keys);
         Assert.Contains(CommandTypes.RecipeCreateRevision, active.Keys);
         Assert.Contains(CommandTypes.RecipePublish, active.Keys);
+        Assert.Contains(CommandTypes.BatchCreate, active.Keys);
+        Assert.Contains(CommandTypes.BatchStart, active.Keys);
+        Assert.Contains(CommandTypes.BatchComplete, active.Keys);
+        Assert.Contains(CommandTypes.PalletStartCycle, active.Keys);
+        Assert.Contains(CommandTypes.PalletRequestClear, active.Keys);
+        Assert.Contains(CommandTypes.PalletConfirmCleared, active.Keys);
     }
 
     [Fact]

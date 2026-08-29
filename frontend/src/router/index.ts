@@ -58,8 +58,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/batches',
-    component: () => import('@/modules/common/ProjectionTableView.vue'),
-    props: { module: 'batches' },
+    component: () => import('@/modules/batches/BatchesView.vue'),
     meta: accessMeta('/batches', '批次'),
   },
   {

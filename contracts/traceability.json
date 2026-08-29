@@ -61,8 +61,26 @@
       "id": "TRACE-BATCH-PALLET",
       "requirementIds": ["BAT-001..003", "PAL-001..009"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Persistence.SqlSugar"],
-      "verificationEvidence": ["backend/tests"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Production",
+        "backend/src/Domec.DPS.Application/Production",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production",
+        "backend/src/Domec.DPS.Runtime/Commands/BatchPalletCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
+        "backend/src/Domec.DPS.Contracts/Production",
+        "contracts/generated/realtime/batch-changed.schema.json",
+        "contracts/generated/realtime/pallet-station-changed.schema.json",
+        "frontend/src/modules/batches",
+        "frontend/src/modules/pallets"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/BatchPalletRuntimeTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/ProductionContractTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/ProductionApiTests.cs",
+        "frontend/tests/component/production-views.spec.ts",
+        "docs/work-items/batch-pallet-runtime"
+      ],
       "tbcIds": ["SITE-006", "SITE-009"],
       "status": "BlockedTbc"
     },

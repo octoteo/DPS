@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 79
+// Schemas: 97
 
 export type paths = {
   '/api/v1/materials': {
@@ -1102,6 +1102,234 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/batches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          status?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BatchPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/batches/{batchId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          batchId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BatchResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pallet-stations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletStationPageResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pallet-stations/{palletStationId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          palletStationId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletStationResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -1131,6 +1359,81 @@ export type components = {
       /** Format: int64 */
       packagingMaterialVersion: number | string
       candidates: components['schemas']['AutoLayoutCandidateResponse'][]
+    }
+    BatchCompletePayload: {
+      /** Format: uuid */
+      batchId: string
+    }
+    BatchCreatePayload: {
+      code: string
+      /** Format: uuid */
+      recipeVersionId: string
+      /** Format: int32 */
+      plannedQuantity: number | string
+      source: string
+    }
+    BatchPageResponse: {
+      items: components['schemas']['BatchSummaryResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    BatchResponse: {
+      /** Format: uuid */
+      batchId: string
+      code: string
+      recipe: components['schemas']['RecipeProductionSnapshotResponse']
+      /** Format: int32 */
+      plannedQuantity: number | string
+      /** Format: int32 */
+      actualQuantity: number | string
+      source: string
+      status: components['schemas']['BatchStatus']
+      createdBy: string
+      startedBy: null | string
+      completedBy: null | string
+      completionReason: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      startedAt: null | string
+      /** Format: date-time */
+      completedAt: null | string
+    }
+    BatchStartPayload: {
+      /** Format: uuid */
+      batchId: string
+    }
+    /** @enum {unknown} */
+    BatchStatus: 'Planned' | 'Active' | 'Completed' | 'Cancelled'
+    BatchSummaryResponse: {
+      /** Format: uuid */
+      batchId: string
+      code: string
+      recipe: components['schemas']['RecipeProductionSnapshotResponse']
+      /** Format: int32 */
+      plannedQuantity: number | string
+      /** Format: int32 */
+      actualQuantity: number | string
+      source: string
+      status: components['schemas']['BatchStatus']
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      startedAt: null | string
+      /** Format: date-time */
+      completedAt: null | string
     }
     BootstrapResponse: {
       apiContractVersion: string
@@ -1632,6 +1935,76 @@ export type components = {
       heightMm: number | string
       enabledForPalletizing: boolean
     }
+    PalletConfirmClearedPayload: {
+      palletStationId: string
+      physicalPalletAbsentConfirmed: boolean
+      plcResult: string
+    }
+    PalletCycleResponse: {
+      /** Format: uuid */
+      palletCycleId: string
+      palletStationId: string
+      /** Format: uuid */
+      batchId: null | string
+      /** Format: uuid */
+      recipeVersionId: string
+      recipe: components['schemas']['RecipeProductionSnapshotResponse']
+      status: components['schemas']['PalletCycleStatus']
+      /** Format: int32 */
+      totalPlacedCount: number | string
+      /** Format: int32 */
+      currentLayer: number | string
+      /** Format: int32 */
+      currentLayerCount: number | string
+      placements: components['schemas']['PalletPlacementResponse'][]
+      startedBy: string
+      clearReason: null | string
+      clearedBy: null | string
+      clearDeviceResult: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      startedAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      endedAt: null | string
+      /** Format: date-time */
+      clearedAt: null | string
+    }
+    /** @enum {unknown} */
+    PalletCycleStatus: 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+    PalletPlacementResponse: {
+      /** Format: int32 */
+      globalSequence: number | string
+      /** Format: int32 */
+      layerNumber: number | string
+      /** Format: uuid */
+      placementId: string
+      /** Format: date-time */
+      committedAt: string
+    }
+    PalletPositionSnapshotResponse: {
+      /** Format: int32 */
+      globalSequence: number | string
+      /** Format: int32 */
+      layerNumber: number | string
+      /** Format: uuid */
+      placementId: string
+      /** Format: int32 */
+      layerSequence: number | string
+      /** Format: double */
+      xMm: number | string
+      /** Format: double */
+      yMm: number | string
+      /** Format: double */
+      zMm: number | string
+      rotation: components['schemas']['BoxRotation']
+      labelFace: string
+    }
+    PalletRequestClearPayload: {
+      palletStationId: string
+    }
     PalletSpecificationSnapshotResponse: {
       version: string
       /** Format: double */
@@ -1643,6 +2016,30 @@ export type components = {
       /** Format: double */
       maximumLoadKg: number | string
     }
+    PalletStartCyclePayload: {
+      palletStationId: string
+      /** Format: uuid */
+      recipeVersionId: string
+      /** Format: uuid */
+      batchId: null | string
+    }
+    PalletStationPageResponse: {
+      items: components['schemas']['PalletStationResponse'][]
+    }
+    PalletStationResponse: {
+      palletStationId: string
+      state: components['schemas']['PalletStationState']
+      /** Format: int64 */
+      stateVersion: number | string
+      currentCycle: null | components['schemas']['PalletCycleResponse']
+      blockedReason: null | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    /** @enum {unknown} */
+    PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
     ProblemDetails: {
       type?: null | string
       title?: null | string
@@ -1708,6 +2105,35 @@ export type components = {
     }
     /** @enum {unknown} */
     RecipeLifecycle: 'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+    RecipeProductionSnapshotResponse: {
+      /** Format: uuid */
+      recipeVersionId: string
+      /** Format: uuid */
+      recipeId: string
+      /** Format: int64 */
+      recipeRevision: number | string
+      /** Format: int64 */
+      recipeVersion: number | string
+      recipeCode: string
+      recipeName: string
+      /** Format: uuid */
+      finishedMaterialId: string
+      /** Format: int64 */
+      finishedMaterialVersion: number | string
+      finishedMaterialCode: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      /** Format: int64 */
+      packagingMaterialVersion: number | string
+      packagingMaterialCode: string
+      /** Format: int32 */
+      layerCount: number | string
+      /** Format: int32 */
+      totalBoxes: number | string
+      contentHash: string
+      ruleSetVersion: string
+      positions: components['schemas']['PalletPositionSnapshotResponse'][]
+    }
     RecipePublicationResponse: {
       ruleSetVersion: string
       dependencies: components['schemas']['RecipeDependencySnapshotResponse']
@@ -1904,6 +2330,64 @@ export type AutoLayoutResponse = {
   packagingMaterialId: string
   packagingMaterialVersion: number | string
   candidates: AutoLayoutCandidateResponse[]
+}
+
+export type BatchCompletePayload = {
+  batchId: string
+}
+
+export type BatchCreatePayload = {
+  code: string
+  recipeVersionId: string
+  plannedQuantity: number | string
+  source: string
+}
+
+export type BatchPageResponse = {
+  items: BatchSummaryResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type BatchResponse = {
+  batchId: string
+  code: string
+  recipe: RecipeProductionSnapshotResponse
+  plannedQuantity: number | string
+  actualQuantity: number | string
+  source: string
+  status: BatchStatus
+  createdBy: string
+  startedBy: string | null
+  completedBy: string | null
+  completionReason: string | null
+  version: number | string
+  createdAt: string
+  updatedAt: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+export type BatchStartPayload = {
+  batchId: string
+}
+
+export type BatchStatus = 'Planned' | 'Active' | 'Completed' | 'Cancelled'
+
+export type BatchSummaryResponse = {
+  batchId: string
+  code: string
+  recipe: RecipeProductionSnapshotResponse
+  plannedQuantity: number | string
+  actualQuantity: number | string
+  source: string
+  status: BatchStatus
+  version: number | string
+  createdAt: string
+  updatedAt: string
+  startedAt: string | null
+  completedAt: string | null
 }
 
 export type BootstrapResponse = {
@@ -2326,6 +2810,59 @@ export type PackagingMaterialRevisionSnapshotResponse = {
   enabledForPalletizing: boolean
 }
 
+export type PalletConfirmClearedPayload = {
+  palletStationId: string
+  physicalPalletAbsentConfirmed: boolean
+  plcResult: string
+}
+
+export type PalletCycleResponse = {
+  palletCycleId: string
+  palletStationId: string
+  batchId: string | null
+  recipeVersionId: string
+  recipe: RecipeProductionSnapshotResponse
+  status: PalletCycleStatus
+  totalPlacedCount: number | string
+  currentLayer: number | string
+  currentLayerCount: number | string
+  placements: PalletPlacementResponse[]
+  startedBy: string
+  clearReason: string | null
+  clearedBy: string | null
+  clearDeviceResult: string | null
+  version: number | string
+  startedAt: string
+  updatedAt: string
+  endedAt: string | null
+  clearedAt: string | null
+}
+
+export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+
+export type PalletPlacementResponse = {
+  globalSequence: number | string
+  layerNumber: number | string
+  placementId: string
+  committedAt: string
+}
+
+export type PalletPositionSnapshotResponse = {
+  globalSequence: number | string
+  layerNumber: number | string
+  placementId: string
+  layerSequence: number | string
+  xMm: number | string
+  yMm: number | string
+  zMm: number | string
+  rotation: BoxRotation
+  labelFace: string
+}
+
+export type PalletRequestClearPayload = {
+  palletStationId: string
+}
+
 export type PalletSpecificationSnapshotResponse = {
   version: string
   usableLengthMm: number | string
@@ -2333,6 +2870,28 @@ export type PalletSpecificationSnapshotResponse = {
   maximumHeightMm: number | string
   maximumLoadKg: number | string
 }
+
+export type PalletStartCyclePayload = {
+  palletStationId: string
+  recipeVersionId: string
+  batchId: string | null
+}
+
+export type PalletStationPageResponse = {
+  items: PalletStationResponse[]
+}
+
+export type PalletStationResponse = {
+  palletStationId: string
+  state: PalletStationState
+  stateVersion: number | string
+  currentCycle: null | PalletCycleResponse
+  blockedReason: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
 
 export type ProblemDetails = {
   type?: string | null
@@ -2395,6 +2954,26 @@ export type RecipeDependencySnapshotResponse = {
 
 export type RecipeLifecycle =
   'Draft' | 'ReviewReady' | 'Approved' | 'Published' | 'NeedsRevalidation' | 'Disabled'
+
+export type RecipeProductionSnapshotResponse = {
+  recipeVersionId: string
+  recipeId: string
+  recipeRevision: number | string
+  recipeVersion: number | string
+  recipeCode: string
+  recipeName: string
+  finishedMaterialId: string
+  finishedMaterialVersion: number | string
+  finishedMaterialCode: string
+  packagingMaterialId: string
+  packagingMaterialVersion: number | string
+  packagingMaterialCode: string
+  layerCount: number | string
+  totalBoxes: number | string
+  contentHash: string
+  ruleSetVersion: string
+  positions: PalletPositionSnapshotResponse[]
+}
 
 export type RecipePublicationResponse = {
   ruleSetVersion: string

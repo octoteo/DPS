@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0008";
+    public const string CurrentVersion = "0009";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -92,6 +92,29 @@ internal sealed class BusinessDatabaseMigrator(
                 "eligibility_status", "content_hash", "created_by", "published_by",
                 "publish_reason", "version", "created_at", "updated_at", "published_at",
             ],
+            ["batches"] =
+            [
+                "batch_id", "code", "code_normalized", "recipe_version_id", "finished_material_id",
+                "recipe_snapshot_json", "planned_quantity", "actual_quantity", "source", "status",
+                "created_by", "started_by", "completed_by", "completion_reason", "version",
+                "created_at", "updated_at", "started_at", "completed_at",
+            ],
+            ["pallet_stations"] =
+            [
+                "pallet_station_id", "state", "state_version", "current_cycle_id", "blocked_reason",
+                "created_at", "updated_at",
+            ],
+            ["pallet_cycles"] =
+            [
+                "pallet_cycle_id", "pallet_station_id", "batch_id", "recipe_version_id",
+                "finished_material_id", "recipe_snapshot_json", "status", "started_by", "clear_reason",
+                "cleared_by", "clear_device_result", "version", "started_at", "updated_at", "ended_at",
+                "cleared_at",
+            ],
+            ["pallet_placements"] =
+            [
+                "pallet_cycle_id", "global_sequence", "layer_number", "placement_id", "committed_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -123,6 +146,13 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_recipe_code_revision",
         "ix_recipe_lifecycle_updated",
         "ix_recipe_material_dependencies",
+        "ux_batches_code_normalized",
+        "ux_batches_single_active",
+        "ix_batches_status_updated",
+        "ix_pallet_cycles_station_started",
+        "ix_pallet_cycles_batch",
+        "ux_pallet_placements_cycle_sequence",
+        "ux_pallet_placements_cycle_placement",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -432,7 +462,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON side_effect_audit(command_id, recorded_at);
             """),
         new(
-            CurrentVersion,
+            "0008",
             "Add immutable Recipe versions and publication snapshots",
             """
             CREATE TABLE IF NOT EXISTS recipe_versions (
@@ -474,6 +504,104 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_recipe_material_dependencies
             ON recipe_versions(finished_material_id, packaging_material_id, lifecycle);
+            """),
+        new(
+            CurrentVersion,
+            "Add Batch and PalletStation/PalletCycle production runtime",
+            """
+            CREATE TABLE IF NOT EXISTS batches (
+                batch_id TEXT NOT NULL PRIMARY KEY,
+                code TEXT NOT NULL,
+                code_normalized TEXT NOT NULL,
+                recipe_version_id TEXT NOT NULL,
+                finished_material_id TEXT NOT NULL,
+                recipe_snapshot_json TEXT NOT NULL,
+                planned_quantity INTEGER NOT NULL CHECK (planned_quantity > 0),
+                actual_quantity INTEGER NOT NULL CHECK (actual_quantity >= 0 AND actual_quantity <= planned_quantity),
+                source TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Planned', 'Active', 'Completed', 'Cancelled')),
+                created_by TEXT NOT NULL,
+                started_by TEXT NULL,
+                completed_by TEXT NULL,
+                completion_reason TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                started_at TEXT NULL,
+                completed_at TEXT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_batches_code_normalized
+            ON batches(code_normalized);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_batches_single_active
+            ON batches(status) WHERE status = 'Active';
+
+            CREATE INDEX IF NOT EXISTS ix_batches_status_updated
+            ON batches(status, updated_at DESC, batch_id DESC);
+
+            CREATE TABLE IF NOT EXISTS pallet_stations (
+                pallet_station_id TEXT NOT NULL PRIMARY KEY,
+                state TEXT NOT NULL CHECK (state IN ('Empty', 'Active', 'Full', 'Clearing', 'Reconciling', 'Blocked')),
+                state_version INTEGER NOT NULL CHECK (state_version >= 1),
+                current_cycle_id TEXT NULL,
+                blocked_reason TEXT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS pallet_cycles (
+                pallet_cycle_id TEXT NOT NULL PRIMARY KEY,
+                pallet_station_id TEXT NOT NULL,
+                batch_id TEXT NULL,
+                recipe_version_id TEXT NOT NULL,
+                finished_material_id TEXT NOT NULL,
+                recipe_snapshot_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Active', 'Clearing', 'Completed', 'ForceEnded', 'Terminated')),
+                started_by TEXT NOT NULL,
+                clear_reason TEXT NULL,
+                cleared_by TEXT NULL,
+                clear_device_result TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                started_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                ended_at TEXT NULL,
+                cleared_at TEXT NULL,
+                FOREIGN KEY (pallet_station_id) REFERENCES pallet_stations(pallet_station_id),
+                FOREIGN KEY (batch_id) REFERENCES batches(batch_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_pallet_cycles_station_started
+            ON pallet_cycles(pallet_station_id, started_at DESC);
+
+            CREATE INDEX IF NOT EXISTS ix_pallet_cycles_batch
+            ON pallet_cycles(batch_id, started_at DESC);
+
+            CREATE TABLE IF NOT EXISTS pallet_placements (
+                pallet_cycle_id TEXT NOT NULL,
+                global_sequence INTEGER NOT NULL CHECK (global_sequence > 0),
+                layer_number INTEGER NOT NULL CHECK (layer_number > 0),
+                placement_id TEXT NOT NULL,
+                committed_at TEXT NOT NULL,
+                FOREIGN KEY (pallet_cycle_id) REFERENCES pallet_cycles(pallet_cycle_id)
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_pallet_placements_cycle_sequence
+            ON pallet_placements(pallet_cycle_id, global_sequence);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_pallet_placements_cycle_placement
+            ON pallet_placements(pallet_cycle_id, placement_id);
+
+            WITH RECURSIVE station_number(value) AS (
+                SELECT 1
+                UNION ALL
+                SELECT value + 1 FROM station_number WHERE value < 20
+            )
+            INSERT OR IGNORE INTO pallet_stations (
+                pallet_station_id, state, state_version, current_cycle_id, blocked_reason, created_at, updated_at)
+            SELECT printf('P%02d', value), 'Empty', 1, NULL, NULL,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            FROM station_number;
             """),
     ];
 

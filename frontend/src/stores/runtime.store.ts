@@ -10,6 +10,8 @@ interface RuntimeState {
   lastError: string | null
   resyncReason: string | null
   recipeProjectionRevision: number
+  batchProjectionRevision: number
+  palletProjectionRevision: number
 }
 
 export const useRuntimeStore = defineStore('runtime', {
@@ -20,6 +22,8 @@ export const useRuntimeStore = defineStore('runtime', {
     lastError: null,
     resyncReason: null,
     recipeProjectionRevision: 0,
+    batchProjectionRevision: 0,
+    palletProjectionRevision: 0,
   }),
   getters: {
     live: (state) => state.clientState === 'Live',
@@ -124,8 +128,12 @@ export const useRuntimeStore = defineStore('runtime', {
           { ...envelope.data, updatedAt: envelope.occurredAt },
           'commandId',
         )
-      } else {
+      } else if (envelope.type === 'RecipeVersionChanged') {
         this.recipeProjectionRevision += 1
+      } else if (envelope.type === 'BatchChanged') {
+        this.batchProjectionRevision += 1
+      } else {
+        this.palletProjectionRevision += 1
       }
       this.snapshot = next
       return true

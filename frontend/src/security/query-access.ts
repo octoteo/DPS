@@ -37,6 +37,16 @@ export const QUERY_POLICIES = {
     true,
     'None',
   ),
+  BatchList: query('/api/v1/batches', PERMISSIONS.batchRead, 'Active', true, 'Server'),
+  BatchDetail: query('/api/v1/batches/{batchId}', PERMISSIONS.batchRead, 'Active', true, 'None'),
+  PalletStationList: query('/api/v1/pallet-stations', PERMISSIONS.palletRead, 'Active', true, 'None'),
+  PalletStationDetail: query(
+    '/api/v1/pallet-stations/{palletStationId}',
+    PERMISSIONS.palletRead,
+    'Active',
+    true,
+    'None',
+  ),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

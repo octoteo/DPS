@@ -1,0 +1,178 @@
+using System.Text.Json.Serialization;
+using Domec.DPS.Contracts.Recipes;
+
+namespace Domec.DPS.Contracts.Production;
+
+[JsonConverter(typeof(JsonStringEnumConverter<BatchStatus>))]
+public enum BatchStatus
+{
+    Planned,
+    Active,
+    Completed,
+    Cancelled,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PalletStationState>))]
+public enum PalletStationState
+{
+    Empty,
+    Active,
+    Full,
+    Clearing,
+    Reconciling,
+    Blocked,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PalletCycleStatus>))]
+public enum PalletCycleStatus
+{
+    Active,
+    Clearing,
+    Completed,
+    ForceEnded,
+    Terminated,
+}
+
+public sealed record PalletPositionSnapshotResponse(
+    int GlobalSequence,
+    int LayerNumber,
+    Guid PlacementId,
+    int LayerSequence,
+    decimal XMm,
+    decimal YMm,
+    decimal ZMm,
+    BoxRotation Rotation,
+    string LabelFace);
+
+public sealed record RecipeProductionSnapshotResponse(
+    Guid RecipeVersionId,
+    Guid RecipeId,
+    long RecipeRevision,
+    long RecipeVersion,
+    string RecipeCode,
+    string RecipeName,
+    Guid FinishedMaterialId,
+    long FinishedMaterialVersion,
+    string FinishedMaterialCode,
+    Guid PackagingMaterialId,
+    long PackagingMaterialVersion,
+    string PackagingMaterialCode,
+    int LayerCount,
+    int TotalBoxes,
+    string ContentHash,
+    string RuleSetVersion,
+    IReadOnlyList<PalletPositionSnapshotResponse> Positions);
+
+public sealed record BatchSummaryResponse(
+    Guid BatchId,
+    string Code,
+    RecipeProductionSnapshotResponse Recipe,
+    int PlannedQuantity,
+    int ActualQuantity,
+    string Source,
+    BatchStatus Status,
+    long Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? CompletedAt);
+
+public sealed record BatchResponse(
+    Guid BatchId,
+    string Code,
+    RecipeProductionSnapshotResponse Recipe,
+    int PlannedQuantity,
+    int ActualQuantity,
+    string Source,
+    BatchStatus Status,
+    string CreatedBy,
+    string? StartedBy,
+    string? CompletedBy,
+    string? CompletionReason,
+    long Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? CompletedAt);
+
+public sealed record BatchPageResponse(
+    IReadOnlyList<BatchSummaryResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record PalletPlacementResponse(
+    int GlobalSequence,
+    int LayerNumber,
+    Guid PlacementId,
+    DateTimeOffset CommittedAt);
+
+public sealed record PalletCycleResponse(
+    Guid PalletCycleId,
+    string PalletStationId,
+    Guid? BatchId,
+    Guid RecipeVersionId,
+    RecipeProductionSnapshotResponse Recipe,
+    PalletCycleStatus Status,
+    int TotalPlacedCount,
+    int CurrentLayer,
+    int CurrentLayerCount,
+    IReadOnlyList<PalletPlacementResponse> Placements,
+    string StartedBy,
+    string? ClearReason,
+    string? ClearedBy,
+    string? ClearDeviceResult,
+    long Version,
+    DateTimeOffset StartedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? EndedAt,
+    DateTimeOffset? ClearedAt);
+
+public sealed record PalletStationResponse(
+    string PalletStationId,
+    PalletStationState State,
+    long StateVersion,
+    PalletCycleResponse? CurrentCycle,
+    string? BlockedReason,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record PalletStationPageResponse(IReadOnlyList<PalletStationResponse> Items);
+
+public sealed record BatchCreatePayload(
+    string Code,
+    Guid RecipeVersionId,
+    int PlannedQuantity,
+    string Source);
+
+public sealed record BatchStartPayload(Guid BatchId);
+
+public sealed record BatchCompletePayload(Guid BatchId);
+
+public sealed record PalletStartCyclePayload(
+    string PalletStationId,
+    Guid RecipeVersionId,
+    Guid? BatchId);
+
+public sealed record PalletRequestClearPayload(string PalletStationId);
+
+public sealed record PalletConfirmClearedPayload(
+    string PalletStationId,
+    bool PhysicalPalletAbsentConfirmed,
+    string PlcResult);
+
+public sealed record BatchChanged(
+    Guid BatchId,
+    long Version,
+    BatchStatus Status,
+    int ActualQuantity,
+    DateTimeOffset ChangedAt);
+
+public sealed record PalletStationChanged(
+    string PalletStationId,
+    long StateVersion,
+    PalletStationState State,
+    Guid? PalletCycleId,
+    int TotalPlacedCount,
+    DateTimeOffset ChangedAt);
+

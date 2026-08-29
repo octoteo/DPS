@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domec.DPS.Contracts.Commands;
+using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 
 namespace Domec.DPS.Contract.Tests;
@@ -65,5 +66,51 @@ public sealed class GeneratedRealtimeSchemaTests
                 .EnumerateArray().Select(item => item.GetString()).ToArray());
         Assert.False(root.GetProperty("additionalProperties").GetBoolean());
         Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
+    [Fact]
+    public void GeneratedBatchSchemaMatchesThePublicBatchStatusEnum()
+    {
+        var root = ReadSchema("batch-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("batchChanged");
+
+        Assert.Equal(
+            "BatchChanged",
+            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+        Assert.Equal(
+            Enum.GetNames<BatchStatus>(),
+            projection.GetProperty("properties").GetProperty("status").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
+    [Fact]
+    public void GeneratedPalletStationSchemaMatchesThePublicPalletStationStateEnum()
+    {
+        var root = ReadSchema("pallet-station-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("palletStationChanged");
+
+        Assert.Equal(
+            "PalletStationChanged",
+            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+        Assert.Equal(
+            Enum.GetNames<PalletStationState>(),
+            projection.GetProperty("properties").GetProperty("state").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
+    private static JsonElement ReadSchema(string fileName)
+    {
+        var path = Path.Combine(
+            AppContext.BaseDirectory,
+            "contracts",
+            "generated",
+            "realtime",
+            fileName);
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement.Clone();
     }
 }

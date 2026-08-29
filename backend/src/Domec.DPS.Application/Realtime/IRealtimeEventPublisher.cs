@@ -1,4 +1,5 @@
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 
 namespace Domec.DPS.Application.Realtime;
@@ -53,6 +54,33 @@ public sealed record RecipeVersionNotification(
     long SnapshotVersion,
     long StreamSequence) : RealtimeNotification(
         "RecipeVersionChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);
+
+public sealed record BatchNotification(
+    Guid BatchId,
+    long Version,
+    BatchStatus Status,
+    int ActualQuantity,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "BatchChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);
+
+public sealed record PalletStationNotification(
+    string PalletStationId,
+    long StateVersion,
+    PalletStationState State,
+    Guid? PalletCycleId,
+    int TotalPlacedCount,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "PalletStationChanged",
         OccurredAt,
         SnapshotVersion,
         StreamSequence);

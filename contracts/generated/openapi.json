@@ -887,6 +887,183 @@
           }
         }
       }
+    },
+    "/api/v1/batches": {
+      "get": {
+        "tags": [
+          "Batches"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/batches/{batchId}": {
+      "get": {
+        "tags": [
+          "Batches"
+        ],
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/pallet-stations": {
+      "get": {
+        "tags": [
+          "Pallets"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PalletStationPageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/pallet-stations/{palletStationId}": {
+      "get": {
+        "tags": [
+          "Pallets"
+        ],
+        "parameters": [
+          {
+            "name": "palletStationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PalletStationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -990,6 +1167,295 @@
             "items": {
               "$ref": "#/components/schemas/AutoLayoutCandidateResponse"
             }
+          }
+        }
+      },
+      "BatchCompletePayload": {
+        "required": [
+          "batchId"
+        ],
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BatchCreatePayload": {
+        "required": [
+          "code",
+          "recipeVersionId",
+          "plannedQuantity",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plannedQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchSummaryResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "BatchResponse": {
+        "required": [
+          "batchId",
+          "code",
+          "recipe",
+          "plannedQuantity",
+          "actualQuantity",
+          "source",
+          "status",
+          "createdBy",
+          "startedBy",
+          "completedBy",
+          "completionReason",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "startedAt",
+          "completedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeProductionSnapshotResponse"
+          },
+          "plannedQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "actualQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "startedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "BatchStartPayload": {
+        "required": [
+          "batchId"
+        ],
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BatchStatus": {
+        "enum": [
+          "Planned",
+          "Active",
+          "Completed",
+          "Cancelled"
+        ]
+      },
+      "BatchSummaryResponse": {
+        "required": [
+          "batchId",
+          "code",
+          "recipe",
+          "plannedQuantity",
+          "actualQuantity",
+          "source",
+          "status",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "startedAt",
+          "completedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeProductionSnapshotResponse"
+          },
+          "plannedQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "actualQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -3021,6 +3487,285 @@
           }
         }
       },
+      "PalletConfirmClearedPayload": {
+        "required": [
+          "palletStationId",
+          "physicalPalletAbsentConfirmed",
+          "plcResult"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          },
+          "physicalPalletAbsentConfirmed": {
+            "type": "boolean"
+          },
+          "plcResult": {
+            "type": "string"
+          }
+        }
+      },
+      "PalletCycleResponse": {
+        "required": [
+          "palletCycleId",
+          "palletStationId",
+          "batchId",
+          "recipeVersionId",
+          "recipe",
+          "status",
+          "totalPlacedCount",
+          "currentLayer",
+          "currentLayerCount",
+          "placements",
+          "startedBy",
+          "clearReason",
+          "clearedBy",
+          "clearDeviceResult",
+          "version",
+          "startedAt",
+          "updatedAt",
+          "endedAt",
+          "clearedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "palletCycleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "palletStationId": {
+            "type": "string"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeProductionSnapshotResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PalletCycleStatus"
+          },
+          "totalPlacedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentLayer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentLayerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PalletPlacementResponse"
+            }
+          },
+          "startedBy": {
+            "type": "string"
+          },
+          "clearReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearDeviceResult": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "clearedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PalletCycleStatus": {
+        "enum": [
+          "Active",
+          "Clearing",
+          "Completed",
+          "ForceEnded",
+          "Terminated"
+        ]
+      },
+      "PalletPlacementResponse": {
+        "required": [
+          "globalSequence",
+          "layerNumber",
+          "placementId",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "globalSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "layerNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PalletPositionSnapshotResponse": {
+        "required": [
+          "globalSequence",
+          "layerNumber",
+          "placementId",
+          "layerSequence",
+          "xMm",
+          "yMm",
+          "zMm",
+          "rotation",
+          "labelFace"
+        ],
+        "type": "object",
+        "properties": {
+          "globalSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "layerNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layerSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "xMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "yMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "zMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rotation": {
+            "$ref": "#/components/schemas/BoxRotation"
+          },
+          "labelFace": {
+            "type": "string"
+          }
+        }
+      },
+      "PalletRequestClearPayload": {
+        "required": [
+          "palletStationId"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          }
+        }
+      },
       "PalletSpecificationSnapshotResponse": {
         "required": [
           "version",
@@ -3067,6 +3812,106 @@
             "format": "double"
           }
         }
+      },
+      "PalletStartCyclePayload": {
+        "required": [
+          "palletStationId",
+          "recipeVersionId",
+          "batchId"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          },
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PalletStationPageResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PalletStationResponse"
+            }
+          }
+        }
+      },
+      "PalletStationResponse": {
+        "required": [
+          "palletStationId",
+          "state",
+          "stateVersion",
+          "currentCycle",
+          "blockedReason",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PalletStationState"
+          },
+          "stateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "currentCycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PalletCycleResponse"
+              }
+            ]
+          },
+          "blockedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PalletStationState": {
+        "enum": [
+          "Empty",
+          "Active",
+          "Full",
+          "Clearing",
+          "Reconciling",
+          "Blocked"
+        ]
       },
       "ProblemDetails": {
         "type": "object",
@@ -3346,6 +4191,118 @@
           "NeedsRevalidation",
           "Disabled"
         ]
+      },
+      "RecipeProductionSnapshotResponse": {
+        "required": [
+          "recipeVersionId",
+          "recipeId",
+          "recipeRevision",
+          "recipeVersion",
+          "recipeCode",
+          "recipeName",
+          "finishedMaterialId",
+          "finishedMaterialVersion",
+          "finishedMaterialCode",
+          "packagingMaterialId",
+          "packagingMaterialVersion",
+          "packagingMaterialCode",
+          "layerCount",
+          "totalBoxes",
+          "contentHash",
+          "ruleSetVersion",
+          "positions"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recipeVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recipeCode": {
+            "type": "string"
+          },
+          "recipeName": {
+            "type": "string"
+          },
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishedMaterialVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "finishedMaterialCode": {
+            "type": "string"
+          },
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packagingMaterialVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "packagingMaterialCode": {
+            "type": "string"
+          },
+          "layerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalBoxes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "ruleSetVersion": {
+            "type": "string"
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PalletPositionSnapshotResponse"
+            }
+          }
+        }
       },
       "RecipePublicationResponse": {
         "required": [
@@ -4041,6 +4998,12 @@
     },
     {
       "name": "Observability"
+    },
+    {
+      "name": "Batches"
+    },
+    {
+      "name": "Pallets"
     }
   ],
   "x-dps-command-payloads": {
@@ -4051,6 +5014,12 @@
     "Device.LedgerActivate": "#/components/schemas/DeviceLedgerActivatePayload",
     "Recipe.SaveDraft": "#/components/schemas/RecipeSaveDraftPayload",
     "Recipe.CreateRevision": "#/components/schemas/RecipeCreateRevisionPayload",
-    "Recipe.Publish": "#/components/schemas/RecipePublishPayload"
+    "Recipe.Publish": "#/components/schemas/RecipePublishPayload",
+    "Batch.Create": "#/components/schemas/BatchCreatePayload",
+    "Batch.Start": "#/components/schemas/BatchStartPayload",
+    "Batch.Complete": "#/components/schemas/BatchCompletePayload",
+    "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
+    "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
+    "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload"
   }
 }

@@ -10,6 +10,7 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
+import type { Batch, BatchStatus, BatchSummary, PalletStation } from '@/contracts/production'
 import {
   BootstrapResponseSchema,
   AutoLayoutResponseSchema,
@@ -19,6 +20,10 @@ import {
   PagedResultSchema,
   RecipeSummarySchema,
   RecipeVersionSchema,
+  BatchSchema,
+  BatchSummarySchema,
+  PalletStationPageSchema,
+  PalletStationSchema,
   RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
@@ -47,6 +52,11 @@ export interface RecipeLayoutCandidatesRequest {
   labelFace?: string
 }
 
+export interface BatchPageRequest extends PageRequest {
+  status?: BatchStatus
+  search?: string
+}
+
 export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
@@ -54,6 +64,10 @@ export interface QueryPort {
   recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
   recipe(recipeVersionId: string): Promise<RecipeVersion>
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
+  batches(request?: BatchPageRequest): Promise<PagedResult<BatchSummary>>
+  batch(batchId: string): Promise<Batch>
+  palletStations(): Promise<PalletStation[]>
+  palletStation(palletStationId: string): Promise<PalletStation>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
@@ -111,6 +125,36 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/recipes/layout-candidates?${params.toString()}`,
       AutoLayoutResponseSchema,
+    )
+  }
+
+  async batches(request: BatchPageRequest = {}): Promise<PagedResult<BatchSummary>> {
+    assertQueryActive('BatchList')
+    const params = pageParams(request)
+    if (request.status) params.set('status', request.status)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(
+      `/api/v1/batches?${params.toString()}`,
+      PagedResultSchema(BatchSummarySchema),
+    )
+  }
+
+  async batch(batchId: string): Promise<Batch> {
+    assertQueryActive('BatchDetail')
+    return await this.http.request(`/api/v1/batches/${encodeURIComponent(batchId)}`, BatchSchema)
+  }
+
+  async palletStations(): Promise<PalletStation[]> {
+    assertQueryActive('PalletStationList')
+    const response = await this.http.request('/api/v1/pallet-stations', PalletStationPageSchema)
+    return response.items
+  }
+
+  async palletStation(palletStationId: string): Promise<PalletStation> {
+    assertQueryActive('PalletStationDetail')
+    return await this.http.request(
+      `/api/v1/pallet-stations/${encodeURIComponent(palletStationId)}`,
+      PalletStationSchema,
     )
   }
 

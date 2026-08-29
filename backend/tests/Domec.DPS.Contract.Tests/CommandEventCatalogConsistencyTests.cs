@@ -116,6 +116,8 @@ public sealed class CommandEventCatalogConsistencyTests
         {
             "CommandStateChanged",
             "RecipeVersionChanged",
+            "BatchChanged",
+            "PalletStationChanged",
         };
 
     [Fact]

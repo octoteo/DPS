@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using SqlSugar;
 
@@ -127,6 +128,8 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         RealtimeNotification notification = entity.EventType switch
         {
             "RecipeVersionChanged" => ToRecipeNotification(entity, occurredAt),
+            "BatchChanged" => ToBatchNotification(entity, occurredAt),
+            "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -193,6 +196,53 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             entity.StreamSequence.Value);
     }
 
+    private static BatchNotification ToBatchNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<BatchOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (!Guid.TryParse(payload.BatchId, out var batchId) ||
+            !Enum.TryParse<BatchStatus>(payload.Status, ignoreCase: false, out var status) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid Batch payload or cursor.");
+        }
+        return new BatchNotification(
+            batchId,
+            payload.Version,
+            status,
+            payload.ActualQuantity,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
+    private static PalletStationNotification ToPalletStationNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<PalletStationOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (!Enum.TryParse<PalletStationState>(payload.State, ignoreCase: false, out var state) ||
+            (payload.PalletCycleId is not null && !Guid.TryParse(payload.PalletCycleId, out _)) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid Pallet payload or cursor.");
+        }
+        return new PalletStationNotification(
+            payload.PalletStationId,
+            payload.StateVersion,
+            state,
+            payload.PalletCycleId is null ? null : Guid.Parse(payload.PalletCycleId),
+            payload.TotalPlacedCount,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
     private sealed record CommandOutboxPayload(
         string CommandId,
         string CommandType,
@@ -210,4 +260,17 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string Lifecycle,
         string ProductionEligibility,
         string? ContentHash);
+
+    private sealed record BatchOutboxPayload(
+        string BatchId,
+        long Version,
+        string Status,
+        int ActualQuantity);
+
+    private sealed record PalletStationOutboxPayload(
+        string PalletStationId,
+        long StateVersion,
+        string State,
+        string? PalletCycleId,
+        int TotalPlacedCount);
 }

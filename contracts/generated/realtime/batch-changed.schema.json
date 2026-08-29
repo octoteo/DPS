@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:batch-changed",
+  "title": "DPS BatchChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "BatchChanged" },
+    "data": { "$ref": "#/$defs/batchChanged" }
+  },
+  "$defs": {
+    "batchChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["batchId", "version", "status", "actualQuantity", "changedAt"],
+      "properties": {
+        "batchId": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "status": { "type": "string", "enum": ["Planned", "Active", "Completed", "Cancelled"] },
+        "actualQuantity": { "type": "integer", "minimum": 0 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
+

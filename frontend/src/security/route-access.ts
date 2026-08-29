@@ -18,7 +18,7 @@ export const ROUTE_ACCESS = {
   '/materials': policy(PERMISSIONS.materialRead, true, true, 'ReadProjection'),
   '/recipes': policy(PERMISSIONS.recipeRead, true, true, 'ReadProjection'),
   '/pallets': policy(PERMISSIONS.palletRead, true, true, 'ReadProjection'),
-  '/batches': policy(PERMISSIONS.batchRead, true, true, 'PlaceholderDisabled'),
+  '/batches': policy(PERMISSIONS.batchRead, true, true, 'ReadProjection'),
   '/devices': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
   '/manual': policy(PERMISSIONS.deviceControl, true, false, 'PlaceholderDisabled'),
   '/diagnostics': policy(PERMISSIONS.deviceDebug, true, true, 'ReadProjection'),

@@ -99,6 +99,7 @@ describe('Contract drift detection', () => {
         'auth.ts',
         'common.ts',
         'observability.ts',
+        'production.ts',
       ]
       handWrittenSources = await Promise.all(files.map((file) => loadSource(file)))
     })
@@ -108,6 +109,25 @@ describe('Contract drift detection', () => {
       expect(generatedSource).toContain('MaterialResponse')
       expect(generatedSource).toContain('CommandStatusResponse')
       expect(generatedSource).toContain('CommandAuditItemResponse')
+      expect(generatedSource).toContain('BatchResponse')
+      expect(generatedSource).toContain('PalletStationResponse')
+    })
+
+    it('Batch 与 PalletStation Projection 的关键字段和生成 Contract 一致', () => {
+      const productionSource = handWrittenSources[7] ?? '' // production.ts
+      const batch = new Set(extractFields(productionSource, 'Batch', handWrittenSources) ?? [])
+      const generatedBatch = new Set(extractFields(generatedSource, 'BatchResponse') ?? [])
+      const pallet = new Set(extractFields(productionSource, 'PalletStation', handWrittenSources) ?? [])
+      const generatedPallet = new Set(extractFields(generatedSource, 'PalletStationResponse') ?? [])
+
+      for (const field of ['batchId', 'recipe', 'plannedQuantity', 'status', 'version']) {
+        expect(batch.has(field), `手写 Batch 缺少字段 ${field}`).toBe(true)
+        expect(generatedBatch.has(field), `生成 BatchResponse 缺少字段 ${field}`).toBe(true)
+      }
+      for (const field of ['palletStationId', 'state', 'stateVersion', 'currentCycle', 'blockedReason']) {
+        expect(pallet.has(field), `手写 PalletStation 缺少字段 ${field}`).toBe(true)
+        expect(generatedPallet.has(field), `生成 PalletStationResponse 缺少字段 ${field}`).toBe(true)
+      }
     })
 
     it('Material ↔ MaterialResponse：关键字段结构一致', () => {

@@ -22,7 +22,7 @@ public sealed class SqlSugarMaterialRepositoryTests : IAsyncLifetime
         await using var provider = CreateProvider();
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
-        Assert.Equal("0008", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0009", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
         var repository = provider.GetRequiredService<IMaterialRepository>();
         var first = Material.Create(Guid.NewGuid(), "PKG-01", "Carton", MaterialKind.Packaging, MaterialStatus.Active,
             100, 200, 300, "box", "BAR-01", null, null, false, null, DateTimeOffset.UtcNow);

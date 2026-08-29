@@ -3,7 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
+using Domec.DPS.Identity.Sessions;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -43,7 +48,7 @@ public sealed class StorageSecurityTests
     }
 
     [Fact]
-    public async Task SessionCookieContainsOnlySessionIdentifier()
+    public async Task SessionCookieCarriesPersistedSessionIdentifierWithoutProductionFactClaims()
     {
         using var factory = new DpsWebApplicationFactory();
         await factory.SeedOperatorAsync(UserName, Password);
@@ -60,6 +65,19 @@ public sealed class StorageSecurityTests
         var sessionValue = cookies.Get("DPS.Session");
         Assert.False(string.IsNullOrWhiteSpace(sessionValue));
 
+        var cookieOptions = factory.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        var ticket = cookieOptions.TicketDataFormat.Unprotect(Uri.UnescapeDataString(sessionValue));
+        Assert.NotNull(ticket);
+        var sessionClaim = Assert.Single(
+            ticket.Principal.Claims,
+            claim => claim.Type == DpsSessionClaims.SessionId);
+        var persistedSession = Assert.Single(await factory.GetSessionsAsync(UserName));
+        Assert.Equal(persistedSession.SessionId, sessionClaim.Value);
+
+        var serializedClaimTypes = string.Join('\n', ticket.Principal.Claims.Select(claim => claim.Type));
+
         var productionFactKeywords = new[]
         {
             "material", "recipe", "pallet", "plc", "device", "alarm",
@@ -69,7 +87,7 @@ public sealed class StorageSecurityTests
         {
             Assert.DoesNotContain(
                 keyword,
-                sessionValue,
+                serializedClaimTypes,
                 StringComparison.OrdinalIgnoreCase);
         }
     }

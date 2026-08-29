@@ -118,6 +118,8 @@ internal sealed class RealtimeOutboxDispatcher(
     {
         CommandStateNotification command => command.CommandId,
         RecipeVersionNotification recipe => recipe.RecipeVersionId,
+        BatchNotification batch => batch.BatchId,
+        PalletStationNotification pallet => pallet.PalletCycleId ?? Guid.Empty,
         _ => Guid.Empty,
     };
 }

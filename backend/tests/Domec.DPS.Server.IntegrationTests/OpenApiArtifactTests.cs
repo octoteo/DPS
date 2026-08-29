@@ -23,6 +23,10 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/{recipeVersionId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/layout-candidates", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches/{batchId}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations/{palletStationId}", out _));
         Assert.Equal(
             "#/components/schemas/CapabilitySaveDraftPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Capability.SaveDraft").GetString());
@@ -38,6 +42,24 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/RecipePublishPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Recipe.Publish").GetString());
+        Assert.Equal(
+            "#/components/schemas/BatchCreatePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Create").GetString());
+        Assert.Equal(
+            "#/components/schemas/BatchStartPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Start").GetString());
+        Assert.Equal(
+            "#/components/schemas/BatchCompletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Complete").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletStartCyclePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.StartCycle").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletRequestClearPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.RequestClear").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletConfirmClearedPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.ConfirmCleared").GetString());
 
         var exportPath = Environment.GetEnvironmentVariable("DPS_EXPORT_OPENAPI_PATH");
         if (string.IsNullOrWhiteSpace(exportPath)) return;

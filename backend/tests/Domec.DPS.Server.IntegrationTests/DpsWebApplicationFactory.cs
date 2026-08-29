@@ -103,7 +103,11 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeDeviceConfigure = false,
         bool includeRecipeRead = false,
         bool includeRecipeEdit = false,
-        bool includeRecipePublish = false)
+        bool includeRecipePublish = false,
+        bool includeBatchRead = false,
+        bool includeBatchEdit = false,
+        bool includePalletRead = false,
+        bool includePalletChange = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -113,7 +117,9 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeMaterialRead)}{Convert.ToInt32(includeMaterialEdit)}" +
             $"{Convert.ToInt32(includeSystemConfigure)}{Convert.ToInt32(includeCapabilityActivate)}" +
             $"{Convert.ToInt32(includeDeviceConfigure)}{Convert.ToInt32(includeRecipeRead)}" +
-            $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}";
+            $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}" +
+            $"{Convert.ToInt32(includeBatchRead)}{Convert.ToInt32(includeBatchEdit)}" +
+            $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -206,6 +212,34 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.RecipePublish)));
+            }
+
+            if (includeBatchRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.BatchRead)));
+            }
+
+            if (includeBatchEdit)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.BatchEdit)));
+            }
+
+            if (includePalletRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.PalletRead)));
+            }
+
+            if (includePalletChange)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.PalletChange)));
             }
         }
 

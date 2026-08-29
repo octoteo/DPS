@@ -58,7 +58,7 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
             backupMethod: "VACUUM INTO");
 
         Assert.Equal("0.1.0-test", manifest.ReleaseId);
-        Assert.Equal("0008", manifest.DpsDbSchemaVersion);
+        Assert.Equal("0009", manifest.DpsDbSchemaVersion);
         Assert.Equal("20260810162212_InitialIdentity", manifest.IdentityDbSchemaVersion);
         Assert.Equal("VACUUM INTO", manifest.BackupMethod);
         Assert.Equal("test-user", manifest.CreatedBy);
@@ -184,7 +184,7 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
         var version = Convert.ToString(
             await versionCommand.ExecuteScalarAsync(),
             System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("0008", version);
+        Assert.Equal("0009", version);
 
         await using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='command_records';";

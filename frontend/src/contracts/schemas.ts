@@ -411,6 +411,126 @@ export const RecipeVersionSchema = z
   })
   .strict()
 
+export const BatchStatusSchema = z.enum(['Planned', 'Active', 'Completed', 'Cancelled'])
+export const PalletStationStateSchema = z.enum([
+  'Empty',
+  'Active',
+  'Full',
+  'Clearing',
+  'Reconciling',
+  'Blocked',
+])
+export const PalletCycleStatusSchema = z.enum(['Active', 'Clearing', 'Completed', 'ForceEnded', 'Terminated'])
+
+export const PalletPositionSnapshotSchema = z
+  .object({
+    globalSequence: z.number().int().positive(),
+    layerNumber: z.number().int().positive(),
+    placementId: nonEmptyText,
+    layerSequence: z.number().int().positive(),
+    xMm: z.number(),
+    yMm: z.number(),
+    zMm: z.number(),
+    rotation: BoxRotationSchema,
+    labelFace: nonEmptyText,
+  })
+  .strict()
+
+export const RecipeProductionSnapshotSchema = z
+  .object({
+    recipeVersionId: nonEmptyText,
+    recipeId: nonEmptyText,
+    recipeRevision: version,
+    recipeVersion: version,
+    recipeCode: nonEmptyText,
+    recipeName: nonEmptyText,
+    finishedMaterialId: nonEmptyText,
+    finishedMaterialVersion: version,
+    finishedMaterialCode: nonEmptyText,
+    packagingMaterialId: nonEmptyText,
+    packagingMaterialVersion: version,
+    packagingMaterialCode: nonEmptyText,
+    layerCount: z.number().int().positive(),
+    totalBoxes: z.number().int().positive(),
+    contentHash: nonEmptyText,
+    ruleSetVersion: nonEmptyText,
+    positions: z.array(PalletPositionSnapshotSchema),
+  })
+  .strict()
+
+const BatchSummaryFields = {
+  batchId: nonEmptyText,
+  code: nonEmptyText,
+  recipe: RecipeProductionSnapshotSchema,
+  plannedQuantity: z.number().int().positive(),
+  actualQuantity: z.number().int().nonnegative(),
+  source: nonEmptyText,
+  status: BatchStatusSchema,
+  version,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  startedAt: timestamp.nullable(),
+  completedAt: timestamp.nullable(),
+}
+
+export const BatchSummarySchema = z.object(BatchSummaryFields).strict()
+export const BatchSchema = z
+  .object({
+    ...BatchSummaryFields,
+    createdBy: nonEmptyText,
+    startedBy: nonEmptyText.nullable(),
+    completedBy: nonEmptyText.nullable(),
+    completionReason: z.string().nullable(),
+  })
+  .strict()
+
+export const PalletPlacementSchema = z
+  .object({
+    globalSequence: z.number().int().positive(),
+    layerNumber: z.number().int().positive(),
+    placementId: nonEmptyText,
+    committedAt: timestamp,
+  })
+  .strict()
+
+export const PalletCycleSchema = z
+  .object({
+    palletCycleId: nonEmptyText,
+    palletStationId: nonEmptyText,
+    batchId: nonEmptyText.nullable(),
+    recipeVersionId: nonEmptyText,
+    recipe: RecipeProductionSnapshotSchema,
+    status: PalletCycleStatusSchema,
+    totalPlacedCount: z.number().int().nonnegative(),
+    currentLayer: z.number().int().nonnegative(),
+    currentLayerCount: z.number().int().nonnegative(),
+    placements: z.array(PalletPlacementSchema),
+    startedBy: nonEmptyText,
+    clearReason: z.string().nullable(),
+    clearedBy: nonEmptyText.nullable(),
+    clearDeviceResult: z.string().nullable(),
+    version,
+    startedAt: timestamp,
+    updatedAt: timestamp,
+    endedAt: timestamp.nullable(),
+    clearedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const PalletStationSchema = z
+  .object({
+    palletStationId: nonEmptyText,
+    state: PalletStationStateSchema,
+    stateVersion: version,
+    currentCycle: PalletCycleSchema.nullable(),
+    blockedReason: z.string().nullable(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const PalletStationPageSchema = z.object({ items: z.array(PalletStationSchema) }).strict()
+
 export function PagedResultSchema<T extends z.ZodType>(itemSchema: T) {
   return z.object({
     items: z.array(itemSchema),
@@ -463,6 +583,27 @@ export const RecipeVersionChangedSchema = z
     productionEligibility: ProductionEligibilityStatusSchema,
     contentHash: nonEmptyText.nullable(),
     updatedAt: timestamp,
+  })
+  .strict()
+
+export const BatchChangedSchema = z
+  .object({
+    batchId: nonEmptyText,
+    version,
+    status: BatchStatusSchema,
+    actualQuantity: z.number().int().nonnegative(),
+    changedAt: timestamp,
+  })
+  .strict()
+
+export const PalletStationChangedSchema = z
+  .object({
+    palletStationId: nonEmptyText,
+    stateVersion: version,
+    state: PalletStationStateSchema,
+    palletCycleId: nonEmptyText.nullable(),
+    totalPlacedCount: z.number().int().nonnegative(),
+    changedAt: timestamp,
   })
   .strict()
 
@@ -611,6 +752,16 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('RecipeVersionChanged'),
     data: RecipeVersionChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('BatchChanged'),
+    data: BatchChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('PalletStationChanged'),
+    data: PalletStationChangedSchema,
   }),
 ])
 

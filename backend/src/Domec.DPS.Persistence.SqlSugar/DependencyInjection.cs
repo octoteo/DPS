@@ -3,6 +3,7 @@ using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Communication.Runtime.Auditing;
@@ -14,6 +15,7 @@ using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Devices;
 using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Domec.DPS.Persistence.SqlSugar.Production;
 using Domec.DPS.Persistence.SqlSugar.Recipes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,6 +65,7 @@ public static class DependencyInjection
         services.AddSingleton<IRealtimeOutboxStore, SqlSugarRealtimeOutboxStore>();
         services.AddSingleton<IDeviceLedgerRepository, SqlSugarDeviceLedgerRepository>();
         services.AddSingleton<IRecipeRepository, SqlSugarRecipeRepository>();
+        services.AddSingleton<IProductionRepository, SqlSugarProductionRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
         // 设备台账来源与 Profile 解析（覆盖 Communication.Runtime 注册的内存实现）。
         services.AddSingleton<IDeviceLedgerSource, SqlSugarDeviceLedgerSource>();

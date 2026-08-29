@@ -83,4 +83,48 @@ describe('Runtime Projection state machine', () => {
     expect(runtime.snapshot?.lastStreamSeq).toBe(11)
     expect(runtime.snapshot?.activeCommands).toEqual([])
   })
+
+  it('invalidates Batch and Pallet projections without embedding business state in the RuntimeSnapshot', () => {
+    const runtime = useRuntimeStore()
+    runtime.markResyncing('test')
+    runtime.acceptBootstrap(makeBootstrap())
+    runtime.replaceSnapshot(makeSnapshot())
+    runtime.markLive()
+
+    const batch = RealtimeEnvelopeSchema.parse({
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 11,
+      streamSeq: 11,
+      occurredAt: '2026-08-28T00:00:01.000Z',
+      type: 'BatchChanged',
+      data: {
+        batchId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        version: 2,
+        status: 'Active',
+        actualQuantity: 0,
+        changedAt: '2026-08-28T00:00:01.000Z',
+      },
+    })
+    const pallet = RealtimeEnvelopeSchema.parse({
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 12,
+      streamSeq: 12,
+      occurredAt: '2026-08-28T00:00:02.000Z',
+      type: 'PalletStationChanged',
+      data: {
+        palletStationId: 'P01',
+        stateVersion: 2,
+        state: 'Active',
+        palletCycleId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        totalPlacedCount: 0,
+        changedAt: '2026-08-28T00:00:02.000Z',
+      },
+    })
+
+    expect(runtime.applyEnvelope(batch)).toBe(true)
+    expect(runtime.applyEnvelope(pallet)).toBe(true)
+    expect(runtime.batchProjectionRevision).toBe(1)
+    expect(runtime.palletProjectionRevision).toBe(1)
+    expect(runtime.snapshot?.lastStreamSeq).toBe(12)
+  })
 })

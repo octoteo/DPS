@@ -63,6 +63,43 @@ describe('runtime Contract validation', () => {
     ).toBe(true)
   })
 
+  it('accepts strict BatchChanged and PalletStationChanged envelopes', () => {
+    const metadata = {
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 11,
+      occurredAt: '2026-08-28T00:00:01.000Z',
+    }
+    expect(
+      RealtimeEnvelopeSchema.safeParse({
+        ...metadata,
+        streamSeq: 11,
+        type: 'BatchChanged',
+        data: {
+          batchId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          version: 2,
+          status: 'Active',
+          actualQuantity: 0,
+          changedAt: metadata.occurredAt,
+        },
+      }).success,
+    ).toBe(true)
+    expect(
+      RealtimeEnvelopeSchema.safeParse({
+        ...metadata,
+        streamSeq: 12,
+        type: 'PalletStationChanged',
+        data: {
+          palletStationId: 'P01',
+          stateVersion: 2,
+          state: 'Active',
+          palletCycleId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+          totalPlacedCount: 0,
+          changedAt: metadata.occurredAt,
+        },
+      }).success,
+    ).toBe(true)
+  })
+
   it('requires active command truncation metadata to match the projected array', () => {
     expect(
       RuntimeSnapshotSchema.safeParse(makeSnapshot({ activeCommandCount: 1, activeCommandsTruncated: false }))

@@ -117,6 +117,52 @@ describe('Query Client contract gates', () => {
     ])
   })
 
+  it('requests Batch and PalletStation production projections through canonical paths', async () => {
+    const batchHttp = new RecordingHttp({
+      items: [
+        {
+          batchId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          code: 'BATCH-01',
+          recipe: productionSnapshot(),
+          plannedQuantity: 20,
+          actualQuantity: 0,
+          source: 'HMI',
+          status: 'Active',
+          version: 2,
+          createdAt: '2026-08-28T00:00:00.000Z',
+          updatedAt: '2026-08-28T00:00:01.000Z',
+          startedAt: '2026-08-28T00:00:01.000Z',
+          completedAt: null,
+        },
+      ],
+      page: 1,
+      pageSize: 200,
+      total: 1,
+    })
+    const batchClient = new QueryClient(batchHttp)
+    await expect(batchClient.batches({ status: 'Active', search: ' BATCH ' })).resolves.toMatchObject({
+      total: 1,
+    })
+    expect(batchHttp.paths).toEqual(['/api/v1/batches?page=1&pageSize=50&status=Active&search=BATCH'])
+
+    const palletHttp = new RecordingHttp({
+      items: [
+        {
+          palletStationId: 'P01',
+          state: 'Empty',
+          stateVersion: 1,
+          currentCycle: null,
+          blockedReason: null,
+          createdAt: '2026-08-28T00:00:00.000Z',
+          updatedAt: '2026-08-28T00:00:00.000Z',
+        },
+      ],
+    })
+    const palletClient = new QueryClient(palletHttp)
+    await expect(palletClient.palletStations()).resolves.toHaveLength(1)
+    expect(palletHttp.paths).toEqual(['/api/v1/pallet-stations'])
+  })
+
   it('requests sanitized Command audit history with bounded Server pagination', async () => {
     const http = new RecordingHttp({
       items: [
@@ -190,3 +236,37 @@ describe('Query Client contract gates', () => {
     expect(http.paths).toEqual(['/api/v1/observability/runtime'])
   })
 })
+
+function productionSnapshot() {
+  return {
+    recipeVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    recipeId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    recipeRevision: 1,
+    recipeVersion: 4,
+    recipeCode: 'RCP-01',
+    recipeName: 'Recipe',
+    finishedMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    finishedMaterialVersion: 2,
+    finishedMaterialCode: 'FG-01',
+    packagingMaterialId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+    packagingMaterialVersion: 3,
+    packagingMaterialCode: 'PKG-01',
+    layerCount: 1,
+    totalBoxes: 1,
+    contentHash: 'ABCDEF',
+    ruleSetVersion: 'DPS-RECIPE-RULES-1',
+    positions: [
+      {
+        globalSequence: 1,
+        layerNumber: 1,
+        placementId: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+        layerSequence: 1,
+        xMm: 100,
+        yMm: 100,
+        zMm: 0,
+        rotation: 'Deg0',
+        labelFace: 'Front',
+      },
+    ],
+  }
+}

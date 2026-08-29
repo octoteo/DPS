@@ -21,6 +21,12 @@
     "clientMethod": "RuntimeEvent",
     "contractVersion": "2.1.0-candidate",
     "generatedSchemas": "generated/realtime",
+    "eventTypes": [
+      "CommandStateChanged",
+      "RecipeVersionChanged",
+      "BatchChanged",
+      "PalletStationChanged"
+    ],
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",
       "hubAdmissionRequiresReady": true,
@@ -74,7 +80,7 @@
     "notes": "L2 Binding Profile 草案；NodeId、寄存器地址与命令名保持 TODO_SITE_CONFIRMATION，直到版本化现场 Contract 可用。"
   },
   "databaseSchemas": {
-    "dpsDb": "unfrozen",
+    "dpsDb": "0009-engineering-unfrozen",
     "identityDb": "unfrozen"
   },
   "siteContract": {

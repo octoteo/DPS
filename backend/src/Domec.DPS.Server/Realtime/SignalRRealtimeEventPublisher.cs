@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts.Commands;
+using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.Runtime;
 using Domec.DPS.Server.Hubs;
@@ -24,6 +25,8 @@ internal sealed class SignalRRealtimeEventPublisher(
         {
             CommandStateNotification command => CommandEnvelope(command),
             RecipeVersionNotification recipe => RecipeEnvelope(recipe),
+            BatchNotification batch => BatchEnvelope(batch),
+            PalletStationNotification pallet => PalletEnvelope(pallet),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -58,5 +61,32 @@ internal sealed class SignalRRealtimeEventPublisher(
             Enum.Parse<RecipeLifecycle>(notification.Lifecycle.ToString()),
             Enum.Parse<ProductionEligibilityStatus>(notification.ProductionEligibility.ToString()),
             notification.ContentHash,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<BatchChanged> BatchEnvelope(BatchNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new BatchChanged(
+            notification.BatchId,
+            notification.Version,
+            Enum.Parse<BatchStatus>(notification.Status.ToString()),
+            notification.ActualQuantity,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<PalletStationChanged> PalletEnvelope(PalletStationNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new PalletStationChanged(
+            notification.PalletStationId,
+            notification.StateVersion,
+            Enum.Parse<PalletStationState>(notification.State.ToString()),
+            notification.PalletCycleId,
+            notification.TotalPlacedCount,
             notification.OccurredAt));
 }

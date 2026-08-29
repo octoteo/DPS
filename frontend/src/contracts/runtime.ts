@@ -1,6 +1,7 @@
 import type { CurrentUserResponse } from './auth'
 import type { DataQuality, FreshnessState, OperatingMode, RuntimeState } from './common'
 import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
+import type { BatchStatus, PalletStationState } from './production'
 
 export type ClientRuntimeState =
   'Bootstrapping' | 'Live' | 'Stale' | 'Reconnecting' | 'Resyncing' | 'Offline' | 'VersionMismatch'
@@ -90,6 +91,23 @@ export interface RecipeVersionChanged {
   updatedAt: string
 }
 
+export interface BatchChanged {
+  batchId: string
+  version: number
+  status: BatchStatus
+  actualQuantity: number
+  changedAt: string
+}
+
+export interface PalletStationChanged {
+  palletStationId: string
+  stateVersion: number
+  state: PalletStationState
+  palletCycleId: string | null
+  totalPlacedCount: number
+  changedAt: string
+}
+
 export interface AlarmProjection {
   alarmId: string
   severity: string
@@ -116,6 +134,8 @@ export interface RuntimeSnapshot {
   activeAlarms: AlarmProjection[]
 }
 
+// Legacy plant-layout-only view model. The production PalletStation Query Contract lives in
+// contracts/production.ts; this shape remains until R10 converges the full-line layout projection.
 export interface PalletStationProjection {
   id: string
   zone: 'Upper' | 'Lower'

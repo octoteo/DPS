@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:pallet-station-changed",
+  "title": "DPS PalletStationChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "PalletStationChanged" },
+    "data": { "$ref": "#/$defs/palletStationChanged" }
+  },
+  "$defs": {
+    "palletStationChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["palletStationId", "stateVersion", "state", "palletCycleId", "totalPlacedCount", "changedAt"],
+      "properties": {
+        "palletStationId": { "type": "string", "minLength": 1 },
+        "stateVersion": { "type": "integer", "minimum": 1 },
+        "state": { "type": "string", "enum": ["Empty", "Active", "Full", "Clearing", "Reconciling", "Blocked"] },
+        "palletCycleId": { "type": ["string", "null"], "format": "uuid" },
+        "totalPlacedCount": { "type": "integer", "minimum": 0 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
