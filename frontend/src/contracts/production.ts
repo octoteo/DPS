@@ -139,6 +139,10 @@ export type BoxFlowStage =
   | 'Routing'
   | 'RouteCommitted'
   | 'Routed'
+  | 'Picking'
+  | 'HeldByRobot'
+  | 'Placing'
+  | 'Placed'
   | 'Blocked'
 
 export type BoxFlowBlockReason =
@@ -152,6 +156,11 @@ export type BoxFlowBlockReason =
   | 'RoutePolicyUnconfigured'
   | 'RouteDomainUnavailable'
   | 'RouteCompletionConflict'
+  | 'PickIdentityMismatch'
+  | 'RobotBusy'
+  | 'PickFailed'
+  | 'PlaceTargetUnavailable'
+  | 'PlaceFailed'
 
 export type WeightVerdict = 'Continue' | 'Ng'
 

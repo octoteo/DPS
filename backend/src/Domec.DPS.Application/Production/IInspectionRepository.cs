@@ -40,6 +40,13 @@ public static class InspectionEventKinds
     public const string RouteIdentityMismatch = "RouteIdentityMismatch";
     public const string RouteReadFailed = "RouteReadFailed";
     public const string OrphanRoutingEvidence = "OrphanRoutingEvidence";
+    public const string PickIdentityMismatch = "PickIdentityMismatch";
+    public const string RobotBusy = "RobotBusy";
+    public const string OrphanRobotAccepted = "OrphanRobotAccepted";
+    public const string OrphanRobotDone = "OrphanRobotDone";
+    public const string PickFailed = "PickFailed";
+    public const string PlaceFailed = "PlaceFailed";
+    public const string PlaceTargetUnavailable = "PlaceTargetUnavailable";
 }
 
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
@@ -55,6 +62,11 @@ public static class InspectionSeqCursors
     public const string RoutingRequest = "routing-request";
     public const string RoutingResult = "routing-result";
     public const string RoutingDone = "routing-done";
+    public const string PickRequest = "pick-request";
+    public const string PickAccepted = "pick-accepted";
+    public const string PickDone = "pick-done";
+    public const string PlaceAccepted = "place-accepted";
+    public const string PlaceDone = "place-done";
 }
 
 /// <summary>
@@ -113,6 +125,54 @@ public interface IInspectionRepository
     /// <summary>消费 PLC 分流完成证据（RTE-005）：推进 RoutingDone 游标，可选更新流程终态。</summary>
     ValueTask<bool> TryCommitRoutingCompletionAsync(
         BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>创建 Pick 任务并推进 PickRequest 游标（PLZ-001/002）；事务内分配 TaskSeq 并标记 Submitted；重复 Seq 返回 0。</summary>
+    ValueTask<long> TryCommitPickRequestAsync(
+        PickTask task, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>该 Robot 是否存在未终结任务（PLZ-004：Place 结束前不可开始下一 Pick）。</summary>
+    ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
+
+    /// <summary>按 Robot 查找 Submitted/Executing 的 Pick 任务（Accepted/Done 证据匹配）。</summary>
+    ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
+
+    ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<long> TryCommitPlaceTaskAsync(
+        PlaceTask task, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken);
+
+    ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
+
+    ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Place Done 原子码放提交（PLZ-007）：任务 Done、托盘 RecordPlacement（计数/占用/满托）、
+    /// BoxFlow → Placed、Done 游标与 Realtime 事件同一事务；重复 Seq 返回 false。
+    /// </summary>
+    ValueTask<bool> TryCommitPlaceDoneAsync(
+        PlaceTask task, long expectedTaskVersion,
+        PalletStation station, long expectedStationVersion,
+        BoxFlow flow, long expectedFlowVersion,
+        long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<bool> TryCommitPlaceFailureAsync(
+        PlaceTask task, long expectedTaskVersion,
+        BoxFlow flow, long expectedFlowVersion,
+        string blockDetail, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<bool> TryCommitPickFailureAsync(
+        PickTask task, long expectedTaskVersion,
+        BoxFlow flow, long expectedFlowVersion,
+        string blockDetail, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    ValueTask<bool> MarkRobotTaskUnknownAsync(
+        Guid taskId, bool isPickTask, string detail, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 }
 
 /// <summary>

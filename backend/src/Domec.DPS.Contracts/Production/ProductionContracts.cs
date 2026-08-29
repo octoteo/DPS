@@ -188,6 +188,10 @@ public enum BoxFlowStage
     Routing,
     RouteCommitted,
     Routed,
+    Picking,
+    HeldByRobot,
+    Placing,
+    Placed,
     Blocked,
 }
 
@@ -204,6 +208,11 @@ public enum BoxFlowBlockReason
     RoutePolicyUnconfigured,
     RouteDomainUnavailable,
     RouteCompletionConflict,
+    PickIdentityMismatch,
+    RobotBusy,
+    PickFailed,
+    PlaceTargetUnavailable,
+    PlaceFailed,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<WeightVerdict>))]

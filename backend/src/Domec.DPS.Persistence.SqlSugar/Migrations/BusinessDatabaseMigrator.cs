@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0011";
+    public const string CurrentVersion = "0012";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -130,6 +130,17 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "event_id", "kind", "seq", "barcode", "code", "detail", "result_seq", "occurred_at",
             ],
+            ["pick_tasks"] =
+            [
+                "task_id", "barcode", "area", "robot_id", "pick_req_seq", "task_seq",
+                "status", "version", "failure_detail", "created_at", "updated_at", "finished_at",
+            ],
+            ["place_tasks"] =
+            [
+                "task_id", "barcode", "area", "robot_id", "pallet_station_id", "global_sequence",
+                "layer_number", "placement_id", "task_seq", "status", "version", "failure_detail",
+                "created_at", "updated_at", "finished_at",
+            ],
             ["inspection_seq_cursors"] =
             [
                 "cursor_key", "last_seq", "updated_at",
@@ -175,6 +186,10 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_box_flows_stage_updated",
         "ux_inspection_events_kind_seq",
         "ix_inspection_events_occurred",
+        "ix_pick_tasks_robot_status",
+        "ix_pick_tasks_barcode",
+        "ix_place_tasks_robot_status",
+        "ix_place_tasks_barcode",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -686,8 +701,8 @@ internal sealed class BusinessDatabaseMigrator(
             );
             """),
         new(
-            CurrentVersion,
-            "Add S2 routing facts and stages to box flows",
+            "0011",
+            "Add S2 routing facts and robot task stages to box flows",
             """
             -- SQLite 不能修改 CHECK 约束：按标准 12 步流程重建 box_flows，
             -- 放宽 stage 域并追加 S2 路由事实列。
@@ -696,7 +711,7 @@ internal sealed class BusinessDatabaseMigrator(
                 batch_id TEXT NULL,
                 recipe_version_id TEXT NOT NULL,
                 recipe_snapshot_json TEXT NOT NULL,
-                stage TEXT NOT NULL CHECK (stage IN ('Identified', 'Weighing', 'Judged', 'Weighed', 'RejectedNg', 'Routing', 'RouteCommitted', 'Routed', 'Blocked')),
+                stage TEXT NOT NULL CHECK (stage IN ('Identified', 'Weighing', 'Judged', 'Weighed', 'RejectedNg', 'Routing', 'RouteCommitted', 'Routed', 'Picking', 'HeldByRobot', 'Placing', 'Placed', 'Blocked')),
                 version INTEGER NOT NULL CHECK (version >= 1),
                 qr_req_seq INTEGER NOT NULL CHECK (qr_req_seq >= 0),
                 qr_result_seq INTEGER NULL,
@@ -750,6 +765,58 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_box_flows_stage_updated
             ON box_flows(stage, updated_at DESC, barcode DESC);
+            """),
+        new(
+            CurrentVersion,
+            "Add robot pick/place task runtime",
+            """
+            CREATE TABLE IF NOT EXISTS pick_tasks (
+                task_id TEXT NOT NULL PRIMARY KEY,
+                barcode TEXT NOT NULL,
+                area TEXT NOT NULL CHECK (area IN ('Upper', 'Lower')),
+                robot_id TEXT NOT NULL,
+                pick_req_seq INTEGER NOT NULL CHECK (pick_req_seq >= 0),
+                task_seq INTEGER NULL,
+                status TEXT NOT NULL CHECK (status IN ('Planned', 'Submitted', 'Executing', 'Done', 'Failed', 'Unknown')),
+                version INTEGER NOT NULL CHECK (version >= 1),
+                failure_detail TEXT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT NULL,
+                FOREIGN KEY (barcode) REFERENCES box_flows(barcode)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_pick_tasks_robot_status
+            ON pick_tasks(robot_id, status, updated_at DESC);
+
+            CREATE INDEX IF NOT EXISTS ix_pick_tasks_barcode
+            ON pick_tasks(barcode, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS place_tasks (
+                task_id TEXT NOT NULL PRIMARY KEY,
+                barcode TEXT NOT NULL,
+                area TEXT NOT NULL CHECK (area IN ('Upper', 'Lower')),
+                robot_id TEXT NOT NULL,
+                pallet_station_id TEXT NOT NULL,
+                global_sequence INTEGER NOT NULL CHECK (global_sequence > 0),
+                layer_number INTEGER NOT NULL CHECK (layer_number > 0),
+                placement_id TEXT NOT NULL,
+                task_seq INTEGER NULL,
+                status TEXT NOT NULL CHECK (status IN ('Planned', 'Submitted', 'Executing', 'Done', 'Failed', 'Unknown')),
+                version INTEGER NOT NULL CHECK (version >= 1),
+                failure_detail TEXT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT NULL,
+                FOREIGN KEY (barcode) REFERENCES box_flows(barcode),
+                FOREIGN KEY (pallet_station_id) REFERENCES pallet_stations(pallet_station_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_place_tasks_robot_status
+            ON place_tasks(robot_id, status, updated_at DESC);
+
+            CREATE INDEX IF NOT EXISTS ix_place_tasks_barcode
+            ON place_tasks(barcode, updated_at DESC);
             """),
     ];
 

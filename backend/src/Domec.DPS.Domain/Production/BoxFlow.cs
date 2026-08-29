@@ -259,6 +259,65 @@ public sealed class BoxFlow
         return true;
     }
 
+    public bool IsUnfinished => Stage is BoxFlowStage.Identified or BoxFlowStage.Weighing or BoxFlowStage.Judged or BoxFlowStage.Routing or BoxFlowStage.RouteCommitted or BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing;
+
+    /// <summary>Pick 任务提交后进入 Picking（Routed 只等待抓取到位）。</summary>
+    public void BeginPicking(DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Routed)
+        {
+            throw new DomainRuleException(
+                "PickIdentityMismatch",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot begin picking.");
+        }
+        Stage = BoxFlowStage.Picking;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>Pick Done（Ok）后进入 HeldByRobot（PLZ-004）。</summary>
+    public void MarkHeldByRobot(DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Picking)
+        {
+            throw new DomainRuleException(
+                "PickStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot be held by a robot.");
+        }
+        Stage = BoxFlowStage.HeldByRobot;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>Place 任务提交后进入 Placing。</summary>
+    public void BeginPlacing(DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.HeldByRobot)
+        {
+            throw new DomainRuleException(
+                "HeldByRobotRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot begin placing.");
+        }
+        Stage = BoxFlowStage.Placing;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>Place Done 原子提交成功后进入 Placed（流程终点）。</summary>
+    public void MarkPlaced(DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Placing)
+        {
+            throw new DomainRuleException(
+                "PlacingStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot be placed.");
+        }
+        Stage = BoxFlowStage.Placed;
+        EndedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
     public static BoxFlow Rehydrate(
         string id,
         Guid? batchId,

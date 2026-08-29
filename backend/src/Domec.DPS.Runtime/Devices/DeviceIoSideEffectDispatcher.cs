@@ -38,6 +38,10 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
                 device, dispatch, context, cancellationToken).ConfigureAwait(false),
             "PlcHandshake.V1:Operation.WriteRoutingResult" => await WriteRoutingResultAsync(
                 device, dispatch, context, cancellationToken).ConfigureAwait(false),
+            "PlcHandshake.V1:Operation.WritePickTask" => await WritePickTaskAsync(
+                device, dispatch, context, cancellationToken).ConfigureAwait(false),
+            "PlcHandshake.V1:Operation.WritePlaceTask" => await WritePlaceTaskAsync(
+                device, dispatch, context, cancellationToken).ConfigureAwait(false),
             _ => UnknownDispatch(dispatch, $"Unsupported side-effect operation key '{dispatch.OperationKey}'.", "UnsupportedOperationKey"),
         };
     }
@@ -203,6 +207,69 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
     private sealed record QrWritebackPayload(long ResultSeq, string? Barcode, string? RejectReason);
 
     private sealed record WeightWritebackPayload(long ResultSeq, string? Decision, string? Reason);
+
+    private async ValueTask<SideEffectDispatchResult> WritePickTaskAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<PickTaskWritebackPayload>(dispatch.PayloadJson, JsonOptions);
+        if (payload is null || (payload.TaskSeq <= 0 && string.IsNullOrEmpty(payload.RejectReason)))
+        {
+            return UnknownDispatch(dispatch, "Pick task writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
+        }
+        var barcodeWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty, context, cancellationToken).ConfigureAwait(false);
+        if (barcodeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Pick task writeback aborted after barcode write status {barcodeWrite.TransportStatus}.", barcodeWrite.ProtocolStatus);
+        }
+        var areaWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty, context, cancellationToken).ConfigureAwait(false);
+        if (areaWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Pick task writeback aborted after area write status {areaWrite.TransportStatus}.", areaWrite.ProtocolStatus);
+        }
+        var seqWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PickTaskSeq, payload.TaskSeq, context, cancellationToken).ConfigureAwait(false);
+        return seqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            ? Succeeded(dispatch, seqWrite.ProtocolStatus, null)
+            : UnknownDispatch(dispatch, $"Pick task commit-marker write ended with status {seqWrite.TransportStatus}.", seqWrite.ProtocolStatus);
+    }
+
+    private async ValueTask<SideEffectDispatchResult> WritePlaceTaskAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<PlaceTaskWritebackPayload>(dispatch.PayloadJson, JsonOptions);
+        if (payload is null || payload.TaskSeq <= 0 || string.IsNullOrEmpty(payload.StationId))
+        {
+            return UnknownDispatch(dispatch, "Place task writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
+        }
+        var stationWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId, context, cancellationToken).ConfigureAwait(false);
+        if (stationWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Place task writeback aborted after station write status {stationWrite.TransportStatus}.", stationWrite.ProtocolStatus);
+        }
+        var placementWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty, context, cancellationToken).ConfigureAwait(false);
+        if (placementWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Place task writeback aborted after placement write status {placementWrite.TransportStatus}.", placementWrite.ProtocolStatus);
+        }
+        var routeWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty, context, cancellationToken).ConfigureAwait(false);
+        if (routeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Place task writeback aborted after route write status {routeWrite.TransportStatus}.", routeWrite.ProtocolStatus);
+        }
+        var seqWrite = await deviceIo.WriteAsync(device, PlcHandshakeProfile.Response.PlaceTaskSeq, payload.TaskSeq, context, cancellationToken).ConfigureAwait(false);
+        return seqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            ? Succeeded(dispatch, seqWrite.ProtocolStatus, null)
+            : UnknownDispatch(dispatch, $"Place task commit-marker write ended with status {seqWrite.TransportStatus}.", seqWrite.ProtocolStatus);
+    }
+
+    private sealed record PickTaskWritebackPayload(Guid TaskId, long TaskSeq, string? Barcode, string? Area, string? RejectReason);
+
+    private sealed record PlaceTaskWritebackPayload(Guid TaskId, long TaskSeq, string? Barcode, string? StationId, string? PlacementId, string? Route);
 
     private sealed record RoutingWritebackPayload(long ResultSeq, string? Route, string? Barcode, string? RejectReason);
 }

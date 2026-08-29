@@ -1650,6 +1650,11 @@
           "RoutePolicyUnconfigured",
           "RouteDomainUnavailable",
           "RouteCompletionConflict",
+          "PickIdentityMismatch",
+          "RobotBusy",
+          "PickFailed",
+          "PlaceTargetUnavailable",
+          "PlaceFailed",
           null
         ]
       },
@@ -1964,6 +1969,10 @@
           "Routing",
           "RouteCommitted",
           "Routed",
+          "Picking",
+          "HeldByRobot",
+          "Placing",
+          "Placed",
           "Blocked"
         ]
       },

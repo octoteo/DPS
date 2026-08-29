@@ -541,6 +541,10 @@ export const BoxFlowStageSchema = z.enum([
   'Routing',
   'RouteCommitted',
   'Routed',
+  'Picking',
+  'HeldByRobot',
+  'Placing',
+  'Placed',
   'Blocked',
 ])
 
@@ -555,6 +559,11 @@ export const BoxFlowBlockReasonSchema = z.enum([
   'RoutePolicyUnconfigured',
   'RouteDomainUnavailable',
   'RouteCompletionConflict',
+  'PickIdentityMismatch',
+  'RobotBusy',
+  'PickFailed',
+  'PlaceTargetUnavailable',
+  'PlaceFailed',
 ])
 
 export const PalletRouteSchema = z.enum(['Upper', 'Lower'])

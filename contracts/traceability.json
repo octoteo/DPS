@@ -151,8 +151,21 @@
       "id": "TRACE-PICK-PLACE",
       "requirementIds": ["PLZ-001..008", "ROB-001..002"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Runtime"],
-      "verificationEvidence": ["backend/tests", "system-tests/crash-point", "system-tests/device-simulation"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Production/RobotTasks.cs",
+        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/InspectionCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
+        "backend/src/Domec.DPS.Runtime/Devices/DeviceIoSideEffectDispatcher.cs",
+        "backend/src/Domec.DPS.Communication.Abstractions/Devices/PlcHandshakeProfile.cs",
+        "docs/work-items/pick-place-runtime"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/RobotTaskTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/RobotTaskApiTests.cs"
+      ],
       "tbcIds": ["SITE-003", "SITE-006", "SITE-008", "SITE-019", "ENV-HIL-001"],
       "status": "BlockedTbc"
     },

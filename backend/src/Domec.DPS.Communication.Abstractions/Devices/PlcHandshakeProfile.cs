@@ -48,6 +48,42 @@ public static class PlcHandshakeProfile
         /// <summary>物理分流完成证据路由（Upper/Lower）。</summary>
         public static readonly DevicePoint<string> RoutingDoneRoute =
             new(new DevicePointKey(ProfileId, "Inspection.RoutingDoneRoute"), DeviceAccess.ReadObserve);
+
+        /// <summary>抓取点到位请求序号（PLZ-001）。</summary>
+        public static readonly DevicePoint<long> PickReqSeq =
+            new(new DevicePointKey(ProfileId, "Inspection.PickReqSeq"), DeviceAccess.ReadObserve);
+
+        /// <summary>PLC 在抓取点提供的当前 Barcode。</summary>
+        public static readonly DevicePoint<string> PickBarcode =
+            new(new DevicePointKey(ProfileId, "Inspection.PickBarcode"), DeviceAccess.ReadObserve);
+
+        /// <summary>抓取点区域（Upper/Lower，ROB-001/002 固定映射）。</summary>
+        public static readonly DevicePoint<string> PickArea =
+            new(new DevicePointKey(ProfileId, "Inspection.PickArea"), DeviceAccess.ReadObserve);
+
+        /// <summary>PLC 受理 Pick 任务序号（PLZ-003）。</summary>
+        public static readonly DevicePoint<long> PickAcceptedSeq =
+            new(new DevicePointKey(ProfileId, "Inspection.PickAcceptedSeq"), DeviceAccess.ReadObserve);
+
+        /// <summary>Pick 物理完成证据序号（PLZ-004）。</summary>
+        public static readonly DevicePoint<long> PickDoneSeq =
+            new(new DevicePointKey(ProfileId, "Inspection.PickDoneSeq"), DeviceAccess.ReadObserve);
+
+        /// <summary>Pick 物理完成证据结果（Ok/Fail）。</summary>
+        public static readonly DevicePoint<string> PickDoneResult =
+            new(new DevicePointKey(ProfileId, "Inspection.PickDoneResult"), DeviceAccess.ReadObserve);
+
+        /// <summary>PLC 受理 Place 任务序号（PLZ-003）。</summary>
+        public static readonly DevicePoint<long> PlaceAcceptedSeq =
+            new(new DevicePointKey(ProfileId, "Inspection.PlaceAcceptedSeq"), DeviceAccess.ReadObserve);
+
+        /// <summary>Place 物理完成证据序号（PLZ-007）。</summary>
+        public static readonly DevicePoint<long> PlaceDoneSeq =
+            new(new DevicePointKey(ProfileId, "Inspection.PlaceDoneSeq"), DeviceAccess.ReadObserve);
+
+        /// <summary>Place 物理完成证据结果（Ok/Fail）。</summary>
+        public static readonly DevicePoint<string> PlaceDoneResult =
+            new(new DevicePointKey(ProfileId, "Inspection.PlaceDoneResult"), DeviceAccess.ReadObserve);
     }
 
     /// <summary>DPS → PLC 回写点。</summary>
@@ -82,6 +118,27 @@ public static class PlcHandshakeProfile
 
         public static readonly DevicePoint<long> RoutingResultSeq =
             new(new DevicePointKey(ProfileId, "Response.RoutingResultSeq"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<string> PickTaskBarcode =
+            new(new DevicePointKey(ProfileId, "Response.PickTaskBarcode"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<string> PickTaskArea =
+            new(new DevicePointKey(ProfileId, "Response.PickTaskArea"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<long> PickTaskSeq =
+            new(new DevicePointKey(ProfileId, "Response.PickTaskSeq"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<string> PlaceTaskStationId =
+            new(new DevicePointKey(ProfileId, "Response.PlaceTaskStationId"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<string> PlaceTaskPlacement =
+            new(new DevicePointKey(ProfileId, "Response.PlaceTaskPlacement"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<string> PlaceTaskRoute =
+            new(new DevicePointKey(ProfileId, "Response.PlaceTaskRoute"), DeviceAccess.WriteOnly);
+
+        public static readonly DevicePoint<long> PlaceTaskSeq =
+            new(new DevicePointKey(ProfileId, "Response.PlaceTaskSeq"), DeviceAccess.WriteOnly);
     }
 
     /// <summary>回写操作（绑定层映射为写序列；先数据点、后 Seq 点）。</summary>
@@ -95,6 +152,12 @@ public static class PlcHandshakeProfile
 
         public static readonly DeviceOperation<Unit, Unit> WriteRoutingResult =
             new(ProfileId, "Operation.WriteRoutingResult");
+
+        public static readonly DeviceOperation<Unit, Unit> WritePickTask =
+            new(ProfileId, "Operation.WritePickTask");
+
+        public static readonly DeviceOperation<Unit, Unit> WritePlaceTask =
+            new(ProfileId, "Operation.WritePlaceTask");
     }
 
     public static DeviceProfileDescriptor Descriptor { get; } = new(
@@ -110,6 +173,15 @@ public static class PlcHandshakeProfile
             new DevicePointDefinition("Inspection.RoutingBarcode", DeviceAccess.ReadObserve, typeof(string)),
             new DevicePointDefinition("Inspection.RoutingDoneSeq", DeviceAccess.ReadObserve, typeof(long)),
             new DevicePointDefinition("Inspection.RoutingDoneRoute", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Inspection.PickReqSeq", DeviceAccess.ReadObserve, typeof(long)),
+            new DevicePointDefinition("Inspection.PickBarcode", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Inspection.PickArea", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Inspection.PickAcceptedSeq", DeviceAccess.ReadObserve, typeof(long)),
+            new DevicePointDefinition("Inspection.PickDoneSeq", DeviceAccess.ReadObserve, typeof(long)),
+            new DevicePointDefinition("Inspection.PickDoneResult", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Inspection.PlaceAcceptedSeq", DeviceAccess.ReadObserve, typeof(long)),
+            new DevicePointDefinition("Inspection.PlaceDoneSeq", DeviceAccess.ReadObserve, typeof(long)),
+            new DevicePointDefinition("Inspection.PlaceDoneResult", DeviceAccess.ReadObserve, typeof(string)),
             new DevicePointDefinition("Response.QrBarcode", DeviceAccess.WriteOnly, typeof(string)),
             new DevicePointDefinition("Response.QrRejectReason", DeviceAccess.WriteOnly, typeof(string)),
             new DevicePointDefinition("Response.QrResultSeq", DeviceAccess.WriteOnly, typeof(long)),
@@ -120,10 +192,19 @@ public static class PlcHandshakeProfile
             new DevicePointDefinition("Response.RoutingBarcode", DeviceAccess.WriteOnly, typeof(string)),
             new DevicePointDefinition("Response.RoutingRejectReason", DeviceAccess.WriteOnly, typeof(string)),
             new DevicePointDefinition("Response.RoutingResultSeq", DeviceAccess.WriteOnly, typeof(long)),
+            new DevicePointDefinition("Response.PickTaskBarcode", DeviceAccess.WriteOnly, typeof(string)),
+            new DevicePointDefinition("Response.PickTaskArea", DeviceAccess.WriteOnly, typeof(string)),
+            new DevicePointDefinition("Response.PickTaskSeq", DeviceAccess.WriteOnly, typeof(long)),
+            new DevicePointDefinition("Response.PlaceTaskStationId", DeviceAccess.WriteOnly, typeof(string)),
+            new DevicePointDefinition("Response.PlaceTaskPlacement", DeviceAccess.WriteOnly, typeof(string)),
+            new DevicePointDefinition("Response.PlaceTaskRoute", DeviceAccess.WriteOnly, typeof(string)),
+            new DevicePointDefinition("Response.PlaceTaskSeq", DeviceAccess.WriteOnly, typeof(long)),
         ],
         [
             new DeviceOperationDefinition("Operation.WriteQrResult", typeof(Unit), typeof(Unit)),
             new DeviceOperationDefinition("Operation.WriteWeightResult", typeof(Unit), typeof(Unit)),
             new DeviceOperationDefinition("Operation.WriteRoutingResult", typeof(Unit), typeof(Unit)),
+            new DeviceOperationDefinition("Operation.WritePickTask", typeof(Unit), typeof(Unit)),
+            new DeviceOperationDefinition("Operation.WritePlaceTask", typeof(Unit), typeof(Unit)),
         ]);
 }

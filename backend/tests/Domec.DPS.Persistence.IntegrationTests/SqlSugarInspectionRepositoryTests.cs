@@ -4,6 +4,8 @@ using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Application.Recipes;
+
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Microsoft.Extensions.Configuration;
@@ -226,6 +228,181 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(1, first.ResultSeq);
         Assert.False(second.Committed);
         Assert.Equal(first.ResultSeq, second.ResultSeq);
+    }
+
+    [Fact]
+    public async Task Pick_task_lifecycle_persists_and_blocks_concurrent_robot_work()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("BOX-PICK-0001", 2);
+        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+
+        // Pick 任务创建：TaskSeq 事务内分配并 Submitted（PLZ-002）。
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        var taskSeq = await repository.TryCommitPickRequestAsync(task, routed, routedVersion, 5, Cursor(2), CancellationToken.None);
+        Assert.Equal(1, taskSeq);
+        Assert.Equal(RobotTaskStatus.Submitted, task.Status);
+
+        // PLZ-004：Robot1 有未终结任务期间被判定忙碌。
+        Assert.True(await repository.HasUnfinishedTaskForRobotAsync("Robot1", CancellationToken.None));
+        Assert.False(await repository.HasUnfinishedTaskForRobotAsync("Robot2", CancellationToken.None));
+
+        // Accepted → Executing；Done 后释放 Robot。每次更新前从 DB 取最新持久化版本。
+        var stored = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var executingVersion = stored.Version;
+        stored.MarkExecuting(Now.AddMinutes(2));
+        await repository.UpdatePickTaskAsync(stored, executingVersion, Cursor(3), CancellationToken.None);
+        var active = await repository.FindActivePickTaskForRobotAsync("Robot1", CancellationToken.None);
+        Assert.NotNull(active);
+        Assert.Equal(RobotTaskStatus.Executing, active!.Status);
+        Assert.Equal(task.Id, active.Id);
+        var reloaded = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var doneVersion = reloaded.Version;
+        reloaded.MarkDone(Now.AddMinutes(3));
+        await repository.UpdatePickTaskAsync(reloaded, doneVersion, Cursor(4), CancellationToken.None);
+        Assert.False(await repository.HasUnfinishedTaskForRobotAsync("Robot1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Place_done_commits_task_station_and_box_flow_atomically()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var recipes = _provider.GetRequiredService<IRecipeRepository>();
+        var recipe = await SavePublishedRecipeAsync(recipes);
+
+        // 活动工位 + 持箱流程。
+        var batch = Batch.Create(Guid.NewGuid(), "BATCH-ROBOT-1", recipe, 10, "Manual", "planner", Now);
+        await production.CreateBatchAsync(batch, Cursor(1), CancellationToken.None);
+        batch.Start("operator", Now, batch.Version);
+        await production.UpdateBatchAsync(batch, batch.Version - 1, Cursor(2), CancellationToken.None);
+        var station = PalletStation.Create("P01", Now);
+        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", Now, station.StateVersion);
+        await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(3), CancellationToken.None);
+
+        var flow = NewFlow("BOX-PLACE-0001", 2);
+        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(4), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now);
+        await repository.UpdateBoxFlowSimpleAsync(routed, routedVersion, Cursor(5), CancellationToken.None);
+        var held = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var heldVersion = held.Version;
+        held.MarkHeldByRobot(Now);
+        await repository.UpdateBoxFlowSimpleAsync(held, heldVersion, Cursor(6), CancellationToken.None);
+        var placing = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placingVersion = placing.Version;
+        placing.BeginPlacing(Now);
+        await repository.UpdateBoxFlowSimpleAsync(placing, placingVersion, Cursor(7), CancellationToken.None);
+
+        var target = placing.Recipe.Positions[0];
+        var placeTask = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, Now);
+        var placingFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placingFlowVersion = placingFlow.Version;
+        var taskSeq = await repository.TryCommitPlaceTaskAsync(
+            placeTask, placingFlow, placingFlowVersion, 0, Cursor(8), CancellationToken.None);
+        Assert.Equal(1, taskSeq);
+
+        // 原子码放提交（PLZ-007）：任务/工位/流程同一事务。
+        var currentStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var currentFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placeTaskVersion = placeTask.Version;
+        var stationVersion = currentStation.StateVersion;
+        var placedFlowVersion = currentFlow.Version;
+        placeTask.MarkExecuting(Now);
+        placeTask.MarkDone(Now);
+        currentStation.RecordPlacement(target.GlobalSequence, Now, stationVersion);
+        currentFlow.MarkPlaced(Now);
+        Assert.True(await repository.TryCommitPlaceDoneAsync(
+            placeTask, placeTaskVersion,
+            currentStation, stationVersion,
+            currentFlow, placedFlowVersion,
+            9, Cursor(9), CancellationToken.None));
+
+        var finalStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        Assert.Equal(1, finalStation.CurrentCycle!.TotalPlacedCount);
+        var finalFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.Placed, finalFlow.Stage);
+        var finalTask = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
+        Assert.Equal(RobotTaskStatus.Done, finalTask.Status);
+
+        // 重复 Done 不重复计数（PLZ-007）。
+        Assert.False(await repository.TryCommitPlaceDoneAsync(
+            placeTask, placeTask.Version - 1,
+            finalStation, finalStation.StateVersion - 1,
+            finalFlow, finalFlow.Version - 1,
+            9, Cursor(10), CancellationToken.None));
+        Assert.Equal(1, (await production.FindPalletStationAsync("P01", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
+    }
+
+    private static async Task<RecipeVersion> SavePublishedRecipeAsync(IRecipeRepository repository)
+    {
+        var finishedId = Guid.NewGuid();
+        var packagingId = Guid.NewGuid();
+        var definition = new RecipeDefinition(
+            "DPS-RCP-ROBOT-RT",
+            "RobotRoundtrip",
+            finishedId,
+            packagingId,
+            10m,
+            [new LayerPattern("A", [
+                new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 650, 150, BoxRotation.Deg0, "Front")])],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
+        var dependencies = new RecipeDependencySnapshot(
+            new MaterialRevisionSnapshot(finishedId, 1, "FG-01", "Finished", "FinishedGoods", "Active"),
+            new PackagingMaterialRevisionSnapshot(
+                packagingId, 1, "PKG-01", "Carton", "Packaging", "Active", 400, 300, 250, true),
+            new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
+        var constraints = new RecipeSiteConstraints(
+            "gripper-rules/1", ["Front"], 0.5m, 500m,
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
+        var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "engineer", Now);
+        await repository.SaveDraftAsync(recipe, null, Cursor(900), CancellationToken.None);
+        recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, Now);
+        await repository.SaveDraftAsync(recipe, 1, Cursor(901), CancellationToken.None);
+        recipe.SaveDraft(definition, RecipeLifecycle.Approved, Now);
+        await repository.SaveDraftAsync(recipe, 2, Cursor(902), CancellationToken.None);
+        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1"), "publisher", "verified", Now);
+        await repository.PublishAsync(recipe, 3, Cursor(903), CancellationToken.None);
+        return recipe;
+    }
+
+    /// <summary>把已建身份流程推进到 Routed（称重合格 + 路由 Upper 提交 + 完成证据），供任务测试使用。</summary>
+    private static async Task<BoxFlow> AdvanceToRoutedAsync(IInspectionRepository repository, string barcode)
+    {
+        var current = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var identifiedVersion = current.Version;
+        current.BeginWeighing(3, Now);
+        await repository.TryCommitScaleRequestAsync(current, identifiedVersion, 3, Cursor(940), CancellationToken.None);
+        var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighingVersion = weighing.Version;
+        weighing.ApplyWeightResult(
+            WeightJudgment.Evaluate(weighing.Recipe.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
+            10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now,
+            "WeightPolicy-V1", Now);
+        await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(941), CancellationToken.None);
+        var judged = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var judgedVersion = judged.Version;
+        judged.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
+        await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, 1, Cursor(942), CancellationToken.None);
+        var weighed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighedVersion = weighed.Version;
+        weighed.BeginRouting(4, Now);
+        await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, 4, Cursor(943), CancellationToken.None);
+        var routing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var routingVersion = routing.Version;
+        routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now);
+        await repository.CommitRouteDecisionAsync(routing, routingVersion, Cursor(945), CancellationToken.None);
+        var committed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var committedVersion = committed.Version;
+        committed.CompleteRouting(PalletRoute.Upper, 2, Now);
+        await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, 2, Cursor(944), CancellationToken.None);
+        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
     }
 
     private static BoxFlow NewFlow(string barcode, long qrReqSeq) =>

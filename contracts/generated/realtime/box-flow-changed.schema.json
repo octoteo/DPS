@@ -21,7 +21,7 @@
       "properties": {
         "barcode": { "type": "string", "minLength": 1, "maxLength": 128 },
         "version": { "type": "integer", "minimum": 1 },
-        "stage": { "type": "string", "enum": ["Identified", "Weighing", "Judged", "Weighed", "RejectedNg", "Routing", "RouteCommitted", "Routed", "Blocked"] },
+        "stage": { "type": "string", "enum": ["Identified", "Weighing", "Judged", "Weighed", "RejectedNg", "Routing", "RouteCommitted", "Routed", "Picking", "HeldByRobot", "Placing", "Placed", "Blocked"] },
         "verdict": {
           "type": ["string", "null"],
           "enum": ["Continue", "Ng", null]
@@ -32,7 +32,7 @@
         },
         "blockedReason": {
           "type": ["string", "null"],
-          "enum": ["WeightEvidenceInvalid", "WeightPolicyUnconfigured", "WeightBaselineMissing", "ScaleResultUnknown", "CompletionConflict", "RouteIdentityMismatch", "RouteReadFailed", "RoutePolicyUnconfigured", "RouteDomainUnavailable", "RouteCompletionConflict", null]
+          "enum": ["WeightEvidenceInvalid", "WeightPolicyUnconfigured", "WeightBaselineMissing", "ScaleResultUnknown", "CompletionConflict", "RouteIdentityMismatch", "RouteReadFailed", "RoutePolicyUnconfigured", "RouteDomainUnavailable", "RouteCompletionConflict", "PickIdentityMismatch", "RobotBusy", "PickFailed", "PlaceTargetUnavailable", "PlaceFailed", null]
         },
         "changedAt": { "type": "string", "format": "date-time" }
       }

@@ -1583,6 +1583,11 @@ export type components = {
       | 'RoutePolicyUnconfigured'
       | 'RouteDomainUnavailable'
       | 'RouteCompletionConflict'
+      | 'PickIdentityMismatch'
+      | 'RobotBusy'
+      | 'PickFailed'
+      | 'PlaceTargetUnavailable'
+      | 'PlaceFailed'
       | null
     BoxFlowPageResponse: {
       items: components['schemas']['BoxFlowResponse'][]
@@ -1655,6 +1660,10 @@ export type components = {
       | 'Routing'
       | 'RouteCommitted'
       | 'Routed'
+      | 'Picking'
+      | 'HeldByRobot'
+      | 'Placing'
+      | 'Placed'
       | 'Blocked'
     BoxPlacementResponse: {
       /** Format: uuid */
@@ -2628,6 +2637,11 @@ export type BoxFlowBlockReason =
   | 'RoutePolicyUnconfigured'
   | 'RouteDomainUnavailable'
   | 'RouteCompletionConflict'
+  | 'PickIdentityMismatch'
+  | 'RobotBusy'
+  | 'PickFailed'
+  | 'PlaceTargetUnavailable'
+  | 'PlaceFailed'
   | null
 
 export type BoxFlowPageResponse = {
@@ -2681,6 +2695,10 @@ export type BoxFlowStage =
   | 'Routing'
   | 'RouteCommitted'
   | 'Routed'
+  | 'Picking'
+  | 'HeldByRobot'
+  | 'Placing'
+  | 'Placed'
   | 'Blocked'
 
 export type BoxPlacementResponse = {

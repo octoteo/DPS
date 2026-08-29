@@ -132,6 +132,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.RoutingRequest => await HandleRoutingRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.RoutingResult => await HandleRoutingResultAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.RoutingCompletionEvidence => await HandleRoutingCompletionEvidenceAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickRequest => await HandlePickRequestAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickAccepted => await HandlePickAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PlaceAccepted => await HandlePlaceAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.PlaceDone => await HandlePlaceDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 _ => throw new DomainRuleException("InvalidProductionPayload", $"Unknown inspection signal kind '{intent.Kind}'."),
             };
         }
@@ -563,6 +568,336 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
     }
+
+    // 抓取点到位（PLZ-001/002/004 + ROB-001/002）：身份命中 Routed 流程、区域映射一致、Robot 空闲才创建 Pick 任务。
+    private async ValueTask<CommandExecutionResult> HandlePickRequestAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var barcode = intent.Barcode?.Trim();
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var flow = string.IsNullOrEmpty(barcode)
+            ? null
+            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        if (flow is null || flow.Stage != BoxFlowStage.Routed || area is null || flow.Route != area)
+        {
+            return await RejectPickRequestAsync(
+                command,
+                intent.Seq,
+                barcode,
+                flow is null
+                    ? "PickIdentityMismatch: pick station barcode has no Routed BoxFlow."
+                    : area is null || flow!.Route != area
+                        ? $"RouteDomainViolation: pick area {intent.Area} does not match the committed route {flow!.Route}."
+                        : $"PickIdentityMismatch: BoxFlow '{flow.Id}' is in stage {flow.Stage}.",
+                cancellationToken).ConfigureAwait(false);
+        }
+        var robotId = area == PalletRoute.Upper ? "Robot1" : "Robot2";
+        if (await inspectionRepository.HasUnfinishedTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false))
+        {
+            var busyEvent = BuildEvent(
+                InspectionEventKinds.RobotBusy, intent.Seq, flow.Id, "RobotBusy",
+                $"Robot '{robotId}' still has an unfinished task; new pick is rejected (PLZ-004).");
+            await inspectionRepository.TryCommitRoutingRejectionAsync(busyEvent, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var expectedFlowVersion = flow.Version;
+        flow.BeginPicking(UtcNow());
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, area.Value, robotId, intent.Seq, UtcNow());
+        var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        if (taskSeq == 0)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(WritePickTaskPlan(command, task, taskSeq));
+    }
+
+    // PLC 受理 Pick 任务（PLZ-003）：本地进入 Executing。
+    private async ValueTask<CommandExecutionResult> HandlePickAcceptedAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickAccepted, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
+        var task = string.IsNullOrEmpty(robotId)
+            ? null
+            : await inspectionRepository.FindActivePickTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(robotId) || task is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null,
+                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, intent.Seq, null,
+                    "OrphanRobotAccepted", $"Pick accepted seq {intent.Seq} has no matching Submitted PickTask."),
+                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+        var expectedVersion = task.Version;
+        if (task.Status == RobotTaskStatus.Submitted)
+        {
+            task.MarkExecuting(UtcNow());
+            await inspectionRepository.UpdatePickTaskAsync(task, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        }
+        return CommandExecutionResult.Completed();
+    }
+
+    // Pick 完成证据（PLZ-004）：Ok → HeldByRobot + 立即重规划放箱；Fail → 任务 Failed + 流程阻断。
+    private async ValueTask<CommandExecutionResult> HandlePickDoneAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PickDone, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
+        var task = string.IsNullOrEmpty(robotId)
+            ? null
+            : await inspectionRepository.FindActivePickTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(robotId) || task is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null,
+                BuildEvent(InspectionEventKinds.OrphanRobotDone, intent.Seq, null,
+                    "OrphanRobotDone", $"Pick done seq {intent.Seq} has no matching active PickTask."),
+                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("BoxFlowNotFound", $"PickTask '{task.Id}' references missing BoxFlow '{task.Barcode}'.");
+        var expectedTaskVersion = task.Version;
+        var expectedFlowVersion = flow.Version;
+        if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
+        {
+            task.MarkFailed($"PLC reported pick failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
+            flow.Block(BoxFlowBlockReason.PickFailed, task.FailureDetail, UtcNow());
+            await inspectionRepository.TryCommitPickFailureAsync(
+                task, expectedTaskVersion, flow, expectedFlowVersion,
+                task.FailureDetail ?? "pick failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        task.MarkDone(UtcNow());
+        flow.MarkHeldByRobot(UtcNow());
+        await inspectionRepository.UpdatePickTaskAsync(task, expectedTaskVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+
+        // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
+        var target = await SelectPlacementAsync(area!.Value, cancellationToken).ConfigureAwait(false);
+        if (target is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null,
+                BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, intent.Seq, flow.Id,
+                    "PlaceTargetUnavailable",
+                    $"No available placement for {area} after pick; BoxFlow stays HeldByRobot for recovery replanning."),
+                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var placeTask = PlaceTask.Create(
+            Guid.NewGuid(), flow.Id, area.Value, robotId, target.Value.Station.Id, target.Value.Position, UtcNow());
+        var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+        var placeExpectedFlowVersion = heldFlow.Version;
+        heldFlow.BeginPlacing(UtcNow());
+        var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
+            placeTask, heldFlow, placeExpectedFlowVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        if (placeTaskSeq == 0)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(WritePlaceTaskPlan(command, placeTask, placeTaskSeq));
+    }
+
+    // PLC 受理 Place 任务（PLZ-003）。
+    private async ValueTask<CommandExecutionResult> HandlePlaceAcceptedAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceAccepted, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
+        var task = string.IsNullOrEmpty(robotId)
+            ? null
+            : await inspectionRepository.FindActivePlaceTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(robotId) || task is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null,
+                BuildEvent(InspectionEventKinds.OrphanRobotAccepted, intent.Seq, null,
+                    "OrphanRobotAccepted", $"Place accepted seq {intent.Seq} has no matching Submitted PlaceTask."),
+                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+        var expectedVersion = task.Version;
+        if (task.Status == RobotTaskStatus.Submitted)
+        {
+            task.MarkExecuting(UtcNow());
+            await inspectionRepository.UpdatePlaceTaskAsync(task, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        }
+        return CommandExecutionResult.Completed();
+    }
+
+    // Place 完成证据（PLZ-007/008）：Ok → 原子码放提交；Fail → 任务 Failed + 流程阻断。
+    private async ValueTask<CommandExecutionResult> HandlePlaceDoneAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceDone, intent.Seq, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Completed();
+        }
+        var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
+        var robotId = area == PalletRoute.Upper ? "Robot1" : area == PalletRoute.Lower ? "Robot2" : string.Empty;
+        var task = string.IsNullOrEmpty(robotId)
+            ? null
+            : await inspectionRepository.FindActivePlaceTaskForRobotAsync(robotId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(robotId) || task is null)
+        {
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null, null,
+                BuildEvent(InspectionEventKinds.OrphanRobotDone, intent.Seq, null,
+                    "OrphanRobotDone", $"Place done seq {intent.Seq} has no matching active PlaceTask."),
+                intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("BoxFlowNotFound", $"PlaceTask '{task.Id}' references missing BoxFlow '{task.Barcode}'.");
+        var expectedTaskVersion = task.Version;
+        var expectedFlowVersion = flow.Version;
+        if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
+        {
+            task.MarkFailed($"PLC reported place failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
+            flow.Block(BoxFlowBlockReason.PlaceFailed, task.FailureDetail, UtcNow());
+            await inspectionRepository.TryCommitPlaceFailureAsync(
+                task, expectedTaskVersion, flow, expectedFlowVersion,
+                task.FailureDetail ?? "place failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
+        }
+
+        // 原子码放提交（PLZ-007）：基于最新工位状态执行 RecordPlacement（含满托迁移与位置唯一性）。
+        var station = await productionRepository.FindPalletStationAsync(task.PalletStationId, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("PalletStationNotFound", $"PalletStation '{task.PalletStationId}' was not found.");
+        var expectedStationVersion = station.StateVersion;
+        station.RecordPlacement(task.GlobalSequence, UtcNow(), expectedStationVersion);
+        var placed = await inspectionRepository.TryCommitPlaceDoneAsync(
+            task, expectedTaskVersion,
+            station, expectedStationVersion,
+            flow, expectedFlowVersion,
+            intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+        return placed ? CommandExecutionResult.Completed() : CommandExecutionResult.Completed();
+    }
+
+    /// <summary>
+    /// 重规划（PLZ-005）：遍历 Active 工位当前周期，按固定区域层映射（Upper=Layer2/Lower=Layer1）
+    /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 工位天然被排除。
+    /// </summary>
+    private async ValueTask<(PalletStation Station, PalletPositionSnapshot Position)?> SelectPlacementAsync(
+        PalletRoute area, CancellationToken cancellationToken)
+    {
+        var layerNumber = area == PalletRoute.Upper ? 2 : 1;
+        var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var station in stations
+            .Where(item => item.State == PalletStationState.Active && item.CurrentCycle is not null)
+            .OrderBy(item => item.Id, StringComparer.Ordinal))
+        {
+            var cycle = station.CurrentCycle!;
+            var position = cycle.Recipe.Positions
+                .Where(item => item.LayerNumber == layerNumber)
+                .OrderBy(item => item.GlobalSequence)
+                .FirstOrDefault(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
+            if (position is not null)
+            {
+                return (station, position);
+            }
+        }
+        return null;
+    }
+
+    private ProductionSideEffectPlan WritePickTaskPlan(
+        ProductionCommand command,
+        PickTask task,
+        long taskSeq) => Plan(
+        command,
+        "Inspection.PickTaskWriteback",
+        PlcDeviceId,
+        "PlcHandshake.V1:Operation.WritePickTask",
+        JsonSerializer.Serialize(new
+        {
+            taskId = task.Id,
+            taskSeq,
+            barcode = task.Barcode,
+            area = task.Area.ToString(),
+        }, JsonOptions));
+
+    private ProductionSideEffectPlan WritePlaceTaskPlan(
+        ProductionCommand command,
+        PlaceTask task,
+        long taskSeq) => Plan(
+        command,
+        "Inspection.PlaceTaskWriteback",
+        PlcDeviceId,
+        "PlcHandshake.V1:Operation.WritePlaceTask",
+        JsonSerializer.Serialize(new
+        {
+            taskId = task.Id,
+            taskSeq,
+            barcode = task.Barcode,
+            stationId = task.PalletStationId,
+            placementId = task.PlacementId,
+            route = task.Area.ToString(),
+        }, JsonOptions));
+
+    private async ValueTask<CommandExecutionResult> RejectPickRequestAsync(
+        ProductionCommand command,
+        long seq,
+        string? barcode,
+        string detail,
+        CancellationToken cancellationToken)
+    {
+        var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
+            BuildEvent(InspectionEventKinds.PickIdentityMismatch, seq, barcode, "PickIdentityMismatch", detail),
+            NextCursor(),
+            cancellationToken).ConfigureAwait(false);
+        if (!rejection.Committed)
+        {
+            return CommandExecutionResult.Completed();
+        }
+        return CommandExecutionResult.RequiresDispatch(WritePickRejectPlan(command, rejection.ResultSeq, detail));
+    }
+
+    private ProductionSideEffectPlan WritePickRejectPlan(
+        ProductionCommand command,
+        long resultSeq,
+        string detail) => Plan(
+        command,
+        "Inspection.PickTaskWriteback",
+        PlcDeviceId,
+        "PlcHandshake.V1:Operation.WritePickTask",
+        JsonSerializer.Serialize(new
+        {
+            resultSeq,
+            rejectReason = detail,
+        }, JsonOptions));
 
     private async ValueTask<CommandExecutionResult> RejectRoutingRequestAsync(
         ProductionCommand command,

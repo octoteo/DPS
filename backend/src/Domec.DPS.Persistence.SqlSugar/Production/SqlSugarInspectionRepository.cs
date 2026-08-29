@@ -20,6 +20,11 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     private const string RoutingRequestCursor = InspectionSeqCursors.RoutingRequest;
     private const string RoutingResultCursor = InspectionSeqCursors.RoutingResult;
     private const string RoutingDoneCursor = InspectionSeqCursors.RoutingDone;
+    private const string PickRequestCursor = InspectionSeqCursors.PickRequest;
+    private const string PickAcceptedCursor = InspectionSeqCursors.PickAccepted;
+    private const string PickDoneCursor = InspectionSeqCursors.PickDone;
+    private const string PlaceAcceptedCursor = InspectionSeqCursors.PlaceAccepted;
+    private const string PlaceDoneCursor = InspectionSeqCursors.PlaceDone;
 
     public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
     {
@@ -403,6 +408,424 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             flow is null ? null : BoxFlowChangedOutbox(flow, cursor)));
     }
 
+    public ValueTask<long> TryCommitPickRequestAsync(
+        PickTask task,
+        BoxFlow flow,
+        long expectedFlowVersion,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long taskSeq = 0;
+        var committed = ExecuteAtomic(
+            "Pick task creation transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(PickRequestCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                taskSeq = AllocateResultSeq("pick-task-seq");
+                task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
+                database.Insertable(PickTaskEntity.FromDomain(task)).ExecuteCommand();
+                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var updated = database.Updateable(entity)
+                    .Where(current => current.Barcode == entity.Barcode && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor));
+        return ValueTask.FromResult(committed ? taskSeq : 0);
+    }
+
+    public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = database.Queryable<PickTaskEntity>().InSingle(taskId.ToString("D"));
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var pickUnfinished = database.Queryable<PickTaskEntity>()
+            .Where(item => item.RobotId == robotId &&
+                (item.Status == "Planned" || item.Status == "Submitted" || item.Status == "Executing" || item.Status == "Unknown"))
+            .Any();
+        var placeUnfinished = database.Queryable<PlaceTaskEntity>()
+            .Where(item => item.RobotId == robotId &&
+                (item.Status == "Planned" || item.Status == "Submitted" || item.Status == "Executing" || item.Status == "Unknown"))
+            .Any();
+        return ValueTask.FromResult(pickUnfinished || placeUnfinished);
+    }
+
+    public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = database.Queryable<PickTaskEntity>()
+            .Where(item => item.RobotId == robotId &&
+                (item.Status == "Submitted" || item.Status == "Executing"))
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask UpdatePickTaskAsync(
+        PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ExecuteAtomic(
+            "Pick task update transaction failed.",
+            () =>
+            {
+                var taskIdText = task.Id.ToString("D");
+                var updated = database.Updateable(PickTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PickTask '{task.Id}' no longer has expected version {expectedVersion}.");
+                }
+                return true;
+            },
+            null);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(
+        BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ExecuteAtomic(
+            "BoxFlow update transaction failed.",
+            () =>
+            {
+                var updated = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor));
+        return ValueTask.FromResult(flow);
+    }
+
+    public ValueTask<long> TryCommitPlaceTaskAsync(
+        PlaceTask task,
+        BoxFlow flow,
+        long expectedFlowVersion,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long taskSeq = 0;
+        var committed = ExecuteAtomic(
+            "Place task creation transaction failed.",
+            () =>
+            {
+                taskSeq = AllocateResultSeq("place-task-seq");
+                task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
+                database.Insertable(PlaceTaskEntity.FromDomain(task)).ExecuteCommand();
+                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var updated = database.Updateable(entity)
+                    .Where(current => current.Barcode == entity.Barcode && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor));
+        return ValueTask.FromResult(committed ? taskSeq : 0);
+    }
+
+    public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = database.Queryable<PlaceTaskEntity>().InSingle(taskId.ToString("D"));
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entity = database.Queryable<PlaceTaskEntity>()
+            .Where(item => item.RobotId == robotId &&
+                (item.Status == "Submitted" || item.Status == "Executing"))
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
+    public ValueTask UpdatePlaceTaskAsync(
+        PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ExecuteAtomic(
+            "Place task update transaction failed.",
+            () =>
+            {
+                var taskIdText = task.Id.ToString("D");
+                var updated = database.Updateable(PlaceTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedVersion)
+                    .ExecuteCommand();
+                if (updated != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PlaceTask '{task.Id}' no longer has expected version {expectedVersion}.");
+                }
+                return true;
+            },
+            null);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<bool> TryCommitPlaceDoneAsync(
+        PlaceTask task,
+        long expectedTaskVersion,
+        PalletStation station,
+        long expectedStationVersion,
+        BoxFlow flow,
+        long expectedFlowVersion,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Place done atomic commit transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PlaceTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+                var stationEntity = PalletStationEntity.FromDomain(station);
+                var updatedStation = database.Updateable(stationEntity)
+                    .Where(current =>
+                        current.PalletStationId == stationEntity.PalletStationId &&
+                        current.StateVersion == expectedStationVersion)
+                    .ExecuteCommand();
+                if (updatedStation != 1)
+                {
+                    throw new DomainRuleException(
+                        "PalletStationVersionConflict",
+                        $"PalletStation '{station.Id}' no longer has expected version {expectedStationVersion}.");
+                }
+                var cycle = station.CurrentCycle
+                    ?? throw new DomainRuleException("PalletCycleRequired", "PalletStation has no current cycle.");
+                PersistCyclePlacements(cycle);
+                var flowEntity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var updatedFlow = database.Updateable(flowEntity)
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor),
+            extraOutbox: PalletStationChangedOutbox(station, DeriveCursor(cursor))));
+    }
+
+    public ValueTask<bool> TryCommitPlaceFailureAsync(
+        PlaceTask task,
+        long expectedTaskVersion,
+        BoxFlow flow,
+        long expectedFlowVersion,
+        string blockDetail,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Place failure commit transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PlaceTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PlaceTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+                var updatedFlow = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor)));
+    }
+
+    public ValueTask<bool> TryCommitPickFailureAsync(
+        PickTask task,
+        long expectedTaskVersion,
+        BoxFlow flow,
+        long expectedFlowVersion,
+        string blockDetail,
+        long seq,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ExecuteAtomic(
+            "Pick failure commit transaction failed.",
+            () =>
+            {
+                if (AdvanceCursor(PickDoneCursor, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                var taskIdText = task.Id.ToString("D");
+                var updatedTask = database.Updateable(PickTaskEntity.FromDomain(task))
+                    .Where(current => current.TaskId == taskIdText && current.Version == expectedTaskVersion)
+                    .ExecuteCommand();
+                if (updatedTask != 1)
+                {
+                    throw new DomainRuleException(
+                        "RobotTaskVersionConflict",
+                        $"PickTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
+                }
+                var updatedFlow = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                    .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
+                    .ExecuteCommand();
+                if (updatedFlow != 1)
+                {
+                    throw new DomainRuleException(
+                        "BoxFlowVersionConflict",
+                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                }
+                return true;
+            },
+            BoxFlowChangedOutbox(flow, cursor)));
+    }
+
+    public ValueTask<bool> MarkRobotTaskUnknownAsync(
+        Guid taskId,
+        bool isPickTask,
+        string detail,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (isPickTask)
+        {
+            var task = database.Queryable<PickTaskEntity>().InSingle(taskId.ToString("D"));
+            if (task is null || task.Status != "Submitted")
+            {
+                return ValueTask.FromResult(false);
+            }
+            var domain = task.ToDomain();
+            domain.MarkUnknown(detail, DateTimeOffset.UtcNow);
+            var pickTaskIdText = taskId.ToString("D");
+            database.Updateable(PickTaskEntity.FromDomain(domain))
+                .Where(current => current.TaskId == pickTaskIdText && current.Version == task.Version)
+                .ExecuteCommand();
+            return ValueTask.FromResult(true);
+        }
+        var place = database.Queryable<PlaceTaskEntity>().InSingle(taskId.ToString("D"));
+        if (place is null || place.Status != "Submitted")
+        {
+            return ValueTask.FromResult(false);
+        }
+        var placeDomain = place.ToDomain();
+        placeDomain.MarkUnknown(detail, DateTimeOffset.UtcNow);
+        var placeTaskIdText = taskId.ToString("D");
+        database.Updateable(PlaceTaskEntity.FromDomain(placeDomain))
+            .Where(current => current.TaskId == placeTaskIdText && current.Version == place.Version)
+            .ExecuteCommand();
+        return ValueTask.FromResult(true);
+    }
+
+    /// <summary>Place Done 原子提交内持久化周期占位（复用 R4 的位置唯一性边界）。</summary>
+    private void PersistCyclePlacements(PalletCycle cycle)
+    {
+        foreach (var placement in cycle.Placements)
+        {
+            var persistedPlacementId = database.Ado.GetString(
+                """
+                SELECT placement_id
+                FROM pallet_placements
+                WHERE pallet_cycle_id = @cycleId
+                  AND global_sequence = @globalSequence;
+                """,
+                new SugarParameter("@cycleId", cycle.Id.ToString("D")),
+                new SugarParameter("@globalSequence", placement.GlobalSequence));
+            if (!string.IsNullOrWhiteSpace(persistedPlacementId))
+            {
+                continue;
+            }
+            database.Insertable(PalletPlacementEntity.FromDomain(cycle.Id, placement)).ExecuteCommand();
+        }
+    }
+
+    private static OutboxEventEntity PalletStationChangedOutbox(PalletStation station, RuntimeEventCursor cursor) => new()
+    {
+        EventId = Guid.NewGuid().ToString("D"),
+        AggregateId = station.Id,
+        AggregateType = "PalletStation",
+        EventType = "PalletStationChanged",
+        PayloadJson = JsonSerializer.Serialize(new
+        {
+            palletStationId = station.Id,
+            station.StateVersion,
+            state = station.State.ToString(),
+            palletCycleId = station.CurrentCycle?.Id,
+            totalPlacedCount = station.CurrentCycle?.TotalPlacedCount ?? 0,
+        }, JsonOptions),
+        OccurredAt = station.UpdatedAt.ToString("O"),
+        ServerEpoch = cursor.ServerEpoch,
+        SnapshotVersion = cursor.SnapshotVersion,
+        StreamSequence = cursor.StreamSequence,
+        Attempts = 0,
+    };
+
     private int AdvanceCursor(string cursorKey, long seq, string now)
     {
         var updated = database.Updateable<InspectionSeqCursorEntity>()
@@ -457,6 +880,10 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
 
     private static string CursorNow() => DateTimeOffset.UtcNow.ToString("O");
 
+    /// <summary>同一事务内第二个 Outbox 事件需要独立的 stream sequence。</summary>
+    private static RuntimeEventCursor DeriveCursor(RuntimeEventCursor cursor) =>
+        new(cursor.ServerEpoch, cursor.SnapshotVersion, cursor.StreamSequence + 1);
+
     private static string? NormalizeBarcodeOrNull(string barcode)
     {
         var identity = barcode.Trim();
@@ -475,14 +902,24 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         OutboxEventEntity? outbox,
         string? duplicateViolation = null,
         string? duplicateCode = null,
-        string? duplicateMessage = null)
+        string? duplicateMessage = null,
+        OutboxEventEntity? extraOutbox = null)
     {
         var result = database.Ado.UseTran(() =>
         {
             var outcome = write();
+            if (!outcome)
+            {
+                // 幂等短路：业务事实未变更时不写任何 Outbox 事件。
+                return false;
+            }
             if (outbox is not null)
             {
                 database.Insertable(outbox).ExecuteCommand();
+            }
+            if (extraOutbox is not null)
+            {
+                database.Insertable(extraOutbox).ExecuteCommand();
             }
             return outcome;
         });

@@ -16,10 +16,16 @@ public static class InspectionSignalKinds
     public const string RoutingRequest = "RoutingRequest";
     public const string RoutingResult = "RoutingResult";
     public const string RoutingCompletionEvidence = "RoutingCompletionEvidence";
+    public const string PickRequest = "PickRequest";
+    public const string PickAccepted = "PickAccepted";
+    public const string PickDone = "PickDone";
+    public const string PlaceAccepted = "PlaceAccepted";
+    public const string PlaceDone = "PlaceDone";
 
     public static bool IsValid(string kind) => kind is
         QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
-        RoutingRequest or RoutingResult or RoutingCompletionEvidence;
+        RoutingRequest or RoutingResult or RoutingCompletionEvidence or
+        PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone;
 }
 
 /// <summary>
@@ -37,5 +43,6 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("weightKg")] decimal? WeightKg = null,
     [property: JsonPropertyName("weightUnit")] string? WeightUnit = null,
     [property: JsonPropertyName("decision")] string? Decision = null,
+    [property: JsonPropertyName("area")] string? Area = null,
     [property: JsonPropertyName("sourceTimestamp")] DateTimeOffset? SourceTimestamp = null,
     [property: JsonPropertyName("observedAt")] DateTimeOffset? ObservedAt = null);

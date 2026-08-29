@@ -34,6 +34,8 @@ internal sealed class InspectionOrchestrationWorker(
 
     private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
 
+    private IInspectionRepository? InspectionRepository => provider.GetService<IInspectionRepository>();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.OrchestrationEnabled || DeviceIo is not { } deviceIo)
@@ -76,7 +78,29 @@ internal sealed class InspectionOrchestrationWorker(
         SideEffectDispatchResult result,
         CancellationToken cancellationToken)
     {
-        if (DeviceIo is null || result.Outcome != SideEffectOutcome.Succeeded)
+        if (DeviceIo is null)
+        {
+            return;
+        }
+        if (result.Outcome == SideEffectOutcome.DispatchedButUnknown &&
+            (string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal) ||
+             string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePlaceTask", StringComparison.Ordinal)))
+        {
+            // PLZ-008：任务写 PLC 不可证明 → 任务标记 Unknown，等待 R8 对账，不自动重发。
+            var unknownPayload = JsonSerializer.Deserialize<RobotTaskPayload>(dispatch.PayloadJson, JsonOptions);
+            var inspectionRepository = InspectionRepository;
+            if (unknownPayload is { TaskId: not null } && inspectionRepository is not null &&
+                await inspectionRepository.MarkRobotTaskUnknownAsync(
+                    unknownPayload.TaskId.Value,
+                    string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal),
+                    result.Detail ?? "dispatch outcome unknown",
+                    new RuntimeEventCursor("inspection-direct-writes", 0, 0),
+                    CancellationToken.None).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+        if (result.Outcome != SideEffectOutcome.Succeeded)
         {
             return;
         }
@@ -141,6 +165,24 @@ internal sealed class InspectionOrchestrationWorker(
         {
             await SubmitRoutingCompletionSignalAsync(deviceIo, plc, routingDone, stoppingToken).ConfigureAwait(false);
         }
+
+        var pickReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickReqSeq, stoppingToken).ConfigureAwait(false);
+        if (pickReqSeq.Value is long pickReq && pickReq >= 0 && pickReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitPickRequestSignalAsync(deviceIo, plc, pickReq, stoppingToken).ConfigureAwait(false);
+        }
+
+        var pickDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneSeq, stoppingToken).ConfigureAwait(false);
+        if (pickDoneSeq.Value is long pickDone && pickDone >= 0 && pickDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitRobotDoneSignalAsync(deviceIo, plc, pickDone, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
+        }
+
+        var placeDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PlaceDoneSeq, stoppingToken).ConfigureAwait(false);
+        if (placeDoneSeq.Value is long placeDone && placeDone >= 0 && placeDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitRobotDoneSignalAsync(deviceIo, plc, placeDone, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
+        }
     }
 
     private async Task ObservePlcAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
@@ -153,12 +195,22 @@ internal sealed class InspectionOrchestrationWorker(
             PlcHandshakeProfile.Inspection.DoneSeq.Key,
             PlcHandshakeProfile.Inspection.RoutingReqSeq.Key,
             PlcHandshakeProfile.Inspection.RoutingDoneSeq.Key,
+            PlcHandshakeProfile.Inspection.PickReqSeq.Key,
+            PlcHandshakeProfile.Inspection.PickAcceptedSeq.Key,
+            PlcHandshakeProfile.Inspection.PickDoneSeq.Key,
+            PlcHandshakeProfile.Inspection.PlaceAcceptedSeq.Key,
+            PlcHandshakeProfile.Inspection.PlaceDoneSeq.Key,
         };
         var lastQrSeq = -1L;
         var lastScaleSeq = -1L;
         var lastDoneSeq = -1L;
         var lastRoutingSeq = -1L;
         var lastRoutingDoneSeq = -1L;
+        var lastPickReqSeq = -1L;
+        var lastPickAcceptedSeq = -1L;
+        var lastPickDoneSeq = -1L;
+        var lastPlaceAcceptedSeq = -1L;
+        var lastPlaceDoneSeq = -1L;
         await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
         {
             var value = ToLong(change.Value);
@@ -189,6 +241,26 @@ internal sealed class InspectionOrchestrationWorker(
                 case "Inspection.RoutingDoneSeq" when value.Value > lastRoutingDoneSeq:
                     lastRoutingDoneSeq = value.Value;
                     await SubmitRoutingCompletionSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.PickReqSeq" when value.Value > lastPickReqSeq:
+                    lastPickReqSeq = value.Value;
+                    await SubmitPickRequestSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.PickAcceptedSeq" when value.Value > lastPickAcceptedSeq:
+                    lastPickAcceptedSeq = value.Value;
+                    await SubmitAreaSignalAsync(deviceIo, plc, value.Value, InspectionSignalKinds.PickAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.PickDoneSeq" when value.Value > lastPickDoneSeq:
+                    lastPickDoneSeq = value.Value;
+                    await SubmitRobotDoneSignalAsync(deviceIo, plc, value.Value, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.PlaceAcceptedSeq" when value.Value > lastPlaceAcceptedSeq:
+                    lastPlaceAcceptedSeq = value.Value;
+                    await SubmitAreaSignalAsync(deviceIo, plc, value.Value, InspectionSignalKinds.PlaceAccepted, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.PlaceDoneSeq" when value.Value > lastPlaceDoneSeq:
+                    lastPlaceDoneSeq = value.Value;
+                    await SubmitRobotDoneSignalAsync(deviceIo, plc, value.Value, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -279,6 +351,52 @@ internal sealed class InspectionOrchestrationWorker(
             InspectionSignalKinds.RoutingCompletionEvidence,
             routingDoneSeq,
             Decision: routeValue.Quality is Domain.Devices.DeviceQuality.Good ? routeValue.Value : null), stoppingToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitPickRequestSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long pickReqSeq,
+        CancellationToken stoppingToken)
+    {
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickBarcode, stoppingToken).ConfigureAwait(false);
+        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.PickRequest,
+            pickReqSeq,
+            Barcode: barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null,
+            Area: areaValue.Quality is Domain.Devices.DeviceQuality.Good ? areaValue.Value : null), stoppingToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitAreaSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long seq,
+        string kind,
+        DevicePoint<string> areaPoint,
+        CancellationToken stoppingToken)
+    {
+        var areaValue = await deviceIo.ReadAsync(plc, areaPoint, stoppingToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            kind,
+            seq,
+            Area: areaValue.Quality is Domain.Devices.DeviceQuality.Good ? areaValue.Value : null), stoppingToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitRobotDoneSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long seq,
+        string kind,
+        CancellationToken stoppingToken)
+    {
+        var resultValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneResult, stoppingToken).ConfigureAwait(false);
+        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            kind,
+            seq,
+            Area: areaValue.Quality is Domain.Devices.DeviceQuality.Good ? areaValue.Value : null,
+            Decision: resultValue.Quality is Domain.Devices.DeviceQuality.Good ? resultValue.Value : null), stoppingToken).ConfigureAwait(false);
     }
 
     private async ValueTask SubmitScaleRequestSignalAsync(
@@ -376,6 +494,8 @@ internal sealed class InspectionOrchestrationWorker(
     private sealed record CameraTriggerPayload(long QrReqSeq);
 
     private sealed record RoutingTriggerPayload(long RoutingReqSeq, string? Barcode);
+
+    private sealed record RobotTaskPayload(Guid? TaskId);
 
     private sealed record ScaleReadPayload(string? Barcode, long ScaleReqSeq);
 }
