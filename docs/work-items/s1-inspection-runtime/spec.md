@@ -2,7 +2,7 @@
 documentId: DPS-WI-S1-INSPECTION-RUNTIME
 title: S1 检测运行时（读码与称重）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
