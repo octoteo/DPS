@@ -2,7 +2,7 @@
 documentId: DPS-WI-V220-RUNTIME-REFACTOR
 title: DPS v2.2 Runtime 与完整生产闭环重构
 version: 1.0.0
-status: Proposed
+status: InProgress
 canonical: false
 ---
 

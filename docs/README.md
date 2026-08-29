@@ -29,6 +29,7 @@ flowchart LR
 |---|---|
 | 文档表达 | [文档设计规范](engineering/document-style.md) |
 | Agent 交付 | [Agent 工作流](engineering/agent-workflow.md) |
+| Agent 交接 | [交接资料索引](engineering/handoffs/README.md) |
 | 变更规格 | `work-items/<id>/spec.md` |
 | 机器状态 | [TBC Register](../contracts/tbc-register.json) |
 | 追踪关系 | [Traceability](../contracts/traceability.json) |
