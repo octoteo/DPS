@@ -2,7 +2,7 @@
 documentId: DPS-WI-PRODUCTION-HMI-CONVERGENCE
 title: 生产 HMI 收敛（全线纯 2D 与配方/批次/托盘/恢复/控制权投影）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
