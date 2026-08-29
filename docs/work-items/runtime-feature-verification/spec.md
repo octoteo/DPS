@@ -2,7 +2,7 @@
 documentId: DPS-WI-RUNTIME-FEATURE-VERIFICATION
 title: 运行时全流程特性验证（Simulator 闭环、性能基线与 Crash/Fault Matrix 验收）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
