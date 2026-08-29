@@ -20,6 +20,7 @@ export const ROUTE_ACCESS = {
   '/pallets': policy(PERMISSIONS.palletRead, true, true, 'ReadProjection'),
   '/batches': policy(PERMISSIONS.batchRead, true, true, 'ReadProjection'),
   '/inspections': policy(PERMISSIONS.inspectionRead, true, true, 'ReadProjection'),
+  '/control-authority': policy(PERMISSIONS.productionControl, true, true, 'ReadProjection'),
   '/devices': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
   '/manual': policy(PERMISSIONS.deviceControl, true, false, 'PlaceholderDisabled'),
   '/diagnostics': policy(PERMISSIONS.deviceDebug, true, true, 'ReadProjection'),
@@ -37,7 +38,7 @@ export const ROUTE_ACCESS = {
   '/system/calibration': policy(PERMISSIONS.calibrationRead, true, true, 'PlaceholderDisabled'),
   '/system/backups': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),
   '/system/upgrade': policy(PERMISSIONS.systemRead, true, true, 'PlaceholderDisabled'),
-  '/system/recovery': policy(PERMISSIONS.recoveryResolve, true, true, 'PlaceholderDisabled'),
+  '/system/recovery': policy(PERMISSIONS.recoveryResolve, true, true, 'ReadProjection'),
   '/system/system-info': policy(PERMISSIONS.systemRead, true, true, 'ReadProjection'),
   '/forbidden': policy(null, true, true, 'IdentityFlow'),
 } as const satisfies Record<string, RouteAccessPolicy>

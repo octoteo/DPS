@@ -4,14 +4,18 @@ using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Server.Hubs;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
+using DomainProduction = Domec.DPS.Domain.Production;
 
 namespace Domec.DPS.Server.Realtime;
 
 internal sealed class SignalRRealtimeEventPublisher(
     IHubContext<RuntimeHub> hubContext,
-    IRuntimeVersionClock versionClock) : IRealtimeEventPublisher
+    IRuntimeVersionClock versionClock,
+    IOptions<ControlLeaseOptions> controlLeaseOptions) : IRealtimeEventPublisher
 {
     public ValueTask PublishCommandChangedAsync(
         CommandStateNotification notification,
@@ -29,6 +33,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             PalletStationNotification pallet => PalletEnvelope(pallet),
             BoxFlowNotification boxFlow => BoxFlowEnvelope(boxFlow),
             RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
+            ControlLeaseNotification controlLease => ControlLeaseEnvelope(controlLease),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -119,5 +124,27 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.TargetId,
             Enum.Parse<RecoveryCaseStatus>(notification.Status.ToString()),
             notification.Verdict is null ? null : Enum.Parse<RecoveryVerdict>(notification.Verdict.Value.ToString()),
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<ControlLeaseChanged> ControlLeaseEnvelope(ControlLeaseNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new ControlLeaseChanged(
+            notification.LeaseId is null
+                ? null
+                : new ControlLeaseSnapshot(
+                    notification.LeaseId.Value,
+                    notification.Target ?? string.Empty,
+                    notification.OwnerUserId ?? string.Empty,
+                    Enum.Parse<ControlLeaseStatus>(
+                        (notification.Status ?? DomainProduction.ControlLeaseStatus.Held).ToString()),
+                    notification.LastHeartbeatAt ?? notification.OccurredAt,
+                    notification.EndedAt,
+                    notification.LeaseVersion ?? 0),
+            notification.RemoteControlEnabled,
+            controlLeaseOptions.Value.HeartbeatTimeoutSeconds,
             notification.OccurredAt));
 }

@@ -1,21 +1,43 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useServices } from '@/app/use-services'
 import ConnectionBadge from '@/components/ConnectionBadge.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { PalletStationProjection } from '@/contracts/runtime'
+import type { PalletStation, PalletStationState } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
-const Twin3D = defineAsyncComponent(() => import('./Twin3D.vue') as Promise<{ default: Component }>)
+const services = useServices()
 const runtime = useRuntimeStore()
-const mode = ref<'2d' | '3d'>('2d')
 const focus = ref<'all' | 's1' | 's2' | 'core'>('all')
 const cadOverlay = ref(false)
-const threeUnavailable = ref(false)
 const selected = ref<string | null>(null)
-const stations = computed<PalletStationProjection[]>(() => [])
+const stations = ref<PalletStation[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+let requestGeneration = 0
+
+interface LayoutStation {
+  id: string
+  state: PalletStationState
+  placedCount: number
+  layer: number | null
+  recipeVersionId: string | null
+  version: number
+}
+
+const layoutStations = computed<LayoutStation[]>(() =>
+  stations.value.map((station) => ({
+    id: station.palletStationId,
+    state: station.state,
+    placedCount: station.currentCycle?.totalPlacedCount ?? 0,
+    layer: station.currentCycle?.currentLayer ?? null,
+    recipeVersionId: station.currentCycle?.recipe.recipeVersionId ?? null,
+    version: station.stateVersion,
+  })),
+)
 const selectedStation = computed(
-  () => stations.value.find((station) => station.id === selected.value) ?? null,
+  () => layoutStations.value.find((station) => station.id === selected.value) ?? null,
 )
 const viewBox = computed(() => {
   if (focus.value === 's1') return '0 70 720 390'
@@ -24,15 +46,42 @@ const viewBox = computed(() => {
   return '0 0 1973 532'
 })
 
+// 全线纯 2D（R10）：2D 是唯一生产视图，3D 能力已按交接边界收敛移除。
+const stateTone = computed<'success' | 'warning' | 'danger'>(() => {
+  const state = selectedStation.value?.state
+  if (state === 'Blocked') return 'danger'
+  if (state === 'Active' || state === 'Clearing' || state === 'Reconciling') return 'warning'
+  return 'success'
+})
+
 function stationPosition(index: number): { x: number; y: number } {
   const column = index % 10
   const row = index < 10 ? 0 : 1
   return { x: 830 + column * 78, y: row === 0 ? 160 : 345 }
 }
 
-function fallbackTo2d(): void {
-  threeUnavailable.value = true
-  mode.value = '2d'
+onMounted(() => void loadStations())
+onBeforeUnmount(() => {
+  requestGeneration += 1
+})
+watch(
+  () => runtime.palletProjectionRevision,
+  () => void loadStations(),
+)
+
+async function loadStations(): Promise<void> {
+  const generation = ++requestGeneration
+  loading.value = true
+  try {
+    const projection = await services.query.palletStations()
+    if (generation !== requestGeneration) return
+    stations.value = projection
+    error.value = null
+  } catch {
+    if (generation === requestGeneration) error.value = 'PalletStation Query 失败，布局以最后投影为准'
+  } finally {
+    if (generation === requestGeneration) loading.value = false
+  }
 }
 </script>
 
@@ -40,10 +89,9 @@ function fallbackTo2d(): void {
   <div class="layout-page">
     <header class="layout-toolbar">
       <div class="segmented">
-        <button :class="{ active: mode === '2d' }" type="button" @click="mode = '2d'">2D 生产布局</button
-        ><button :class="{ active: mode === '3d' }" type="button" @click="mode = '3d'">3D 空间</button>
+        <button class="active" type="button">2D 生产布局</button>
       </div>
-      <div v-if="mode === '2d'" class="segmented">
+      <div class="segmented">
         <button
           v-for="item in [
             { id: 'all', label: '全线' },
@@ -59,7 +107,7 @@ function fallbackTo2d(): void {
           {{ item.label }}
         </button>
       </div>
-      <IndustrialButton v-if="mode === '2d'" variant="ghost" @click="cadOverlay = !cadOverlay">
+      <IndustrialButton variant="ghost" @click="cadOverlay = !cadOverlay">
         {{ cadOverlay ? '关闭图纸对照' : '图纸对照' }}
       </IndustrialButton>
       <span class="layout-toolbar__note"><b>1973×532</b> HMI CAD 坐标 · 不用于生产 XYZR</span>
@@ -70,13 +118,7 @@ function fallbackTo2d(): void {
     </header>
     <div class="layout-body">
       <section class="layout-viewport">
-        <Twin3D
-          v-if="mode === '3d'"
-          :stations="stations"
-          @select="selected = $event"
-          @unavailable="fallbackTo2d"
-        />
-        <div v-else class="svg-stage">
+        <div class="svg-stage">
           <img v-if="cadOverlay" src="/assets/plant-layout-reference.png" alt="现场布局参考图" />
           <svg :viewBox="viewBox" role="img" aria-label="DPS 1973×532 全线数字化布局">
             <g class="plant-base">
@@ -106,7 +148,7 @@ function fallbackTo2d(): void {
               <path d="M1880 225l-22-12v24z" class="flow-arrow" />
             </g>
             <g
-              v-for="(station, index) in stations"
+              v-for="(station, index) in layoutStations"
               :key="station.id"
               class="pallet-object"
               role="button"
@@ -133,37 +175,30 @@ function fallbackTo2d(): void {
                 :y="stationPosition(index).y + 39"
                 class="pallet-count"
               >
-                {{ station.completedBoxes }}/{{ station.plannedBoxes }}
+                {{ station.placedCount }}
               </text>
             </g>
           </svg>
           <div class="legend">
             <span><i class="good" />正常物流</span><span><i class="ng-dot" />NG</span
             ><span><i class="upper" />UPPER</span><span><i class="lower" />LOWER</span
-            ><span v-if="threeUnavailable">3D 不可用，已回退 2D</span>
+            ><span v-if="loading">投影加载中…</span><span v-if="error" class="legend-error">{{ error }}</span>
           </div>
         </div>
       </section>
       <aside class="layout-detail">
         <template v-if="selectedStation">
           <h2>{{ selectedStation.id }}</h2>
-          <p class="eyebrow">PALLET STATION · {{ selectedStation.zone }}</p>
+          <p class="eyebrow">PALLET STATION · SERVER PROJECTION</p>
           <dl>
             <dt>状态</dt>
             <dd>
-              <StatusTag
-                :tone="
-                  selectedStation.state === 'Faulted'
-                    ? 'danger'
-                    : selectedStation.state === 'Stacking'
-                      ? 'warning'
-                      : 'success'
-                "
-                :label="selectedStation.state"
-              />
+              <StatusTag :tone="stateTone" :label="selectedStation.state" />
             </dd>
-            <dt>装载进度</dt>
-            <dd class="mono">{{ selectedStation.completedBoxes }} / {{ selectedStation.plannedBoxes }}</dd>
+            <dt>已码放</dt>
+            <dd class="mono">{{ selectedStation.placedCount }}</dd>
+            <dt>当前层</dt>
+            <dd class="mono">{{ selectedStation.layer ?? '—' }}</dd>
             <dt>RecipeVersion</dt>
             <dd class="mono">
               {{ selectedStation.recipeVersionId ?? '未绑定' }}
@@ -179,18 +214,18 @@ function fallbackTo2d(): void {
           <h2>现场布局</h2>
           <p class="eyebrow">PLANT LAYOUT · HMI CAD COORDINATE</p>
           <p>
-            当前为 RC3 迁移参考布局；Versioned PlantLayoutDefinition Contract 尚未冻结。生产世界坐标和 XYZR
+            全线纯 2D 生产视图；托盘工位状态来自 Server Query/Realtime 投影。生产世界坐标和 XYZR
             与此图绝对隔离。
           </p>
           <dl>
             <dt>生产主视图</dt>
-            <dd>2D · P0</dd>
-            <dt>空间增强</dt>
-            <dd>3D · 可关闭</dd>
+            <dd>2D · P0 · 唯一视图</dd>
             <dt>S1</dt>
             <dd>扫码 + 称重 → CONTINUE / NG</dd>
             <dt>S2</dt>
             <dd>扫码 → UPPER / LOWER</dd>
+            <dt>码垛核心</dt>
+            <dd>20 工位 · Robot1/Robot2</dd>
           </dl>
         </template>
         <div class="health-stack">
@@ -384,7 +419,7 @@ function fallbackTo2d(): void {
   stroke-width: 1.5;
 }
 
-.pallet--stacking {
+.pallet--active {
   fill: #e1bd4b;
 }
 
@@ -392,8 +427,16 @@ function fallbackTo2d(): void {
   fill: #72ac89;
 }
 
-.pallet--faulted {
+.pallet--blocked {
   fill: #d65a66;
+}
+
+.pallet--clearing {
+  fill: #c8a25c;
+}
+
+.pallet--reconciling {
+  fill: #8f7fb2;
 }
 
 .pallet.selected {
@@ -440,6 +483,10 @@ function fallbackTo2d(): void {
 
 .legend .lower {
   background: var(--dps-primary);
+}
+
+.legend-error {
+  color: var(--dps-danger);
 }
 
 .layout-detail {

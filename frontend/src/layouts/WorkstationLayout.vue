@@ -64,6 +64,8 @@ const primaryNav = computed<NavigationItem[]>(() => [
 
 const engineeringNav: NavigationItem[] = [
   { to: '/layout', icon: '▦', label: '全线布局' },
+  { to: '/control-authority', icon: '✦', label: '终端控制权' },
+  { to: '/system/recovery', icon: '∪', label: '恢复处置' },
   { to: '/manual', icon: '✋', label: '手动控制' },
   { to: '/diagnostics', icon: '⊙', label: '设备诊断' },
   { to: '/observability', icon: '▥', label: '通信观测' },

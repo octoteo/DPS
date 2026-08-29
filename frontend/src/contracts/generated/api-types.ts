@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 109
+// Schemas: 112
 
 export type paths = {
   '/api/v1/materials': {
@@ -1514,6 +1514,55 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/control-lease': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ControlLeaseStateResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -1931,6 +1980,29 @@ export type components = {
       failureCode: null | string
       failureDetail: null | string
     }
+    ControlLeaseSnapshot: {
+      /** Format: uuid */
+      leaseId: string
+      target: string
+      ownerUserId: string
+      status: components['schemas']['ControlLeaseStatus']
+      /** Format: date-time */
+      lastHeartbeatAt: string
+      /** Format: date-time */
+      endedAt: null | string
+      /** Format: int64 */
+      version: number | string
+    }
+    ControlLeaseStateResponse: {
+      lease: null | components['schemas']['ControlLeaseSnapshot']
+      remoteControlEnabled: boolean
+      /** Format: int32 */
+      heartbeatTimeoutSeconds: number | string
+      /** Format: date-time */
+      generatedAt: string
+    }
+    /** @enum {unknown} */
+    ControlLeaseStatus: 'Held' | 'Released' | 'Expired' | 'TakenOver'
     CurrentUserResponse: {
       userId: string
       userName: string
@@ -2963,6 +3035,25 @@ export type CommandStatusResponse = {
   failureCode: string | null
   failureDetail: string | null
 }
+
+export type ControlLeaseSnapshot = {
+  leaseId: string
+  target: string
+  ownerUserId: string
+  status: ControlLeaseStatus
+  lastHeartbeatAt: string
+  endedAt: string | null
+  version: number | string
+}
+
+export type ControlLeaseStateResponse = {
+  lease: null | ControlLeaseSnapshot
+  remoteControlEnabled: boolean
+  heartbeatTimeoutSeconds: number | string
+  generatedAt: string
+}
+
+export type ControlLeaseStatus = 'Held' | 'Released' | 'Expired' | 'TakenOver'
 
 export type CurrentUserResponse = {
   userId: string

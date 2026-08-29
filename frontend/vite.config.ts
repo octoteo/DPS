@@ -47,7 +47,6 @@ export default defineConfig({
         manualChunks: {
           vue: ['vue', 'vue-router', 'pinia', 'vue-i18n'],
           signalr: ['@microsoft/signalr'],
-          three: ['three'],
         },
       },
     },

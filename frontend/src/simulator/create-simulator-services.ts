@@ -27,7 +27,14 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { BootstrapResponse, CommandProjection, RuntimeSnapshot } from '@/contracts/runtime'
-import type { Batch, BatchSummary, BoxFlow, PalletStation } from '@/contracts/production'
+import type {
+  Batch,
+  BatchSummary,
+  BoxFlow,
+  ControlLeaseState,
+  PalletStation,
+  RecoveryCasePage,
+} from '@/contracts/production'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
 import { PERMISSIONS } from '@/security/permissions'
@@ -390,6 +397,19 @@ class SimulatorQuery implements QueryPort {
         }
       }),
     )
+  }
+
+  recoveryCases(): Promise<RecoveryCasePage> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  controlLease(): Promise<ControlLeaseState> {
+    return Promise.resolve({
+      lease: null,
+      remoteControlEnabled: false,
+      heartbeatTimeoutSeconds: 15,
+      generatedAt: timestamp,
+    })
   }
 
   palletStation(palletStationId: string): Promise<PalletStation> {

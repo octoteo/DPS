@@ -120,6 +120,7 @@ public sealed class CommandEventCatalogConsistencyTests
             "PalletStationChanged",
             "BoxFlowChanged",
             "RecoveryCaseChanged",
+            "ControlLeaseChanged",
         };
 
     [Fact]

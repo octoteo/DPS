@@ -106,6 +106,7 @@ async function confirm(): Promise<void> {
       <label v-if="requiresReason"
         ><span>操作原因</span><textarea v-model="reason" rows="3" maxlength="240" />
       </label>
+      <slot />
       <p v-if="requiresReauthentication && !needsPassword" class="reauth-status" role="status">
         ● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。
       </p>

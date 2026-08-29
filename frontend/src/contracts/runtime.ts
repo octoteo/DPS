@@ -5,8 +5,12 @@ import type {
   BatchStatus,
   BoxFlowBlockReason,
   BoxFlowStage,
+  ControlLeaseSnapshot,
   PalletRoute,
   PalletStationState,
+  RecoveryCaseStatus,
+  RecoveryTargetKind,
+  RecoveryVerdict,
   WeightVerdict,
 } from './production'
 
@@ -151,14 +155,21 @@ export interface RuntimeSnapshot {
   activeAlarms: AlarmProjection[]
 }
 
-// Legacy plant-layout-only view model. The production PalletStation Query Contract lives in
-// contracts/production.ts; this shape remains until R10 converges the full-line layout projection.
-export interface PalletStationProjection {
-  id: string
-  zone: 'Upper' | 'Lower'
-  state: 'Empty' | 'Stacking' | 'Full' | 'Faulted'
-  completedBoxes: number
-  plannedBoxes: number
-  recipeVersionId: string | null
-  version: number
+// R10 收敛：产线布局视图已直接消费 contracts/production.ts 的 PalletStation Query 投影。
+
+export interface RecoveryCaseChanged {
+  caseId: string
+  targetKind: RecoveryTargetKind
+  targetId: string
+  status: RecoveryCaseStatus
+  verdict: RecoveryVerdict | null
+  changedAt: string
+}
+
+// 控制权投影事件（R10）：Lease 为 null 表示策略变更；remoteControlEnabled 为 null 表示未变。
+export interface ControlLeaseChanged {
+  lease: ControlLeaseSnapshot | null
+  remoteControlEnabled: boolean | null
+  heartbeatTimeoutSeconds: number
+  changedAt: string
 }

@@ -127,4 +127,56 @@ describe('Runtime Projection state machine', () => {
     expect(runtime.palletProjectionRevision).toBe(1)
     expect(runtime.snapshot?.lastStreamSeq).toBe(12)
   })
+
+  it('advances Recovery and Control-Authority projection revisions for their events', () => {
+    const runtime = useRuntimeStore()
+    runtime.markResyncing('test')
+    runtime.acceptBootstrap(makeBootstrap())
+    runtime.replaceSnapshot(makeSnapshot())
+    runtime.markLive()
+
+    const recovery = RealtimeEnvelopeSchema.parse({
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 11,
+      streamSeq: 11,
+      occurredAt: '2026-08-30T00:00:01.000Z',
+      type: 'RecoveryCaseChanged',
+      data: {
+        caseId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        targetKind: 'PickTask',
+        targetId: 'T-001',
+        status: 'Open',
+        verdict: null,
+        changedAt: '2026-08-30T00:00:01.000Z',
+      },
+    })
+    const controlLease = RealtimeEnvelopeSchema.parse({
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 12,
+      streamSeq: 12,
+      occurredAt: '2026-08-30T00:00:02.000Z',
+      type: 'ControlLeaseChanged',
+      data: {
+        lease: {
+          leaseId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+          target: 'production-control',
+          ownerUserId: 'owner-1',
+          status: 'Held',
+          lastHeartbeatAt: '2026-08-30T00:00:02.000Z',
+          endedAt: null,
+          version: 1,
+        },
+        remoteControlEnabled: null,
+        heartbeatTimeoutSeconds: 15,
+        changedAt: '2026-08-30T00:00:02.000Z',
+      },
+    })
+
+    expect(runtime.applyEnvelope(recovery)).toBe(true)
+    expect(runtime.recoveryProjectionRevision).toBe(1)
+    expect(runtime.applyEnvelope(controlLease)).toBe(true)
+    expect(runtime.controlLeaseProjectionRevision).toBe(1)
+    expect(runtime.palletProjectionRevision).toBe(0)
+    expect(runtime.snapshot?.lastStreamSeq).toBe(12)
+  })
 })

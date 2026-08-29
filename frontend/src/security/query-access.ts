@@ -50,6 +50,7 @@ export const QUERY_POLICIES = {
     true,
     'None',
   ),
+  ControlLeaseState: query('/api/v1/control-lease', PERMISSIONS.productionControl, 'Active', true, 'None'),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

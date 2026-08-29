@@ -29,7 +29,8 @@ internal sealed class SqlSugarControlLeaseRepository(ISqlSugarClient database) :
             {
                 database.Insertable(ControlLeaseEntity.FromDomain(lease)).ExecuteCommand();
                 return true;
-            });
+            },
+            ControlLeaseChangedOutbox(lease, cursor, remoteControlEnabled: null));
         return ValueTask.CompletedTask;
     }
 
@@ -52,7 +53,8 @@ internal sealed class SqlSugarControlLeaseRepository(ISqlSugarClient database) :
                         $"ControlLease '{lease.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
-            });
+            },
+            ControlLeaseChangedOutbox(lease, cursor, remoteControlEnabled: null));
         return ValueTask.CompletedTask;
     }
 
@@ -82,9 +84,52 @@ internal sealed class SqlSugarControlLeaseRepository(ISqlSugarClient database) :
                     database.Updateable(entity).Where(current => current.Id == 1).ExecuteCommand();
                 }
                 return true;
-            });
+            },
+            RemoteControlPolicyChangedOutbox(policy, cursor));
         return ValueTask.CompletedTask;
     }
+
+    private static OutboxEventEntity ControlLeaseChangedOutbox(
+        ControlLease lease,
+        RuntimeEventCursor cursor,
+        bool? remoteControlEnabled) => new()
+    {
+        EventId = Guid.NewGuid().ToString("D"),
+        AggregateId = lease.Id.ToString("D"),
+        AggregateType = "ControlLease",
+        EventType = "ControlLeaseChanged",
+        PayloadJson = JsonSerializer.Serialize(new ControlLeaseOutboxPayload(
+            lease.Id,
+            lease.Target,
+            lease.OwnerUserId,
+            lease.Status.ToString(),
+            lease.LastHeartbeatAt.ToString("O"),
+            lease.EndedAt?.ToString("O"),
+            lease.Version,
+            remoteControlEnabled), JsonOptions),
+        OccurredAt = lease.UpdatedAt.ToString("O"),
+        ServerEpoch = cursor.ServerEpoch,
+        SnapshotVersion = cursor.SnapshotVersion,
+        StreamSequence = cursor.StreamSequence,
+        Attempts = 0,
+    };
+
+    private static OutboxEventEntity RemoteControlPolicyChangedOutbox(
+        RemoteControlPolicyState policy,
+        RuntimeEventCursor cursor) => new()
+    {
+        EventId = Guid.NewGuid().ToString("D"),
+        AggregateId = "remote-control-policy",
+        AggregateType = "RemoteControlPolicy",
+        EventType = "ControlLeaseChanged",
+        PayloadJson = JsonSerializer.Serialize(new ControlLeaseOutboxPayload(
+            null, null, null, null, null, null, null, policy.Enabled), JsonOptions),
+        OccurredAt = policy.ChangedAt.ToString("O"),
+        ServerEpoch = cursor.ServerEpoch,
+        SnapshotVersion = cursor.SnapshotVersion,
+        StreamSequence = cursor.StreamSequence,
+        Attempts = 0,
+    };
 
     private void ExecuteAtomic(
         string failureMessage,

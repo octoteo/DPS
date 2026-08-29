@@ -1,6 +1,8 @@
 using Domec.DPS.Application.Production;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Production;
+using Domec.DPS.Runtime.Commands;
+using Microsoft.Extensions.Options;
 using DomainProduction = Domec.DPS.Domain.Production;
 
 namespace Domec.DPS.Server.Endpoints;
@@ -56,6 +58,14 @@ internal static class ProductionEndpoints
         recoveryCases.MapGet("", ReadRecoveryCasesAsync)
             .Produces<RecoveryCasePageResponse>()
             .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
+        var controlLease = endpoints.MapGroup("/api/v1/control-lease")
+            .WithTags("ControlAuthority")
+            .RequireAuthorization(Permissions.ProductionControl);
+        controlLease.MapGet("", ReadControlLeaseAsync)
+            .Produces<ControlLeaseStateResponse>()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
         return endpoints;
@@ -191,6 +201,43 @@ internal static class ProductionEndpoints
             result.Page,
             result.PageSize,
             result.Total));
+    }
+
+    private static async Task<IResult> ReadControlLeaseAsync(
+        IControlLeaseRepository repository,
+        IOptions<ControlLeaseOptions> controlLeaseOptions,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var heartbeatTimeout = TimeSpan.FromSeconds(controlLeaseOptions.Value.HeartbeatTimeoutSeconds);
+        var lease = await repository.FindCurrentLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var policy = await repository.FindRemoteControlPolicyAsync(cancellationToken).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow();
+
+        // Dead-man 判定权在 Server：读投影时对 Held 租约做惰性过期判定；
+        // 落库仍由命令路径完成，GET 保持无副作用。
+        ControlLeaseSnapshot? snapshot = null;
+        if (lease is not null)
+        {
+            var projectedExpired = lease.Status == DomainProduction.ControlLeaseStatus.Held &&
+                lease.IsExpired(heartbeatTimeout, now);
+            snapshot = new ControlLeaseSnapshot(
+                lease.Id,
+                lease.Target,
+                lease.OwnerUserId,
+                projectedExpired
+                    ? ControlLeaseStatus.Expired
+                    : Enum.Parse<ControlLeaseStatus>(lease.Status.ToString(), ignoreCase: false),
+                lease.LastHeartbeatAt,
+                lease.EndedAt,
+                lease.Version);
+        }
+
+        return Results.Ok(new ControlLeaseStateResponse(
+            snapshot,
+            policy?.Enabled ?? false,
+            controlLeaseOptions.Value.HeartbeatTimeoutSeconds,
+            now));
     }
 
     private static async Task<IResult> ReadBoxFlowAsync(

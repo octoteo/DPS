@@ -67,6 +67,11 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/inspections', 'S1 检测'),
   },
   {
+    path: '/control-authority',
+    component: () => import('@/modules/control/ControlAuthorityView.vue'),
+    meta: accessMeta('/control-authority', '终端控制权'),
+  },
+  {
     path: '/devices',
     component: () => import('@/modules/devices/DevicesView.vue'),
     meta: accessMeta('/devices', '设备与通信'),
@@ -120,7 +125,9 @@ const routes: RouteRecordRaw[] = [
       component:
         page === 'capabilities'
           ? () => import('@/modules/system/CapabilitiesView.vue')
-          : () => import('@/modules/system/SystemPageView.vue'),
+          : page === 'recovery'
+            ? () => import('@/modules/recovery/RecoveryView.vue')
+            : () => import('@/modules/system/SystemPageView.vue'),
       props: { page },
       meta: accessMeta(path, page, true),
     } satisfies RouteRecordRaw

@@ -8,7 +8,7 @@
     "Required environment Evidence available"
   ],
   "candidateDate": "2026-08-14",
-  "updatedAt": "2026-08-28",
+  "updatedAt": "2026-08-30",
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
@@ -27,7 +27,8 @@
       "BatchChanged",
       "PalletStationChanged",
       "BoxFlowChanged",
-      "RecoveryCaseChanged"
+      "RecoveryCaseChanged",
+      "ControlLeaseChanged"
     ],
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",

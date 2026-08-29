@@ -113,3 +113,24 @@ public sealed record RecoveryCaseNotification(
         OccurredAt,
         SnapshotVersion,
         StreamSequence);
+
+/// <summary>
+/// 控制权投影事件（R10）：Lease 变更时携带 Lease 快照（RemoteControlEnabled 为 null 表示未变）；
+/// RemoteControlPolicy 变更时携带策略开关（Lease 为 null）。心跳超时由 Server 发布侧 stamp。
+/// </summary>
+public sealed record ControlLeaseNotification(
+    Guid? LeaseId,
+    string? Target,
+    string? OwnerUserId,
+    ControlLeaseStatus? Status,
+    DateTimeOffset? LastHeartbeatAt,
+    DateTimeOffset? EndedAt,
+    long? LeaseVersion,
+    bool? RemoteControlEnabled,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "ControlLeaseChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);

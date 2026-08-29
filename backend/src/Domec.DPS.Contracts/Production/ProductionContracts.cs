@@ -340,3 +340,38 @@ public sealed record RecoveryCaseChanged(
     RecoveryCaseStatus Status,
     RecoveryVerdict? Verdict,
     DateTimeOffset ChangedAt);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ControlLeaseStatus>))]
+public enum ControlLeaseStatus
+{
+    Held,
+    Released,
+    Expired,
+    TakenOver,
+}
+
+/// <summary>
+/// 控制权投影（R10）：Lease 快照 + RemoteControlPolicy。
+/// HeartbeatTimeoutSeconds 由 Server 端 stamp（权威配置值），HMI 只用于展示倒计时，
+/// 不参与任何本地判定（Dead-man 判定权在 Server）。
+/// </summary>
+public sealed record ControlLeaseSnapshot(
+    Guid LeaseId,
+    string Target,
+    string OwnerUserId,
+    ControlLeaseStatus Status,
+    DateTimeOffset LastHeartbeatAt,
+    DateTimeOffset? EndedAt,
+    long Version);
+
+public sealed record ControlLeaseStateResponse(
+    ControlLeaseSnapshot? Lease,
+    bool RemoteControlEnabled,
+    int HeartbeatTimeoutSeconds,
+    DateTimeOffset GeneratedAt);
+
+public sealed record ControlLeaseChanged(
+    ControlLeaseSnapshot? Lease,
+    bool? RemoteControlEnabled,
+    int HeartbeatTimeoutSeconds,
+    DateTimeOffset ChangedAt);

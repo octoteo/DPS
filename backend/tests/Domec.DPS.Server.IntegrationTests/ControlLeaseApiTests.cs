@@ -1,10 +1,12 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Production;
+using Domec.DPS.Contracts.Auth;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -98,6 +100,65 @@ public sealed class ControlLeaseApiTests
         var acquire = await TryAcquireAsync(factory, "owner-1", "sess-owner");
         Assert.Equal(ProductionCommandStatus.Failed, acquire.Status);
         Assert.Equal("RemoteControlDisabled", acquire.FailureCode);
+    }
+
+    [Fact]
+    public async Task Control_lease_snapshot_requires_production_control_permission()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+        });
+        using var anonymous = await client.GetAsync("/api/v1/control-lease");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
+    [Fact]
+    public async Task Control_lease_snapshot_reflects_held_lease_and_dead_man_expiry()
+    {
+        using var factory = CreateFactoryWithTimeout(1);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        const string userName = "control-authority";
+        const string password = "Control-Authority-Passw0rd!";
+        await factory.SeedOperatorAsync(
+            userName,
+            password,
+            includeProductionRead: false,
+            includeSystemRead: false,
+            includeProductionControl: true);
+        var token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
+        Assert.NotNull(token);
+        client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync(
+                "/api/v1/auth/login",
+                new LoginRequest(userName, password))).StatusCode);
+
+        // 空 Lease + 策略默认（迁移默认 Enabled=1）。
+        var empty = await client.GetFromJsonAsync<JsonElement>("/api/v1/control-lease");
+        Assert.False(empty.GetProperty("lease").ValueKind is JsonValueKind.Object);
+        Assert.True(empty.GetProperty("remoteControlEnabled").GetBoolean());
+
+        // Acquire 后快照反映 Held 与 Owner。
+        await AcquireAsync(factory, "owner-1", "sess-owner");
+        var held = await client.GetFromJsonAsync<JsonElement>("/api/v1/control-lease");
+        Assert.Equal("Held", held.GetProperty("lease").GetProperty("status").GetString());
+        Assert.Equal("owner-1", held.GetProperty("lease").GetProperty("ownerUserId").GetString());
+        Assert.Equal("production-control", held.GetProperty("lease").GetProperty("target").GetString());
+
+        // Dead-man：timeout=1s → GET 投影判定 Expired（判定权在 Server，无副作用落库）。
+        await Task.Delay(1500);
+        var expired = await client.GetFromJsonAsync<JsonElement>("/api/v1/control-lease");
+        Assert.Equal("Expired", expired.GetProperty("lease").GetProperty("status").GetString());
+        var repository = factory.Services.GetRequiredService<IControlLeaseRepository>();
+        var persisted = await repository.FindCurrentLeaseAsync(CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ControlLeaseStatus.Held, persisted!.Status);
     }
 
     [Fact]

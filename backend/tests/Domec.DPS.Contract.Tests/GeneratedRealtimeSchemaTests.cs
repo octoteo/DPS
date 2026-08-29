@@ -123,6 +123,24 @@ public sealed class GeneratedRealtimeSchemaTests
         Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
     }
 
+    [Fact]
+    public void GeneratedControlLeaseSchemaMatchesThePublicControlLeaseEnums()
+    {
+        var root = ReadSchema("control-lease-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("controlLeaseChanged");
+
+        Assert.Equal(
+            "ControlLeaseChanged",
+            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+        Assert.Equal(
+            Enum.GetNames<ControlLeaseStatus>(),
+            projection.GetProperty("properties").GetProperty("lease").GetProperty("properties")
+                .GetProperty("status").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
     private static JsonElement ReadSchema(string fileName)
     {
         var path = Path.Combine(

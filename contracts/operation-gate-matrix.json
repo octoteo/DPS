@@ -29,6 +29,7 @@
     { "path": "/pallets", "permission": "Pallet.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/batches", "permission": "Batch.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/inspections", "permission": "Inspection.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
+    { "path": "/control-authority", "permission": "Production.Control", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/devices", "permission": "Device.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/manual", "permission": "Device.Control", "requiresAuth": true, "allowsOperationalNotReady": false, "implementation": "PlaceholderDisabled" },
     { "path": "/diagnostics", "permission": "Device.Debug", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
@@ -46,7 +47,7 @@
     { "path": "/system/calibration", "permission": "Calibration.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
     { "path": "/system/backups", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
     { "path": "/system/upgrade", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
-    { "path": "/system/recovery", "permission": "Recovery.Resolve", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "PlaceholderDisabled" },
+    { "path": "/system/recovery", "permission": "Recovery.Resolve", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/system/system-info", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/forbidden", "permission": null, "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "IdentityFlow" }
   ],
@@ -68,7 +69,8 @@
     { "queryType": "PalletStationDetail", "method": "GET", "path": "/api/v1/pallet-stations/{palletStationId}", "permission": "Pallet.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "BoxFlowList", "method": "GET", "path": "/api/v1/box-flows", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "BoxFlowDetail", "method": "GET", "path": "/api/v1/box-flows/{barcode}", "permission": "Inspection.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
-    { "queryType": "RecoveryCaseList", "method": "GET", "path": "/api/v1/recovery-cases", "permission": "Recovery.Resolve", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" }
+    { "queryType": "RecoveryCaseList", "method": "GET", "path": "/api/v1/recovery-cases", "permission": "Recovery.Resolve", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
+    { "queryType": "ControlLeaseState", "method": "GET", "path": "/api/v1/control-lease", "permission": "Production.Control", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
   ],
   "gateProfiles": {
     "StandardDiagnostic": { "riskLevel": "Standard", "requiresLiveProjection": true, "requiresRecentReauthentication": false, "requiresReason": false, "requiresExpectedVersion": false, "requiresServiceReady": true, "requiresOperationalReady": false, "requiresGoodFreshDeviceEvidence": false, "requiresTargetStateEvidence": false },

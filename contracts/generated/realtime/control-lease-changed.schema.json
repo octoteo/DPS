@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:control-lease-changed",
+  "title": "DPS ControlLeaseChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "ControlLeaseChanged" },
+    "data": { "$ref": "#/$defs/controlLeaseChanged" }
+  },
+  "$defs": {
+    "controlLeaseChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lease", "remoteControlEnabled", "heartbeatTimeoutSeconds", "changedAt"],
+      "properties": {
+        "lease": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["leaseId", "target", "ownerUserId", "status", "lastHeartbeatAt", "endedAt", "version"],
+          "properties": {
+            "leaseId": { "type": "string", "format": "uuid" },
+            "target": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "status": { "type": "string", "enum": ["Held", "Released", "Expired", "TakenOver"] },
+            "lastHeartbeatAt": { "type": "string", "format": "date-time" },
+            "endedAt": { "type": ["string", "null"], "format": "date-time" },
+            "version": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "remoteControlEnabled": { "type": ["boolean", "null"] },
+        "heartbeatTimeoutSeconds": { "type": "integer", "minimum": 1 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

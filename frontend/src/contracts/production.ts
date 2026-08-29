@@ -207,3 +207,55 @@ export interface BoxFlowPage {
   pageSize: number
   total: number
 }
+
+// ---- Recovery projection (R8 runtime / R10 HMI convergence) ----
+
+export type RecoveryTargetKind = 'PickTask' | 'PlaceTask' | 'BoxFlow'
+export type RecoveryReason = 'RobotTaskUnknown' | 'HeldByRobotStalled' | 'BoxFlowBlocked'
+export type RecoveryVerdict = 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced'
+export type RecoveryCaseStatus = 'Open' | 'Resolved' | 'Cancelled'
+
+export interface RecoveryCase {
+  caseId: string
+  targetKind: RecoveryTargetKind
+  targetId: string
+  barcode: string | null
+  reason: RecoveryReason
+  reasonDetail: string
+  status: RecoveryCaseStatus
+  verdict: RecoveryVerdict | null
+  resolvedBy: string | null
+  resolutionReason: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+  resolvedAt: string | null
+}
+
+export interface RecoveryCasePage {
+  items: RecoveryCase[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+// ---- Control authority projection (R9 runtime / R10 HMI convergence) ----
+
+export type ControlLeaseStatus = 'Held' | 'Released' | 'Expired' | 'TakenOver'
+
+export interface ControlLeaseSnapshot {
+  leaseId: string
+  target: string
+  ownerUserId: string
+  status: ControlLeaseStatus
+  lastHeartbeatAt: string
+  endedAt: string | null
+  version: number
+}
+
+export interface ControlLeaseState {
+  lease: ControlLeaseSnapshot | null
+  remoteControlEnabled: boolean
+  heartbeatTimeoutSeconds: number
+  generatedAt: string
+}

@@ -117,7 +117,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeBatchRead = false,
         bool includeBatchEdit = false,
         bool includePalletRead = false,
-        bool includePalletChange = false)
+        bool includePalletChange = false,
+        bool includeProductionControl = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -129,7 +130,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeDeviceConfigure)}{Convert.ToInt32(includeRecipeRead)}" +
             $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}" +
             $"{Convert.ToInt32(includeBatchRead)}{Convert.ToInt32(includeBatchEdit)}" +
-            $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}";
+            $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}" +
+            $"{Convert.ToInt32(includeProductionControl)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -250,6 +252,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.PalletChange)));
+            }
+
+            if (includeProductionControl)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.ProductionControl)));
             }
         }
 

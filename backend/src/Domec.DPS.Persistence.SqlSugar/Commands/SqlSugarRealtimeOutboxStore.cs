@@ -132,6 +132,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
             "BoxFlowChanged" => ToBoxFlowNotification(entity, occurredAt),
             "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
+            "ControlLeaseChanged" => ToControlLeaseNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -338,6 +339,55 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             entity.StreamSequence.Value);
     }
 
+    private static ControlLeaseNotification ToControlLeaseNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<ControlLeaseOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (entity.SnapshotVersion is null || entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid cursor.");
+        }
+
+        if (payload.LeaseId is null || payload.LeaseId == Guid.Empty)
+        {
+            // 策略变更事件：只携带 RemoteControlEnabled。
+            if (payload.RemoteControlEnabled is null)
+            {
+                throw new InvalidOperationException(
+                    $"Outbox event '{entity.EventId}' has an invalid RemoteControlPolicy payload.");
+            }
+            return new ControlLeaseNotification(
+                null, null, null, null, null, null, null,
+                payload.RemoteControlEnabled,
+                occurredAt,
+                entity.SnapshotVersion.Value,
+                entity.StreamSequence.Value);
+        }
+
+        if (!Enum.TryParse<ControlLeaseStatus>(payload.Status, ignoreCase: false, out var status) ||
+            payload.LastHeartbeatAt is null)
+        {
+            throw new InvalidOperationException(
+                $"Outbox event '{entity.EventId}' has an invalid ControlLease payload.");
+        }
+        return new ControlLeaseNotification(
+            payload.LeaseId,
+            payload.Target,
+            payload.OwnerUserId,
+            status,
+            DateTimeOffset.Parse(payload.LastHeartbeatAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            payload.EndedAt is null
+                ? null
+                : DateTimeOffset.Parse(payload.EndedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            payload.LeaseVersion,
+            payload.RemoteControlEnabled,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
     private sealed record RecoveryCaseOutboxPayload(
         Guid CaseId,
         string TargetKind,
@@ -345,3 +395,14 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string Status,
         string? Verdict);
 }
+
+/// <summary>ControlLeaseChanged outbox 载荷；LeaseId 为空表示 RemoteControlPolicy 变更。</summary>
+internal sealed record ControlLeaseOutboxPayload(
+    Guid? LeaseId,
+    string? Target,
+    string? OwnerUserId,
+    string? Status,
+    string? LastHeartbeatAt,
+    string? EndedAt,
+    long? LeaseVersion,
+    bool? RemoteControlEnabled);

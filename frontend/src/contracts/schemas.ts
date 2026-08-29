@@ -570,6 +570,80 @@ export const PalletRouteSchema = z.enum(['Upper', 'Lower'])
 
 export const WeightVerdictSchema = z.enum(['Continue', 'Ng'])
 
+export const RecoveryTargetKindSchema = z.enum(['PickTask', 'PlaceTask', 'BoxFlow'])
+
+export const RecoveryCaseStatusSchema = z.enum(['Open', 'Resolved', 'Cancelled'])
+
+export const RecoveryVerdictSchema = z.enum([
+  'ConfirmedStillAtPickStation',
+  'ConfirmedHeldByRobot',
+  'ConfirmedPlaced',
+])
+
+export const ControlLeaseStatusSchema = z.enum(['Held', 'Released', 'Expired', 'TakenOver'])
+
+export const RecoveryReasonSchema = z.enum(['RobotTaskUnknown', 'HeldByRobotStalled', 'BoxFlowBlocked'])
+
+export const RecoveryCaseSchema = z
+  .object({
+    caseId: nonEmptyText,
+    targetKind: RecoveryTargetKindSchema,
+    targetId: nonEmptyText,
+    barcode: z.string().nullable(),
+    reason: RecoveryReasonSchema,
+    reasonDetail: z.string(),
+    status: RecoveryCaseStatusSchema,
+    verdict: RecoveryVerdictSchema.nullable(),
+    resolvedBy: z.string().nullable(),
+    resolutionReason: z.string().nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    resolvedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const RecoveryCaseChangedSchema = z
+  .object({
+    caseId: nonEmptyText,
+    targetKind: RecoveryTargetKindSchema,
+    targetId: nonEmptyText,
+    status: RecoveryCaseStatusSchema,
+    verdict: RecoveryVerdictSchema.nullable(),
+    changedAt: timestamp,
+  })
+  .strict()
+
+export const ControlLeaseSnapshotSchema = z
+  .object({
+    leaseId: nonEmptyText,
+    target: nonEmptyText,
+    ownerUserId: nonEmptyText,
+    status: ControlLeaseStatusSchema,
+    lastHeartbeatAt: timestamp,
+    endedAt: timestamp.nullable(),
+    version,
+  })
+  .strict()
+
+export const ControlLeaseStateSchema = z
+  .object({
+    lease: ControlLeaseSnapshotSchema.nullable(),
+    remoteControlEnabled: z.boolean(),
+    heartbeatTimeoutSeconds: z.number().int().min(1),
+    generatedAt: timestamp,
+  })
+  .strict()
+
+export const ControlLeaseChangedSchema = z
+  .object({
+    lease: ControlLeaseSnapshotSchema.nullable(),
+    remoteControlEnabled: z.boolean().nullable(),
+    heartbeatTimeoutSeconds: z.number().int().min(1),
+    changedAt: timestamp,
+  })
+  .strict()
+
 export const BoxFlowChangedSchema = z
   .object({
     barcode: nonEmptyText,
@@ -855,6 +929,16 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('BoxFlowChanged'),
     data: BoxFlowChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('RecoveryCaseChanged'),
+    data: RecoveryCaseChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('ControlLeaseChanged'),
+    data: ControlLeaseChangedSchema,
   }),
 ])
 

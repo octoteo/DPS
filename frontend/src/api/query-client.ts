@@ -16,7 +16,9 @@ import type {
   BatchSummary,
   BoxFlow,
   BoxFlowStage,
+  ControlLeaseState,
   PalletStation,
+  RecoveryCasePage,
 } from '@/contracts/production'
 import {
   BootstrapResponseSchema,
@@ -32,6 +34,8 @@ import {
   PalletStationPageSchema,
   PalletStationSchema,
   BoxFlowSchema,
+  ControlLeaseStateSchema,
+  RecoveryCaseSchema,
   RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
@@ -83,6 +87,8 @@ export interface QueryPort {
   boxFlow(barcode: string): Promise<BoxFlow>
   palletStations(): Promise<PalletStation[]>
   palletStation(palletStationId: string): Promise<PalletStation>
+  recoveryCases(request?: PageRequest): Promise<RecoveryCasePage>
+  controlLease(): Promise<ControlLeaseState>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
@@ -184,6 +190,20 @@ export class QueryClient implements QueryPort {
       `/api/v1/pallet-stations/${encodeURIComponent(palletStationId)}`,
       PalletStationSchema,
     )
+  }
+
+  async recoveryCases(request: PageRequest = {}): Promise<RecoveryCasePage> {
+    assertQueryActive('RecoveryCaseList')
+    const params = pageParams(request)
+    return await this.http.request(
+      `/api/v1/recovery-cases?${params.toString()}`,
+      PagedResultSchema(RecoveryCaseSchema),
+    )
+  }
+
+  async controlLease(): Promise<ControlLeaseState> {
+    assertQueryActive('ControlLeaseState')
+    return await this.http.request('/api/v1/control-lease', ControlLeaseStateSchema)
   }
 
   async commandAudit(request: PageRequest = {}): Promise<PagedResult<CommandAuditItem>> {

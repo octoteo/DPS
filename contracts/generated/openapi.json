@@ -1252,6 +1252,31 @@
           }
         }
       }
+    },
+    "/api/v1/control-lease": {
+      "get": {
+        "tags": [
+          "ControlAuthority"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlLeaseStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2840,6 +2865,96 @@
             ]
           }
         }
+      },
+      "ControlLeaseSnapshot": {
+        "required": [
+          "leaseId",
+          "target",
+          "ownerUserId",
+          "status",
+          "lastHeartbeatAt",
+          "endedAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "leaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ControlLeaseStatus"
+          },
+          "lastHeartbeatAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ControlLeaseStateResponse": {
+        "required": [
+          "lease",
+          "remoteControlEnabled",
+          "heartbeatTimeoutSeconds",
+          "generatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "lease": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ControlLeaseSnapshot"
+              }
+            ]
+          },
+          "remoteControlEnabled": {
+            "type": "boolean"
+          },
+          "heartbeatTimeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ControlLeaseStatus": {
+        "enum": [
+          "Held",
+          "Released",
+          "Expired",
+          "TakenOver"
+        ]
       },
       "CurrentUserResponse": {
         "required": [
@@ -5721,6 +5836,9 @@
     },
     {
       "name": "Recovery"
+    },
+    {
+      "name": "ControlAuthority"
     }
   ],
   "x-dps-command-payloads": {
