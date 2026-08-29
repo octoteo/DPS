@@ -2,7 +2,7 @@
 documentId: DPS-WI-PICK-PLACE-RUNTIME
 title: 取箱与放箱运行时（独立任务序列与原子码放）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 

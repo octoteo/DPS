@@ -1,0 +1,92 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "pick-place-runtime",
+    "testedCommit":  "f52db56439e5bb7747de9e37040ab195ae675d2c",
+    "capturedAtUtc":  "2026-08-29T14:04:09.0004744Z",
+    "cleanWorktree":  true,
+    "profile":  "Full",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 2.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "documents",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "contracts",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "architecture",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "migration",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "system",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "secrets",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    },
+                    {
+                        "lane":  "tbc-engineering",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pick-place-runtime-20260829T135939Z/verify.log"
+                    }
+                ]
+}
