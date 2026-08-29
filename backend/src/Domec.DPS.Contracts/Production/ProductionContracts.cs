@@ -59,6 +59,7 @@ public sealed record RecipeProductionSnapshotResponse(
     string PackagingMaterialCode,
     int LayerCount,
     int TotalBoxes,
+    decimal? NominalPackedUnitWeightKg,
     string ContentHash,
     string RuleSetVersion,
     IReadOnlyList<PalletPositionSnapshotResponse> Positions);
@@ -174,5 +175,76 @@ public sealed record PalletStationChanged(
     PalletStationState State,
     Guid? PalletCycleId,
     int TotalPlacedCount,
+    DateTimeOffset ChangedAt);
+
+[JsonConverter(typeof(JsonStringEnumConverter<BoxFlowStage>))]
+public enum BoxFlowStage
+{
+    Identified,
+    Weighing,
+    Judged,
+    Weighed,
+    RejectedNg,
+    Blocked,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<BoxFlowBlockReason>))]
+public enum BoxFlowBlockReason
+{
+    WeightEvidenceInvalid,
+    WeightPolicyUnconfigured,
+    WeightBaselineMissing,
+    ScaleResultUnknown,
+    CompletionConflict,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<WeightVerdict>))]
+public enum WeightVerdict
+{
+    Continue,
+    Ng,
+}
+
+public sealed record BoxFlowResponse(
+    string Barcode,
+    Guid? BatchId,
+    Guid RecipeVersionId,
+    string RecipeCode,
+    BoxFlowStage Stage,
+    long Version,
+    long QrReqSeq,
+    long? QrResultSeq,
+    long? ScaleReqSeq,
+    long? WeightResultSeq,
+    decimal? WeightKg,
+    string? WeightUnit,
+    string? WeightQuality,
+    string? WeightFreshness,
+    bool WeightStable,
+    DateTimeOffset? WeightObservedAt,
+    decimal? NominalPackedUnitWeightKg,
+    decimal? DeviationKg,
+    decimal? DeviationPercent,
+    WeightVerdict? Verdict,
+    string? JudgmentReason,
+    string? PolicyVersion,
+    BoxFlowBlockReason? BlockedReason,
+    string? BlockDetail,
+    DateTimeOffset IdentifiedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? EndedAt);
+
+public sealed record BoxFlowPageResponse(
+    IReadOnlyList<BoxFlowResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record BoxFlowChanged(
+    string Barcode,
+    long Version,
+    BoxFlowStage Stage,
+    WeightVerdict? Verdict,
+    BoxFlowBlockReason? BlockedReason,
     DateTimeOffset ChangedAt);
 

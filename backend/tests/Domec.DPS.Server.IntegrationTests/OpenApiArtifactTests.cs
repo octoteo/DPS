@@ -27,6 +27,8 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches/{batchId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations/{palletStationId}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows/{barcode}", out _));
         Assert.Equal(
             "#/components/schemas/CapabilitySaveDraftPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Capability.SaveDraft").GetString());
@@ -60,6 +62,9 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/PalletConfirmClearedPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.ConfirmCleared").GetString());
+        Assert.False(
+            root.GetProperty("x-dps-command-payloads").TryGetProperty("Inspection.ProcessSignal", out _),
+            "Inspection.ProcessSignal is a system-internal command and must not be exposed via the HTTP contract.");
 
         var exportPath = Environment.GetEnvironmentVariable("DPS_EXPORT_OPENAPI_PATH");
         if (string.IsNullOrWhiteSpace(exportPath)) return;

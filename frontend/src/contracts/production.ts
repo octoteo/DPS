@@ -31,6 +31,8 @@ export interface RecipeProductionSnapshot {
   packagingMaterialCode: string
   layerCount: number
   totalBoxes: number
+  /** 标称包装单元重量（kg）。配方未配置时为 null，重量判定随之 fail-closed。 */
+  nominalPackedUnitWeightKg: number | null
   contentHash: string
   ruleSetVersion: string
   positions: PalletPositionSnapshot[]
@@ -126,4 +128,52 @@ export interface PalletConfirmClearedPayload {
   palletStationId: string
   physicalPalletAbsentConfirmed: boolean
   plcResult: string
+}
+
+export type BoxFlowStage = 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
+
+export type BoxFlowBlockReason =
+  | 'WeightEvidenceInvalid'
+  | 'WeightPolicyUnconfigured'
+  | 'WeightBaselineMissing'
+  | 'ScaleResultUnknown'
+  | 'CompletionConflict'
+
+export type WeightVerdict = 'Continue' | 'Ng'
+
+export interface BoxFlow {
+  barcode: string
+  batchId: string | null
+  recipeVersionId: string
+  recipeCode: string
+  stage: BoxFlowStage
+  version: number
+  qrReqSeq: number
+  qrResultSeq: number | null
+  scaleReqSeq: number | null
+  weightResultSeq: number | null
+  weightKg: number | null
+  weightUnit: string | null
+  weightQuality: string
+  weightFreshness: string
+  weightStable: boolean
+  weightObservedAt: string | null
+  nominalPackedUnitWeightKg: number | null
+  deviationKg: number | null
+  deviationPercent: number | null
+  verdict: WeightVerdict | null
+  judgmentReason: string | null
+  policyVersion: string | null
+  blockedReason: BoxFlowBlockReason | null
+  blockDetail: string | null
+  identifiedAt: string
+  updatedAt: string
+  endedAt: string | null
+}
+
+export interface BoxFlowPage {
+  items: BoxFlow[]
+  page: number
+  pageSize: number
+  total: number
 }

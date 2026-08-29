@@ -71,7 +71,8 @@ public sealed record SideEffectDispatchResult(
     SideEffectOutcome Outcome,
     DateTimeOffset CompletedAt,
     string? ProtocolCode = null,
-    string? Detail = null);
+    string? Detail = null,
+    string? ResponseJson = null);
 
 public enum SideEffectStageKind
 {
@@ -118,5 +119,17 @@ public interface IDeviceSideEffectDispatcher
 {
     ValueTask<SideEffectDispatchResult> DispatchAsync(
         DeviceSideEffectDispatch dispatch,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 副作用完成通知端口。Dispatch Worker 在副作用成功落账后调用；
+/// 观察者（如 Inspection 编排）由此派生后续业务信号。观察者异常不得影响派发记账。
+/// </summary>
+public interface ISideEffectResultObserver
+{
+    ValueTask OnSideEffectCompletedAsync(
+        DeviceSideEffectDispatch dispatch,
+        SideEffectDispatchResult result,
         CancellationToken cancellationToken);
 }

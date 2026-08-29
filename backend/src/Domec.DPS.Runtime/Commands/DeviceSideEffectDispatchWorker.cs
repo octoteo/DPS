@@ -13,8 +13,11 @@ internal sealed class DeviceSideEffectDispatchWorker(
     IRuntimeVersionClock versionClock,
     IOptions<RuntimeOptions> options,
     TimeProvider timeProvider,
+    IEnumerable<ISideEffectResultObserver> resultObservers,
     ILogger<DeviceSideEffectDispatchWorker> logger) : BackgroundService
 {
+    private readonly ISideEffectResultObserver[] _resultObservers = resultObservers.ToArray();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (dispatcher is UnavailableDeviceSideEffectDispatcher)
@@ -51,9 +54,36 @@ internal sealed class DeviceSideEffectDispatchWorker(
 
             var result = await DispatchOnceAsync(dispatch, stoppingToken).ConfigureAwait(false);
             await RecordResultWithRetryAsync(result, stoppingToken).ConfigureAwait(false);
+            await NotifyObserversAsync(dispatch, result, stoppingToken).ConfigureAwait(false);
             if (result.Outcome == SideEffectOutcome.NotDispatched)
             {
                 await DelayAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async ValueTask NotifyObserversAsync(
+        DeviceSideEffectDispatch dispatch,
+        SideEffectDispatchResult result,
+        CancellationToken cancellationToken)
+    {
+        if (_resultObservers.Length == 0)
+        {
+            return;
+        }
+        foreach (var observer in _resultObservers)
+        {
+            try
+            {
+                await observer.OnSideEffectCompletedAsync(dispatch, result, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                RuntimeLog.SideEffectInfrastructureFailed(logger, dispatch.EffectId, "ResultObserver", exception);
             }
         }
     }

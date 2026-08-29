@@ -62,6 +62,11 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/batches', '批次'),
   },
   {
+    path: '/inspections',
+    component: () => import('@/modules/inspection/InspectionsView.vue'),
+    meta: accessMeta('/inspections', 'S1 检测'),
+  },
+  {
     path: '/devices',
     component: () => import('@/modules/devices/DevicesView.vue'),
     meta: accessMeta('/devices', '设备与通信'),

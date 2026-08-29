@@ -1,0 +1,283 @@
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Runtime.Commands;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Domec.DPS.Runtime.Inspection;
+
+/// <summary>
+/// S1 检测编排 Worker：把 PLC 握手点与相机读码观察转换为 Inspection.ProcessSignal 系统意图。
+/// 它只提交意图与读取设备缓存/新鲜点，绝不直接提交业务事实；业务事实一律经 Production Single Writer。
+/// 启动时执行一次恢复扫描：未过游标的 Seq 会被重新提交，executor 端 Seq 幂等保证不重复触发设备（INS-001/012）。
+/// 宿主未注册统一设备 I/O 时（如最小 Runtime 容器）保持停用。
+/// </summary>
+internal sealed class InspectionOrchestrationWorker(
+    IServiceProvider provider,
+    IProductionCoordinator coordinator,
+    IOptions<InspectionRuntimeOptions> options,
+    ILogger<InspectionOrchestrationWorker> logger) : BackgroundService, ISideEffectResultObserver
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private long? _pendingQrReqSeq;
+
+    private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Value.OrchestrationEnabled || DeviceIo is not { } deviceIo)
+        {
+            return;
+        }
+        // 恢复扫描与观察订阅都允许反复重试：设备台账/连接尚未就绪时保持等待。
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RecoverStartupSequencesAsync(deviceIo, stoppingToken).ConfigureAwait(false);
+                break;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                RuntimeLog.InspectionOrchestrationRetry(logger, "startup-recovery", exception);
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+            }
+        }
+
+        var plcTask = ObservePlcAsync(deviceIo, stoppingToken);
+        var cameraTask = ObserveCameraAsync(deviceIo, stoppingToken);
+        try
+        {
+            await Task.WhenAll(plcTask, cameraTask).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // 停机：观察循环随令牌结束。
+        }
+    }
+
+    public async ValueTask OnSideEffectCompletedAsync(
+        DeviceSideEffectDispatch dispatch,
+        SideEffectDispatchResult result,
+        CancellationToken cancellationToken)
+    {
+        if (DeviceIo is null || result.Outcome != SideEffectOutcome.Succeeded)
+        {
+            return;
+        }
+        try
+        {
+            if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
+            {
+                var payload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
+                if (payload is { QrReqSeq: >= 0 })
+                {
+                    _pendingQrReqSeq = payload.QrReqSeq;
+                }
+                return;
+            }
+            if (string.Equals(dispatch.OperationKey, "Scale.V1:Operation.ReadStable", StringComparison.Ordinal))
+            {
+                await SubmitScaleResultFromDeviceAsync(DeviceIo!, dispatch, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
+        {
+            RuntimeLog.InspectionOrchestrationRetry(logger, "side-effect-observer", exception);
+        }
+    }
+
+    /// <summary>启动扫描：把当前 PLC 握手点值作为信号重放，executor 端 Seq 游标负责去重。</summary>
+    private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var plc = new DeviceId(options.Value.PlcDeviceId);
+        var qrReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.QrReqSeq, stoppingToken).ConfigureAwait(false);
+        if (qrReqSeq.Value is long qrSeq && qrSeq >= 0 && qrReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitSignalAsync(new InspectionSignalIntent(InspectionSignalKinds.QrRequest, qrSeq), stoppingToken).ConfigureAwait(false);
+        }
+
+        var scaleReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleReqSeq, stoppingToken).ConfigureAwait(false);
+        if (scaleReqSeq.Value is long scaleSeq && scaleSeq >= 0 && scaleReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitScaleRequestSignalAsync(deviceIo, plc, scaleSeq, stoppingToken).ConfigureAwait(false);
+        }
+
+        var doneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneSeq, stoppingToken).ConfigureAwait(false);
+        if (doneSeq.Value is long done && done >= 0 && doneSeq.Quality is Domain.Devices.DeviceQuality.Good)
+        {
+            await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, done, stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ObservePlcAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var plc = new DeviceId(options.Value.PlcDeviceId);
+        var keys = new[]
+        {
+            PlcHandshakeProfile.Inspection.QrReqSeq.Key,
+            PlcHandshakeProfile.Inspection.ScaleReqSeq.Key,
+            PlcHandshakeProfile.Inspection.DoneSeq.Key,
+        };
+        var lastQrSeq = -1L;
+        var lastScaleSeq = -1L;
+        var lastDoneSeq = -1L;
+        await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
+        {
+            var value = ToLong(change.Value);
+            if (value is null)
+            {
+                continue;
+            }
+            switch (change.Point.Key)
+            {
+                case "Inspection.QrReqSeq" when value.Value > lastQrSeq:
+                    lastQrSeq = value.Value;
+                    await SubmitSignalAsync(
+                        new InspectionSignalIntent(InspectionSignalKinds.QrRequest, value.Value),
+                        stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.ScaleReqSeq" when value.Value > lastScaleSeq:
+                    lastScaleSeq = value.Value;
+                    await SubmitScaleRequestSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
+                case "Inspection.DoneSeq" when value.Value > lastDoneSeq:
+                    lastDoneSeq = value.Value;
+                    await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, value.Value, stoppingToken).ConfigureAwait(false);
+                    break;
+            }
+        }
+    }
+
+    private async Task ObserveCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var camera = new DeviceId(options.Value.CameraDeviceId);
+        var keys = new[] { CodeReaderProfile.Data.LastCode.Key };
+        await foreach (var change in deviceIo.ObserveAsync(camera, keys, stoppingToken).ConfigureAwait(false))
+        {
+            var pendingSeq = _pendingQrReqSeq;
+            if (pendingSeq is null)
+            {
+                // 无在途触发的读码变化视为孤儿信号，不建立身份。
+                continue;
+            }
+            _pendingQrReqSeq = null;
+            var code = change.Value as string;
+            await SubmitSignalAsync(new InspectionSignalIntent(
+                InspectionSignalKinds.QrResult,
+                pendingSeq.Value,
+                Code: code,
+                Quality: change.Quality.ToString(),
+                Freshness: change.Freshness.ToString(),
+                SourceTimestamp: change.SourceTimestamp,
+                ObservedAt: change.ReceivedAt), stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask SubmitScaleRequestSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long scaleReqSeq,
+        CancellationToken stoppingToken)
+    {
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleBarcode, stoppingToken).ConfigureAwait(false);
+        var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.ScaleRequest,
+            scaleReqSeq,
+            Barcode: barcode), stoppingToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitCompletionEvidenceSignalAsync(
+        IDeviceIo deviceIo,
+        DeviceId plc,
+        long doneSeq,
+        CancellationToken stoppingToken)
+    {
+        var decisionValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneDecision, stoppingToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.CompletionEvidence,
+            doneSeq,
+            Decision: decisionValue.Quality is Domain.Devices.DeviceQuality.Good ? decisionValue.Value : null), stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>称重派发成功后读取秤的稳定读数与质量证据，派生 ScaleResult 信号。</summary>
+    private async ValueTask SubmitScaleResultFromDeviceAsync(
+        IDeviceIo deviceIo,
+        DeviceSideEffectDispatch dispatch,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<ScaleReadPayload>(dispatch.PayloadJson, JsonOptions);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Barcode))
+        {
+            return;
+        }
+        var scale = new DeviceId(options.Value.ScaleDeviceId);
+        var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, cancellationToken).ConfigureAwait(false);
+        var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, cancellationToken).ConfigureAwait(false);
+        var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, cancellationToken).ConfigureAwait(false);
+        await SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.ScaleResult,
+            payload.ScaleReqSeq,
+            Barcode: payload.Barcode,
+            WeightKg: weight.Value is > 0 ? Convert.ToDecimal(weight.Value) : null,
+            WeightUnit: unit.Value,
+            Quality: weight.Quality.ToString(),
+            Freshness: weight.Freshness.ToString(),
+            Stable: stable.Value == true,
+            ObservedAt: weight.ReceivedAt), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask SubmitSignalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await coordinator.SubmitAsync(
+                new CommandSubmission(
+                    Guid.NewGuid(),
+                    CommandTypes.InspectionProcessSignal,
+                    null,
+                    $"S1 inspection signal {intent.Kind} seq {intent.Seq}",
+                    DateTimeOffset.UtcNow,
+                    JsonSerializer.Serialize(intent, JsonOptions),
+                    "system:inspection",
+                    Guid.NewGuid().ToString("N")),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // 提交失败不推进任何游标：启动扫描与观察重放会再次尝试。
+            RuntimeLog.InspectionSignalSubmitFailed(logger, intent.Kind, intent.Seq, exception);
+        }
+    }
+
+    private static long? ToLong(object? value) => value switch
+    {
+        null => null,
+        long number => number,
+        int number => number,
+        short number => number,
+        byte number => number,
+        string text when long.TryParse(text, out var parsed) => parsed,
+        _ => Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    private sealed record CameraTriggerPayload(long QrReqSeq);
+
+    private sealed record ScaleReadPayload(string? Barcode, long ScaleReqSeq);
+}

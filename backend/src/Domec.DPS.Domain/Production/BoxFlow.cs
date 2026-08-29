@@ -1,0 +1,261 @@
+using Domec.DPS.Domain.Common;
+using Domec.DPS.Domain.Devices;
+
+namespace Domec.DPS.Domain.Production;
+
+/// <summary>
+/// 单箱流程聚合（INS-001..013）。身份即 <see cref="Id"/>（BoxFlowId = Barcode），
+/// 同一活动生产窗口内唯一；S1 只覆盖读码与称重两个物理工位。
+/// </summary>
+public sealed class BoxFlow
+{
+    private BoxFlow() { }
+
+    public string Id { get; private set; } = string.Empty;
+    public Guid? BatchId { get; private set; }
+    public RecipeProductionSnapshot Recipe { get; private set; } = null!;
+    public BoxFlowStage Stage { get; private set; }
+    public long Version { get; private set; }
+    public long QrReqSeq { get; private set; }
+    public long? QrResultSeq { get; private set; }
+    public long? ScaleReqSeq { get; private set; }
+    public long? WeightResultSeq { get; private set; }
+    public decimal? WeightKg { get; private set; }
+    public string? WeightUnit { get; private set; }
+    public DeviceQuality WeightQuality { get; private set; }
+    public DeviceFreshness WeightFreshness { get; private set; }
+    public bool WeightStable { get; private set; }
+    public DateTimeOffset? WeightObservedAt { get; private set; }
+    public string? PolicyVersion { get; private set; }
+    public decimal? DeviationKg { get; private set; }
+    public decimal? DeviationPercent { get; private set; }
+    public WeightVerdict? Verdict { get; private set; }
+    public string? JudgmentReason { get; private set; }
+    public BoxFlowBlockReason? BlockedReason { get; private set; }
+    public string? BlockDetail { get; private set; }
+    public DateTimeOffset IdentifiedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+    public DateTimeOffset? EndedAt { get; private set; }
+
+    /// <summary>身份建立提交点（INS-003）：Barcode 已持久化后才允许回写 PLC。</summary>
+    public static BoxFlow Create(
+        string barcode,
+        Guid? batchId,
+        RecipeProductionSnapshot recipe,
+        long qrReqSeq,
+        DateTimeOffset now)
+    {
+        var identity = NormalizeBarcode(barcode);
+        if (recipe.NominalPackedUnitWeightKg is < 0)
+        {
+            throw new DomainRuleException(
+                "InvalidRecipeProductionSnapshot",
+                "The frozen production snapshot carries an invalid nominal packed unit weight.");
+        }
+        return new BoxFlow
+        {
+            Id = identity,
+            BatchId = batchId,
+            Recipe = recipe,
+            Stage = BoxFlowStage.Identified,
+            Version = 1,
+            QrReqSeq = qrReqSeq,
+            WeightQuality = DeviceQuality.Unknown,
+            WeightFreshness = DeviceFreshness.Unknown,
+            IdentifiedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>称重到位且身份一致（INS-004）：只接受 Identified 阶段，同 Seq 幂等。</summary>
+    public bool BeginWeighing(long scaleReqSeq, DateTimeOffset now)
+    {
+        if (Stage == BoxFlowStage.Weighing && ScaleReqSeq == scaleReqSeq)
+        {
+            return false;
+        }
+        if (Stage != BoxFlowStage.Identified)
+        {
+            throw new DomainRuleException(
+                "IdentityMismatch",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot begin weighing.");
+        }
+        ScaleReqSeq = scaleReqSeq;
+        Stage = BoxFlowStage.Weighing;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
+    /// 提交判定与重量证据（Tx A）。CONTINUE/NG 仍需 PLC 完成证据才转为终态（INS-006/007）；
+    /// 系统性不可判定时阻断且不产生业务判定（INS-008/010）。
+    /// </summary>
+    public void ApplyWeightResult(
+        WeightJudgmentOutcome judgment,
+        decimal? weightKg,
+        string? unit,
+        DeviceQuality quality,
+        DeviceFreshness freshness,
+        bool stable,
+        DateTimeOffset observedAt,
+        string policyVersion,
+        DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Weighing)
+        {
+            throw new DomainRuleException(
+                "WeighingStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot accept a weight result.");
+        }
+        WeightKg = weightKg;
+        WeightUnit = unit;
+        WeightQuality = quality;
+        WeightFreshness = freshness;
+        WeightStable = stable;
+        WeightObservedAt = observedAt;
+        PolicyVersion = policyVersion;
+        switch (judgment)
+        {
+            case WeightJudgmentOutcome.Judged judged:
+                Verdict = judged.Verdict;
+                DeviationKg = judged.DeviationKg;
+                DeviationPercent = judged.DeviationPercent;
+                JudgmentReason = judged.Reason;
+                Stage = BoxFlowStage.Judged;
+                break;
+            case WeightJudgmentOutcome.NotJudgable notJudgable:
+                Stage = BoxFlowStage.Blocked;
+                BlockedReason = notJudgable.Code switch
+                {
+                    "WeightPolicyUnconfigured" => BoxFlowBlockReason.WeightPolicyUnconfigured,
+                    "WeightBaselineMissing" => BoxFlowBlockReason.WeightBaselineMissing,
+                    _ => BoxFlowBlockReason.WeightEvidenceInvalid,
+                };
+                BlockDetail = notJudgable.Reason;
+                EndedAt = now;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(judgment), judgment, null);
+        }
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>消费 PLC 物理完成证据（INS-007）：只有判定结果与物理证据一致才提交终态事实。</summary>
+    public bool CompleteFromEvidence(WeightVerdict physicalVerdict, long doneSeq, DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Judged)
+        {
+            throw new DomainRuleException(
+                "JudgedStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot consume completion evidence.");
+        }
+        if (Verdict is null || physicalVerdict != Verdict)
+        {
+            Stage = BoxFlowStage.Blocked;
+            BlockedReason = BoxFlowBlockReason.CompletionConflict;
+            BlockDetail = $"PLC done evidence (seq {doneSeq}) reports {physicalVerdict} while the committed judgment is {Verdict}.";
+            EndedAt = now;
+            UpdatedAt = now;
+            Version++;
+            return true;
+        }
+        Stage = Verdict == WeightVerdict.Continue ? BoxFlowStage.Weighed : BoxFlowStage.RejectedNg;
+        EndedAt = now;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>称重派发结果未知或完成证据冲突时的 fail-closed 阻断（INS-010）。</summary>
+    public void Block(BoxFlowBlockReason reason, string? detail, DateTimeOffset now)
+    {
+        if (Stage is BoxFlowStage.Weighed or BoxFlowStage.RejectedNg)
+        {
+            throw new DomainRuleException(
+                "BoxFlowAlreadyTerminal",
+                $"BoxFlow '{Id}' already ended as {Stage}.");
+        }
+        Stage = BoxFlowStage.Blocked;
+        BlockedReason = reason;
+        BlockDetail = detail;
+        EndedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    public static BoxFlow Rehydrate(
+        string id,
+        Guid? batchId,
+        RecipeProductionSnapshot recipe,
+        BoxFlowStage stage,
+        long version,
+        long qrReqSeq,
+        long? qrResultSeq,
+        long? scaleReqSeq,
+        long? weightResultSeq,
+        decimal? weightKg,
+        string? weightUnit,
+        DeviceQuality weightQuality,
+        DeviceFreshness weightFreshness,
+        bool weightStable,
+        DateTimeOffset? weightObservedAt,
+        string? policyVersion,
+        decimal? deviationKg,
+        decimal? deviationPercent,
+        WeightVerdict? verdict,
+        string? judgmentReason,
+        BoxFlowBlockReason? blockedReason,
+        string? blockDetail,
+        DateTimeOffset identifiedAt,
+        DateTimeOffset updatedAt,
+        DateTimeOffset? endedAt)
+    {
+        return new BoxFlow
+        {
+            Id = id,
+            BatchId = batchId,
+            Recipe = recipe,
+            Stage = stage,
+            Version = version,
+            QrReqSeq = qrReqSeq,
+            QrResultSeq = qrResultSeq,
+            ScaleReqSeq = scaleReqSeq,
+            WeightResultSeq = weightResultSeq,
+            WeightKg = weightKg,
+            WeightUnit = weightUnit,
+            WeightQuality = weightQuality,
+            WeightFreshness = weightFreshness,
+            WeightStable = weightStable,
+            WeightObservedAt = weightObservedAt,
+            PolicyVersion = policyVersion,
+            DeviationKg = deviationKg,
+            DeviationPercent = deviationPercent,
+            Verdict = verdict,
+            JudgmentReason = judgmentReason,
+            BlockedReason = blockedReason,
+            BlockDetail = blockDetail,
+            IdentifiedAt = identifiedAt,
+            UpdatedAt = updatedAt,
+            EndedAt = endedAt,
+        };
+    }
+
+    public static string NormalizeBarcode(string barcode)
+    {
+        var identity = barcode.Trim();
+        if (identity.Length is 0 or > 128)
+        {
+            throw new DomainRuleException(
+                "InvalidBoxIdentity",
+                "A BoxFlow identity must contain 1..128 characters.");
+        }
+        return identity;
+    }
+
+    /// <summary>仓库在同一事务内分配 PLC 回写结果序号后回填（分配即承诺回写）。</summary>
+    public void MarkQrResultSeqAllocated(long resultSeq) => QrResultSeq = resultSeq;
+
+    public void MarkWeightResultSeqAllocated(long resultSeq) => WeightResultSeq = resultSeq;
+}

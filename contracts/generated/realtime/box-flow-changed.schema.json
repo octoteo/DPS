@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:box-flow-changed",
+  "title": "DPS BoxFlowChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "BoxFlowChanged" },
+    "data": { "$ref": "#/$defs/boxFlowChanged" }
+  },
+  "$defs": {
+    "boxFlowChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["barcode", "version", "stage", "verdict", "blockedReason", "changedAt"],
+      "properties": {
+        "barcode": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "stage": { "type": "string", "enum": ["Identified", "Weighing", "Judged", "Weighed", "RejectedNg", "Blocked"] },
+        "verdict": {
+          "type": ["string", "null"],
+          "enum": ["Continue", "Ng", null]
+        },
+        "blockedReason": {
+          "type": ["string", "null"],
+          "enum": ["WeightEvidenceInvalid", "WeightPolicyUnconfigured", "WeightBaselineMissing", "ScaleResultUnknown", "CompletionConflict", null]
+        },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

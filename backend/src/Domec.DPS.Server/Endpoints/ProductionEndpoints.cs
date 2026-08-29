@@ -35,6 +35,20 @@ internal static class ProductionEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        var boxFlows = endpoints.MapGroup("/api/v1/box-flows")
+            .WithTags("Inspections")
+            .RequireAuthorization(Permissions.InspectionRead);
+        boxFlows.MapGet("", ReadBoxFlowsAsync)
+            .Produces<BoxFlowPageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+        boxFlows.MapGet("/{barcode}", ReadBoxFlowAsync)
+            .Produces<BoxFlowResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
         return endpoints;
     }
 
@@ -102,6 +116,54 @@ internal static class ProductionEndpoints
     {
         var station = await repository.FindPalletStationAsync(palletStationId, cancellationToken).ConfigureAwait(false);
         return station is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.PalletStation(station));
+    }
+
+    private static async Task<IResult> ReadBoxFlowsAsync(
+        int? page,
+        int? pageSize,
+        string? stage,
+        string? search,
+        IInspectionRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var resolvedPage = page ?? 1;
+        var resolvedPageSize = pageSize ?? 50;
+        if (resolvedPage < 1 || resolvedPageSize is < 1 or > 200)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["pagination"] = ["page must be >= 1 and pageSize must be within 1..200."],
+            });
+        }
+        DomainProduction.BoxFlowStage? parsedStage = null;
+        if (!string.IsNullOrWhiteSpace(stage))
+        {
+            if (!Enum.TryParse<DomainProduction.BoxFlowStage>(stage, ignoreCase: false, out var parsed))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["stage"] = [$"Unknown BoxFlow stage '{stage}'."],
+                });
+            }
+            parsedStage = parsed;
+        }
+        var result = await repository.ReadBoxFlowsAsync(
+            new BoxFlowQuery(resolvedPage, resolvedPageSize, parsedStage, search),
+            cancellationToken).ConfigureAwait(false);
+        return Results.Ok(new BoxFlowPageResponse(
+            result.Items.Select(ProductionContractMapper.BoxFlow).ToArray(),
+            result.Page,
+            result.PageSize,
+            result.Total));
+    }
+
+    private static async Task<IResult> ReadBoxFlowAsync(
+        string barcode,
+        IInspectionRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var flow = await repository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+        return flow is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.BoxFlow(flow));
     }
 }
 
@@ -188,6 +250,7 @@ internal static class ProductionContractMapper
         recipe.PackagingMaterialCode,
         recipe.LayerCount,
         recipe.TotalBoxes,
+        recipe.NominalPackedUnitWeightKg,
         recipe.ContentHash,
         recipe.RuleSetVersion,
         recipe.Positions.Select(item => new PalletPositionSnapshotResponse(
@@ -200,6 +263,35 @@ internal static class ProductionContractMapper
             item.ZMm,
             Parse<Domec.DPS.Contracts.Recipes.BoxRotation>(item.Rotation),
             item.LabelFace)).ToArray());
+
+    public static BoxFlowResponse BoxFlow(DomainProduction.BoxFlow flow) => new(
+        flow.Id,
+        flow.BatchId,
+        flow.Recipe.RecipeVersionId,
+        flow.Recipe.RecipeCode,
+        Parse<BoxFlowStage>(flow.Stage),
+        flow.Version,
+        flow.QrReqSeq,
+        flow.QrResultSeq,
+        flow.ScaleReqSeq,
+        flow.WeightResultSeq,
+        flow.WeightKg,
+        flow.WeightUnit,
+        flow.WeightQuality.ToString(),
+        flow.WeightFreshness.ToString(),
+        flow.WeightStable,
+        flow.WeightObservedAt,
+        flow.Recipe.NominalPackedUnitWeightKg,
+        flow.DeviationKg,
+        flow.DeviationPercent,
+        flow.Verdict is null ? null : Parse<WeightVerdict>(flow.Verdict),
+        flow.JudgmentReason,
+        flow.PolicyVersion,
+        flow.BlockedReason is null ? null : Parse<BoxFlowBlockReason>(flow.BlockedReason),
+        flow.BlockDetail,
+        flow.IdentifiedAt,
+        flow.UpdatedAt,
+        flow.EndedAt);
 
     private static T Parse<T>(Enum value) where T : struct, Enum =>
         Enum.Parse<T>(value.ToString(), ignoreCase: false);

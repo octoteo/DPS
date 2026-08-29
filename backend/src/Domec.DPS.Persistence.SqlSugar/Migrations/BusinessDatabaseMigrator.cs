@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0009";
+    public const string CurrentVersion = "0010";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -115,6 +115,23 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "pallet_cycle_id", "global_sequence", "layer_number", "placement_id", "committed_at",
             ],
+            ["box_flows"] =
+            [
+                "barcode", "batch_id", "recipe_version_id", "recipe_snapshot_json", "stage", "version",
+                "qr_req_seq", "qr_result_seq", "scale_req_seq", "weight_result_seq",
+                "weight_kg", "weight_unit", "weight_quality", "weight_freshness", "weight_stable",
+                "weight_observed_at", "policy_version", "deviation_kg", "deviation_percent",
+                "verdict", "judgment_reason", "blocked_reason", "block_detail",
+                "identified_at", "updated_at", "ended_at",
+            ],
+            ["inspection_events"] =
+            [
+                "event_id", "kind", "seq", "barcode", "code", "detail", "result_seq", "occurred_at",
+            ],
+            ["inspection_seq_cursors"] =
+            [
+                "cursor_key", "last_seq", "updated_at",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -153,6 +170,9 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_pallet_cycles_batch",
         "ux_pallet_placements_cycle_sequence",
         "ux_pallet_placements_cycle_placement",
+        "ix_box_flows_stage_updated",
+        "ux_inspection_events_kind_seq",
+        "ix_inspection_events_occurred",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -506,7 +526,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON recipe_versions(finished_material_id, packaging_material_id, lifecycle);
             """),
         new(
-            CurrentVersion,
+            "0009",
             "Add Batch and PalletStation/PalletCycle production runtime",
             """
             CREATE TABLE IF NOT EXISTS batches (
@@ -602,6 +622,66 @@ internal sealed class BusinessDatabaseMigrator(
             SELECT printf('P%02d', value), 'Empty', 1, NULL, NULL,
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             FROM station_number;
+            """),
+        new(
+            CurrentVersion,
+            "Add S1 box flow inspection runtime",
+            """
+            CREATE TABLE IF NOT EXISTS box_flows (
+                barcode TEXT NOT NULL PRIMARY KEY,
+                batch_id TEXT NULL,
+                recipe_version_id TEXT NOT NULL,
+                recipe_snapshot_json TEXT NOT NULL,
+                stage TEXT NOT NULL CHECK (stage IN ('Identified', 'Weighing', 'Judged', 'Weighed', 'RejectedNg', 'Blocked')),
+                version INTEGER NOT NULL CHECK (version >= 1),
+                qr_req_seq INTEGER NOT NULL CHECK (qr_req_seq >= 0),
+                qr_result_seq INTEGER NULL,
+                scale_req_seq INTEGER NULL,
+                weight_result_seq INTEGER NULL,
+                weight_kg REAL NULL,
+                weight_unit TEXT NULL,
+                weight_quality TEXT NOT NULL CHECK (weight_quality IN ('Unknown', 'Good', 'Uncertain', 'Bad', 'Stale')),
+                weight_freshness TEXT NOT NULL CHECK (weight_freshness IN ('Unknown', 'Fresh', 'Aging', 'Stale')),
+                weight_stable INTEGER NOT NULL CHECK (weight_stable IN (0, 1)),
+                weight_observed_at TEXT NULL,
+                policy_version TEXT NULL,
+                deviation_kg REAL NULL,
+                deviation_percent REAL NULL,
+                verdict TEXT NULL CHECK (verdict IN ('Continue', 'Ng')),
+                judgment_reason TEXT NULL,
+                blocked_reason TEXT NULL CHECK (blocked_reason IN ('WeightEvidenceInvalid', 'WeightPolicyUnconfigured', 'WeightBaselineMissing', 'ScaleResultUnknown', 'CompletionConflict')),
+                block_detail TEXT NULL,
+                identified_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                ended_at TEXT NULL,
+                FOREIGN KEY (batch_id) REFERENCES batches(batch_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_box_flows_stage_updated
+            ON box_flows(stage, updated_at DESC, barcode DESC);
+
+            CREATE TABLE IF NOT EXISTS inspection_events (
+                event_id TEXT NOT NULL PRIMARY KEY,
+                kind TEXT NOT NULL,
+                seq INTEGER NOT NULL CHECK (seq >= 0),
+                barcode TEXT NULL,
+                code TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                result_seq INTEGER NULL,
+                occurred_at TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_inspection_events_kind_seq
+            ON inspection_events(kind, seq);
+
+            CREATE INDEX IF NOT EXISTS ix_inspection_events_occurred
+            ON inspection_events(occurred_at DESC, event_id DESC);
+
+            CREATE TABLE IF NOT EXISTS inspection_seq_cursors (
+                cursor_key TEXT NOT NULL PRIMARY KEY,
+                last_seq INTEGER NOT NULL CHECK (last_seq >= 0),
+                updated_at TEXT NOT NULL
+            );
             """),
     ];
 

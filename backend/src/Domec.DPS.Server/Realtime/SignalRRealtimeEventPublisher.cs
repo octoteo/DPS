@@ -27,6 +27,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             RecipeVersionNotification recipe => RecipeEnvelope(recipe),
             BatchNotification batch => BatchEnvelope(batch),
             PalletStationNotification pallet => PalletEnvelope(pallet),
+            BoxFlowNotification boxFlow => BoxFlowEnvelope(boxFlow),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -88,5 +89,19 @@ internal sealed class SignalRRealtimeEventPublisher(
             Enum.Parse<PalletStationState>(notification.State.ToString()),
             notification.PalletCycleId,
             notification.TotalPlacedCount,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<BoxFlowChanged> BoxFlowEnvelope(BoxFlowNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new BoxFlowChanged(
+            notification.Barcode,
+            notification.Version,
+            Enum.Parse<BoxFlowStage>(notification.Stage.ToString()),
+            notification.Verdict is null ? null : Enum.Parse<WeightVerdict>(notification.Verdict.Value.ToString()),
+            notification.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(notification.BlockedReason.Value.ToString()),
             notification.OccurredAt));
 }

@@ -102,6 +102,27 @@ public sealed class GeneratedRealtimeSchemaTests
         Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
     }
 
+    [Fact]
+    public void GeneratedBoxFlowSchemaMatchesThePublicBoxFlowEnums()
+    {
+        var root = ReadSchema("box-flow-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("boxFlowChanged");
+
+        Assert.Equal(
+            "BoxFlowChanged",
+            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+        Assert.Equal(
+            Enum.GetNames<BoxFlowStage>(),
+            projection.GetProperty("properties").GetProperty("stage").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal(
+            Enum.GetNames<BoxFlowBlockReason>().Concat([null]).ToArray(),
+            projection.GetProperty("properties").GetProperty("blockedReason").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
     private static JsonElement ReadSchema(string fileName)
     {
         var path = Path.Combine(

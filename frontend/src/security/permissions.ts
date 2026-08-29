@@ -32,6 +32,7 @@ export const PERMISSIONS = {
   recoveryResolve: 'Recovery.Resolve',
   batchRead: 'Batch.Read',
   batchEdit: 'Batch.Edit',
+  inspectionRead: 'Inspection.Read',
   reportRead: 'Report.Read',
   reportExport: 'Report.Export',
 } as const

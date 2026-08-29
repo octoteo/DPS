@@ -12,6 +12,7 @@ interface RuntimeState {
   recipeProjectionRevision: number
   batchProjectionRevision: number
   palletProjectionRevision: number
+  boxFlowProjectionRevision: number
 }
 
 export const useRuntimeStore = defineStore('runtime', {
@@ -24,6 +25,7 @@ export const useRuntimeStore = defineStore('runtime', {
     recipeProjectionRevision: 0,
     batchProjectionRevision: 0,
     palletProjectionRevision: 0,
+    boxFlowProjectionRevision: 0,
   }),
   getters: {
     live: (state) => state.clientState === 'Live',
@@ -132,6 +134,8 @@ export const useRuntimeStore = defineStore('runtime', {
         this.recipeProjectionRevision += 1
       } else if (envelope.type === 'BatchChanged') {
         this.batchProjectionRevision += 1
+      } else if (envelope.type === 'BoxFlowChanged') {
+        this.boxFlowProjectionRevision += 1
       } else {
         this.palletProjectionRevision += 1
       }

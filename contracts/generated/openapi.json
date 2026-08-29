@@ -1064,6 +1064,119 @@
           }
         }
       }
+    },
+    "/api/v1/box-flows": {
+      "get": {
+        "tags": [
+          "Inspections"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxFlowPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/box-flows/{barcode}": {
+      "get": {
+        "tags": [
+          "Inspections"
+        ],
+        "parameters": [
+          {
+            "name": "barcode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxFlowResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1524,6 +1637,281 @@
             "format": "date-time"
           }
         }
+      },
+      "BoxFlowBlockReason": {
+        "enum": [
+          "WeightEvidenceInvalid",
+          "WeightPolicyUnconfigured",
+          "WeightBaselineMissing",
+          "ScaleResultUnknown",
+          "CompletionConflict",
+          null
+        ]
+      },
+      "BoxFlowPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxFlowResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "BoxFlowResponse": {
+        "required": [
+          "barcode",
+          "batchId",
+          "recipeVersionId",
+          "recipeCode",
+          "stage",
+          "version",
+          "qrReqSeq",
+          "qrResultSeq",
+          "scaleReqSeq",
+          "weightResultSeq",
+          "weightKg",
+          "weightUnit",
+          "weightQuality",
+          "weightFreshness",
+          "weightStable",
+          "weightObservedAt",
+          "nominalPackedUnitWeightKg",
+          "deviationKg",
+          "deviationPercent",
+          "verdict",
+          "judgmentReason",
+          "policyVersion",
+          "blockedReason",
+          "blockDetail",
+          "identifiedAt",
+          "updatedAt",
+          "endedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeCode": {
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/BoxFlowStage"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "qrReqSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "qrResultSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "scaleReqSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "weightResultSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "weightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightFreshness": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightStable": {
+            "type": "boolean"
+          },
+          "weightObservedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviationKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviationPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WeightVerdict"
+              }
+            ]
+          },
+          "judgmentReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "policyVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blockedReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BoxFlowBlockReason"
+              }
+            ]
+          },
+          "blockDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "BoxFlowStage": {
+        "enum": [
+          "Identified",
+          "Weighing",
+          "Judged",
+          "Weighed",
+          "RejectedNg",
+          "Blocked"
+        ]
       },
       "BoxPlacementResponse": {
         "required": [
@@ -4208,6 +4596,7 @@
           "packagingMaterialCode",
           "layerCount",
           "totalBoxes",
+          "nominalPackedUnitWeightKg",
           "contentHash",
           "ruleSetVersion",
           "positions"
@@ -4289,6 +4678,15 @@
               "string"
             ],
             "format": "int32"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           },
           "contentHash": {
             "type": "string"
@@ -4965,6 +5363,13 @@
             "type": "string"
           }
         }
+      },
+      "WeightVerdict": {
+        "enum": [
+          "Continue",
+          "Ng",
+          null
+        ]
       }
     }
   },
@@ -5004,6 +5409,9 @@
     },
     {
       "name": "Pallets"
+    },
+    {
+      "name": "Inspections"
     }
   ],
   "x-dps-command-payloads": {

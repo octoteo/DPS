@@ -107,6 +107,7 @@ function productionRecipe() {
     packagingMaterialCode: 'PKG-01',
     layerCount: 2,
     totalBoxes: 4,
+    nominalPackedUnitWeightKg: 2,
     contentHash: 'HASH-RCP-01',
     ruleSetVersion: 'DPS-RECIPE-RULES-1',
     positions: [],

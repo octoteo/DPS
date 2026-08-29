@@ -1,0 +1,136 @@
+using System.Globalization;
+using System.Text.Json;
+using Domec.DPS.Application.Production;
+using Domec.DPS.Domain.Devices;
+using Domec.DPS.Domain.Production;
+using SqlSugar;
+
+namespace Domec.DPS.Persistence.SqlSugar.Production;
+
+[SugarTable("box_flows")]
+internal sealed class BoxFlowEntity
+{
+    [SugarColumn(ColumnName = "barcode", IsPrimaryKey = true)] public string Barcode { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
+    [SugarColumn(ColumnName = "recipe_version_id")] public string RecipeVersionId { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "recipe_snapshot_json")] public string RecipeSnapshotJson { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "stage")] public string Stage { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "version")] public long Version { get; set; }
+    [SugarColumn(ColumnName = "qr_req_seq")] public long QrReqSeq { get; set; }
+    [SugarColumn(ColumnName = "qr_result_seq", IsNullable = true)] public long? QrResultSeq { get; set; }
+    [SugarColumn(ColumnName = "scale_req_seq", IsNullable = true)] public long? ScaleReqSeq { get; set; }
+    [SugarColumn(ColumnName = "weight_result_seq", IsNullable = true)] public long? WeightResultSeq { get; set; }
+    [SugarColumn(ColumnName = "weight_kg", IsNullable = true)] public double? WeightKg { get; set; }
+    [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
+    [SugarColumn(ColumnName = "weight_quality")] public string WeightQuality { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "weight_freshness")] public string WeightFreshness { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "weight_stable")] public bool WeightStable { get; set; }
+    [SugarColumn(ColumnName = "weight_observed_at", IsNullable = true)] public string? WeightObservedAt { get; set; }
+    [SugarColumn(ColumnName = "policy_version", IsNullable = true)] public string? PolicyVersion { get; set; }
+    [SugarColumn(ColumnName = "deviation_kg", IsNullable = true)] public double? DeviationKg { get; set; }
+    [SugarColumn(ColumnName = "deviation_percent", IsNullable = true)] public double? DeviationPercent { get; set; }
+    [SugarColumn(ColumnName = "verdict", IsNullable = true)] public string? Verdict { get; set; }
+    [SugarColumn(ColumnName = "judgment_reason", IsNullable = true)] public string? JudgmentReason { get; set; }
+    [SugarColumn(ColumnName = "blocked_reason", IsNullable = true)] public string? BlockedReason { get; set; }
+    [SugarColumn(ColumnName = "block_detail", IsNullable = true)] public string? BlockDetail { get; set; }
+    [SugarColumn(ColumnName = "identified_at")] public string IdentifiedAt { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "ended_at", IsNullable = true)] public string? EndedAt { get; set; }
+
+    public static BoxFlowEntity FromDomain(BoxFlow flow, JsonSerializerOptions options) => new()
+    {
+        Barcode = flow.Id,
+        BatchId = flow.BatchId?.ToString("D"),
+        RecipeVersionId = flow.Recipe.RecipeVersionId.ToString("D"),
+        RecipeSnapshotJson = JsonSerializer.Serialize(flow.Recipe, options),
+        Stage = flow.Stage.ToString(),
+        Version = flow.Version,
+        QrReqSeq = flow.QrReqSeq,
+        QrResultSeq = flow.QrResultSeq,
+        ScaleReqSeq = flow.ScaleReqSeq,
+        WeightResultSeq = flow.WeightResultSeq,
+        WeightKg = flow.WeightKg is null ? null : (double)flow.WeightKg,
+        WeightUnit = flow.WeightUnit,
+        WeightQuality = flow.WeightQuality.ToString(),
+        WeightFreshness = flow.WeightFreshness.ToString(),
+        WeightStable = flow.WeightStable,
+        WeightObservedAt = flow.WeightObservedAt?.ToString("O"),
+        PolicyVersion = flow.PolicyVersion,
+        DeviationKg = flow.DeviationKg is null ? null : (double)flow.DeviationKg,
+        DeviationPercent = flow.DeviationPercent is null ? null : (double)flow.DeviationPercent,
+        Verdict = flow.Verdict?.ToString(),
+        JudgmentReason = flow.JudgmentReason,
+        BlockedReason = flow.BlockedReason?.ToString(),
+        BlockDetail = flow.BlockDetail,
+        IdentifiedAt = flow.IdentifiedAt.ToString("O"),
+        UpdatedAt = flow.UpdatedAt.ToString("O"),
+        EndedAt = flow.EndedAt?.ToString("O"),
+    };
+
+    public BoxFlow ToDomain(JsonSerializerOptions options) => BoxFlow.Rehydrate(
+        Barcode,
+        BatchId is null ? null : Guid.Parse(BatchId),
+        JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
+            ?? throw new InvalidDataException($"BoxFlow '{Barcode}' has an invalid Recipe snapshot."),
+        Enum.Parse<BoxFlowStage>(Stage, ignoreCase: false),
+        Version,
+        QrReqSeq,
+        QrResultSeq,
+        ScaleReqSeq,
+        WeightResultSeq,
+        (decimal?)WeightKg,
+        WeightUnit,
+        Enum.Parse<DeviceQuality>(WeightQuality, ignoreCase: false),
+        Enum.Parse<DeviceFreshness>(WeightFreshness, ignoreCase: false),
+        WeightStable,
+        ParseNullable(WeightObservedAt),
+        PolicyVersion,
+        (decimal?)DeviationKg,
+        (decimal?)DeviationPercent,
+        Verdict is null ? null : Enum.Parse<WeightVerdict>(Verdict, ignoreCase: false),
+        JudgmentReason,
+        BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(BlockedReason, ignoreCase: false),
+        BlockDetail,
+        Parse(IdentifiedAt),
+        Parse(UpdatedAt),
+        ParseNullable(EndedAt));
+
+    internal static DateTimeOffset Parse(string value) =>
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+    internal static DateTimeOffset? ParseNullable(string? value) =>
+        value is null ? null : Parse(value);
+}
+
+[SugarTable("inspection_events")]
+internal sealed class InspectionEventEntity
+{
+    [SugarColumn(ColumnName = "event_id", IsPrimaryKey = true)] public string EventId { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "kind")] public string Kind { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "seq")] public long Seq { get; set; }
+    [SugarColumn(ColumnName = "barcode", IsNullable = true)] public string? Barcode { get; set; }
+    [SugarColumn(ColumnName = "code")] public string Code { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "detail")] public string Detail { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "result_seq", IsNullable = true)] public long? ResultSeq { get; set; }
+    [SugarColumn(ColumnName = "occurred_at")] public string OccurredAt { get; set; } = string.Empty;
+
+    public static InspectionEventEntity FromDomain(InspectionEvent @event, long? resultSeq) => new()
+    {
+        EventId = @event.Id.ToString("D"),
+        Kind = @event.Kind,
+        Seq = @event.Seq,
+        Barcode = @event.Barcode,
+        Code = @event.Code,
+        Detail = @event.Detail,
+        ResultSeq = resultSeq,
+        OccurredAt = @event.OccurredAt.ToString("O"),
+    };
+}
+
+[SugarTable("inspection_seq_cursors")]
+internal sealed class InspectionSeqCursorEntity
+{
+    [SugarColumn(ColumnName = "cursor_key", IsPrimaryKey = true)] public string CursorKey { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "last_seq")] public long LastSeq { get; set; }
+    [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
+}

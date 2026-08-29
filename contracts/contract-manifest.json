@@ -25,7 +25,8 @@
       "CommandStateChanged",
       "RecipeVersionChanged",
       "BatchChanged",
-      "PalletStationChanged"
+      "PalletStationChanged",
+      "BoxFlowChanged"
     ],
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",

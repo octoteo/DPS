@@ -88,18 +88,41 @@
       "id": "TRACE-BOX-FLOW",
       "requirementIds": ["BOX-001..005"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Runtime"],
-      "verificationEvidence": ["backend/tests", "system-tests/device-simulation"],
-      "tbcIds": ["SITE-004", "SITE-010", "SITE-017"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/BoxFlowInspectionTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs"
+      ],
+      "tbcIds": ["SITE-004", "SITE-010"],
       "status": "BlockedTbc"
     },
     {
       "id": "TRACE-S1-INSPECTION",
       "requirementIds": ["INS-001..013"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Runtime", "backend/src/Domec.DPS.Communication.Runtime"],
-      "verificationEvidence": ["backend/tests", "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1"],
-      "tbcIds": ["SITE-001", "SITE-002", "SITE-003", "SITE-004", "SITE-012", "SITE-017"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Domain/Production/WeightJudgment.cs",
+        "backend/src/Domec.DPS.Application/Production/IInspectionRepository.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/InspectionCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Devices/DeviceIoSideEffectDispatcher.cs",
+        "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
+        "contracts/generated/realtime/box-flow-changed.schema.json",
+        "frontend/src/modules/inspection"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/BoxFlowInspectionTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/InspectionApiTests.cs",
+        "docs/work-items/s1-inspection-runtime"
+      ],
+      "tbcIds": ["SITE-001", "SITE-002", "SITE-003", "SITE-004", "SITE-010"],
       "status": "BlockedTbc"
     },
     {

@@ -30,6 +30,25 @@ public enum PalletCycleStatus
     Terminated,
 }
 
+public enum BoxFlowStage
+{
+    Identified,
+    Weighing,
+    Judged,
+    Weighed,
+    RejectedNg,
+    Blocked,
+}
+
+public enum BoxFlowBlockReason
+{
+    WeightEvidenceInvalid,
+    WeightPolicyUnconfigured,
+    WeightBaselineMissing,
+    ScaleResultUnknown,
+    CompletionConflict,
+}
+
 public sealed record PalletPositionSnapshot(
     int GlobalSequence,
     int LayerNumber,
@@ -56,6 +75,7 @@ public sealed record RecipeProductionSnapshot(
     string PackagingMaterialCode,
     int LayerCount,
     int TotalBoxes,
+    decimal? NominalPackedUnitWeightKg,
     string ContentHash,
     string RuleSetVersion,
     IReadOnlyList<PalletPositionSnapshot> Positions)
@@ -98,6 +118,7 @@ public sealed record RecipeProductionSnapshot(
             dependencies.PackagingMaterial.Code,
             recipe.Publication.Layout.LayerCount,
             recipe.Publication.Layout.TotalBoxes,
+            recipe.Definition.NominalPackedUnitWeightKg,
             recipe.Publication.ContentHash,
             recipe.Publication.RuleSetVersion,
             recipe.Publication.Layout.Placements.Select(position => new PalletPositionSnapshot(

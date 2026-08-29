@@ -75,4 +75,17 @@ internal static partial class RuntimeLog
         Guid? effectId,
         string operation,
         Exception exception);
+
+    [LoggerMessage(1014, LogLevel.Warning, "Inspection orchestration step {step} failed; it will be retried without advancing any sequence cursor")]
+    public static partial void InspectionOrchestrationRetry(
+        ILogger logger,
+        string step,
+        Exception exception);
+
+    [LoggerMessage(1015, LogLevel.Warning, "Inspection signal {kind} seq {seq} submission failed; the startup recovery sweep will resubmit it")]
+    public static partial void InspectionSignalSubmitFailed(
+        ILogger logger,
+        string kind,
+        long seq,
+        Exception exception);
 }

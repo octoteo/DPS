@@ -22,19 +22,22 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
     private readonly string? _sessionLifetimeMinutes;
     private readonly string _directory;
     private readonly bool _ownsDirectory;
+    private readonly IReadOnlyDictionary<string, string?>? _extraConfiguration;
 
     public DpsWebApplicationFactory(
         Action<IServiceCollection>? configureTestServices = null,
         string environment = "Testing",
         string? databaseStartupMode = "Migrate",
         string? dataRoot = null,
-        string? sessionLifetimeMinutes = "480")
+        string? sessionLifetimeMinutes = "480",
+        IReadOnlyDictionary<string, string?>? extraConfiguration = null)
     {
         _configureTestServices = configureTestServices;
         _environment = environment;
         _sessionLifetimeMinutes = sessionLifetimeMinutes;
         _databaseStartupMode = databaseStartupMode;
         _ownsDirectory = dataRoot is null;
+        _extraConfiguration = extraConfiguration;
         _directory = dataRoot ?? Path.Combine(
             Path.GetTempPath(),
             "Domec.DPS.Server.Tests",
@@ -78,6 +81,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             if (_databaseStartupMode is not null)
             {
                 values["DatabaseStartup:Mode"] = _databaseStartupMode;
+            }
+            if (_extraConfiguration is not null)
+            {
+                foreach (var (key, value) in _extraConfiguration)
+                {
+                    values[key] = value;
+                }
             }
 
             configuration.AddInMemoryCollection(values);

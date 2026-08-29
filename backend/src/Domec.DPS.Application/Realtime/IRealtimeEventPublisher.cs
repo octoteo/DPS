@@ -84,3 +84,17 @@ public sealed record PalletStationNotification(
         OccurredAt,
         SnapshotVersion,
         StreamSequence);
+
+public sealed record BoxFlowNotification(
+    string Barcode,
+    long Version,
+    BoxFlowStage Stage,
+    WeightVerdict? Verdict,
+    BoxFlowBlockReason? BlockedReason,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "BoxFlowChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);

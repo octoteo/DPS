@@ -54,6 +54,8 @@ const TYPE_MAPPING = [
     openApi: 'PalletConfirmClearedPayload',
     source: 'production.ts',
   },
+  { handWritten: 'BoxFlow', openApi: 'BoxFlowResponse', source: 'production.ts' },
+  { handWritten: 'BoxFlowPage', openApi: 'BoxFlowPageResponse', source: 'production.ts' },
   { handWritten: 'CommandRequest', openApi: 'CommandRequest', source: 'commands.ts' },
   { handWritten: 'CommandReceipt', openApi: 'CommandAcceptedResponse', source: 'commands.ts' },
   { handWritten: 'CommandStatus', openApi: 'CommandStatusResponse', source: 'commands.ts' },

@@ -100,6 +100,44 @@ describe('runtime Contract validation', () => {
     ).toBe(true)
   })
 
+  it('accepts the strict BoxFlowChanged envelope and rejects unknown stage', () => {
+    const metadata = {
+      serverEpoch: 'EPOCH-TEST-1',
+      snapshotVersion: 13,
+      occurredAt: '2026-08-29T00:00:01.000Z',
+    }
+    expect(
+      RealtimeEnvelopeSchema.safeParse({
+        ...metadata,
+        streamSeq: 14,
+        type: 'BoxFlowChanged',
+        data: {
+          barcode: 'BOX-0001',
+          version: 3,
+          stage: 'Weighed',
+          verdict: 'Continue',
+          blockedReason: null,
+          changedAt: metadata.occurredAt,
+        },
+      }).success,
+    ).toBe(true)
+    expect(
+      RealtimeEnvelopeSchema.safeParse({
+        ...metadata,
+        streamSeq: 15,
+        type: 'BoxFlowChanged',
+        data: {
+          barcode: 'BOX-0002',
+          version: 1,
+          stage: 'Exploded',
+          verdict: null,
+          blockedReason: null,
+          changedAt: metadata.occurredAt,
+        },
+      }).success,
+    ).toBe(false)
+  })
+
   it('requires active command truncation metadata to match the projected array', () => {
     expect(
       RuntimeSnapshotSchema.safeParse(makeSnapshot({ activeCommandCount: 1, activeCommandsTruncated: false }))

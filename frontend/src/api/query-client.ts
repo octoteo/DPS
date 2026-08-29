@@ -10,7 +10,14 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
-import type { Batch, BatchStatus, BatchSummary, PalletStation } from '@/contracts/production'
+import type {
+  Batch,
+  BatchStatus,
+  BatchSummary,
+  BoxFlow,
+  BoxFlowStage,
+  PalletStation,
+} from '@/contracts/production'
 import {
   BootstrapResponseSchema,
   AutoLayoutResponseSchema,
@@ -24,6 +31,7 @@ import {
   BatchSummarySchema,
   PalletStationPageSchema,
   PalletStationSchema,
+  BoxFlowSchema,
   RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
@@ -57,6 +65,11 @@ export interface BatchPageRequest extends PageRequest {
   search?: string
 }
 
+export interface BoxFlowPageRequest extends PageRequest {
+  stage?: BoxFlowStage
+  search?: string
+}
+
 export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
@@ -66,6 +79,8 @@ export interface QueryPort {
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
   batches(request?: BatchPageRequest): Promise<PagedResult<BatchSummary>>
   batch(batchId: string): Promise<Batch>
+  boxFlows(request?: BoxFlowPageRequest): Promise<PagedResult<BoxFlow>>
+  boxFlow(barcode: string): Promise<BoxFlow>
   palletStations(): Promise<PalletStation[]>
   palletStation(palletStationId: string): Promise<PalletStation>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
@@ -142,6 +157,19 @@ export class QueryClient implements QueryPort {
   async batch(batchId: string): Promise<Batch> {
     assertQueryActive('BatchDetail')
     return await this.http.request(`/api/v1/batches/${encodeURIComponent(batchId)}`, BatchSchema)
+  }
+
+  async boxFlows(request: BoxFlowPageRequest = {}): Promise<PagedResult<BoxFlow>> {
+    assertQueryActive('BoxFlowList')
+    const params = pageParams(request)
+    if (request.stage) params.set('stage', request.stage)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(`/api/v1/box-flows?${params.toString()}`, PagedResultSchema(BoxFlowSchema))
+  }
+
+  async boxFlow(barcode: string): Promise<BoxFlow> {
+    assertQueryActive('BoxFlowDetail')
+    return await this.http.request(`/api/v1/box-flows/${encodeURIComponent(barcode)}`, BoxFlowSchema)
   }
 
   async palletStations(): Promise<PalletStation[]> {

@@ -1,7 +1,13 @@
 import type { CurrentUserResponse } from './auth'
 import type { DataQuality, FreshnessState, OperatingMode, RuntimeState } from './common'
 import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
-import type { BatchStatus, PalletStationState } from './production'
+import type {
+  BatchStatus,
+  BoxFlowBlockReason,
+  BoxFlowStage,
+  PalletStationState,
+  WeightVerdict,
+} from './production'
 
 export type ClientRuntimeState =
   'Bootstrapping' | 'Live' | 'Stale' | 'Reconnecting' | 'Resyncing' | 'Offline' | 'VersionMismatch'
@@ -105,6 +111,15 @@ export interface PalletStationChanged {
   state: PalletStationState
   palletCycleId: string | null
   totalPlacedCount: number
+  changedAt: string
+}
+
+export interface BoxFlowChanged {
+  barcode: string
+  version: number
+  stage: BoxFlowStage
+  verdict: WeightVerdict | null
+  blockedReason: BoxFlowBlockReason | null
   changedAt: string
 }
 

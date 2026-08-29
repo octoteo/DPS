@@ -1,0 +1,36 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "s1-inspection-runtime",
+    "testedCommit":  "6954f5300a9f37da77483c2f8421f03345026f28",
+    "capturedAtUtc":  "2026-08-29T03:25:03.5014496Z",
+    "cleanWorktree":  true,
+    "profile":  "Full",
+    "overallStatus":  "FAIL",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-inspection-runtime-20260829T032336Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-inspection-runtime-20260829T032336Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "FAIL",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 2.1.0-candidate",
+                        "exitCode":  1,
+                        "summary":  "Command failed (exit 1): corepack pnpm@10.26.1 --dir D:\\Dev\\Domec\\DPS\\frontend format:check",
+                        "logPath":  "artifacts/evidence/s1-inspection-runtime-20260829T032336Z/verify.log"
+                    }
+                ]
+}

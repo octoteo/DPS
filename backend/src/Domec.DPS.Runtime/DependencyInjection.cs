@@ -3,7 +3,10 @@ using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Inspection;
 using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Realtime;
 using Domec.DPS.Runtime.Recipes;
@@ -35,13 +38,26 @@ public static class DependencyInjection
                 "OutboxHealthStaleAfterMilliseconds must be 1000..60000 and at least twice the poll interval.")
             .ValidateOnStart();
 
+        services.AddOptions<InspectionRuntimeOptions>()
+            .Bind(configuration.GetSection(InspectionRuntimeOptions.SectionName));
+        services.AddOptions<InspectionWeightPolicyOptions>()
+            .Bind(configuration.GetSection("Inspection:WeightPolicy"));
+
         services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
         services.AddSingleton<RuntimeConsistencyGate>();
         services.AddSingleton<CommandExecutionQueue>();
         services.AddSingleton<ICommandExecutor, SystemPingCommandExecutor>();
         services.AddSingleton<ICommandExecutorCatalog, CommandExecutorCatalog>();
         services.TryAddSingleton<IProductionSideEffectStore, UnavailableProductionSideEffectStore>();
-        services.TryAddSingleton<IDeviceSideEffectDispatcher, UnavailableDeviceSideEffectDispatcher>();
+        // 真实派发器仅在宿主注册了统一设备 I/O 时启用，否则回退占位实现（不尝试任何 I/O）；
+        // TryAdd 保证调用方预注册的派发器（如测试替身）不被覆盖。
+        services.TryAddSingleton<IDeviceSideEffectDispatcher>(provider =>
+            provider.GetService<IDeviceIo>() is { } deviceIo
+                ? new DeviceIoSideEffectDispatcher(deviceIo)
+                : new UnavailableDeviceSideEffectDispatcher());
+        services.AddSingleton<InspectionOrchestrationWorker>();
+        services.AddSingleton<ISideEffectResultObserver>(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
+        services.AddSingleton<IWeightJudgmentPolicyProvider, ConfiguredWeightJudgmentPolicyProvider>();
 
         services.AddSingleton<ProductionCoordinator>();
         services.AddSingleton<IProductionCoordinator>(provider => provider.GetRequiredService<ProductionCoordinator>());
@@ -49,6 +65,7 @@ public static class DependencyInjection
         services.AddHostedService<CommandRecoveryService>();
         services.AddHostedService<CommandExecutionWorker>();
         services.AddHostedService<DeviceSideEffectDispatchWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
         services.AddSingleton<RealtimeDeliveryHealthState>();
         services.AddSingleton<IRealtimeDeliveryHealthReader>(
             provider => provider.GetRequiredService<RealtimeDeliveryHealthState>());
@@ -97,6 +114,7 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, PalletStartCycleCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletRequestClearCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, InspectionProcessSignalCommandExecutor>();
         return services;
     }
 }

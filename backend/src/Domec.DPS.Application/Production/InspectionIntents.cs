@@ -1,0 +1,37 @@
+using System.Text.Json.Serialization;
+
+namespace Domec.DPS.Application.Production;
+
+/// <summary>
+/// S1 检测信号类型。信号由 Inspection 编排 Worker 以系统身份提交，
+/// 经 Production Single Writer 串行提交业务事实。
+/// </summary>
+public static class InspectionSignalKinds
+{
+    public const string QrRequest = "QrRequest";
+    public const string QrResult = "QrResult";
+    public const string ScaleRequest = "ScaleRequest";
+    public const string ScaleResult = "ScaleResult";
+    public const string CompletionEvidence = "CompletionEvidence";
+
+    public static bool IsValid(string kind) => kind is
+        QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence;
+}
+
+/// <summary>
+/// 单一内部信号载荷（CommandType: Inspection.ProcessSignal）。
+/// 不同信号使用不同字段组合；无关字段必须为 null，executor 逐信号校验。
+/// </summary>
+public sealed record InspectionSignalIntent(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("seq")] long Seq,
+    [property: JsonPropertyName("barcode")] string? Barcode = null,
+    [property: JsonPropertyName("code")] string? Code = null,
+    [property: JsonPropertyName("quality")] string? Quality = null,
+    [property: JsonPropertyName("freshness")] string? Freshness = null,
+    [property: JsonPropertyName("stable")] bool? Stable = null,
+    [property: JsonPropertyName("weightKg")] decimal? WeightKg = null,
+    [property: JsonPropertyName("weightUnit")] string? WeightUnit = null,
+    [property: JsonPropertyName("decision")] string? Decision = null,
+    [property: JsonPropertyName("sourceTimestamp")] DateTimeOffset? SourceTimestamp = null,
+    [property: JsonPropertyName("observedAt")] DateTimeOffset? ObservedAt = null);

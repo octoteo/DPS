@@ -452,6 +452,7 @@ export const RecipeProductionSnapshotSchema = z
     packagingMaterialCode: nonEmptyText,
     layerCount: z.number().int().positive(),
     totalBoxes: z.number().int().positive(),
+    nominalPackedUnitWeightKg: z.number().positive().nullable(),
     contentHash: nonEmptyText,
     ruleSetVersion: nonEmptyText,
     positions: z.array(PalletPositionSnapshotSchema),
@@ -530,6 +531,68 @@ export const PalletStationSchema = z
   .strict()
 
 export const PalletStationPageSchema = z.object({ items: z.array(PalletStationSchema) }).strict()
+
+export const BoxFlowStageSchema = z.enum([
+  'Identified',
+  'Weighing',
+  'Judged',
+  'Weighed',
+  'RejectedNg',
+  'Blocked',
+])
+
+export const BoxFlowBlockReasonSchema = z.enum([
+  'WeightEvidenceInvalid',
+  'WeightPolicyUnconfigured',
+  'WeightBaselineMissing',
+  'ScaleResultUnknown',
+  'CompletionConflict',
+])
+
+export const WeightVerdictSchema = z.enum(['Continue', 'Ng'])
+
+export const BoxFlowChangedSchema = z
+  .object({
+    barcode: nonEmptyText,
+    version,
+    stage: BoxFlowStageSchema,
+    verdict: WeightVerdictSchema.nullable(),
+    blockedReason: BoxFlowBlockReasonSchema.nullable(),
+    changedAt: timestamp,
+  })
+  .strict()
+
+export const BoxFlowSchema = z
+  .object({
+    barcode: nonEmptyText,
+    batchId: nonEmptyText.nullable(),
+    recipeVersionId: nonEmptyText,
+    recipeCode: nonEmptyText,
+    stage: BoxFlowStageSchema,
+    version,
+    qrReqSeq: version,
+    qrResultSeq: version.nullable(),
+    scaleReqSeq: version.nullable(),
+    weightResultSeq: version.nullable(),
+    weightKg: z.number().nullable(),
+    weightUnit: z.string().nullable(),
+    weightQuality: nonEmptyText,
+    weightFreshness: nonEmptyText,
+    weightStable: z.boolean(),
+    weightObservedAt: timestamp.nullable(),
+    nominalPackedUnitWeightKg: z.number().positive().nullable(),
+    deviationKg: z.number().nullable(),
+    deviationPercent: z.number().nullable(),
+    verdict: WeightVerdictSchema.nullable(),
+    judgmentReason: z.string().nullable(),
+    policyVersion: z.string().nullable(),
+    blockedReason: BoxFlowBlockReasonSchema.nullable(),
+    blockDetail: z.string().nullable(),
+    identifiedAt: timestamp,
+    updatedAt: timestamp,
+    endedAt: timestamp.nullable(),
+  })
+  .strict()
 
 export function PagedResultSchema<T extends z.ZodType>(itemSchema: T) {
   return z.object({
@@ -762,6 +825,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('PalletStationChanged'),
     data: PalletStationChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('BoxFlowChanged'),
+    data: BoxFlowChangedSchema,
   }),
 ])
 

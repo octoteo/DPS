@@ -130,6 +130,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "RecipeVersionChanged" => ToRecipeNotification(entity, occurredAt),
             "BatchChanged" => ToBatchNotification(entity, occurredAt),
             "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
+            "BoxFlowChanged" => ToBoxFlowNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -273,4 +274,37 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string State,
         string? PalletCycleId,
         int TotalPlacedCount);
+
+    private static BoxFlowNotification ToBoxFlowNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<BoxFlowOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (string.IsNullOrWhiteSpace(payload.Barcode) ||
+            !Enum.TryParse<BoxFlowStage>(payload.Stage, ignoreCase: false, out var stage) ||
+            (payload.Verdict is not null && !Enum.TryParse<WeightVerdict>(payload.Verdict, ignoreCase: false, out _)) ||
+            (payload.BlockedReason is not null && !Enum.TryParse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false, out _)) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid BoxFlow payload or cursor.");
+        }
+        return new BoxFlowNotification(
+            payload.Barcode,
+            payload.Version,
+            stage,
+            payload.Verdict is null ? null : Enum.Parse<WeightVerdict>(payload.Verdict, ignoreCase: false),
+            payload.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false),
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
+    private sealed record BoxFlowOutboxPayload(
+        string Barcode,
+        long Version,
+        string Stage,
+        string? Verdict,
+        string? BlockedReason);
 }

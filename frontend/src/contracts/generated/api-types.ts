@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 97
+// Schemas: 102
 
 export type paths = {
   '/api/v1/materials': {
@@ -1330,6 +1330,127 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/box-flows': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          stage?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BoxFlowPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/box-flows/{barcode}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          barcode: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BoxFlowResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -1450,6 +1571,69 @@ export type components = {
       /** Format: date-time */
       serverTime: string
     }
+    /** @enum {unknown} */
+    BoxFlowBlockReason:
+      | 'WeightEvidenceInvalid'
+      | 'WeightPolicyUnconfigured'
+      | 'WeightBaselineMissing'
+      | 'ScaleResultUnknown'
+      | 'CompletionConflict'
+      | null
+    BoxFlowPageResponse: {
+      items: components['schemas']['BoxFlowResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    BoxFlowResponse: {
+      barcode: string
+      /** Format: uuid */
+      batchId: null | string
+      /** Format: uuid */
+      recipeVersionId: string
+      recipeCode: string
+      stage: components['schemas']['BoxFlowStage']
+      /** Format: int64 */
+      version: number | string
+      /** Format: int64 */
+      qrReqSeq: number | string
+      /** Format: int64 */
+      qrResultSeq: null | number | string
+      /** Format: int64 */
+      scaleReqSeq: null | number | string
+      /** Format: int64 */
+      weightResultSeq: null | number | string
+      /** Format: double */
+      weightKg: null | number | string
+      weightUnit: null | string
+      weightQuality: null | string
+      weightFreshness: null | string
+      weightStable: boolean
+      /** Format: date-time */
+      weightObservedAt: null | string
+      /** Format: double */
+      nominalPackedUnitWeightKg: null | number | string
+      /** Format: double */
+      deviationKg: null | number | string
+      /** Format: double */
+      deviationPercent: null | number | string
+      verdict: null | components['schemas']['WeightVerdict']
+      judgmentReason: null | string
+      policyVersion: null | string
+      blockedReason: null | components['schemas']['BoxFlowBlockReason']
+      blockDetail: null | string
+      /** Format: date-time */
+      identifiedAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      endedAt: null | string
+    }
+    /** @enum {unknown} */
+    BoxFlowStage: 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
     BoxPlacementResponse: {
       /** Format: uuid */
       placementId: string
@@ -2130,6 +2314,8 @@ export type components = {
       layerCount: number | string
       /** Format: int32 */
       totalBoxes: number | string
+      /** Format: double */
+      nominalPackedUnitWeightKg: null | number | string
       contentHash: string
       ruleSetVersion: string
       positions: components['schemas']['PalletPositionSnapshotResponse'][]
@@ -2293,6 +2479,8 @@ export type components = {
     UnlockWorkstationRequest: {
       password: string
     }
+    /** @enum {unknown} */
+    WeightVerdict: 'Continue' | 'Ng' | null
   }
   responses: never
   parameters: never
@@ -2404,6 +2592,53 @@ export type BootstrapResponse = {
   currentUser: null | CurrentUserResponse
   serverTime: string
 }
+
+export type BoxFlowBlockReason =
+  | 'WeightEvidenceInvalid'
+  | 'WeightPolicyUnconfigured'
+  | 'WeightBaselineMissing'
+  | 'ScaleResultUnknown'
+  | 'CompletionConflict'
+  | null
+
+export type BoxFlowPageResponse = {
+  items: BoxFlowResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type BoxFlowResponse = {
+  barcode: string
+  batchId: string | null
+  recipeVersionId: string
+  recipeCode: string
+  stage: BoxFlowStage
+  version: number | string
+  qrReqSeq: number | string
+  qrResultSeq: number | string | null
+  scaleReqSeq: number | string | null
+  weightResultSeq: number | string | null
+  weightKg: number | string | null
+  weightUnit: string | null
+  weightQuality: string | null
+  weightFreshness: string | null
+  weightStable: boolean
+  weightObservedAt: string | null
+  nominalPackedUnitWeightKg: number | string | null
+  deviationKg: number | string | null
+  deviationPercent: number | string | null
+  verdict: null | WeightVerdict
+  judgmentReason: string | null
+  policyVersion: string | null
+  blockedReason: null | BoxFlowBlockReason
+  blockDetail: string | null
+  identifiedAt: string
+  updatedAt: string
+  endedAt: string | null
+}
+
+export type BoxFlowStage = 'Identified' | 'Weighing' | 'Judged' | 'Weighed' | 'RejectedNg' | 'Blocked'
 
 export type BoxPlacementResponse = {
   placementId: string
@@ -2970,6 +3205,7 @@ export type RecipeProductionSnapshotResponse = {
   packagingMaterialCode: string
   layerCount: number | string
   totalBoxes: number | string
+  nominalPackedUnitWeightKg: number | string | null
   contentHash: string
   ruleSetVersion: string
   positions: PalletPositionSnapshotResponse[]
@@ -3103,3 +3339,5 @@ export type SchemaVersionsResponse = {
 export type UnlockWorkstationRequest = {
   password: string
 }
+
+export type WeightVerdict = 'Continue' | 'Ng' | null

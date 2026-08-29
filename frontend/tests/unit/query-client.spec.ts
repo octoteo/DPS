@@ -253,6 +253,7 @@ function productionSnapshot() {
     packagingMaterialCode: 'PKG-01',
     layerCount: 1,
     totalBoxes: 1,
+    nominalPackedUnitWeightKg: 1,
     contentHash: 'ABCDEF',
     ruleSetVersion: 'DPS-RECIPE-RULES-1',
     positions: [
