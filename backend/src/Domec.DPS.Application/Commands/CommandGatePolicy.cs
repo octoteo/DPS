@@ -19,6 +19,11 @@ public static class CommandTypes
     public const string PalletConfirmCleared = "Pallet.ConfirmCleared";
     public const string InspectionProcessSignal = "Inspection.ProcessSignal";
     public const string RecoveryResolveTask = "Recovery.ResolveTask";
+    public const string ControlLeaseAcquire = "ControlLease.Acquire";
+    public const string ControlLeaseHeartbeat = "ControlLease.Heartbeat";
+    public const string ControlLeaseRelease = "ControlLease.Release";
+    public const string ControlLeaseForceTakeover = "ControlLease.ForceTakeover";
+    public const string RemoteControlSetEnabled = "RemoteControl.SetEnabled";
 }
 
 public enum CommandRiskLevel

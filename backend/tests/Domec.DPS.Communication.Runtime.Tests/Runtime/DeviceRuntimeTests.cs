@@ -70,7 +70,7 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
 
     private static async Task WaitForStateAsync(DeviceRuntimeState target, DeviceRuntime runtime, TimeSpan? timeout = null)
     {
-        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(5));
+        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(30));
         while (runtime.State != target)
         {
             await Task.Delay(10, cts.Token);

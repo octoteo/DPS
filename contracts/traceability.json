@@ -16,7 +16,11 @@
       "requirementIds": ["MAT-001..010", "CAP-001..008"],
       "canonicalSources": ["docs/product/prd.md"],
       "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Application", "frontend/src"],
-      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Server.IntegrationTests/ControlLeaseApiTests.cs",
+        "backend/tests",
+        "frontend/tests"
+      ],
       "tbcIds": ["SITE-007", "SITE-010"],
       "status": "BlockedTbc"
     },
@@ -182,7 +186,14 @@
       "id": "TRACE-MULTI-TERMINAL-SECURITY",
       "requirementIds": ["MTHMI-001..012", "SEC-001..020", "NFR-RC-001..007", "NFR-SEC-001..003"],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md", "docs/adr/0003-lan-http-security-deviation.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Server", "backend/src/Domec.DPS.Identity", "frontend/src"],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Server",
+        "backend/src/Domec.DPS.Identity",
+        "backend/src/Domec.DPS.Domain/Production/ControlLease.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarControlLeaseRepository.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/ControlLeaseCommandExecutor.cs",
+        "frontend/src"
+      ],
       "verificationEvidence": ["backend/tests", "frontend/tests"],
       "tbcIds": ["SEC-RISK-001", "SITE-014", "SITE-018", "SITE-019", "SITE-020", "SITE-021"],
       "status": "BlockedTbc"

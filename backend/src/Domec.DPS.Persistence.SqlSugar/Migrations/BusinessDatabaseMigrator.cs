@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0013";
+    public const string CurrentVersion = "0014";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -147,6 +147,15 @@ internal sealed class BusinessDatabaseMigrator(
                 "status", "verdict", "resolved_by", "resolution_reason", "version",
                 "created_at", "updated_at", "resolved_at",
             ],
+            ["control_leases"] =
+            [
+                "lease_id", "target", "owner_user_id", "terminal_id", "status",
+                "last_heartbeat_at", "version", "created_at", "updated_at", "ended_at",
+            ],
+            ["remote_control_policy"] =
+            [
+                "id", "enabled", "changed_by", "changed_at", "version",
+            ],
             ["inspection_seq_cursors"] =
             [
                 "cursor_key", "last_seq", "updated_at",
@@ -198,6 +207,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_place_tasks_barcode",
         "ix_recovery_cases_target",
         "ix_recovery_cases_status_updated",
+        "ix_control_leases_target_status",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -827,7 +837,7 @@ internal sealed class BusinessDatabaseMigrator(
             ON place_tasks(barcode, updated_at DESC);
             """),
         new(
-            CurrentVersion,
+            "0013",
             "Add production recovery cases",
             """
             CREATE TABLE IF NOT EXISTS recovery_cases (
@@ -852,6 +862,37 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_recovery_cases_status_updated
             ON recovery_cases(status, updated_at DESC, case_id DESC);
+            """),
+        new(
+            CurrentVersion,
+            "Add control lease and remote control policy",
+            """
+            CREATE TABLE IF NOT EXISTS control_leases (
+                lease_id TEXT NOT NULL PRIMARY KEY,
+                target TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL,
+                terminal_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Held', 'Released', 'Expired', 'TakenOver')),
+                last_heartbeat_at TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                ended_at TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_control_leases_target_status
+            ON control_leases(target, status, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS remote_control_policy (
+                id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                changed_by TEXT NULL,
+                changed_at TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1)
+            );
+
+            INSERT OR IGNORE INTO remote_control_policy (id, enabled, changed_by, changed_at, version)
+            VALUES (1, 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 1);
             """),
     ];
 

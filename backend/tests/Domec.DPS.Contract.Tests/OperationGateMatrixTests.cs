@@ -69,25 +69,27 @@ public sealed class OperationGateMatrixTests
                 .GetProperty(command.GetProperty("profile").GetString()!);
             Assert.Equal(policy.RequiredPermission, command.GetProperty("permission").GetString());
             Assert.Equal(policy.RiskLevel.ToString(), profile.GetProperty("riskLevel").GetString());
-            Assert.Equal(
-                policy.RequiresRecentReauthentication,
-                ExpandedBoolean(command, profile, "requiresRecentReauthentication"));
-            Assert.Equal(policy.RequiresReason, ExpandedBoolean(command, profile, "requiresReason"));
-            Assert.Equal(
-                policy.RequiresExpectedVersion,
-                ExpandedBoolean(command, profile, "requiresExpectedVersion"));
-            Assert.Equal(
-                policy.RequiresServiceReady,
-                ExpandedBoolean(command, profile, "requiresServiceReady"));
-            Assert.Equal(
-                policy.RequiresOperationalReady,
-                ExpandedBoolean(command, profile, "requiresOperationalReady"));
-            Assert.Equal(
-                policy.RequiresGoodFreshDeviceEvidence,
-                ExpandedBoolean(command, profile, "requiresGoodFreshDeviceEvidence"));
-            Assert.Equal(
-                policy.RequiresTargetStateEvidence,
-                ExpandedBoolean(command, profile, "requiresTargetStateEvidence"));
+            Assert.True(
+                policy.RequiresReason == ExpandedBoolean(command, profile, "requiresReason"),
+                $"{policy.CommandType}: requiresReason mismatch");
+            Assert.True(
+                policy.RequiresRecentReauthentication == ExpandedBoolean(command, profile, "requiresRecentReauthentication"),
+                $"{policy.CommandType}: requiresRecentReauthentication mismatch");
+            Assert.True(
+                policy.RequiresExpectedVersion == ExpandedBoolean(command, profile, "requiresExpectedVersion"),
+                $"{policy.CommandType}: requiresExpectedVersion mismatch");
+            Assert.True(
+                policy.RequiresOperationalReady == ExpandedBoolean(command, profile, "requiresOperationalReady"),
+                $"{policy.CommandType}: requiresOperationalReady mismatch");
+            Assert.True(
+                policy.RequiresServiceReady == ExpandedBoolean(command, profile, "requiresServiceReady"),
+                $"{policy.CommandType}: requiresServiceReady mismatch");
+            Assert.True(
+                policy.RequiresGoodFreshDeviceEvidence == ExpandedBoolean(command, profile, "requiresGoodFreshDeviceEvidence"),
+                $"{policy.CommandType}: requiresGoodFreshDeviceEvidence mismatch");
+            Assert.True(
+                policy.RequiresTargetStateEvidence == ExpandedBoolean(command, profile, "requiresTargetStateEvidence"),
+                $"{policy.CommandType}: requiresTargetStateEvidence mismatch");
             Assert.Equal(
                 policy.AllowedOperatingModes.Order(StringComparer.Ordinal),
                 ReadStrings(command, "allowedOperatingModes").Order(StringComparer.Ordinal));
@@ -96,7 +98,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(16, active.Count);
+        Assert.Equal(21, active.Count);
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
         Assert.Contains(CommandTypes.MaterialSave, active.Keys);
         Assert.Contains(CommandTypes.CapabilitySaveDraft, active.Keys);
@@ -113,6 +115,11 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.PalletRequestClear, active.Keys);
         Assert.Contains(CommandTypes.PalletConfirmCleared, active.Keys);
         Assert.Contains(CommandTypes.RecoveryResolveTask, active.Keys);
+        Assert.Contains(CommandTypes.ControlLeaseAcquire, active.Keys);
+        Assert.Contains(CommandTypes.ControlLeaseHeartbeat, active.Keys);
+        Assert.Contains(CommandTypes.ControlLeaseRelease, active.Keys);
+        Assert.Contains(CommandTypes.ControlLeaseForceTakeover, active.Keys);
+        Assert.Contains(CommandTypes.RemoteControlSetEnabled, active.Keys);
     }
 
     [Fact]

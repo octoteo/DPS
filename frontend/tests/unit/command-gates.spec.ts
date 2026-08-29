@@ -41,6 +41,11 @@ describe('Command gate catalog', () => {
       'Capability.Activate',
       'Device.LedgerSave',
       'Device.LedgerActivate',
+      'ControlLease.Acquire',
+      'ControlLease.Heartbeat',
+      'ControlLease.Release',
+      'ControlLease.ForceTakeover',
+      'RemoteControl.SetEnabled',
       'Recovery.ResolveTask',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)

@@ -44,6 +44,8 @@ public static class DependencyInjection
             .Bind(configuration.GetSection("Inspection:WeightPolicy"));
         services.AddOptions<InspectionRoutingPolicyOptions>()
             .Bind(configuration.GetSection("Inspection:RoutingPolicy"));
+        services.AddOptions<ControlLeaseOptions>()
+            .Bind(configuration.GetSection(ControlLeaseOptions.SectionName));
 
         services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
         services.AddSingleton<RuntimeConsistencyGate>();
@@ -120,6 +122,11 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();
         services.AddSingleton<ICommandExecutor, InspectionProcessSignalCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RecoveryResolveTaskCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ControlLeaseAcquireCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ControlLeaseHeartbeatCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ControlLeaseReleaseCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ControlLeaseForceTakeoverCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, RemoteControlSetEnabledCommandExecutor>();
         return services;
     }
 }
