@@ -82,9 +82,9 @@ if (Test-Path $seederExe) {
     & $seederExe --db (Join-Path $dataRoot 'data\identity.db') --user line-admin --password $AdminPassword
 }
 
-Write-Host "`n=== 本地模拟产线已启动 ==="
+Write-Host "=== LOCAL LINE STARTED ==="
 Write-Host "HMI: http://localhost:5043"
-Write-Host "账号: line-admin / $AdminPassword"
-Write-Host "跑箱数: $Boxes (NG every $NgEvery)"
-Write-Host "Server PID: $($serverProcess.Id)  模拟器 PID: $($simProcess.Id)"
-Write-Host "数据根: $dataRoot"
+Write-Host "LOGIN: line-admin"
+Write-Host "BOXES: $Boxes (NG every $NgEvery)"
+Write-Host "PID: server=$($serverProcess.Id) sim=$($simProcess.Id)"
+Write-Host "DATA: $dataRoot"
