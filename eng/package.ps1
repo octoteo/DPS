@@ -422,7 +422,9 @@ try {
     # Runs on a TEMP COPY so runtime writes never contaminate the staged tree.
     $bootRoot = Join-Path ([System.IO.Path]::GetTempPath()) "dps-package-boot-$([Guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Force -Path $bootRoot | Out-Null
-    Copy-Item -LiteralPath $stagingOutput -Destination (Join-Path $bootRoot 'server') -Recurse
+    # The staged artifact root contains server\ and tools\; the boot copy
+    # needs the server subtree only (runtime writes stay in the temp copy).
+    Copy-Item -LiteralPath (Join-Path $stagingOutput 'server') -Destination (Join-Path $bootRoot 'server') -Recurse
 
     $bootPort = 18080
     while ($null -ne (Get-NetTCPConnection -LocalPort $bootPort -State Listen -ErrorAction SilentlyContinue)) {
@@ -432,9 +434,11 @@ try {
     # Install-flow seed: the packaged seeder creates the first administrator
     # (RequiresPasswordChange=true) exactly like a controlled installation.
     $bootPassword = "Boot-$([Guid]::NewGuid().ToString('N').Substring(0, 10))!2026"
-    $seederExecutable = Join-Path $bootRoot 'server\tools\seeder\Domec.DPS.Seeder.exe'
+    # The seeder ships in tools\seeder inside the staged tree; it writes only
+    # to the boot data root, so it may run straight from the staged tree.
+    $seederExecutable = Join-Path $stagingOutput 'tools\seeder\Domec.DPS.Seeder.exe'
     if (-not [System.IO.File]::Exists($seederExecutable)) {
-        $seederExecutable = Join-Path $bootRoot 'server\tools\seeder\Domec.DPS.Seeder.dll'
+        $seederExecutable = Join-Path $stagingOutput 'tools\seeder\Domec.DPS.Seeder.dll'
     }
     Invoke-DpsNative -Executable $seederExecutable -Arguments @(
         '--db', (Join-Path $bootRoot 'server\data\identity.db'),
