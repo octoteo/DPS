@@ -51,6 +51,9 @@ export const QUERY_POLICIES = {
     'None',
   ),
   ControlLeaseState: query('/api/v1/control-lease', PERMISSIONS.productionControl, 'Active', true, 'None'),
+  TraceDetail: query('/api/v1/trace/{barcode}', PERMISSIONS.traceRead, 'Active', true, 'None'),
+  SystemRoles: query('/api/v1/system/roles', PERMISSIONS.roleManage, 'Active', true, 'None'),
+  SystemUsers: query('/api/v1/system/users', PERMISSIONS.userManage, 'Active', true, 'None'),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

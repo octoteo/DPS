@@ -249,6 +249,7 @@ app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();
 app.MapRecipeEndpoints();
 app.MapProductionEndpoints();
+app.MapTraceSystemEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/dps", options =>
     {

@@ -132,6 +132,12 @@ public interface IInspectionRepository
 
     ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken);
 
+    /// <summary>追溯查询（R12）：按条码读取全部抓取任务（时间正序）。</summary>
+    ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken);
+
+    /// <summary>追溯查询（R12）：按条码读取全部放箱任务（时间正序）。</summary>
+    ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken);
+
     /// <summary>该 Robot 是否存在未终结任务（PLZ-004：Place 结束前不可开始下一 Pick）。</summary>
     ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken);
 

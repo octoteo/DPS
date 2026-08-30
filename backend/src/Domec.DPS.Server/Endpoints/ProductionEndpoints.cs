@@ -363,6 +363,37 @@ internal static class ProductionContractMapper
         recoveryCase.UpdatedAt,
         recoveryCase.ResolvedAt);
 
+    public static TracePickTaskResponse PickTask(DomainProduction.PickTask task) => new(
+        task.Id,
+        task.Barcode,
+        Parse<PalletRoute>(task.Area),
+        task.RobotId,
+        task.PickReqSeq,
+        task.TaskSeq == 0 ? null : task.TaskSeq,
+        Parse<RobotTaskStatus>(task.Status),
+        task.FailureDetail,
+        task.Version,
+        task.CreatedAt,
+        task.UpdatedAt,
+        task.FinishedAt);
+
+    public static TracePlaceTaskResponse PlaceTask(DomainProduction.PlaceTask task) => new(
+        task.Id,
+        task.Barcode,
+        Parse<PalletRoute>(task.Area),
+        task.RobotId,
+        task.PalletStationId,
+        task.GlobalSequence,
+        task.LayerNumber,
+        task.PlacementId,
+        task.TaskSeq == 0 ? null : task.TaskSeq,
+        Parse<RobotTaskStatus>(task.Status),
+        task.FailureDetail,
+        task.Version,
+        task.CreatedAt,
+        task.UpdatedAt,
+        task.FinishedAt);
+
     public static BoxFlowResponse BoxFlow(DomainProduction.BoxFlow flow) => new(
         flow.Id,
         flow.BatchId,

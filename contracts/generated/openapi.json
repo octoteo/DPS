@@ -1277,6 +1277,69 @@
           }
         }
       }
+    },
+    "/api/v1/trace/{barcode}": {
+      "get": {
+        "tags": [
+          "Trace"
+        ],
+        "parameters": [
+          {
+            "name": "barcode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/system/roles": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemRolesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5656,6 +5719,16 @@
           null
         ]
       },
+      "RobotTaskStatus": {
+        "enum": [
+          "Planned",
+          "Submitted",
+          "Executing",
+          "Done",
+          "Failed",
+          "Unknown"
+        ]
+      },
       "RuntimeSnapshotResponse": {
         "required": [
           "serverEpoch",
@@ -5774,6 +5847,265 @@
           }
         }
       },
+      "SystemRoleResponse": {
+        "required": [
+          "roleId",
+          "name",
+          "displayName",
+          "isSystemRole",
+          "permissions",
+          "userCount"
+        ],
+        "type": "object",
+        "properties": {
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "isSystemRole": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "userCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SystemRolesResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemRoleResponse"
+            }
+          }
+        }
+      },
+      "TraceDetailResponse": {
+        "required": [
+          "flow",
+          "pickTasks",
+          "placeTasks"
+        ],
+        "type": "object",
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/BoxFlowResponse"
+          },
+          "pickTasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TracePickTaskResponse"
+            }
+          },
+          "placeTasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TracePlaceTaskResponse"
+            }
+          }
+        }
+      },
+      "TracePickTaskResponse": {
+        "required": [
+          "taskId",
+          "barcode",
+          "area",
+          "robotId",
+          "pickReqSeq",
+          "taskSeq",
+          "status",
+          "failureDetail",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "area": {
+            "$ref": "#/components/schemas/PalletRoute"
+          },
+          "robotId": {
+            "type": "string"
+          },
+          "pickReqSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "taskSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RobotTaskStatus"
+          },
+          "failureDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TracePlaceTaskResponse": {
+        "required": [
+          "taskId",
+          "barcode",
+          "area",
+          "robotId",
+          "palletStationId",
+          "globalSequence",
+          "layerNumber",
+          "placementId",
+          "taskSeq",
+          "status",
+          "failureDetail",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "area": {
+            "$ref": "#/components/schemas/PalletRoute"
+          },
+          "robotId": {
+            "type": "string"
+          },
+          "palletStationId": {
+            "type": "string"
+          },
+          "globalSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "layerNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskSeq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RobotTaskStatus"
+          },
+          "failureDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "UnlockWorkstationRequest": {
         "required": [
           "password"
@@ -5839,6 +6171,12 @@
     },
     {
       "name": "ControlAuthority"
+    },
+    {
+      "name": "Trace"
+    },
+    {
+      "name": "System"
     }
   ],
   "x-dps-command-payloads": {

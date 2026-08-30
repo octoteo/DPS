@@ -118,7 +118,9 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeBatchEdit = false,
         bool includePalletRead = false,
         bool includePalletChange = false,
-        bool includeProductionControl = false)
+        bool includeProductionControl = false,
+        bool includeTraceRead = false,
+        bool includeRoleManage = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -259,6 +261,20 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.ProductionControl)));
+            }
+
+            if (includeTraceRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.TraceRead)));
+            }
+
+            if (includeRoleManage)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.RoleManage)));
             }
         }
 

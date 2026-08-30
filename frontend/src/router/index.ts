@@ -98,8 +98,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/traceability',
-    component: () => import('@/modules/common/ProjectionTableView.vue'),
-    props: { module: 'traceability' },
+    component: () => import('@/modules/trace/TraceView.vue'),
     meta: accessMeta('/traceability', '追溯'),
   },
   {
@@ -114,8 +113,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/profile',
-    component: () => import('@/modules/system/SystemPageView.vue'),
-    props: { page: 'profile' },
+    component: () => import('@/modules/system/ProfileView.vue'),
     meta: accessMeta('/profile', '个人中心', true),
   },
   ...SYSTEM_PAGE_NAMES.map((page) => {
@@ -127,7 +125,19 @@ const routes: RouteRecordRaw[] = [
           ? () => import('@/modules/system/CapabilitiesView.vue')
           : page === 'recovery'
             ? () => import('@/modules/recovery/RecoveryView.vue')
-            : () => import('@/modules/system/SystemPageView.vue'),
+            : page === 'permissions'
+              ? () => import('@/modules/system/RolesView.vue')
+              : page === 'users'
+                ? () => import('@/modules/system/UsersView.vue')
+                : page === 'settings'
+                  ? () => import('@/modules/system/SettingsView.vue')
+                  : page === 'calibration'
+                    ? () => import('@/modules/system/CalibrationView.vue')
+                    : page === 'backups'
+                      ? () => import('@/modules/system/BackupsView.vue')
+                      : page === 'upgrade'
+                        ? () => import('@/modules/system/UpgradeView.vue')
+                        : () => import('@/modules/system/SystemPageView.vue'),
       props: { page },
       meta: accessMeta(path, page, true),
     } satisfies RouteRecordRaw

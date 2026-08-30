@@ -34,6 +34,9 @@ import type {
   ControlLeaseState,
   PalletStation,
   RecoveryCasePage,
+  SystemRoles,
+  SystemUsers,
+  TraceDetail,
 } from '@/contracts/production'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
@@ -401,6 +404,18 @@ class SimulatorQuery implements QueryPort {
 
   recoveryCases(): Promise<RecoveryCasePage> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  traceDetail(): Promise<TraceDetail> {
+    return Promise.reject(new Error('TraceNotFound'))
+  }
+
+  systemRoles(): Promise<SystemRoles> {
+    return Promise.resolve({ items: [] })
+  }
+
+  systemUsers(): Promise<SystemUsers> {
+    return Promise.resolve({ items: [] })
   }
 
   controlLease(): Promise<ControlLeaseState> {

@@ -19,6 +19,9 @@ import type {
   ControlLeaseState,
   PalletStation,
   RecoveryCasePage,
+  SystemRoles,
+  SystemUsers,
+  TraceDetail,
 } from '@/contracts/production'
 import {
   BootstrapResponseSchema,
@@ -36,6 +39,9 @@ import {
   BoxFlowSchema,
   ControlLeaseStateSchema,
   RecoveryCaseSchema,
+  SystemRolesSchema,
+  SystemUsersSchema,
+  TraceDetailSchema,
   RuntimeObservabilitySchema,
   RuntimeSnapshotSchema,
 } from '@/contracts/schemas'
@@ -89,6 +95,9 @@ export interface QueryPort {
   palletStation(palletStationId: string): Promise<PalletStation>
   recoveryCases(request?: PageRequest): Promise<RecoveryCasePage>
   controlLease(): Promise<ControlLeaseState>
+  traceDetail(barcode: string): Promise<TraceDetail>
+  systemRoles(): Promise<SystemRoles>
+  systemUsers(): Promise<SystemUsers>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
@@ -199,6 +208,21 @@ export class QueryClient implements QueryPort {
       `/api/v1/recovery-cases?${params.toString()}`,
       PagedResultSchema(RecoveryCaseSchema),
     )
+  }
+
+  async traceDetail(barcode: string): Promise<TraceDetail> {
+    assertQueryActive('TraceDetail')
+    return await this.http.request(`/api/v1/trace/${encodeURIComponent(barcode.trim())}`, TraceDetailSchema)
+  }
+
+  async systemUsers(): Promise<SystemUsers> {
+    assertQueryActive('SystemUsers')
+    return await this.http.request('/api/v1/system/users', SystemUsersSchema)
+  }
+
+  async systemRoles(): Promise<SystemRoles> {
+    assertQueryActive('SystemRoles')
+    return await this.http.request('/api/v1/system/roles', SystemRolesSchema)
   }
 
   async controlLease(): Promise<ControlLeaseState> {

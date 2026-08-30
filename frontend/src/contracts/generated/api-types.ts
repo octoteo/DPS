@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 112
+// Schemas: 118
 
 export type paths = {
   '/api/v1/materials': {
@@ -1563,6 +1563,113 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/trace/{barcode}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          barcode: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['TraceDetailResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/roles': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['SystemRolesResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -2655,6 +2762,8 @@ export type components = {
     RecoveryTargetKind: 'PickTask' | 'PlaceTask' | 'BoxFlow'
     /** @enum {unknown} */
     RecoveryVerdict: 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
+    /** @enum {unknown} */
+    RobotTaskStatus: 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
     RuntimeSnapshotResponse: {
       serverEpoch: string
       /** Format: int64 */
@@ -2681,6 +2790,71 @@ export type components = {
     SchemaVersionsResponse: {
       dps: string
       identity: string
+    }
+    SystemRoleResponse: {
+      /** Format: uuid */
+      roleId: string
+      name: string
+      displayName: string
+      isSystemRole: boolean
+      permissions: string[]
+      /** Format: int32 */
+      userCount: number | string
+    }
+    SystemRolesResponse: {
+      items: components['schemas']['SystemRoleResponse'][]
+    }
+    TraceDetailResponse: {
+      flow: components['schemas']['BoxFlowResponse']
+      pickTasks: components['schemas']['TracePickTaskResponse'][]
+      placeTasks: components['schemas']['TracePlaceTaskResponse'][]
+    }
+    TracePickTaskResponse: {
+      /** Format: uuid */
+      taskId: string
+      barcode: string
+      area: components['schemas']['PalletRoute']
+      robotId: string
+      /** Format: int64 */
+      pickReqSeq: number | string
+      /** Format: int64 */
+      taskSeq: null | number | string
+      status: components['schemas']['RobotTaskStatus']
+      failureDetail: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      finishedAt: null | string
+    }
+    TracePlaceTaskResponse: {
+      /** Format: uuid */
+      taskId: string
+      barcode: string
+      area: components['schemas']['PalletRoute']
+      robotId: string
+      palletStationId: string
+      /** Format: int32 */
+      globalSequence: number | string
+      /** Format: int32 */
+      layerNumber: number | string
+      /** Format: uuid */
+      placementId: string
+      /** Format: int64 */
+      taskSeq: null | number | string
+      status: components['schemas']['RobotTaskStatus']
+      failureDetail: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      /** Format: date-time */
+      finishedAt: null | string
     }
     UnlockWorkstationRequest: {
       password: string
@@ -3599,6 +3773,8 @@ export type RecoveryTargetKind = 'PickTask' | 'PlaceTask' | 'BoxFlow'
 export type RecoveryVerdict =
   'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
 
+export type RobotTaskStatus = 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
+
 export type RuntimeSnapshotResponse = {
   serverEpoch: string
   snapshotVersion: number | string
@@ -3622,6 +3798,58 @@ export type RuntimeState =
 export type SchemaVersionsResponse = {
   dps: string
   identity: string
+}
+
+export type SystemRoleResponse = {
+  roleId: string
+  name: string
+  displayName: string
+  isSystemRole: boolean
+  permissions: string[]
+  userCount: number | string
+}
+
+export type SystemRolesResponse = {
+  items: SystemRoleResponse[]
+}
+
+export type TraceDetailResponse = {
+  flow: BoxFlowResponse
+  pickTasks: TracePickTaskResponse[]
+  placeTasks: TracePlaceTaskResponse[]
+}
+
+export type TracePickTaskResponse = {
+  taskId: string
+  barcode: string
+  area: PalletRoute
+  robotId: string
+  pickReqSeq: number | string
+  taskSeq: number | string | null
+  status: RobotTaskStatus
+  failureDetail: string | null
+  version: number | string
+  createdAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
+export type TracePlaceTaskResponse = {
+  taskId: string
+  barcode: string
+  area: PalletRoute
+  robotId: string
+  palletStationId: string
+  globalSequence: number | string
+  layerNumber: number | string
+  placementId: string
+  taskSeq: number | string | null
+  status: RobotTaskStatus
+  failureDetail: string | null
+  version: number | string
+  createdAt: string
+  updatedAt: string
+  finishedAt: string | null
 }
 
 export type UnlockWorkstationRequest = {

@@ -259,3 +259,78 @@ export interface ControlLeaseState {
   heartbeatTimeoutSeconds: number
   generatedAt: string
 }
+
+// ---- Trace query (R12 prototype parity) ----
+
+export type RobotTaskStatus = 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
+
+export interface TracePickTask {
+  taskId: string
+  barcode: string
+  area: PalletRoute
+  robotId: string
+  pickReqSeq: number
+  taskSeq: number | null
+  status: RobotTaskStatus
+  failureDetail: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
+export interface TracePlaceTask {
+  taskId: string
+  barcode: string
+  area: PalletRoute
+  robotId: string
+  palletStationId: string
+  globalSequence: number
+  layerNumber: number
+  placementId: string
+  taskSeq: number | null
+  status: RobotTaskStatus
+  failureDetail: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
+export interface TraceDetail {
+  flow: BoxFlow
+  pickTasks: TracePickTask[]
+  placeTasks: TracePlaceTask[]
+}
+
+// ---- System roles read-only projection (R12 prototype parity) ----
+
+export interface SystemRole {
+  roleId: string
+  name: string
+  displayName: string
+  isSystemRole: boolean
+  permissions: string[]
+  userCount: number
+}
+
+export interface SystemRoles {
+  items: SystemRole[]
+}
+
+// ---- System users read-only projection (R12 prototype parity) ----
+
+export interface SystemUser {
+  userId: string
+  userName: string
+  displayName: string
+  roles: string[]
+  isDisabled: boolean
+  requiresPasswordChange: boolean
+  createdAt: string
+  lastLoginAt: string | null
+}
+
+export interface SystemUsers {
+  items: SystemUser[]
+}

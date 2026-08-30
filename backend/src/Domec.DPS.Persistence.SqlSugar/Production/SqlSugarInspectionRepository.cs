@@ -456,6 +456,32 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
     }
 
+    public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var barcodeText = barcode.Trim();
+        IReadOnlyList<PickTask> tasks = database.Queryable<PickTaskEntity>()
+            .Where(item => item.Barcode == barcodeText)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .ToList()
+            .Select(entity => entity.ToDomain())
+            .ToArray();
+        return ValueTask.FromResult(tasks);
+    }
+
+    public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var barcodeText = barcode.Trim();
+        IReadOnlyList<PlaceTask> tasks = database.Queryable<PlaceTaskEntity>()
+            .Where(item => item.Barcode == barcodeText)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .ToList()
+            .Select(entity => entity.ToDomain())
+            .ToArray();
+        return ValueTask.FromResult(tasks);
+    }
+
     public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

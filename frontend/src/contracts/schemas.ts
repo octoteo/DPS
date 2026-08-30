@@ -626,6 +626,88 @@ export const ControlLeaseSnapshotSchema = z
   })
   .strict()
 
+export const RobotTaskStatusSchema = z.enum([
+  'Planned',
+  'Submitted',
+  'Executing',
+  'Done',
+  'Failed',
+  'Unknown',
+])
+
+export const TracePickTaskSchema = z
+  .object({
+    taskId: nonEmptyText,
+    barcode: nonEmptyText,
+    area: PalletRouteSchema,
+    robotId: nonEmptyText,
+    pickReqSeq: version,
+    taskSeq: version.nullable(),
+    status: RobotTaskStatusSchema,
+    failureDetail: z.string().nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    finishedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const TracePlaceTaskSchema = z
+  .object({
+    taskId: nonEmptyText,
+    barcode: nonEmptyText,
+    area: PalletRouteSchema,
+    robotId: nonEmptyText,
+    palletStationId: nonEmptyText,
+    globalSequence: z.number().int().min(1),
+    layerNumber: z.number().int().min(1),
+    placementId: nonEmptyText,
+    taskSeq: version.nullable(),
+    status: RobotTaskStatusSchema,
+    failureDetail: z.string().nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    finishedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const SystemRoleSchema = z
+  .object({
+    roleId: nonEmptyText,
+    name: nonEmptyText,
+    displayName: z.string(),
+    isSystemRole: z.boolean(),
+    permissions: z.array(z.string()),
+    userCount: z.number().int().min(0),
+  })
+  .strict()
+
+export const SystemUserSchema = z
+  .object({
+    userId: nonEmptyText,
+    userName: nonEmptyText,
+    displayName: z.string(),
+    roles: z.array(z.string()),
+    isDisabled: z.boolean(),
+    requiresPasswordChange: z.boolean(),
+    createdAt: timestamp,
+    lastLoginAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const SystemUsersSchema = z
+  .object({
+    items: z.array(SystemUserSchema),
+  })
+  .strict()
+
+export const SystemRolesSchema = z
+  .object({
+    items: z.array(SystemRoleSchema),
+  })
+  .strict()
+
 export const ControlLeaseStateSchema = z
   .object({
     lease: ControlLeaseSnapshotSchema.nullable(),
@@ -690,6 +772,14 @@ export const BoxFlowSchema = z
     identifiedAt: timestamp,
     updatedAt: timestamp,
     endedAt: timestamp.nullable(),
+  })
+  .strict()
+
+export const TraceDetailSchema = z
+  .object({
+    flow: BoxFlowSchema,
+    pickTasks: z.array(TracePickTaskSchema),
+    placeTasks: z.array(TracePlaceTaskSchema),
   })
   .strict()
 

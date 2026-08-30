@@ -375,3 +375,75 @@ public sealed record ControlLeaseChanged(
     bool? RemoteControlEnabled,
     int HeartbeatTimeoutSeconds,
     DateTimeOffset ChangedAt);
+
+[JsonConverter(typeof(JsonStringEnumConverter<RobotTaskStatus>))]
+public enum RobotTaskStatus
+{
+    Planned,
+    Submitted,
+    Executing,
+    Done,
+    Failed,
+    Unknown,
+}
+
+/// <summary>追溯查询（R12）：单箱流程 + 抓取/放箱任务聚合（Trace.Read）。</summary>
+public sealed record TracePickTaskResponse(
+    Guid TaskId,
+    string Barcode,
+    PalletRoute Area,
+    string RobotId,
+    long PickReqSeq,
+    long? TaskSeq,
+    RobotTaskStatus Status,
+    string? FailureDetail,
+    long Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? FinishedAt);
+
+public sealed record TracePlaceTaskResponse(
+    Guid TaskId,
+    string Barcode,
+    PalletRoute Area,
+    string RobotId,
+    string PalletStationId,
+    int GlobalSequence,
+    int LayerNumber,
+    Guid PlacementId,
+    long? TaskSeq,
+    RobotTaskStatus Status,
+    string? FailureDetail,
+    long Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? FinishedAt);
+
+public sealed record TraceDetailResponse(
+    BoxFlowResponse Flow,
+    IReadOnlyList<TracePickTaskResponse> PickTasks,
+    IReadOnlyList<TracePlaceTaskResponse> PlaceTasks);
+
+/// <summary>角色与权限声明只读投影（R12，Role.Manage）。变更类动作在 v2.2 保持 fail-closed。</summary>
+public sealed record SystemRoleResponse(
+    Guid RoleId,
+    string Name,
+    string DisplayName,
+    bool IsSystemRole,
+    IReadOnlyList<string> Permissions,
+    int UserCount);
+
+public sealed record SystemRolesResponse(IReadOnlyList<SystemRoleResponse> Items);
+
+/// <summary>用户管理只读投影（R12，User.Manage）。禁用/重置密码等变更动作在 v2.2 保持 fail-closed。</summary>
+public sealed record SystemUserResponse(
+    Guid UserId,
+    string UserName,
+    string DisplayName,
+    IReadOnlyList<string> Roles,
+    bool IsDisabled,
+    bool RequiresPasswordChange,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastLoginAt);
+
+public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items);
