@@ -41,6 +41,7 @@ public sealed record SimulatedDeviceConfiguration(
     [property: JsonPropertyName("unitId")] byte? UnitId,
     [property: JsonPropertyName("preset")] string? Preset,
     [property: JsonPropertyName("executionDelayMs")] int? ExecutionDelayMs,
+    [property: JsonPropertyName("pkiRoot")] string? PkiRoot,
     [property: JsonPropertyName("pushIntervalMs")] int? PushIntervalMs,
     [property: JsonPropertyName("values")] IReadOnlyDictionary<string, JsonElement>? Values,
     [property: JsonPropertyName("coils")] IReadOnlyDictionary<string, bool>? Coils,

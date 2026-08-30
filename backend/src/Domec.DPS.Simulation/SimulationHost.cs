@@ -64,6 +64,7 @@ internal sealed class SimulationHost : IAsyncDisposable
                     Host = device.Host ?? "127.0.0.1",
                     Port = device.Port ?? 0,
                     ExecutionDelayMs = device.ExecutionDelayMs ?? 500,
+                    PkiRoot = device.PkiRoot,
                     ValueOverrides = ConvertValueOverrides(device.Values),
                     Script = isPlcHandshake ? "PlcHandshake" : null,
                     Variables = isPlcHandshake ? OpcUaDeviceSimulator.PlcHandshakeVariables() : null,
