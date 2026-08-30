@@ -1,0 +1,6 @@
+{"devices":[
+  {"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":300,"pkiRoot":"D:\Dev\Domec\DPS\.run\local-line/sim-pki/plc","values":{"simBoxCount":6,"simNgEvery":4}},
+  {"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":50101,"preset":"CodeReader"},
+  {"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":50102,"preset":"Scale","values":{"Data.Weight":10.0}},
+  {"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":50103,"preset":"CodeReader"}
+]}

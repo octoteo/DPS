@@ -22,10 +22,10 @@ Get-Process -Name 'Domec.DPS.Server','dotnet' -ErrorAction SilentlyContinue |
 if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
 
 # 2. 写模拟产线配置
-$simPki = (Join-Path $dataRoot 'sim-pki\plc') -replace '\\', '\\'
+$plcPkiRoot = Join-Path $dataRoot 'sim-pki\plc'
 $lineConfig = @"
 {"devices":[
-  {"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":300,"pkiRoot":"$($dataRoot -replace '\\\\','/')/sim-pki/plc","values":{"simBoxCount":$Boxes,"simNgEvery":$NgEvery}},
+  {"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":300,"pkiRoot":"$($plcPkiRoot -replace '\\\\', '/')","values":{"simBoxCount":$Boxes,"simNgEvery":$NgEvery}},
   {"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":50101,"preset":"CodeReader"},
   {"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":50102,"preset":"Scale","values":{"Data.Weight":10.0}},
   {"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":50103,"preset":"CodeReader"}
@@ -38,15 +38,18 @@ New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
 # 3. 启动模拟器
 $simProcess = Start-Process -FilePath 'dotnet' -ArgumentList $simDll, $lineConfigPath -PassThru -WindowStyle Hidden
 Write-Host "模拟器 PID=$($simProcess.Id)"
-Start-Sleep 3
+Start-Sleep 5
 
 # 4. 拷贝模拟器证书到 Server 客户端信任目录
-$simCerts = Join-Path $dataRoot 'sim-pki\plc\own\certs'
+$simCerts = Join-Path $plcPkiRoot 'own\certs'
+for ($wait = 0; $wait -lt 20 -and -not (Test-Path $simCerts); $wait++) { Start-Sleep -Milliseconds 500 }
 $clientTrusted = Join-Path $serverPki 'trusted\certs'
 if (Test-Path $simCerts) {
     New-Item -ItemType Directory -Force -Path $clientTrusted | Out-Null
     Copy-Item "$simCerts\*.der" $clientTrusted -Force
     Write-Host "证书信任完成"
+} else {
+    Write-Host "警告：模拟器证书未找到（$simCerts）"
 }
 
 # 5. 启动 Server（编排启用 + 模拟账本启用 + OPC UA 证书路径）
