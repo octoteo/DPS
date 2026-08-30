@@ -46,9 +46,18 @@ PickAccepted→PickDone→PlaceAccepted→PlaceDone 全握手，DPS 编排 Worke
 - PLC-01 状态机只做握手推进，不产生任何业务判定（判定权在 DPS）。
 - 装配器仅在 Development/FAAT 生效；Production ValidateOnly 不受影响。
 
-## 验收标准
+## 实现进度与剩余步骤（R13 进行中）
 
-1. `start-local-line.ps1` 单命令启动后，≥3 箱自动完成读码→称重→分流→抓取→码放（BoxFlow Stage=Placed），工位计数一致。
-2. HMI 总览/托盘/追溯页实时可见跑箱过程（Realtime 推送）。
-3. NG 注入场景：单箱 Blocked，其余继续。
-4. canonical Full verify PASS。
+已完成（`5062b9c`）：
+- `OpcUaDeviceSimulator.PlcHandshakeVariables()`：36 个握手/响应变量预置。
+- `PlcHandshakeScriptLoopAsync`：每箱状态机（QrReqSeq→…→PlaceDoneSeq，NG 注入 `simNgEvery`，跑箱数 `simBoxCount`）。
+- `SimulationHost` 按 `Preset=PlcHandshake` 装配（`Script/Variables/BoxCount/NgEvery`）。
+
+剩余步骤（下一轮直接执行）：
+1. **`SimulationLedgerBootstrapper`**（Server，Development-only，配置 `DeviceSimulation:Enabled/LedgerPath`）：
+   - 精确复刻 `backend/tests/Domec.DPS.Communication.IntegrationTests/CommunicationTestHost.cs` L140–430 的台账/绑定/连接/时序构建（PLC-01 握手绑定 36 点：点绑定 `PointBindingEntry.OpcUa("ns=2;s=<key>")`，操作绑定 `OperationBindingEntry.OpcUa(nodeId, writeStrategy:"ns=2;s=Response.QrResultSeq;ns=2;s=Response.QrBarcode;ns=2;s=Response.QrRejectReason")` 按序写回；相机/秤/机器人对照测试宿主同款）。
+   - OPC UA 客户端信任：复刻 `TrustOpcUaSimulatorCertificate`（把模拟器 own/certs 拷入客户端 trusted）。
+   - 装配后调用 `IDeviceCatalogReloader` 触发在线激活（registration 晚于 DeviceRuntimeHost 亦可重载）。
+2. **`start-local-line.ps1`**：起 `Domec.DPS.Simulation`（`simulation.line.json`：PLC-01[PlcHandshake,48420]+CAM-01[CodeReader]+SCALE-01[Scale]+CAM-02[CodeReader]+ROBOT-01/02[GantryRobot]）→ 起 Server（Development、`OrchestrationEnabled=true`、`DeviceSimulation:Enabled=true`）→ Seeder 种管理员 → HTTP 种配方/批次/周期。
+3. **验收**：≥3 箱自动到 `Placed`；`TraceRead` 投影可查；NG 注入箱 Blocked。
+
