@@ -47,6 +47,29 @@ foreach ($command in @('dotnet', 'corepack')) {
     }
 }
 
+function Invoke-DpsNative {
+    param(
+        [Parameter(Mandatory = $true)][string]$Executable,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+
+    Write-Host "> $Executable $($Arguments -join ' ')"
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5.1 wraps native stderr as ErrorRecord. Preserve it
+        # in the packaging log, but use the native exit code as the gate.
+        $ErrorActionPreference = 'Continue'
+        & $Executable @Arguments 2>&1 | ForEach-Object { Write-Output $_ }
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
+        throw "Command failed (exit $exitCode): $Executable $($Arguments -join ' ')"
+    }
+}
+
 function Assert-NativeSuccess {
     param([Parameter(Mandatory)][string]$CommandName)
     if ($LASTEXITCODE -ne 0) {
@@ -240,20 +263,13 @@ try {
         'Process')
     [System.Environment]::SetEnvironmentVariable('DPS_ARTIFACT_CLASS', $artifactClass, 'Process')
 
-    corepack pnpm@10.26.1 --dir .\frontend install --frozen-lockfile
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 install'
-    corepack pnpm@10.26.1 --dir .\frontend lint
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 lint'
-    corepack pnpm@10.26.1 --dir .\frontend lint:style
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 lint:style'
-    corepack pnpm@10.26.1 --dir .\frontend format:check
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 format:check'
-    corepack pnpm@10.26.1 --dir .\frontend test:unit
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 test:unit'
-    corepack pnpm@10.26.1 --dir .\frontend test:integration
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 test:integration'
-    corepack pnpm@10.26.1 --dir .\frontend build
-    Assert-NativeSuccess -CommandName 'corepack pnpm@10.26.1 build'
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'install', '--frozen-lockfile')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'lint')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'lint:style')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'format:check')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'test:unit')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'test:integration')
+    Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'build')
 
     if (-not [System.IO.Directory]::Exists($frontendDist)) {
         throw "Frontend build did not create dist: $frontendDist"
@@ -282,37 +298,35 @@ try {
         -Actual (Get-RequiredJsonValue -Object $frontendManifest -PropertyName 'artifactClass' -Context 'Frontend release manifest') `
         -Expected $artifactClass
 
-    dotnet restore .\backend\DPS.slnx --locked-mode
-    Assert-NativeSuccess -CommandName 'dotnet restore'
-    dotnet test .\backend\DPS.slnx --configuration Release --no-restore
-    Assert-NativeSuccess -CommandName 'dotnet test'
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @('restore', '.\backend\DPS.slnx', '--locked-mode')
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @('test', '.\backend\DPS.slnx', '--configuration', 'Release', '--no-restore')
 
     New-Item -ItemType Directory -Force -Path $stagingOutput | Out-Null
     $stagingCreated = $true
 
-    dotnet publish .\backend\src\Domec.DPS.Server\Domec.DPS.Server.csproj `
-        --configuration Release `
-        --self-contained false `
-        --no-restore `
-        --output (Join-Path $stagingOutput 'server') `
-        -p:ContinuousIntegrationBuild=true `
-        -p:IncludeFrontendAssets=true `
-        -p:ReleaseId=$ReleaseId
-    Assert-NativeSuccess -CommandName 'dotnet publish Server'
-    dotnet publish .\backend\src\Domec.DPS.Updater\Domec.DPS.Updater.csproj `
-        --configuration Release `
-        --self-contained false `
-        --no-restore `
-        --output (Join-Path $stagingOutput 'tools\updater') `
-        -p:ContinuousIntegrationBuild=true
-    Assert-NativeSuccess -CommandName 'dotnet publish Updater'
-    dotnet publish .\backend\src\Domec.DPS.KioskLauncher\Domec.DPS.KioskLauncher.csproj `
-        --configuration Release `
-        --self-contained false `
-        --no-restore `
-        --output (Join-Path $stagingOutput 'tools\kiosk-launcher') `
-        -p:ContinuousIntegrationBuild=true
-    Assert-NativeSuccess -CommandName 'dotnet publish KioskLauncher'
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @(
+        'publish', '.\backend\src\Domec.DPS.Server\Domec.DPS.Server.csproj',
+        '--configuration', 'Release',
+        '--self-contained', 'false',
+        '--no-restore',
+        '--output', (Join-Path $stagingOutput 'server'),
+        '-p:ContinuousIntegrationBuild=true',
+        '-p:IncludeFrontendAssets=true',
+        "-p:ReleaseId=$ReleaseId")
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @(
+        'publish', '.\backend\src\Domec.DPS.Updater\Domec.DPS.Updater.csproj',
+        '--configuration', 'Release',
+        '--self-contained', 'false',
+        '--no-restore',
+        '--output', (Join-Path $stagingOutput 'tools\updater'),
+        '-p:ContinuousIntegrationBuild=true')
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @(
+        'publish', '.\backend\src\Domec.DPS.KioskLauncher\Domec.DPS.KioskLauncher.csproj',
+        '--configuration', 'Release',
+        '--self-contained', 'false',
+        '--no-restore',
+        '--output', (Join-Path $stagingOutput 'tools\kiosk-launcher'),
+        '-p:ContinuousIntegrationBuild=true')
 
     $publishedSettingsPath = Join-Path $stagingOutput 'server\appsettings.json'
     $publishedHmiRoot = Join-Path $stagingOutput 'server\wwwroot'
