@@ -327,6 +327,13 @@ try {
         '--no-restore',
         '--output', (Join-Path $stagingOutput 'tools\kiosk-launcher'),
         '-p:ContinuousIntegrationBuild=true')
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @(
+        'publish', '.\backend\src\Domec.DPS.Seeder\Domec.DPS.Seeder.csproj',
+        '--configuration', 'Release',
+        '--self-contained', 'false',
+        '--no-restore',
+        '--output', (Join-Path $stagingOutput 'tools\seeder'),
+        '-p:ContinuousIntegrationBuild=true')
 
     $publishedSettingsPath = Join-Path $stagingOutput 'server\appsettings.json'
     $publishedHmiRoot = Join-Path $stagingOutput 'server\wwwroot'
@@ -336,7 +343,8 @@ try {
         (Join-Path $publishedHmiRoot 'index.html'),
         (Join-Path $publishedHmiRoot 'release-manifest.json'),
         (Join-Path $stagingOutput 'tools\updater\Domec.DPS.Updater.dll'),
-        (Join-Path $stagingOutput 'tools\kiosk-launcher\Domec.DPS.KioskLauncher.dll')
+        (Join-Path $stagingOutput 'tools\kiosk-launcher\Domec.DPS.KioskLauncher.dll'),
+        (Join-Path $stagingOutput 'tools\seeder\Domec.DPS.Seeder.dll')
     )
     foreach ($requiredPublishedFile in $requiredPublishedFiles) {
         Assert-RequiredFile -Path $requiredPublishedFile
@@ -408,6 +416,104 @@ try {
         $verificationArguments['EngineeringSmoke'] = $true
     }
     & $verificationScript @verificationArguments
+
+    # Boot smoke (deployability gate): the staged output must actually boot,
+    # migrate a fresh data root and serve the anonymous bootstrap projection.
+    # Runs on a TEMP COPY so runtime writes never contaminate the staged tree.
+    $bootRoot = Join-Path ([System.IO.Path]::GetTempPath()) "dps-package-boot-$([Guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Force -Path $bootRoot | Out-Null
+    Copy-Item -LiteralPath $stagingOutput -Destination (Join-Path $bootRoot 'server') -Recurse
+
+    $bootPort = 18080
+    while ($null -ne (Get-NetTCPConnection -LocalPort $bootPort -State Listen -ErrorAction SilentlyContinue)) {
+        $bootPort++
+    }
+
+    # Install-flow seed: the packaged seeder creates the first administrator
+    # (RequiresPasswordChange=true) exactly like a controlled installation.
+    $bootPassword = "Boot-$([Guid]::NewGuid().ToString('N').Substring(0, 10))!2026"
+    $seederExecutable = Join-Path $bootRoot 'server\tools\seeder\Domec.DPS.Seeder.exe'
+    if (-not [System.IO.File]::Exists($seederExecutable)) {
+        $seederExecutable = Join-Path $bootRoot 'server\tools\seeder\Domec.DPS.Seeder.dll'
+    }
+    Invoke-DpsNative -Executable $seederExecutable -Arguments @(
+        '--db', (Join-Path $bootRoot 'server\data\identity.db'),
+        '--user', 'boot-smoke-admin',
+        '--password', $bootPassword
+    )
+
+    $serverExecutable = Join-Path $bootRoot 'server\Domec.DPS.Server.exe'
+    if (-not [System.IO.File]::Exists($serverExecutable)) {
+        $serverExecutable = Join-Path $bootRoot 'server\Domec.DPS.Server.dll'
+    }
+    $bootArguments = @($serverExecutable)
+    if ($serverExecutable.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)) {
+        $bootArguments = @($serverExecutable)
+    }
+
+    $previousBootEnvironment = @{}
+    foreach ($bootVariable in @('ASPNETCORE_ENVIRONMENT', 'ASPNETCORE_URLS', 'DPS_ARTIFACT_CLASS', 'DPS_ALLOW_DRAFT_CONTRACT', 'DPS_RELEASE_ID', 'DPS_CONTRACT_VERSION')) {
+        $previousBootEnvironment[$bootVariable] = [System.Environment]::GetEnvironmentVariable($bootVariable, 'Process')
+    }
+    [System.Environment]::SetEnvironmentVariable('ASPNETCORE_ENVIRONMENT', 'Development', 'Process')
+    [System.Environment]::SetEnvironmentVariable('ASPNETCORE_URLS', "http://localhost:$bootPort", 'Process')
+
+    $bootProcess = $null
+    try {
+        if ($serverExecutable.EndsWith('.dll', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $bootProcess = Start-Process -FilePath 'dotnet' -ArgumentList $bootArguments -WorkingDirectory (Join-Path $bootRoot 'server') -PassThru -WindowStyle Hidden
+        }
+        else {
+            $bootProcess = Start-Process -FilePath $serverExecutable -WorkingDirectory (Join-Path $bootRoot 'server') -PassThru -WindowStyle Hidden
+        }
+
+        $healthReady = $false
+        $bootstrapReady = $false
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            if ($bootProcess.HasExited) {
+                throw "Packaged server exited during boot smoke (exit code $($bootProcess.ExitCode))."
+            }
+            try {
+                $health = Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:$bootPort/health/live" -TimeoutSec 3
+                if ($health.StatusCode -eq 200) { $healthReady = $true; break }
+            }
+            catch {
+                # not ready yet
+            }
+        }
+        if (-not $healthReady) {
+            throw "Packaged server did not become healthy within 90s on port $bootPort."
+        }
+
+        $bootstrapResponse = Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:$bootPort/api/v1/bootstrap" -TimeoutSec 10
+        if ($bootstrapResponse.StatusCode -ne 200) {
+            throw "Packaged server bootstrap probe returned $($bootstrapResponse.StatusCode)."
+        }
+        $bootstrapReady = $true
+        Write-Output "BOOT_SMOKE=PASS (port $bootPort, health+bootstrap OK)"
+
+        # First-install experience E2E against the packaged server:
+        # login -> forced password change (SEC-001) -> overview -> projections.
+        [System.Environment]::SetEnvironmentVariable('E2E_BASE_URL', "http://localhost:$bootPort", 'Process')
+        [System.Environment]::SetEnvironmentVariable('E2E_USER', 'boot-smoke-admin', 'Process')
+        [System.Environment]::SetEnvironmentVariable('E2E_PASSWORD', $bootPassword, 'Process')
+        Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'test:e2e:real')
+    }
+    finally {
+        if ($null -ne $bootProcess -and -not $bootProcess.HasExited) {
+            try { Stop-Process -Id $bootProcess.Id -Force -ErrorAction SilentlyContinue } catch { }
+        }
+        foreach ($bootVariable in $previousBootEnvironment.Keys) {
+            [System.Environment]::SetEnvironmentVariable($bootVariable, $previousBootEnvironment[$bootVariable], 'Process')
+        }
+        Remove-Item -LiteralPath $bootRoot -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $healthReady -or -not $bootstrapReady) {
+            # Keep the failure loud: a staged artifact that cannot boot must not promote.
+            throw 'Boot smoke failed: packaged server health/bootstrap probe did not pass.'
+        }
+    }
 
     New-Item -ItemType Directory -Force -Path $laneRoot | Out-Null
     if (Test-Path -LiteralPath $output) {

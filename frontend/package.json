@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "test:unit": "vitest run tests/unit tests/component",
     "test:integration": "vitest run tests/integration",
-    "test:e2e": "playwright test --grep-invert @visual",
+    "test:e2e": "playwright test --grep-invert \"@visual|@real\"",
     "test:visual": "playwright test --grep @visual",
     "test:all": "pnpm typecheck && pnpm lint && pnpm lint:style && pnpm test:unit && pnpm test:integration && pnpm build:draft",
     "audit": "pnpm audit --prod",
@@ -26,7 +26,8 @@
     "sbom": "node scripts/generate-sbom.mjs",
     "generate:api-types": "node scripts/generate-api-types.mjs",
     "check:production": "node scripts/check-production-build.mjs",
-    "check:contract-drift": "node scripts/check-contract-drift.mjs"
+    "check:contract-drift": "node scripts/check-contract-drift.mjs",
+    "test:e2e:real": "playwright test --config playwright.real.config.ts"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.0",

@@ -135,6 +135,14 @@ function New-TestEnvironment {
     }
     New-Item -Path $dataRoot -ItemType Directory -Force | Out-Null
 
+    # Fail fast when the test port is already occupied (e.g. a developer-run
+    # server instance). A foreign server on $Port would answer health probes
+    # and logins with ITS data root, silently corrupting the test verdict.
+    $occupied = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+    if ($null -ne $occupied) {
+        throw "Crash-point test port $Port is already in use by PID(s) $(($occupied | Select-Object -ExpandProperty OwningProcess -Unique) -join ','). Stop the other instance or pass a different -Port."
+    }
+
     $reportsDir = Join-Path $runRoot 'reports'
     New-Item -Path $reportsDir -ItemType Directory -Force | Out-Null
 

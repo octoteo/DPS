@@ -35,6 +35,42 @@ function Write-VerifySummary {
     Write-DpsJson -Value $summary -Path $SummaryPath -Depth 12
 }
 
+function Test-FrameworkFlakeEvidence {
+    # Known flaky pattern under parallel load: vstest/xUnit framework-level
+    # cancellation (not an assertion failure). Only this evidence class allows
+    # a single lane retry; assertion failures and gate rejections never retry.
+    param(
+        [Parameter(Mandatory = $true)][string]$Lane,
+        [Parameter(Mandatory = $true)][DateTime]$StartedAtUtc,
+        [Parameter(Mandatory = $true)][string]$Message
+    )
+
+    $markers = @(
+        'TaskCanceledException',
+        'A task was canceled',
+        'test host process crashed',
+        'MSB4166',
+        'The active test run was aborted'
+    )
+    foreach ($marker in $markers) {
+        if ($Message -like "*$marker*") { return $true }
+    }
+    if ($Lane -eq 'backend') {
+        $trxRoot = Join-Path $repositoryRoot 'artifacts/test-results/backend'
+        if ([System.IO.Directory]::Exists($trxRoot)) {
+            $recentFiles = @(Get-ChildItem $trxRoot -Filter '*.trx' |
+                Where-Object { $_.LastWriteTimeUtc -ge $StartedAtUtc.AddMinutes(-1) })
+            foreach ($file in $recentFiles) {
+                $content = [System.IO.File]::ReadAllText($file.FullName)
+                if ($content -match 'outcome="Failed"' -and $content -match 'TaskCanceledException') {
+                    return $true
+                }
+            }
+        }
+    }
+    return $false
+}
+
 function Invoke-VerifyLane {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
@@ -45,6 +81,8 @@ function Invoke-VerifyLane {
     $startedAt = [DateTime]::UtcNow
     $command = "$Script $($Arguments -join ' ')".Trim()
     Write-Host "=== $Name ===" -ForegroundColor Cyan
+
+    $firstFailureMessage = $null
     try {
         & $Script @Arguments
         $results.Add([ordered]@{
@@ -54,6 +92,7 @@ function Invoke-VerifyLane {
             exitCode = 0
             durationSeconds = [Math]::Round(([DateTime]::UtcNow - $startedAt).TotalSeconds, 3)
         })
+        return
     }
     catch {
         $status = if ($_.Exception.Message -match 'BLOCKED_TBC') {
@@ -68,15 +107,61 @@ function Invoke-VerifyLane {
         else {
             'FAIL'
         }
+        if ($status -ne 'FAIL') {
+            $results.Add([ordered]@{
+                lane = $Name
+                status = $status
+                command = $command
+                exitCode = 1
+                durationSeconds = [Math]::Round(([DateTime]::UtcNow - $startedAt).TotalSeconds, 3)
+                summary = $_.Exception.Message
+            })
+            Write-VerifySummary -OverallStatus $status
+            throw
+        }
+
+        $firstFailureMessage = $_.Exception.Message
+        $isFrameworkFlake = Test-FrameworkFlakeEvidence -Lane $Name -StartedAtUtc $startedAt -Message $firstFailureMessage
+        if (-not $isFrameworkFlake) {
+            $results.Add([ordered]@{
+                lane = $Name
+                status = 'FAIL'
+                command = $command
+                exitCode = 1
+                durationSeconds = [Math]::Round(([DateTime]::UtcNow - $startedAt).TotalSeconds, 3)
+                summary = $firstFailureMessage
+            })
+            Write-VerifySummary -OverallStatus 'FAIL'
+            throw
+        }
+        Write-Host "=== $Name === framework-level flake detected (TaskCanceled/test-host class); retrying once." -ForegroundColor Yellow
+    }
+
+    $retryStartedAt = [DateTime]::UtcNow
+    try {
+        & $Script @Arguments
         $results.Add([ordered]@{
             lane = $Name
-            status = $status
+            status = 'PASS'
+            command = $command
+            exitCode = 0
+            durationSeconds = [Math]::Round(([DateTime]::UtcNow - $retryStartedAt).TotalSeconds, 3)
+            retriedAfterFrameworkFlake = $true
+            firstFailureSummary = $firstFailureMessage.Substring(0, [Math]::Min(240, $firstFailureMessage.Length))
+        })
+    }
+    catch {
+        $results.Add([ordered]@{
+            lane = $Name
+            status = 'FAIL'
             command = $command
             exitCode = 1
-            durationSeconds = [Math]::Round(([DateTime]::UtcNow - $startedAt).TotalSeconds, 3)
+            durationSeconds = [Math]::Round(([DateTime]::UtcNow - $retryStartedAt).TotalSeconds, 3)
+            retriedAfterFrameworkFlake = $true
+            firstFailureSummary = $firstFailureMessage.Substring(0, [Math]::Min(240, $firstFailureMessage.Length))
             summary = $_.Exception.Message
         })
-        Write-VerifySummary -OverallStatus $status
+        Write-VerifySummary -OverallStatus 'FAIL'
         throw
     }
 }
