@@ -2,7 +2,7 @@
 documentId: DPS-WI-HMI-PROTOTYPE-PARITY
 title: HMI 原型对齐与功能收口（trace/reports/roles/profile/manual/settings/calibration/backups/upgrade）
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
