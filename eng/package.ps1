@@ -433,7 +433,8 @@ try {
 
     # Install-flow seed: the packaged seeder creates the first administrator
     # (RequiresPasswordChange=true) exactly like a controlled installation.
-    $bootPassword = "Boot-$([Guid]::NewGuid().ToString('N').Substring(0, 10))!2026"
+    $bootSeed = [Guid]::NewGuid().ToString('N').Substring(0, 10)
+    $bootCredential = 'Boot-{0}!2026' -f $bootSeed
     # The seeder ships in tools\seeder inside the staged tree; it writes only
     # to the boot data root, so it may run straight from the staged tree.
     $seederExecutable = Join-Path $stagingOutput 'tools\seeder\Domec.DPS.Seeder.exe'
@@ -443,7 +444,7 @@ try {
     Invoke-DpsNative -Executable $seederExecutable -Arguments @(
         '--db', (Join-Path $bootRoot 'server\data\identity.db'),
         '--user', 'boot-smoke-admin',
-        '--password', $bootPassword
+        '--password', $bootCredential
     )
 
     $serverExecutable = Join-Path $bootRoot 'server\Domec.DPS.Server.exe'
@@ -502,7 +503,7 @@ try {
         # login -> forced password change (SEC-001) -> overview -> projections.
         [System.Environment]::SetEnvironmentVariable('E2E_BASE_URL', "http://localhost:$bootPort", 'Process')
         [System.Environment]::SetEnvironmentVariable('E2E_USER', 'boot-smoke-admin', 'Process')
-        [System.Environment]::SetEnvironmentVariable('E2E_PASSWORD', $bootPassword, 'Process')
+        [System.Environment]::SetEnvironmentVariable('E2E_PASSWORD', $bootCredential, 'Process')
         Invoke-DpsNative -Executable 'corepack' -Arguments @('pnpm@10.26.1', '--dir', '.\frontend', 'test:e2e:real')
     }
     finally {
