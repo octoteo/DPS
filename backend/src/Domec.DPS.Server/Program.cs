@@ -16,6 +16,7 @@ using Domec.DPS.Server.Endpoints;
 using Domec.DPS.Server.Health;
 using Domec.DPS.Server.Hosting;
 using Domec.DPS.Server.Hubs;
+using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Server.Simulation;
 using Domec.DPS.Server.Middleware;
 using Domec.DPS.Server.OpenApi;
@@ -114,6 +115,11 @@ builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
     })
     .AddDpsModbusTcpDriver()
     .AddDpsCustomTcpDriver();
+    // R13 模拟产线：暴露 InMemory 具体类型供 SimulationLedgerBootstrapper 使用。
+    builder.Services.AddSingleton<InMemoryDeviceLedgerSource>(sp =>
+        (InMemoryDeviceLedgerSource)sp.GetRequiredService<IDeviceLedgerSource>());
+    builder.Services.AddSingleton<InMemoryCommunicationProfileSource>(sp =>
+        (InMemoryCommunicationProfileSource)sp.GetRequiredService<ICommunicationProfileSource>());
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
