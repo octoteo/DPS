@@ -7,7 +7,7 @@ const baseUrl = process.env.E2E_BASE_URL ?? 'http://localhost:5043'
 
 export default defineConfig({
   testDir: './tests/e2e',
-  grep: '@real',
+  grep: /@real/,
   fullyParallel: false,
   retries: 1,
   timeout: 60_000,
