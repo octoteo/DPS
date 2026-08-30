@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <# R13 本地模拟产线一键启动：模拟器 → Server → 种子配方/批次/周期 → 自动跑箱。 #>
 param(
     [int]$Boxes = 6,
