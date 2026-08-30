@@ -40,7 +40,9 @@ test('@real first login forces the password change, then reaches production over
 
 test('@real core projections are reachable after install', async ({ page }) => {
   await page.goto(`${baseUrl}/login`)
-  const secondLoginInputs = page.locator('input[autocomplete="username"], input[autocomplete="current-password"]')
+  const secondLoginInputs = page.locator(
+    'input[autocomplete="username"], input[autocomplete="current-password"]',
+  )
   await secondLoginInputs.nth(0).fill(user)
   await secondLoginInputs.nth(1).fill(newPassword)
   await page.getByRole('button', { name: /登录/ }).click()
