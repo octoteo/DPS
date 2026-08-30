@@ -23,14 +23,8 @@ if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
 
 # 2. 写模拟产线配置
 $plcPkiRoot = Join-Path $dataRoot 'sim-pki\plc'
-$lineConfig = @"
-{"devices":[
-  {"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":300,"pkiRoot":"$($plcPkiRoot -replace '\\\\', '/')","values":{"simBoxCount":$Boxes,"simNgEvery":$NgEvery}},
-  {"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":50101,"preset":"CodeReader"},
-  {"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":50102,"preset":"Scale","values":{"Data.Weight":10.0}},
-  {"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":50103,"preset":"CodeReader"}
-]}
-"@
+$plcPkiJson = $plcPkiRoot -replace '\\', '/'
+$lineConfig = '{"devices":[{"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":300,"pkiRoot":"' + $plcPkiJson + '","values":{"simBoxCount":' + $Boxes + ',"simNgEvery":' + $NgEvery + '}},{"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":50101,"preset":"CodeReader"},{"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":50102,"preset":"Scale","values":{"Data.Weight":10.0}},{"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":50103,"preset":"CodeReader"}]}'
 $lineConfigPath = Join-Path $dataRoot 'simulation.line.json'
 New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
 [System.IO.File]::WriteAllText($lineConfigPath, $lineConfig)
