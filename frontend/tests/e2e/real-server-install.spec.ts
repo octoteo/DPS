@@ -20,16 +20,18 @@ test.describe.configure({ mode: 'serial' })
 test('@real first login forces the password change, then reaches production overview', async ({ page }) => {
   await page.goto(`${baseUrl}/login`)
 
-  await page.getByLabel('账号').fill(user)
-  await page.getByLabel('密码', { exact: true }).fill(tempPassword)
+  const loginInputs = page.locator('input[autocomplete="username"], input[autocomplete="current-password"]')
+  await loginInputs.nth(0).fill(user)
+  await loginInputs.nth(1).fill(tempPassword)
   await page.getByRole('button', { name: '安全登录' }).click()
 
   // SEC-001：requiresPasswordChange=true 的账号被路由到首次改密页。
   await expect(page).toHaveURL(/change-password/)
 
-  await page.getByLabel('当前密码').fill(tempPassword)
-  await page.getByLabel('新密码', { exact: true }).fill(newPassword)
-  await page.getByLabel('确认新密码').fill(newPassword)
+  const changeInputs = page.locator('input[type="password"]')
+  await changeInputs.nth(0).fill(tempPassword)
+  await changeInputs.nth(1).fill(newPassword)
+  await changeInputs.nth(2).fill(newPassword)
   await page.getByRole('button', { name: '修改密码并继续' }).click()
 
   await expect(page).toHaveURL(/overview/, { timeout: 20_000 })
@@ -38,8 +40,9 @@ test('@real first login forces the password change, then reaches production over
 
 test('@real core projections are reachable after install', async ({ page }) => {
   await page.goto(`${baseUrl}/login`)
-  await page.getByLabel('账号').fill(user)
-  await page.getByLabel('密码', { exact: true }).fill(newPassword)
+  const secondLoginInputs = page.locator('input[autocomplete="username"], input[autocomplete="current-password"]')
+  await secondLoginInputs.nth(0).fill(user)
+  await secondLoginInputs.nth(1).fill(newPassword)
   await page.getByRole('button', { name: /登录/ }).click()
   await expect(page).toHaveURL(/overview/, { timeout: 20_000 })
 
