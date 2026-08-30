@@ -299,7 +299,7 @@ try {
         -Expected $artifactClass
 
     Invoke-DpsNative -Executable 'dotnet' -Arguments @('restore', '.\backend\DPS.slnx', '--locked-mode')
-    Invoke-DpsNative -Executable 'dotnet' -Arguments @('test', '.\backend\DPS.slnx', '--configuration', 'Release', '--no-restore', '--', 'RunConfiguration.MaxCpuCount=4')
+    Invoke-DpsNative -Executable 'dotnet' -Arguments @('test', '.\backend\DPS.slnx', '--configuration', 'Release', '--no-restore', '--logger', 'trx;LogFileName=package-test.trx', '--results-directory', 'artifacts\test-results\package', '--', 'RunConfiguration.MaxCpuCount=4')
 
     New-Item -ItemType Directory -Force -Path $stagingOutput | Out-Null
     $stagingCreated = $true
