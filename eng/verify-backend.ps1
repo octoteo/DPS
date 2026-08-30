@@ -30,7 +30,8 @@ try {
             '--configuration', 'Release',
             '--no-build', '--no-restore',
             '--logger', 'trx',
-            '--results-directory', $resultsRoot
+            '--results-directory', $resultsRoot,
+            '--', 'RunConfiguration.MaxCpuCount=4'
         )
     }
 }
