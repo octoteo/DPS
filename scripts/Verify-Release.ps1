@@ -27,8 +27,9 @@ if ($EngineeringSmoke) {
     if ($ExpectedReleaseId -notmatch '(?i)(?:^|[-._])(engineering|smoke)(?:$|[-._])') {
         throw 'Engineering smoke verification requires a ReleaseId containing an engineering or smoke token.'
     }
-    if ($ExpectedContractVersion -notmatch '(?i)draft') {
-        throw 'Engineering smoke verification must preserve the draft ContractVersion.'
+    if ($ExpectedContractVersion -notmatch '(?i)(draft|candidate)') {
+        # 仓库的草稿契约规范命名为 2.1.0-candidate（contract-manifest.json status=draft）。
+        throw 'Engineering smoke verification must preserve the draft ContractVersion (draft/candidate token).'
     }
 
     $expectedArtifactClass = 'Development'
