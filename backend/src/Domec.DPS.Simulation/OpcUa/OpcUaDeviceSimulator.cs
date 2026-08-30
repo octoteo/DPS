@@ -46,6 +46,15 @@ public sealed class OpcUaDeviceSimulatorOptions
 
     /// <summary>额外变量初值（覆盖预置同名变量的初值，类型按预置转换）。</summary>
     public IReadOnlyDictionary<string, object?>? ValueOverrides { get; init; }
+
+    /// <summary>握手剧本名：空 = GantryRobot Request.Seq 剧本；"PlcHandshake" = 产线来箱状态机。</summary>
+    public string? Script { get; init; }
+
+    /// <summary>PlcHandshake 剧本跑箱数量。</summary>
+    public int BoxCount { get; init; } = 3;
+
+    /// <summary>每 N 箱注入一次 NG（0 = 不注入）。</summary>
+    public int NgEvery { get; init; }
 }
 
 /// <summary>
@@ -235,7 +244,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
         _configuration = configuration;
         _instance = instance;
-        _scriptTask = Task.Run(RequestSeqScriptLoopAsync, CancellationToken.None);
+        _scriptTask = Task.Run(
+            string.Equals(_options.Script, "PlcHandshake", StringComparison.Ordinal)
+                ? PlcHandshakeScriptLoopAsync
+                : RequestSeqScriptLoopAsync,
+            CancellationToken.None);
         SimulationLog.OpcUaStarted(_logger, DeviceId, EndpointUrl, NamespaceUri, NamespaceIndex);
     }
 
@@ -353,6 +366,207 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         {
         }
     }
+    /// <summary>PLC-01 握手契约全部点位/响应变量（R13 本地模拟产线；工程模拟值）。</summary>
+    internal static IReadOnlyList<SimulatedOpcUaVariable> PlcHandshakeVariables() =>
+    [
+        new("Inspection.QrReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.ScaleReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.ScaleBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.DoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.DoneDecision", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.RoutingReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.RoutingBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.RoutingDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.RoutingDoneRoute", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.PickReqSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PickBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.PickArea", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.PickAcceptedSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PickDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PickDoneResult", BuiltInType.String, string.Empty, Writable: true),
+        new("Inspection.PlaceAcceptedSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PlaceDoneSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Inspection.PlaceDoneResult", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.QrBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.QrRejectReason", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.QrResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.WeightDecision", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.WeightReason", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.WeightResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.RoutingBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.RoutingRejectReason", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.RoutingResultSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.RoutingRoute", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.PickTaskSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.PickTaskBarcode", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.PickTaskArea", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.PlaceTaskSeq", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.PlaceTaskStationId", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.PlaceTaskRoute", BuiltInType.String, string.Empty, Writable: true),
+        new("Response.PlaceTaskPlacement", BuiltInType.Int64, 0L, Writable: true),
+    ];
+
+    /// <summary>
+    /// 产线来箱状态机（R13）：PLC 侧只推进握手时序，不产生任何业务判定。
+    /// 每箱：QrReqSeq++ → 等 QrResultSeq 写回 → ScaleReqSeq++ → 等 WeightResultSeq →
+    /// DoneSeq++(=WeightDecision) → RoutingReqSeq++ → 等 RoutingRoute → RoutingDoneSeq++ →
+    /// PickReqSeq++ → 等 PickTaskSeq → PickAcceptedSeq++ → PickDoneSeq++(Ok) →
+    /// 等 PlaceTaskSeq → PlaceAcceptedSeq++ → PlaceDoneSeq++(Ok) → 下一箱。
+    /// </summary>
+    private async Task PlcHandshakeScriptLoopAsync()
+    {
+        var boxTotal = Math.Max(1, _options.BoxCount);
+        var ngEvery = Math.Max(0, _options.NgEvery);
+        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(50, _options.ExecutionDelayMs));
+        var qrSeq = 0L;
+        var scaleSeq = 0L;
+        var doneSeq = 0L;
+        var routingReqSeq = 0L;
+        var routingDoneSeq = 0L;
+        var pickReqSeq = 0L;
+        var pickAcceptedSeq = 0L;
+        var pickDoneSeq = 0L;
+        var placeAcceptedSeq = 0L;
+        var placeDoneSeq = 0L;
+
+        await WaitForReadyAsync().ConfigureAwait(false);
+
+        for (var box = 1; box <= boxTotal && !_cts.IsCancellationRequested; box++)
+        {
+            var barcode = $"BOX-SIM-{box:D4}";
+            var isNg = ngEvery > 0 && box % ngEvery == 0;
+            try
+            {
+                var manager = NodeManager ?? throw new InvalidOperationException("simulator not started");
+
+                manager.SetVariable("Inspection.QrReqSeq", ++qrSeq);
+
+                if (!await WaitAsync(
+                        () => ToSeq(manager.GetVariableValue("Response.QrResultSeq")) >= qrSeq &&
+                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.QrBarcode"))),
+                        stepDelay, _cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+
+                manager.SetVariable("Inspection.ScaleReqSeq", ++scaleSeq);
+                manager.SetVariable("Inspection.ScaleBarcode", barcode);
+
+                if (!await WaitAsync(
+                        () => ToSeq(manager.GetVariableValue("Response.WeightResultSeq")) >= scaleSeq &&
+                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.WeightDecision"))),
+                        stepDelay, _cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                var decision = ToText(manager.GetVariableValue("Response.WeightDecision"));
+                if (string.IsNullOrWhiteSpace(decision)) decision = "Continue";
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.DoneSeq", ++doneSeq);
+                manager.SetVariable("Inspection.DoneDecision", isNg ? "Ng" : decision);
+
+                if (isNg)
+                {
+                    SimulationLog.OpcUaScript(_logger, DeviceId, $"NG box {barcode} injected; skipped");
+                    continue;
+                }
+
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.RoutingReqSeq", ++routingReqSeq);
+                manager.SetVariable("Inspection.RoutingBarcode", barcode);
+
+                if (!await WaitAsync(
+                        () => ToSeq(manager.GetVariableValue("Response.RoutingResultSeq")) >= routingReqSeq &&
+                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.RoutingRoute"))),
+                        stepDelay, _cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+                var route = ToText(manager.GetVariableValue("Response.RoutingRoute"));
+                if (string.IsNullOrWhiteSpace(route)) route = "Upper";
+
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.RoutingDoneSeq", ++routingDoneSeq);
+                manager.SetVariable("Inspection.RoutingDoneRoute", route);
+
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickReqSeq", ++pickReqSeq);
+                manager.SetVariable("Inspection.PickBarcode", barcode);
+                manager.SetVariable("Inspection.PickArea", route);
+
+                if (!await WaitAsync(
+                        () => ToSeq(manager.GetVariableValue("Response.PickTaskSeq")) >= pickReqSeq,
+                        stepDelay, _cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickAcceptedSeq", ++pickAcceptedSeq);
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickDoneSeq", ++pickDoneSeq);
+                manager.SetVariable("Inspection.PickDoneResult", "Ok");
+
+                if (!await WaitAsync(
+                        () => ToSeq(manager.GetVariableValue("Response.PlaceTaskSeq")) >= pickReqSeq,
+                        stepDelay, _cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PlaceAcceptedSeq", ++placeAcceptedSeq);
+                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PlaceDoneSeq", ++placeDoneSeq);
+                manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
+                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({route})");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} state machine error: {exception.Message}");
+                return;
+            }
+        }
+    }
+
+    private static long ToSeq(object? value) =>
+        value switch
+        {
+            long l => l,
+            int i => i,
+            uint u => u,
+            short s => s,
+            ushort us => us,
+            _ => 0L,
+        };
+
+    private static string ToText(object? value) => value as string ?? string.Empty;
+
+    private static async Task<bool> WaitAsync(Func<bool> condition, TimeSpan poll, CancellationToken token)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition()) return true;
+            await Task.Delay(50, token).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    private async Task WaitForReadyAsync()
+    {
+        while (NodeManager is null && !_cts.IsCancellationRequested)
+        {
+            await Task.Delay(100, _cts.Token).ConfigureAwait(false);
+        }
+    }
+
+
 }
 
 /// <summary>

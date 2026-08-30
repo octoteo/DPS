@@ -57,6 +57,7 @@ internal sealed class SimulationHost : IAsyncDisposable
         {
             case SimulatedDeviceType.OpcUa:
             {
+                var isPlcHandshake = string.Equals(device.Preset, "PlcHandshake", StringComparison.Ordinal);
                 var options = new OpcUaDeviceSimulatorOptions
                 {
                     DeviceId = device.Id,
@@ -64,6 +65,10 @@ internal sealed class SimulationHost : IAsyncDisposable
                     Port = device.Port ?? 0,
                     ExecutionDelayMs = device.ExecutionDelayMs ?? 500,
                     ValueOverrides = ConvertValueOverrides(device.Values),
+                    Script = isPlcHandshake ? "PlcHandshake" : null,
+                    Variables = isPlcHandshake ? OpcUaDeviceSimulator.PlcHandshakeVariables() : null,
+                    BoxCount = ParseIntOverride(device.Values, "simBoxCount", 3),
+                    NgEvery = ParseIntOverride(device.Values, "simNgEvery", 0),
                 };
                 var simulator = await OpcUaDeviceSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);
                 _devices.Add(new SimulatedDevice(device.Id, device.Type, simulator));
@@ -578,6 +583,18 @@ internal sealed class SimulationHost : IAsyncDisposable
         }
 
         return result;
+    }
+
+    private static int ParseIntOverride(IReadOnlyDictionary<string, System.Text.Json.JsonElement>? values, string key, int fallback)
+    {
+        if (values is null || !values.TryGetValue(key, out var element))
+        {
+            return fallback;
+        }
+
+        return int.TryParse(element.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : fallback;
     }
 
     private static Dictionary<string, object?>? ConvertValueOverrides(

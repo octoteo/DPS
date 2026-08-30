@@ -89,6 +89,9 @@ internal static partial class SimulationLog
     public static partial void OpcUaStarted(
         ILogger logger, string deviceId, string endpointUrl, string namespaceUri, int namespaceIndex);
 
+    [LoggerMessage(5043, LogLevel.Information, "OpcUa 剧本 device={deviceId} {message}")]
+    public static partial void OpcUaScript(ILogger logger, string deviceId, string message);
+
     [LoggerMessage(5041, LogLevel.Warning, "OpcUa 模拟器已停止（模拟断连）device={deviceId} endpoint={endpointUrl}")]
     public static partial void OpcUaStopped(ILogger logger, string deviceId, string endpointUrl);
 
