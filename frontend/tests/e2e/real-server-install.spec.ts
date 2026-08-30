@@ -17,7 +17,7 @@ test.skip(
 
 test.describe.configure({ mode: 'serial' })
 
-test('first login forces the password change, then reaches production overview', async ({ page }) => {
+test('@real first login forces the password change, then reaches production overview', async ({ page }) => {
   await page.goto(`${baseUrl}/login`)
 
   await page.getByLabel('账号').fill(user)
@@ -36,7 +36,7 @@ test('first login forces the password change, then reaches production overview',
   await expect(page.getByText('生产总览').first()).toBeVisible()
 })
 
-test('core projections are reachable after install', async ({ page }) => {
+test('@real core projections are reachable after install', async ({ page }) => {
   await page.goto(`${baseUrl}/login`)
   await page.getByLabel('账号').fill(user)
   await page.getByLabel('密码', { exact: true }).fill(newPassword)
