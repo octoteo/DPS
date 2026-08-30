@@ -16,6 +16,7 @@ using Domec.DPS.Server.Endpoints;
 using Domec.DPS.Server.Health;
 using Domec.DPS.Server.Hosting;
 using Domec.DPS.Server.Hubs;
+using Domec.DPS.Server.Simulation;
 using Domec.DPS.Server.Middleware;
 using Domec.DPS.Server.OpenApi;
 using Domec.DPS.Server.Realtime;
@@ -93,6 +94,13 @@ builder.Services.AddDpsProductionRuntime();
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
 // DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
 // 天然满足"数据库初始化成功之后再加载台账"的时序要求（HostedService 由 RunAsync 启动）。
+if (builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue("DeviceSimulation:Enabled", false))
+{
+    // R13 本地模拟产线：仅 Development 生效；Production build 不含此装配器。
+    builder.Services.AddHostedService<SimulationLedgerBootstrapper>();
+}
+
 builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
     .AddDpsOpcUaDriver(options =>
     {

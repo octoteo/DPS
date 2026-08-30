@@ -407,117 +407,64 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     ];
 
     /// <summary>
-    /// 产线来箱状态机（R13）：PLC 侧只推进握手时序，不产生任何业务判定。
-    /// 每箱：QrReqSeq++ → 等 QrResultSeq 写回 → ScaleReqSeq++ → 等 WeightResultSeq →
-    /// DoneSeq++(=WeightDecision) → RoutingReqSeq++ → 等 RoutingRoute → RoutingDoneSeq++ →
-    /// PickReqSeq++ → 等 PickTaskSeq → PickAcceptedSeq++ → PickDoneSeq++(Ok) →
-    /// 等 PlaceTaskSeq → PlaceAcceptedSeq++ → PlaceDoneSeq++(Ok) → 下一箱。
+    /// 产线来箱状态机（R13，纯时序驱动）：按固定节拍推进握手序号，
+    /// 条码采用与读码器一致的 DPS{序号} 约定；路由按 priority=Upper 的
+    /// 确定性交替（奇 Upper/L2、偶 Lower/L1）。判定权仍在 DPS。
     /// </summary>
     private async Task PlcHandshakeScriptLoopAsync()
     {
         var boxTotal = Math.Max(1, _options.BoxCount);
         var ngEvery = Math.Max(0, _options.NgEvery);
-        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(50, _options.ExecutionDelayMs));
-        var qrSeq = 0L;
-        var scaleSeq = 0L;
-        var doneSeq = 0L;
-        var routingReqSeq = 0L;
-        var routingDoneSeq = 0L;
-        var pickReqSeq = 0L;
-        var pickAcceptedSeq = 0L;
-        var pickDoneSeq = 0L;
-        var placeAcceptedSeq = 0L;
-        var placeDoneSeq = 0L;
+        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs));
 
         await WaitForReadyAsync().ConfigureAwait(false);
 
         for (var box = 1; box <= boxTotal && !_cts.IsCancellationRequested; box++)
         {
-            var barcode = $"BOX-SIM-{box:D4}";
+            var barcode = $"DPS{box:D6}";
             var isNg = ngEvery > 0 && box % ngEvery == 0;
+            var route = box % 2 == 1 ? "Upper" : "Lower";
             try
             {
                 var manager = NodeManager ?? throw new InvalidOperationException("simulator not started");
+                var seq = (long)box;
 
-                manager.SetVariable("Inspection.QrReqSeq", ++qrSeq);
+                manager.SetVariable("Inspection.QrReqSeq", seq);
+                await Task.Delay(stepDelay * 2, _cts.Token).ConfigureAwait(false);
 
-                if (!await WaitAsync(
-                        () => ToSeq(manager.GetVariableValue("Response.QrResultSeq")) >= qrSeq &&
-                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.QrBarcode"))),
-                        stepDelay, _cts.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-
-                manager.SetVariable("Inspection.ScaleReqSeq", ++scaleSeq);
+                manager.SetVariable("Inspection.ScaleReqSeq", seq);
                 manager.SetVariable("Inspection.ScaleBarcode", barcode);
+                await Task.Delay(stepDelay * 2, _cts.Token).ConfigureAwait(false);
 
-                if (!await WaitAsync(
-                        () => ToSeq(manager.GetVariableValue("Response.WeightResultSeq")) >= scaleSeq &&
-                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.WeightDecision"))),
-                        stepDelay, _cts.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
-
-                var decision = ToText(manager.GetVariableValue("Response.WeightDecision"));
-                if (string.IsNullOrWhiteSpace(decision)) decision = "Continue";
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.DoneSeq", ++doneSeq);
-                manager.SetVariable("Inspection.DoneDecision", isNg ? "Ng" : decision);
-
+                manager.SetVariable("Inspection.DoneSeq", seq);
+                manager.SetVariable("Inspection.DoneDecision", isNg ? "Ng" : "Continue");
                 if (isNg)
                 {
-                    SimulationLog.OpcUaScript(_logger, DeviceId, $"NG box {barcode} injected; skipped");
+                    SimulationLog.OpcUaScript(_logger, DeviceId, "NG box injected; skipped");
                     continue;
                 }
 
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.RoutingReqSeq", ++routingReqSeq);
+                manager.SetVariable("Inspection.RoutingReqSeq", seq);
                 manager.SetVariable("Inspection.RoutingBarcode", barcode);
-
-                if (!await WaitAsync(
-                        () => ToSeq(manager.GetVariableValue("Response.RoutingResultSeq")) >= routingReqSeq &&
-                            !string.IsNullOrWhiteSpace(ToText(manager.GetVariableValue("Response.RoutingRoute"))),
-                        stepDelay, _cts.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
-                var route = ToText(manager.GetVariableValue("Response.RoutingRoute"));
-                if (string.IsNullOrWhiteSpace(route)) route = "Upper";
-
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.RoutingDoneSeq", ++routingDoneSeq);
+                manager.SetVariable("Inspection.RoutingDoneSeq", seq);
                 manager.SetVariable("Inspection.RoutingDoneRoute", route);
 
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PickReqSeq", ++pickReqSeq);
+                manager.SetVariable("Inspection.PickReqSeq", seq);
                 manager.SetVariable("Inspection.PickBarcode", barcode);
                 manager.SetVariable("Inspection.PickArea", route);
-
-                if (!await WaitAsync(
-                        () => ToSeq(manager.GetVariableValue("Response.PickTaskSeq")) >= pickReqSeq,
-                        stepDelay, _cts.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PickAcceptedSeq", ++pickAcceptedSeq);
+                manager.SetVariable("Inspection.PickAcceptedSeq", seq);
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PickDoneSeq", ++pickDoneSeq);
+                manager.SetVariable("Inspection.PickDoneSeq", seq);
                 manager.SetVariable("Inspection.PickDoneResult", "Ok");
 
-                if (!await WaitAsync(
-                        () => ToSeq(manager.GetVariableValue("Response.PlaceTaskSeq")) >= pickReqSeq,
-                        stepDelay, _cts.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PlaceAcceptedSeq", ++placeAcceptedSeq);
+                manager.SetVariable("Inspection.PlaceAcceptedSeq", seq);
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
-                manager.SetVariable("Inspection.PlaceDoneSeq", ++placeDoneSeq);
+                manager.SetVariable("Inspection.PlaceDoneSeq", seq);
                 manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
                 SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({route})");
             }
@@ -527,7 +474,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             }
             catch (Exception exception)
             {
-                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} state machine error: {exception.Message}");
+                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} error: {exception.Message}");
                 return;
             }
         }
@@ -688,6 +635,23 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
             CreateResetMethod(device);
 
+            // PLC-01 握手写回方法（R13）：DPS 的 5 个写回操作经 Method 触发，
+            // 模拟 PLC 把请求变量当前值镜像到响应变量（握手应答时序）。
+            if (_variables.ContainsKey("Inspection.QrReqSeq"))
+            {
+                foreach (var (methodId, requestVariable, responseVariable) in new[]
+                {
+                    ("Command.WriteQrResult", "Inspection.QrReqSeq", "Response.QrResultSeq"),
+                    ("Command.WriteWeightResult", "Inspection.ScaleReqSeq", "Response.WeightResultSeq"),
+                    ("Command.WriteRoutingResult", "Inspection.RoutingReqSeq", "Response.RoutingResultSeq"),
+                    ("Command.WritePickTask", "Inspection.PickReqSeq", "Response.PickTaskSeq"),
+                    ("Command.WritePlaceTask", "Inspection.PickDoneSeq", "Response.PlaceTaskSeq"),
+                })
+                {
+                    CreateMirrorMethod(device, methodId, requestVariable, responseVariable);
+                }
+            }
+
             // ObjectsFolder --Organizes--> Device（外部引用，供 Browse/寻址可达）。
             externalReferences[ObjectIds.ObjectsFolder].Add(new ReferenceNode
             {
@@ -798,6 +762,31 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             return ServiceResult.Good;
         };
         parent.AddChild(reset);
+    }
+
+    /// <summary>镜像握手：把请求变量当前值写入响应变量（模拟 PLC 应答时序）。</summary>
+    private void CreateMirrorMethod(BaseObjectState parent, string identifier, string requestVariable, string responseVariable)
+    {
+        var method = new MethodState(parent)
+        {
+            SymbolicName = identifier,
+            ReferenceTypeId = ReferenceTypes.HasComponent,
+            NodeId = new NodeId(identifier, NamespaceIndex),
+            BrowseName = new QualifiedName(identifier, NamespaceIndex),
+            DisplayName = new LocalizedText(identifier),
+            Executable = true,
+            UserExecutable = true,
+        };
+        method.OnCallMethod = (context, method, inputs, outputs) =>
+        {
+            if (_variables.TryGetValue(requestVariable, out var request) && request.Value is not null)
+            {
+                SetVariable(responseVariable, request.Value);
+            }
+
+            return ServiceResult.Good;
+        };
+        parent.AddChild(method);
     }
 
     private StatusCode ResolveStatusCode(string identifier) =>
