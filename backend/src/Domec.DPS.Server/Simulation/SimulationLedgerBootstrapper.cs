@@ -14,9 +14,8 @@ namespace Domec.DPS.Server.Simulation;
 /// 全部为工程模拟值，不进 Production build（AGENTS.md 规则）。
 /// </summary>
 internal sealed class SimulationLedgerBootstrapper(
-    InMemoryDeviceLedgerSource ledgerSource,
-    InMemoryCommunicationProfileSource profileSource,
-IConfiguration configuration) : IHostedService
+    IServiceProvider serviceProvider,
+    IConfiguration configuration) : IHostedService
 {
     public const string EnabledKey = "DeviceSimulation:Enabled";
     public const string SimulatorPkiRootKey = "DeviceSimulation:SimulatorPkiRoot";
@@ -39,12 +38,17 @@ IConfiguration configuration) : IHostedService
     private const string RobotConnectionId = "ROBOT-01.OpcUa";
     private const string RobotTimingId = "ROBOT-01.Timing";
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (!configuration.GetValue(EnabledKey, false))
         {
-            return Task.CompletedTask;
+            return;
         }
+
+        var ledgerSource = serviceProvider.GetRequiredService(typeof(InMemoryDeviceLedgerSource)) as InMemoryDeviceLedgerSource
+            ?? throw new InvalidOperationException("InMemoryDeviceLedgerSource not registered.");
+        var profileSource = serviceProvider.GetRequiredService(typeof(InMemoryCommunicationProfileSource)) as InMemoryCommunicationProfileSource
+            ?? throw new InvalidOperationException("InMemoryCommunicationProfileSource not registered.");
 
         var plcPort = configuration.GetValue(PlcPortKey, 48420);
         var camPort = configuration.GetValue(CameraPortKey, 48421);
@@ -84,8 +88,8 @@ IConfiguration configuration) : IHostedService
         profileSource.RegisterBindingProfile(new BindingProfile(
             PlcBindingId, "OpcUa", plcPoints, plcOperations));
 
-        profileSource.RegisterBindingProfile(CodeReaderBinding(CamBindingId, "CAM-01", ns));
-        profileSource.RegisterBindingProfile(CodeReaderBinding("CodeReader.V1.Cam2OpcUa", "CAM-02", ns));
+        profileSource.RegisterBindingProfile(CodeReaderBinding(CamBindingId, ns));
+        profileSource.RegisterBindingProfile(CodeReaderBinding("CodeReader.V1.Cam2OpcUa", ns));
         profileSource.RegisterBindingProfile(ScaleBinding(ns));
         profileSource.RegisterBindingProfile(GantryBinding(ns));
 
@@ -119,13 +123,28 @@ IConfiguration configuration) : IHostedService
 
         Console.WriteLine(
             $"模拟产线台账已装配：{entries.Count} 台设备（PLC:{plcPort} CAM:{camPort} SCALE:{scalePort} ROBOT:{robotPort}）");
-        // 台账在 DeviceRuntimeHost 启动时加载（本服务先于其启动）；ReloadAsync 由调用方按需触发。
-        return Task.CompletedTask;
+
+        // 证书信任：把模拟器 own/certs/*.der 拷入 OPC UA 客户端信任目录。
+        var simPkiRoot = configuration.GetValue<string>(SimulatorPkiRootKey, string.Empty);
+        var clientPkiRoot = configuration.GetValue<string>("Communication:OpcUaCertificateStorePath", string.Empty);
+        if (!string.IsNullOrWhiteSpace(simPkiRoot) && !string.IsNullOrWhiteSpace(clientPkiRoot))
+        {
+            var simCerts = Path.Combine(simPkiRoot, "own", "certs");
+            var clientTrusted = Path.Combine(clientPkiRoot, "trusted", "certs");
+            if (Directory.Exists(simCerts))
+            {
+                Directory.CreateDirectory(clientTrusted);
+                foreach (var certFile in Directory.EnumerateFiles(simCerts, "*.der"))
+                {
+                    File.Copy(certFile, Path.Combine(clientTrusted, Path.GetFileName(certFile)), overwrite: true);
+                }
+            }
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private static BindingProfile CodeReaderBinding(string bindingId, string deviceName, ushort ns) => new(
+    private static BindingProfile CodeReaderBinding(string bindingId, ushort ns) => new(
         bindingId, "OpcUa",
         new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
         {
