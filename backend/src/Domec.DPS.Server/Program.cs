@@ -89,7 +89,7 @@ builder.Services.AddDpsRuntime(builder.Configuration);
 builder.Services.AddDpsMaterialRuntime();
 builder.Services.AddDpsCapabilityRuntime();
 builder.Services.AddDpsDeviceRuntime();
-builder.Services.AddDpsRecipeRuntime();
+builder.Services.AddDpsRecipeRuntime(builder.Configuration);
 builder.Services.AddDpsProductionRuntime();
 // 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。

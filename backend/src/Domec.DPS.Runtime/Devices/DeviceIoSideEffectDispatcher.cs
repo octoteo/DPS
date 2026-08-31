@@ -28,8 +28,8 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
 
         return dispatch.OperationKey switch
         {
-            "CodeReader.V1:Operation.Trigger" => await InvokeAsync(
-                device, CodeReaderProfile.Operation.Trigger, dispatch, context, cancellationToken).ConfigureAwait(false),
+            "CodeReader.V1:Operation.Trigger" => await InvokeTriggerAsync(
+                device, dispatch, context, cancellationToken).ConfigureAwait(false),
             "Scale.V1:Operation.ReadStable" => await InvokeScaleReadStableAsync(
                 device, dispatch, context, cancellationToken).ConfigureAwait(false),
             "PlcHandshake.V1:Operation.WriteQrResult" => await WriteQrResultAsync(
@@ -44,6 +44,37 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
                 device, dispatch, context, cancellationToken).ConfigureAwait(false),
             _ => UnknownDispatch(dispatch, $"Unsupported side-effect operation key '{dispatch.OperationKey}'.", "UnsupportedOperationKey"),
         };
+    }
+
+    private async ValueTask<SideEffectDispatchResult> InvokeTriggerAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        CancellationToken cancellationToken)
+    {
+        // 触发请求携带期望条码（路由触发 = PLC 路由条码；QR 触发无条码 = 空串），
+        // 相机回读该条码用于身份校验；空串时相机按内部节拍产生新码。
+        string expectedBarcode = string.Empty;
+        using (var document = JsonDocument.Parse(dispatch.PayloadJson))
+        {
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Name.Equals("barcode", StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.String)
+                {
+                    expectedBarcode = property.Value.GetString() ?? string.Empty;
+                    break;
+                }
+            }
+        }
+
+        var result = await deviceIo.InvokeAsync(
+            device, CodeReaderProfile.Operation.Trigger, expectedBarcode, context, cancellationToken).ConfigureAwait(false);
+        if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return UnknownDispatch(dispatch, $"Device '{device.Value}' operation '{CodeReaderProfile.Operation.Trigger.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus);
+        }
+        return Succeeded(dispatch, result.ProtocolStatus, result.Response);
     }
 
     private async ValueTask<SideEffectDispatchResult> InvokeAsync<TRequest, TResponse>(
@@ -62,21 +93,27 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         return Succeeded(dispatch, result.ProtocolStatus, result.Response);
     }
 
-    private ValueTask<SideEffectDispatchResult> InvokeAsync(
-        DeviceId device,
-        DeviceOperation<Unit, Unit> operation,
-        DeviceSideEffectDispatch dispatch,
-        DeviceIoContext context,
-        CancellationToken cancellationToken) =>
-        InvokeAsync(device, operation, dispatch, context, new Unit(), cancellationToken);
-
     private async ValueTask<SideEffectDispatchResult> InvokeScaleReadStableAsync(
         DeviceId device,
         DeviceSideEffectDispatch dispatch,
         DeviceIoContext context,
         CancellationToken cancellationToken)
     {
-        var result = await deviceIo.InvokeAsync(device, ScaleProfile.Operation.ReadStable, new Unit(), context, cancellationToken).ConfigureAwait(false);
+        string barcode = string.Empty;
+        using (var document = JsonDocument.Parse(dispatch.PayloadJson))
+        {
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Name.Equals("barcode", StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.String)
+                {
+                    barcode = property.Value.GetString() ?? string.Empty;
+                    break;
+                }
+            }
+        }
+
+        var result = await deviceIo.InvokeAsync(device, ScaleProfile.Operation.ReadStable, barcode, context, cancellationToken).ConfigureAwait(false);
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return UnknownDispatch(dispatch, $"Device '{device.Value}' operation '{ScaleProfile.Operation.ReadStable.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus);

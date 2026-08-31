@@ -30,7 +30,8 @@ public static class CodeReaderProfile
     /// <summary>读码器操作。</summary>
     public static class Operation
     {
-        public static readonly DeviceOperation<Unit, Unit> Trigger = new(ProfileId, "Operation.Trigger");
+        /// <summary>触发读码；请求负载为期望回读的条码（路由触发由 Server 传入 PLC 条码，回读校验身份）。</summary>
+        public static readonly DeviceOperation<string, Unit> Trigger = new(ProfileId, "Operation.Trigger");
 
         public static readonly DeviceOperation<Unit, Unit> Reset = new(ProfileId, "Operation.Reset");
 
@@ -49,7 +50,7 @@ public static class CodeReaderProfile
             new DevicePointDefinition("Data.LastReadTime", DeviceAccess.ReadObserve, typeof(DateTimeOffset)),
         ],
         [
-            new DeviceOperationDefinition("Operation.Trigger", typeof(Unit), typeof(Unit)),
+            new DeviceOperationDefinition("Operation.Trigger", typeof(string), typeof(Unit)),
             new DeviceOperationDefinition("Operation.Reset", typeof(Unit), typeof(Unit)),
             new DeviceOperationDefinition("Operation.ChangeJob", typeof(string), typeof(Unit)),
         ]);

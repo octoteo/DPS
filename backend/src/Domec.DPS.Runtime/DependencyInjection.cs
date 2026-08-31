@@ -13,6 +13,7 @@ using Domec.DPS.Runtime.Recipes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime;
 
@@ -46,6 +47,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection("Inspection:RoutingPolicy"));
         services.AddOptions<ControlLeaseOptions>()
             .Bind(configuration.GetSection(ControlLeaseOptions.SectionName));
+        services.AddOptions<RuntimeProjectionOptions>()
+            .Bind(configuration.GetSection(RuntimeProjectionOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<RuntimeProjectionOptions>, RuntimeProjectionOptionsValidator>();
 
         services.AddSingleton<IRuntimeVersionClock, RuntimeVersionClock>();
         services.AddSingleton<RuntimeConsistencyGate>();
@@ -78,6 +83,8 @@ public static class DependencyInjection
         services.AddHostedService<RealtimeOutboxDispatcher>();
 
         services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();
+        services.AddSingleton<IRuntimeProjectionSnapshot>(
+            provider => (IRuntimeProjectionSnapshot)provider.GetRequiredService<IRuntimeProjectionReader>());
         return services;
     }
 
@@ -101,9 +108,20 @@ public static class DependencyInjection
         return services;
     }
 
-    public static IServiceCollection AddDpsRecipeRuntime(this IServiceCollection services)
+    public static IServiceCollection AddDpsRecipeRuntime(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
-        services.TryAddSingleton<IRecipeConstraintSource, UnconfiguredRecipeConstraintSource>();
+        services.AddOptions<RecipeSiteConstraintsOptions>()
+            .Bind(configuration.GetSection(RecipeSiteConstraintsOptions.SectionName));
+        services.AddSingleton<IRecipeConstraintSource>(provider =>
+        {
+            // 现场约束齐备时用配置源，否则保持 Unconfigured fail-closed。
+            var options = provider.GetRequiredService<IOptions<RecipeSiteConstraintsOptions>>().Value;
+            return ConfiguredRecipeConstraintSource.IsConfigured(options)
+                ? new ConfiguredRecipeConstraintSource(Options.Create(options))
+                : new UnconfiguredRecipeConstraintSource();
+        });
         services.AddSingleton<IRecipeCompilationService, RecipeCompilationService>();
         services.AddSingleton<RecipeDependencyInvalidationPlanner>();
         services.AddSingleton<ICommandExecutor, RecipeSaveDraftCommandExecutor>();

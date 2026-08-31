@@ -50,6 +50,7 @@ public sealed class SnapshotGapTests
             store,
             clock,
             new RuntimeConsistencyGate(),
+            Microsoft.Extensions.Options.Options.Create(new Domec.DPS.Runtime.Projection.RuntimeProjectionOptions()),
             new FixedTimeProvider(Now));
 
         // Emit three events that would be buffered by a connected SignalR client.
@@ -98,6 +99,7 @@ public sealed class SnapshotGapTests
             store,
             clock,
             new RuntimeConsistencyGate(),
+            Microsoft.Extensions.Options.Options.Create(new Domec.DPS.Runtime.Projection.RuntimeProjectionOptions()),
             new FixedTimeProvider(Now));
 
         var command = ProductionCommand.Create(
@@ -136,6 +138,7 @@ public sealed class SnapshotGapTests
             store,
             clock,
             new RuntimeConsistencyGate(),
+            Microsoft.Extensions.Options.Options.Create(new Domec.DPS.Runtime.Projection.RuntimeProjectionOptions()),
             new FixedTimeProvider(Now));
 
         for (var index = 0; index < 300; index++)

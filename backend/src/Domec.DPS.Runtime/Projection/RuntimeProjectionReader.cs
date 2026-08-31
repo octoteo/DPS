@@ -1,13 +1,25 @@
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
+using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime.Projection;
+
+/// <summary>
+/// Single Writer 执行器已在一致性闸门内运行，不能再走加闸的读取路径
+/// （否则自我死锁）；该内部接口提供不加闸的快照读取，仅供闸门内的
+/// 执行器使用。
+/// </summary>
+internal interface IRuntimeProjectionSnapshot
+{
+    ValueTask<RuntimeProjection> GetSnapshotUnsynchronizedAsync(CancellationToken cancellationToken);
+}
 
 internal sealed class RuntimeProjectionReader(
     ICommandStore commandStore,
     IRuntimeVersionClock versionClock,
     RuntimeConsistencyGate consistencyGate,
-    TimeProvider timeProvider) : IRuntimeProjectionReader
+    IOptions<RuntimeProjectionOptions> projectionOptions,
+    TimeProvider timeProvider) : IRuntimeProjectionReader, IRuntimeProjectionSnapshot
 {
     private const int ActiveCommandSnapshotLimit = 256;
     private static readonly string[] DisabledReasons =
@@ -21,38 +33,44 @@ internal sealed class RuntimeProjectionReader(
         await consistencyGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var active = await commandStore.GetActiveAsync(
-                ActiveCommandSnapshotLimit,
-                cancellationToken).ConfigureAwait(false);
-            var disabledReasons = active.Truncated
-                ? DisabledReasons.Append(
-                    $"ActiveCommandProjectionTruncated: showing {active.Commands.Count} of {active.TotalCount}; use command reconciliation before high-risk actions.").ToArray()
-                : DisabledReasons;
-            return new RuntimeProjection(
-                versionClock.ServerEpoch,
-                versionClock.SnapshotVersion,
-                versionClock.LastStreamSequence,
-                timeProvider.GetUtcNow(),
-                "Unknown",
-                "Maintenance",
-                ServiceReady: true,
-                OperationalReady: false,
-                disabledReasons,
-                active.TotalCount,
-                active.Truncated,
-                active.Commands.Select(command => new RuntimeCommandProjection(
-                    command.Id,
-                    command.CommandType,
-                    command.Status,
-                    command.Version,
-                    command.UpdatedAt,
-                    command.CorrelationId,
-                    command.FailureCode,
-                    command.FailureDetail)).ToArray());
+            return await GetSnapshotUnsynchronizedAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             consistencyGate.Exit();
         }
+    }
+
+    public async ValueTask<RuntimeProjection> GetSnapshotUnsynchronizedAsync(CancellationToken cancellationToken)
+    {
+        var options = projectionOptions.Value;
+        var active = await commandStore.GetActiveAsync(
+            ActiveCommandSnapshotLimit,
+            cancellationToken).ConfigureAwait(false);
+        var disabledReasons = active.Truncated
+            ? DisabledReasons.Append(
+                $"ActiveCommandProjectionTruncated: showing {active.Commands.Count} of {active.TotalCount}; use command reconciliation before high-risk actions.").ToArray()
+            : DisabledReasons;
+        return new RuntimeProjection(
+            versionClock.ServerEpoch,
+            versionClock.SnapshotVersion,
+            versionClock.LastStreamSequence,
+            timeProvider.GetUtcNow(),
+            options.OperatingMode,
+            options.RuntimeState,
+            ServiceReady: true,
+            options.OperationalReady,
+            options.OperationalDisabledReasons ?? disabledReasons,
+            active.TotalCount,
+            active.Truncated,
+            active.Commands.Select(command => new RuntimeCommandProjection(
+                command.Id,
+                command.CommandType,
+                command.Status,
+                command.Version,
+                command.UpdatedAt,
+                command.CorrelationId,
+                command.FailureCode,
+                command.FailureDetail)).ToArray());
     }
 }

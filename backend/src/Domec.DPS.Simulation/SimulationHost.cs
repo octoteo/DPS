@@ -70,6 +70,7 @@ internal sealed class SimulationHost : IAsyncDisposable
                     Variables = isPlcHandshake ? OpcUaDeviceSimulator.PlcHandshakeVariables() : null,
                     BoxCount = ParseIntOverride(device.Values, "simBoxCount", 3),
                     NgEvery = ParseIntOverride(device.Values, "simNgEvery", 0),
+                    ScriptStartDelayMs = ParseIntOverride(device.Values, "simStartDelayMs", 0),
                 };
                 var simulator = await OpcUaDeviceSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);
                 _devices.Add(new SimulatedDevice(device.Id, device.Type, simulator));
@@ -105,6 +106,7 @@ internal sealed class SimulationHost : IAsyncDisposable
                     Port = device.Port ?? 0,
                     Preset = ParsePreset(device.Preset),
                     PushIntervalMs = device.PushIntervalMs ?? 0,
+                    NgEvery = ParseIntOverride(device.Values, "simNgEvery", 0),
                     InitialValues = device.Values ?? new Dictionary<string, System.Text.Json.JsonElement>(),
                 };
                 var simulator = await CustomTcpDeviceSimulator.StartAsync(options, _logger, cancellationToken).ConfigureAwait(false);

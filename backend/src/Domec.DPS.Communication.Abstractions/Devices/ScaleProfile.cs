@@ -37,7 +37,8 @@ public static class ScaleProfile
         public static readonly DeviceOperation<Unit, double> Read = new(ProfileId, "Operation.Read");
 
         /// <summary>读取稳定重量（等待示值稳定）。</summary>
-        public static readonly DeviceOperation<Unit, double> ReadStable = new(ProfileId, "Operation.ReadStable");
+        /// <summary>稳定读数；请求负载为箱条码（NG 注入与现场秤按箱判定用）。</summary>
+        public static readonly DeviceOperation<string, double> ReadStable = new(ProfileId, "Operation.ReadStable");
 
         public static readonly DeviceOperation<Unit, Unit> Zero = new(ProfileId, "Operation.Zero");
 
@@ -59,7 +60,7 @@ public static class ScaleProfile
         ],
         [
             new DeviceOperationDefinition("Operation.Read", typeof(Unit), typeof(double)),
-            new DeviceOperationDefinition("Operation.ReadStable", typeof(Unit), typeof(double)),
+            new DeviceOperationDefinition("Operation.ReadStable", typeof(string), typeof(double)),
             new DeviceOperationDefinition("Operation.Zero", typeof(Unit), typeof(Unit)),
             new DeviceOperationDefinition("Operation.Tare", typeof(Unit), typeof(Unit)),
             new DeviceOperationDefinition("Operation.ClearTare", typeof(Unit), typeof(Unit)),

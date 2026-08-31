@@ -30,6 +30,12 @@ internal sealed class InspectionOrchestrationWorker(
 
     private PendingRoutingRequest? _pendingRoutingRequest;
 
+    /// <summary>在途 QR 触发的起拍时刻（15 秒读不到结果即放弃，fail-closed）。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTimeOffset> _pollStartedAt = new();
+
+    /// <summary>信号路径读取选项：强制 Fresh Read（CacheOnly 会读到订阅缓存的上一箱旧值）。</summary>
+    private static readonly DeviceIoOptions FreshReadOptions = new() { ReadMode = ReadMode.RequireFresh };
+
     private sealed record PendingRoutingRequest(long Seq, string Barcode);
 
     private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
@@ -62,10 +68,11 @@ internal sealed class InspectionOrchestrationWorker(
         }
 
         var plcTask = ObservePlcAsync(deviceIo, stoppingToken);
-        var cameraTask = ObserveCameraAsync(deviceIo, stoppingToken);
+        var qrPollTask = PollQrCameraAsync(deviceIo, stoppingToken);
+        var routingPollTask = PollRoutingCameraAsync(deviceIo, stoppingToken);
         try
         {
-            await Task.WhenAll(plcTask, cameraTask).ConfigureAwait(false);
+            await Task.WhenAll(plcTask, qrPollTask, routingPollTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -108,17 +115,27 @@ internal sealed class InspectionOrchestrationWorker(
         {
             if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
             {
-                // CAM-01（QR）与 CAM-02（Routing）共用 Trigger 操作，以载荷字段区分归属。
-                var payload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
-                if (payload is { QrReqSeq: >= 0 })
+                // CAM-01（QR）与 CAM-02（Routing）共用 Trigger 操作，以载荷字段
+                // 区分归属：必须按"属性是否存在"判别——反序列化后 QrReqSeq 缺省
+                // 为 0，`>= 0` 判别会把路由触发误判为 QR 触发（seq 0）。
+                using var document = JsonDocument.Parse(dispatch.PayloadJson);
+                if (document.RootElement.TryGetProperty("qrReqSeq", out _))
                 {
-                    _pendingQrReqSeq = payload.QrReqSeq;
+                    var qrPayload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
+                    if (qrPayload is { QrReqSeq: >= 0 })
+                    {
+                        _pollStartedAt[qrPayload.QrReqSeq] = DateTimeOffset.UtcNow;
+                        _pendingQrReqSeq = qrPayload.QrReqSeq;
+                    }
                     return;
                 }
-                var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
-                if (routingPayload is { RoutingReqSeq: >= 0 } && !string.IsNullOrWhiteSpace(routingPayload.Barcode))
+                if (document.RootElement.TryGetProperty("routingReqSeq", out _))
                 {
-                    _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode);
+                    var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
+                    if (routingPayload is { RoutingReqSeq: >= 0 } && !string.IsNullOrWhiteSpace(routingPayload.Barcode))
+                    {
+                        _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode);
+                    }
                 }
                 return;
             }
@@ -136,49 +153,49 @@ internal sealed class InspectionOrchestrationWorker(
     private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var plc = new DeviceId(options.Value.PlcDeviceId);
-        var qrReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.QrReqSeq, stoppingToken).ConfigureAwait(false);
+        var qrReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.QrReqSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (qrReqSeq.Value is long qrSeq && qrSeq >= 0 && qrReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitSignalAsync(new InspectionSignalIntent(InspectionSignalKinds.QrRequest, qrSeq), stoppingToken).ConfigureAwait(false);
         }
 
-        var scaleReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleReqSeq, stoppingToken).ConfigureAwait(false);
+        var scaleReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleReqSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (scaleReqSeq.Value is long scaleSeq && scaleSeq >= 0 && scaleReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitScaleRequestSignalAsync(deviceIo, plc, scaleSeq, stoppingToken).ConfigureAwait(false);
         }
 
-        var doneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneSeq, stoppingToken).ConfigureAwait(false);
+        var doneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (doneSeq.Value is long done && done >= 0 && doneSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitCompletionEvidenceSignalAsync(deviceIo, plc, done, stoppingToken).ConfigureAwait(false);
         }
 
-        var routingReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingReqSeq, stoppingToken).ConfigureAwait(false);
+        var routingReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingReqSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (routingReqSeq.Value is long routingSeq && routingSeq >= 0 && routingReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitRoutingRequestSignalAsync(deviceIo, plc, routingSeq, stoppingToken).ConfigureAwait(false);
         }
 
-        var routingDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneSeq, stoppingToken).ConfigureAwait(false);
+        var routingDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (routingDoneSeq.Value is long routingDone && routingDone >= 0 && routingDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitRoutingCompletionSignalAsync(deviceIo, plc, routingDone, stoppingToken).ConfigureAwait(false);
         }
 
-        var pickReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickReqSeq, stoppingToken).ConfigureAwait(false);
+        var pickReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickReqSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (pickReqSeq.Value is long pickReq && pickReq >= 0 && pickReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitPickRequestSignalAsync(deviceIo, plc, pickReq, stoppingToken).ConfigureAwait(false);
         }
 
-        var pickDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneSeq, stoppingToken).ConfigureAwait(false);
+        var pickDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (pickDoneSeq.Value is long pickDone && pickDone >= 0 && pickDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitRobotDoneSignalAsync(deviceIo, plc, pickDone, InspectionSignalKinds.PickDone, stoppingToken).ConfigureAwait(false);
         }
 
-        var placeDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PlaceDoneSeq, stoppingToken).ConfigureAwait(false);
+        var placeDoneSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PlaceDoneSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (placeDoneSeq.Value is long placeDone && placeDone >= 0 && placeDoneSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
             await SubmitRobotDoneSignalAsync(deviceIo, plc, placeDone, InspectionSignalKinds.PlaceDone, stoppingToken).ConfigureAwait(false);
@@ -201,16 +218,16 @@ internal sealed class InspectionOrchestrationWorker(
             PlcHandshakeProfile.Inspection.PlaceAcceptedSeq.Key,
             PlcHandshakeProfile.Inspection.PlaceDoneSeq.Key,
         };
-        var lastQrSeq = -1L;
-        var lastScaleSeq = -1L;
-        var lastDoneSeq = -1L;
-        var lastRoutingSeq = -1L;
-        var lastRoutingDoneSeq = -1L;
-        var lastPickReqSeq = -1L;
-        var lastPickAcceptedSeq = -1L;
-        var lastPickDoneSeq = -1L;
-        var lastPlaceAcceptedSeq = -1L;
-        var lastPlaceDoneSeq = -1L;
+        var lastQrSeq = 0L;
+        var lastScaleSeq = 0L;
+        var lastDoneSeq = 0L;
+        var lastRoutingSeq = 0L;
+        var lastRoutingDoneSeq = 0L;
+        var lastPickReqSeq = 0L;
+        var lastPickAcceptedSeq = 0L;
+        var lastPickDoneSeq = 0L;
+        var lastPlaceAcceptedSeq = 0L;
+        var lastPlaceDoneSeq = 0L;
         await foreach (var change in deviceIo.ObserveAsync(plc, keys, stoppingToken).ConfigureAwait(false))
         {
             var value = ToLong(change.Value);
@@ -266,63 +283,97 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
-    private async Task ObserveCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
-    {
-        var tasks = new[]
-        {
-            ObserveQrCameraAsync(deviceIo, stoppingToken),
-            ObserveRoutingCameraAsync(deviceIo, stoppingToken),
-        };
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-    }
-
-    private async Task ObserveQrCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    /// <summary>
+    /// 读码结果主动轮询：触发派发成功后主动读取 CAM-01 的 Data.LastCode
+    /// （请求-响应语义，等同真实相机取结果），不依赖订阅推送——推送在
+    /// 会话重连窗口会丢帧，导致身份链断裂。读到非空码即提交 QrResult；
+    /// 15 秒未读到放弃在途触发（fail-closed，等待下一次触发）。
+    /// </summary>
+    private async Task PollQrCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var camera = new DeviceId(options.Value.CameraDeviceId);
-        var keys = new[] { CodeReaderProfile.Data.LastCode.Key };
-        await foreach (var change in deviceIo.ObserveAsync(camera, keys, stoppingToken).ConfigureAwait(false))
+        while (!stoppingToken.IsCancellationRequested)
         {
             var pendingSeq = _pendingQrReqSeq;
             if (pendingSeq is null)
             {
-                // 无在途触发的读码变化视为孤儿信号，不建立身份。
+                await Task.Delay(150, stoppingToken).ConfigureAwait(false);
                 continue;
             }
-            _pendingQrReqSeq = null;
-            var code = change.Value as string;
-            await SubmitSignalAsync(new InspectionSignalIntent(
-                InspectionSignalKinds.QrResult,
-                pendingSeq.Value,
-                Code: code,
-                Quality: change.Quality.ToString(),
-                Freshness: change.Freshness.ToString(),
-                SourceTimestamp: change.SourceTimestamp,
-                ObservedAt: change.ReceivedAt), stoppingToken).ConfigureAwait(false);
+            try
+            {
+                var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var code = read.Value as string;
+                if (!string.IsNullOrWhiteSpace(code))
+                {
+                    _pendingQrReqSeq = null;
+                    await SubmitSignalAsync(new InspectionSignalIntent(
+                        InspectionSignalKinds.QrResult,
+                        pendingSeq.Value,
+                        Code: code,
+                        Quality: read.Quality.ToString(),
+                        Freshness: read.Freshness.ToString(),
+                        SourceTimestamp: read.SourceTimestamp,
+                        ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                RuntimeLog.InspectionOrchestrationRetry(logger, $"qr-poll seq {pendingSeq.Value}", exception);
+            }
+            if (_pendingQrReqSeq == pendingSeq && _pollStartedAt.TryGetValue(pendingSeq.Value, out var started) &&
+                DateTimeOffset.UtcNow - started > TimeSpan.FromSeconds(15))
+            {
+                _pollStartedAt.TryRemove(pendingSeq.Value, out _);
+                _pendingQrReqSeq = null;
+            }
+            await Task.Delay(200, stoppingToken).ConfigureAwait(false);
         }
     }
 
-    private async Task ObserveRoutingCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    /// <summary>S2 读码结果轮询：与 QR 同型，读到码即提交 RoutingResult（Seq 幂等）。</summary>
+    private async Task PollRoutingCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var camera = new DeviceId(options.Value.RoutingCameraDeviceId);
-        var keys = new[] { CodeReaderProfile.Data.LastCode.Key };
-        await foreach (var change in deviceIo.ObserveAsync(camera, keys, stoppingToken).ConfigureAwait(false))
+        while (!stoppingToken.IsCancellationRequested)
         {
             var pending = _pendingRoutingRequest;
             if (pending is null)
             {
-                // 无在途 S2 触发的读码变化视为孤儿信号，不产生路由事实。
+                await Task.Delay(150, stoppingToken).ConfigureAwait(false);
                 continue;
             }
-            _pendingRoutingRequest = null;
-            await SubmitSignalAsync(new InspectionSignalIntent(
-                InspectionSignalKinds.RoutingResult,
-                pending.Seq,
-                Barcode: pending.Barcode,
-                Code: change.Value as string,
-                Quality: change.Quality.ToString(),
-                Freshness: change.Freshness.ToString(),
-                SourceTimestamp: change.SourceTimestamp,
-                ObservedAt: change.ReceivedAt), stoppingToken).ConfigureAwait(false);
+            try
+            {
+                var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var code = read.Value as string;
+                if (!string.IsNullOrWhiteSpace(code))
+                {
+                    _pendingRoutingRequest = null;
+                    await SubmitSignalAsync(new InspectionSignalIntent(
+                        InspectionSignalKinds.RoutingResult,
+                        pending.Seq,
+                        Barcode: pending.Barcode,
+                        Code: code,
+                        Quality: read.Quality.ToString(),
+                        Freshness: read.Freshness.ToString(),
+                        SourceTimestamp: read.SourceTimestamp,
+                        ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                RuntimeLog.InspectionOrchestrationRetry(logger, $"routing-poll seq {pending.Seq}", exception);
+            }
+            await Task.Delay(200, stoppingToken).ConfigureAwait(false);
         }
     }
 
@@ -332,7 +383,7 @@ internal sealed class InspectionOrchestrationWorker(
         long routingReqSeq,
         CancellationToken stoppingToken)
     {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingBarcode, stoppingToken).ConfigureAwait(false);
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.RoutingRequest,
@@ -346,7 +397,7 @@ internal sealed class InspectionOrchestrationWorker(
         long routingDoneSeq,
         CancellationToken stoppingToken)
     {
-        var routeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneRoute, stoppingToken).ConfigureAwait(false);
+        var routeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneRoute, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.RoutingCompletionEvidence,
             routingDoneSeq,
@@ -359,8 +410,8 @@ internal sealed class InspectionOrchestrationWorker(
         long pickReqSeq,
         CancellationToken stoppingToken)
     {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickBarcode, stoppingToken).ConfigureAwait(false);
-        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.PickRequest,
             pickReqSeq,
@@ -376,7 +427,7 @@ internal sealed class InspectionOrchestrationWorker(
         DevicePoint<string> areaPoint,
         CancellationToken stoppingToken)
     {
-        var areaValue = await deviceIo.ReadAsync(plc, areaPoint, stoppingToken).ConfigureAwait(false);
+        var areaValue = await deviceIo.ReadAsync(plc, areaPoint, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             kind,
             seq,
@@ -390,8 +441,8 @@ internal sealed class InspectionOrchestrationWorker(
         string kind,
         CancellationToken stoppingToken)
     {
-        var resultValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneResult, stoppingToken).ConfigureAwait(false);
-        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, stoppingToken).ConfigureAwait(false);
+        var resultValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickDoneResult, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+        var areaValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.PickArea, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             kind,
             seq,
@@ -405,7 +456,7 @@ internal sealed class InspectionOrchestrationWorker(
         long scaleReqSeq,
         CancellationToken stoppingToken)
     {
-        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleBarcode, stoppingToken).ConfigureAwait(false);
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         var barcode = barcodeValue.Quality is Domain.Devices.DeviceQuality.Good ? barcodeValue.Value : null;
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.ScaleRequest,
@@ -419,7 +470,7 @@ internal sealed class InspectionOrchestrationWorker(
         long doneSeq,
         CancellationToken stoppingToken)
     {
-        var decisionValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneDecision, stoppingToken).ConfigureAwait(false);
+        var decisionValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneDecision, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.CompletionEvidence,
             doneSeq,
@@ -438,9 +489,9 @@ internal sealed class InspectionOrchestrationWorker(
             return;
         }
         var scale = new DeviceId(options.Value.ScaleDeviceId);
-        var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, cancellationToken).ConfigureAwait(false);
-        var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, cancellationToken).ConfigureAwait(false);
-        var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, cancellationToken).ConfigureAwait(false);
+        var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.ScaleResult,
             payload.ScaleReqSeq,

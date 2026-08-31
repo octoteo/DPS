@@ -55,6 +55,9 @@ public sealed class OpcUaDeviceSimulatorOptions
 
     /// <summary>每 N 箱注入一次 NG（0 = 不注入）。</summary>
     public int NgEvery { get; init; }
+
+    /// <summary>PlcHandshake 剧本启动延迟毫秒（等待客户端订阅就绪，0 = 不等待）。</summary>
+    public int ScriptStartDelayMs { get; init; }
 }
 
 /// <summary>
@@ -104,6 +107,9 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
     /// <summary>地址空间 NodeManager（变量读写/质量注入入口）。</summary>
     public SimulationNodeManager? NodeManager { get; private set; }
+
+    /// <summary>SDK 服务端内部接口（会话计数探测用）。</summary>
+    internal volatile IServerInternal? ServerInternal;
 
     /// <summary>启动 OPC UA Server（自签证书 + 自动信任客户端）。</summary>
     public static async Task<OpcUaDeviceSimulator> StartAsync(
@@ -310,6 +316,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         {
             var nodeManager = new SimulationNodeManager(server, configuration, _owner);
             _owner.NodeManager = nodeManager;
+            _owner.ServerInternal = server;
             return new MasterNodeManager(server, configuration, "DomecSimulation", [nodeManager]);
         }
     }
@@ -403,7 +410,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         new("Response.PlaceTaskSeq", BuiltInType.Int64, 0L, Writable: true),
         new("Response.PlaceTaskStationId", BuiltInType.String, string.Empty, Writable: true),
         new("Response.PlaceTaskRoute", BuiltInType.String, string.Empty, Writable: true),
-        new("Response.PlaceTaskPlacement", BuiltInType.Int64, 0L, Writable: true),
+        new("Response.PlaceTaskPlacement", BuiltInType.String, string.Empty, Writable: true),
     ];
 
     /// <summary>
@@ -418,6 +425,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs));
 
         await WaitForReadyAsync().ConfigureAwait(false);
+        if (_options.ScriptStartDelayMs > 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(_options.ScriptStartDelayMs), _cts.Token).ConfigureAwait(false);
+        }
+        await WaitForClientSessionAsync().ConfigureAwait(false);
 
         for (var box = 1; box <= boxTotal && !_cts.IsCancellationRequested; box++)
         {
@@ -429,13 +441,18 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 var manager = NodeManager ?? throw new InvalidOperationException("simulator not started");
                 var seq = (long)box;
 
+                // S1 读码到位 → 服务器触发 CAM-01 并回写 QrResultSeq。
+                // 回写等待采用"差值"语义：先快照当前回写序号，再发请求，
+                // 等序号前进（启动期孤儿拒绝的旧回写不会误满足等待）。
                 manager.SetVariable("Inspection.QrReqSeq", seq);
-                await Task.Delay(stepDelay * 2, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
 
+                // 称重到位 → 服务器回写 WeightResultSeq。
                 manager.SetVariable("Inspection.ScaleReqSeq", seq);
                 manager.SetVariable("Inspection.ScaleBarcode", barcode);
-                await Task.Delay(stepDelay * 2, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
 
+                // 完成判决证据 → 服务器无独立回写（ NG 箱在重量判定已回写 Ng）。
                 manager.SetVariable("Inspection.DoneSeq", seq);
                 manager.SetVariable("Inspection.DoneDecision", isNg ? "Ng" : "Continue");
                 if (isNg)
@@ -445,17 +462,23 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 }
 
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+
+                // S2 路由请求 → 服务器回写 RoutingResultSeq + Route。
                 manager.SetVariable("Inspection.RoutingReqSeq", seq);
                 manager.SetVariable("Inspection.RoutingBarcode", barcode);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                // 路由以 DPS 判定的committed route 为准（写回变量），不预判。
+                var committedRoute = ToText(manager.GetVariableValue("Response.RoutingRoute"));
                 manager.SetVariable("Inspection.RoutingDoneSeq", seq);
-                manager.SetVariable("Inspection.RoutingDoneRoute", route);
+                manager.SetVariable("Inspection.RoutingDoneRoute", committedRoute);
 
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+
+                // 桁架取箱 → PickTask 写回 → PickAcceptedSeq → PickDoneSeq。
                 manager.SetVariable("Inspection.PickReqSeq", seq);
                 manager.SetVariable("Inspection.PickBarcode", barcode);
-                manager.SetVariable("Inspection.PickArea", route);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                manager.SetVariable("Inspection.PickArea", committedRoute);
+                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", stepDelay, _cts.Token).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickAcceptedSeq", seq);
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickDoneSeq", seq);
@@ -466,7 +489,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PlaceDoneSeq", seq);
                 manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
-                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({route})");
+                SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({committedRoute})");
             }
             catch (OperationCanceledException)
             {
@@ -478,6 +501,31 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// 等待服务器回写序号相对快照前进（真握手：PLC 记住发请求前的回写序号，
+    /// 只认"新到"的回写，启动期孤儿拒绝的旧回写不会误满足等待）。
+    /// 每步最长 30 秒，超时按当前值放行（仿真不无限阻塞）。
+    /// </summary>
+    private async Task WaitWriteBackAdvanceAsync(
+        SimulationNodeManager manager,
+        string variable,
+        TimeSpan pollInterval,
+        CancellationToken cancellationToken)
+    {
+        var before = ToSeq(manager.GetVariableValue(variable));
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline && !_cts.IsCancellationRequested)
+        {
+            var current = ToSeq(manager.GetVariableValue(variable));
+            if (current > before)
+            {
+                return;
+            }
+            await Task.Delay(pollInterval, cancellationToken).ConfigureAwait(false);
+        }
+        SimulationLog.OpcUaScript(_logger, DeviceId, $"write-back {variable} 未前进（快照 {before}），超时放行");
     }
 
     private static long ToSeq(object? value) =>
@@ -510,6 +558,34 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         while (NodeManager is null && !_cts.IsCancellationRequested)
         {
             await Task.Delay(100, _cts.Token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// PlcHandshake 剧本专用：等待第一个客户端会话建立后再起跑（避免剧本
+    /// 在客户端订阅建立前起跑导致序号变化全部丢失），会话建立后再宽限 2 秒。
+    /// </summary>
+    private async Task WaitForClientSessionAsync()
+    {
+        SimulationLog.OpcUaScript(_logger, DeviceId, "等待客户端会话（无超时，Ctrl+C 退出）");
+        while (!_cts.IsCancellationRequested)
+        {
+            int? sessionCount = null;
+            try
+            {
+                sessionCount = ServerInternal?.SessionManager?.GetSessions()?.Count;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                SimulationLog.OpcUaScript(_logger, DeviceId, $"会话探测异常：{exception.Message}");
+            }
+            if (sessionCount is > 0)
+            {
+                await Task.Delay(2000, _cts.Token).ConfigureAwait(false);
+                SimulationLog.OpcUaScript(_logger, DeviceId, "检测到客户端会话，剧本起跑");
+                return;
+            }
+            await Task.Delay(250, _cts.Token).ConfigureAwait(false);
         }
     }
 

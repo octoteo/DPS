@@ -92,6 +92,9 @@ internal static partial class SimulationLog
     [LoggerMessage(5043, LogLevel.Information, "OpcUa 剧本 device={deviceId} {message}")]
     public static partial void OpcUaScript(ILogger logger, string deviceId, string message);
 
+    [LoggerMessage(5044, LogLevel.Information, "CustomTcp NG 注入 device={deviceId} boxSeq={boxSeq}（重量偏离标称，由 DPS 判定阻断）")]
+    public static partial void CustomTcpNgInjected(ILogger logger, string deviceId, long boxSeq);
+
     [LoggerMessage(5041, LogLevel.Warning, "OpcUa 模拟器已停止（模拟断连）device={deviceId} endpoint={endpointUrl}")]
     public static partial void OpcUaStopped(ILogger logger, string deviceId, string endpointUrl);
 

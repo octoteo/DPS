@@ -42,6 +42,9 @@ public sealed class CustomTcpDeviceSimulatorOptions
     /// <summary>点位初值（source → JSON 值），覆盖预置默认。</summary>
     public IReadOnlyDictionary<string, JsonElement> InitialValues { get; init; } =
         new Dictionary<string, JsonElement>();
+
+    /// <summary>每 N 箱注入一次 NG 重量（0 = 不注入）；条码序号命中周期时秤读数严重偏离标称。</summary>
+    public int NgEvery { get; init; }
 }
 
 /// <summary>
@@ -79,6 +82,12 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     private volatile bool _stickyPushNextReply;
     private int _disposed;
     private int _codeSequence;
+
+    /// <summary>最近一次 QR 触发的请求序号（同序号重试不递增读码计数器）。</summary>
+    private long _lastQrTriggerSeq;
+
+    /// <summary>NG 注入周期（来自 options.NgEvery）。</summary>
+    private int NgEveryBox => _options.NgEvery;
     private double _scaleTargetWeight = 25.0;
 
     private CustomTcpDeviceSimulator(CustomTcpDeviceSimulatorOptions options, ILogger logger)
@@ -90,6 +99,13 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         foreach (var (source, value) in options.InitialValues)
         {
             _values[source] = JsonElementToValue(value);
+            if (_options.Preset == CustomTcpPreset.Scale &&
+                source == "Data.Weight" &&
+                JsonElementToValue(value) is double target)
+            {
+                // 配置的初始秤值即目标重量（推送/读数抖动围绕它合成）。
+                _scaleTargetWeight = target;
+            }
         }
     }
 
@@ -260,6 +276,52 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             {
                 case (CustomTcpPreset.CodeReader, "trigger"):
                 {
+                    // 请求回显语义：payload 携带 barcode（CAM-02 路由触发）时
+                    // 直接回读该条码（重触发幂等，NG 跳箱不串号）；无 barcode
+                    // 的 QR 触发按 qrReqSeq 去重——同序号重试不递增计数器，
+                    // 保证重派发不会让读码序号脱离 PLC 箱号。
+                    // 注意：派发器把整个 dispatch 对象序列化为请求体，业务载荷
+                    // 嵌在 payloadJson 字符串里，需要解包后判别。
+                    string? echoedBarcode = null;
+                    long? qrSeq = null;
+                    // 触发请求为标量条码字符串（typed Operation<string, Unit>）。
+                    if (payload is { } scalar && scalar.ValueKind == JsonValueKind.String)
+                    {
+                        echoedBarcode = scalar.GetString();
+                    }
+                    var businessPayload = TryUnwrapBusinessPayload(payload);
+                    if (businessPayload is { } element && element.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var property in element.EnumerateObject())
+                        {
+                            if (property.Name.Equals("barcode", StringComparison.OrdinalIgnoreCase) &&
+                                property.Value.ValueKind == JsonValueKind.String)
+                            {
+                                echoedBarcode = property.Value.GetString();
+                            }
+                            else if (property.Name.Equals("qrReqSeq", StringComparison.OrdinalIgnoreCase) &&
+                                property.Value.ValueKind == JsonValueKind.Number &&
+                                property.Value.TryGetInt64(out var parsedSeq))
+                            {
+                                qrSeq = parsedSeq;
+                            }
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(echoedBarcode))
+                    {
+                        _values["Data.LastCode"] = echoedBarcode;
+                        _values["Data.LastReadTime"] = DateTimeOffset.UtcNow;
+                        return echoedBarcode;
+                    }
+                    if (qrSeq is not null && qrSeq <= _lastQrTriggerSeq)
+                    {
+                        // 同序号重试：回读当前码，不递增。
+                        return _values.TryGetValue("Data.LastCode", out var current) ? current : null;
+                    }
+                    if (qrSeq is not null)
+                    {
+                        _lastQrTriggerSeq = qrSeq.Value;
+                    }
                     var sequence = ++_codeSequence;
                     var code = $"DPS{sequence:D6}";
                     _values["Data.LastCode"] = code;
@@ -289,8 +351,15 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                 case (CustomTcpPreset.Scale, "readStable"):
                 {
                     // 模拟多次采样收敛：返回目标重量 ± 小噪声并置稳定。
+                    // NG 注入（R13）：barcode 序号命中 simNgEvery 周期时返回
+                    // 严重偏离标称的重量，由 DPS 重量判定 fail-closed 阻断该箱。
                     _values["Status.Stable"] = true;
                     var weight = Math.Round(_scaleTargetWeight + ((_random.NextDouble() * 2) - 1) * 0.01, 3);
+                    if (NgEveryBox > 0 && TryExtractBarcodeSeq(payload) is { } boxSeq && boxSeq % NgEveryBox == 0)
+                    {
+                        weight = Math.Round(_scaleTargetWeight * 4, 3);
+                        SimulationLog.CustomTcpNgInjected(_logger, DeviceId, boxSeq);
+                    }
                     _values["Data.Weight"] = weight;
                     return weight;
                 }
@@ -321,6 +390,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     /// <summary>推送剧本周期：产生主数据点变化并推送给全部会话。</summary>
     private async Task PushLoopAsync(TimeSpan period, CancellationToken cancellationToken)
     {
+        var lastPushedStable = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -332,17 +402,21 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                 return;
             }
 
+            // 镜像推送：无条件推送当前值（读码器不在此递增序号，序号只由
+            // trigger 产生）。订阅方可能晚于值变化建立（会话重连/启动次序），
+            // edge-trigger 会永久丢帧；重复推送由服务端 seq 游标幂等去重。
             string source;
             string valueJson;
             lock (_scriptGate)
             {
                 if (_options.Preset == CustomTcpPreset.CodeReader)
                 {
-                    var sequence = ++_codeSequence;
-                    var code = $"DPS{sequence:D6}";
-                    _values["Data.LastCode"] = code;
+                    if (!_values.TryGetValue("Data.LastCode", out var codeValue) || codeValue is not string current || current.Length == 0)
+                    {
+                        continue;
+                    }
                     source = "Data.LastCode";
-                    valueJson = JsonSerializer.Serialize(code);
+                    valueJson = JsonSerializer.Serialize(current);
                 }
                 else
                 {
@@ -354,9 +428,32 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             }
 
             var frame = Encoding.UTF8.GetBytes($"{{\"cmd\":\"{source}\",\"payload\":{{\"value\":{valueJson}}}}}\n");
+            var frames = new List<byte[]>();
+            if (_options.Preset == CustomTcpPreset.Scale)
+            {
+                // 稳定标志仅在变化时补推一帧（readStable 后 true，zero 后 false）。
+                bool stable;
+                bool stableChanged;
+                lock (_scriptGate)
+                {
+                    stable = _values.TryGetValue("Status.Stable", out var stableValue) && stableValue is true;
+                    stableChanged = stable != lastPushedStable;
+                    lastPushedStable = stable;
+                }
+                if (stableChanged)
+                {
+                    var stableFrame = Encoding.UTF8.GetBytes(
+                        $"{{\"cmd\":\"Status.Stable\",\"payload\":{{\"value\":{(stable ? "true" : "false")}}}}}\n");
+                    frames.Add(stableFrame);
+                }
+            }
+            frames.Add(frame);
             foreach (var (_, session) in _sessions)
             {
-                await session.SendRawAsync(frame, CancellationToken.None).ConfigureAwait(false);
+                foreach (var f in frames)
+                {
+                    await session.SendRawAsync(f, CancellationToken.None).ConfigureAwait(false);
+                }
             }
         }
     }
@@ -708,6 +805,67 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         JsonValueKind.String => element.GetString(),
         _ => element.Clone(),
     };
+
+    /// <summary>解包派发请求：派发器把整个 dispatch 对象序列化为请求体，
+    /// 业务载荷嵌在 payloadJson 字符串属性里；无该属性时返回原 payload。</summary>
+    private static JsonElement? TryUnwrapBusinessPayload(JsonElement? payload)
+    {
+        if (payload is not { } element || element.ValueKind != JsonValueKind.Object)
+        {
+            return payload;
+        }
+        foreach (var property in element.EnumerateObject())
+        {
+            if (property.Name.Equals("payloadJson", StringComparison.OrdinalIgnoreCase) &&
+                property.Value.ValueKind == JsonValueKind.String)
+            {
+                try
+                {
+                    return JsonDocument.Parse(property.Value.GetString()!).RootElement.Clone();
+                }
+                catch (JsonException)
+                {
+                    return payload;
+                }
+            }
+        }
+        return payload;
+    }
+
+    /// <summary>从 readStable 请求载荷中解析条码序号（DPS000004 → 4）；载荷可能是
+    /// 业务对象或嵌套 payloadJson 的派发对象（与 trigger 相同的包装规则）。</summary>
+    private static long? TryExtractBarcodeSeq(JsonElement? payload)
+    {
+        // typed ReadStable：请求即条码字符串。
+        if (payload is { } scalar && scalar.ValueKind == JsonValueKind.String)
+        {
+            return ParseBarcodeSeq(scalar.GetString());
+        }
+        var element = TryUnwrapBusinessPayload(payload);
+        if (element is not { } e || e.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        foreach (var property in e.EnumerateObject())
+        {
+            if (property.Name.Equals("barcode", StringComparison.OrdinalIgnoreCase) &&
+                property.Value.ValueKind == JsonValueKind.String)
+            {
+                return ParseBarcodeSeq(property.Value.GetString());
+            }
+        }
+        return null;
+    }
+
+    private static long? ParseBarcodeSeq(string? text)
+    {
+        if (!string.IsNullOrEmpty(text) && text.Length >= 9 && text.StartsWith("DPS", StringComparison.Ordinal) &&
+            long.TryParse(text.AsSpan(3), out var seq))
+        {
+            return seq;
+        }
+        return null;
+    }
 
     private static string? ExtractValueText(JsonElement? payload)
     {

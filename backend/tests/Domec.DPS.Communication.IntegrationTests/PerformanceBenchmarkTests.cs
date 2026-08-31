@@ -198,7 +198,7 @@ public sealed class PerformanceBenchmarkTests : IAsyncLifetime
         for (var index = 0; index < InvokeSamples; index++)
         {
             var watch = Stopwatch.StartNew();
-            var result = await _host.Io.InvokeAsync(cam, CodeReaderProfile.Operation.Trigger, new Unit(), context);
+            var result = await _host.Io.InvokeAsync(cam, CodeReaderProfile.Operation.Trigger, string.Empty, context);
             watch.Stop();
             Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, result.TransportStatus);
             invokeLatencies.Add(watch.Elapsed.TotalMilliseconds);

@@ -124,7 +124,7 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
 
         // ---- Application 调用代码：切换前后一字不改（文档 #59 验收口径） ----
         async Task<DeviceInvokeResult<Unit>> TriggerAsync() =>
-            await _host.Io.InvokeAsync(cam, CodeReaderProfile.Operation.Trigger, new Unit(), context);
+            await _host.Io.InvokeAsync(cam, CodeReaderProfile.Operation.Trigger, string.Empty, context);
 
         async Task<DeviceValue<string>> ReadLastCodeAsync() =>
             await _host.Io.ReadAsync(cam, CodeReaderProfile.Data.LastCode);

@@ -5,6 +5,7 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Capabilities;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Recipes;
 
 namespace Domec.DPS.Runtime.Commands;
@@ -12,7 +13,7 @@ namespace Domec.DPS.Runtime.Commands;
 internal sealed class CapabilityActivateCommandExecutor(
     ICapabilityRepository repository,
     ICommandStore commandStore,
-    IRuntimeProjectionReader projectionReader,
+    IRuntimeProjectionSnapshot projectionSnapshot,
     RecipeDependencyInvalidationPlanner recipeInvalidationPlanner,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
@@ -68,7 +69,7 @@ internal sealed class CapabilityActivateCommandExecutor(
         Guid commandId,
         CancellationToken cancellationToken)
     {
-        var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var projection = await projectionSnapshot.GetSnapshotUnsynchronizedAsync(cancellationToken).ConfigureAwait(false);
         if (!string.Equals(projection.OperatingMode, "Manual", StringComparison.Ordinal))
             throw new DomainRuleException("OperatingModeNotAllowed",
                 $"Capability activation requires Manual mode, but current mode is '{projection.OperatingMode}'.");

@@ -50,6 +50,12 @@ internal static class Program
             await using var host = await SimulationHost.StartAsync(configuration, logger, shutdown.Token)
                 .ConfigureAwait(false);
             WriteLog("Started", $"{configuration.Devices.Count} simulated devices from {configPath} in {stopwatch.ElapsedMilliseconds}ms.");
+            if (args.Contains("--headless", StringComparer.OrdinalIgnoreCase))
+            {
+                // 后台/服务化启动（stdin 不是交互控制台）：不读控制台，
+                // 仅 Ctrl+C / kill 触发停机。
+                await Task.Delay(Timeout.Infinite, shutdown.Token).ConfigureAwait(false);
+            }
             await host.RunConsoleAsync(shutdown.Token).ConfigureAwait(false);
             WriteLog("Stopped", "Device simulator host exited.");
             return 0;
@@ -75,7 +81,12 @@ internal static class Program
                 return Path.GetFullPath(args[index + 1]);
             }
         }
-
+        // 允许第一个位置参数直接作为配置路径（Start-Process ArgumentList 场景）。
+        var positional = args.FirstOrDefault(arg => !arg.StartsWith('-'));
+        if (positional is not null)
+        {
+            return Path.GetFullPath(positional);
+        }
         return Path.Combine(AppContext.BaseDirectory, SimulationConfiguration.DefaultFileName);
     }
 
