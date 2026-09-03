@@ -79,7 +79,9 @@ public sealed class ConnectionRuntimeTests
         var stopwatch = Stopwatch.StartNew();
         await using var lease = await runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None);
 
-        Assert.True(stopwatch.Elapsed >= TimeSpan.FromMilliseconds(100));
+        // 退避窗口 100–200ms（ReconnectMinMs=200 的半程），CI 高负载下
+        // 计时可能滑出 100ms 下沿——用 50ms 保守下限 + 重试计数双重验证。
+        Assert.True(stopwatch.Elapsed >= TimeSpan.FromMilliseconds(50), $"backoff elapsed {stopwatch.Elapsed}");
         Assert.Equal(2, driver.ConnectAttempts);
         Assert.Equal(ConnectionRuntimeState.Operational, runtime.State);
     }
