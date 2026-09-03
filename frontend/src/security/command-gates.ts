@@ -379,18 +379,11 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
-  'User.Disable': command(
-    PERMISSIONS.userManage,
-    'High',
-    'Active',
-    ALL_MODES,
-    MANUAL_ENGINEERING_STATES,
-    {
-      requiresOperationalReady: false,
-      requiresExpectedVersion: false,
-      requiresTargetStateEvidence: true,
-    },
-  ),
+  'User.Disable': command(PERMISSIONS.userManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
+    requiresOperationalReady: false,
+    requiresExpectedVersion: false,
+    requiresTargetStateEvidence: true,
+  }),
   'User.ResetPassword': highRisk(PERMISSIONS.userManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
     requiresExpectedVersion: false,
