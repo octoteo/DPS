@@ -95,7 +95,13 @@ function Write-TestReleasePackage {
         Where-Object { $_.FullName -ne $manifestPath -and $_.FullName -ne $signaturePath } |
         Sort-Object FullName |
         ForEach-Object {
-            $relative = [System.IO.Path]::GetRelativePath($Root, $_.FullName).Replace('\', '/')
+            # PS 5.1 无 [System.IO.Path]::GetRelativePath：用 Substring 手工相对化。
+            $full = $_.FullName
+            $relative = if ($full.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $full.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
+            } else {
+                $full.Replace('\', '/')
+            }
             "$(Get-Sha256Lower -Path $_.FullName)  $relative"
         }
     [System.IO.File]::WriteAllLines(
