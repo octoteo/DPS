@@ -29,6 +29,7 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations/{palletStationId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows/{barcode}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/users", out _));
         Assert.Equal(
             "#/components/schemas/CapabilitySaveDraftPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Capability.SaveDraft").GetString());

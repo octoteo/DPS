@@ -118,7 +118,7 @@ public sealed class FaultInjectionMatrixTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FT_Modbus静默丢请求_结果TimedOut或Unknown_绝不隐式成功()
+    public async Task FT_ModbusSilentDrop_ResultsTimedOutOrUnknown_NeverImplicitSuccess()
     {
         await _host.WaitForReadyAsync(CommunicationTestKit.ConveyorId);
 

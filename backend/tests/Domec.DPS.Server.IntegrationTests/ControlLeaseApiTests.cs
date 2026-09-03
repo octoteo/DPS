@@ -7,6 +7,7 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Contracts.Auth;
+using Domec.DPS.Contracts.Commands;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +21,37 @@ namespace Domec.DPS.Server.IntegrationTests;
 public sealed class ControlLeaseApiTests
 {
     private static readonly JsonSerializerOptions IntentOptions = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public async Task Http_commands_use_stable_session_terminal_identity_separate_from_correlation()
+    {
+        using var factory = CreateFactory();
+        const string userName = "terminal-trust-operator";
+        const string password = "Terminal-Trust-Passw0rd!";
+        await factory.SeedOperatorAsync(userName, password, includeProductionRead: false, includeSystemRead: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        var token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
+        Assert.NotNull(token);
+        client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(userName, password))).StatusCode);
+        token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
+        Assert.NotNull(token);
+        client.DefaultRequestHeaders.Remove(token.HeaderName);
+        client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
+
+        var first = await PostPingAsync(factory, client);
+        var second = await PostPingAsync(factory, client);
+
+        Assert.False(string.IsNullOrWhiteSpace(first.TerminalId));
+        Assert.Equal(first.TerminalId, second.TerminalId);
+        Assert.NotEqual(first.CorrelationId, second.CorrelationId);
+        Assert.NotEqual(first.CorrelationId, first.TerminalId);
+    }
 
     [Fact]
     public async Task Second_acquire_is_rejected_while_first_owner_holds_the_lease()
@@ -179,6 +211,7 @@ public sealed class ControlLeaseApiTests
                     new { target = "production-control", clientTerminalId = "forged-terminal" },
                     IntentOptions),
                 "operator-1",
+                "corr-forged-terminal",
                 "sess-owner"),
             CancellationToken.None);
         var command = await WaitForTerminalAsync(coordinator, receipt.CommandId);
@@ -254,6 +287,7 @@ public sealed class ControlLeaseApiTests
                         DateTimeOffset.UtcNow,
                         payload,
                         actor,
+                        $"corr-{Guid.NewGuid():N}",
                         sessionTerminalId),
                     CancellationToken.None);
                 break;
@@ -281,5 +315,24 @@ public sealed class ControlLeaseApiTests
             await Task.Delay(10);
         }
         throw new TimeoutException($"Command {commandId} did not reach a terminal state.");
+    }
+
+    private static async Task<ProductionCommand> PostPingAsync(
+        DpsWebApplicationFactory factory,
+        HttpClient client)
+    {
+        var commandId = Guid.NewGuid();
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.SystemPing}",
+            new CommandRequest(
+                commandId,
+                null,
+                null,
+                DateTimeOffset.UtcNow,
+                JsonSerializer.SerializeToElement(new { })));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        return await WaitForTerminalAsync(
+            factory.Services.GetRequiredService<IProductionCoordinator>(),
+            commandId);
     }
 }

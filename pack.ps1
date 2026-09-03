@@ -11,7 +11,12 @@ param(
     [string]$ContractVersion,
 
     [switch]$EngineeringSmoke,
-    [switch]$SkipSbom
+    [switch]$SkipSbom,
+    [string[]]$CompatibleSourceReleaseIds = @(),
+    [string]$SigningCertificateThumbprint,
+    [string]$TimestampServer,
+    [string]$TrustedCertificatePath,
+    [string]$SignToolPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,5 +25,10 @@ $arguments = @{
     ContractVersion = $ContractVersion
     EngineeringSmoke = $EngineeringSmoke
     SkipSbom = $SkipSbom
+    CompatibleSourceReleaseIds = $CompatibleSourceReleaseIds
+    SigningCertificateThumbprint = $SigningCertificateThumbprint
+    TimestampServer = $TimestampServer
+    TrustedCertificatePath = $TrustedCertificatePath
+    SignToolPath = $SignToolPath
 }
 & (Join-Path $PSScriptRoot 'eng/package.ps1') @arguments

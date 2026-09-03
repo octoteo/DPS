@@ -124,7 +124,7 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
         }
         catch (ModbusExceptionResponseException exception)
         {
-            return RejectResult(exception.Message);
+            return RemoteExceptionResult(exception);
         }
         catch (ModbusResponseFormatException exception)
         {
@@ -211,7 +211,7 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
         }
         catch (ModbusExceptionResponseException exception)
         {
-            return RejectResult(exception.Message);
+            return RemoteExceptionResult(exception);
         }
         catch (ModbusResponseFormatException exception)
         {
@@ -295,7 +295,7 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
             }
             catch (ModbusExceptionResponseException exception)
             {
-                return RejectResult(exception.Message);
+                return RemoteExceptionResult(exception);
             }
             catch (ModbusResponseFormatException exception)
             {
@@ -740,7 +740,26 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
         new(DeviceTransportStatus.ProtocolSucceeded, value, SourceTimestamp: null, Quality: DeviceQuality.Good);
 
     private static ProtocolOperationResult RejectResult(string protocolStatus) =>
-        new(DeviceTransportStatus.ProtocolRejected, null, protocolStatus, Quality: DeviceQuality.Bad);
+        new(
+            DeviceTransportStatus.ProtocolRejected,
+            null,
+            protocolStatus,
+            Quality: DeviceQuality.Bad,
+            FaultKind: DeviceIoFaultKind.ProtocolError);
+
+    private static ProtocolOperationResult RemoteExceptionResult(ModbusExceptionResponseException exception) =>
+        new(
+            DeviceTransportStatus.ProtocolRejected,
+            null,
+            exception.Message,
+            Quality: DeviceQuality.Bad,
+            FaultKind: exception.ExceptionCode is
+                ModbusExceptionCode.ServerDeviceFailure or
+                ModbusExceptionCode.MemoryParityError or
+                ModbusExceptionCode.GatewayPathUnavailable or
+                ModbusExceptionCode.GatewayTargetFailedToRespond
+                    ? DeviceIoFaultKind.RemoteFailed
+                    : DeviceIoFaultKind.RemoteRejected);
 
     private ProtocolOperationResult TimedOutResult() =>
         new(

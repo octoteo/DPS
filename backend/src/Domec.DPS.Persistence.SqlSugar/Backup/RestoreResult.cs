@@ -39,17 +39,30 @@ public sealed record RestoreResult
 {
     public required IReadOnlyList<RestoreCheckResult> Checks { get; init; }
 
-    /// <summary>整体是否可以进入 Operational Runtime：所有项必须 Pass 或 Warning，且无 Fail。</summary>
-    public bool OperationalReady => Checks.All(c => c.Status != RestoreCheckStatus.Fail);
+    /// <summary>
+    /// 整体是否可以进入 Operational Runtime。软件完整性通过只代表 ServiceReady；
+    /// PLC/设备或未完成事务仍待对账时，OperationalReady 必须保持 false。
+    /// </summary>
+    public bool OperationalReady => Checks
+        .SingleOrDefault(c => c.CheckName == RestoreCheckNames.OperationalReadyRecompute)
+        ?.Status == RestoreCheckStatus.Pass;
 
     /// <summary>ServiceReady 表示基础服务可用：必须 integrity/schema 通过、ReleaseId/Schema 兼容。</summary>
-    public bool ServiceReady =>
-        Checks
-            .Where(c => c.CheckName is RestoreCheckNames.DpsIntegrity
-                or RestoreCheckNames.IdentityIntegrity
-                or RestoreCheckNames.ReleaseIdCompatibility
-                or RestoreCheckNames.SchemaCompatibility)
-            .All(c => c.Status == RestoreCheckStatus.Pass);
+    public bool ServiceReady
+    {
+        get
+        {
+            string[] requiredNames =
+            [
+                RestoreCheckNames.DpsIntegrity,
+                RestoreCheckNames.IdentityIntegrity,
+                RestoreCheckNames.ReleaseIdCompatibility,
+                RestoreCheckNames.SchemaCompatibility,
+            ];
+            return requiredNames.All(name => Checks.Any(
+                check => check.CheckName == name && check.Status == RestoreCheckStatus.Pass));
+        }
+    }
 
     public IEnumerable<RestoreCheckResult> FailedChecks =>
         Checks.Where(c => c.Status == RestoreCheckStatus.Fail);

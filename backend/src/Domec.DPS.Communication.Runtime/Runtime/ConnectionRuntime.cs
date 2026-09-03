@@ -339,10 +339,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     failureCount = 0;
                 }
 
-                var delay = DeviceRuntime.ComputeBackoff(Math.Max(1, failureCount), _options);
-                await Task.Delay(delay, runToken).ConfigureAwait(false);
                 lock (_gate)
                 {
+                    // The completed signal belongs to this physical connection attempt.  Keeping it
+                    // published during backoff lets the same logical caller observe and count one
+                    // failure repeatedly.  Rearm before the next attempt so new Acquire calls wait
+                    // for fresh evidence instead of replaying a stale failure.
                     _lastConnectionError = null;
                     if (_connectedSignal.Task.IsCompleted)
                     {
@@ -350,6 +352,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                             TaskCreationOptions.RunContinuationsAsynchronously);
                     }
                 }
+
+                var delay = DeviceRuntime.ComputeBackoff(Math.Max(1, failureCount), _options);
+                await Task.Delay(delay, runToken).ConfigureAwait(false);
             }
             finally
             {

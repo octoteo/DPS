@@ -9,7 +9,10 @@ param(
     [string]$OutputPath,
 
     [Parameter()]
-    [string]$RepositoryRoot
+    [string]$RepositoryRoot,
+
+    [Parameter()]
+    [switch]$FailOnUnknown
 )
 
 Set-StrictMode -Version Latest
@@ -74,6 +77,53 @@ function Get-NugetLicenseFromLock {
     return 'UNKNOWN'
 }
 
+function Get-NugetLicenseFromCache {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Version
+    )
+    $packagesRoot = [System.Environment]::GetEnvironmentVariable('NUGET_PACKAGES', 'Process')
+    if ([string]::IsNullOrWhiteSpace($packagesRoot)) {
+        $packagesRoot = Join-Path ([System.Environment]::GetFolderPath('UserProfile')) '.nuget\packages'
+    }
+    $packageRoot = Join-Path (Join-Path $packagesRoot $Name.ToLowerInvariant()) $Version.ToLowerInvariant()
+    if (-not [System.IO.Directory]::Exists($packageRoot)) { return $null }
+    $nuspec = Get-ChildItem -LiteralPath $packageRoot -Filter '*.nuspec' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $nuspec) { return $null }
+
+    try {
+        [xml]$document = [System.IO.File]::ReadAllText($nuspec.FullName)
+        $licenseNode = $document.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='license']")
+        $licenseUrlNode = $document.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='licenseUrl']")
+        $license = $null
+        if ($null -ne $licenseNode -and -not [string]::IsNullOrWhiteSpace($licenseNode.InnerText)) {
+            $type = $licenseNode.Attributes['type']
+            $license = if ($null -ne $type -and $type.Value -eq 'file') {
+                "FILE:$($licenseNode.InnerText.Trim())"
+            }
+            else {
+                $licenseNode.InnerText.Trim()
+            }
+        }
+        $licenseUrl = if ($null -ne $licenseUrlNode -and -not [string]::IsNullOrWhiteSpace($licenseUrlNode.InnerText)) {
+            $licenseUrlNode.InnerText.Trim()
+        }
+        else { $null }
+        if ([string]::IsNullOrWhiteSpace($license) -and -not [string]::IsNullOrWhiteSpace($licenseUrl)) {
+            $license = 'URL'
+        }
+        if ([string]::IsNullOrWhiteSpace($license)) { return $null }
+        return [ordered]@{
+            license = $license
+            licenseUrl = $licenseUrl
+            source = $nuspec.FullName
+        }
+    }
+    catch {
+        return $null
+    }
+}
+
 function Read-NugetLicenses {
     param(
         [Parameter(Mandatory)][string]$BackendRoot,
@@ -113,11 +163,20 @@ function Read-NugetLicenses {
                 $seen[$key] = $true
                 $license = Get-NugetLicenseFromLock -Info $info
                 $licenseUrl = $null
+                $source = "$($lockFile.FullName)"
                 $licenseUrlProp = $info.PSObject.Properties['licenseUrl']
                 if ($null -ne $licenseUrlProp -and $null -ne $licenseUrlProp.Value) {
                     $licenseUrl = [string]$licenseUrlProp.Value
                     if ($license -eq 'UNKNOWN') {
                         $license = 'UNKNOWN-LICENSE-URL-ONLY'
+                    }
+                }
+                if ($license -like 'UNKNOWN*') {
+                    $cachedLicense = Get-NugetLicenseFromCache -Name $name -Version $version
+                    if ($null -ne $cachedLicense) {
+                        $license = [string]$cachedLicense.license
+                        $licenseUrl = [string]$cachedLicense.licenseUrl
+                        $source = [string]$cachedLicense.source
                     }
                 }
                 $entry = [ordered]@{
@@ -126,7 +185,7 @@ function Read-NugetLicenses {
                     ecosystem = 'nuget'
                     license = $license
                     licenseUrl = $licenseUrl
-                    source = "$($lockFile.FullName)"
+                    source = $source
                 }
                 $Packages.Add($entry)
             }
@@ -180,6 +239,23 @@ function Read-PnpmLicenses {
         Write-Warning "pnpm store not found: $pnpmRoot (run 'pnpm install' before license extraction)."
     }
 
+    $installedPackages = @{}
+    if ([System.IO.Directory]::Exists($pnpmRoot)) {
+        foreach ($packageJsonFile in @(Get-ChildItem -LiteralPath $pnpmRoot -Filter 'package.json' -File -Recurse -ErrorAction SilentlyContinue)) {
+            try {
+                $packageJson = [System.IO.File]::ReadAllText($packageJsonFile.FullName) | ConvertFrom-Json
+                $packageName = [string]$packageJson.name
+                $packageVersion = [string]$packageJson.version
+                if (-not [string]::IsNullOrWhiteSpace($packageName) -and -not [string]::IsNullOrWhiteSpace($packageVersion)) {
+                    $installedPackages["$packageName|$packageVersion"] = $packageJsonFile.FullName
+                }
+            }
+            catch {
+                # An unreadable package manifest is handled as missing below.
+            }
+        }
+    }
+
     $lockText = [System.IO.File]::ReadAllText($lockPath)
     $packagesSection = [System.Text.RegularExpressions.Regex]::Match(
         $lockText,
@@ -210,6 +286,7 @@ function Read-PnpmLicenses {
         }
         $name = $spec.Substring(0, $atIndex)
         $version = $spec.Substring($atIndex + 1)
+        $version = $version -replace '\(.+$', ''
         if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($version)) {
             continue
         }
@@ -217,11 +294,16 @@ function Read-PnpmLicenses {
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = $true
 
+        if (-not $installedPackages.ContainsKey($key)) {
+            # Platform-specific optional packages absent from this build are not part of the release input.
+            continue
+        }
+
         $license = 'UNKNOWN'
         $licenseUrl = $null
         $source = 'pnpm-lock.yaml'
         if ([System.IO.Directory]::Exists($pnpmRoot)) {
-            $pkgJsonPath = Get-PnpmPackageDirectory -PnpmRoot $pnpmRoot -Name $name -Version $version
+            $pkgJsonPath = [string]$installedPackages[$key]
             if ($null -ne $pkgJsonPath -and [System.IO.File]::Exists($pkgJsonPath)) {
                 try {
                     $pkgJson = [System.IO.File]::ReadAllText($pkgJsonPath) | ConvertFrom-Json
@@ -236,6 +318,21 @@ function Read-PnpmLicenses {
                         }
                         elseif ($null -ne $licenseValue.name) {
                             $license = [string]$licenseValue.name
+                        }
+                    }
+                    elseif ($null -ne $pkgJson.PSObject.Properties['licenses']) {
+                        $legacyLicenses = @($pkgJson.PSObject.Properties['licenses'].Value)
+                        if ($legacyLicenses.Count -gt 0) {
+                            $legacyLicense = $legacyLicenses[0]
+                            if ($legacyLicense -is [string]) {
+                                $license = [string]$legacyLicense
+                            }
+                            elseif ($null -ne $legacyLicense.PSObject.Properties['type']) {
+                                $license = [string]$legacyLicense.PSObject.Properties['type'].Value
+                            }
+                            elseif ($null -ne $legacyLicense.PSObject.Properties['name']) {
+                                $license = [string]$legacyLicense.PSObject.Properties['name'].Value
+                            }
                         }
                     }
                     $licenseUrlProp = $pkgJson.PSObject.Properties['licenseUrl']
@@ -315,3 +412,7 @@ $jsonText = $inventory | ConvertTo-Json -Depth 20
 Write-Output "LICENSE_INVENTORY=$canonicalOutputPath"
 Write-Output "LICENSE_PACKAGES=$($packages.Count)"
 Write-Output "LICENSE_UNKNOWN=$unknownCount"
+
+if ($FailOnUnknown -and $unknownCount -gt 0) {
+    throw "License inventory contains $unknownCount package(s) with UNKNOWN license metadata."
+}

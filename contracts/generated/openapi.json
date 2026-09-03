@@ -1316,6 +1316,31 @@
         }
       }
     },
+    "/api/v1/system/users": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemUsersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v1/system/roles": {
       "get": {
         "tags": [
@@ -5897,6 +5922,68 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SystemRoleResponse"
+            }
+          }
+        }
+      },
+      "SystemUserResponse": {
+        "required": [
+          "userId",
+          "userName",
+          "displayName",
+          "roles",
+          "isDisabled",
+          "requiresPasswordChange",
+          "createdAt",
+          "lastLoginAt"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isDisabled": {
+            "type": "boolean"
+          },
+          "requiresPasswordChange": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastLoginAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SystemUsersResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemUserResponse"
             }
           }
         }

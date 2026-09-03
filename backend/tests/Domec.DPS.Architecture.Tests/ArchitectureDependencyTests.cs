@@ -251,6 +251,14 @@ public sealed class ArchitectureDependencyTests
         Assert.DoesNotContain(SimulationAssembly, references);
     }
 
+    [Fact]
+    public void ProductionServerAssemblyDoesNotContainSimulationBootstrapper()
+    {
+        var assembly = Assembly.Load(new AssemblyName(ServerAssembly));
+
+        Assert.Null(assembly.GetType("Domec.DPS.Server.Simulation.SimulationLedgerBootstrapper"));
+    }
+
     private static string[] ReadProjectDependencies(string projectName)
     {
         var document = LoadProject(projectName);

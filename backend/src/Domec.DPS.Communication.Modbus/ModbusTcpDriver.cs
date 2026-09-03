@@ -28,9 +28,6 @@ public sealed class ModbusTcpDriver(ILogger<ModbusTcpDriver> logger) : IProtocol
     /// <summary>轮询周期默认值（TimingProfile.PollIntervalMs 未配置时）。</summary>
     public const int DefaultPollIntervalMs = 1000;
 
-    /// <summary>默认 UnitId（ExtraOptions 未配置 unitId 时；TODO_SITE_CONFIRMATION：现场签署确认）。</summary>
-    public const byte DefaultUnitId = 1;
-
     private const string UnitIdOptionKey = "unitId";
     private const string MergeGapOptionKey = "mergeGapRegisters";
 
@@ -256,13 +253,15 @@ public sealed class ModbusTcpDriver(ILogger<ModbusTcpDriver> logger) : IProtocol
         return true;
     }
 
-    /// <summary>UnitId 解析：ExtraOptions["unitId"]，缺省 <see cref="DefaultUnitId"/>（TODO_SITE_CONFIRMATION：具体键值待现场签署）。</summary>
+    /// <summary>UnitId 解析：ExtraOptions["unitId"]；现场值未配置时 fail-closed。</summary>
     private static byte ResolveUnitId(ConnectionProfileDescriptor connectionProfile)
     {
         if (!connectionProfile.ExtraOptions.TryGetValue(UnitIdOptionKey, out var text) ||
             string.IsNullOrWhiteSpace(text))
         {
-            return DefaultUnitId;
+            throw new DeviceIoException(
+                DeviceIoFaultKind.ConfigurationError,
+                "Modbus 连接缺少必填现场参数 unitId；禁止猜测 PLC slave 地址（TODO_SITE_CONFIRMATION）");
         }
 
         if (!byte.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unitId))

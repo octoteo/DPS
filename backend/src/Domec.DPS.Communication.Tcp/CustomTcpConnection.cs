@@ -368,7 +368,8 @@ internal sealed class CustomTcpConnection : IProtocolConnection
                 completion.TrySetResult(new ProtocolOperationResult(
                     DeviceTransportStatus.ProtocolRejected,
                     decoded.Payload,
-                    ProtocolStatus: deviceError));
+                    ProtocolStatus: deviceError,
+                    FaultKind: DeviceIoFaultKind.RemoteRejected));
                 return;
             }
 

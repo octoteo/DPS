@@ -10,7 +10,8 @@ public sealed record CommandSubmission(
     DateTimeOffset ClientTimestamp,
     string PayloadJson,
     string ActorUserId,
-    string CorrelationId);
+    string CorrelationId,
+    string? TerminalId = null);
 
 public sealed record CommandReceipt(
     Guid CommandId,

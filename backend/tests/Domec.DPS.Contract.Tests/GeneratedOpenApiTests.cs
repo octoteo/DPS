@@ -21,6 +21,7 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/observability/runtime",
         "/api/v1/materials",
         "/api/v1/system/capabilities",
+        "/api/v1/system/users",
         "/api/v1/devices",
         "/health/version",
     ];

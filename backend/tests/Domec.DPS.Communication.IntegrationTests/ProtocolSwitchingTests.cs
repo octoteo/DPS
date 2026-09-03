@@ -245,12 +245,12 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
             Assert.DoesNotContain(forbidden, ledgerProperties);
         }
 
-        // 统一结果模型只携带传输状态/类型化响应/协议状态文本，不暴露协议结构（按声明序断言）。
+        // 统一结果模型只携带传输状态/类型化响应/协议状态文本/协议无关故障分类，不暴露协议结构（按声明序断言）。
         Assert.Equal(
-            (string[])["TransportStatus", "Response", "ProtocolStatus", "CompletedAt"],
+            (string[])["TransportStatus", "Response", "ProtocolStatus", "CompletedAt", "FaultKind"],
             typeof(DeviceInvokeResult<Unit>).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name).ToArray());
         Assert.Equal(
-            (string[])["TransportStatus", "ProtocolStatus", "CompletedAt"],
+            (string[])["TransportStatus", "ProtocolStatus", "CompletedAt", "FaultKind"],
             typeof(DeviceWriteResult).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name).ToArray());
 
         // 统一数据模型字段（文档 #28/#29）：SourceTimestamp/ProtocolStatus 属统一语义，非协议特定字段。

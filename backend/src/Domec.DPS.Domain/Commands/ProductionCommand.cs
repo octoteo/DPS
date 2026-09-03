@@ -26,6 +26,7 @@ public sealed class ProductionCommand
     public string PayloadHash { get; private init; } = string.Empty;
     public string ActorUserId { get; private init; } = string.Empty;
     public string CorrelationId { get; private init; } = string.Empty;
+    public string? TerminalId { get; private init; }
     public string? Reason { get; private init; }
     public long? ExpectedVersion { get; private init; }
     public ProductionCommandStatus Status { get; private set; }
@@ -44,7 +45,8 @@ public sealed class ProductionCommand
         string correlationId,
         string? reason,
         long? expectedVersion,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? terminalId = null)
     {
         if (id == Guid.Empty)
         {
@@ -64,6 +66,7 @@ public sealed class ProductionCommand
             PayloadHash = payloadHash,
             ActorUserId = actorUserId,
             CorrelationId = correlationId,
+            TerminalId = string.IsNullOrWhiteSpace(terminalId) ? null : terminalId.Trim(),
             Reason = reason,
             ExpectedVersion = expectedVersion,
             Status = ProductionCommandStatus.Requested,
@@ -87,7 +90,8 @@ public sealed class ProductionCommand
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
         string? failureCode,
-        string? failureDetail) =>
+        string? failureDetail,
+        string? terminalId = null) =>
         new()
         {
             Id = id,
@@ -96,6 +100,7 @@ public sealed class ProductionCommand
             PayloadHash = payloadHash,
             ActorUserId = actorUserId,
             CorrelationId = correlationId,
+            TerminalId = string.IsNullOrWhiteSpace(terminalId) ? null : terminalId.Trim(),
             Reason = reason,
             ExpectedVersion = expectedVersion,
             Status = status,

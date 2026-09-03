@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Protocols;
@@ -51,6 +52,36 @@ public sealed class ConnectionRuntimeTests
         await using var newLease = await runtime.AcquireAsync(TestKit.SecondConveyorId, CancellationToken.None);
         Assert.True(newLease.CurrentEpoch > oldEpoch);
         Assert.Equal(2, driver.Connections.Count);
+    }
+
+    [Fact]
+    public async Task FailedConnectionAttemptIsNotReplayedToANewAcquireDuringBackoff()
+    {
+        var driver = new FakeProtocolDriver();
+        driver.QueueConnectFailures(1);
+        await using var runtime = new ConnectionRuntime(
+            "PLC-01.OPCUA",
+            driver,
+            new ProtocolConnectionOptions(TestKit.ConveyorId, TestKit.ConnectionProfile(), new(null, null, null, 500, 200, 200)),
+            new DeviceRuntimeOptions
+            {
+                ReconnectMinMs = 200,
+                ReconnectMaxMs = 200,
+                MaxConsecutiveReconnects = 3,
+            },
+            TimeProvider.System,
+            NullLogger.Instance);
+
+        var firstFailure = await Assert.ThrowsAsync<DeviceIoException>(
+            () => runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None).AsTask());
+        Assert.Equal(DeviceIoFaultKind.ConnectionFailed, firstFailure.FaultKind);
+
+        var stopwatch = Stopwatch.StartNew();
+        await using var lease = await runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None);
+
+        Assert.True(stopwatch.Elapsed >= TimeSpan.FromMilliseconds(100));
+        Assert.Equal(2, driver.ConnectAttempts);
+        Assert.Equal(ConnectionRuntimeState.Operational, runtime.State);
     }
 
     [Fact]

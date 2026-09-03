@@ -20,10 +20,10 @@ public sealed partial class RestoreValidator
     /// <summary>
     /// 对已 Restore 的双库执行 6 项校验。
     /// </summary>
-    /// <param name="dpsDbPath">已 Restore 的 dps.db 绝对路径。</param>
+    /// <param name="dpsDbPath">已 Restore 的 production.db 绝对路径。</param>
     /// <param name="identityDbPath">已 Restore 的 identity.db 绝对路径。</param>
     /// <param name="expectedReleaseId">预期 ReleaseId，与 BackupManifest.ReleaseId 比对。</param>
-    /// <param name="expectedDpsSchemaVersion">预期 dps.db SchemaVersion（来自 BusinessDatabaseMigrator.CurrentVersion）。</param>
+    /// <param name="expectedDpsSchemaVersion">预期 production.db SchemaVersion（来自 BusinessDatabaseMigrator.CurrentVersion）。</param>
     /// <param name="expectedIdentitySchemaVersion">预期 identity.db SchemaVersion（EF Core 最新 MigrationId）。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     public async Task<RestoreResult> ValidateAsync(
@@ -69,14 +69,14 @@ public sealed partial class RestoreValidator
         return result;
     }
 
-    // 校验 1a: dps.db integrity/schema
+    // 校验 1a: production.db integrity/schema
     private static async Task<RestoreCheckResult> CheckDpsIntegrityAsync(
         string dpsDbPath,
         CancellationToken cancellationToken)
     {
         if (!File.Exists(dpsDbPath))
         {
-            return RestoreCheckResult.Fail(RestoreCheckNames.DpsIntegrity, $"dps.db not found at '{dpsDbPath}'.");
+            return RestoreCheckResult.Fail(RestoreCheckNames.DpsIntegrity, $"production.db not found at '{dpsDbPath}'.");
         }
 
         try
@@ -88,7 +88,7 @@ public sealed partial class RestoreValidator
             {
                 return RestoreCheckResult.Fail(
                     RestoreCheckNames.DpsIntegrity,
-                    $"dps.db integrity_check failed: {integrityCheck}.");
+                    $"production.db integrity_check failed: {integrityCheck}.");
             }
 
             var journalMode = await ExecuteScalarAsync(connection, "PRAGMA journal_mode;", cancellationToken).ConfigureAwait(false);
@@ -96,7 +96,7 @@ public sealed partial class RestoreValidator
             {
                 return RestoreCheckResult.Fail(
                     RestoreCheckNames.DpsIntegrity,
-                    $"dps.db journal_mode must be WAL, but is {journalMode}.");
+                    $"production.db journal_mode must be WAL, but is {journalMode}.");
             }
 
             await using var fkCommand = connection.CreateCommand();
@@ -106,7 +106,7 @@ public sealed partial class RestoreValidator
             {
                 return RestoreCheckResult.Fail(
                     RestoreCheckNames.DpsIntegrity,
-                    "dps.db foreign_key_check reported a violation.");
+                    "production.db foreign_key_check reported a violation.");
             }
 
             return RestoreCheckResult.Pass(RestoreCheckNames.DpsIntegrity);
@@ -231,7 +231,7 @@ public sealed partial class RestoreValidator
         {
             return RestoreCheckResult.Fail(
                 RestoreCheckNames.UnfinishedBusinessAndOutbox,
-                $"dps.db not found at '{dpsDbPath}'.");
+                $"production.db not found at '{dpsDbPath}'.");
         }
 
         try
@@ -338,7 +338,7 @@ public sealed partial class RestoreValidator
         var problems = new List<string>();
         if (!string.Equals(actualDps, expectedDpsSchemaVersion, StringComparison.Ordinal))
         {
-            problems.Add($"dps.db schema mismatch: expected={expectedDpsSchemaVersion}, actual={actualDps}.");
+            problems.Add($"production.db schema mismatch: expected={expectedDpsSchemaVersion}, actual={actualDps}.");
         }
 
         if (!string.Equals(actualIdentity, expectedIdentitySchemaVersion, StringComparison.Ordinal))
@@ -355,7 +355,7 @@ public sealed partial class RestoreValidator
 
         return RestoreCheckResult.Pass(
             RestoreCheckNames.SchemaCompatibility,
-            $"dps.db={actualDps}, identity.db={actualIdentity}.");
+            $"production.db={actualDps}, identity.db={actualIdentity}.");
     }
 
     // 校验 6a: ServiceReady 重新计算——基于 integrity + ReleaseId + Schema 校验结果
@@ -401,6 +401,17 @@ public sealed partial class RestoreValidator
                 "OperationalReady=false due to: " + string.Join("; ", failed.Select(c => $"{c.CheckName}={c.Detail}")));
         }
 
+        var pendingReconciliation = checks
+            .Where(c => c.Status == RestoreCheckStatus.Warning)
+            .ToList();
+        if (pendingReconciliation.Count > 0)
+        {
+            return RestoreCheckResult.Warning(
+                RestoreCheckNames.OperationalReadyRecompute,
+                "OperationalReady=false pending reconciliation: " +
+                string.Join("; ", pendingReconciliation.Select(c => $"{c.CheckName}={c.Detail}")));
+        }
+
         return RestoreCheckResult.Pass(
             RestoreCheckNames.OperationalReadyRecompute,
             "OperationalReady=true; Recovery 流程仍需处理未完成业务命令和 PLC 设备状态。");
@@ -413,6 +424,7 @@ public sealed partial class RestoreValidator
             DataSource = dbPath,
             Mode = SqliteOpenMode.ReadOnly,
             Cache = SqliteCacheMode.Private,
+            Pooling = false,
         }.ToString();
 
         var connection = new SqliteConnection(connectionString);

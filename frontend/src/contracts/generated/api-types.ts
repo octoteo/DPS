@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 118
+// Schemas: 120
 
 export type paths = {
   '/api/v1/materials': {
@@ -1621,6 +1621,55 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/system/users': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['SystemUsersResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/system/roles': {
     parameters: {
       query?: never
@@ -2804,6 +2853,22 @@ export type components = {
     SystemRolesResponse: {
       items: components['schemas']['SystemRoleResponse'][]
     }
+    SystemUserResponse: {
+      /** Format: uuid */
+      userId: string
+      userName: string
+      displayName: string
+      roles: string[]
+      isDisabled: boolean
+      requiresPasswordChange: boolean
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      lastLoginAt: null | string
+    }
+    SystemUsersResponse: {
+      items: components['schemas']['SystemUserResponse'][]
+    }
     TraceDetailResponse: {
       flow: components['schemas']['BoxFlowResponse']
       pickTasks: components['schemas']['TracePickTaskResponse'][]
@@ -3811,6 +3876,21 @@ export type SystemRoleResponse = {
 
 export type SystemRolesResponse = {
   items: SystemRoleResponse[]
+}
+
+export type SystemUserResponse = {
+  userId: string
+  userName: string
+  displayName: string
+  roles: string[]
+  isDisabled: boolean
+  requiresPasswordChange: boolean
+  createdAt: string
+  lastLoginAt: string | null
+}
+
+export type SystemUsersResponse = {
+  items: SystemUserResponse[]
 }
 
 export type TraceDetailResponse = {

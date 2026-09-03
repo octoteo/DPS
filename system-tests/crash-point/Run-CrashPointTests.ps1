@@ -1,4 +1,4 @@
-#requires -Version 5.1
+#requires -Version 7.0
 <#
 .SYNOPSIS
     DPS Crash-Point System Test Orchestrator.
@@ -26,7 +26,7 @@
 .PARAMETER DryRun
     If set, parse and print the plan without starting processes or killing
     anything.  Used for syntax validation:
-    powershell -NoProfile -ExecutionPolicy Bypass -File Run-CrashPointTests.ps1 -DryRun
+    pwsh -NoProfile -File Run-CrashPointTests.ps1 -DryRun
 
 .PARAMETER Configuration
     .NET build configuration (Debug or Release).
@@ -75,6 +75,10 @@ $modulePath = Join-Path $scriptRoot 'CrashPoint-Harness.psm1'
 Import-Module $modulePath -Force
 
 $repoRoot = Resolve-DpsRepoRoot
+$childPowerShell = (Get-Process -Id $PID).Path
+if ([string]::IsNullOrWhiteSpace($childPowerShell) -or -not (Test-Path -LiteralPath $childPowerShell -PathType Leaf)) {
+    throw 'BLOCKED_ENVIRONMENT: cannot resolve the current PowerShell 7 host for crash-point child processes.'
+}
 
 # ---------------------------------------------------------------------------
 # DryRun: print the plan and exit.
@@ -158,7 +162,7 @@ function Invoke-FaultTest {
     $previousErrorActionPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & powershell.exe @testArgs 2>&1 | Out-Host
+        & $childPowerShell @testArgs 2>&1 | Out-Host
         $exitCode = $LASTEXITCODE
     }
     finally {

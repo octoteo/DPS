@@ -7,9 +7,8 @@
       1. 创建 DataRoot 目录（如不存在）
       2. 创建 data-protection-keys 子目录
       3. 授予 Service Account、Administrators、SYSTEM 完全控制
-      4. 移除 BUILTIN\Users 的写权限（保留读权限用于 HMI 静态文件）
-      5. 显式拒绝 Everyone 的写权限（除 Service Account 与 Administrators）
-      6. 输出 ACL 配置报告
+      4. 禁用继承并使用 Service Account、Administrators、SYSTEM allow-list
+      5. 输出 ACL 配置报告
 
     脚本兼容 Windows PowerShell 5.1 与 PowerShell 7。重复运行不会报错。
 
@@ -172,6 +171,35 @@ function Set-DirectoryAcl {
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
+function Set-StrictDirectoryAcl {
+    <#
+        关闭继承、清除旧 ACE，并仅安装给定 Allow 规则。
+        不使用 Everyone Deny：Windows Deny 优先级会覆盖 Service Account/SYSTEM
+        通过 Everyone 组成员关系获得的 Allow，导致 SQLite/WAL 无法写入。
+    #>
+    param(
+        [string]$Path,
+        [System.Security.AccessControl.FileSystemAccessRule[]]$Rules
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        throw "目录不存在: $Path"
+    }
+
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetAccessRuleProtection($true, $false) | Out-Null
+    foreach ($existing in @($acl.Access)) {
+        try { $acl.RemoveAccessRuleSpecific($existing) | Out-Null } catch { }
+    }
+    foreach ($rule in $Rules) {
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+            throw "Strict ACL 仅接受 Allow 规则。"
+        }
+        $acl.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
 function Remove-WriteAccessForIdentity {
     <#
         移除指定 Identity 的所有写权限相关 ACE（仅 Allow 类型），保留读权限。
@@ -237,10 +265,9 @@ $serviceAccountIdentity = Resolve-AccountIdentity -Account $ServiceAccount
 $administratorsIdentity = [System.Security.Principal.NTAccount]'BUILTIN\Administrators'
 $systemIdentity = [System.Security.Principal.NTAccount]'NT AUTHORITY\SYSTEM'
 $usersIdentity = [System.Security.Principal.NTAccount]'BUILTIN\Users'
-$everyoneIdentity = [System.Security.Principal.NTAccount]'Everyone'
 
 # 验证 Administrators/SYSTEM 也可解析（防止系统语言差异）
-foreach ($identity in @($administratorsIdentity, $systemIdentity, $usersIdentity, $everyoneIdentity)) {
+foreach ($identity in @($administratorsIdentity, $systemIdentity, $usersIdentity)) {
     try {
         $null = $identity.Translate([System.Security.Principal.SecurityIdentifier])
     }
@@ -300,36 +327,10 @@ $dataRootRules = @(
         -Inheritance $fullControlInherit -Propagation $noPropagation)
 )
 
-Set-DirectoryAcl -Path $DataRoot -Rules $dataRootRules
-Write-Ok "DataRoot 基础 ACL 设置完成。"
+Set-StrictDirectoryAcl -Path $DataRoot -Rules $dataRootRules
+Write-Ok "DataRoot strict allow-list ACL 设置完成。"
 
-# 5. 移除 BUILTIN\Users 的写权限，保留读权限
-Remove-WriteAccessForIdentity -Path $DataRoot -Identity $usersIdentity
-Write-Ok "已移除 BUILTIN\Users 写权限（读权限保留）。"
-
-# 6. 显式拒绝 Everyone 的写权限（除 Service Account 与 Administrators）
-Write-Step "添加 Everyone 写权限 Deny 规则。"
-
-# Everyone 的写权限集合（不包含 Read、ReadAndExecute、ListDirectory）
-$everyoneWriteRights = [System.Security.AccessControl.FileSystemRights]::Write -bor `
-                       [System.Security.AccessControl.FileSystemRights]::Modify -bor `
-                       [System.Security.AccessControl.FileSystemRights]::Delete -bor `
-                       [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor `
-                       [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor `
-                       [System.Security.AccessControl.FileSystemRights]::TakeOwnership -bor `
-                       [System.Security.AccessControl.FileSystemRights]::AppendData -bor `
-                       [System.Security.AccessControl.FileSystemRights]::CreateFiles -bor `
-                       [System.Security.AccessControl.FileSystemRights]::CreateDirectories
-
-$everyoneDenyRule = Get-FileSystemAccessRule -Identity $everyoneIdentity `
-    -Rights $everyoneWriteRights `
-    -Type ([System.Security.AccessControl.AccessControlType]::Deny) `
-    -Inheritance $fullControlInherit -Propagation $noPropagation
-
-Set-DirectoryAcl -Path $DataRoot -Rules @($everyoneDenyRule)
-Write-Ok "Everyone 写权限 Deny 规则已添加。"
-
-# 7. 在 data-protection-keys 子目录上设置更严格的 ACL（不允许 Users 读取）
+# 5. 在 data-protection-keys 子目录上设置更严格的 ACL（不允许 Users 读取）
 Write-Step "配置 data-protection-keys ACL: $dpkPath"
 
 # 该目录仅允许 Service Account、Administrators、SYSTEM；其他账户完全无权限
@@ -361,7 +362,7 @@ foreach ($rule in $dpkRules) {
 Set-Acl -LiteralPath $dpkPath -AclObject $dpkAcl
 Write-Ok "data-protection-keys ACL 设置完成（仅 Service Account / Administrators / SYSTEM 可访问）。"
 
-# 8. 输出报告
+# 6. 输出报告
 if ($Report) {
     Write-Host ""
     Write-Host "===== ACL 配置报告 =====" -ForegroundColor White

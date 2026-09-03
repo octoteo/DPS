@@ -8,10 +8,9 @@
 
     校验项：
       1. DataRoot 目录权限：Service Account、Administrators、SYSTEM 拥有完全控制
-      2. DataRoot 目录权限：BUILTIN\Users 不拥有写权限
-      3. DataRoot 目录权限：Everyone 拥有写权限 Deny 规则
-      4. data-protection-keys 子目录权限：仅 Service Account、Administrators、SYSTEM
-      5. 数据库文件权限：dps.db 与 identity.db 由 Service Account 可读写
+      2. DataRoot 关闭继承，且 ACE 只包含 Service Account、Administrators、SYSTEM Allow
+      3. data-protection-keys 子目录权限：仅 Service Account、Administrators、SYSTEM
+      4. 数据库文件权限：production.db 与 identity.db 由 Service Account 可读写
 
     脚本兼容 Windows PowerShell 5.1 与 PowerShell 7。
 
@@ -184,6 +183,29 @@ function Test-IdentityHasAnyWrite {
     return $false
 }
 
+function ConvertTo-SidValue {
+    param([System.Security.Principal.IdentityReference]$Identity)
+    return $Identity.Translate([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+function Test-StrictAllowList {
+    param(
+        [System.Security.AccessControl.AuthorizationRuleCollection]$Access,
+        [string[]]$AllowedSidValues,
+        [bool]$AllowInherited = $false
+    )
+
+    foreach ($rule in $Access) {
+        $ruleSid = ConvertTo-SidValue -Identity $rule.IdentityReference
+        if ((-not $AllowInherited -and $rule.IsInherited) -or
+            $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or
+            $AllowedSidValues -notcontains $ruleSid) {
+            return $false
+        }
+    }
+    return $true
+}
+
 # ---------------------------------------------------------------------------
 # 校验主流程
 # ---------------------------------------------------------------------------
@@ -196,7 +218,11 @@ $serviceAccountValue = $serviceAccountIdentity.Value
 $administratorsValue = 'BUILTIN\Administrators'
 $systemValue = 'NT AUTHORITY\SYSTEM'
 $usersValue = 'BUILTIN\Users'
-$everyoneValue = 'Everyone'
+$allowedSidValues = @(
+    (ConvertTo-SidValue -Identity $serviceAccountIdentity),
+    (ConvertTo-SidValue -Identity ([System.Security.Principal.NTAccount]$administratorsValue)),
+    (ConvertTo-SidValue -Identity ([System.Security.Principal.NTAccount]$systemValue))
+) | Select-Object -Unique
 
 $fullControl = [System.Security.AccessControl.FileSystemRights]::FullControl
 $writeRights = [System.Security.AccessControl.FileSystemRights]::Write -bor `
@@ -216,7 +242,17 @@ if (-not (Test-Path -LiteralPath $DataRoot -PathType Container)) {
     $recommendations.Add("运行 Install-DpsAcl.ps1 创建并配置 DataRoot 目录。")
 }
 else {
-    $dataRootAccess = Get-DirectoryAccessRules -Path $DataRoot
+    $dataRootAcl = Get-Acl -LiteralPath $DataRoot
+    $dataRootAccess = $dataRootAcl.Access
+
+    if (-not $dataRootAcl.AreAccessRulesProtected) {
+        $violations.Add([pscustomobject]@{
+            path        = $DataRoot
+            category    = 'DataRootInheritanceEnabled'
+            description = "DataRoot 仍继承父目录 ACL，无法证明只有部署 allow-list 可访问。"
+        })
+        $recommendations.Add("运行 Install-DpsAcl.ps1 关闭继承并重建 DataRoot allow-list。")
+    }
 
     if (-not (Test-IdentityHasAllowRights -Access $dataRootAccess -IdentityValue $serviceAccountValue -RequiredRights $fullControl)) {
         $violations.Add([pscustomobject]@{
@@ -245,22 +281,13 @@ else {
         $recommendations.Add("运行 Install-DpsAcl.ps1 修复 SYSTEM 权限。")
     }
 
-    if (Test-IdentityHasAnyWrite -Access $dataRootAccess -IdentityValue $usersValue) {
+    if (-not (Test-StrictAllowList -Access $dataRootAccess -AllowedSidValues $allowedSidValues)) {
         $violations.Add([pscustomobject]@{
             path        = $DataRoot
-            category    = 'UsersHaveWriteAccess'
-            description = "BUILTIN\Users 仍拥有写权限，应移除以防止普通 HMI 用户写入数据。"
+            category    = 'DataRootAllowListViolation'
+            description = "DataRoot 存在继承、Deny 或 allow-list 之外的 ACE。"
         })
-        $recommendations.Add("运行 Install-DpsAcl.ps1 移除 BUILTIN\Users 写权限。")
-    }
-
-    if (-not (Test-IdentityHasDenyRights -Access $dataRootAccess -IdentityValue $everyoneValue -RequiredRights $writeRights)) {
-        $violations.Add([pscustomobject]@{
-            path        = $DataRoot
-            category    = 'EveryoneWriteDenyMissing'
-            description = "缺少 Everyone 写权限 Deny 规则，未防止任何写操作。"
-        })
-        $recommendations.Add("运行 Install-DpsAcl.ps1 添加 Everyone 写 Deny 规则。")
+        $recommendations.Add("运行 Install-DpsAcl.ps1 清除旧 ACE 并只保留 Service Account / Administrators / SYSTEM Allow。")
     }
 }
 
@@ -275,7 +302,18 @@ if (-not (Test-Path -LiteralPath $dpkPath -PathType Container)) {
     $recommendations.Add("运行 Install-DpsAcl.ps1 创建 data-protection-keys 目录。")
 }
 else {
-    $dpkAccess = Get-DirectoryAccessRules -Path $dpkPath
+    $dpkAcl = Get-Acl -LiteralPath $dpkPath
+    $dpkAccess = $dpkAcl.Access
+
+    if (-not $dpkAcl.AreAccessRulesProtected -or
+        -not (Test-StrictAllowList -Access $dpkAccess -AllowedSidValues $allowedSidValues)) {
+        $violations.Add([pscustomobject]@{
+            path        = $dpkPath
+            category    = 'DpkAllowListViolation'
+            description = "data-protection-keys 必须关闭继承且只包含 Service Account / Administrators / SYSTEM Allow。"
+        })
+        $recommendations.Add("运行 Install-DpsAcl.ps1 重建 data-protection-keys strict allow-list。")
+    }
 
     if (-not (Test-IdentityHasAllowRights -Access $dpkAccess -IdentityValue $serviceAccountValue -RequiredRights $fullControl)) {
         $violations.Add([pscustomobject]@{
@@ -322,10 +360,10 @@ else {
 }
 
 # 3. 校验数据库文件权限
-$dpsDbPath = Join-Path $DataRoot "dps.db"
+$dpsDbPath = Join-Path $DataRoot "production.db"
 $identityDbPath = Join-Path $DataRoot "identity.db"
 
-foreach ($dbFile in @(@{Path=$dpsDbPath; Name='dps.db'}, @{Path=$identityDbPath; Name='identity.db'})) {
+foreach ($dbFile in @(@{Path=$dpsDbPath; Name='production.db'}, @{Path=$identityDbPath; Name='identity.db'})) {
     $dbFilePath = $dbFile.Path
     $dbName = $dbFile.Name
 
@@ -341,6 +379,15 @@ foreach ($dbFile in @(@{Path=$dpsDbPath; Name='dps.db'}, @{Path=$identityDbPath;
                 description = "${dbName}: Service Account 缺少 Read/Write 权限。"
             })
             $recommendations.Add("运行 Install-DpsAcl.ps1 修复数据库文件 ACL，或确认文件继承自 DataRoot。")
+        }
+
+        if (-not (Test-StrictAllowList -Access $dbAccess -AllowedSidValues $allowedSidValues -AllowInherited $true)) {
+            $violations.Add([pscustomobject]@{
+                path        = $dbFilePath
+                category    = 'DbAllowListViolation'
+                description = "${dbName}: 存在 Deny 或 allow-list 之外的 ACE，无法证明 Service Account 的有效写权限。"
+            })
+            $recommendations.Add("清除数据库文件的显式旧 ACE，使其只继承 DataRoot strict allow-list。")
         }
     }
     # 数据库文件不存在不视为违规——首次启动可能尚未创建。

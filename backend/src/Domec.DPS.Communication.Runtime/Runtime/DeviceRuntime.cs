@@ -403,7 +403,7 @@ internal sealed class DeviceRuntime : IDisposable
         {
             try
             {
-                var connection = await _connectionRuntime.AcquireAsync(DeviceId, runToken);
+                await using var connection = await _connectionRuntime.AcquireAsync(DeviceId, runToken);
                 if (connection is null)
                 {
                     throw new DeviceIoException(
@@ -792,9 +792,10 @@ internal sealed class DeviceRuntime : IDisposable
             result.Value,
             result.ProtocolStatus,
             Quality: result.Quality,
-            SourceTimestamp: result.SourceTimestamp),
+            SourceTimestamp: result.SourceTimestamp,
+            FaultKind: result.FaultKind),
         DeviceTransportStatus.ProtocolRejected => new CommandOutcome(
-            DeviceTransportStatus.ProtocolRejected, null, result.ProtocolStatus),
+            DeviceTransportStatus.ProtocolRejected, null, result.ProtocolStatus, FaultKind: result.FaultKind),
         _ => new CommandOutcome(
             DeviceTransportStatus.Unknown, result.Value, result.ProtocolStatus, "发送后未能确认结果"),
     };

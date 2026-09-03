@@ -20,7 +20,7 @@ public sealed partial class BackupManifestGenerator
     /// <summary>
     /// 生成 Backup Manifest。
     /// </summary>
-    /// <param name="dpsDbPath">dps.db 绝对路径。</param>
+    /// <param name="dpsDbPath">production.db 绝对路径。</param>
     /// <param name="identityDbPath">identity.db 绝对路径。</param>
     /// <param name="releaseId">发布包 ReleaseId。</param>
     /// <param name="createdBy">触发 Backup 的 Actor。</param>
@@ -45,7 +45,7 @@ public sealed partial class BackupManifestGenerator
 
         if (!File.Exists(dpsDbPath))
         {
-            throw new FileNotFoundException("dps.db file not found.", dpsDbPath);
+            throw new FileNotFoundException("production.db file not found.", dpsDbPath);
         }
 
         if (!File.Exists(identityDbPath))
@@ -119,6 +119,7 @@ public sealed partial class BackupManifestGenerator
             DataSource = sourceDbPath,
             Mode = SqliteOpenMode.ReadWrite,
             Cache = SqliteCacheMode.Private,
+            Pooling = false,
         }.ToString();
 
         await using var connection = new SqliteConnection(connectionString);
@@ -128,6 +129,32 @@ public sealed partial class BackupManifestGenerator
         await using var command = connection.CreateCommand();
         command.CommandText = $"VACUUM INTO '{escaped}';";
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        var destinationConnectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = destinationDbPath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Cache = SqliteCacheMode.Private,
+            Pooling = false,
+        }.ToString();
+        await using (var destination = new SqliteConnection(destinationConnectionString))
+        {
+            await destination.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var wal = destination.CreateCommand();
+            wal.CommandText = "PRAGMA journal_mode=WAL;";
+            var journalMode = Convert.ToString(
+                await wal.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.Equals(journalMode, "wal", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Backup snapshot could not enable WAL journal mode; SQLite returned '{journalMode}'.");
+            }
+
+            await using var synchronous = destination.CreateCommand();
+            synchronous.CommandText = "PRAGMA synchronous=FULL;";
+            await synchronous.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         VacuumIntoCompleted(_logger, sourceDbPath, destinationDbPath);
     }
@@ -179,6 +206,7 @@ public sealed partial class BackupManifestGenerator
             DataSource = dbPath,
             Mode = SqliteOpenMode.ReadOnly,
             Cache = SqliteCacheMode.Private,
+            Pooling = false,
         }.ToString();
 
         await using var connection = new SqliteConnection(connectionString);

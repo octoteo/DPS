@@ -120,13 +120,13 @@ public sealed class DeviceIoContractTests
     }
 
     [Fact]
-    public void FaultKindCoversDocumentedTwelveCategories()
+    public void FaultKindCoversDocumentedThirteenCategories()
     {
         var expected = new[]
         {
             "ConfigurationError", "ConnectionFailed", "AuthenticationFailed", "Timeout",
             "ProtocolError", "BadQuality", "Stale", "DecodeError",
-            "RemoteRejected", "Disconnected", "Cancelled", "Unknown",
+            "RemoteRejected", "Disconnected", "Cancelled", "Unknown", "RemoteFailed",
         };
 
         Assert.Equal(expected, Enum.GetNames<DeviceIoFaultKind>());

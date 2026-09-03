@@ -170,7 +170,8 @@ internal static class CommandEndpoints
             request.ClientTimestamp,
             request.Payload.GetRawText(),
             actor,
-            context.TraceIdentifier), cancellationToken).ConfigureAwait(false);
+            context.TraceIdentifier,
+            context.User.FindFirstValue(DpsPolicies.SessionIdClaim)), cancellationToken).ConfigureAwait(false);
 
         var response = new CommandAcceptedResponse(
             receipt.CommandId,

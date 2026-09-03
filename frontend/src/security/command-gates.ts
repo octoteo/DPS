@@ -212,56 +212,6 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
-  'Pallet.Change': command(
-    PERMISSIONS.palletChange,
-    'Elevated',
-    'PlannedDisabled',
-    ['Automatic', 'Manual'],
-    ACTIVE_PRODUCTION_STATES,
-    { requiresReason: true, requiresExpectedVersion: true, requiresTargetStateEvidence: true },
-  ),
-  'Pallet.ForceRelease': highRisk(
-    PERMISSIONS.palletChange,
-    ['Manual'],
-    ['Paused', 'Recovery', 'Maintenance'],
-    { requiresTargetStateEvidence: true },
-  ),
-  'Batch.Open': command(
-    PERMISSIONS.batchEdit,
-    'Elevated',
-    'PlannedDisabled',
-    ['Automatic', 'Manual'],
-    ACTIVE_PRODUCTION_STATES,
-    {
-      requiresReason: true,
-      requiresExpectedVersion: true,
-      requiresTargetStateEvidence: true,
-    },
-  ),
-  'Batch.Change': command(
-    PERMISSIONS.batchEdit,
-    'Elevated',
-    'PlannedDisabled',
-    ['Automatic', 'Manual'],
-    ACTIVE_PRODUCTION_STATES,
-    {
-      requiresReason: true,
-      requiresExpectedVersion: true,
-      requiresTargetStateEvidence: true,
-    },
-  ),
-  'Batch.Close': command(
-    PERMISSIONS.batchEdit,
-    'Elevated',
-    'PlannedDisabled',
-    ['Automatic', 'Manual'],
-    ACTIVE_PRODUCTION_STATES,
-    {
-      requiresReason: true,
-      requiresExpectedVersion: true,
-      requiresTargetStateEvidence: true,
-    },
-  ),
   'Device.TestConnection': command(
     PERMISSIONS.deviceDebug,
     'Elevated',
@@ -359,10 +309,6 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: true,
   }),
-  'Recovery.Resolve': highRisk(PERMISSIONS.recoveryResolve, ALL_MODES, ['Recovery'], {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: true,
-  }),
   'ControlLease.Acquire': command(
     PERMISSIONS.productionControl,
     'High',
@@ -433,9 +379,18 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
-  'User.Disable': highRisk(PERMISSIONS.userManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
-    requiresOperationalReady: false,
-  }),
+  'User.Disable': command(
+    PERMISSIONS.userManage,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'User.ResetPassword': highRisk(PERMISSIONS.userManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
     requiresExpectedVersion: false,

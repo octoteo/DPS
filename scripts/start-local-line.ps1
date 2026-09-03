@@ -3,17 +3,24 @@
 param(
     [int]$Boxes = 6,
     [int]$NgEvery = 4,
-    [string]$AdminPassword = 'Local-Line-Admin!2026'
+    [string]$AdminPassword
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($AdminPassword)) {
+    $randomBytes = [byte[]]::new(24)
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $random.GetBytes($randomBytes) } finally { $random.Dispose() }
+    $token = [Convert]::ToBase64String($randomBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $AdminPassword = ('Local-{0}!9a' -f $token)
+}
 $serverExe = Join-Path $root 'backend\src\Domec.DPS.Server\bin\Release\net10.0\Domec.DPS.Server.exe'
 $simDll = Join-Path $root 'backend\src\Domec.DPS.Simulation\bin\Release\net10.0\Domec.DPS.Simulation.dll'
 $dataRoot = Join-Path $root '.run\local-line'
 $serverPki = Join-Path $dataRoot 'server-pki'
 
 foreach ($f in @($serverExe, $simDll)) {
-    if (-not (Test-Path $f)) { throw "构建产物缺失：$f — 请先 dotnet build DPS.slnx -c Release" }
+    if (-not (Test-Path $f)) { throw "构建产物缺失：$f — 请先 dotnet build DPS.slnx -c Release -p:IncludeSimulator=true" }
 }
 
 # 1. 清理旧运行（Server 按进程名；模拟器按 PID 文件）
@@ -34,11 +41,9 @@ $lineConfigPath = Join-Path $dataRoot 'simulation.line.json'
 New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
 [System.IO.File]::WriteAllText($lineConfigPath, $lineConfig)
 
-# 3. 启动 Server（编排启用 + 模拟账本启用 + OPC UA 证书路径）
+# 3. 配置并启动 Server（编排启用 + 模拟账本启用 + OPC UA 证书路径）
 $serverOut = Join-Path $dataRoot 'server-console.log'
 $serverErr = Join-Path $dataRoot 'server-console.err.log'
-$serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
-Write-Host "Server PID=$($serverProcess.Id)"
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ASPNETCORE_URLS = 'http://localhost:5043'
 $env:DeviceSimulation__Enabled = 'true'
@@ -59,6 +64,7 @@ $env:Paths__DataRoot = Join-Path $dataRoot 'data'
 $env:Runtime__Projection__OperatingMode = 'Manual'
 $env:Runtime__Projection__RuntimeState = 'Ready'
 $env:Runtime__Projection__OperationalReady = 'true'
+$env:LINE_ADMIN_PASSWORD = $AdminPassword
 # 仿真现场约束（真实现场值属 TBC，未配置时配方保持 NotEvaluated fail-closed）。
 $env:Recipes__SiteConstraints__GripperAndLabelRulesVersion = 'GLR-SIM-V1'
 $env:Recipes__SiteConstraints__AllowedLabelFaces__0 = 'Front'
@@ -70,6 +76,8 @@ $env:Recipes__SiteConstraints__PalletSpecification__UsableLengthMm = '1200'
 $env:Recipes__SiteConstraints__PalletSpecification__UsableWidthMm = '1000'
 $env:Recipes__SiteConstraints__PalletSpecification__MaximumHeightMm = '1800'
 $env:Recipes__SiteConstraints__PalletSpecification__MaximumLoadKg = '1000'
+$serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
+Write-Host "Server PID=$($serverProcess.Id)"
 $serverOut = Join-Path $dataRoot 'server-console.log'
 $serverErr = Join-Path $dataRoot 'server-console.err.log'
 $serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
@@ -119,6 +127,7 @@ if (Test-Path $simCerts) {
 Write-Host "=== LOCAL LINE STARTED ==="
 Write-Host "HMI: http://localhost:5043"
 Write-Host "LOGIN: line-admin"
+Write-Host "PASSWORD: $AdminPassword"
 Write-Host "BOXES: $Boxes (NG every $NgEvery)"
 Write-Host "PID: server=$($serverProcess.Id) sim=$($simProcess.Id)"
 Write-Host "DATA: $dataRoot"

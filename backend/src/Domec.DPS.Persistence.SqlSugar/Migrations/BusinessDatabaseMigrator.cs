@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0015";
+    public const string CurrentVersion = "0016";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -22,7 +22,7 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "command_id", "command_type", "payload_json", "payload_hash", "actor_user_id",
                 "correlation_id", "reason", "expected_version", "status", "version", "created_at",
-                "updated_at", "failure_code", "failure_detail",
+                "updated_at", "failure_code", "failure_detail", "terminal_id",
             ],
             ["outbox_events"] =
             [
@@ -898,6 +898,12 @@ internal sealed class BusinessDatabaseMigrator(
             "Drop pallet placement id uniqueness (pattern repeats share placement ids across layers)",
             """
             DROP INDEX IF EXISTS ux_pallet_placements_cycle_placement;
+            """),
+        new(
+            "0016",
+            "Persist server-issued terminal identity separately from request correlation",
+            """
+            ALTER TABLE command_records ADD COLUMN terminal_id TEXT NULL;
             """),
     ];
 

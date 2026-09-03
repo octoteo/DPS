@@ -1,5 +1,6 @@
 {
   "product": "DPS",
+  "productId": "Domec.DPS",
   "status": "Active engineering baseline",
   "freezeStatus": "active-engineering-baseline",
   "releaseConditions": [

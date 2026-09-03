@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.5.0",
-  "updatedAt": "2026-08-28",
+  "traceabilityVersion": "1.11.0",
+  "updatedAt": "2026-09-02",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -213,6 +213,8 @@
         "backend/src/Domec.DPS.Runtime/Commands/DeviceSideEffectDispatchWorker.cs",
         "backend/src/Domec.DPS.Server/Hosting/DpsPathBootstrapper.cs",
         "backend/src/Domec.DPS.Updater",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Backup/BackupManifestGenerator.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/DataRootRecoveryGuard.cs",
         "backend/src/Domec.DPS.Domain/Production/RecoveryCase.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarRecoveryRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/RecoveryCommandExecutors.cs",
@@ -224,12 +226,13 @@
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionSideEffectStoreTests.cs",
         "backend/tests/Domec.DPS.Runtime.Tests/ProductionSideEffectRuntimeTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/UpdaterInitializationTests.cs",
         "system-tests/crash-point",
         "system-tests/backup-restore",
         "docs/work-items/production-single-writer-kernel"
       ],
       "tbcIds": ["SITE-015", "ENV-AVAILABILITY-001", "ENV-SITE-ACCEPTANCE-001"],
-      "status": "BlockedEnvironment"
+      "status": "Partial"
     },
     {
       "id": "TRACE-DEVICE-COMMUNICATION",
@@ -240,7 +243,8 @@
         "backend/src/Domec.DPS.Communication.Runtime",
         "backend/src/Domec.DPS.Communication.OpcUa",
         "backend/src/Domec.DPS.Communication.Modbus",
-        "backend/src/Domec.DPS.Communication.Tcp"
+        "backend/src/Domec.DPS.Communication.Tcp",
+        "contracts/device/binding-opcua.schema.json"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Communication.Abstractions.Tests",
@@ -269,10 +273,29 @@
         "NFR-UX-001..003"
       ],
       "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend", "contracts", "frontend", "deploy", "eng"],
-      "verificationEvidence": ["backend/tests", "backend/tests/Domec.DPS.Contract.Tests", "frontend/tests", "system-tests"],
-      "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001"],
-      "status": "BlockedEnvironment"
+      "implementationEvidence": [
+        "backend",
+        "backend/src/Domec.DPS.Updater/UpgradePackageVerifier.cs",
+        "backend/src/Domec.DPS.Updater/UpdaterUpgrade.cs",
+        "contracts",
+        "contracts/schemas/release-metadata.schema.json",
+        "frontend",
+        "deploy",
+        "eng",
+        "scripts/Sign-Release.ps1",
+        "scripts/Verify-Release.ps1"
+      ],
+      "verificationEvidence": [
+        "backend/tests",
+        "backend/tests/Domec.DPS.Contract.Tests",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/UpdaterInitializationTests.cs",
+        "frontend/tests",
+        "system-tests",
+        "system-tests/crash-point/FT-008-upgrade-interruption.ps1",
+        "eng/check-production-capabilities.ps1"
+      ],
+      "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001", "ENV-SUPPLY-CHAIN-001"],
+      "status": "Partial"
     }
   ]
 }

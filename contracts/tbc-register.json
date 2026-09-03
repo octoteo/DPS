@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/tbc-register.schema.json",
   "schemaVersion": "1.0.0",
-  "registerVersion": "1.1.0",
-  "updatedAt": "2026-08-24",
+  "registerVersion": "1.2.0",
+  "updatedAt": "2026-09-01",
   "items": [
     {
       "id": "SITE-001",
@@ -324,6 +324,18 @@
       "failClosedBehavior": "本地短时测试不可替代目标硬件长稳结论。",
       "releaseImpact": "BlocksProduction",
       "evidenceRequirements": ["72h 资源曲线", "重连与队列趋势", "目标硬件信息"]
+    },
+    {
+      "id": "ENV-SUPPLY-CHAIN-001",
+      "type": "EnvironmentEvidence",
+      "title": "第三方运行时依赖许可证批准",
+      "status": "Open",
+      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "nfr-sec-能力验收" },
+      "affectedCapabilities": ["SupplyChain", "ProductionReady"],
+      "configurationKeys": [],
+      "failClosedBehavior": "运行时依赖存在 UNKNOWN license 时 Production Candidate 不得生成。",
+      "releaseImpact": "BlocksProduction",
+      "evidenceRequirements": ["Oscar.Data.SqlClient 4.0.4 许可证或供应商书面授权", "法务/采购批准记录", "零 UNKNOWN 的许可证清单"]
     }
   ]
 }

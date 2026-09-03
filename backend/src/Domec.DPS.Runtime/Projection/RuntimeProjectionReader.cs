@@ -14,6 +14,14 @@ internal interface IRuntimeProjectionSnapshot
     ValueTask<RuntimeProjection> GetSnapshotUnsynchronizedAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>替身 reader 的委派适配：直接走 reader 的加闸路径（替身无闸）。</summary>
+internal sealed class DelegatingRuntimeProjectionSnapshot(IRuntimeProjectionReader reader)
+    : IRuntimeProjectionSnapshot
+{
+    public ValueTask<RuntimeProjection> GetSnapshotUnsynchronizedAsync(CancellationToken cancellationToken) =>
+        reader.GetSnapshotAsync(cancellationToken);
+}
+
 internal sealed class RuntimeProjectionReader(
     ICommandStore commandStore,
     IRuntimeVersionClock versionClock,

@@ -1,4 +1,5 @@
 using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Domain.Devices;
 
 namespace Domec.DPS.Communication.Runtime.Protocols;
@@ -12,7 +13,8 @@ public sealed record ProtocolOperationResult(
     object? Value = null,
     string? ProtocolStatus = null,
     DateTimeOffset? SourceTimestamp = null,
-    DeviceQuality Quality = DeviceQuality.Good);
+    DeviceQuality Quality = DeviceQuality.Good,
+    DeviceIoFaultKind? FaultKind = null);
 
 /// <summary>
 /// 观察流单点通知（文档 #12/#23）：

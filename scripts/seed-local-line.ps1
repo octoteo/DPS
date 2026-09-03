@@ -1,8 +1,15 @@
 #requires -Version 5.1
 <# R13 种子脚本：登录 → 种物料/配方/批次/周期 → 验证自动跑箱 #>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [ValidateNotNullOrEmpty()]
+    [string]$AdminPassword,
+
+    [string]$BaseUrl = 'http://localhost:5043'
+)
 $ErrorActionPreference = 'Stop'
-$base = 'http://localhost:5043'
-$password = 'Local-Line-Admin!2026'
+$base = $BaseUrl
 
 function Api([string]$Method, [string]$Uri, $Body = $null) {
     $headers = @{'Accept'='application/json'}
@@ -23,7 +30,7 @@ $af = Invoke-RestMethod -Uri "$base/api/v1/security/antiforgery" -WebSession ($s
 $script:session.Headers.Add($af.headerName, $af.requestToken)
 
 # 2. Login
-$loginResult = Api 'POST' '/api/v1/auth/login' @{ userName = 'line-admin'; password = $password }
+$loginResult = Api 'POST' '/api/v1/auth/login' @{ userName = 'line-admin'; password = $AdminPassword }
 Write-Host "login: $($loginResult.status)"
 if ($loginResult.status -ne 200) { Write-Host $loginResult.body; exit 1 }
 

@@ -85,7 +85,7 @@ async function loadSource(fileName: string): Promise<string> {
 }
 
 describe('Contract drift detection', () => {
-  describe.skipIf(!generatedExists)('generated api-types.ts 存在时的 drift 检测', () => {
+  describe('generated api-types.ts 的 drift 检测', () => {
     let generatedSource: string
     let handWrittenSources: string[]
 
@@ -222,13 +222,9 @@ describe('Contract drift detection', () => {
     })
   })
 
-  describe.skipIf(generatedExists)('生成的 api-types.ts 不存在时', () => {
-    it('跳过 drift 检测并输出说明', () => {
-      console.info(
-        '[contract-drift.spec] 生成的 api-types.ts 不存在，跳过 drift 检测。' +
-          '请先运行 pnpm generate:api-types 生成类型文件。',
-      )
-      expect(generatedExists).toBe(false)
+  describe('生成 Contract 是验证前置条件', () => {
+    it('api-types.ts 缺失时必须失败而不是跳过 drift 检测', () => {
+      expect(generatedExists).toBe(true)
     })
   })
 })

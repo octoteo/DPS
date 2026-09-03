@@ -100,7 +100,8 @@ internal abstract class ControlLeaseCommandExecutorBase(
                 held.MarkExpired(UtcNow());
                 await controlLeaseRepository.UpdateLeaseAsync(held, expiredVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
             }
-            else if (string.Equals(held.OwnerUserId, command.ActorUserId, StringComparison.Ordinal))
+            else if (string.Equals(held.OwnerUserId, command.ActorUserId, StringComparison.Ordinal) &&
+                     string.Equals(held.TerminalId, terminalId, StringComparison.Ordinal))
             {
                 // 同 Owner 重复 Acquire 视为幂等续约。
                 var heldVersion = held.Version;
@@ -224,7 +225,7 @@ internal abstract class ControlLeaseCommandExecutorBase(
     /// </summary>
     private static string ResolveTerminalId(ProductionCommand command, ControlLeaseCommandIntent intent)
     {
-        var serverTerminalId = command.CorrelationId;
+        var serverTerminalId = command.TerminalId;
         if (string.IsNullOrWhiteSpace(serverTerminalId))
         {
             throw new DomainRuleException(

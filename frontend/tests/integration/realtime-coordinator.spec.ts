@@ -310,6 +310,43 @@ describe('Realtime Coordinator integration', () => {
     await coordinator.stop()
   })
 
+  it('performs a complete Bootstrap and Snapshot resync after a live stream sequence gap', async () => {
+    const query = new FakeQuery()
+    const realtime = new FakeRealtime()
+    const coordinator = new RealtimeCoordinator(query, realtime)
+    await coordinator.start()
+
+    realtime.handlers?.onEnvelope(
+      RealtimeEnvelopeSchema.parse({
+        serverEpoch: 'EPOCH-TEST-1',
+        snapshotVersion: 12,
+        streamSeq: 12,
+        occurredAt: '2026-08-11T00:00:02.000Z',
+        type: 'CommandStateChanged',
+        data: {
+          commandId: 'CMD-AFTER-GAP',
+          commandType: 'Test.Command',
+          state: 'Executing',
+          version: 1,
+          correlationId: 'CORR-AFTER-GAP',
+          failureCode: null,
+          failureDetail: null,
+        },
+      }),
+    )
+    expect(useRuntimeStore().clientState).toBe('Stale')
+
+    query.snapshotValue = makeSnapshot({ snapshotVersion: 12, lastStreamSeq: 12 })
+    await vi.waitFor(() => {
+      expect(useRuntimeStore().clientState).toBe('Live')
+    })
+
+    expect(query.bootstrapCalls).toBe(2)
+    expect(query.snapshotCalls).toBe(2)
+    expect(useRuntimeStore().snapshot?.lastStreamSeq).toBe(12)
+    await coordinator.stop()
+  })
+
   it('clears an old projection when the initial Hub connection fails', async () => {
     const runtime = useRuntimeStore()
     runtime.markResyncing('old projection')

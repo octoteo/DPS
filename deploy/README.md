@@ -3,7 +3,9 @@
 ```mermaid
 flowchart LR
     Full[Full profile] --> Release[Release profile]
-    Release --> TBC[Production TBC Gate]
+    Release --> Capability[Production Capability Gate]
+    Capability -->|通过| TBC[Production TBC Gate]
+    Capability -->|阻断| Incomplete[FAIL: draft / PlannedDisabled]
     TBC -->|通过| Package[确定性发布包]
     TBC -->|阻断| Blocked[BLOCKED_TBC / BLOCKED_ENVIRONMENT]
     Package --> Verify[离线复验]
@@ -17,7 +19,11 @@ Production Candidate 必须通过统一 Release profile：
 ```powershell
 pwsh -NoProfile -File .\eng\verify.ps1 -Profile Release `
   -ReleaseId '<SEMVER_OR_RC>' `
-  -ContractVersion '<CONTRACT_VERSION>'
+  -ContractVersion '<CONTRACT_VERSION>' `
+  -CompatibleSourceReleaseIds '<INSTALLED_RELEASE_ID>' `
+  -SigningCertificateThumbprint '<THUMBPRINT>' `
+  -TimestampServer 'https://<TRUSTED_RFC3161_ENDPOINT>' `
+  -TrustedCertificatePath '<OUTSIDE_RELEASE_ROOT>\dps-release-signer.cer'
 ```
 
 Engineering Smoke 只验证软件与打包链：
@@ -31,15 +37,18 @@ pwsh -NoProfile -File .\pack.ps1 `
 
 Smoke 强制标记 `productionCandidate=false`，不能作为正式交付包。
 
+当前 `contracts/operation-gate-matrix.json` 仍为 `draft`，且存在 `PlaceholderDisabled` / `PlannedDisabled` 能力。`eng/check-production-capabilities.ps1` 会在 Production TBC 之前阻断 Release；不得用 Engineering Smoke、初始化工具或静态 HMI 页面替代这些能力的实现证据。
+
 ## 发布包内容
 
 | 路径 | 内容 |
 |---|---|
 | `server/` | ASP.NET Core Server 与同源 HMI |
-| `tools/updater/` | 初始化、Migration 与受控升级工具 |
+| `tools/updater/` | 初始化与 Migration 工具；在 `Upgrade.Install`/`Upgrade.Rollback` 激活并通过 FT-008 前不得描述为受控升级工具 |
 | `tools/kiosk-launcher/` | Edge Kiosk 启动器 |
-| `release-metadata.json` | ReleaseId、ContractVersion 与 ArtifactClass |
-| `release-manifest.sha256` | 除自身外全部文件的 SHA256 |
+| `release-metadata.json` | ProductId、目标 ReleaseId、ContractVersion、ArtifactClass 与显式兼容来源版本 |
+| `release-manifest.sha256` | 除自身与 detached signature 外全部文件的 SHA256 |
+| `release-manifest.p7s` | 由独立 Trust Anchor 固定验证的 Manifest detached CMS 签名 |
 
 离线复验：
 
@@ -47,7 +56,9 @@ Smoke 强制标记 `productionCandidate=false`，不能作为正式交付包。
 pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
   -ReleaseRoot '.\artifacts\release\<RELEASE_ID>' `
   -ExpectedReleaseId '<RELEASE_ID>' `
-  -ExpectedContractVersion '<CONTRACT_VERSION>'
+  -ExpectedContractVersion '<CONTRACT_VERSION>' `
+  -ExpectedProductId 'Domec.DPS' `
+  -TrustedCertificatePath '<OUTSIDE_RELEASE_ROOT>\dps-release-signer.cer'
 ```
 
 ## 目标机门禁
@@ -61,4 +72,101 @@ pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
 7. 验证目标机 .NET 10 ASP.NET Core Runtime 与发布基线一致。
 8. 归档代码签名、SBOM、许可证与漏洞报告；缺失项保持真实阻断状态。
 
-代码签名步骤见 [Authenticode Runbook](windows/code-signing-runbook.md)。`SEC-RISK-001` 允许的 LAN HTTP 偏离必须持续披露，默认配置不得开放未知 Host。
+代码签名步骤见 [Authenticode Runbook](windows/code-signing-runbook.md)。目标机可先执行 `Domec.DPS.Updater verify-upgrade-package`，它校验外置 Trust Anchor、signed Manifest、完整 Hash inventory、ProductId、来源/目标 ReleaseId 兼容性、ContractVersion、Server/HMI ReleaseId 和 PE Authenticode；该命令只验证，不安装。`SEC-RISK-001` 允许的 LAN HTTP 偏离必须持续披露，默认配置不得开放未知 Host。
+
+## 受控离线升级与回滚
+
+安装目录采用 `InstallRoot/current` 作为 Windows Service 与 Kiosk 的当前程序根；DataRoot、现场配置、Trust Anchor 和 Recovery Backup 必须位于可替换程序目录之外。Updater 必须从受信 U 盘或稳定管理目录运行，不能从 `InstallRoot/current` 自我替换。
+
+停止 Server 后执行；DataRoot 排他锁证明 Runtime 已退出。若仍存在活动 Command、Device side effect/dispatch 或未完成 RobotTask，升级在任何备份和目录切换前 fail-closed：
+
+```powershell
+& 'E:\DPS-Release\tools\updater\Domec.DPS.Updater.exe' upgrade `
+  --install-root 'C:\Program Files\Domec\DPS' `
+  --data-root 'C:\ProgramData\Domec\DPS' `
+  --package 'E:\DPS-Release' `
+  --trusted-certificate 'C:\ProgramData\Domec\Trust\dps-release-signer.cer' `
+  --current-trusted-certificate 'C:\ProgramData\Domec\Trust\current-release-signer.cer' `
+  --expected-product-id 'Domec.DPS' `
+  --expected-current-release-id '<CURRENT_RELEASE_ID>' `
+  --expected-target-release-id '<TARGET_RELEASE_ID>' `
+  --expected-contract-version '<TARGET_CONTRACT_VERSION>' `
+  --recovery-output 'E:\DPS-Backup\pre-upgrade-<UTC_STAMP>' `
+  --created-by '<AUTHENTICATED_OPERATOR>' `
+  --configuration 'C:\ProgramData\Domec\DPS\site-configuration.json' `
+  --configuration-version '<SITE_CONFIGURATION_VERSION>'
+```
+
+流程完成：包复验、复制后复验、双库+配置 Recovery Backup、durable Journal、同卷目录切换、显式 Migration/Validate、Release identity 复核与审计。失败自动恢复旧程序、双库和配置；硬中断后 Runtime 因 `.dps-upgrade-incomplete.json` 拒绝启动，必须从外部 Updater 收敛：
+
+```powershell
+& 'E:\DPS-Release\tools\updater\Domec.DPS.Updater.exe' recover-upgrade `
+  --data-root 'C:\ProgramData\Domec\DPS'
+```
+
+升级成功后，`last-upgrade.json` 保存旧程序目录和 pre-upgrade backup 的受控回滚引用。回滚先为当前版本创建独立 safety backup，再同时恢复旧程序、旧 Schema 数据和配置：
+
+```powershell
+& 'E:\DPS-Release\tools\updater\Domec.DPS.Updater.exe' rollback `
+  --install-root 'C:\Program Files\Domec\DPS' `
+  --data-root 'C:\ProgramData\Domec\DPS' `
+  --trusted-certificate 'C:\ProgramData\Domec\Trust\dps-release-signer.cer' `
+  --current-trusted-certificate 'C:\ProgramData\Domec\Trust\current-release-signer.cer' `
+  --expected-current-release-id '<CURRENT_RELEASE_ID>' `
+  --safety-output 'E:\DPS-Backup\pre-rollback-<UTC_STAMP>' `
+  --created-by '<AUTHENTICATED_OPERATOR>' `
+  --configuration 'C:\ProgramData\Domec\DPS\site-configuration.json' `
+  --configuration-version '<SITE_CONFIGURATION_VERSION>'
+```
+
+升级/回滚成功只证明离线软件事务完成；服务仍保持停止。受控启动、Health/Bootstrap、Edge 新资源加载、PLC/设备对账完成前不得宣称 `OperationalReady`。
+
+## 离线手动备份
+
+Server 必须先停止；Updater 通过同一个 DataRoot 排他锁证明 Runtime 已退出。输出目录必须不存在，工具不会覆盖已有备份：
+
+```powershell
+& '.\tools\updater\Domec.DPS.Updater.exe' backup `
+  --data-root 'C:\ProgramData\Domec\DPS' `
+  --output 'E:\DPS-Backup\20260901T120000Z' `
+  --release-id '<RELEASE_ID>' `
+  --created-by '<OPERATOR_ID>' `
+  --configuration 'C:\ProgramData\Domec\DPS\site-configuration.json' `
+  --configuration-version '<SITE_CONFIGURATION_VERSION>'
+```
+
+成功输出包含 `production.db`、`identity.db`、`backup-manifest.json` 与可选的 `configuration/site-configuration.json`。双库使用 SQLite `VACUUM INTO`，发布前执行 `integrity_check`；Manifest 记录两库 Hash、SchemaVersion、ReleaseId、Actor 与配置 Hash。
+
+Restore 或转移介质前必须独立复验：
+
+```powershell
+& '.\tools\updater\Domec.DPS.Updater.exe' verify-backup `
+  --backup 'E:\DPS-Backup\20260901T120000Z' `
+  --expected-release-id '<RELEASE_ID>'
+```
+
+任一数据库、配置快照、SchemaVersion、Hash 或 ReleaseId 不一致均返回非零退出码。
+
+受控停机 Restore 必须使用带配置快照、且与当前 Updater Schema/ReleaseId 兼容的备份。`--recovery-output` 必须是不存在的新目录，用于保存替换前的双库和配置：
+
+```powershell
+& '.\tools\updater\Domec.DPS.Updater.exe' restore `
+  --data-root 'C:\ProgramData\Domec\DPS' `
+  --backup 'E:\DPS-Backup\20260901T120000Z' `
+  --expected-release-id '<RELEASE_ID>' `
+  --recovery-output 'E:\DPS-Backup\pre-restore-20260901T130000Z' `
+  --created-by '<OPERATOR_ID>' `
+  --configuration-target 'C:\ProgramData\Domec\DPS\site-configuration.json' `
+  --current-configuration-version '<CURRENT_SITE_CONFIGURATION_VERSION>'
+```
+
+Restore 逐阶段写入 `.dps-restore-incomplete.json`。异常会自动恢复 pre-restore snapshot；进程硬中断时 Server 看到该 Journal 会拒绝启动，需执行：
+
+```powershell
+& '.\tools\updater\Domec.DPS.Updater.exe' recover-restore `
+  --data-root 'C:\ProgramData\Domec\DPS'
+```
+
+恢复成功后仍必须执行 PLC/设备对账与现场验收，不能把软件层 Restore 成功等同于 Operational Ready。
+
+当前 Updater 提供受控停机 Backup/Restore 与离线程序 Upgrade/Rollback，不代表周期备份或在线 HMI 管理已完成。HTTP `Backup.Create`、`Backup.Restore`、`Upgrade.Install`、`Upgrade.Rollback` 仍保持 `PlannedDisabled`，Production Release 继续 fail-closed。

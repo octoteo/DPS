@@ -123,6 +123,8 @@ stateDiagram-v2
 
 `DeviceRuntime` 与 `ConnectionRuntime` 状态分离。共享连接故障可影响多个逻辑设备，但每个设备仍必须报告自身 Capability 与 OperationalReadiness。
 
+每次物理建连尝试只生成一次失败通知。进入 backoff 后必须先重新武装连接 signal；新的 Logical Device `Acquire` 等待下一次尝试，不得重复消费上一尝试的失败并提前耗尽重试预算。每轮 Device Session 结束时必须释放 logical lease，但不得由 lease 关闭共享物理连接。
+
 ## 统一设备 I/O 语义
 
 | 操作 | 目标 | 关键 Options | 完成语义 |

@@ -24,6 +24,9 @@ internal sealed class CommandRecordEntity
     [SugarColumn(ColumnName = "correlation_id")]
     public string CorrelationId { get; set; } = string.Empty;
 
+    [SugarColumn(ColumnName = "terminal_id", IsNullable = true)]
+    public string? TerminalId { get; set; }
+
     [SugarColumn(ColumnName = "reason", IsNullable = true)]
     public string? Reason { get; set; }
 
@@ -56,6 +59,7 @@ internal sealed class CommandRecordEntity
         PayloadHash = command.PayloadHash,
         ActorUserId = command.ActorUserId,
         CorrelationId = command.CorrelationId,
+        TerminalId = command.TerminalId,
         Reason = command.Reason,
         ExpectedVersion = command.ExpectedVersion,
         Status = command.Status.ToString(),
@@ -80,5 +84,6 @@ internal sealed class CommandRecordEntity
         DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
         DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture),
         FailureCode,
-        FailureDetail);
+        FailureDetail,
+        TerminalId);
 }

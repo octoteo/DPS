@@ -227,7 +227,10 @@ public sealed class OpcUaDriver : IProtocolDriver
     {
         if (!string.IsNullOrWhiteSpace(entry.NodeId))
         {
-            return new OpcUaOperationTag(ParseNodeId(key, entry.NodeId, "操作 Method"), []);
+            return new OpcUaOperationTag(
+                ParseNodeId(key, entry.NodeId, "操作 Method"),
+                [],
+                entry.UseRequestAsInput ?? true);
         }
 
         if (!string.IsNullOrWhiteSpace(entry.WriteStrategy))
@@ -244,7 +247,7 @@ public sealed class OpcUaDriver : IProtocolDriver
                     $"OpcUa 操作 {key} 的写策略 '{entry.WriteStrategy}' 未包含任何 NodeId");
             }
 
-            return new OpcUaOperationTag(null, nodeIds);
+            return new OpcUaOperationTag(null, nodeIds, UseRequestAsInput: true);
         }
 
         throw new DeviceIoException(

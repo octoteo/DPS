@@ -163,30 +163,6 @@ public sealed class SnapshotGapTests
         Assert.NotEmpty(snapshot.OperationalDisabledReasons);
     }
 
-    [Fact(Skip = "TODO: Client-side streamSeq gap detection is implemented by the HMI Realtime Coordinator " +
-        "(frontend/src/stores/runtime.store.ts). The Server only guarantees strict monotonicity via " +
-        "RuntimeVersionClock.Advance(); client-side detection of a missing streamSeq (e.g. 4 observed, " +
-        "expected 5 but received 6) and subsequent re-Bootstrap is a frontend concern and must be " +
-        "verified by frontend integration tests once the Realtime Coordinator is finalized.")]
-    public void Client_side_stream_seq_gap_detection_triggers_rebootstrap()
-    {
-        // This test is a placeholder documenting the client-side gap-detection contract:
-        // when a client observes streamSeq(N+2) after streamSeq(N) without observing
-        // streamSeq(N+1), it MUST enter Stale/VersionMismatch and re-Bootstrap.
-        Assert.Fail("Test body intentionally not implemented; see Skip reason.");
-    }
-
-    [Fact(Skip = "TODO: Client-side Bootstrap → SignalR → Snapshot ordering is implemented by the HMI " +
-        "Realtime Coordinator (frontend/src/stores/runtime.store.ts). The Server provides the three " +
-        "independent endpoints (Bootstrap, /hubs/dps, runtime/snapshot) and the streamSeq/lastStreamSeq " +
-        "contract enforced by Server_stream_sequence_is_strictly_monotonic_without_gaps and " +
-        "Snapshot_last_stream_sequence_lets_client_drop_buffered_events_without_losing_data. " +
-        "End-to-end ordering verification requires a frontend integration test against a live Server.")]
-    public void Client_side_bootstrap_signalr_snapshot_ordering_does_not_lose_events()
-    {
-        Assert.Fail("Test body intentionally not implemented; see Skip reason.");
-    }
-
     private static RuntimeEventCursor NextCursor(RuntimeVersionClock clock)
     {
         var (snapshotVersion, streamSequence) = clock.Advance();

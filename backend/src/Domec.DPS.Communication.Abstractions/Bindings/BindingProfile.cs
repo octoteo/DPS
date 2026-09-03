@@ -65,13 +65,14 @@ public sealed record OperationBindingEntry(
     [property: JsonPropertyName("writeStrategy")] string? WriteStrategy,
     [property: JsonPropertyName("writeSequence")] IReadOnlyList<ushort>? WriteSequence,
     [property: JsonPropertyName("command")] string? Command,
-    [property: JsonPropertyName("writeValues")] IReadOnlyList<ushort>? WriteValues = null)
+    [property: JsonPropertyName("writeValues")] IReadOnlyList<ushort>? WriteValues = null,
+    [property: JsonPropertyName("useRequestAsInput")] bool? UseRequestAsInput = null)
 {
     public const string OperationKind = "Operation";
 
     /// <summary>OPC UA 操作绑定：原生 Method 调用。</summary>
-    public static OperationBindingEntry OpcUaMethod(string nodeId) =>
-        new(OperationKind, nodeId, null, null, null);
+    public static OperationBindingEntry OpcUaMethod(string nodeId, bool useRequestAsInput = true) =>
+        new(OperationKind, nodeId, null, null, null, UseRequestAsInput: useRequestAsInput);
 
     /// <summary>OPC UA 操作绑定：无原生 Method 时的写策略名（Invoke 映射为 Write，文档 #12）。</summary>
     public static OperationBindingEntry OpcUaWriteStrategy(string writeStrategy) =>

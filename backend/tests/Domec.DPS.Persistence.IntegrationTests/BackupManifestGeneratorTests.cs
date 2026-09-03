@@ -37,6 +37,30 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
     }
 
     [Fact]
+    public void RestoreReadinessFailsClosedWhenRequiredChecksAreMissingOrReconciliationIsPending()
+    {
+        var missing = new RestoreResult { Checks = [] };
+        Assert.False(missing.ServiceReady);
+        Assert.False(missing.OperationalReady);
+
+        var pending = new RestoreResult
+        {
+            Checks =
+            [
+                RestoreCheckResult.Pass(RestoreCheckNames.DpsIntegrity),
+                RestoreCheckResult.Pass(RestoreCheckNames.IdentityIntegrity),
+                RestoreCheckResult.Pass(RestoreCheckNames.ReleaseIdCompatibility),
+                RestoreCheckResult.Pass(RestoreCheckNames.SchemaCompatibility),
+                RestoreCheckResult.Warning(
+                    RestoreCheckNames.OperationalReadyRecompute,
+                    "PLC/device reconciliation pending."),
+            ],
+        };
+        Assert.True(pending.ServiceReady);
+        Assert.False(pending.OperationalReady);
+    }
+
+    [Fact]
     public async Task GenerateAsync_WithMigratedDatabases_PopulatesManifestWithSchemaVersionAndSha256()
     {
         var dpsDbPath = Path.Combine(_directory, "dps.db");
@@ -58,7 +82,7 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
             backupMethod: "VACUUM INTO");
 
         Assert.Equal("0.1.0-test", manifest.ReleaseId);
-        Assert.Equal("0015", manifest.DpsDbSchemaVersion);
+        Assert.Equal("0016", manifest.DpsDbSchemaVersion);
         Assert.Equal("20260810162212_InitialIdentity", manifest.IdentityDbSchemaVersion);
         Assert.Equal("VACUUM INTO", manifest.BackupMethod);
         Assert.Equal("test-user", manifest.CreatedBy);
@@ -179,12 +203,19 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
             System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal("ok", integrity);
 
+        await using var journalCommand = connection.CreateCommand();
+        journalCommand.CommandText = "PRAGMA journal_mode;";
+        var journalMode = Convert.ToString(
+            await journalCommand.ExecuteScalarAsync(),
+            System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal("wal", journalMode);
+
         await using var versionCommand = connection.CreateCommand();
         versionCommand.CommandText = "SELECT version FROM schema_history ORDER BY version DESC LIMIT 1;";
         var version = Convert.ToString(
             await versionCommand.ExecuteScalarAsync(),
             System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("0015", version);
+        Assert.Equal("0016", version);
 
         await using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='command_records';";

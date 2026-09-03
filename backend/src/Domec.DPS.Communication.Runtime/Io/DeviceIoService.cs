@@ -174,7 +174,11 @@ internal sealed class DeviceIoService : IDeviceIo
             options.RequestClass);
 
         var outcome = await runtime.ExecuteCommandAsync(work, EnqueueWaitTimeout, cancellationToken);
-        return new DeviceWriteResult(outcome.Status, outcome.ProtocolStatus ?? outcome.Detail, _timeProvider.GetUtcNow());
+        return new DeviceWriteResult(
+            outcome.Status,
+            outcome.ProtocolStatus ?? outcome.Detail,
+            _timeProvider.GetUtcNow(),
+            outcome.FaultKind);
     }
 
     /// <inheritdoc />
@@ -235,7 +239,8 @@ internal sealed class DeviceIoService : IDeviceIo
                 outcome.Status,
                 response,
                 outcome.ProtocolStatus ?? outcome.Detail,
-                _timeProvider.GetUtcNow());
+                _timeProvider.GetUtcNow(),
+                outcome.FaultKind);
         }
 
         if (outcome.Value is not null && outcome.Value is not TResponse typed)
@@ -254,7 +259,8 @@ internal sealed class DeviceIoService : IDeviceIo
             outcome.Status,
             response,
             outcome.ProtocolStatus ?? outcome.Detail,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            outcome.FaultKind);
     }
 
     /// <inheritdoc />

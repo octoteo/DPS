@@ -145,6 +145,7 @@ public sealed class EngineeringRegistryContractTests
                      "tbc-register.schema.json",
                      "traceability.schema.json",
                      "evidence.schema.json",
+                     "release-metadata.schema.json",
                  })
         {
             using JsonDocument schema = OpenSchema(fileName);
@@ -164,6 +165,123 @@ public sealed class EngineeringRegistryContractTests
             .Select(item => item.GetString()!)
             .ToArray();
         Assert.Equal(EvidenceStatuses, statuses);
+    }
+
+    [Fact]
+    public void Production_release_fails_closed_before_tbc_when_declared_capabilities_are_incomplete()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        using JsonDocument matrix = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(repositoryRoot, "contracts", "operation-gate-matrix.json")));
+        JsonElement matrixRoot = matrix.RootElement;
+        bool matrixIncomplete = !string.Equals(
+                matrixRoot.GetProperty("status").GetString(),
+                "frozen",
+                StringComparison.Ordinal)
+            || matrixRoot.GetProperty("routePolicies").EnumerateArray()
+                .Any(item => item.GetProperty("implementation").GetString() == "PlaceholderDisabled")
+            || matrixRoot.GetProperty("queryPolicies").EnumerateArray()
+                .Any(item => item.GetProperty("implementation").GetString() != "Active")
+            || matrixRoot.GetProperty("commandPolicies").EnumerateArray()
+                .Any(item => item.GetProperty("implementation").GetString() != "Active");
+
+        Assert.True(matrixIncomplete, "This assertion must be updated only after every declared Production capability is frozen and active.");
+
+        using JsonDocument traceability = OpenContract("traceability.json");
+        JsonElement releaseEntry = traceability.RootElement.GetProperty("entries")
+            .EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == "TRACE-RELEASE-QUALITY");
+        Assert.Equal("Partial", releaseEntry.GetProperty("status").GetString());
+
+        AssertCapabilityGatePrecedesTbc(Path.Combine(repositoryRoot, "eng", "verify.ps1"));
+        AssertCapabilityGatePrecedesTbc(Path.Combine(repositoryRoot, "eng", "package.ps1"));
+    }
+
+    [Fact]
+    public void Windows_acl_verification_targets_the_canonical_production_database()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        string script = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "deploy",
+            "windows",
+            "Test-DpsAcl.ps1"));
+
+        Assert.Contains("Join-Path $DataRoot \"production.db\"", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Join-Path $DataRoot \"dps.db\"", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Server_refuses_startup_before_database_initialization_when_restore_journal_exists()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        string program = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "backend",
+            "src",
+            "Domec.DPS.Server",
+            "Program.cs"));
+        int recoveryGuard = program.IndexOf(
+            "DataRootRecoveryGuard.ThrowIfRestoreIncomplete(dataRoot)",
+            StringComparison.Ordinal);
+        int databaseInitialization = program.IndexOf(
+            "await InitializeDatabasesAsync",
+            StringComparison.Ordinal);
+
+        Assert.True(recoveryGuard >= 0, "Server startup is missing the incomplete Restore guard.");
+        Assert.True(databaseInitialization >= 0, "Server startup database initialization call is missing.");
+        Assert.True(
+            recoveryGuard < databaseInitialization,
+            "Incomplete Restore must block startup before either database is opened or migrated.");
+    }
+
+    [Fact]
+    public void Production_upgrade_package_is_product_bound_and_cryptographically_anchored()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        using JsonDocument manifest = OpenContract("contract-manifest.json");
+        Assert.Equal("Domec.DPS", manifest.RootElement.GetProperty("productId").GetString());
+
+        using JsonDocument schema = OpenSchema("release-metadata.schema.json");
+        Assert.Equal(
+            "Domec.DPS",
+            schema.RootElement.GetProperty("properties").GetProperty("productId").GetProperty("const").GetString());
+        Assert.Contains(
+            "compatibleSourceReleaseIds",
+            schema.RootElement.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
+
+        string packageScript = File.ReadAllText(Path.Combine(repositoryRoot, "eng", "package.ps1"));
+        string verifyScript = File.ReadAllText(Path.Combine(repositoryRoot, "scripts", "Verify-Release.ps1"));
+        string updater = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "backend",
+            "src",
+            "Domec.DPS.Updater",
+            "UpdaterProgram.cs"));
+        int signing = packageScript.IndexOf("& $signingScript @signingArguments", StringComparison.Ordinal);
+        int verification = packageScript.IndexOf("& $verificationScript @verificationArguments", StringComparison.Ordinal);
+
+        Assert.True(signing >= 0 && verification > signing, "Production package must be signed before verification.");
+        Assert.Contains("release-manifest.p7s", verifyScript, StringComparison.Ordinal);
+        Assert.Contains("Get-AuthenticodeSignature", verifyScript, StringComparison.Ordinal);
+        Assert.Contains("outside the untrusted Release root", verifyScript, StringComparison.Ordinal);
+        Assert.Contains(
+            "Production Candidate Updater assembly contains FT fault-injection code",
+            verifyScript,
+            StringComparison.Ordinal);
+        Assert.Contains("verify-upgrade-package", updater, StringComparison.Ordinal);
+        Assert.Contains("--trusted-certificate", updater, StringComparison.Ordinal);
+
+        string faultTest = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "system-tests",
+            "crash-point",
+            "FT-008-upgrade-interruption.ps1"));
+        Assert.Contains("TargetReleaseActivated", faultTest, StringComparison.Ordinal);
+        Assert.Contains("$upgradeProcess.Kill($true)", faultTest, StringComparison.Ordinal);
+        Assert.Contains("recover-upgrade", faultTest, StringComparison.Ordinal);
+        Assert.Contains("rollback-ft", faultTest, StringComparison.Ordinal);
+        Assert.DoesNotContain("InterruptedInitialize", faultTest, StringComparison.Ordinal);
     }
 
     private static void AssertNoPeopleFields(JsonElement element)
@@ -209,6 +327,16 @@ public sealed class EngineeringRegistryContractTests
             repositoryRoot,
             relativePath.Replace('/', Path.DirectorySeparatorChar)));
         Assert.True(File.Exists(path) || Directory.Exists(path), $"Missing traceability path: {relativePath}");
+    }
+
+    private static void AssertCapabilityGatePrecedesTbc(string scriptPath)
+    {
+        string script = File.ReadAllText(scriptPath);
+        int capabilityGate = script.IndexOf("check-production-capabilities.ps1", StringComparison.Ordinal);
+        int tbcGate = script.LastIndexOf("check-tbc.ps1", StringComparison.Ordinal);
+        Assert.True(capabilityGate >= 0, $"Missing Production capability gate: {scriptPath}");
+        Assert.True(tbcGate >= 0, $"Missing Production TBC gate: {scriptPath}");
+        Assert.True(capabilityGate < tbcGate, $"Production capability gate must run before TBC: {scriptPath}");
     }
 
     private static string FindRepositoryRoot()

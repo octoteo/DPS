@@ -16,7 +16,8 @@ internal sealed record OpcUaPointTag(
 /// </summary>
 internal sealed record OpcUaOperationTag(
     NodeId? MethodNodeId,
-    IReadOnlyList<NodeId> WriteStrategyNodeIds)
+    IReadOnlyList<NodeId> WriteStrategyNodeIds,
+    bool UseRequestAsInput)
 {
     public bool IsMethodCall => MethodNodeId is not null;
 }

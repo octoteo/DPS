@@ -1,7 +1,7 @@
 ---
 documentId: DPS-RUNBOOK-CODE-SIGNING
 title: Windows Authenticode 代码签名
-version: 1.0.0
+version: 1.1.0
 status: Active
 canonical: false
 documentType: release-runbook
@@ -13,11 +13,11 @@ documentType: release-runbook
 
 ```mermaid
 flowchart LR
-    Package[已验证 Release 包] --> Pre[保存签名前 Manifest]
-    Pre --> Sign[Authenticode + RFC 3161 Timestamp]
-    Sign --> Verify[逐文件验证]
-    Verify --> Manifest[重算签名后 Manifest]
-    Manifest --> Evidence[release-signature-evidence.json]
+    Package[完成构建与扫描的暂存包] --> Sign[PE Authenticode + RFC 3161 Timestamp]
+    Sign --> Manifest[生成最终 SHA256 Manifest]
+    Manifest --> Cms[Manifest detached CMS 签名]
+    Cms --> Verify[固定证书 + Authenticode + Hash 复验]
+    Verify --> Evidence[外部 Release Evidence]
     Evidence --> Archive[归档与离线复验]
 ```
 
@@ -26,9 +26,9 @@ flowchart LR
 | 代码签名证书 | `Code Signing Certificate` | 对 Windows 可执行资产签名 |
 | 证书指纹 | `Thumbprint` | 精确选择证书，禁止 Subject 模糊匹配 |
 | 时间戳 | `RFC 3161 Timestamp` | 证明签名发生在证书有效期内 |
-| 签名证据 | `release-signature-evidence.json` | 保存可复验签名摘要 |
+| 包签名 | `release-manifest.p7s` | 对最终 `release-manifest.sha256` 的 detached CMS 签名 |
 
-`pack.ps1` 不读取私钥、不伪造签名，也不注入签名 Evidence。缺少证书、受信时间戳或目标环境时，Release 保持真实阻断状态。
+Production `pack.ps1` 调用 `scripts/Sign-Release.ps1`，只通过精确 Thumbprint 使用 Windows Certificate Store 中不可导出的私钥。受信公钥证书必须从 Release 目录之外独立配置；缺少私钥、受信证书、时间戳服务或 `signtool.exe` 时，Production Package fail-closed。Engineering Smoke 不签名且不能用于正式部署。
 
 ## 前置条件
 
@@ -39,7 +39,8 @@ flowchart LR
 | 私钥 | HSM、TPM、受保护 Windows Certificate Store 或受管 Vault |
 | 工具 | Windows SDK `signtool.exe` |
 | 时间戳 | 配置的受信 RFC 3161 服务 |
-| Release | 已通过 package verification 的不可变目录副本 |
+| Release | 已完成构建、SBOM、漏洞与许可证扫描的暂存目录 |
+| Trust anchor | Release 目录之外预配的 signer `.cer`，不得随不可信包自举信任 |
 
 禁止把 PFX、密码、私钥或 Secret 写入 Git、`artifacts/`、Release 目录或 Evidence。
 
@@ -56,30 +57,14 @@ flowchart LR
 
 ## 执行签名
 
-以下命令只展示接口映射；真实 Release 路径、证书指纹与时间戳服务由受保护环境提供。
+统一入口如下；真实 Release 路径、证书指纹与时间戳服务由受保护环境提供。
 
 ```powershell
-$releaseRoot = '<ABSOLUTE_RELEASE_ROOT>'
-$thumbprint = '<CERTIFICATE_THUMBPRINT>'
-$timestampServer = '<TRUSTED_RFC3161_URL>'
-
-$targets = @(
-    'server\Domec.DPS.Server.exe',
-    'server\Domec.DPS.Server.dll',
-    'tools\updater\Domec.DPS.Updater.exe',
-    'tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe'
-)
-
-foreach ($relativePath in $targets) {
-    $target = Join-Path $releaseRoot $relativePath
-    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
-        throw "Signing target is missing: $relativePath"
-    }
-    & signtool sign /sha1 $thumbprint /tr $timestampServer /td SHA256 /fd SHA256 $target
-    if ($LASTEXITCODE -ne 0) {
-        throw "Signing failed: $relativePath"
-    }
-}
+pwsh -NoProfile -File .\scripts\Sign-Release.ps1 `
+  -ReleaseRoot '<ABSOLUTE_RELEASE_ROOT>' `
+  -CertificateThumbprint '<CERTIFICATE_THUMBPRINT>' `
+  -TimestampServer 'https://<TRUSTED_RFC3161_ENDPOINT>' `
+  -TrustedCertificatePath '<OUTSIDE_RELEASE_ROOT>\dps-release-signer.cer'
 ```
 
 同一 Release 中的签名资产应使用同一证书与时间戳策略。时间戳失败时不得无声跳过；切换受信服务必须记录到 Evidence。
@@ -87,18 +72,12 @@ foreach ($relativePath in $targets) {
 ## 验证签名
 
 ```powershell
-foreach ($relativePath in $targets) {
-    $target = Join-Path $releaseRoot $relativePath
-    & signtool verify /pa /all /v $target
-    if ($LASTEXITCODE -ne 0) {
-        throw "Signature verification failed: $relativePath"
-    }
-
-    $signature = Get-AuthenticodeSignature -LiteralPath $target
-    if ($signature.Status -ne 'Valid') {
-        throw "Invalid Authenticode status: $relativePath [$($signature.Status)]"
-    }
-}
+pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
+  -ReleaseRoot '<ABSOLUTE_RELEASE_ROOT>' `
+  -ExpectedReleaseId '<RELEASE_ID>' `
+  -ExpectedContractVersion '<CONTRACT_VERSION>' `
+  -ExpectedProductId 'Domec.DPS' `
+  -TrustedCertificatePath '<OUTSIDE_RELEASE_ROOT>\dps-release-signer.cer'
 ```
 
 | 检查 | 必须满足 |
@@ -107,20 +86,16 @@ foreach ($relativePath in $targets) {
 | 证书指纹 | 与配置的 Thumbprint 完全一致 |
 | 时间戳 | 存在且可验证 |
 | 文件 Hash | 与签名后 Manifest 一致 |
+| Manifest 签名 | detached CMS、SHA-256、唯一 signer、与独立 Trust Anchor 完全一致 |
 | 证据输出 | 不包含私钥、密码或 Secret |
 
-## 重算 Manifest
+## Manifest 与签名顺序
 
-签名会改变 PE 文件 Hash。必须保留签名前 Manifest，并重新生成签名后的 `release-manifest.sha256`。
-
-1. 将原 `release-manifest.sha256` 保存为 `release-manifest.pre-sign.sha256`。
-2. 按相对路径排序，重算除 Manifest 自身和签名 Evidence 外的全部文件 SHA256。
-3. 重新运行 `scripts/Verify-Release.ps1`。
-4. 在签名 Evidence 中记录两个 Manifest 的 Hash。
+签名会改变 PE 文件 Hash，因此顺序固定为：先完成所有 PE Authenticode，再按相对路径排序生成最终 `release-manifest.sha256`，最后生成 `release-manifest.p7s`。Manifest 覆盖除自身与 detached signature 之外的每个文件；验证器拒绝缺项、多项、重复路径、路径逃逸、Hash 不符和重写后未重新签名。
 
 ## 签名 Evidence
 
-`release-signature-evidence.json` 至少包含：
+Release Evidence 保存在 Release 目录之外，至少包含：
 
 ```json
 {
@@ -129,8 +104,7 @@ foreach ($relativePath in $targets) {
   "signatureStatus": "PASS",
   "certificateThumbprint": "<THUMBPRINT>",
   "timestampServer": "<TRUSTED_RFC3161_URL>",
-  "preSignManifestSha256": "<SHA256>",
-  "postSignManifestSha256": "<SHA256>",
+  "manifestSha256": "<SHA256>",
   "files": [
     {
       "path": "server/Domec.DPS.Server.exe",

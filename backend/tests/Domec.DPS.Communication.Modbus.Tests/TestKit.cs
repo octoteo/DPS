@@ -15,10 +15,24 @@ internal static class TestKit
         int port,
         int? requestTimeoutMs = null,
         int? pollIntervalMs = null,
-        IReadOnlyDictionary<string, string?>? extraOptions = null) => new(
-        new DeviceId("PLC-TEST-01"),
-        new ConnectionProfileDescriptor("ModbusTcp", "127.0.0.1", port, extraOptions ?? new Dictionary<string, string?>()),
-        new TimingProfile(null, null, pollIntervalMs, requestTimeoutMs, null, null));
+        IReadOnlyDictionary<string, string?>? extraOptions = null)
+    {
+        var configured = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["unitId"] = "1",
+        };
+        if (extraOptions is not null)
+        {
+            foreach (var (key, value) in extraOptions)
+            {
+                configured[key] = value;
+            }
+        }
+        return new ProtocolConnectionOptions(
+            new DeviceId("PLC-TEST-01"),
+            new ConnectionProfileDescriptor("ModbusTcp", "127.0.0.1", port, configured),
+            new TimingProfile(null, null, pollIntervalMs, requestTimeoutMs, null, null));
+    }
 
     public static DeviceProfileDescriptor CreateProfile(
         IReadOnlyList<(string Key, DeviceAccess Access, Type Type)>? points = null,

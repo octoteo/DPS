@@ -424,7 +424,7 @@ public sealed record TraceDetailResponse(
     IReadOnlyList<TracePickTaskResponse> PickTasks,
     IReadOnlyList<TracePlaceTaskResponse> PlaceTasks);
 
-/// <summary>角色与权限声明只读投影（R12，Role.Manage）。变更类动作在 v2.2 保持 fail-closed。</summary>
+/// <summary>角色与权限声明投影（Role.Manage）。</summary>
 public sealed record SystemRoleResponse(
     Guid RoleId,
     string Name,
@@ -435,7 +435,7 @@ public sealed record SystemRoleResponse(
 
 public sealed record SystemRolesResponse(IReadOnlyList<SystemRoleResponse> Items);
 
-/// <summary>用户管理只读投影（R12，User.Manage）。禁用/重置密码等变更动作在 v2.2 保持 fail-closed。</summary>
+/// <summary>用户管理投影（User.Manage）。</summary>
 public sealed record SystemUserResponse(
     Guid UserId,
     string UserName,
@@ -447,3 +447,6 @@ public sealed record SystemUserResponse(
     DateTimeOffset? LastLoginAt);
 
 public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items);
+
+/// <summary>禁用用户；该动作是单向且幂等的，重新启用需要独立受控 Contract。</summary>
+public sealed record UserDisablePayload(Guid UserId);

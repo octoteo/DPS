@@ -16,10 +16,10 @@ public sealed record BackupManifest
     /// <summary>Backup 时刻（UTC），用于关联双库文件和演练日志。</summary>
     public required DateTimeOffset BackupEpoch { get; init; }
 
-    /// <summary>dps.db 当前 SchemaVersion（schema_history 中最新 version）。</summary>
+    /// <summary>production.db 当前 SchemaVersion（schema_history 中最新 version）。</summary>
     public required string DpsDbSchemaVersion { get; init; }
 
-    /// <summary>dps.db 文件 SHA256（小写十六进制）。</summary>
+    /// <summary>production.db 文件 SHA256（小写十六进制）。</summary>
     public required string DpsDbSha256 { get; init; }
 
     /// <summary>identity.db 当前 SchemaVersion（__EFMigrationsHistory 中最新 MigrationId）。</summary>

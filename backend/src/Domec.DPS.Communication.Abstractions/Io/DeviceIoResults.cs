@@ -9,7 +9,8 @@ namespace Domec.DPS.Communication.Abstractions.Io;
 public sealed record DeviceWriteResult(
     DeviceTransportStatus TransportStatus,
     string? ProtocolStatus,
-    DateTimeOffset CompletedAt);
+    DateTimeOffset CompletedAt,
+    DeviceIoFaultKind? FaultKind = null);
 
 /// <summary>
 /// 调用操作结果：传输状态 + 类型化响应 + 协议层状态 + 完成时间。
@@ -18,4 +19,5 @@ public sealed record DeviceInvokeResult<TResponse>(
     DeviceTransportStatus TransportStatus,
     TResponse? Response,
     string? ProtocolStatus,
-    DateTimeOffset CompletedAt);
+    DateTimeOffset CompletedAt,
+    DeviceIoFaultKind? FaultKind = null);

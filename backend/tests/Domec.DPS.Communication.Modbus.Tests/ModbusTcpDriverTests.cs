@@ -232,6 +232,21 @@ public sealed class ModbusTcpDriverTests
     }
 
     [Fact]
+    public async Task ConnectAsync_MissingUnitId_ThrowsConfigurationErrorBeforeNetworkIo()
+    {
+        var options = new ProtocolConnectionOptions(
+            new DeviceId("X"),
+            new ConnectionProfileDescriptor("ModbusTcp", "127.0.0.1", 502, new Dictionary<string, string?>()),
+            new TimingProfile(null, null, null, null, null, null));
+
+        var exception = await Assert.ThrowsAsync<DeviceIoException>(
+            () => TestKit.CreateDriver().ConnectAsync(options, CancellationToken.None).AsTask());
+
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("unitId", exception.Message);
+    }
+
+    [Fact]
     public async Task ConnectAsync_ConnectionRefused_ThrowsConnectionFailed()
     {
         // 独占一个端口后关闭：连接必然被拒。

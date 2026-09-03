@@ -17,7 +17,9 @@ using Domec.DPS.Server.Health;
 using Domec.DPS.Server.Hosting;
 using Domec.DPS.Server.Hubs;
 using Domec.DPS.Communication.Runtime.Ledger;
+#if INCLUDE_SIMULATOR
 using Domec.DPS.Server.Simulation;
+#endif
 using Domec.DPS.Server.Middleware;
 using Domec.DPS.Server.OpenApi;
 using Domec.DPS.Server.Realtime;
@@ -91,16 +93,19 @@ builder.Services.AddDpsCapabilityRuntime();
 builder.Services.AddDpsDeviceRuntime();
 builder.Services.AddDpsRecipeRuntime(builder.Configuration);
 builder.Services.AddDpsProductionRuntime();
+builder.Services.AddSingleton<ICommandExecutor, UserDisableCommandExecutor>();
 // 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
 // DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
 // 天然满足"数据库初始化成功之后再加载台账"的时序要求（HostedService 由 RunAsync 启动）。
+#if INCLUDE_SIMULATOR
 if (builder.Environment.IsDevelopment() &&
     builder.Configuration.GetValue("DeviceSimulation:Enabled", false))
 {
-    // R13 本地模拟产线：仅 Development 生效；Production build 不含此装配器。
+    // R13 本地模拟产线：仅显式 IncludeSimulator build + Development 生效。
     builder.Services.AddHostedService<SimulationLedgerBootstrapper>();
 }
+#endif
 
 builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
     .AddDpsOpcUaDriver(options =>
@@ -115,11 +120,13 @@ builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
     })
     .AddDpsModbusTcpDriver()
     .AddDpsCustomTcpDriver();
-    // R13 模拟产线：暴露 InMemory 具体类型供 SimulationLedgerBootstrapper 使用。
+#if INCLUDE_SIMULATOR
+    // R13 模拟产线：仅模拟构建暴露 InMemory 具体类型供 Bootstrapper 使用。
     builder.Services.AddSingleton<InMemoryDeviceLedgerSource>(sp =>
         (InMemoryDeviceLedgerSource)sp.GetRequiredService<IDeviceLedgerSource>());
     builder.Services.AddSingleton<InMemoryCommunicationProfileSource>(sp =>
         (InMemoryCommunicationProfileSource)sp.GetRequiredService<ICommunicationProfileSource>());
+#endif
 builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
@@ -137,6 +144,7 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BatchCompleteGate
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletStartCycleGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletRequestClearGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletConfirmClearedGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, UserDisableGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -223,6 +231,7 @@ var dataRoot = builder.Configuration["Paths:DataRoot"]
     ?? throw new InvalidOperationException("Paths:DataRoot was not resolved.");
 using var dataRootLock = DataRootExclusiveLock.Acquire(dataRoot);
 using var dataRootLockShutdownRegistration = app.Lifetime.ApplicationStopped.Register(dataRootLock.Dispose);
+DataRootRecoveryGuard.ThrowIfRestoreIncomplete(dataRoot);
 
 // 启动选项先行验证：显式解析触发与 ValidateOnStart 相同的选项验证链，
 // 使 Release/DatabaseStartup/SecurityTransport 配置错误先于 ACL 校验与数据库初始化失败，

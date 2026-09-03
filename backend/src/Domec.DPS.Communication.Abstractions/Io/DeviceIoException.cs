@@ -40,6 +40,9 @@ public enum DeviceIoFaultKind
 
     /// <summary>未知故障（Unknown 必须是一等状态，文档 #53）。</summary>
     Unknown = 11,
+
+    /// <summary>设备端已受理但执行失败。</summary>
+    RemoteFailed = 12,
 }
 
 /// <summary>

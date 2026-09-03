@@ -28,4 +28,8 @@ describe('Route and Permission catalog', () => {
     expect(ROUTE_ACCESS['/system/recovery'].allowsOperationalNotReady).toBe(true)
     expect(ROUTE_ACCESS['/manual'].allowsOperationalNotReady).toBe(false)
   })
+
+  it('classifies the read-only roles page as a real projection', () => {
+    expect(ROUTE_ACCESS['/system/roles'].implementation).toBe('ReadProjection')
+  })
 })

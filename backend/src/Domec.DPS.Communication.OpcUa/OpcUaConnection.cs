@@ -509,7 +509,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
         {
             ObjectId = objectId,
             MethodId = tag.MethodNodeId!,
-            InputArguments = BuildInputArguments(request),
+            InputArguments = BuildInputArguments(tag.UseRequestAsInput ? request : null),
         };
 
         try
@@ -519,10 +519,12 @@ internal sealed class OpcUaConnection : IProtocolConnection
             var result = response.Results[0];
             if (ServiceResult.IsBad(result.StatusCode))
             {
+                var protocolStatus = OpcUaValueConverter.ToProtocolStatus(result.StatusCode);
                 return new ProtocolOperationResult(
                     DeviceTransportStatus.ProtocolRejected,
-                    ProtocolStatus: OpcUaValueConverter.ToProtocolStatus(result.StatusCode),
-                    Quality: DeviceQuality.Bad);
+                    ProtocolStatus: protocolStatus,
+                    Quality: DeviceQuality.Bad,
+                    FaultKind: ClassifyRemoteFailure(protocolStatus));
             }
 
             var output = result.OutputArguments.Count > 0 ? result.OutputArguments[0].Value : null;
@@ -659,7 +661,8 @@ internal sealed class OpcUaConnection : IProtocolConnection
                 DeviceTransportStatus.ProtocolRejected,
                 writtenValue,
                 ProtocolStatus: OpcUaValueConverter.ToProtocolStatus(statusCode),
-                Quality: DeviceQuality.Bad);
+                Quality: DeviceQuality.Bad,
+                FaultKind: ClassifyRemoteFailure(OpcUaValueConverter.ToProtocolStatus(statusCode)));
 
     private bool EnsureConnected(out ProtocolOperationResult failure)
     {
@@ -695,11 +698,24 @@ internal sealed class OpcUaConnection : IProtocolConnection
             status = DeviceTransportStatus.TimedOut;
         }
 
+        var protocolStatus = OpcUaValueConverter.ToProtocolStatus(new StatusCode(code));
         return new ProtocolOperationResult(
             status,
-            ProtocolStatus: OpcUaValueConverter.ToProtocolStatus(new StatusCode(code)),
-            Quality: DeviceQuality.Bad);
+            ProtocolStatus: protocolStatus,
+            Quality: DeviceQuality.Bad,
+            FaultKind: status == DeviceTransportStatus.ProtocolRejected
+                ? ClassifyRemoteFailure(protocolStatus)
+                : null);
     }
+
+    private static DeviceIoFaultKind ClassifyRemoteFailure(string protocolStatus) =>
+        protocolStatus.Contains("InternalError", StringComparison.OrdinalIgnoreCase) ||
+        protocolStatus.Contains("OutOfMemory", StringComparison.OrdinalIgnoreCase) ||
+        protocolStatus.Contains("ResourceUnavailable", StringComparison.OrdinalIgnoreCase) ||
+        protocolStatus.Contains("DeviceFailure", StringComparison.OrdinalIgnoreCase) ||
+        protocolStatus.Contains("UnexpectedError", StringComparison.OrdinalIgnoreCase)
+            ? DeviceIoFaultKind.RemoteFailed
+            : DeviceIoFaultKind.RemoteRejected;
 
     private DeviceIoException MapConnectFailure(ServiceResultException exception)
     {

@@ -14,7 +14,22 @@ param(
     [switch]$EngineeringSmoke,
 
     [Parameter()]
-    [switch]$SkipSbom
+    [switch]$SkipSbom,
+
+    [Parameter()]
+    [string[]]$CompatibleSourceReleaseIds = @(),
+
+    [Parameter()]
+    [string]$SigningCertificateThumbprint,
+
+    [Parameter()]
+    [string]$TimestampServer,
+
+    [Parameter()]
+    [string]$TrustedCertificatePath,
+
+    [Parameter()]
+    [string]$SignToolPath
 )
 
 Set-StrictMode -Version Latest
@@ -35,13 +50,28 @@ else {
     if ($ContractVersion -match '(?i)draft') {
         throw 'Production Candidate packaging requires an approved, non-draft ContractVersion.'
     }
+    if ($SkipSbom) {
+        throw 'Production Candidate packaging cannot skip SBOM, vulnerability, or license gates.'
+    }
+    if ($CompatibleSourceReleaseIds.Count -eq 0) {
+        throw 'Production Candidate packaging requires at least one explicit CompatibleSourceReleaseIds value.'
+    }
+    foreach ($requiredSigningValue in @{
+        SigningCertificateThumbprint = $SigningCertificateThumbprint
+        TimestampServer = $TimestampServer
+        TrustedCertificatePath = $TrustedCertificatePath
+    }.GetEnumerator()) {
+        if ([string]::IsNullOrWhiteSpace([string]$requiredSigningValue.Value)) {
+            throw "Production Candidate packaging requires -$($requiredSigningValue.Key)."
+        }
+    }
 
     $artifactLane = 'release'
     $artifactClass = 'ProductionCandidate'
     $productionCandidate = $true
 }
 
-foreach ($command in @('dotnet', 'corepack')) {
+foreach ($command in @('dotnet', 'corepack', 'git')) {
     if ($null -eq (Get-Command $command -ErrorAction SilentlyContinue)) {
         throw "Required command is unavailable: $command"
     }
@@ -109,9 +139,11 @@ function Write-ReleaseManifest {
         [Parameter(Mandatory)][string]$Root
     )
     $manifestPath = Join-Path $Root 'release-manifest.sha256'
+    $manifestSignaturePath = Join-Path $Root 'release-manifest.p7s'
     $entries = Get-ChildItem -LiteralPath $Root -File -Recurse -Force |
         Where-Object {
-            -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase)
+            -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $_.FullName.Equals($manifestSignaturePath, [System.StringComparison]::OrdinalIgnoreCase)
         } |
         Sort-Object FullName |
         ForEach-Object {
@@ -126,6 +158,18 @@ function Write-ReleaseManifest {
 }
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$sourceCommit = (& git -C $root rev-parse HEAD).Trim()
+Assert-NativeSuccess -CommandName 'git rev-parse HEAD'
+if ($sourceCommit -notmatch '^[0-9a-f]{40}$') {
+    throw "Unable to resolve a full source commit: '$sourceCommit'."
+}
+if (-not $EngineeringSmoke) {
+    $dirtyPaths = @(& git -C $root status --porcelain --untracked-files=all)
+    Assert-NativeSuccess -CommandName 'git status --porcelain'
+    if ($dirtyPaths.Count -gt 0) {
+        throw 'Production Candidate packaging requires a clean source worktree.'
+    }
+}
 $artifactsRoot = [System.IO.Path]::GetFullPath((Join-Path $root 'artifacts'))
 $laneRoot = [System.IO.Path]::GetFullPath((Join-Path $artifactsRoot $artifactLane))
 $output = [System.IO.Path]::GetFullPath((Join-Path $laneRoot $ReleaseId))
@@ -135,6 +179,7 @@ $stagingOutput = [System.IO.Path]::GetFullPath(
 $frontendDist = [System.IO.Path]::GetFullPath((Join-Path $root 'frontend\dist'))
 $verificationScript = Join-Path $root 'scripts\Verify-Release.ps1'
 $contractManifestPath = Join-Path $root 'contracts\contract-manifest.json'
+$signingScript = Join-Path $root 'scripts\Sign-Release.ps1'
 
 function Assert-PathUnderRoot {
     param(
@@ -212,28 +257,42 @@ Assert-RequiredFile -Path $verificationScript
 Assert-RequiredFile -Path $contractManifestPath
 
 $contractManifest = [System.IO.File]::ReadAllText($contractManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+$productId = [string](Get-RequiredJsonValue -Object $contractManifest -PropertyName 'productId' -Context 'Contract manifest')
+if ([string]::IsNullOrWhiteSpace($productId)) {
+    throw 'Contract manifest productId must be configured.'
+}
 $contractStatus = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'status' -Context 'Contract manifest'
+$contractFreezeStatus = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'freezeStatus' -Context 'Contract manifest'
 $apiContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'api' -Context 'Contract manifest'
 $realtimeContract = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'realtime' -Context 'Contract manifest'
 $apiContractVersion = Get-RequiredJsonValue -Object $apiContract -PropertyName 'contractVersion' -Context 'API Contract manifest'
 $realtimeContractVersion = Get-RequiredJsonValue -Object $realtimeContract -PropertyName 'contractVersion' -Context 'Realtime Contract manifest'
 Assert-EqualValue -Name 'API Contract manifest version' -Actual $apiContractVersion -Expected $ContractVersion
 Assert-EqualValue -Name 'Realtime Contract manifest version' -Actual $realtimeContractVersion -Expected $ContractVersion
-if (-not [string]::Equals(
-        [string]$contractStatus,
-        'Active engineering baseline',
-        [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Packaging requires the active engineering Contract baseline, found '$contractStatus'."
+if ($EngineeringSmoke) {
+    if (-not [string]::Equals(
+            [string]$contractStatus,
+            'Active engineering baseline',
+            [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Engineering smoke packaging requires the active engineering Contract baseline, found '$contractStatus'."
+    }
 }
+else {
+    if (-not [string]::Equals(
+            [string]$contractFreezeStatus,
+            'frozen',
+            [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Production Candidate packaging requires freezeStatus 'frozen', found '$contractFreezeStatus'."
+    }
 
-if (-not $EngineeringSmoke) {
+    & (Join-Path $PSScriptRoot 'check-production-capabilities.ps1')
     & (Join-Path $PSScriptRoot 'check-tbc.ps1') -Production
 
     $databaseSchemas = Get-RequiredJsonValue -Object $contractManifest -PropertyName 'databaseSchemas' -Context 'Contract manifest'
     foreach ($databaseName in @('dpsDb', 'identityDb')) {
         $schemaVersion = Get-RequiredJsonValue -Object $databaseSchemas -PropertyName $databaseName -Context 'Database Schema manifest'
         if ([string]::IsNullOrWhiteSpace([string]$schemaVersion) -or
-            [string]$schemaVersion -match '(?i)^(unfrozen|draft|unknown)$') {
+            [string]$schemaVersion -match '(?i)(unfrozen|draft|unknown)') {
             throw "Production Candidate packaging requires a frozen $databaseName schema version."
         }
     }
@@ -363,18 +422,20 @@ try {
         [System.Text.UTF8Encoding]::new($false))
 
     $releaseMetadata = [ordered]@{
+        schemaVersion = '2.0.0'
+        productId = $productId
         releaseId = $ReleaseId
         contractVersion = $ContractVersion
         productionCandidate = $productionCandidate
         artifactClass = $artifactClass
+        sourceCommit = $sourceCommit
+        compatibleSourceReleaseIds = @($CompatibleSourceReleaseIds | Sort-Object -Unique)
     }
     $releaseMetadataPath = Join-Path $stagingOutput 'release-metadata.json'
     [System.IO.File]::WriteAllText(
         $releaseMetadataPath,
         ($releaseMetadata | ConvertTo-Json -Depth 5) + [System.Environment]::NewLine,
         [System.Text.UTF8Encoding]::new($false))
-
-    Write-ReleaseManifest -Root $stagingOutput
 
     $sbomPath = Join-Path $stagingOutput 'sbom.cdx.json'
     $vulnerabilityReportPath = Join-Path $stagingOutput 'vulnerability-report.json'
@@ -393,17 +454,51 @@ try {
             throw "Generate-Sbom.ps1 did not produce $sbomPath"
         }
 
-        & $scanVulnerabilitiesScript -ReleaseRoot $stagingOutput -SbomPath $sbomPath -OutputPath $vulnerabilityReportPath
+        $vulnerabilityArguments = @{
+            ReleaseRoot = $stagingOutput
+            SbomPath = $sbomPath
+            OutputPath = $vulnerabilityReportPath
+            RepositoryRoot = $root
+        }
+        if (-not $EngineeringSmoke) {
+            $vulnerabilityArguments['RequireAutomated'] = $true
+            $vulnerabilityArguments['FailOnSeverity'] = 'High'
+        }
+        & $scanVulnerabilitiesScript @vulnerabilityArguments
         if (-not [System.IO.File]::Exists($vulnerabilityReportPath)) {
             throw "Scan-Vulnerabilities.ps1 did not produce $vulnerabilityReportPath"
         }
 
-        & $generateLicenseInventoryScript -ReleaseRoot $stagingOutput -OutputPath $licenseInventoryPath -RepositoryRoot $root
+        $licenseArguments = @{
+            ReleaseRoot = $stagingOutput
+            OutputPath = $licenseInventoryPath
+            RepositoryRoot = $root
+        }
+        if (-not $EngineeringSmoke) {
+            $licenseArguments['FailOnUnknown'] = $true
+        }
+        & $generateLicenseInventoryScript @licenseArguments
         if (-not [System.IO.File]::Exists($licenseInventoryPath)) {
             throw "Generate-LicenseInventory.ps1 did not produce $licenseInventoryPath"
         }
 
+    }
+
+    if ($EngineeringSmoke) {
         Write-ReleaseManifest -Root $stagingOutput
+    }
+    else {
+        Assert-RequiredFile -Path $signingScript
+        $signingArguments = @{
+            ReleaseRoot = $stagingOutput
+            CertificateThumbprint = $SigningCertificateThumbprint
+            TimestampServer = $TimestampServer
+            TrustedCertificatePath = $TrustedCertificatePath
+        }
+        if (-not [string]::IsNullOrWhiteSpace($SignToolPath)) {
+            $signingArguments['SignToolPath'] = $SignToolPath
+        }
+        & $signingScript @signingArguments
     }
 
     $verificationArguments = @{
@@ -411,9 +506,13 @@ try {
         ExpectedReleaseId = $ReleaseId
         ExpectedContractVersion = $ContractVersion
         FrontendDist = $frontendDist
+        ExpectedProductId = $productId
     }
     if ($EngineeringSmoke) {
         $verificationArguments['EngineeringSmoke'] = $true
+    }
+    else {
+        $verificationArguments['TrustedCertificatePath'] = $TrustedCertificatePath
     }
     & $verificationScript @verificationArguments
 

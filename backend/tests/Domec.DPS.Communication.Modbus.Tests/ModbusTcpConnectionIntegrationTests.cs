@@ -1,5 +1,6 @@
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Modbus.Mbap;
 using Domec.DPS.Communication.Modbus.Tests.Fakes;
 using Domec.DPS.Communication.Runtime.Protocols;
@@ -138,12 +139,27 @@ public sealed class ModbusTcpConnectionIntegrationTests : IAsyncLifetime
 
         Assert.Equal(DeviceTransportStatus.ProtocolRejected, rejected.TransportStatus);
         Assert.Equal("ModbusException:0x02 IllegalDataAddress", rejected.ProtocolStatus);
+        Assert.Equal(DeviceIoFaultKind.RemoteRejected, rejected.FaultKind);
         Assert.Equal(DeviceQuality.Bad, rejected.Quality);
 
         // 解除注入后同一连接恢复：异常不升级为连接故障。
         _server.InjectException(null);
         var recovered = await connection.ReadPointAsync(binding, CancellationToken.None);
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, recovered.TransportStatus);
+    }
+
+    [Fact]
+    public async Task ServerDeviceFailure_IsTypedAsRemoteFailedAsync()
+    {
+        var binding = TestKit.CompilePoint("Speed", ModbusArea.HoldingRegister, 100, "UInt16");
+        _server.InjectException(ModbusExceptionCode.ServerDeviceFailure);
+        await using var connection = await ConnectAsync();
+
+        var failed = await connection.ReadPointAsync(binding, CancellationToken.None);
+
+        Assert.Equal(DeviceTransportStatus.ProtocolRejected, failed.TransportStatus);
+        Assert.Equal(DeviceIoFaultKind.RemoteFailed, failed.FaultKind);
+        Assert.Contains("ServerDeviceFailure", failed.ProtocolStatus, StringComparison.Ordinal);
     }
 
     [Fact]

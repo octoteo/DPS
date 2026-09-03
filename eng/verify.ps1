@@ -6,6 +6,11 @@ param(
     [string]$Profile = 'Build',
     [string]$ReleaseId = '0.1.0-engineering-build',
     [string]$ContractVersion = '2.1.0-candidate',
+    [string[]]$CompatibleSourceReleaseIds = @(),
+    [string]$SigningCertificateThumbprint,
+    [string]$TimestampServer,
+    [string]$TrustedCertificatePath,
+    [string]$SignToolPath,
     [string]$SummaryPath
 )
 
@@ -14,6 +19,15 @@ Set-StrictMode -Version 2.0
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $repositoryRoot = Get-DpsRepositoryRoot
+$testedCommit = (& git -C $repositoryRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $testedCommit -notmatch '^[0-9a-f]{40}$') {
+    throw 'Verification could not resolve the full source commit.'
+}
+$sourceChanges = @(& git -C $repositoryRoot status --porcelain --untracked-files=all)
+if ($LASTEXITCODE -ne 0) {
+    throw 'Verification could not inspect source worktree state.'
+}
+$cleanWorktree = $sourceChanges.Count -eq 0
 if ([string]::IsNullOrWhiteSpace($SummaryPath)) {
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
     $SummaryPath = Join-Path $repositoryRoot "artifacts/evidence/verify-$stamp/summary.json"
@@ -28,7 +42,8 @@ function Write-VerifySummary {
         schemaVersion = '1.0.0'
         profile = $Profile
         overallStatus = $OverallStatus
-        testedCommit = (& git -C $repositoryRoot rev-parse HEAD).Trim()
+        testedCommit = $testedCommit
+        cleanWorktree = $cleanWorktree
         capturedAtUtc = [DateTime]::UtcNow.ToString('O')
         results = $results
     }
@@ -168,6 +183,19 @@ function Invoke-VerifyLane {
 
 Push-Location $repositoryRoot
 try {
+    if ($Profile -eq 'Release' -and -not $cleanWorktree) {
+        $results.Add([ordered]@{
+            lane = 'source-provenance'
+            status = 'FAIL'
+            command = 'git status --porcelain --untracked-files=all'
+            exitCode = 1
+            durationSeconds = 0
+            summary = 'Release verification requires a clean source worktree.'
+        })
+        Write-VerifySummary -OverallStatus 'FAIL'
+        throw 'Release verification requires a clean source worktree.'
+    }
+
     Invoke-VerifyLane 'bootstrap' (Join-Path $PSScriptRoot 'bootstrap.ps1')
 
     $buildMode = if ($Profile -eq 'Build') { 'Build' } else { 'Full' }
@@ -195,10 +223,16 @@ try {
     }
 
     if ($Profile -eq 'Release') {
+        Invoke-VerifyLane 'production-capabilities' (Join-Path $PSScriptRoot 'check-production-capabilities.ps1')
         Invoke-VerifyLane 'tbc-production' (Join-Path $PSScriptRoot 'check-tbc.ps1') @($true)
         Invoke-VerifyLane 'package' (Join-Path $PSScriptRoot 'package.ps1') @(
-            $ReleaseId,
-            $ContractVersion
+            '-ReleaseId', $ReleaseId,
+            '-ContractVersion', $ContractVersion,
+            '-CompatibleSourceReleaseIds', $CompatibleSourceReleaseIds,
+            '-SigningCertificateThumbprint', $SigningCertificateThumbprint,
+            '-TimestampServer', $TimestampServer,
+            '-TrustedCertificatePath', $TrustedCertificatePath,
+            '-SignToolPath', $SignToolPath
         )
     }
 

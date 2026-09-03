@@ -49,6 +49,11 @@
         "writeStrategy": {
           "type": "string",
           "description": "无原生 Method 时的写策略名（Invoke 映射为 Write Service 序列）"
+        },
+        "useRequestAsInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Method 是否把类型化请求映射为单个 OPC UA InputArgument；无参 Method 必须显式设置为 false"
         }
       },
       "anyOf": [

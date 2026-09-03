@@ -180,7 +180,9 @@ flowchart LR
 | Full | Build、自动化测试、文档、Contract、Architecture、Migration、Simulator | Engineering Smoke 可判定 |
 | Release | Full、Production TBC、SBOM、漏洞与许可证、确定性包 | 只有真实门禁通过才可发布 |
 
-部署采用单机单服务端基线。Vue 静态资源与 Server 同源同包并共享 `ReleaseId`；升级必须支持备份、Migration 预检、回滚边界与启动后健康检查。
+部署采用单机单服务端基线。Vue 静态资源与 Server 同源同包并共享 `ReleaseId`；`InstallRoot/current` 是当前程序根，DataRoot、现场配置、Trust Anchor 与 Recovery Backup 位于其外。
+
+离线 Updater 在 DataRoot/InstallRoot 双锁和任务排空后执行 signed package 双重复验、pre-upgrade 双库+配置备份、durable Journal、同卷目录切换与显式 Migration。失败或硬中断恢复旧程序、旧 Schema 数据和配置；启动后仍必须完成健康检查和 PLC/设备对账。
 
 ## 失效模式（Failure Mode）
 

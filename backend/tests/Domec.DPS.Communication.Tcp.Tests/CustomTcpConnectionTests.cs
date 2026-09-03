@@ -204,6 +204,7 @@ public sealed class CustomTcpConnectionTests
 
         Assert.Equal(DeviceTransportStatus.ProtocolRejected, result.TransportStatus);
         Assert.Equal("E42_BUSY", result.ProtocolStatus);
+        Assert.Equal(DeviceIoFaultKind.RemoteRejected, result.FaultKind);
     }
 
     [Fact]

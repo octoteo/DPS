@@ -263,12 +263,15 @@ async function main() {
     let detail = ''
     if (!handWrittenFieldSet && !generatedFieldSet) {
       status = 'MISSING_BOTH'
+      driftCount++
       detail = `手写 ${mapping.handWritten} 与生成 ${mapping.openApi} 均未找到`
     } else if (!handWrittenFieldSet) {
       status = 'MISSING_HANDWRITTEN'
+      driftCount++
       detail = `手写 ${mapping.handWritten} 未找到；生成 ${mapping.openApi} = ${formatFieldSet(generatedResult)}`
     } else if (!generatedFieldSet) {
       status = 'MISSING_GENERATED'
+      driftCount++
       detail = `生成 ${mapping.openApi} 未找到；手写 ${mapping.handWritten} = ${formatFieldSet(handWrittenResult)}`
     } else {
       const handSet = new Set(handWrittenFieldSet)

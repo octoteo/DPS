@@ -585,7 +585,7 @@ try {
     # 6.6 ServiceReady / OperationalReady 重新计算
     $requiredForService = @('DpsIntegrity', 'IdentityIntegrity', 'ReleaseIdCompatibility', 'SchemaCompatibility')
     $serviceReady = ($validation.checks | Where-Object { $_.name -in $requiredForService -and $_.status -eq 'Fail' }).Count -eq 0
-    $operationalReady = ($validation.checks | Where-Object { $_.status -eq 'Fail' }).Count -eq 0
+    $operationalReady = ($validation.checks | Where-Object { $_.status -ne 'Pass' }).Count -eq 0
 
     $validation.checks += [pscustomobject]@{
         name   = 'ServiceReadyRecompute'
@@ -594,15 +594,19 @@ try {
     }
     $validation.checks += [pscustomobject]@{
         name   = 'OperationalReadyRecompute'
-        status = if ($operationalReady) { 'Pass' } else { 'Fail' }
-        detail = "OperationalReady=$operationalReady."
+        status = if ($operationalReady) { 'Pass' } elseif ($serviceReady) { 'Warning' } else { 'Fail' }
+        detail = if ($operationalReady) {
+            'OperationalReady=true.'
+        } else {
+            'OperationalReady=false; PLC/device or other post-Restore reconciliation remains pending.'
+        }
     }
 
     $validation.serviceReady = $serviceReady
     $validation.operationalReady = $operationalReady
 
     $report.restoreValidation = [pscustomobject]$validation
-    Add-ReportStep -Name 'RestoreValidation' -Status $(if ($operationalReady) { 'Pass' } else { 'Fail' }) -Detail "ServiceReady=$serviceReady; OperationalReady=$operationalReady."
+    Add-ReportStep -Name 'RestoreValidation' -Status $(if ($serviceReady) { 'Pass' } else { 'Fail' }) -Detail "ServiceReady=$serviceReady; OperationalReady=$operationalReady."
 } catch {
     Add-ReportStep -Name 'RestoreValidation' -Status 'Fail' -Detail $_.Exception.Message
     throw
@@ -611,8 +615,10 @@ try {
 # ====== Step 7: 输出报告 ======
 $report.endedAtUtc = (Get-Date).ToUniversalTime().ToString('O')
 $failedSteps = @($report.steps | Where-Object { $_.status -eq 'Fail' })
-if ($failedSteps.Count -eq 0) {
+if ($failedSteps.Count -eq 0 -and $report.restoreValidation.operationalReady) {
     $report.overallResult = 'Pass'
+} elseif ($failedSteps.Count -eq 0 -and $report.restoreValidation.serviceReady) {
+    $report.overallResult = 'BlockedTbc'
 } else {
     $report.overallResult = 'Fail'
 }
@@ -622,6 +628,11 @@ $report | ConvertTo-Json -Depth 8 | Out-File -LiteralPath $reportPath -Encoding 
 
 Write-Log "Drill report written to: $reportPath" -Level STEP
 Write-Log "Overall result: $($report.overallResult)" -Level STEP
+
+if ($report.overallResult -eq 'BlockedTbc') {
+    Write-Log "Drill software Restore PASSED, but OperationalReady remains blocked pending PLC/device reconciliation. 查看 $reportPath。" -Level WARN
+    exit 3
+}
 
 if ($report.overallResult -ne 'Pass') {
     Write-Log "Drill FAILED. 查看 $reportPath。" -Level ERROR

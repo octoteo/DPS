@@ -285,6 +285,19 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: true,
                 new HashSet<string>(["Manual"], StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Recovery", "Maintenance"], StringComparer.Ordinal)),
+            [CommandTypes.UserDisable] = new(
+                CommandTypes.UserDisable,
+                Permissions.UserManage,
+                CommandRiskLevel.High,
+                RequiresRecentReauthentication: true,
+                RequiresReason: true,
+                RequiresExpectedVersion: false,
+                RequiresServiceReady: true,
+                RequiresOperationalReady: false,
+                RequiresGoodFreshDeviceEvidence: false,
+                RequiresTargetStateEvidence: true,
+                Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
+                new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
         };
 
     public IReadOnlyCollection<CommandGatePolicy> All => Policies.Values.ToArray();

@@ -31,7 +31,7 @@ export const ROUTE_ACCESS = {
   '/audit': policy(PERMISSIONS.auditRead, true, true, 'ReadProjection'),
   '/profile': policy(null, true, true, 'ReadProjection'),
   '/system/users': policy(PERMISSIONS.userManage, true, true, 'ReadProjection'),
-  '/system/roles': policy(PERMISSIONS.roleManage, true, true, 'PlaceholderDisabled'),
+  '/system/roles': policy(PERMISSIONS.roleManage, true, true, 'ReadProjection'),
   '/system/permissions': policy(PERMISSIONS.roleManage, true, true, 'ReadProjection'),
   '/system/settings': policy(PERMISSIONS.systemRead, true, true, 'ReadProjection'),
   '/system/capabilities': policy(PERMISSIONS.systemRead, true, true, 'ReadProjection'),

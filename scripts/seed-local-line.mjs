@@ -3,7 +3,8 @@
 // 认证链：登录 → (首登改密) → antiforgery 与 claims 绑定（每次身份变化后必须重取）→
 // 高风险命令前 reauthenticate（5 分钟窗口）。
 const BASE = 'http://localhost:5043';
-const PASSWORD = process.env.LINE_ADMIN_PASSWORD || 'Local-Line-Admin!2026';
+const PASSWORD = process.env.LINE_ADMIN_PASSWORD;
+if (!PASSWORD) throw new Error('LINE_ADMIN_PASSWORD is required; no default credential is permitted.');
 const cookies = {};
 
 function cookieHeader() {
@@ -84,11 +85,6 @@ async function getJson(path) {
 // ---- 1. 登录与首登改密（SEC-001）----
 await freshAntiforgery();
 let login = await loginOnce(PASSWORD);
-if (login.status === 401) {
-  const legacy = await loginOnce('Local-Line-Admin!2026');
-  if (legacy.status !== 200) throw new Error(`login failed: ${legacy.status}`);
-  login = legacy;
-}
 if (login.status !== 200) throw new Error(`login failed: ${login.status} ${login.text?.slice(0, 200)}`);
 if (login.json?.requiresPasswordChange) {
   await freshAntiforgery();

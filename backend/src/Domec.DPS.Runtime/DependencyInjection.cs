@@ -83,8 +83,14 @@ public static class DependencyInjection
         services.AddHostedService<RealtimeOutboxDispatcher>();
 
         services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();
-        services.AddSingleton<IRuntimeProjectionSnapshot>(
-            provider => (IRuntimeProjectionSnapshot)provider.GetRequiredService<IRuntimeProjectionReader>());
+        // 测试宿主可能用替身替换 IRuntimeProjectionReader（不实现快照接口），
+        // 此时经 facade 委派（替身本身不加闸，无死锁风险）。
+        services.AddSingleton<IRuntimeProjectionSnapshot>(provider =>
+        {
+            var reader = provider.GetRequiredService<IRuntimeProjectionReader>();
+            return reader as IRuntimeProjectionSnapshot
+                ?? new DelegatingRuntimeProjectionSnapshot(reader);
+        });
         return services;
     }
 

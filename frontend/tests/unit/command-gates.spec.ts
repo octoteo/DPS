@@ -59,7 +59,7 @@ describe('Command gate catalog', () => {
   })
 
   it('keeps planned operations fail-closed even when all dynamic evidence is favorable', () => {
-    const policy = COMMAND_POLICIES['Batch.Open']
+    const policy = COMMAND_POLICIES['Material.Import']
     const decision = evaluateCommandGate(policy, {
       ...liveContext,
       permissions: [policy.permission],

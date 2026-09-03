@@ -25,7 +25,8 @@ internal sealed record CommandOutcome(
     string? ProtocolStatus = null,
     string? Detail = null,
     Domec.DPS.Domain.Devices.DeviceQuality Quality = Domec.DPS.Domain.Devices.DeviceQuality.Unknown,
-    DateTimeOffset? SourceTimestamp = null);
+    DateTimeOffset? SourceTimestamp = null,
+    DeviceIoFaultKind? FaultKind = null);
 
 /// <summary>单条设备命令工作项。</summary>
 internal sealed class DeviceCommandWork(

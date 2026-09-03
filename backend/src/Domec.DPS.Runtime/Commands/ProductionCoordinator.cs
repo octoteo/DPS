@@ -172,7 +172,8 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
             submission.CorrelationId,
             submission.Reason,
             submission.ExpectedVersion,
-            now);
+            now,
+            submission.TerminalId);
 
         command.TransitionTo(ProductionCommandStatus.Validating, now);
         command.TransitionTo(ProductionCommandStatus.Accepted, now);

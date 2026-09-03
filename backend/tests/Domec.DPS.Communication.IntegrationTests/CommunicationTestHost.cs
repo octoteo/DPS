@@ -316,9 +316,11 @@ internal static class CommunicationTestKit
         },
         new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
         {
-            ["Operation.Trigger"] = OperationBindingEntry.OpcUaMethod($"ns={namespaceIndex};s=Command.Reset"),
+            ["Operation.Trigger"] = OperationBindingEntry.OpcUaMethod(
+                $"ns={namespaceIndex};s=Command.Reset", useRequestAsInput: false),
             ["Operation.Reset"] = OperationBindingEntry.OpcUaMethod($"ns={namespaceIndex};s=Command.Reset"),
-            ["Operation.ChangeJob"] = OperationBindingEntry.OpcUaMethod($"ns={namespaceIndex};s=Command.Reset"),
+            ["Operation.ChangeJob"] = OperationBindingEntry.OpcUaMethod(
+                $"ns={namespaceIndex};s=Command.Reset", useRequestAsInput: false),
         });
 
     /// <summary>Conveyor.V1 的 Modbus 绑定（Speed = InputRegister 200 起 Float64，4 寄存器，与逻辑类型 double 对齐）。</summary>

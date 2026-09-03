@@ -24,6 +24,7 @@ public static class CommandTypes
     public const string ControlLeaseRelease = "ControlLease.Release";
     public const string ControlLeaseForceTakeover = "ControlLease.ForceTakeover";
     public const string RemoteControlSetEnabled = "RemoteControl.SetEnabled";
+    public const string UserDisable = "User.Disable";
 }
 
 public enum CommandRiskLevel
