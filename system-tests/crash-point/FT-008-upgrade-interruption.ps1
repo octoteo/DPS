@@ -97,10 +97,9 @@ function Write-TestReleasePackage {
         ForEach-Object {
             # PS 5.1 无 [System.IO.Path]::GetRelativePath：用 Substring 手工相对化。
             $full = $_.FullName
-            $relative = if ($full.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $full.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
-            } else {
-                $full.Replace('\', '/')
+            $relative = $full.Replace('\', '/')
+            if ($full.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $full.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/')
             }
             "$(Get-Sha256Lower -Path $_.FullName)  $relative"
         }
