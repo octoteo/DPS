@@ -47,6 +47,7 @@ describe('Command gate catalog', () => {
       'ControlLease.ForceTakeover',
       'RemoteControl.SetEnabled',
       'Recovery.ResolveTask',
+      'User.Disable',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(
