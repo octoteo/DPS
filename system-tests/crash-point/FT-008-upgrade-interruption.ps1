@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 5.1
 <#
 .SYNOPSIS
     FT-008: hard-interrupt a real program upgrade, recover it, then prove a
