@@ -198,7 +198,7 @@ public sealed class EngineeringRegistryContractTests
     }
 
     [Fact]
-    public void Windows_acl_verification_targets_the_canonical_production_database()
+    public void Windows_acl_verification_targets_the_canonical_database_and_strict_allow_list()
     {
         string repositoryRoot = FindRepositoryRoot();
         string script = File.ReadAllText(Path.Combine(
@@ -209,6 +209,26 @@ public sealed class EngineeringRegistryContractTests
 
         Assert.Contains("Join-Path $DataRoot \"production.db\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("Join-Path $DataRoot \"dps.db\"", script, StringComparison.Ordinal);
+        Assert.Contains("Test-StrictAllowList", script, StringComparison.Ordinal);
+        Assert.Contains("DataRootInheritanceEnabled", script, StringComparison.Ordinal);
+
+        string installer = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "deploy",
+            "windows",
+            "Install-DpsAcl.ps1"));
+        Assert.Contains("Set-StrictDirectoryAcl", installer, StringComparison.Ordinal);
+        Assert.DoesNotContain("AccessControlType]::Deny", installer, StringComparison.Ordinal);
+
+        string validator = File.ReadAllText(Path.Combine(
+            repositoryRoot,
+            "backend",
+            "src",
+            "Domec.DPS.Server",
+            "Security",
+            "DataRootAclValidator.cs"));
+        Assert.Contains("DataRootAllowListViolation", validator, StringComparison.Ordinal);
+        Assert.DoesNotContain("EveryoneWriteDenyMissing", validator, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -278,7 +298,8 @@ public sealed class EngineeringRegistryContractTests
             "crash-point",
             "FT-008-upgrade-interruption.ps1"));
         Assert.Contains("TargetReleaseActivated", faultTest, StringComparison.Ordinal);
-        Assert.Contains("$upgradeProcess.Kill($true)", faultTest, StringComparison.Ordinal);
+        // PS 5.1 (.NET Framework) has no Process.Kill(bool); tree-kill via taskkill /T /F.
+        Assert.Contains("& taskkill /PID $($upgradeProcess.Id) /T /F", faultTest, StringComparison.Ordinal);
         Assert.Contains("recover-upgrade", faultTest, StringComparison.Ordinal);
         Assert.Contains("rollback-ft", faultTest, StringComparison.Ordinal);
         Assert.DoesNotContain("InterruptedInitialize", faultTest, StringComparison.Ordinal);
