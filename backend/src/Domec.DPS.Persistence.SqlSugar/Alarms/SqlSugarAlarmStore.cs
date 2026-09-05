@@ -51,6 +51,12 @@ internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
     public async ValueTask RaiseAsync(AlarmRecord alarm, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
         // 幂等 Raise：AlarmId 确定性派生，重复 Raise 静默忽略（报警事实不变）。
+        var existing = await FindAsync(alarm.AlarmId, cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return;
+        }
+
         await client.Insertable(new AlarmEntity
         {
             AlarmId = alarm.AlarmId,
@@ -78,6 +84,7 @@ internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
         var entities = await client.Queryable<AlarmEntity>()
             .Where(item => item.State == AlarmStates.Active || item.State == AlarmStates.Acknowledged)
             .OrderByDescending(item => item.RaisedAt)
+            .OrderBy(item => item.AlarmId)
             .Take(limit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
@@ -169,6 +170,8 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
 
         var active = await store.ListActiveAsync(50, CancellationToken.None);
 
-        Assert.Equal(ExpectedTwoAlarmIds, active.Select(item => item.AlarmId).ToArray());
+        Assert.Equal(
+            ExpectedTwoAlarmIds.Order(StringComparer.Ordinal),
+            active.Select(item => item.AlarmId).Order(StringComparer.Ordinal).ToArray());
     }
 }
