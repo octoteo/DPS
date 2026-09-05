@@ -5,6 +5,7 @@ using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Bootstrap;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Application.Commands;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -97,6 +98,7 @@ internal static partial class PlatformEndpoints
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
+        IAlarmStore alarmStore,
         CancellationToken cancellationToken)
     {
         var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
@@ -142,7 +144,15 @@ internal static partial class PlatformEndpoints
                 command.CorrelationId,
                 command.FailureCode,
                 command.FailureDetail)).ToArray(),
-            []));
+            (await alarmStore.ListActiveAsync(50, cancellationToken).ConfigureAwait(false))
+                .Select(alarm => new AlarmProjectionResponse(
+                    alarm.AlarmId,
+                    alarm.Severity,
+                    alarm.Code,
+                    alarm.Message,
+                    alarm.RaisedAt,
+                    Acknowledged: alarm.State == AlarmStates.Acknowledged))
+                .ToArray()));
     }
 
     private static async Task<CurrentUserResponse?> CreateCurrentUserAsync(

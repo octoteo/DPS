@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0016";
+    public const string CurrentVersion = "0017";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -18,6 +18,11 @@ internal sealed class BusinessDatabaseMigrator(
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["schema_history"] = ["version", "description", "checksum", "applied_at"],
+            ["alarms"] =
+            [
+                "alarm_id", "code", "severity", "message", "source", "raised_at",
+                "acknowledged_at", "acknowledged_by", "reset_at", "reset_by", "state", "version",
+            ],
             ["command_records"] =
             [
                 "command_id", "command_type", "payload_json", "payload_hash", "actor_user_id",
@@ -904,6 +909,26 @@ internal sealed class BusinessDatabaseMigrator(
             "Persist server-issued terminal identity separately from request correlation",
             """
             ALTER TABLE command_records ADD COLUMN terminal_id TEXT NULL;
+            """),
+        new(
+            "0017",
+            "Persist operational alarms for acknowledge/reset lifecycle",
+            """
+            CREATE TABLE alarms (
+                alarm_id TEXT PRIMARY KEY,
+                code TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                message TEXT NOT NULL,
+                source TEXT NOT NULL,
+                raised_at TEXT NOT NULL,
+                acknowledged_at TEXT NULL,
+                acknowledged_by TEXT NULL,
+                reset_at TEXT NULL,
+                reset_by TEXT NULL,
+                state TEXT NOT NULL,
+                version INTEGER NOT NULL
+            );
+            CREATE INDEX ix_alarms_state_raised ON alarms (state, raised_at DESC);
             """),
     ];
 

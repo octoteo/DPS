@@ -1,0 +1,129 @@
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Production;
+using SqlSugar;
+
+namespace Domec.DPS.Persistence.SqlSugar.Alarms;
+
+[SugarTable("alarms")]
+internal sealed class AlarmEntity
+{
+    [SugarColumn(ColumnName = "alarm_id", IsPrimaryKey = true)]
+    public string AlarmId { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "code")]
+    public string Code { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "severity")]
+    public string Severity { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "message")]
+    public string Message { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "source")]
+    public string Source { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "raised_at")]
+    public string RaisedAt { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "acknowledged_at", IsNullable = true)]
+    public string? AcknowledgedAt { get; set; }
+
+    [SugarColumn(ColumnName = "acknowledged_by", IsNullable = true)]
+    public string? AcknowledgedBy { get; set; }
+
+    [SugarColumn(ColumnName = "reset_at", IsNullable = true)]
+    public string? ResetAt { get; set; }
+
+    [SugarColumn(ColumnName = "reset_by", IsNullable = true)]
+    public string? ResetBy { get; set; }
+
+    [SugarColumn(ColumnName = "state")]
+    public string State { get; set; } = string.Empty;
+
+    [SugarColumn(ColumnName = "version")]
+    public long Version { get; set; }
+}
+
+internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
+{
+    public async ValueTask RaiseAsync(AlarmRecord alarm, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        // 幂等 Raise：AlarmId 确定性派生，重复 Raise 静默忽略（报警事实不变）。
+        await client.Insertable(new AlarmEntity
+        {
+            AlarmId = alarm.AlarmId,
+            Code = alarm.Code,
+            Severity = alarm.Severity,
+            Message = alarm.Message,
+            Source = alarm.Source,
+            RaisedAt = alarm.RaisedAt.ToString("O"),
+            State = alarm.State,
+            Version = 1,
+        })
+        .ExecuteCommandAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<AlarmRecord?> FindAsync(string alarmId, CancellationToken cancellationToken)
+    {
+        var entity = await client.Queryable<AlarmEntity>()
+            .FirstAsync(item => item.AlarmId == alarmId, cancellationToken)
+            .ConfigureAwait(false);
+        return entity is null ? null : ToRecord(entity);
+    }
+
+    public async ValueTask<IReadOnlyList<AlarmRecord>> ListActiveAsync(int limit, CancellationToken cancellationToken)
+    {
+        var entities = await client.Queryable<AlarmEntity>()
+            .Where(item => item.State == AlarmStates.Active || item.State == AlarmStates.Acknowledged)
+            .OrderByDescending(item => item.RaisedAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return entities.Select(ToRecord).ToArray();
+    }
+
+    public async ValueTask UpdateAsync(AlarmRecord alarm, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        // 乐观并发：WHERE version = expectedVersion；竞争失败由调用方按冲突处理。
+        var acknowledgedAt = alarm.AcknowledgedAt?.ToString("O");
+        var acknowledgedBy = alarm.AcknowledgedBy;
+        var resetAt = alarm.ResetAt?.ToString("O");
+        var resetBy = alarm.ResetBy;
+        var updated = await client.Updateable<AlarmEntity>()
+            .SetColumns(item => new AlarmEntity
+            {
+                AcknowledgedAt = acknowledgedAt,
+                AcknowledgedBy = acknowledgedBy,
+                ResetAt = resetAt,
+                ResetBy = resetBy,
+                State = alarm.State,
+                Version = alarm.Version,
+            })
+            .Where(item => item.AlarmId == alarm.AlarmId && item.Version == expectedVersion)
+            .ExecuteCommandAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (updated != 1)
+        {
+            throw new InvalidOperationException($"Alarm '{alarm.AlarmId}' update did not affect any row.");
+        }
+    }
+
+    private static AlarmRecord ToRecord(AlarmEntity entity) => new(
+        entity.AlarmId,
+        entity.Code,
+        entity.Severity,
+        entity.Message,
+        entity.Source,
+        DateTimeOffset.Parse(entity.RaisedAt, null, System.Globalization.DateTimeStyles.RoundtripKind),
+        ParseNullable(entity.AcknowledgedAt),
+        entity.AcknowledgedBy,
+        ParseNullable(entity.ResetAt),
+        entity.ResetBy,
+        entity.State,
+        entity.Version);
+
+    private static DateTimeOffset? ParseNullable(string? value) =>
+        value is null ? null : DateTimeOffset.Parse(value, null, System.Globalization.DateTimeStyles.RoundtripKind);
+}

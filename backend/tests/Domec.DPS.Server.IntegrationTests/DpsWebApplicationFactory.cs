@@ -128,7 +128,9 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeProductionControl = false,
         bool includeTraceRead = false,
         bool includeRoleManage = false,
-        bool includeUserManage = false)
+        bool includeUserManage = false,
+        bool includeAlarmAcknowledge = false,
+        bool includeAlarmReset = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -142,7 +144,9 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeBatchRead)}{Convert.ToInt32(includeBatchEdit)}" +
             $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}" +
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
-            $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}";
+            $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
+            $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}" +
+            $"{Convert.ToInt32(includeAlarmAcknowledge)}{Convert.ToInt32(includeAlarmReset)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -293,6 +297,20 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     new Claim(Permissions.ClaimType, Permissions.UserManage)));
             }
         }
+
+            if (includeAlarmAcknowledge)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.AlarmAcknowledge)));
+            }
+
+            if (includeAlarmReset)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.AlarmReset)));
+            }
 
         var user = await userManager.FindByNameAsync(userName);
         if (user is null)

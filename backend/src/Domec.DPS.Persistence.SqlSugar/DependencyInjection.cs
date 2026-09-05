@@ -12,6 +12,7 @@ using Domec.DPS.Persistence.SqlSugar.Auditing;
 using Domec.DPS.Persistence.SqlSugar.Backup;
 using Domec.DPS.Persistence.SqlSugar.Capabilities;
 using Domec.DPS.Persistence.SqlSugar.Commands;
+using Domec.DPS.Persistence.SqlSugar.Alarms;
 using Domec.DPS.Persistence.SqlSugar.Devices;
 using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -58,6 +59,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ICommandStore, SqlSugarCommandStore>();
         services.AddSingleton<IProductionSideEffectStore, SqlSugarProductionSideEffectStore>();
+        services.AddSingleton<IAlarmStore, SqlSugarAlarmStore>();
         services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();

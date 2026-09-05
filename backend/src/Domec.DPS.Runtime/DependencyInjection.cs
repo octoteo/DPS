@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddSingleton<RuntimeConsistencyGate>();
         services.AddSingleton<CommandExecutionQueue>();
         services.AddSingleton<ICommandExecutor, SystemPingCommandExecutor>();
+        // 内存回退实现先注册；AddDpsPersistence 后注册真实 SqlSugar 实现覆盖。
+        services.TryAddSingleton<IAlarmStore, InMemoryAlarmStore>();
         services.AddSingleton<ICommandExecutorCatalog, CommandExecutorCatalog>();
         services.TryAddSingleton<IProductionSideEffectStore, UnavailableProductionSideEffectStore>();
         // 真实派发器仅在宿主注册了统一设备 I/O 时启用，否则回退占位实现（不尝试任何 I/O）；

@@ -94,6 +94,8 @@ builder.Services.AddDpsDeviceRuntime();
 builder.Services.AddDpsRecipeRuntime(builder.Configuration);
 builder.Services.AddDpsProductionRuntime();
 builder.Services.AddSingleton<ICommandExecutor, UserDisableCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, AlarmAcknowledgeCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, AlarmResetCommandExecutor>();
 // 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
 // DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
@@ -145,6 +147,8 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletStartCycleG
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletRequestClearGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletConfirmClearedGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, UserDisableGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmAcknowledgeGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, AlarmResetGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))

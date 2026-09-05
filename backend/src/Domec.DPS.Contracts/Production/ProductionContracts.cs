@@ -450,3 +450,9 @@ public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items
 
 /// <summary>禁用用户；该动作是单向且幂等的，重新启用需要独立受控 Contract。</summary>
 public sealed record UserDisablePayload(Guid UserId);
+
+/// <summary>确认报警：操作员知悉报警事实；幂等（已确认的报警重复确认返回 Completed）。</summary>
+public sealed record AlarmAcknowledgePayload(string AlarmId);
+
+/// <summary>复位报警：仅允许对已确认（Acknowledged）的报警执行，复位为终态。</summary>
+public sealed record AlarmResetPayload(string AlarmId);
