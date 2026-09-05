@@ -1369,6 +1369,17 @@
   },
   "components": {
     "schemas": {
+      "AlarmAcknowledgePayload": {
+        "required": [
+          "alarmId"
+        ],
+        "type": "object",
+        "properties": {
+          "alarmId": {
+            "type": "string"
+          }
+        }
+      },
       "AlarmProjectionResponse": {
         "required": [
           "alarmId",
@@ -1398,6 +1409,17 @@
           },
           "acknowledged": {
             "type": "boolean"
+          }
+        }
+      },
+      "AlarmResetPayload": {
+        "required": [
+          "alarmId"
+        ],
+        "type": "object",
+        "properties": {
+          "alarmId": {
+            "type": "string"
           }
         }
       },
@@ -6293,6 +6315,8 @@
     "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
     "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
-    "User.Disable": "#/components/schemas/UserDisablePayload"
+    "User.Disable": "#/components/schemas/UserDisablePayload",
+    "Alarm.Acknowledge": "#/components/schemas/AlarmAcknowledgePayload",
+    "Alarm.Reset": "#/components/schemas/AlarmResetPayload"
   }
 }

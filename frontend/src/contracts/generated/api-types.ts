@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 121
+// Schemas: 123
 
 export type paths = {
   '/api/v1/materials': {
@@ -1723,6 +1723,9 @@ export type paths = {
 export type webhooks = Record<string, never>
 export type components = {
   schemas: {
+    AlarmAcknowledgePayload: {
+      alarmId: string
+    }
     AlarmProjectionResponse: {
       alarmId: string
       severity: string
@@ -1731,6 +1734,9 @@ export type components = {
       /** Format: date-time */
       raisedAt: string
       acknowledged: boolean
+    }
+    AlarmResetPayload: {
+      alarmId: string
     }
     AntiforgeryTokenResponse: {
       headerName: string
@@ -2943,6 +2949,10 @@ export type operations = Record<string, never>
 // 生成方式：fallback 解析器（openapi-typescript 未安装）
 // 警告：仅生成结构形状，不包含 JSON Schema 的 format/pattern 等约束。
 
+export type AlarmAcknowledgePayload = {
+  alarmId: string
+}
+
 export type AlarmProjectionResponse = {
   alarmId: string
   severity: string
@@ -2950,6 +2960,10 @@ export type AlarmProjectionResponse = {
   message: string
   raisedAt: string
   acknowledged: boolean
+}
+
+export type AlarmResetPayload = {
+  alarmId: string
 }
 
 export type AntiforgeryTokenResponse = {
