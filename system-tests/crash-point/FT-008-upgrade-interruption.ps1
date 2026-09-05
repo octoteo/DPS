@@ -40,6 +40,17 @@ function Assert-LastExitCode {
     if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE." }
 }
 
+
+function ConvertTo-ProcessArgumentsString {
+    # Untyped + manual null/empty handling: PS 5.1 param binding of [string[]]
+    # rejects arrays containing $null elements (e.g. optional script params).
+    param($Items)
+    # PS 5.1 (.NET Framework) ProcessStartInfo has no ArgumentList; build a quoted
+    # arguments string. Standard Windows quoting: wrap in quotes, double inner quotes.
+    $list = @($Items) | Where-Object { $null -ne $_ -and "$_".Trim().Length -gt 0 }
+    return (($list | ForEach-Object { '"' + (("$_") -replace '"', '\\"') + '"' }) -join ' ')
+}
+
 function Get-Sha256Lower {
     param([Parameter(Mandatory)][string]$Path)
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -89,13 +100,16 @@ function Write-TestReleasePackage {
         sourceCommit = ('a' * 40)
         compatibleSourceReleaseIds = @($CompatibleSourceReleaseId)
     })
+    # Normalize: RunRoot may contain 8.3 short names (ADMINI~1) while
+    # Get-ChildItem FullName is long-form; StartsWith would then never match.
+    $Root = [System.IO.Path]::GetFullPath($Root)
     $manifestPath = Join-Path $Root 'release-manifest.sha256'
     $signaturePath = Join-Path $Root 'release-manifest.p7s'
     $entries = Get-ChildItem -LiteralPath $Root -File -Recurse |
         Where-Object { $_.FullName -ne $manifestPath -and $_.FullName -ne $signaturePath } |
         Sort-Object FullName |
         ForEach-Object {
-            # PS 5.1 无 [System.IO.Path]::GetRelativePath：用 Substring 手工相对化。
+            # PS 5.1 has no [System.IO.Path]::GetRelativePath; relativize manually.
             $full = $_.FullName
             $relative = $full.Replace('\', '/')
             if ($full.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -107,12 +121,17 @@ function Write-TestReleasePackage {
         $manifestPath,
         $entries,
         [System.Text.UTF8Encoding]::new($false))
-    Add-Type -AssemblyName System.Security.Cryptography.Pkcs
+    # Windows PowerShell 5.1 (.NET Framework): SignedCms lives in System.Security.
+    try { Add-Type -AssemblyName System.Security.Cryptography.Pkcs -ErrorAction Stop }
+    catch { Add-Type -AssemblyName System.Security -ErrorAction Stop }
     $cms = [System.Security.Cryptography.Pkcs.SignedCms]::new(
         [System.Security.Cryptography.Pkcs.ContentInfo]::new(
             [System.IO.File]::ReadAllBytes($manifestPath)),
         $true)
     $signer = [System.Security.Cryptography.Pkcs.CmsSigner]::new($Certificate)
+    # .NET Framework CmsSigner defaults to SHA-1 (property is DigestAlgorithm on
+    # Framework, HashAlgorithm on Core); the Updater contract requires SHA-256.
+    $signer.DigestAlgorithm = [System.Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
     $signer.IncludeOption = [System.Security.Cryptography.X509Certificates.X509IncludeOption]::EndCertOnly
     $cms.ComputeSignature($signer)
     [System.IO.File]::WriteAllBytes($signaturePath, $cms.Encode())
@@ -137,8 +156,7 @@ function Invoke-Updater {
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
-    $psi.ArgumentList.Add($UpdaterDll)
-    foreach ($argument in $Arguments) { $psi.ArgumentList.Add($argument) }
+    $psi.Arguments = ConvertTo-ProcessArgumentsString (@($UpdaterDll) + @($Arguments))
     foreach ($name in $Environment.Keys) { $psi.Environment[$name] = [string]$Environment[$name] }
     $process = [System.Diagnostics.Process]::Start($psi)
     if (-not [string]::IsNullOrEmpty($StandardInput)) { $process.StandardInput.Write($StandardInput) }
@@ -238,8 +256,7 @@ try {
     $psi.RedirectStandardError = $true
     $psi.CreateNoWindow = $true
     $psi.Environment['DPS_FT_UPGRADE_PAUSE_MARKER'] = $markerPath
-    $psi.ArgumentList.Add($updaterDll)
-    foreach ($argument in $upgradeArguments) { $psi.ArgumentList.Add($argument) }
+    $psi.Arguments = ConvertTo-ProcessArgumentsString (@($updaterDll) + @($upgradeArguments))
     $upgradeProcess = [System.Diagnostics.Process]::Start($psi)
 
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(45)
@@ -251,7 +268,7 @@ try {
         throw "Upgrade exited before crash point. stderr=$($upgradeProcess.StandardError.ReadToEnd())"
     }
     if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
-        $upgradeProcess.Kill($true)
+        & taskkill /PID $($upgradeProcess.Id) /T /F 2>&1 | Out-Null
         throw 'Timed out waiting for durable TargetReleaseActivated crash point.'
     }
 
@@ -262,7 +279,7 @@ try {
     if ((Get-ReleaseId -ReleaseDirectory (Join-Path $installRoot 'current')) -ne '1.3.0') {
         throw 'Target program was not active at the declared crash point.'
     }
-    $upgradeProcess.Kill($true)
+    & taskkill /PID $($upgradeProcess.Id) /T /F 2>&1 | Out-Null
     $upgradeProcess.WaitForExit(5000) | Out-Null
     $evidence = Add-Evidence -Evidence $evidence -Description 'Hard kill after durable phase' `
         -Value 'PASS: observed TargetReleaseActivated and killed the independent Updater process tree.'
@@ -335,8 +352,7 @@ try {
     $rollbackPsi.RedirectStandardError = $true
     $rollbackPsi.CreateNoWindow = $true
     $rollbackPsi.Environment['DPS_FT_ROLLBACK_PAUSE_MARKER'] = $rollbackMarkerPath
-    $rollbackPsi.ArgumentList.Add($updaterDll)
-    foreach ($argument in $rollbackArguments) { $rollbackPsi.ArgumentList.Add($argument) }
+    $rollbackPsi.Arguments = ConvertTo-ProcessArgumentsString (@($updaterDll) + @($rollbackArguments))
     $rollbackProcess = [System.Diagnostics.Process]::Start($rollbackPsi)
 
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(45)
@@ -348,14 +364,14 @@ try {
         throw "Rollback exited before crash point. stderr=$($rollbackProcess.StandardError.ReadToEnd())"
     }
     if (-not (Test-Path -LiteralPath $rollbackMarkerPath -PathType Leaf)) {
-        $rollbackProcess.Kill($true)
+        & taskkill /PID $($rollbackProcess.Id) /T /F 2>&1 | Out-Null
         throw 'Timed out waiting for durable RollbackSourceActivated crash point.'
     }
     if ((Get-ReleaseId -ReleaseDirectory (Join-Path $installRoot 'current')) -ne '1.2.3' -or
         -not (Test-Path -LiteralPath $journalPath -PathType Leaf)) {
         throw 'Rollback crash point was not reached after its durable program switch.'
     }
-    $rollbackProcess.Kill($true)
+    & taskkill /PID $($rollbackProcess.Id) /T /F 2>&1 | Out-Null
     $rollbackProcess.WaitForExit(5000) | Out-Null
 
     $recoverRollback = Invoke-Updater -UpdaterDll $updaterDll -Arguments @(
