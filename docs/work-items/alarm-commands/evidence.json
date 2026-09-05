@@ -2,11 +2,11 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "alarm-commands",
-    "testedCommit":  "f614224456d064d843ead1eb97bcaa3796c54141",
-    "capturedAtUtc":  "2026-09-05T10:28:14.8285487Z",
+    "testedCommit":  "c7dcc3445397d2e10524c6bee7898439bfd79f80",
+    "capturedAtUtc":  "2026-09-05T12:18:53.3393785Z",
     "cleanWorktree":  true,
     "profile":  "Full",
-    "overallStatus":  "FAIL",
+    "overallStatus":  "PASS",
     "results":  [
                     {
                         "lane":  "bootstrap",
@@ -14,15 +14,79 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/alarm-commands-20260905T102754Z/verify.log"
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
                     },
                     {
                         "lane":  "backend",
-                        "status":  "FAIL",
+                        "status":  "PASS",
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
-                        "exitCode":  1,
-                        "summary":  "Command failed (exit 1): dotnet build backend/DPS.slnx --configuration Release --no-restore -p:ContinuousIntegrationBuild=true",
-                        "logPath":  "artifacts/evidence/alarm-commands-20260905T102754Z/verify.log"
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 2.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "documents",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "contracts",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "architecture",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "migration",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "system",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "secrets",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
+                    },
+                    {
+                        "lane":  "tbc-engineering",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-commands-20260905T121329Z/verify.log"
                     }
                 ]
 }
