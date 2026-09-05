@@ -384,8 +384,22 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (disposing && _ownsDirectory && Directory.Exists(_directory))
         {
+            // SQLite WAL 连接释放与文件句柄关闭存在竞态（并行测试集合下尤甚），
+            // 目录清理带退避重试，避免 Dispose 阶段的文件锁误报为测试失败。
             SqliteConnection.ClearAllPools();
-            Directory.Delete(_directory, recursive: true);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(_directory, recursive: true);
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(200 * attempt);
+                    SqliteConnection.ClearAllPools();
+                }
+            }
         }
     }
 
