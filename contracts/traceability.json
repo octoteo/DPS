@@ -192,9 +192,17 @@
         "backend/src/Domec.DPS.Domain/Production/ControlLease.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarControlLeaseRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/ControlLeaseCommandExecutor.cs",
+        "backend/src/Domec.DPS.Server/IdentityAdminCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Security/UserDisableGateEvidenceProvider.cs",
+        "deploy/windows/Install-DpsAcl.ps1",
+        "deploy/windows/Test-DpsAcl.ps1",
         "frontend/src"
       ],
-      "verificationEvidence": ["backend/tests", "frontend/tests"],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Server.IntegrationTests/UserAdminCommandTests.cs",
+        "backend/tests",
+        "frontend/tests"
+      ],
       "tbcIds": ["SEC-RISK-001", "SITE-014", "SITE-018", "SITE-019", "SITE-020", "SITE-021"],
       "status": "BlockedTbc"
     },

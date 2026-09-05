@@ -167,7 +167,7 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
         await WaitForStateAsync(DeviceRuntimeState.Faulted);
 
         // Faulted 后入队被拒绝（Disconnected）。
-        await Assert.ThrowsAsync<DeviceIoException>(
+        await Assert.ThrowsAsync<DeviceCommandNotDispatchedException>(
             () => _runtime.ExecuteCommandAsync(WriteWork(1), TimeSpan.FromMilliseconds(100), CancellationToken.None));
 
         // 授权重试 → Connecting → Ready（文档 #22 Authorized Retry）。

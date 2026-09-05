@@ -26,12 +26,15 @@ public sealed class RobotTaskApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // PLZ-001：Barcode 未命中 Routed 流程 → 不创建任务，拒绝登记。
+        // PLZ-001：Barcode 未命中 Routed 流程 → 不创建任务，拒绝登记；
+        // 拒绝回写不可派发 → NotDispatched（命令不投影终态）。
         var command = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.PickRequest, 5, barcode: "BOX-NONE", area: "Upper"));
+            Signal(InspectionSignalKinds.PickRequest, 5, barcode: "BOX-NONE", area: "Upper"),
+            requireTerminal: false);
 
-        Assert.Equal(ProductionCommandStatus.Unknown, command.Status);
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {command.Status}");
         Assert.False(await repository.HasUnfinishedTaskForRobotAsync("Robot1", CancellationToken.None));
     }
 
@@ -153,7 +156,8 @@ public sealed class RobotTaskApiTests
 
     private static async Task<ProductionCommand> SubmitSignalAsync(
         DpsWebApplicationFactory factory,
-        InspectionSignalIntent intent)
+        InspectionSignalIntent intent,
+        bool requireTerminal = true)
     {
         var coordinator = factory.Services.GetRequiredService<IProductionCoordinator>();
         var payload = JsonSerializer.Serialize(intent, SignalOptions);
@@ -168,7 +172,8 @@ public sealed class RobotTaskApiTests
                 "system:inspection",
                 Guid.NewGuid().ToString("N")),
             CancellationToken.None);
-        for (var attempt = 0; attempt < 1500; attempt++)
+        var attempts = requireTerminal ? 1500 : 300;
+        for (var attempt = 0; attempt < attempts; attempt++)
         {
             var command = await coordinator.FindAsync(receipt.CommandId, CancellationToken.None);
             if (command is not null && command.Status is not
@@ -177,6 +182,13 @@ public sealed class RobotTaskApiTests
                 return command;
             }
             await Task.Delay(10);
+        }
+        if (!requireTerminal)
+        {
+            // NotDispatched 语义：无设备台账时写回效应保持 Pending，命令不投影
+            // 终态——调用方改以业务事实断言。
+            var command = await coordinator.FindAsync(receipt.CommandId, CancellationToken.None);
+            if (command is not null) return command;
         }
         throw new TimeoutException($"Inspection signal {intent.Kind}/{intent.Seq} did not reach a terminal state.");
     }

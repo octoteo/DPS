@@ -264,10 +264,9 @@ Write-Step "DataProtectionKeysRelativePath: $DataProtectionKeysRelativePath"
 $serviceAccountIdentity = Resolve-AccountIdentity -Account $ServiceAccount
 $administratorsIdentity = [System.Security.Principal.NTAccount]'BUILTIN\Administrators'
 $systemIdentity = [System.Security.Principal.NTAccount]'NT AUTHORITY\SYSTEM'
-$usersIdentity = [System.Security.Principal.NTAccount]'BUILTIN\Users'
 
 # 验证 Administrators/SYSTEM 也可解析（防止系统语言差异）
-foreach ($identity in @($administratorsIdentity, $systemIdentity, $usersIdentity)) {
+foreach ($identity in @($administratorsIdentity, $systemIdentity)) {
     try {
         $null = $identity.Translate([System.Security.Principal.SecurityIdentifier])
     }
@@ -349,17 +348,7 @@ $dpkRules = @(
         -Inheritance $fullControlInherit -Propagation $noPropagation)
 )
 
-# 重新构建 data-protection-keys 的 ACL：清除继承并仅保留以上规则
-$dpkAcl = Get-Acl -LiteralPath $dpkPath
-$dpkAcl.SetAccessRuleProtection($true, $false) | Out-Null
-# 清除原有规则
-foreach ($existing in @($dpkAcl.Access)) {
-    try { $dpkAcl.RemoveAccessRule($existing) | Out-Null } catch { }
-}
-foreach ($rule in $dpkRules) {
-    $dpkAcl.AddAccessRule($rule)
-}
-Set-Acl -LiteralPath $dpkPath -AclObject $dpkAcl
+Set-StrictDirectoryAcl -Path $dpkPath -Rules $dpkRules
 Write-Ok "data-protection-keys ACL 设置完成（仅 Service Account / Administrators / SYSTEM 可访问）。"
 
 # 6. 输出报告

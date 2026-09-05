@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useServices } from '@/app/use-services'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import type { CommandStatus } from '@/contracts/commands'
 import type { SystemUsers } from '@/contracts/production'
+import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
 
 const services = useServices()
 const runtime = useRuntimeStore()
+const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
 const loading = ref(false)
+const submitting = ref(false)
 const error = ref<string | null>(null)
+const command = ref<CommandStatus | null>(null)
+const disableTarget = ref<SystemUsers['items'][number] | null>(null)
+const disableGate = useCommandGate('User.Disable', { targetStateEvidence: true })
 let requestGeneration = 0
+let commandGeneration = 0
 
-// 用户写操作（新增/编辑/重置密码/禁用）为受控管理面，v2.2 无写 Contract → fail-closed。
-const writeDisabledReason = '用户写 Contract（新增/编辑/重置密码/禁用）尚未冻结；账号由受控安装流程管理。'
+const writeDisabledReason = '新增、编辑与重置密码 Contract 尚未冻结；当前仅禁用操作已接入受审计 Command。'
 
 onMounted(() => void loadUsers())
 onBeforeUnmount(() => {
   requestGeneration += 1
+  commandGeneration += 1
 })
 
 async function loadUsers(): Promise<void> {
@@ -35,6 +45,64 @@ async function loadUsers(): Promise<void> {
     if (generation === requestGeneration) loading.value = false
   }
 }
+
+function disableReason(user: SystemUsers['items'][number]): string | null {
+  if (user.isDisabled) return '该账号已禁用'
+  if (user.userId === session.user?.userId) return '当前管理员不能禁用自己'
+  if (submitting.value) return '禁用命令正在处理'
+  return disableGate.value.disabledReason ?? null
+}
+
+function openDisable(user: SystemUsers['items'][number]): void {
+  if (disableReason(user)) return
+  disableTarget.value = user
+}
+
+function closeDisable(): void {
+  disableTarget.value = null
+}
+
+async function submitDisable(reason: string): Promise<void> {
+  const target = disableTarget.value
+  if (!target) return
+  submitting.value = true
+  error.value = null
+  const generation = ++commandGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'User.Disable',
+      {
+        commandId: crypto.randomUUID(),
+        reason,
+        clientTimestamp: new Date().toISOString(),
+        payload: { userId: target.userId },
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = await reconcile(receipt.commandId, generation)
+    if (command.value.state !== 'Completed') {
+      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+    }
+    closeDisable()
+    await loadUsers()
+  } catch {
+    if (generation === commandGeneration) error.value = 'User.Disable 失败'
+  } finally {
+    if (generation === commandGeneration) submitting.value = false
+  }
+}
+
+async function reconcile(commandId: string, generation: number): Promise<CommandStatus> {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    if (generation !== commandGeneration) throw new Error('Command reconciliation cancelled.')
+    const current = await services.commands.get(commandId)
+    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state))
+      return current
+    await new Promise((resolve) => window.setTimeout(resolve, 100))
+  }
+  throw new Error('Command reconciliation timed out; outcome remains Unknown until Server reconciliation.')
+}
 </script>
 
 <template>
@@ -42,7 +110,7 @@ async function loadUsers(): Promise<void> {
     <header class="page-head">
       <div>
         <h1>用户管理</h1>
-        <p class="page-sub">用户与角色为 Server 只读投影；账号生命周期由受控安装流程管理。</p>
+        <p class="page-sub">用户列表为 Server 投影；禁用经高风险 Command 执行并立即撤销目标账号 Session。</p>
       </div>
       <div class="page-actions">
         <IndustrialButton disabled :disabled-reason="writeDisabledReason">＋ 新增用户</IndustrialButton>
@@ -50,6 +118,9 @@ async function loadUsers(): Promise<void> {
       </div>
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
+    <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
+      User.Disable 已完成 · <span class="mono">{{ command.commandId }}</span>
+    </p>
     <section class="card">
       <div class="card__head">User Projection</div>
       <table class="user-table" :aria-busy="loading">
@@ -88,7 +159,15 @@ async function loadUsers(): Promise<void> {
               <div class="action-cell">
                 <IndustrialButton disabled :disabled-reason="writeDisabledReason">编辑</IndustrialButton>
                 <IndustrialButton disabled :disabled-reason="writeDisabledReason">重置密码</IndustrialButton>
-                <IndustrialButton disabled :disabled-reason="writeDisabledReason">禁用</IndustrialButton>
+                <IndustrialButton
+                  variant="danger"
+                  :busy="submitting && disableTarget?.userId === user.userId"
+                  :disabled="Boolean(disableReason(user))"
+                  :disabled-reason="disableReason(user)"
+                  @click="openDisable(user)"
+                >
+                  禁用
+                </IndustrialButton>
               </div>
             </td>
           </tr>
@@ -98,6 +177,17 @@ async function loadUsers(): Promise<void> {
         </tbody>
       </table>
     </section>
+    <HighRiskConfirmDialog
+      :open="disableTarget !== null"
+      title="禁用用户账号"
+      :target="disableTarget ? `${disableTarget.userName} / ${disableTarget.displayName}` : 'Unknown'"
+      :current-state="disableTarget?.isDisabled ? '已禁用' : '启用'"
+      impact="账号将被单向禁用，所有持久化 Session 被撤销，已连接 SignalR 会话被中断；重新启用需要独立受控流程。"
+      requires-reason
+      requires-reauthentication
+      @close="closeDisable"
+      @confirm="submitDisable"
+    />
   </div>
 </template>
 
@@ -131,6 +221,14 @@ async function loadUsers(): Promise<void> {
   padding: 8px 10px;
   background: rgb(200 77 87 / 12%);
   border-left: 3px solid var(--dps-danger);
+}
+
+.inline-success {
+  margin-top: 10px;
+  padding: 8px 10px;
+  color: var(--dps-success);
+  background: color-mix(in srgb, var(--dps-success) 8%, transparent);
+  border-left: 3px solid var(--dps-success);
 }
 
 .card {

@@ -110,21 +110,10 @@ internal sealed partial class DataRootAclValidator
 [SupportedOSPlatform("windows")]
 internal static class WindowsAclEngine
 {
-    private const FileSystemRights WriteRightsMask =
-        FileSystemRights.Write |
-        FileSystemRights.Modify |
-        FileSystemRights.CreateFiles |
-        FileSystemRights.CreateDirectories |
-        FileSystemRights.AppendData |
-        FileSystemRights.Delete |
-        FileSystemRights.DeleteSubdirectoriesAndFiles;
-
     private const FileSystemRights FullControl = FileSystemRights.FullControl;
 
     private static readonly NTAccount Administrators = new("BUILTIN", "Administrators");
     private static readonly NTAccount System = new("NT AUTHORITY", "SYSTEM");
-    private static readonly NTAccount Users = new("BUILTIN", "Users");
-    private static readonly NTAccount Everyone = new("Everyone");
 
     public static AclValidationResult Validate(string dataRoot, string dataProtectionKeysPath)
     {
@@ -148,7 +137,7 @@ internal static class WindowsAclEngine
         try
         {
             using var identity = WindowsIdentity.GetCurrent();
-            return identity.Name;
+            return identity.User?.Value;
         }
         catch
         {
@@ -176,7 +165,7 @@ internal static class WindowsAclEngine
             return;
         }
 
-        if (!TryGetDirectoryAccessRules(dataRoot, out var accessRules, out var aclError))
+        if (!TryGetDirectoryAccessRules(dataRoot, out var accessRules, out var inheritanceProtected, out var aclError))
         {
             violations.Add(new AclViolation
             {
@@ -189,6 +178,18 @@ internal static class WindowsAclEngine
             return;
         }
 
+        var allowedSids = AllowedSids(currentIdentity);
+        if (!inheritanceProtected)
+        {
+            violations.Add(new AclViolation
+            {
+                Path = dataRoot,
+                Category = "DataRootInheritanceEnabled",
+                Description = "DataRoot inherits parent ACL entries; the deployment allow-list is not authoritative.",
+            });
+            recommendations.Add("Run Install-DpsAcl.ps1 to disable inheritance and rebuild the strict allow-list.");
+        }
+
         // Service Account（当前进程身份）必须拥有 FullControl
         if (currentIdentity is not null &&
             !HasAllowRights(accessRules, currentIdentity, FullControl))
@@ -197,7 +198,7 @@ internal static class WindowsAclEngine
             {
                 Path = dataRoot,
                 Category = "ServiceAccountMissingFullControl",
-                Description = $"Current process identity '{currentIdentity}' lacks FullControl Allow on DataRoot.",
+                Description = $"Current process SID '{currentIdentity}' lacks FullControl Allow on DataRoot.",
             });
             recommendations.Add(
                 $"Run Install-DpsAcl.ps1 -ServiceAccount '{currentIdentity}' -DataRoot '{dataRoot}' " +
@@ -205,7 +206,7 @@ internal static class WindowsAclEngine
         }
 
         // Administrators 必须拥有 FullControl
-        if (!HasAllowRights(accessRules, Administrators.Value, FullControl))
+        if (!HasAllowRights(accessRules, Sid(Administrators), FullControl))
         {
             violations.Add(new AclViolation
             {
@@ -217,7 +218,7 @@ internal static class WindowsAclEngine
         }
 
         // SYSTEM 必须拥有 FullControl
-        if (!HasAllowRights(accessRules, System.Value, FullControl))
+        if (!HasAllowRights(accessRules, Sid(System), FullControl))
         {
             violations.Add(new AclViolation
             {
@@ -228,28 +229,16 @@ internal static class WindowsAclEngine
             recommendations.Add("Run Install-DpsAcl.ps1 to restore SYSTEM FullControl on DataRoot.");
         }
 
-        // BUILTIN\Users 不得拥有写权限
-        if (HasAnyAllowWrite(accessRules, Users.Value))
+        if (!HasOnlyAllowedEntries(accessRules, allowedSids))
         {
             violations.Add(new AclViolation
             {
                 Path = dataRoot,
-                Category = "UsersHaveWriteAccess",
-                Description = "BUILTIN\\Users retains write access on DataRoot; HMI users could corrupt data.",
+                Category = "DataRootAllowListViolation",
+                Description = "DataRoot contains an inherited, Deny, or non-allow-listed ACL entry.",
             });
-            recommendations.Add("Run Install-DpsAcl.ps1 to remove BUILTIN\\Users write access from DataRoot.");
-        }
-
-        // Everyone 必须有写权限 Deny 规则
-        if (!HasDenyWrite(accessRules, Everyone.Value))
-        {
-            violations.Add(new AclViolation
-            {
-                Path = dataRoot,
-                Category = "EveryoneWriteDenyMissing",
-                Description = "Missing Everyone write Deny rule on DataRoot.",
-            });
-            recommendations.Add("Run Install-DpsAcl.ps1 to add Everyone write Deny rule on DataRoot.");
+            recommendations.Add(
+                "Run Install-DpsAcl.ps1 to retain only Service Account, Administrators, and SYSTEM Allow entries.");
         }
     }
 
@@ -272,7 +261,7 @@ internal static class WindowsAclEngine
             return;
         }
 
-        if (!TryGetDirectoryAccessRules(dpkPath, out var accessRules, out var aclError))
+        if (!TryGetDirectoryAccessRules(dpkPath, out var accessRules, out var inheritanceProtected, out var aclError))
         {
             violations.Add(new AclViolation
             {
@@ -283,6 +272,18 @@ internal static class WindowsAclEngine
             recommendations.Add(
                 "Ensure the process runs with sufficient privileges to read the directory ACL.");
             return;
+        }
+
+        var allowedSids = AllowedSids(currentIdentity);
+        if (!inheritanceProtected)
+        {
+            violations.Add(new AclViolation
+            {
+                Path = dpkPath,
+                Category = "DpkInheritanceEnabled",
+                Description = "data-protection-keys inherits parent ACL entries.",
+            });
+            recommendations.Add("Run Install-DpsAcl.ps1 to disable inheritance on data-protection-keys.");
         }
 
         // Service Account 必须拥有 FullControl
@@ -301,7 +302,7 @@ internal static class WindowsAclEngine
         }
 
         // Administrators 必须拥有 FullControl
-        if (!HasAllowRights(accessRules, Administrators.Value, FullControl))
+        if (!HasAllowRights(accessRules, Sid(Administrators), FullControl))
         {
             violations.Add(new AclViolation
             {
@@ -314,7 +315,7 @@ internal static class WindowsAclEngine
         }
 
         // SYSTEM 必须拥有 FullControl
-        if (!HasAllowRights(accessRules, System.Value, FullControl))
+        if (!HasAllowRights(accessRules, Sid(System), FullControl))
         {
             violations.Add(new AclViolation
             {
@@ -326,28 +327,23 @@ internal static class WindowsAclEngine
                 "Run Install-DpsAcl.ps1 to restore SYSTEM FullControl on data-protection-keys.");
         }
 
-        // Users 与 Everyone 不得有任何 Allow 权限
-        foreach (var unauthorized in new[] { Users.Value, Everyone.Value })
+        if (!HasOnlyAllowedEntries(accessRules, allowedSids))
         {
-            if (HasAnyAllow(accessRules, unauthorized))
+            violations.Add(new AclViolation
             {
-                violations.Add(new AclViolation
-                {
-                    Path = dpkPath,
-                    Category = "DpkUnauthorizedAllow",
-                    Description =
-                        $"'{unauthorized}' has Allow access on data-protection-keys; " +
-                        "only Service Account, Administrators, and SYSTEM should have access.",
-                });
-                recommendations.Add(
-                    $"Run Install-DpsAcl.ps1 to remove '{unauthorized}' access from data-protection-keys.");
-            }
+                Path = dpkPath,
+                Category = "DpkAllowListViolation",
+                Description = "data-protection-keys contains an inherited, Deny, or non-allow-listed ACL entry.",
+            });
+            recommendations.Add(
+                "Run Install-DpsAcl.ps1 to retain only Service Account, Administrators, and SYSTEM Allow entries.");
         }
     }
 
     private static bool TryGetDirectoryAccessRules(
         string path,
         out AuthorizationRuleCollection accessRules,
+        out bool inheritanceProtected,
         out string? error)
     {
         try
@@ -355,13 +351,15 @@ internal static class WindowsAclEngine
             var security = new DirectorySecurity(
                 path,
                 AccessControlSections.Access | AccessControlSections.Owner);
-            accessRules = security.GetAccessRules(true, true, typeof(NTAccount));
+            accessRules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+            inheritanceProtected = security.AreAccessRulesProtected;
             error = null;
             return true;
         }
         catch (Exception ex)
         {
             accessRules = null!;
+            inheritanceProtected = false;
             error = ex.Message;
             return false;
         }
@@ -385,53 +383,27 @@ internal static class WindowsAclEngine
         return false;
     }
 
-    private static bool HasDenyWrite(
+    private static bool HasOnlyAllowedEntries(
         AuthorizationRuleCollection rules,
-        string identity)
+        HashSet<string> allowedSids)
     {
         foreach (FileSystemAccessRule rule in rules)
         {
-            if (rule.AccessControlType == AccessControlType.Deny &&
-                string.Equals(rule.IdentityReference.Value, identity, StringComparison.OrdinalIgnoreCase) &&
-                (rule.FileSystemRights & WriteRightsMask) != 0)
+            if (rule.IsInherited ||
+                rule.AccessControlType != AccessControlType.Allow ||
+                !allowedSids.Contains(rule.IdentityReference.Value))
             {
-                return true;
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 
-    private static bool HasAnyAllowWrite(
-        AuthorizationRuleCollection rules,
-        string identity)
-    {
-        foreach (FileSystemAccessRule rule in rules)
-        {
-            if (rule.AccessControlType == AccessControlType.Allow &&
-                string.Equals(rule.IdentityReference.Value, identity, StringComparison.OrdinalIgnoreCase) &&
-                (rule.FileSystemRights & WriteRightsMask) != 0)
-            {
-                return true;
-            }
-        }
+    private static HashSet<string> AllowedSids(string? currentIdentity) =>
+        new(new[] { currentIdentity, Sid(Administrators), Sid(System) }
+            .Where(value => value is not null)!, StringComparer.OrdinalIgnoreCase);
 
-        return false;
-    }
-
-    private static bool HasAnyAllow(
-        AuthorizationRuleCollection rules,
-        string identity)
-    {
-        foreach (FileSystemAccessRule rule in rules)
-        {
-            if (rule.AccessControlType == AccessControlType.Allow &&
-                string.Equals(rule.IdentityReference.Value, identity, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static string Sid(NTAccount account) =>
+        account.Translate(typeof(SecurityIdentifier)).Value;
 }

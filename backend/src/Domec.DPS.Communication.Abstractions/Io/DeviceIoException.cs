@@ -50,7 +50,7 @@ public enum DeviceIoFaultKind
 /// （OPC UA StatusCode / Modbus ExceptionCode / TCP Codec ErrorCode，文档 #52），
 /// 不得因统一模型而丢失原始信息。
 /// </summary>
-public sealed class DeviceIoException : Exception
+public class DeviceIoException : Exception
 {
     /// <summary>初始化统一设备 I/O 异常。</summary>
     public DeviceIoException(
@@ -69,4 +69,21 @@ public sealed class DeviceIoException : Exception
 
     /// <summary>原始协议错误码/描述（保留诊断信息）。</summary>
     public string? RawProtocolError { get; }
+}
+
+/// <summary>
+/// 设备命令在进入 Runtime 命令队列前已被确定性拒绝。
+/// 调用方仅可在没有更早物理派发证据时，将该异常归类为 NotDispatched。
+/// </summary>
+public sealed class DeviceCommandNotDispatchedException : DeviceIoException
+{
+    /// <summary>初始化一个具有确定性“未派发”证据的设备异常。</summary>
+    public DeviceCommandNotDispatchedException(
+        DeviceIoFaultKind faultKind,
+        string message,
+        string? rawProtocolError = null,
+        Exception? innerException = null)
+        : base(faultKind, message, rawProtocolError, innerException)
+    {
+    }
 }

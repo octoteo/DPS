@@ -34,7 +34,7 @@ describe('R12 prototype-parity views', () => {
       userName: 'verify-admin',
       displayName: '验证管理员',
       roles: ['VerifyAdmin'],
-      permissions: ['Trace.Read', 'Role.Manage', 'Report.Read'],
+      permissions: ['Trace.Read', 'Role.Manage', 'User.Manage', 'Report.Read'],
       requiresPasswordChange: false,
       sessionLocked: false,
       sessionExpiresAt: null,
@@ -235,13 +235,13 @@ describe('R12 prototype-parity views', () => {
     expect(wrapper.text()).toContain('受审计')
   })
 
-  it('users view renders read-only projection with truthful disabled reasons', async () => {
+  it('users view keeps unfinished actions disabled and exposes the active disable command', async () => {
     const users = {
       items: [
         {
-          userId: 'u-1',
-          userName: 'verify-admin',
-          displayName: '验证管理员',
+          userId: 'u-2',
+          userName: 'line-operator',
+          displayName: '产线操作员',
           roles: ['VerifyAdmin'],
           isDisabled: false,
           requiresPasswordChange: false,
@@ -260,9 +260,14 @@ describe('R12 prototype-parity views', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('verify-admin')
+    expect(wrapper.text()).toContain('line-operator')
     expect(wrapper.text()).toContain('VerifyAdmin')
     const disabledButtons = wrapper.findAll('button[disabled]')
     expect(disabledButtons.length).toBeGreaterThan(0)
+    const disableButton = wrapper.findAll('button').find((button) => button.text().includes('禁用'))
+    expect(disableButton).toBeDefined()
+    expect(disableButton?.attributes('disabled')).toBeUndefined()
+    await disableButton?.trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('所有持久化 Session 被撤销')
   })
 })

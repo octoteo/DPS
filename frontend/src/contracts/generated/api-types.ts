@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 120
+// Schemas: 121
 
 export type paths = {
   '/api/v1/materials': {
@@ -2924,6 +2924,10 @@ export type components = {
     UnlockWorkstationRequest: {
       password: string
     }
+    UserDisablePayload: {
+      /** Format: uuid */
+      userId: string
+    }
     /** @enum {unknown} */
     WeightVerdict: 'Continue' | 'Ng' | null
   }
@@ -3934,6 +3938,10 @@ export type TracePlaceTaskResponse = {
 
 export type UnlockWorkstationRequest = {
   password: string
+}
+
+export type UserDisablePayload = {
+  userId: string
 }
 
 export type WeightVerdict = 'Continue' | 'Ng' | null

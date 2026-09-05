@@ -63,6 +63,9 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/PalletConfirmClearedPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.ConfirmCleared").GetString());
+        Assert.Equal(
+            "#/components/schemas/UserDisablePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("User.Disable").GetString());
         Assert.False(
             root.GetProperty("x-dps-command-payloads").TryGetProperty("Inspection.ProcessSignal", out _),
             "Inspection.ProcessSignal is a system-internal command and must not be exposed via the HTTP contract.");

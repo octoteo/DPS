@@ -1,7 +1,9 @@
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Domain.Devices;
 
 namespace Domec.DPS.Runtime.Tests;
 
@@ -31,5 +33,170 @@ public sealed class DeviceIoSideEffectDispatcherTests
     {
         Assert.Throws<InvalidOperationException>(() =>
             DeviceIoSideEffectDispatcher.MapTransportOutcome(DeviceTransportStatus.ProtocolSucceeded));
+    }
+
+    [Fact]
+    public async Task MalformedPayloadIsDeterministicallyNotDispatched()
+    {
+        var dispatcher = new DeviceIoSideEffectDispatcher(new StubDeviceIo());
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch("PlcHandshake.V1:Operation.WriteQrResult", "{"),
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal("InvalidSideEffectPayload", result.ProtocolCode);
+    }
+
+    [Fact]
+    public async Task PreQueueDeviceRejectionIsNotDispatched()
+    {
+        var io = new StubDeviceIo
+        {
+            InvokeHandler = () => throw new DeviceCommandNotDispatchedException(
+                DeviceIoFaultKind.ConfigurationError,
+                "device binding is missing"),
+        };
+        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch("CodeReader.V1:Operation.Trigger", "{}"),
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal(nameof(DeviceIoFaultKind.ConfigurationError), result.ProtocolCode);
+    }
+
+    [Fact]
+    public async Task QueueCapacityFailureBeforeFirstIoIsNotDispatched()
+    {
+        var io = new StubDeviceIo
+        {
+            InvokeHandler = () => throw new DeviceQueueCapacityExceededException(
+                new DeviceId("CAM-01"),
+                8,
+                "queue full"),
+        };
+        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch("CodeReader.V1:Operation.Trigger", "{}"),
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.NotDispatched, result.Outcome);
+        Assert.Equal("DeviceQueueCapacityExceeded", result.ProtocolCode);
+    }
+
+    [Fact]
+    public async Task PreQueueFailureAfterEarlierWriteRemainsDispatchedButUnknown()
+    {
+        var writes = 0;
+        var io = new StubDeviceIo
+        {
+            WriteHandler = () => ++writes == 1
+                ? new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "Good", DateTimeOffset.UtcNow)
+                : throw new DeviceCommandNotDispatchedException(DeviceIoFaultKind.Disconnected, "runtime stopped"),
+        };
+        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch(
+                "PlcHandshake.V1:Operation.WriteWeightResult",
+                "{\"resultSeq\":1,\"decision\":\"OK\",\"reason\":\"\"}"),
+            CancellationToken.None);
+
+        Assert.Equal(2, writes);
+        Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
+        Assert.Equal(nameof(DeviceIoFaultKind.Disconnected), result.ProtocolCode);
+    }
+
+    private static DeviceSideEffectDispatch Dispatch(string operationKey, string payloadJson) => new(
+        Guid.NewGuid(),
+        Guid.NewGuid(),
+        Guid.NewGuid(),
+        "CAM-01",
+        operationKey,
+        payloadJson,
+        Guid.NewGuid().ToString("N"),
+        1,
+        "test-epoch",
+        DateTimeOffset.UtcNow);
+
+    private sealed class StubDeviceIo : IDeviceIo
+    {
+        public Func<DeviceWriteResult> WriteHandler { get; init; } = () =>
+            throw new InvalidOperationException("Unexpected write.");
+
+        public Func<object> InvokeHandler { get; init; } = () =>
+            throw new InvalidOperationException("Unexpected invoke.");
+
+        public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<DeviceValue<T>>(new NotSupportedException());
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<DeviceValue<T>>(new NotSupportedException());
+
+        public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
+            WriteHandler();
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, CancellationToken cancellationToken = default) =>
+            InvokeWrite();
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            InvokeWrite();
+
+        public IDisposable Observe(DeviceId device, IReadOnlyCollection<DevicePointKey> points, Action<DeviceChange> callback, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default) =>
+            EmptyChanges();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            EmptyChanges();
+
+        public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
+            InvokeResult<TResponse>();
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, CancellationToken cancellationToken = default) =>
+            InvokeResultAsync<TResponse>();
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            InvokeResultAsync<TResponse>();
+
+        private ValueTask<DeviceWriteResult> InvokeWrite()
+        {
+            try
+            {
+                return ValueTask.FromResult(WriteHandler());
+            }
+            catch (Exception exception)
+            {
+                return ValueTask.FromException<DeviceWriteResult>(exception);
+            }
+        }
+
+        private DeviceInvokeResult<TResponse> InvokeResult<TResponse>() =>
+            (DeviceInvokeResult<TResponse>)InvokeHandler();
+
+        private ValueTask<DeviceInvokeResult<TResponse>> InvokeResultAsync<TResponse>()
+        {
+            try
+            {
+                return ValueTask.FromResult(InvokeResult<TResponse>());
+            }
+            catch (Exception exception)
+            {
+                return ValueTask.FromException<DeviceInvokeResult<TResponse>>(exception);
+            }
+        }
+
+        private static async IAsyncEnumerable<DeviceChange> EmptyChanges()
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
     }
 }

@@ -44,6 +44,10 @@ flowchart LR
 | Reconnect failure accounting | backoff 期间重复暴露同一失败，可能耗尽重试预算并要求第二次人工授权 | 每个物理连接尝试只通知一次失败；新 Acquire 等待下一次尝试；logical lease 在每轮会话结束时释放 |
 | Capability inventory accuracy | `/system/roles` 已有受权读取 API 与真实 Projection，却仍标记 PlaceholderDisabled | Route 标记为 ReadProjection；角色权限写入 `Role.SavePermissions` 继续独立保持 PlannedDisabled |
 | Canonical Command inventory | 后续工作项新增了批次、托盘与恢复 canonical Command，但早期原型别名仍作为 PlannedDisabled 重复存在 | 只保留已实现且由 PRD/Work Item 定义的 `Batch.Create/Start/Complete`、`Pallet.StartCycle/RequestClear/ConfirmCleared`、`Recovery.ResolveTask`；删除从未成为 wire Contract 的旧别名 |
+| Windows ACL effective access | `Everyone Deny` 会覆盖 Service Account/SYSTEM Allow，导致 SQLite/WAL 无法写入 | DataRoot 与 Data Protection Keys 关闭继承，仅保留 Service Account、Administrators、SYSTEM Allow；验证按 SID 检查严格 allow-list |
+| Upgrade commit ordering | Journal 在最终 receipt/audit 前删除会丢失 startup fail-closed 标记 | 程序、数据、receipt/audit 全部耐久化后才删除 Journal；失败/恢复路径同样先记录终态审计 |
+| Device dispatch boundary | Dispatch Journal 已提交后的所有本地异常被统一归类为已派发但结果未知 | 显式建模入队前拒绝证据；无前序物理派发时为 NotDispatched，多步写回已有前序写入时仍为 DispatchedButUnknown |
+| User disable | 用户投影显示禁用动作，但无可执行 Contract，不能满足 SEC-013 | `User.Disable` 经 User.Manage、近期再认证、原因与目标状态门禁；identity transaction 单向禁用并撤销全部 Session，提交后中断目标 SignalR 连接 |
 
 ## Migration 与兼容策略
 
@@ -74,6 +78,11 @@ flowchart LR
 | WI-PRH-016 | 一次物理建连失败不因 backoff 被同一 Logical Device 重复计数；授权重试无需二次人工授权 | Communication Runtime Test / Backend Full |
 | WI-PRH-017 | `/system/roles` Route 与已实现的 SystemRoles Query 一致为 ReadProjection，且不误放行未实现的 Role.SavePermissions | Frontend/Contract Test / Production Capability Gate |
 | WI-PRH-018 | Gate Matrix 与 frontend 不再把批次、托盘、恢复的早期原型别名计作另一套待实现能力；canonical Command 仍由 Server Catalog 精确校验 | Frontend/Contract Test / Traceability Review |
+| WI-PRH-019 | Windows ACL 无 Everyone Deny 覆盖服务账户；DataRoot/DP Keys 关闭继承且只包含三个授权 SID | PowerShell Parser / Deployment ACL Test |
+| WI-PRH-020 | Upgrade/Rollback 只在最终 receipt/audit 耐久化后清除 Journal，中断时继续阻断 Server startup | Updater Integration / FT-008 |
+| WI-PRH-021 | 无效 payload、未知绑定、停止态与首个 I/O 队列满是 NotDispatched；多步写回已有前序写入则为 DispatchedButUnknown | Runtime Test |
+| WI-PRH-022 | 本地产线模拟脚本每次只启动一个 Server 进程 | PowerShell Parser / Local Simulation Smoke Test |
+| WI-PRH-023 | `User.Disable` 禁止自禁用，高风险门禁后禁用目标并撤销全部旧 Session；HMI 不伪装新增/编辑/重置密码能力 | Server Integration / OpenAPI / Frontend Component Test |
 
 ## Release 限制
 

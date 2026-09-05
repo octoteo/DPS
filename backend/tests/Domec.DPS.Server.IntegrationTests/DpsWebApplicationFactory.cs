@@ -50,6 +50,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        // WebApplication top-level startup resolves DataRoot/Data Protection before
+        // ConfigureAppConfiguration callbacks run. Host settings must therefore carry
+        // test-isolated paths early enough to prevent touching machine-wide ProgramData.
+        builder.UseSetting("Paths:DataRoot", _directory);
+        builder.UseSetting("Persistence:Dps:DatabasePath", Path.Combine(_directory, "dps.db"));
+        builder.UseSetting("Persistence:Identity:DatabasePath", Path.Combine(_directory, "identity.db"));
+        builder.UseSetting("Security:DataProtectionKeysPath", Path.Combine(_directory, "data-protection-keys"));
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             var values = new Dictionary<string, string?>
@@ -120,7 +127,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includePalletChange = false,
         bool includeProductionControl = false,
         bool includeTraceRead = false,
-        bool includeRoleManage = false)
+        bool includeRoleManage = false,
+        bool includeUserManage = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -133,7 +141,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}" +
             $"{Convert.ToInt32(includeBatchRead)}{Convert.ToInt32(includeBatchEdit)}" +
             $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}" +
-            $"{Convert.ToInt32(includeProductionControl)}";
+            $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
+            $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -275,6 +284,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.RoleManage)));
+            }
+
+            if (includeUserManage)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.UserManage)));
             }
         }
 

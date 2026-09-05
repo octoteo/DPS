@@ -360,8 +360,8 @@ static async Task ValidateDataRootAclAsync(
     {
         throw new InvalidOperationException(
             "DataRoot ACL validation failed in Production; the server refuses to start with an insecure ACL. " +
-            "Run Install-DpsAcl.ps1 to grant the Service Account FullControl, remove BUILTIN\\Users write access, " +
-            "and add Everyone write Deny on DataRoot and data-protection-keys. " +
+            "Run Install-DpsAcl.ps1 to disable inheritance and retain only Service Account, Administrators, " +
+            "and SYSTEM Allow entries on DataRoot and data-protection-keys. " +
             "To bypass for repair, set DatabaseStartup:Mode=Migrate (Maintenance mode). " +
             $"Violations: {violationSummary}");
     }

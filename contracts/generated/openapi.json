@@ -6204,6 +6204,18 @@
           }
         }
       },
+      "UserDisablePayload": {
+        "required": [
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "WeightVerdict": {
         "enum": [
           "Continue",
@@ -6280,6 +6292,7 @@
     "Batch.Complete": "#/components/schemas/BatchCompletePayload",
     "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
     "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
-    "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload"
+    "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
+    "User.Disable": "#/components/schemas/UserDisablePayload"
   }
 }

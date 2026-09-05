@@ -261,7 +261,7 @@ public sealed class FaultInjectionMatrixTests : IAsyncLifetime
         _output.WriteLine($"宿主停止：CAM-01 State={stopped.State}");
 
         // 停止状态下命令确定性失败（Disconnected，不隐式成功）。
-        await Assert.ThrowsAsync<DeviceIoException>(() => TriggerAsync());
+        await Assert.ThrowsAsync<DeviceCommandNotDispatchedException>(() => TriggerAsync());
 
         // “重启”：释放旧宿主后按同一台账重新组装——Ready 恢复、命令可用。
         await _host.DisposeAsync();

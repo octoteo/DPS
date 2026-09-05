@@ -247,7 +247,8 @@ internal sealed class DeviceRuntime : IDisposable
     /// <summary>
     /// 提交命令到本设备的有界优先级队列并等待执行结果。
     /// 入队等待超时抛 <see cref="DeviceQueueCapacityExceededException"/>；
-    /// 设备未在运行态（Disabled/Stopped/Faulted/Stopping）抛 <see cref="DeviceIoException"/>（Disconnected）。
+    /// 设备未在运行态（Disabled/Stopped/Faulted/Stopping）抛
+    /// <see cref="DeviceCommandNotDispatchedException"/>（Disconnected）。
     /// 安全边界：急停/安全门不进入本队列（文档 #36）。
     /// </summary>
     public async Task<CommandOutcome> ExecuteCommandAsync(
@@ -263,7 +264,7 @@ internal sealed class DeviceRuntime : IDisposable
             or DeviceRuntimeState.Faulted
             or DeviceRuntimeState.Stopping)
         {
-            throw new DeviceIoException(
+            throw new DeviceCommandNotDispatchedException(
                 DeviceIoFaultKind.Disconnected,
                 $"设备 {DeviceId} 当前状态 {state}，不接受命令 {work.CommandId}");
         }

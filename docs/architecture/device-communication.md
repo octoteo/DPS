@@ -240,6 +240,8 @@ stateDiagram-v2
 | 明确 Rejected | `Rejected` | 仅修复可重试根因后重新提交 |
 | 明确 Failed | `Failed` | 由业务恢复策略决定 |
 
+`DeviceCommandNotDispatchedException` 只能在设备命令进入 Runtime 队列前产生；未知设备、未绑定点位/操作、停止态拒绝与队列容量拒绝都属于可证明的 `NotDispatched`。对一个多步写回，若已有前序写入获得非 `Queued` 传输结果，则后续 I/O 即使在入队前失败，整个副作用仍必须归类为 `DispatchedButUnknown` 并进入对账，不得自动重放。无效 JSON/payload 在首次设备 I/O 前 fail-closed 为 `NotDispatched`。
+
 `RetryPolicy` 必须有次数和总 Deadline 上限，并受 Idempotency、Correlation 与 TimeoutOutcome 约束。重连不等于重放所有未完成请求。
 
 ## 状态存储与诊断
@@ -338,6 +340,7 @@ stateDiagram-v2
 | COM-ADR-038 | 同步 Observe 回调与协议接收线程隔离；兼容 Observation 在共享 ConnectionRuntime 上去重/Fan-out |
 | COM-ADR-039 | Error Mapping 中可驱动动作的字段属于受控集成策略，必须版本化审批和合同校验 |
 | COM-ADR-040 | RetryPolicy 必须有次数/总 Deadline 上限，并受 Idempotency/Correlation/TimeoutOutcome 约束 |
+| COM-ADR-041 | 只有入队前的显式拒绝证据可标记 NotDispatched；多步写回已发生任一前序派发后不得降级为 NotDispatched |
 
 ## Code/API Mapping
 

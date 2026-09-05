@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Domec.DPS.Server.Endpoints;
 
 /// <summary>
-/// R12 原型对齐只读查询：单箱追溯（Trace.Read）与角色权限投影（Role.Manage，只读）。
-/// 变更类动作（角色编辑/授权/新增）在 v2.2 保持 fail-closed，无对应写端点。
+/// 单箱追溯、用户与角色的授权 Query 投影。用户禁用通过 User.Disable
+/// Command Contract 执行；用户新增/编辑/重置密码与角色写入仍保持 fail-closed。
 /// </summary>
 internal static class TraceSystemEndpoints
 {

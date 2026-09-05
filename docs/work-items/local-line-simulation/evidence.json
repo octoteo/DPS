@@ -2,8 +2,8 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "local-line-simulation",
-    "testedCommit":  "f75b8c250790536c2fab42694733efa998d469dc",
-    "capturedAtUtc":  "2026-08-31T00:48:05.3339599Z",
+    "testedCommit":  "4d52900a7ca72d743d9fefd18a0e9281f3d35e02",
+    "capturedAtUtc":  "2026-09-05T03:12:00.4371311Z",
     "cleanWorktree":  true,
     "profile":  "Full",
     "overallStatus":  "FAIL",
@@ -14,7 +14,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/local-line-simulation-20260831T004629Z/verify.log"
+                        "logPath":  "artifacts/evidence/local-line-simulation-20260905T031006Z/verify.log"
                     },
                     {
                         "lane":  "backend",
@@ -22,7 +22,7 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
                         "exitCode":  1,
                         "summary":  "Command failed (exit 1): dotnet test backend/DPS.slnx --configuration Release --no-build --no-restore --logger trx --results-directory D:\\Dev\\Domec\\DPS\\artifacts\\test-results\\backend -- RunConfiguration.MaxCpuCount=4",
-                        "logPath":  "artifacts/evidence/local-line-simulation-20260831T004629Z/verify.log"
+                        "logPath":  "artifacts/evidence/local-line-simulation-20260905T031006Z/verify.log"
                     }
                 ]
 }

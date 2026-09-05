@@ -124,7 +124,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
             () => _registry.ActivationOrder.Length == 2,
             context: "设备已激活");
 
-        var exception = await Assert.ThrowsAsync<DeviceIoException>(
+        var exception = await Assert.ThrowsAsync<DeviceCommandNotDispatchedException>(
             () => _io.WriteAsync(
                 new DeviceId("GHOST-01"),
                 new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Speed"), DeviceAccess.ReadObserve),

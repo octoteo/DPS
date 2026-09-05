@@ -217,7 +217,6 @@ $serviceAccountIdentity = Resolve-AccountIdentity -Account $ServiceAccount
 $serviceAccountValue = $serviceAccountIdentity.Value
 $administratorsValue = 'BUILTIN\Administrators'
 $systemValue = 'NT AUTHORITY\SYSTEM'
-$usersValue = 'BUILTIN\Users'
 $allowedSidValues = @(
     (ConvertTo-SidValue -Identity $serviceAccountIdentity),
     (ConvertTo-SidValue -Identity ([System.Security.Principal.NTAccount]$administratorsValue)),
@@ -225,13 +224,6 @@ $allowedSidValues = @(
 ) | Select-Object -Unique
 
 $fullControl = [System.Security.AccessControl.FileSystemRights]::FullControl
-$writeRights = [System.Security.AccessControl.FileSystemRights]::Write -bor `
-               [System.Security.AccessControl.FileSystemRights]::Modify -bor `
-               [System.Security.AccessControl.FileSystemRights]::CreateFiles -bor `
-               [System.Security.AccessControl.FileSystemRights]::CreateDirectories -bor `
-               [System.Security.AccessControl.FileSystemRights]::AppendData -bor `
-               [System.Security.AccessControl.FileSystemRights]::Delete
-
 # 1. 校验 DataRoot 目录
 if (-not (Test-Path -LiteralPath $DataRoot -PathType Container)) {
     $violations.Add([pscustomobject]@{
@@ -342,21 +334,6 @@ else {
         $recommendations.Add("运行 Install-DpsAcl.ps1 修复 data-protection-keys ACL。")
     }
 
-    # data-protection-keys 不应允许 Users 与 Everyone 访问
-    foreach ($unauthorized in @($usersValue, $everyoneValue)) {
-        foreach ($rule in $dpkAccess) {
-            if ($rule.IdentityReference.Value -eq $unauthorized -and `
-                $rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) {
-                $violations.Add([pscustomobject]@{
-                    path        = $dpkPath
-                    category    = 'DpkUnauthorizedAllow'
-                    description = "data-protection-keys: '$unauthorized' 拥有 Allow 权限，应仅限 Service Account / Administrators / SYSTEM。"
-                })
-                $recommendations.Add("运行 Install-DpsAcl.ps1 修复 data-protection-keys ACL，移除 '$unauthorized' 权限。")
-                break
-            }
-        }
-    }
 }
 
 # 3. 校验数据库文件权限

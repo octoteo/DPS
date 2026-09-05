@@ -64,8 +64,7 @@ internal sealed class UserDisableCommandExecutor(
         var activeSessions = await context.Sessions
             .Where(session =>
                 session.UserId == payload.UserId &&
-                session.RevokedAt == null &&
-                session.ExpiresAt > now)
+                session.RevokedAt == null)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         foreach (var session in activeSessions)

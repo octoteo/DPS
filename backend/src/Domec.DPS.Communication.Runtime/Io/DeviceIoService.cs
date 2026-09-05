@@ -348,7 +348,7 @@ internal sealed class DeviceIoService : IDeviceIo
     {
         if (!_registry.TryGet(device, out var runtime))
         {
-            throw new DeviceIoException(
+            throw new DeviceCommandNotDispatchedException(
                 DeviceIoFaultKind.ConfigurationError,
                 $"未知设备：{device}" +
                 (pointKey is null ? string.Empty : $"（点位 {pointKey}）"));
@@ -357,11 +357,11 @@ internal sealed class DeviceIoService : IDeviceIo
         return runtime;
     }
 
-    private static DeviceIoException UnknownPoint(DeviceId device, string pointKey) => new(
+    private static DeviceCommandNotDispatchedException UnknownPoint(DeviceId device, string pointKey) => new(
         DeviceIoFaultKind.ConfigurationError,
         $"设备 {device} 未绑定点位 {pointKey}");
 
-    private static DeviceIoException UnknownOperation(DeviceId device, string operationKey) => new(
+    private static DeviceCommandNotDispatchedException UnknownOperation(DeviceId device, string operationKey) => new(
         DeviceIoFaultKind.ConfigurationError,
         $"设备 {device} 未绑定操作 {operationKey}");
 

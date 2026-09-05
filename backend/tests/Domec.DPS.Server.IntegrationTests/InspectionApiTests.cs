@@ -65,9 +65,12 @@ public sealed class InspectionApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // 无 Active Batch：首次请求登记拒绝；回写目标设备不存在 → DispatchedButUnknown（INS-010）。
-        var first = await SubmitSignalAsync(factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, 42));
-        Assert.Equal(ProductionCommandStatus.Unknown, first.Status);
+        // 无 Active Batch：首次请求登记拒绝；回写目标设备不存在 → NotDispatched
+        // （未派发，无物理证据；命令不投影终态，由恢复对账，INS-010）。
+        var first = await SubmitSignalAsync(
+            factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, 42), requireTerminal: false);
+        Assert.True(first.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {first.Status}");
         // 同 Seq 重放：拒绝事实已存在，不再产生新副作用。
         var second = await SubmitSignalAsync(factory, new InspectionSignalIntent(InspectionSignalKinds.QrRequest, 42));
         Assert.Equal(ProductionCommandStatus.Completed, second.Status);
@@ -81,10 +84,12 @@ public sealed class InspectionApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // 无 Active Batch：读码结果不能建立身份（读码成功 ≠ 身份有效）。回写不可派发 → Unknown。
+        // 无 Active Batch：读码结果不能建立身份（读码成功 ≠ 身份有效）。回写
+        // 不可派发 → NotDispatched（命令不投影终态，事实以拒绝登记为准）。
         var command = await SubmitSignalAsync(
-            factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"));
-        Assert.Equal(ProductionCommandStatus.Unknown, command.Status);
+            factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"), requireTerminal: false);
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {command.Status}");
         Assert.Null(await repository.FindBoxFlowAsync("BOX-1001", CancellationToken.None));
 
         // 拒绝事件登记后，同 Seq 重放不会重复分配回写序号（拒绝幂等）。
@@ -131,12 +136,15 @@ public sealed class InspectionApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // PLC 上报未知 Barcode：不称重，拒绝并分配回写序号（INS-004/008）；回写不可派发 → Unknown。
+        // PLC 上报未知 Barcode：不称重，拒绝并分配回写序号（INS-004/008）；
+        // 回写不可派发 → NotDispatched（命令不投影终态）。
         var command = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.ScaleRequest, 12, barcode: "BOX-UNKNOWN"));
+            Signal(InspectionSignalKinds.ScaleRequest, 12, barcode: "BOX-UNKNOWN"),
+            requireTerminal: false);
 
-        Assert.Equal(ProductionCommandStatus.Unknown, command.Status);
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {command.Status}");
         Assert.Null(await repository.FindBoxFlowAsync("BOX-UNKNOWN", CancellationToken.None));
     }
 
@@ -146,11 +154,14 @@ public sealed class InspectionApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // S2 到位但 PLC Barcode 未命中任何 BoxFlow：不触发 CAM-02，拒绝并回写（RTE-002）。
+        // S2 到位但 PLC Barcode 未命中任何 BoxFlow：不触发 CAM-02，拒绝并回写
+        // （RTE-002）；回写不可派发 → NotDispatched（命令不投影终态）。
         var first = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
-        Assert.Equal(ProductionCommandStatus.Unknown, first.Status);
+            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"),
+            requireTerminal: false);
+        Assert.True(first.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {first.Status}");
 
         // 同 Seq 重放：拒绝事实幂等，无第二个业务效果。
         var second = await SubmitSignalAsync(
@@ -247,7 +258,8 @@ public sealed class InspectionApiTests
 
     private static async Task<ProductionCommand> SubmitSignalAsync(
         DpsWebApplicationFactory factory,
-        InspectionSignalIntent intent)
+        InspectionSignalIntent intent,
+        bool requireTerminal = true)
     {
         var coordinator = factory.Services.GetRequiredService<IProductionCoordinator>();
         var payload = JsonSerializer.Serialize(intent, SignalOptions);
@@ -262,7 +274,8 @@ public sealed class InspectionApiTests
                 "system:inspection",
                 Guid.NewGuid().ToString("N")),
             CancellationToken.None);
-        for (var attempt = 0; attempt < 1500; attempt++)
+        var attempts = requireTerminal ? 1500 : 300;
+        for (var attempt = 0; attempt < attempts; attempt++)
         {
             var command = await coordinator.FindAsync(receipt.CommandId, CancellationToken.None);
             if (command is not null && command.Status is not
@@ -271,6 +284,13 @@ public sealed class InspectionApiTests
                 return command;
             }
             await Task.Delay(10);
+        }
+        if (!requireTerminal)
+        {
+            // NotDispatched 语义：无设备台账时写回效应保持 Pending，命令不投影
+            // 终态（无物理证据可声明）——调用方改以业务事实断言。
+            var command = await coordinator.FindAsync(receipt.CommandId, CancellationToken.None);
+            if (command is not null) return command;
         }
         throw new TimeoutException($"Inspection signal {intent.Kind}/{intent.Seq} did not reach a terminal state.");
     }
