@@ -231,7 +231,9 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
                 WHERE effect_id = @effectId AND state = @dispatching;
                 """,
                 new SugarParameter("@state", isRetryableNotDispatched ? Pending : Completed),
-                new SugarParameter("@outcome", isNotDispatched ? result.ProtocolCode ?? "NotDispatched" : result.Outcome.ToString()),
+                // outcome 列只承载物理结果枚举（CHECK 约束）；NotDispatched 无物理
+                // 证据，保持 NULL，确定性原因记录在 dispatch journal 的 protocol_code。
+                new SugarParameter("@outcome", isNotDispatched ? DBNull.Value : result.Outcome.ToString()),
                 new SugarParameter("@updatedAt", result.CompletedAt.ToString("O")),
                 new SugarParameter("@completedAt", isRetryableNotDispatched ? DBNull.Value : result.CompletedAt.ToString("O")),
                 new SugarParameter("@effectId", effect.EffectId),
