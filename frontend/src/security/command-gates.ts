@@ -255,16 +255,26 @@ const COMMAND_POLICY_DEFINITIONS = {
   'Alarm.Acknowledge': command(
     PERMISSIONS.alarmAcknowledge,
     'Standard',
-    'PlannedDisabled',
+    'Active',
     ALL_MODES,
     ALL_RUNTIME_STATES,
     { requiresReason: true, requiresOperationalReady: false, requiresTargetStateEvidence: true },
   ),
-  'Alarm.Reset': highRisk(PERMISSIONS.alarmReset, ['Manual'], ['Ready', 'Paused', 'Faulted'], {
-    requiresOperationalReady: false,
-    requiresGoodFreshDeviceEvidence: true,
-    requiresTargetStateEvidence: true,
-  }),
+  'Alarm.Reset': command(
+    PERMISSIONS.alarmReset,
+    'High',
+    'Active',
+    ['Manual'],
+    ['Ready', 'Paused', 'Faulted'],
+    {
+      requiresRecentReauthentication: true,
+      requiresReason: true,
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresGoodFreshDeviceEvidence: true,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'Capability.Activate': command(
     PERMISSIONS.capabilityActivate,
     'High',

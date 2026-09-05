@@ -38,6 +38,8 @@ describe('Command gate catalog', () => {
       'Pallet.StartCycle',
       'Pallet.RequestClear',
       'Pallet.ConfirmCleared',
+      'Alarm.Acknowledge',
+      'Alarm.Reset',
       'Capability.Activate',
       'Device.LedgerSave',
       'Device.LedgerActivate',
