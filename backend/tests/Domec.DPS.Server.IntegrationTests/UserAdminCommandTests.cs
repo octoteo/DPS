@@ -179,4 +179,108 @@ public sealed class UserAdminCommandTests
                 false,
                 []));
     }
+
+    [Fact]
+    public async Task UserDisableWithoutUserManagePermissionIsDeniedWith403()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, MaintenanceRuntimeProjectionReader>();
+        });
+        // 调用者仅带基础操作员权限：无 User.Manage 声明。
+        const string callerName = "plain-operator";
+        const string callerPassword = "Plain-Operator-Passw0rd!";
+        await factory.SeedOperatorAsync(callerName, callerPassword);
+        const string targetName = "permission-target";
+        await factory.SeedOperatorAsync(targetName, "Permission-Target-Passw0rd!");
+
+        using var client = Client(factory);
+        await LoginAsync(client, callerName, callerPassword);
+        var targetUserId = await factory.GetUserIdAsync(targetName);
+        await SetAntiforgeryAsync(client);
+
+        using var denied = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.UserDisable}",
+            Request(Guid.NewGuid(), "no permission", new UserDisablePayload(targetUserId)));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PermissionDenied", problem.GetProperty("code").GetString());
+        Assert.False(await factory.IsUserDisabledAsync(targetUserId));
+    }
+
+    [Fact]
+    public async Task UserDisableRequiresNonEmptyReason()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, MaintenanceRuntimeProjectionReader>();
+        });
+        await factory.SeedOperatorAsync("reason-administrator", "Reason-Administrator-Passw0rd!", includeUserManage: true);
+        await factory.SeedOperatorAsync("reason-target", "Reason-Target-Passw0rd!");
+        using var client = Client(factory);
+        await LoginAsync(client, "reason-administrator", "Reason-Administrator-Passw0rd!");
+        var targetUserId = await factory.GetUserIdAsync("reason-target");
+        await SetAntiforgeryAsync(client);
+        using (var reauthentication = await client.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest("Reason-Administrator-Passw0rd!")))
+        {
+            Assert.Equal(HttpStatusCode.OK, reauthentication.StatusCode);
+        }
+
+        using (var blankReason = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.UserDisable}",
+            Request(Guid.NewGuid(), "   ", new UserDisablePayload(targetUserId))))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, blankReason.StatusCode);
+            var problem = await blankReason.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("CommandReasonRequired", problem.GetProperty("code").GetString());
+        }
+
+        using (var missingReason = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.UserDisable}",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                payload = new UserDisablePayload(targetUserId),
+            }))
+        {
+            // 缺失 reason 属性在请求绑定层即被拒（400），无需进入门禁评估。
+            Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task UserDisableOfAlreadyDisabledUserIsRejectedAsConflict()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, MaintenanceRuntimeProjectionReader>();
+        });
+        const string administratorName = "conflict-administrator";
+        const string administratorPassword = "Conflict-Administrator-Passw0rd!";
+        await factory.SeedOperatorAsync(administratorName, administratorPassword, includeUserManage: true);
+        const string targetName = "already-disabled-target";
+        await factory.SeedOperatorAsync(targetName, "Already-Disabled-Passw0rd!");
+        using var client = Client(factory);
+        await LoginAsync(client, administratorName, administratorPassword);
+        var users = await client.GetFromJsonAsync<SystemUsersResponse>("/api/v1/system/users");
+        var target = Assert.Single(users!.Items, user => user.UserName == targetName);
+        await SetAntiforgeryAsync(client);
+
+        // 预置：直接将目标标记为已禁用（单向语义的前置事实）。
+        await factory.DisableUserDirectAsync(target.UserId);
+
+        await client.PostAsJsonAsync("/api/v1/auth/reauthenticate", new ReauthenticateRequest(administratorPassword));
+        using var conflict = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.UserDisable}",
+            Request(Guid.NewGuid(), "double disable", new UserDisablePayload(target.UserId)));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var problem = await conflict.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("UserAlreadyDisabled", problem.GetProperty("code").GetString());
+    }
 }

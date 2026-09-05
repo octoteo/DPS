@@ -18,6 +18,16 @@ public enum SideEffectOutcome
 
 public static class SideEffectOutcomeExtensions
 {
+    /// <summary>
+    /// 确定性预派发拒绝：无论重试多少次结果都不变（无效 payload、未知绑定、
+    /// 不支持的操作键、配置错误）。这类拒绝必须转命令 Failed 终态，
+    /// 不得进入 Pending 重试回路（COM-ADR-040：重试必须有上限）。
+    /// 瞬态类别（队列容量满、设备停止态/断连）保留可重试。
+    /// </summary>
+    public static bool IsDeterministicPreDispatchRejection(SideEffectDispatchResult result) =>
+        result.Outcome == SideEffectOutcome.NotDispatched &&
+        result.ProtocolCode is "InvalidSideEffectPayload" or "UnsupportedOperationKey" or "ConfigurationError";
+
     public static ProductionCommandStatus ToCommandStatus(this SideEffectOutcome outcome) => outcome switch
     {
         SideEffectOutcome.DispatchedButUnknown => ProductionCommandStatus.Unknown,
@@ -26,7 +36,8 @@ public static class SideEffectOutcomeExtensions
         SideEffectOutcome.RemoteFailed => ProductionCommandStatus.Failed,
         SideEffectOutcome.Succeeded => ProductionCommandStatus.Completed,
         SideEffectOutcome.NotDispatched => throw new InvalidOperationException(
-            "A side effect that was not dispatched has no terminal command projection."),
+            "A side effect that was not dispatched has no terminal command projection. " +
+            "Use IsDeterministicPreDispatchRejection to classify deterministic rejections as Failed."),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
     };
 }

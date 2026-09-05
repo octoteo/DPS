@@ -105,7 +105,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         }
     }
 
-    public async Task SeedOperatorAsync(
+    public async Task<Guid> SeedOperatorAsync(
         string userName,
         string password,
         bool requiresPasswordChange = false,
@@ -308,6 +308,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             AssertSucceeded(await userManager.CreateAsync(user, password));
             AssertSucceeded(await userManager.AddToRoleAsync(user, roleName));
         }
+        return user.Id;
     }
 
     public async Task SetUserDisabledAsync(string userName, bool isDisabled)
@@ -342,6 +343,34 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         var claim = (await roleManager.GetClaimsAsync(role))
             .Single(item => item.Type == Permissions.ClaimType && item.Value == Permissions.ProductionRead);
         AssertSucceeded(await roleManager.RemoveClaimAsync(role, claim));
+    }
+
+    public async Task<Guid> GetUserIdAsync(string userName)
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var user = await userManager.FindByNameAsync(userName)
+            ?? throw new InvalidOperationException($"Test user '{userName}' does not exist.");
+        return user.Id;
+    }
+
+    public async Task<bool> IsUserDisabledAsync(Guid userId)
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var user = await userManager.FindByIdAsync(userId.ToString("D"))
+            ?? throw new InvalidOperationException($"Test user '{userId}' does not exist.");
+        return user.IsDisabled;
+    }
+
+    public async Task DisableUserDirectAsync(Guid userId)
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var user = await userManager.FindByIdAsync(userId.ToString("D"))
+            ?? throw new InvalidOperationException($"Test user '{userId}' does not exist.");
+        user.IsDisabled = true;
+        AssertSucceeded(await userManager.UpdateAsync(user));
     }
 
     public async Task<DpsSessionState[]> GetSessionsAsync(string userName)

@@ -320,6 +320,16 @@ internal sealed class ProductionCoordinator : BackgroundService, IProductionCoor
                     FailureCode(result.Outcome),
                     result.Detail);
             }
+            else if (SideEffectOutcomeExtensions.IsDeterministicPreDispatchRejection(result) &&
+                !IsTerminal(command.Status))
+            {
+                // 确定性预派发拒绝重试无意义：转 Failed 终态（COM-ADR-040）。
+                command.TransitionTo(
+                    ProductionCommandStatus.Failed,
+                    result.CompletedAt,
+                    result.ProtocolCode ?? "NotDispatched",
+                    result.Detail);
+            }
             else if (result.Outcome != SideEffectOutcome.NotDispatched && !IsTerminal(command.Status))
             {
                 var status = result.Outcome.ToCommandStatus();

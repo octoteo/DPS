@@ -38,7 +38,8 @@ public sealed class AclViolation
 
 /// <summary>
 /// 在 Operational Runtime 启动前校验 DataRoot 与 data-protection-keys 目录的 Windows ACL。
-/// 校验失败时阻止 Production 启动，但允许 Maintenance 模式（DatabaseStartupMode=Migrate）启动以便修复。
+/// 校验失败时阻止 Production 启动；Maintenance 旁路仅在非 Production 环境可用
+/// （Production 强制 DatabaseStartupMode=ValidateOnly，见 Program.cs 启动校验）。
 /// </summary>
 internal sealed partial class DataRootAclValidator
 {

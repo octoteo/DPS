@@ -216,6 +216,9 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
                 RecordedAt = result.CompletedAt.ToString("O"),
             }).ExecuteCommand();
 
+            // 确定性拒绝转终态（Completed + outcome 记录），瞬态拒绝回置 Pending 重试。
+            var isRetryableNotDispatched = result.Outcome == SideEffectOutcome.NotDispatched &&
+                !SideEffectOutcomeExtensions.IsDeterministicPreDispatchRejection(result);
             var isNotDispatched = result.Outcome == SideEffectOutcome.NotDispatched;
             var updatedEffect = database.Ado.ExecuteCommand(
                 """
@@ -227,10 +230,10 @@ internal sealed class SqlSugarProductionSideEffectStore(ISqlSugarClient database
                     completed_at = @completedAt
                 WHERE effect_id = @effectId AND state = @dispatching;
                 """,
-                new SugarParameter("@state", isNotDispatched ? Pending : Completed),
-                new SugarParameter("@outcome", isNotDispatched ? DBNull.Value : result.Outcome.ToString()),
+                new SugarParameter("@state", isRetryableNotDispatched ? Pending : Completed),
+                new SugarParameter("@outcome", isNotDispatched ? result.ProtocolCode ?? "NotDispatched" : result.Outcome.ToString()),
                 new SugarParameter("@updatedAt", result.CompletedAt.ToString("O")),
-                new SugarParameter("@completedAt", isNotDispatched ? DBNull.Value : result.CompletedAt.ToString("O")),
+                new SugarParameter("@completedAt", isRetryableNotDispatched ? DBNull.Value : result.CompletedAt.ToString("O")),
                 new SugarParameter("@effectId", effect.EffectId),
                 new SugarParameter("@dispatching", Dispatching));
             if (updatedEffect != 1)
