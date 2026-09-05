@@ -61,6 +61,14 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
 
     private static DateTimeOffset Now => new(2026, 9, 5, 6, 0, 0, TimeSpan.Zero);
 
+    private static readonly string[] ExpectedTwoAlarmIds = ["ALM-A", "ALM-B"];
+
+    private static readonly string[] TestColumns =
+    [
+        "alarm_id", "code", "severity", "message", "source", "raised_at",
+        "acknowledged_at", "acknowledged_by", "reset_at", "reset_by", "state", "version",
+    ];
+
     private static AlarmRecord ActiveAlarm(string id, string code = "SideEffectUnknown") => new(
         id, code, "Critical", "Dispatch outcome unknown: no detail", "PLC-01",
         Now, null, null, null, null, AlarmStates.Active, 1);
@@ -69,7 +77,7 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
     private static long Scalar(ISqlSugarClient client, string sql)
     {
         var result = client.Ado.GetString(sql);
-        return long.Parse(result ?? "0");
+        return long.Parse(result ?? "0", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     [Fact]
@@ -161,6 +169,6 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
 
         var active = await store.ListActiveAsync(50, CancellationToken.None);
 
-        Assert.Equal(new[] { "ALM-A", "ALM-B" }, active.Select(item => item.AlarmId).ToArray());
+        Assert.Equal(ExpectedTwoAlarmIds, active.Select(item => item.AlarmId).ToArray());
     }
 }
