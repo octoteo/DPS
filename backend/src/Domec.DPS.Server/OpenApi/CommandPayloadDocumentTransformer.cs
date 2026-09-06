@@ -53,6 +53,10 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(AlarmAcknowledgePayload), null, cancellationToken).ConfigureAwait(false);
         var alarmResetPayload = await context.GetOrCreateSchemaAsync(
             typeof(AlarmResetPayload), null, cancellationToken).ConfigureAwait(false);
+        var userResetPasswordPayload = await context.GetOrCreateSchemaAsync(
+            typeof(UserResetPasswordPayload), null, cancellationToken).ConfigureAwait(false);
+        var roleSavePermissionsPayload = await context.GetOrCreateSchemaAsync(
+            typeof(RoleSavePermissionsPayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
@@ -72,6 +76,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["UserDisablePayload"] = userDisablePayload;
         document.Components.Schemas["AlarmAcknowledgePayload"] = alarmAcknowledgePayload;
         document.Components.Schemas["AlarmResetPayload"] = alarmResetPayload;
+        document.Components.Schemas["UserResetPasswordPayload"] = userResetPasswordPayload;
+        document.Components.Schemas["RoleSavePermissionsPayload"] = roleSavePermissionsPayload;
         document.Extensions ??= new Dictionary<string, IOpenApiExtension>();
         document.Extensions["x-dps-command-payloads"] = new JsonNodeExtension(new JsonObject
         {
@@ -92,6 +98,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.UserDisable] = "#/components/schemas/UserDisablePayload",
             [CommandTypes.AlarmAcknowledge] = "#/components/schemas/AlarmAcknowledgePayload",
             [CommandTypes.AlarmReset] = "#/components/schemas/AlarmResetPayload",
+            [CommandTypes.UserResetPassword] = "#/components/schemas/UserResetPasswordPayload",
+            [CommandTypes.RoleSavePermissions] = "#/components/schemas/RoleSavePermissionsPayload",
         });
     }
 }

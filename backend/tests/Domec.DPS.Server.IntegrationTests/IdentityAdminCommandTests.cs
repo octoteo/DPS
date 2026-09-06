@@ -1,0 +1,284 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Contracts.Auth;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Domec.DPS.Contracts.Commands;
+using Domec.DPS.Contracts.Production;
+using Domec.DPS.Contracts.Runtime;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Domec.DPS.Identity.Model;
+using Domec.DPS.Identity.Persistence;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Domec.DPS.Server.IntegrationTests;
+
+/// <summary>
+/// 身份管理命令集成测试（R14-b）：User.ResetPassword 与 Role.SavePermissions 的
+/// 高风险门禁、目标态证据与行为闭环。
+/// </summary>
+public sealed class IdentityAdminCommandTests
+{
+    private const string AdministratorName = "reset-administrator";
+    private const string AdministratorPassword = "Reset-Administrator-Passw0rd!";
+
+    private static async Task<(DpsWebApplicationFactory Factory, HttpClient AdminClient)> CreateWithAdminAsync()
+    {
+        var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+        });
+        await factory.SeedOperatorAsync(
+            AdministratorName,
+            AdministratorPassword,
+            includeUserManage: true,
+            includeRoleManage: true);
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        await SetAntiforgeryAsync(client);
+        using var login = await client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest(AdministratorName, AdministratorPassword));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        await SetAntiforgeryAsync(client);
+        using var reauthentication = await client.PostAsJsonAsync(
+            "/api/v1/auth/reauthenticate",
+            new ReauthenticateRequest(AdministratorPassword));
+        Assert.Equal(HttpStatusCode.OK, reauthentication.StatusCode);
+        await SetAntiforgeryAsync(client);
+        return (factory, client);
+    }
+
+    private static async Task SetAntiforgeryAsync(HttpClient client)
+    {
+        var token = await client.GetFromJsonAsync<AntiforgeryTokenResponse>("/api/v1/security/antiforgery");
+        client.DefaultRequestHeaders.Remove(token!.HeaderName);
+        client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
+    }
+
+    private static object CommandBody(
+        string reason,
+        long? expectedVersion,
+        object payload) => new
+    {
+        commandId = Guid.NewGuid(),
+        clientTimestamp = DateTimeOffset.UtcNow,
+        expectedVersion,
+        reason,
+        payload,
+    };
+
+    private static object ResetPasswordBody(Guid userId, long? expectedVersion, string temporaryPassword) => new
+    {
+        commandId = Guid.NewGuid(),
+        clientTimestamp = DateTimeOffset.UtcNow,
+        expectedVersion,
+        reason = "operator reset",
+        payload = new UserResetPasswordPayload(userId, temporaryPassword),
+    };
+
+    private static readonly string[] SavePermissionsExpected = ["Material.Read", "Production.Read"];
+
+    private static object SavePermissionsBody(string roleName, long expectedVersion, IReadOnlyList<string> permissions) => new
+    {
+        commandId = Guid.NewGuid(),
+        clientTimestamp = DateTimeOffset.UtcNow,
+        expectedVersion,
+        reason = "permission update",
+        payload = new RoleSavePermissionsPayload(roleName, permissions),
+    };
+
+    private static async Task<CommandStatusResponse> WaitForTerminalAsync(
+        HttpClient client,
+        Guid commandId)
+    {
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            var status = await client.GetFromJsonAsync<CommandStatusResponse>($"/api/v1/commands/{commandId}");
+            if (status is not null && status.State is not
+                (CommandState.Accepted or CommandState.Executing or CommandState.Requested or CommandState.Validating))
+            {
+                return status;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"Command {commandId} did not reach a terminal state.");
+    }
+
+    [Fact]
+    public async Task ResetPassword_requires_user_manage_permission()
+    {
+        var (factory, operatorClient) = await CreateOperatorWithoutManagePermissionAsync();
+        var targetUserId = await factory.SeedOperatorAsync("reset-target-1", "Reset-Target-Passw0rd!");
+
+        using var denied = await operatorClient.PostAsJsonAsync(
+            "/api/v1/commands/User.ResetPassword",
+            ResetPasswordBody(targetUserId, null, "Temp-Passw0rd-1!"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    private static async Task<(DpsWebApplicationFactory Factory, HttpClient OperatorClient)>
+        CreateOperatorWithoutManagePermissionAsync()
+    {
+        var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+        });
+        await factory.SeedOperatorAsync("plain-operator-1", "Plain-Operator-Passw0rd!");
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        await SetAntiforgeryAsync(client);
+        using var login = await client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("plain-operator-1", "Plain-Operator-Passw0rd!"));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        await SetAntiforgeryAsync(client);
+        return (factory, client);
+    }
+
+    [Fact]
+    public async Task ResetPassword_blocks_login_with_old_password_and_forces_password_change()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        const string targetName = "reset-target-2";
+        const string targetPassword = "Reset-Target2-Passw0rd!";
+        const string temporaryPassword = "Temp-Reset2-Passw0rd!";
+        var targetUserId = await factory.SeedOperatorAsync(targetName, targetPassword);
+
+        using var accepted = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/User.ResetPassword",
+            ResetPasswordBody(targetUserId, null, temporaryPassword));
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        using var targetClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        await SetAntiforgeryAsync(targetClient);
+        using (var oldPasswordLogin = await targetClient.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest(targetName, targetPassword)))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordLogin.StatusCode);
+        }
+
+        await SetAntiforgeryAsync(targetClient);
+        using (var temporaryLogin = await targetClient.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest(targetName, temporaryPassword)))
+        {
+            Assert.Equal(HttpStatusCode.OK, temporaryLogin.StatusCode);
+        }
+
+        // 首登强制改密：改密前访问受 PasswordChanged 门禁的命令被拒。
+        await SetAntiforgeryAsync(targetClient);
+        using (var gated = await targetClient.PostAsJsonAsync(
+            "/api/v1/auth/lock",
+            new { }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, gated.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SavePermissions_replaces_role_permission_set_and_persists()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        const string roleName = "TestRole-1000000000000000";
+        await factory.SeedOperatorAsync("role-perm-target", "Role-Perm-Target-Passw0rd!");
+        var roleId = await factory.GetRoleIdAsync(roleName);
+        Assert.NotEqual(Guid.Empty, roleId);
+
+        using var accepted = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody(roleName, 1, ["Production.Read", "Material.Read"]));
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var role = await roleManager.FindByNameAsync(roleName);
+        Assert.NotNull(role);
+        var claims = await roleManager.GetClaimsAsync(role);
+        var permissionClaims = claims
+            .Where(claim => claim.Type == "permission")
+            .Select(claim => claim.Value)
+            .Order()
+            .ToArray();
+        Assert.Equal(SavePermissionsExpected, permissionClaims);
+    }
+
+    [Fact]
+    public async Task SavePermissions_rejects_system_role_and_unknown_permission()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+
+        using var systemRole = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody("TestRole-1000000000000000", 1, ["Production.Read"]));
+        Assert.Equal(HttpStatusCode.Accepted, systemRole.StatusCode);
+
+        // 系统角色（Installer/Admin）冻结：拒绝并给出 SystemRoleImmutable。
+        using var immutable = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody("Installer", 1, ["Production.Read"]));
+        Assert.Equal(HttpStatusCode.Accepted, immutable.StatusCode);
+        var immutableReceipt = await immutable.Content.ReadFromJsonAsync<JsonElement>();
+        var immutableTerminal = await WaitForTerminalAsync(
+            adminClient, immutableReceipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Failed, immutableTerminal.State);
+        Assert.Equal("SystemRoleImmutable", immutableTerminal.FailureCode);
+
+        using var unknown = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody("TestRole-0100000000000000", 1, ["Not.A.Permission"]));
+        Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
+        var unknownReceipt = await unknown.Content.ReadFromJsonAsync<JsonElement>();
+        var unknownTerminal = await WaitForTerminalAsync(
+            adminClient, unknownReceipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Failed, unknownTerminal.State);
+        Assert.Equal("UnknownPermission", unknownTerminal.FailureCode);
+    }
+
+    [Fact]
+    public async Task SavePermissions_version_conflict_is_rejected()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        const string roleName = "TestRole-1000000000000000";
+        await factory.SeedOperatorAsync("role-conflict-target", "Role-Conflict-Target-Passw0rd!");
+        await factory.GetRoleIdAsync(roleName);
+
+        // 第一次保存推进 RowVersion → 同版本重放触发 RoleVersionConflict。
+        using (var first = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody(roleName, 1, ["Production.Read"])))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        }
+
+        using (var replay = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.SavePermissions",
+            SavePermissionsBody(roleName, 1, ["Production.Read"])))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
+            var replayReceipt = await replay.Content.ReadFromJsonAsync<JsonElement>();
+            var replayTerminal = await WaitForTerminalAsync(
+                adminClient, replayReceipt.GetProperty("commandId").GetGuid());
+            Assert.Equal(CommandState.Failed, replayTerminal.State);
+            Assert.Equal("RoleVersionConflict", replayTerminal.FailureCode);
+        }
+    }
+}

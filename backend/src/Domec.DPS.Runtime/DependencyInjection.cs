@@ -89,9 +89,13 @@ public static class DependencyInjection
         // 此时经 facade 委派（替身本身不加闸，无死锁风险）。
         services.AddSingleton<IRuntimeProjectionSnapshot>(provider =>
         {
-            var reader = provider.GetRequiredService<IRuntimeProjectionReader>();
-            return reader as IRuntimeProjectionSnapshot
-                ?? new DelegatingRuntimeProjectionSnapshot(reader);
+            var reader = provider.GetService<IRuntimeProjectionReader>();
+            return reader switch
+            {
+                IRuntimeProjectionSnapshot snapshot => snapshot,
+                IRuntimeProjectionReader registered => new DelegatingRuntimeProjectionSnapshot(registered),
+                _ => new DelegatingRuntimeProjectionSnapshot(new UnavailableRuntimeProjectionReader()),
+            };
         });
         return services;
     }

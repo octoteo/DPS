@@ -363,6 +363,45 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         AssertSucceeded(await roleManager.RemoveClaimAsync(role, claim));
     }
 
+    public async Task<(Guid RoleId, long RowVersion)> CreateNonSystemRoleAsync(
+        string roleName,
+        IReadOnlyList<string> permissions)
+    {
+        using var scope = Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var role = await roleManager.FindByNameAsync(roleName)
+            ?? new DpsRole { Name = roleName, DisplayName = roleName, IsSystemRole = false };
+        if (role.Id == Guid.Empty || (await roleManager.FindByNameAsync(roleName)) is null)
+        {
+            AssertSucceeded(await roleManager.CreateAsync(role));
+        }
+        foreach (var permission in permissions)
+        {
+            AssertSucceeded(await roleManager.AddClaimAsync(
+                role,
+                new Claim(Permissions.ClaimType, permission)));
+        }
+        return (role.Id, role.RowVersion);
+    }
+
+    public async Task<long> GetRoleRowVersionAsync(string roleName)
+    {
+        using var scope = Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var role = await roleManager.FindByNameAsync(roleName)
+            ?? throw new InvalidOperationException($"Test role '{roleName}' does not exist.");
+        return role.RowVersion;
+    }
+
+    public async Task<Guid> GetRoleIdAsync(string roleName)
+    {
+        using var scope = Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var role = await roleManager.FindByNameAsync(roleName)
+            ?? throw new InvalidOperationException($"Test role '{roleName}' does not exist.");
+        return role.Id;
+    }
+
     public async Task<Guid> GetUserIdAsync(string userName)
     {
         using var scope = Services.CreateScope();

@@ -13,4 +13,7 @@ public sealed class DpsUser : IdentityUser<Guid>
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? LastLoginAt { get; set; }
+
+    /// <summary>乐观并发版本（R14-b：管理命令 expectedVersion 载体）。</summary>
+    public long RowVersion { get; set; } = 1;
 }

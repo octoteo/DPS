@@ -27,6 +27,8 @@ public static class CommandTypes
     public const string UserDisable = "User.Disable";
     public const string AlarmAcknowledge = "Alarm.Acknowledge";
     public const string AlarmReset = "Alarm.Reset";
+    public const string UserResetPassword = "User.ResetPassword";
+    public const string RoleSavePermissions = "Role.SavePermissions";
 }
 
 public enum CommandRiskLevel

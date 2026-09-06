@@ -456,3 +456,11 @@ public sealed record AlarmAcknowledgePayload(string AlarmId);
 
 /// <summary>复位报警：仅允许对已确认（Acknowledged）的报警执行，复位为终态。</summary>
 public sealed record AlarmResetPayload(string AlarmId);
+
+/// <summary>
+/// 管理员重置目标用户密码为临时密码：强制首登改密 + 撤销全部会话。
+/// </summary>
+public sealed record UserResetPasswordPayload(Guid UserId, string TemporaryPassword);
+
+/// <summary>整体替换角色权限声明集（系统角色冻结不可改）。</summary>
+public sealed record RoleSavePermissionsPayload(string RoleName, IReadOnlyList<string> Permissions);

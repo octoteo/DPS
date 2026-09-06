@@ -47,6 +47,9 @@ namespace Domec.DPS.Identity.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("RowVersion")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedName")
@@ -114,6 +117,9 @@ namespace Domec.DPS.Identity.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("RequiresPasswordChange")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("RowVersion")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("SecurityStamp")

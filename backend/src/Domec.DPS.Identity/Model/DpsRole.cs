@@ -9,4 +9,7 @@ public sealed class DpsRole : IdentityRole<Guid>
     public string? Description { get; set; }
 
     public bool IsSystemRole { get; set; }
+
+    /// <summary>乐观并发版本（R14-b：Role.SavePermissions expectedVersion 载体）。</summary>
+    public long RowVersion { get; set; } = 1;
 }

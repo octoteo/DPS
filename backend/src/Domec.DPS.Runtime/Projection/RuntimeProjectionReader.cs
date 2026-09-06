@@ -22,6 +22,20 @@ internal sealed class DelegatingRuntimeProjectionSnapshot(IRuntimeProjectionRead
         reader.GetSnapshotAsync(cancellationToken);
 }
 
+/// <summary>
+/// 宿主未注册任何 reader 时的兜底投影：fail-closed（Unknown/Maintenance/OperationalReady=false）。
+/// </summary>
+internal sealed class UnavailableRuntimeProjectionReader : IRuntimeProjectionReader
+{
+    public ValueTask<RuntimeProjection> GetSnapshotAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new RuntimeProjection(
+            "unavailable", 0, 0, DateTimeOffset.UtcNow,
+            "Unknown", "Maintenance",
+            ServiceReady: false, OperationalReady: false,
+            ["Runtime projection reader is not registered."],
+            0, false, []));
+}
+
 internal sealed class RuntimeProjectionReader(
     ICommandStore commandStore,
     IRuntimeVersionClock versionClock,
