@@ -1,0 +1,254 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { routerKey } from 'vue-router'
+import type { AppServices } from '@/app/services'
+import { appServicesKey } from '@/app/service-key'
+import OverviewView from '@/modules/overview/OverviewView.vue'
+import MiniConveyorLine from '@/modules/overview/MiniConveyorLine.vue'
+import type { PalletStation } from '@/contracts/production'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
+import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
+
+function servicesWith(query: Record<string, unknown>): AppServices {
+  return {
+    query,
+    auth: {},
+    commands: {},
+    realtime: {},
+    coordinator: {},
+  } as unknown as AppServices
+}
+
+function mockStation(id: string, state: PalletStation['state'] = 'Empty', done = 0): PalletStation {
+  return {
+    palletStationId: id,
+    state,
+    stateVersion: 1,
+    currentCycle:
+      done > 0
+        ? {
+            palletCycleId: `cycle-${id}`,
+            palletStationId: id,
+            batchId: 'BATCH-2026',
+            recipeVersionId: 'rv-1',
+            recipe: {
+              recipeVersionId: 'rv-1',
+              recipeId: 'r-1',
+              recipeRevision: 1,
+              recipeVersion: 1,
+              recipeCode: 'RCP-600',
+              recipeName: '600A 标准交错垛',
+              finishedMaterialId: 'fm-1',
+              finishedMaterialVersion: 1,
+              finishedMaterialCode: 'DM-600A',
+              packagingMaterialId: 'pm-1',
+              packagingMaterialVersion: 1,
+              packagingMaterialCode: 'BOX-600',
+              layerCount: 4,
+              totalBoxes: 48,
+              nominalPackedUnitWeightKg: 15.2,
+              contentHash: 'hash-600',
+              ruleSetVersion: 'v1',
+              positions: [],
+            },
+            status: 'Active',
+            totalPlacedCount: done,
+            currentLayer: Math.ceil(done / 12),
+            currentLayerCount: done % 12,
+            placements: [],
+            startedBy: 'operator',
+            clearReason: null,
+            clearedBy: null,
+            clearDeviceResult: null,
+            version: 1,
+            startedAt: '2026-09-08T08:00:00Z',
+            updatedAt: '2026-09-08T08:30:00Z',
+            endedAt: null,
+            clearedAt: null,
+          }
+        : null,
+    blockedReason: null,
+    createdAt: '2026-09-08T00:00:00Z',
+    updatedAt: '2026-09-08T08:30:00Z',
+  }
+}
+
+describe('OverviewView and MiniConveyorLine production dashboard', () => {
+  let pinia: ReturnType<typeof createPinia>
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    const session = useSessionStore()
+    session.replaceUser({
+      userId: 'operator-1',
+      userName: 'operator',
+      displayName: '当班操作员',
+      roles: ['Operator'],
+      permissions: ['Overview.Read'],
+      requiresPasswordChange: false,
+      sessionLocked: false,
+      sessionExpiresAt: null,
+      recentReauthenticationUntil: null,
+    })
+    const runtime = useRuntimeStore()
+    runtime.clientState = 'Live'
+    runtime.bootstrap = makeBootstrap({
+      operationalReady: true,
+      currentUser: session.user,
+    })
+    runtime.snapshot = makeSnapshot({
+      operationalReady: true,
+      devices: [
+        {
+          deviceId: 'RobotA',
+          runtimeState: 'Ready',
+          quality: 'Good',
+          freshness: 'Fresh',
+          sourceTimestamp: '2026-09-08T08:00:00Z',
+          receivedAt: '2026-09-08T08:00:00Z',
+          connectionEpoch: 1,
+          version: 1,
+          disabledReason: null,
+        },
+        {
+          deviceId: 'RobotB',
+          runtimeState: 'Ready',
+          quality: 'Good',
+          freshness: 'Fresh',
+          sourceTimestamp: '2026-09-08T08:00:00Z',
+          receivedAt: '2026-09-08T08:00:00Z',
+          connectionEpoch: 1,
+          version: 1,
+          disabledReason: null,
+        },
+      ],
+      activeAlarms: [
+        {
+          alarmId: 'ALM-1',
+          severity: 'Warning',
+          code: 'W-1001',
+          message: '托盘离位预警',
+          raisedAt: '2026-09-08T08:20:00Z',
+          acknowledged: false,
+        },
+      ],
+    })
+  })
+
+  it('renders all 7 core operational KPI cards with proper units', async () => {
+    const stations = [mockStation('L01', 'Active', 24), mockStation('R07', 'Full', 48)]
+    const services = servicesWith({
+      palletStations: vi.fn().mockResolvedValue(stations),
+      batches: vi.fn().mockResolvedValue({
+        items: [
+          {
+            batchId: 'B-01',
+            code: 'BATCH-20260908',
+            recipe: stations[0]!.currentCycle!.recipe,
+            plannedQuantity: 1000,
+            actualQuantity: 72,
+            source: 'HMI',
+            status: 'Active',
+            version: 1,
+            createdAt: '2026-09-08T08:00:00Z',
+            updatedAt: '2026-09-08T08:30:00Z',
+            startedAt: '2026-09-08T08:00:00Z',
+            completedAt: null,
+          },
+        ],
+        page: 1,
+        pageSize: 10,
+        total: 1,
+      }),
+    })
+
+    const wrapper = mount(OverviewView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: services,
+          [routerKey as symbol]: { push: vi.fn(), replace: vi.fn() },
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('今日产量')
+    expect(text).toContain('有效码放节拍')
+    expect(text).toContain('质检合格率')
+    expect(text).toContain('设备 OEE')
+    expect(text).toContain('批次达成率')
+    expect(text).toContain('活动报警')
+    expect(text).toContain('开机运行时长')
+
+    expect(text).toContain('72') // 实际产量
+    expect(text).toContain('1,000 箱') // 计划产量
+    expect(text).toContain('1条') // 报警数
+  })
+
+  it('renders MiniConveyorLine with 20 stations and dual robot gantries', async () => {
+    const stations = [mockStation('L01', 'Active', 12), mockStation('L08', 'Full', 48)]
+    const services = servicesWith({
+      palletStations: vi.fn().mockResolvedValue(stations),
+      batches: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 }),
+    })
+
+    const wrapper = mount(OverviewView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: services,
+          [routerKey as symbol]: { push: vi.fn(), replace: vi.fn() },
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+
+    const miniLine = wrapper.findComponent(MiniConveyorLine)
+    expect(miniLine.exists()).toBe(true)
+
+    // Check SVG elements
+    const svgText = miniLine.text()
+    expect(svgText).toContain('L01')
+    expect(svgText).toContain('R10')
+    expect(svgText).toContain('1号龙门')
+    expect(svgText).toContain('2号龙门')
+    expect(svgText).toContain('抓取点 1')
+    expect(svgText).toContain('抓取点 2')
+  })
+
+  it('can toggle the diagnostic drawer to inspect runtime evidence and device health', async () => {
+    const services = servicesWith({
+      palletStations: vi.fn().mockResolvedValue([]),
+      batches: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 }),
+    })
+
+    const wrapper = mount(OverviewView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: services,
+          [routerKey as symbol]: { push: vi.fn(), replace: vi.fn() },
+        },
+        stubs: { RouterLink: true, CommandProgressPanel: true, ConnectionBadge: true },
+      },
+    })
+    await flushPromises()
+
+    const drawer = wrapper.find('details.diagnostic-drawer')
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.text()).toContain('底层运行证据与设备健康诊断')
+
+    const summary = wrapper.find('summary.diagnostic-summary')
+    await summary.trigger('click')
+
+    expect(wrapper.text()).toContain('Runtime Ready 证据快照')
+    expect(wrapper.text()).toContain('逻辑设备通信链路')
+  })
+})

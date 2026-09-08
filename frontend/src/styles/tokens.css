@@ -1,26 +1,28 @@
 :root {
   color-scheme: light;
   --dps-bg: #e9e5dc;
-  --dps-desktop: #d7d2c8;
+  --dps-desktop: #d8d4cb;
   --dps-surface: #fffdf8;
-  --dps-surface-2: #f7f3ea;
-  --dps-surface-3: #eee7d9;
+  --dps-surface-2: #f7f4ec;
+  --dps-surface-3: #f1ead9;
   --dps-surface-inverse: #24211d;
   --dps-text: #2b2620;
-  --dps-muted: #7a7265;
-  --dps-border: #d4c8b5;
-  --dps-border-strong: #aa9c87;
+  --dps-muted: #81796c;
+  --dps-border: #ded5c4;
+  --dps-border-strong: #cfc4b0;
   --dps-primary: #b8860b;
-  --dps-primary-strong: #8c6505;
-  --dps-accent: #c80012;
+  --dps-primary-strong: #8c6608;
+  --dps-accent: #c8000f;
   --dps-success: #2f855a;
-  --dps-warning: #c66a17;
+  --dps-warning: #dd6b20;
   --dps-info: #3178b8;
-  --dps-danger: #c80012;
-  --dps-shadow: 0 24px 70px rgb(45 37 27 / 18%);
-  --dps-font-body: 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
-  --dps-font-display: 'Bahnschrift SemiCondensed', 'Microsoft YaHei UI', sans-serif;
-  --dps-font-mono: 'Cascadia Mono', 'SFMono-Regular', monospace;
+  --dps-danger: #c8000f;
+  --dps-canvas-bg: #e8e4dc;
+  --dps-grid-line: #cfc7ba;
+  --dps-shadow: 0 24px 70px rgba(48, 38, 24, 0.2), 0 2px 8px rgba(48, 38, 24, 0.13);
+  --dps-font-body: 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --dps-font-display: 'Space Grotesk', 'Bahnschrift SemiCondensed', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  --dps-font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
   --dps-radius: 5px;
   --dps-touch: 46px;
   --dps-density-unit: 1;
@@ -28,24 +30,37 @@
 
 html[data-theme='dark'] {
   color-scheme: dark;
-  --dps-bg: #1e2123;
-  --dps-desktop: #161819;
-  --dps-surface: #282c2e;
-  --dps-surface-2: #222628;
-  --dps-surface-3: #34393b;
-  --dps-surface-inverse: #f4efe6;
-  --dps-text: #eee9df;
-  --dps-muted: #aaa499;
-  --dps-border: #4a4f51;
-  --dps-border-strong: #666d70;
-  --dps-shadow: 0 24px 70px rgb(0 0 0 / 36%);
+  --dps-bg: #181a1c;
+  --dps-desktop: #101214;
+  --dps-surface: #222528;
+  --dps-surface-2: #1b1e21;
+  --dps-surface-3: #292d31;
+  --dps-surface-inverse: #f1eee8;
+  --dps-text: #f1eee8;
+  --dps-muted: #aaa59d;
+  --dps-border: #3a3f44;
+  --dps-border-strong: #4a5056;
+  --dps-primary: #d2a640;
+  --dps-primary-strong: #a88120;
+  --dps-accent: #f05258;
+  --dps-success: #4db37a;
+  --dps-warning: #f0a04b;
+  --dps-info: #62a8e5;
+  --dps-danger: #f05258;
+  --dps-canvas-bg: #171b1e;
+  --dps-grid-line: #394148;
+  --dps-shadow: 0 24px 75px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 html[data-density='compact'] {
-  --dps-density-unit: 0.82;
-  --dps-touch: 40px;
+  --dps-density-unit: 0.85;
+  --dps-touch: 38px;
+}
+html[data-density='standard'] {
+  --dps-density-unit: 1;
+  --dps-touch: 46px;
 }
 html[data-density='comfortable'] {
-  --dps-density-unit: 1.16;
-  --dps-touch: 50px;
+  --dps-density-unit: 1.15;
+  --dps-touch: 52px;
 }

@@ -23,6 +23,9 @@ frontend/test-results/
 frontend/output/
 frontend/.playwright-cli/
 frontend/.vite/
+backend/src/Domec.DPS.Server/wwwroot/*
+!backend/src/Domec.DPS.Server/wwwroot/.gitkeep
+scratch/
 **/.eslintcache
 **/.pnpm-store/
 **/.env

@@ -5,6 +5,7 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 using Domec.DPS.Server.Hubs;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,7 @@ namespace Domec.DPS.Server;
 /// </summary>
 internal sealed class UserResetPasswordCommandExecutor(
     IDbContextFactory<DpsIdentityDbContext> contextFactory,
-    UserManager<DpsUser> userManager,
+    IServiceScopeFactory scopeFactory,
     RuntimeHubConnectionRegistry hubConnections,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
@@ -63,6 +64,10 @@ internal sealed class UserResetPasswordCommandExecutor(
         }
 
         // 复用 UserManager 的密码策略校验与散列：临时密码必须满足复杂度。
+        // UserManager 是 scoped 服务，单写者执行器经 scope 工厂按次解析。
+        using var identityScope = scopeFactory.CreateScope();
+        var userManager = identityScope.ServiceProvider
+            .GetRequiredService<UserManager<DpsUser>>();
         var token = await userManager
             .GeneratePasswordResetTokenAsync(user)
             .ConfigureAwait(false);

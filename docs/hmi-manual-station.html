@@ -1,0 +1,2814 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DOMEC DPS · 码垛机 PLC HMI 手动维护台</title>
+  <style>
+    /* ==========================================================================
+       1. 工业级深色硬核设计变量与基础重置 (Industrial Dark UI System)
+       ========================================================================== */
+    :root {
+      --bg-dark: #090c10;
+      --bg-header: #121720;
+      --bg-card: #151b26;
+      --bg-card-hover: #1a2230;
+      --bg-input: #0b0e14;
+      --bg-inset: #0e1219;
+      --border-main: #232d3d;
+      --border-bright: #38465c;
+      --border-focus: #00d2ff;
+      
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      
+      --green: #10b981;
+      --green-glow: rgba(16, 185, 129, 0.4);
+      --red: #ef4444;
+      --red-glow: rgba(239, 68, 68, 0.45);
+      --amber: #f59e0b;
+      --amber-glow: rgba(245, 158, 11, 0.4);
+      --cyan: #00d2ff;
+      --cyan-glow: rgba(0, 210, 255, 0.35);
+      --blue: #3b82f6;
+      --magenta: #ec4899;
+      
+      --font-mono: 'JetBrains Mono', 'Segoe UI Mono', 'Courier New', monospace;
+      --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* 工业滚动条 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg-dark);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-bright);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-dim);
+    }
+
+    /* ==========================================================================
+       2. 顶部综合控制台 (Header & Global Safety Bar)
+       ========================================================================== */
+    .hmi-header {
+      background: var(--bg-header);
+      border-bottom: 2px solid var(--border-main);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(0, 210, 255, 0.08);
+      border: 1px solid rgba(0, 210, 255, 0.3);
+      padding: 6px 12px;
+      border-radius: 6px;
+    }
+
+    .brand-logo {
+      width: 24px;
+      height: 24px;
+      fill: var(--cyan);
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #fff;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--cyan);
+      font-family: var(--font-mono);
+    }
+
+    /* A区 / B区 双工区选择器 */
+    .zone-switch {
+      display: flex;
+      background: var(--bg-dark);
+      border: 1px solid var(--border-bright);
+      border-radius: 8px;
+      padding: 3px;
+    }
+
+    .zone-btn {
+      padding: 7px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: 5px;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .zone-btn.active {
+      background: var(--cyan);
+      color: #000;
+      box-shadow: 0 0 14px var(--cyan-glow);
+    }
+
+    /* 模式徽章与安全状态 */
+    .header-center {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border-main);
+      background: var(--bg-card);
+    }
+
+    .status-badge.mode-manual {
+      border-color: var(--amber);
+      color: var(--amber);
+      background: rgba(245, 158, 11, 0.1);
+    }
+
+    .status-badge.online {
+      border-color: var(--green);
+      color: var(--green);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .led-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #475569;
+      display: inline-block;
+      transition: all 0.2s ease;
+    }
+
+    .led-dot.green {
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green-glow);
+    }
+
+    .led-dot.red {
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red-glow);
+      animation: blink-alarm 1s infinite;
+    }
+
+    .led-dot.amber {
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber-glow);
+    }
+
+    .led-dot.pulse {
+      animation: pulse-heartbeat 1s infinite;
+    }
+
+    @keyframes pulse-heartbeat {
+      0%, 100% { opacity: 0.3; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); box-shadow: 0 0 10px var(--green); }
+    }
+
+    @keyframes blink-alarm {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* 工业实体按钮风格 */
+    .ind-btn {
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border-bright);
+      background: #1c2433;
+      color: var(--text-main);
+      box-shadow: 0 3px 0 #0f172a, 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+      transition: all 0.1s ease;
+    }
+
+    .ind-btn:hover:not(:disabled) {
+      background: #242f42;
+      border-color: var(--cyan);
+    }
+
+    .ind-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #0f172a;
+    }
+
+    .ind-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      filter: grayscale(0.8);
+      box-shadow: none;
+    }
+
+    .ind-btn.btn-enable.active {
+      background: #065f46;
+      border-color: var(--green);
+      color: #a7f3d0;
+      box-shadow: 0 0 12px var(--green-glow), 0 3px 0 #064e3b;
+    }
+
+    .ind-btn.btn-estop {
+      background: #7f1d1d;
+      border-color: var(--red);
+      color: #fecaca;
+      box-shadow: 0 0 14px var(--red-glow), 0 3px 0 #450a0a;
+    }
+    .ind-btn.btn-estop:hover:not(:disabled) {
+      background: #991b1b;
+    }
+
+    .ind-btn.btn-reset {
+      background: #1e3a8a;
+      border-color: var(--blue);
+      color: #bfdbfe;
+    }
+
+    /* 安全与模式次级条 */
+    .safety-strip {
+      background: #0d121a;
+      border-bottom: 1px solid var(--border-main);
+      padding: 8px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 13px;
+    }
+
+    .safety-strip-left {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .safety-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-muted);
+    }
+
+    .safety-indicator.ok {
+      color: #e2e8f0;
+    }
+
+    .mode-toggle-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+
+    .inch-step-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .step-btn {
+      padding: 3px 8px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background: var(--bg-dark);
+      border: 1px solid var(--border-main);
+      color: var(--text-muted);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .step-btn.active {
+      background: var(--cyan);
+      color: #000;
+      border-color: var(--cyan);
+      font-weight: 700;
+    }
+
+    /* ==========================================================================
+       3. 导航标签栏 (Navigation Tabs)
+       ========================================================================== */
+    .hmi-tabs {
+      background: #111622;
+      border-bottom: 1px solid var(--border-main);
+      display: flex;
+      overflow-x: auto;
+      padding: 0 16px;
+    }
+
+    .tab-btn {
+      padding: 12px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: transparent;
+      border: none;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .tab-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .tab-btn.active {
+      color: var(--cyan);
+      border-bottom-color: var(--cyan);
+      background: rgba(0, 210, 255, 0.05);
+    }
+
+    .tab-badge {
+      background: #334155;
+      color: #e2e8f0;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-family: var(--font-mono);
+    }
+    .tab-badge.alarm {
+      background: var(--red);
+      color: #fff;
+      animation: blink-alarm 1s infinite;
+    }
+
+    /* ==========================================================================
+       4. 主内容视口容器 (Tab Content Views)
+       ========================================================================== */
+    .hmi-main {
+      flex: 1;
+      padding: 20px;
+      max-width: 1920px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .tab-pane {
+      display: none;
+      animation: fadeIn 0.15s ease-out;
+    }
+
+    .tab-pane.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 通用卡片布局 */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-main);
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-title-tag {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background: #1e293b;
+      color: var(--cyan);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(0, 210, 255, 0.2);
+    }
+
+    /* ==========================================================================
+       5. 轴控制网格卡片 (Axis Motion & Jog Cards)
+       ========================================================================== */
+    .axis-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    .axis-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      border-radius: 10px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .axis-card.is-moving {
+      border-color: var(--cyan);
+      box-shadow: 0 0 16px rgba(0, 210, 255, 0.15);
+    }
+
+    .axis-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .axis-name {
+      font-size: 18px;
+      font-weight: 800;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .axis-badges {
+      display: flex;
+      gap: 6px;
+    }
+
+    .axis-badge {
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 4px;
+      font-weight: 600;
+      border: 1px solid var(--border-main);
+    }
+
+    .axis-badge.active {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    /* 工业 LCD 数码表盘 */
+    .lcd-display {
+      background: #06090e;
+      border: 2px solid #1e2738;
+      border-radius: 8px;
+      padding: 12px 18px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      position: relative;
+    }
+
+    .lcd-pos {
+      font-family: var(--font-mono);
+      font-size: 38px;
+      font-weight: 800;
+      color: #38bdf8;
+      text-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+      letter-spacing: 1px;
+    }
+
+    .lcd-unit {
+      font-size: 14px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .lcd-sub {
+      position: absolute;
+      top: 6px;
+      right: 12px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-dim);
+    }
+
+    /* 软限位视觉刻度条 */
+    .limit-bar-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .limit-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+    }
+
+    .limit-track {
+      height: 10px;
+      background: #090d14;
+      border: 1px solid var(--border-bright);
+      border-radius: 5px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .limit-marker-wait {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--amber);
+      z-index: 2;
+    }
+
+    .limit-cursor {
+      position: absolute;
+      top: -2px;
+      bottom: -2px;
+      width: 6px;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      border-radius: 2px;
+      transform: translateX(-50%);
+      transition: left 0.1s linear;
+      z-index: 3;
+    }
+
+    /* 点动双大按键 (Hold to Jog) */
+    .jog-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .jog-btn {
+      padding: 16px;
+      font-size: 17px;
+      font-weight: 800;
+      border-radius: 8px;
+      border: 1px solid var(--border-bright);
+      background: #182232;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 4px 0 #0b111a, 0 6px 12px rgba(0, 0, 0, 0.4);
+      transition: all 0.08s ease;
+    }
+
+    .jog-btn:hover:not(:disabled) {
+      background: #202d42;
+      border-color: var(--cyan);
+    }
+
+    .jog-btn:active:not(:disabled), .jog-btn.is-pressed {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #0b111a;
+      background: #0284c7 !important;
+      border-color: #38bdf8 !important;
+      color: #fff !important;
+    }
+
+    .jog-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .jog-subtext {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-dim);
+    }
+
+    .axis-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .axis-actions .ind-btn {
+      flex: 1;
+      justify-content: center;
+      font-size: 12px;
+      padding: 7px 8px;
+    }
+
+    /* 四轴绝对定位与回待料位总成面板 */
+    .motion-summary-panel {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 992px) {
+      .motion-summary-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mdi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .input-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .input-field label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .ind-input {
+      background: var(--bg-input);
+      border: 1px solid var(--border-bright);
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 16px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .ind-input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 8px rgba(0, 210, 255, 0.2);
+    }
+
+    /* 互锁警示条 */
+    .interlock-alert {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 10px 14px;
+      border-radius: 6px;
+      color: var(--amber);
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    /* ==========================================================================
+       6. 气动吸盘夹爪页面 (Vacuum Grippers)
+       ========================================================================== */
+    .vacuum-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .vacuum-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .cup-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      border-radius: 10px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      text-align: center;
+    }
+
+    .cup-visual {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: #0a0e16;
+      border: 4px solid var(--border-bright);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: all 0.3s ease;
+    }
+
+    .cup-visual.gripping {
+      border-color: var(--green);
+      box-shadow: 0 0 24px var(--green-glow);
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.2) 0%, #0a0e16 70%);
+    }
+
+    .cup-visual.blowing {
+      border-color: var(--amber);
+      box-shadow: 0 0 20px var(--amber-glow);
+    }
+
+    .gauge-dial {
+      font-family: var(--font-mono);
+      font-size: 26px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .gauge-unit {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .cup-valves {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .cup-valves .ind-btn {
+      flex: 1;
+      justify-content: center;
+      padding: 12px 10px;
+      font-size: 13px;
+    }
+
+    .ind-btn.btn-vac.active {
+      background: #065f46;
+      border-color: var(--green);
+      color: #a7f3d0;
+      box-shadow: 0 0 12px var(--green-glow);
+    }
+
+    .ind-btn.btn-blow.active {
+      background: #92400e;
+      border-color: var(--amber);
+      color: #fde68a;
+      box-shadow: 0 0 12px var(--amber-glow);
+    }
+
+    /* ==========================================================================
+       7. 垛位工位维护页面 (Pallet Stations A101-A110 / B101-B110)
+       ========================================================================== */
+    .stations-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 1400px) {
+      .stations-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+    @media (max-width: 860px) {
+      .stations-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .station-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    .station-card.has-pallet {
+      border-color: #334155;
+    }
+
+    .station-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .station-id {
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .station-lamp-bar {
+      display: flex;
+      gap: 6px;
+      background: #0a0e16;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border-main);
+    }
+
+    .mini-lamp {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #273142;
+    }
+    .mini-lamp.g.active { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .mini-lamp.r.active { background: var(--red); box-shadow: 0 0 6px var(--red); }
+    .mini-lamp.buzz.active { background: var(--amber); box-shadow: 0 0 6px var(--amber); animation: blink-alarm 0.5s infinite; }
+    .mini-lamp.btn.active { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
+
+    .station-metrics {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .station-metrics b {
+      color: #fff;
+      font-family: var(--font-mono);
+    }
+
+    .station-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .station-actions .ind-btn {
+      padding: 6px 4px;
+      font-size: 11px;
+      justify-content: center;
+    }
+
+    /* ==========================================================================
+       8. 数字量 I/O 表格 (Digital I/O Monitor & Force)
+       ========================================================================== */
+    .io-filters {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .io-table-container {
+      max-height: 580px;
+      overflow-y: auto;
+      border: 1px solid var(--border-main);
+      border-radius: 6px;
+    }
+
+    .io-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+
+    .io-table th {
+      background: #101622;
+      padding: 10px 14px;
+      color: var(--text-dim);
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid var(--border-bright);
+    }
+
+    .io-table td {
+      padding: 8px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .io-table tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .io-addr {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .badge-forced {
+      font-size: 10px;
+      background: var(--magenta);
+      color: #fff;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-weight: 700;
+      margin-left: 6px;
+    }
+
+    /* ==========================================================================
+       9. 运动参数表 (Motion Parameters Table)
+       ========================================================================== */
+    .param-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .param-table th, .param-table td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-main);
+      text-align: left;
+    }
+
+    .param-table th {
+      background: #111622;
+      color: var(--text-dim);
+    }
+
+    .param-input {
+      background: var(--bg-input);
+      border: 1px solid var(--border-bright);
+      color: #38bdf8;
+      font-family: var(--font-mono);
+      padding: 6px 10px;
+      border-radius: 4px;
+      width: 120px;
+      font-size: 14px;
+    }
+
+    /* ==========================================================================
+       10. 输送线与任务交互 (Conveyor & Tasks)
+       ========================================================================== */
+    .conveyor-seq-diagram {
+      background: #0a0d14;
+      border: 1px solid var(--border-main);
+      border-radius: 6px;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .seq-step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-main);
+      min-width: 140px;
+      text-align: center;
+    }
+
+    .seq-step.active {
+      border-color: var(--green);
+      box-shadow: 0 0 10px var(--green-glow);
+    }
+
+    .seq-arrow {
+      color: var(--text-dim);
+      font-size: 18px;
+    }
+
+    /* ==========================================================================
+       11. 模态弹窗系统 (Modal Dialogs)
+       ========================================================================== */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      z-index: 999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-overlay.active {
+      display: flex;
+    }
+
+    .modal-box {
+      background: #151c27;
+      border: 2px solid var(--border-bright);
+      border-radius: 12px;
+      width: 90%;
+      max-width: 520px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+      animation: modalPop 0.2s ease-out;
+    }
+
+    .modal-box.alarm-box {
+      border-color: var(--red);
+      box-shadow: 0 0 30px var(--red-glow);
+    }
+
+    @keyframes modalPop {
+      from { transform: scale(0.92); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .modal-title {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .modal-body {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+      margin-bottom: 24px;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+    }
+
+    .modal-btn {
+      padding: 10px 24px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border-bright);
+    }
+
+    .modal-btn.primary {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+
+    .modal-btn.secondary {
+      background: #273142;
+      color: #fff;
+    }
+
+    /* ==========================================================================
+       12. 底部控制台与状态栏 (Footer Status & Mini Console)
+       ========================================================================== */
+    .hmi-footer {
+      background: var(--bg-header);
+      border-top: 1px solid var(--border-main);
+      padding: 8px 20px;
+      font-size: 12px;
+      color: var(--text-dim);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+    }
+
+    .log-stream {
+      max-height: 160px;
+      overflow-y: auto;
+      background: #080b10;
+      border: 1px solid var(--border-main);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #a5b4fc;
+      line-height: 1.5;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 10px;
+    }
+    .log-time { color: var(--text-dim); }
+    .log-tag { color: var(--cyan); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <!-- ==========================================================================
+       1. 顶部全局控制台 (HMI Global Header)
+       ========================================================================== -->
+  <header class="hmi-header">
+    <div class="header-left">
+      <div class="brand-badge">
+        <svg class="brand-logo" viewBox="0 0 24 24">
+          <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+        </svg>
+        <div>
+          <div class="brand-title">DOMEC DPS 码垛机</div>
+          <div class="brand-sub">PLC HMI 手动维护台 · V1.1</div>
+        </div>
+      </div>
+
+      <!-- A区 / B区 工区切换 -->
+      <div class="zone-switch">
+        <button class="zone-btn active" id="btnZoneA" onclick="switchZone('A')">
+          <span class="led-dot green" id="zoneALed"></span>
+          A区 · 1号机械手
+        </button>
+        <button class="zone-btn" id="btnZoneB" onclick="switchZone('B')">
+          <span class="led-dot" id="zoneBLed"></span>
+          B区 · 2号机械手
+        </button>
+      </div>
+    </div>
+
+    <!-- 运行与通信状态 -->
+    <div class="header-center">
+      <div class="status-badge mode-manual">
+        <span class="led-dot amber"></span>
+        <span>运行模式: 手动维护 (MANUAL)</span>
+      </div>
+
+      <div class="status-badge online">
+        <span class="led-dot green pulse"></span>
+        <span id="plcOnlineLabel">PLC通信正常 (在线)</span>
+        <span style="font-family: var(--font-mono); font-size: 11px; opacity: 0.8;" id="hbWordDisplay">%MW2500: 1204</span>
+      </div>
+
+      <div class="status-badge" id="robotStateBadge">
+        <span class="led-dot green"></span>
+        <span id="robotStateText">机械手状态: 1-空闲待命</span>
+      </div>
+    </div>
+
+    <!-- 全局快捷操作 -->
+    <div class="header-right">
+      <button class="ind-btn btn-enable" id="btnServoEnable" onclick="toggleServoEnable()">
+        <span class="led-dot" id="servoLed"></span>
+        <span id="servoBtnLabel">轴伺服未使能</span>
+      </button>
+
+      <button class="ind-btn btn-reset" onclick="triggerFlowReset()" title="触发流程复位按钮">
+        <span>⟲ 流程复位</span>
+      </button>
+
+      <button class="ind-btn btn-reset" onclick="triggerAlarmReset()" title="触发报警复位 %I0.3">
+        <span>✓ 报警复位</span>
+      </button>
+
+      <button class="ind-btn btn-estop" onclick="triggerEstop()" title="紧急停机按钮 %I0.2">
+        <span>⚠ 模拟急停</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 安全与模式次级条 -->
+  <div class="safety-strip">
+    <div class="safety-strip-left">
+      <!-- 安全回路监视 -->
+      <div class="safety-indicator ok" id="secEstopInd">
+        <span class="led-dot green" id="estopLed"></span>
+        <span>急停回路正常 (%I0.2)</span>
+      </div>
+      <div class="safety-indicator ok" id="secInterlockInd">
+        <span class="led-dot green" id="interlockLed"></span>
+        <span>安全连锁闭合 (%I0.4)</span>
+      </div>
+      <div class="safety-indicator ok" id="secCamInd">
+        <span class="led-dot green" id="camLed"></span>
+        <span>相机检测正常 (%I0.5)</span>
+      </div>
+
+      <!-- 连续 / 寸动切换 -->
+      <div class="mode-toggle-group">
+        <span style="color: var(--text-muted); font-size: 12px; font-weight: 600;">点动模式:</span>
+        <button class="step-btn active" id="modeContinuousBtn" onclick="setJogMode(false)">连续点动 (0)</button>
+        <button class="step-btn" id="modeInchingBtn" onclick="setJogMode(true)">寸动步进 (1)</button>
+        
+        <div class="inch-step-group" id="inchStepOptions" style="display: none; margin-left: 8px;">
+          <span style="color: var(--text-dim); font-size: 11px;">步长:</span>
+          <button class="step-btn" onclick="setInchingStep(0.1)">0.1mm</button>
+          <button class="step-btn active" onclick="setInchingStep(1.0)">1.0mm</button>
+          <button class="step-btn" onclick="setInchingStep(5.0)">5.0mm</button>
+          <button class="step-btn" onclick="setInchingStep(10.0)">10.0mm</button>
+          <button class="step-btn" onclick="setInchingStep(50.0)">50.0mm</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <span style="color: var(--text-dim); font-family: var(--font-mono); font-size: 11px;" id="currentTimeDisplay">2026-09-07 15:40:00</span>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       2. 功能分区导航栏 (Tab Navigation)
+       ========================================================================== -->
+  <nav class="hmi-tabs">
+    <button class="tab-btn active" onclick="switchTab('motion')">
+      <span>📐 1. 轴控与示教点动</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('vacuum')">
+      <span>💨 2. 气动吸盘夹爪</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('pallets')">
+      <span>📦 3. 垛位工位维护</span>
+      <span class="tab-badge" id="stationCountBadge">10工位</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('io')">
+      <span>🔌 4. 数字 I/O 诊断与强制</span>
+      <span class="tab-badge">128点</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('params')">
+      <span>⚙️ 5. 轴运动参数调校</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('conveyor')">
+      <span>🔄 6. 上位机与任务交互</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('alarms')">
+      <span>⚠️ 7. 报警中心与弹窗</span>
+      <span class="tab-badge" id="activeAlarmBadge">0 告警</span>
+    </button>
+    <button class="tab-btn" onclick="switchTab('sim')">
+      <span>🎮 8. 现场仿真与故障注入</span>
+    </button>
+  </nav>
+
+  <!-- ==========================================================================
+       3. 页面内容区域 (Main Tab Content)
+       ========================================================================== -->
+  <main class="hmi-main">
+
+    <!-- ------------------------------------------------------------------------
+         TAB 1: 轴控与示教点动 (Axis Motion & Jog)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane active" id="pane-motion">
+      <!-- Z 轴防撞互锁警示条 -->
+      <div class="interlock-alert" id="zAxisInterlockAlert" style="display: none;">
+        <span>⚠</span>
+        <span><b>安全互锁警示：</b>当前 Z 轴处于低位工件干涉区（Z &lt; 500mm），X/Y 水平高速运行已锁定，请先将 Z 轴抬升至安全待料标高！</span>
+      </div>
+
+      <!-- 四轴卡片网格 -->
+      <div class="axis-grid" id="axisCardsGrid">
+        <!-- 由 JS 动态渲染 X/Y/Z/R 四轴卡片 -->
+      </div>
+
+      <!-- 四轴协同 MDI 绝对定位与一键回待料位 -->
+      <div class="motion-summary-panel">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span>🎯 MDI 多轴绝对定位 (手动定位坐标输入)</span>
+              <span class="card-title-tag">HMI 读写表变量</span>
+            </div>
+            <button class="ind-btn" onclick="fillCurrentAsTarget()">读取当前坐标为目标</button>
+          </div>
+
+          <div class="mdi-grid">
+            <div class="input-field">
+              <label id="mdiLabelX">X1轴 目标坐标 (mm):</label>
+              <input type="number" class="ind-input" id="mdiTargetX" value="1200.00" step="1">
+            </div>
+            <div class="input-field">
+              <label id="mdiLabelY">Y1轴 目标坐标 (mm):</label>
+              <input type="number" class="ind-input" id="mdiTargetY" value="800.00" step="1">
+            </div>
+            <div class="input-field">
+              <label id="mdiLabelZ">Z1轴 目标坐标 (mm):</label>
+              <input type="number" class="ind-input" id="mdiTargetZ" value="650.00" step="1">
+            </div>
+            <div class="input-field">
+              <label id="mdiLabelR">R1轴 目标坐标 (°):</label>
+              <input type="number" class="ind-input" id="mdiTargetR" value="90.00" step="1">
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 12px; justify-content: flex-end;">
+            <button class="ind-btn" style="border-color: var(--cyan); color: var(--cyan);" onclick="executeMdiMove()">
+              ▶ 执行多轴绝对定位 (手动定位按钮)
+            </button>
+            <button class="ind-btn" style="border-color: var(--red); color: var(--red);" onclick="stopAllAxes()">
+              ⏹ 停止运行
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span>🏠 一键回待料位 (Home / Wait Position)</span>
+            </div>
+          </div>
+          <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5; margin-bottom: 14px;">
+            安全升降逻辑：系统优先将 Z 轴抬升至安全待料标高，随后 X/Y/R 轴平移归位，防止抓手碰撞料垛。
+          </p>
+          <div style="font-size: 12px; font-family: var(--font-mono); color: var(--text-dim); margin-bottom: 14px;" id="waitPosSummary">
+            待料位坐标：X=100.0, Y=100.0, Z=850.0, R=0.0
+          </div>
+          <button class="ind-btn" style="width: 100%; justify-content: center; padding: 12px; background: #0f2b3e; border-color: var(--cyan); color: #7dd3fc;" onclick="returnToWaitPosition()">
+            ⤾ 一键安全回待料位
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 2: 气动吸盘夹爪 (Vacuum Grippers)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-vacuum">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>💨 3组真空吸盘矩阵控制</span>
+            <span class="card-title-tag">机械手执行机构 %Q6.0~%Q6.5 / %Q16.0~%Q16.5</span>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="ind-btn" onclick="batchVacuum(1)">开1个吸盘 (吸盘1)</button>
+            <button class="ind-btn" onclick="batchVacuum(2)">开2个吸盘 (吸盘1+2)</button>
+            <button class="ind-btn" onclick="batchVacuum(3)">开3个吸盘 (全部吸附)</button>
+            <button class="ind-btn" style="border-color: var(--amber); color: var(--amber);" onclick="batchBlowOff()">全部破真空释放</button>
+          </div>
+        </div>
+
+        <!-- 三个吸盘卡片 -->
+        <div class="vacuum-grid" id="vacuumGrid">
+          <!-- 由 JS 渲染吸盘 1, 2, 3 -->
+        </div>
+
+        <!-- 取料与下压传感器 -->
+        <div class="card" style="background: var(--bg-dark); margin-bottom: 0;">
+          <div class="card-head">
+            <div class="card-title" style="font-size: 14px;">
+              <span>📡 取料位光电与下压感应状态</span>
+              <span class="card-title-tag">%I1.1 ~ %I1.3 / %I11.1 ~ %I11.3</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 30px; flex-wrap: wrap;">
+            <div class="safety-indicator ok">
+              <span class="led-dot green" id="sensPickInPlace"></span>
+              <span id="sensPickInPlaceLabel">A区取料感应 (%I1.1): 物料在位</span>
+            </div>
+            <div class="safety-indicator ok">
+              <span class="led-dot green" id="sensPress1"></span>
+              <span id="sensPress1Label">A区取料下压感应1 (%I1.2): 正常到位</span>
+            </div>
+            <div class="safety-indicator ok">
+              <span class="led-dot green" id="sensPress2"></span>
+              <span id="sensPress2Label">A区取料下压感应2 (%I1.3): 正常到位</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 3: 垛位工位维护 (Pallet Stations)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-pallets">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span id="palletsTitle">📦 A区托盘工位维护台 (A101 ~ A110)</span>
+            <span class="card-title-tag">10工位声光灯、感应、人工清托</span>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="ind-btn" onclick="batchPalletTest()">测试全部工位指示灯</button>
+          </div>
+        </div>
+
+        <div class="stations-grid" id="stationsGrid">
+          <!-- 由 JS 动态渲染 10 个工位卡片 -->
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 4: 数字量 I/O 诊断与强制 (Digital I/O & Force)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-io">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>🔌 PLC 数字量输入/输出 (I/O) 监视与现场强制诊断</span>
+            <span class="card-title-tag">共 128 点全集</span>
+          </div>
+
+          <div style="display: flex; gap: 10px; align-items: center;">
+            <span style="font-size: 12px; color: var(--text-dim);">搜索点位:</span>
+            <input type="text" class="ind-input" id="ioSearchInput" placeholder="输入地址(%I/%Q)或名称..." style="width: 220px;" oninput="filterIoTable()">
+          </div>
+        </div>
+
+        <div class="io-filters">
+          <button class="step-btn active" onclick="setIoFilter('all')">全部 I/O</button>
+          <button class="step-btn" onclick="setIoFilter('in')">输入点 (%I)</button>
+          <button class="step-btn" onclick="setIoFilter('out')">输出点 (%Q)</button>
+          <button class="step-btn" onclick="setIoFilter('panel')">控制台与急停</button>
+          <button class="step-btn" onclick="setIoFilter('sensor')">传感器与光电</button>
+          <button class="step-btn" onclick="setIoFilter('station')">垛位工位</button>
+          <button class="step-btn" onclick="setIoFilter('valve')">气动电磁阀</button>
+          <button class="step-btn" onclick="setIoFilter('spare')">备用通道</button>
+        </div>
+
+        <div class="io-table-container">
+          <table class="io-table">
+            <thead>
+              <tr>
+                <th style="width: 70px;">状态</th>
+                <th style="width: 110px;">PLC物理地址</th>
+                <th style="width: 90px;">类型</th>
+                <th>信号名称与现场用途</th>
+                <th style="width: 140px;">当前状态值</th>
+                <th style="width: 140px; text-align: center;">维护强制测试 (Force)</th>
+              </tr>
+            </thead>
+            <tbody id="ioTableBody">
+              <!-- JS 渲染全部 I/O 点位 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 5: 轴运动参数调校 (Motion Parameters)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-params">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span id="paramsTitle">⚙️ A区机械手四轴运动学参数与软限位配置</span>
+            <span class="card-title-tag">PLC 参数变量表</span>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="ind-btn" style="border-color: var(--green); color: var(--green);" onclick="saveParametersToPlc()">
+              💾 写入并同步到 PLC
+            </button>
+            <button class="ind-btn" onclick="resetDefaultParameters()">
+              ↺ 恢复出厂默认值
+            </button>
+          </div>
+        </div>
+
+        <table class="param-table">
+          <thead>
+            <tr>
+              <th>轴名称</th>
+              <th>定位快速 (mm/s)</th>
+              <th>定位慢速 (mm/s)</th>
+              <th>手动速度 (mm/s)</th>
+              <th>加速度 (mm/s²)</th>
+              <th>减速度 (mm/s²)</th>
+              <th>负软限位 (mm)</th>
+              <th>正软限位 (mm)</th>
+              <th>待料位坐标 (mm)</th>
+              <th>位置标定</th>
+            </tr>
+          </thead>
+          <tbody id="paramsTableBody">
+            <!-- JS 渲染 4 轴参数 -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 6: 上位机读写与任务交互 (Host PC Tasks & Pallet Sync)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-conveyor">
+      <!-- 码垛机与上位机任务交互握手时序 -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>🔄 码垛机与上位机任务握手时序 (任务交互表 · 命令号 5 取料 / 15 放料)</span>
+            <span class="card-title-tag">PC发送命令请求 ➔ PLC回复命令请求</span>
+          </div>
+          <div>
+            <span class="status-badge online" id="pcHandshakeState">上位机在线心跳正常 (每秒置位1)</span>
+          </div>
+        </div>
+
+        <div class="conveyor-seq-diagram">
+          <div class="seq-step active" id="seqStep1">
+            <span class="led-dot green"></span>
+            <b>1. PC 发送命令请求</b>
+            <span style="font-size: 11px; color: var(--text-dim);">Cmd: 5(取料) / 15(放料)</span>
+          </div>
+          <div class="seq-arrow">➔</div>
+          <div class="seq-step" id="seqStep2">
+            <span class="led-dot"></span>
+            <b>2. PLC 校验并回复请求</b>
+            <span style="font-size: 11px; color: var(--text-dim);">校验坐标/垛号/吸盘数</span>
+          </div>
+          <div class="seq-arrow">➔</div>
+          <div class="seq-step" id="seqStep3">
+            <span class="led-dot"></span>
+            <b>3. 机械手执行取/放</b>
+            <span style="font-size: 11px; color: var(--text-dim);">吸盘吸附 / 破空释放</span>
+          </div>
+          <div class="seq-arrow">➔</div>
+          <div class="seq-step" id="seqStep4">
+            <span class="led-dot"></span>
+            <b>4. PLC 回复任务状态</b>
+            <span style="font-size: 11px; color: var(--text-dim);">10(取料完成) / 20(放料完成)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 上位机任务交互仿真面板 -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>💻 上位机 (PC) 与 PLC 任务交互模拟</span>
+            <span class="card-title-tag">任务交互表点位验证</span>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="ind-btn" onclick="simulateTask(5)">模拟下发取料任务 (Cmd: 5)</button>
+            <button class="ind-btn" onclick="simulateTask(15)">模拟下发放料任务 (Cmd: 15)</button>
+            <button class="ind-btn" style="border-color: var(--amber); color: var(--amber);" onclick="simulateTaskError(120)">模拟坐标错误 (120)</button>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+          <!-- 发送区 -->
+          <div style="background: var(--bg-dark); padding: 14px; border-radius: 6px; border: 1px solid var(--border-main);">
+            <div style="font-size: 14px; font-weight: 700; color: var(--cyan); margin-bottom: 10px;">
+              PC 命令发送区 (上位机 ➔ PLC)
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-family: var(--font-mono);">
+              <div>PC发送命令请求: <b id="pcReqVal" style="color: #fff;">0 (False)</b></div>
+              <div>PC发送命令号: <b id="pcCmdVal" style="color: var(--cyan);">0 (空闲)</b></div>
+              <div>发送箱号: <span id="pcBoxVal" style="color: #cbd5e1;">BOX-20260907-0042</span></div>
+              <div>发送垛编号: <span id="pcPalletVal" style="color: #cbd5e1;">A101</span></div>
+              <div>目标层/行/列: <span id="pcGridVal" style="color: #cbd5e1;">层: 3 | 行: 2 | 列: 1</span></div>
+              <div>发送吸盘数量: <span id="pcCupsVal" style="color: #cbd5e1;">2 (开2个吸盘)</span></div>
+              <div>目标位坐标: <span id="pcCoordVal" style="color: #cbd5e1;">X:1250, Y:800, Z:650, R:90</span></div>
+            </div>
+          </div>
+
+          <!-- 回复区 -->
+          <div style="background: var(--bg-dark); padding: 14px; border-radius: 6px; border: 1px solid var(--border-main);">
+            <div style="font-size: 14px; font-weight: 700; color: var(--green); margin-bottom: 10px;">
+              PLC 命令回复区 (PLC ➔ 上位机)
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-family: var(--font-mono);">
+              <div>PLC回复命令请求: <b id="plcReqVal" style="color: #fff;">0 (False)</b></div>
+              <div>PLC回复命令号: <b id="plcCmdVal" style="color: var(--green);">0 (空)</b></div>
+              <div>PLC回复任务状态: <b id="plcTaskStatusVal" style="color: #cbd5e1;">0 (空)</b></div>
+              <div>PLC反馈错误代码: <b id="plcErrorVal" style="color: var(--green);">0 (正常无错误)</b></div>
+              <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">
+                * 支持14种错误代码（100已取料需放料, 120取料位坐标错误, 150垛编号错误, 200目标垛离线等）
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 7: 报警中心与事件弹窗 (Alarm Center & Popup)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-alarms">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>⚠️ 停机与警告报警监视中心</span>
+            <span class="card-title-tag">Array[0..100] of Bool</span>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="ind-btn" style="border-color: var(--red); color: var(--red);" onclick="triggerSimAlarm('ALM-03', 'X轴碰触正软限位停机报警')">
+              注入停机报警并弹出确认框
+            </button>
+            <button class="ind-btn" onclick="clearAllAlarms()">清除全部告警</button>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+          <div>
+            <div style="font-size: 14px; font-weight: 700; color: var(--red); margin-bottom: 10px;">
+              🛑 严重停机报警列表 (Stop Alarms)
+            </div>
+            <div id="stopAlarmList" style="display: flex; flex-direction: column; gap: 8px;">
+              <!-- JS 渲染 -->
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size: 14px; font-weight: 700; color: var(--amber); margin-bottom: 10px;">
+              ⚡ 运行警告与提示 (Warning Alarms)
+            </div>
+            <div id="warningAlarmList" style="display: flex; flex-direction: column; gap: 8px;">
+              <!-- JS 渲染 -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------------------------------
+         TAB 8: 现场仿真与故障注入 (Simulation Panel)
+         ------------------------------------------------------------------------ -->
+    <div class="tab-pane" id="pane-sim">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>🎮 虚拟 PLC 运行时控制台与现场故障注入器</span>
+            <span class="card-title-tag">HMI 独立仿真引擎</span>
+          </div>
+        </div>
+
+        <p style="font-size: 13px; color: var(--text-muted); line-height: 1.6; margin-bottom: 16px;">
+          本 HTML 原型内置 100ms 伺服运动学积分器、气动压力响应模拟与 1s PLC 心跳循环。无需连接真实 PLC 即可全真演练长按点动、软限位防冲、气压建立与报警弹窗。
+        </p>
+
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px;">
+          <button class="ind-btn" onclick="injectFault('estop')">注入: 急停按钮被按下 (%I0.2)</button>
+          <button class="ind-btn" onclick="injectFault('door')">注入: 安全连锁断开 (%I0.4)</button>
+          <button class="ind-btn" onclick="injectFault('cam')">注入: 相机检测异常报警 (%I0.5)</button>
+          <button class="ind-btn" onclick="injectFault('pallet_lost')">注入: A101 托盘感应脱落 (%I1.6)</button>
+          <button class="ind-btn" onclick="injectFault('air_low')">注入: 主气路欠压故障</button>
+          <button class="ind-btn" onclick="injectFault('soft_limit')">注入: 机械手超程报警</button>
+          <button class="ind-btn" style="border-color: var(--green); color: var(--green);" onclick="injectFault('recover')">一键恢复所有正常状态</button>
+        </div>
+
+        <div>
+          <div style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 8px;">
+            📜 实时 PLC 交互事件流 (Event Journal):
+          </div>
+          <div class="log-stream" id="logConsole">
+            <!-- 日志动态插入 -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ==========================================================================
+       4. 模态弹窗系统 (Modals)
+       ========================================================================== -->
+  <!-- 报警确认弹窗 (PLC 变量: A/B区报警弹窗是按钮 / 否按钮) -->
+  <div class="modal-overlay" id="alarmModalOverlay">
+    <div class="modal-box alarm-box">
+      <div class="modal-title" style="color: var(--red);">
+        <span>⚠</span>
+        <span id="alarmModalTitle">PLC 严重故障停机报警</span>
+      </div>
+      <div class="modal-body" id="alarmModalMsg">
+        检测到 X 轴触碰正软限位或伺服驱动报警。设备已触发停机互锁保护，请排查现场安全条件后确认。
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn secondary" onclick="respondAlarmModal(false)">
+          否 / 暂缓复位 (否按钮)
+        </button>
+        <button class="modal-btn primary" onclick="respondAlarmModal(true)">
+          是 / 确认并复位 (是按钮)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 位置标定确认弹窗 -->
+  <div class="modal-overlay" id="homingModalOverlay">
+    <div class="modal-box">
+      <div class="modal-title" style="color: var(--cyan);">
+        <span>🎯 轴机械原点位置标定确认</span>
+      </div>
+      <div class="modal-body" id="homingModalMsg">
+        即将把当前轴机械物理位置标定为预设坐标。标定将影响后续所有绝对定位基准，请确保机械手当前处于规定示教位！
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn secondary" onclick="closeHomingModal()">取消</button>
+        <button class="modal-btn" style="background: var(--cyan); border-color: var(--cyan); color: #000; font-weight: 800;" onclick="confirmHoming()">
+          确认标定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 清托确认弹窗 -->
+  <div class="modal-overlay" id="clearPalletModalOverlay">
+    <div class="modal-box">
+      <div class="modal-title" style="color: var(--amber);">
+        <span>📦 人工清托指令确认</span>
+      </div>
+      <div class="modal-body" id="clearPalletModalMsg">
+        即将对工位执行清托指令，清空已码层/行/列计数并将垛状态重置为待上托。是否继续？
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn secondary" onclick="closeClearPalletModal()">取消</button>
+        <button class="modal-btn" style="background: var(--amber); border-color: var(--amber); color: #000; font-weight: 800;" onclick="confirmClearPallet()">
+          确认清托
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       5. 底部状态栏 (HMI Footer)
+       ========================================================================== -->
+  <footer class="hmi-footer">
+    <div>
+      DOMEC AUTOMATION SYSTEM · DEPALLETIZING &amp; PALLETIZING SYSTEM (DPS) · RUNTIME: SIM-ACTIVE
+    </div>
+    <div style="display: flex; gap: 20px;">
+      <span>通信周期: 1000ms</span>
+      <span>伺服周期: 100ms</span>
+      <span>HMI 协议: MODBUS-TCP / PROFINET</span>
+    </div>
+  </footer>
+
+  <!-- ==========================================================================
+       6. 交互逻辑与虚拟 PLC 仿真引擎 (JavaScript)
+       ========================================================================== -->
+  <script>
+    // 注入提取的原始点位表全集
+    const RAW_IO_POINTS = {"A_IN": [{"name": "A区启动按钮", "addr": "%I0.0"}, {"name": "A区停止按钮", "addr": "%I0.1"}, {"name": "A区急停按钮", "addr": "%I0.2"}, {"name": "A区报警复位", "addr": "%I0.3"}, {"name": "A区连锁输入", "addr": "%I0.4"}, {"name": "A区相机检测报警", "addr": "%I0.5"}, {"name": "A区输入备用1", "addr": "%I0.6"}, {"name": "A区输入备用2", "addr": "%I0.7"}, {"name": "A区输入备用3", "addr": "%I1.0"}, {"name": "A区取料感应", "addr": "%I1.1"}, {"name": "A区取料下压感应1", "addr": "%I1.2"}, {"name": "A区取料下压感应2", "addr": "%I1.3"}, {"name": "A101确认按钮", "addr": "%I1.4"}, {"name": "A101清托按钮", "addr": "%I1.5"}, {"name": "A101托盘感应", "addr": "%I1.6"}, {"name": "A区输入备用4", "addr": "%I1.7"}, {"name": "A102确认按钮", "addr": "%I2.0"}, {"name": "A102清托按钮", "addr": "%I2.1"}, {"name": "A102托盘感应", "addr": "%I2.2"}, {"name": "A区输入备用5", "addr": "%I2.3"}, {"name": "A103确认按钮", "addr": "%I2.4"}, {"name": "A103清托按钮", "addr": "%I2.5"}, {"name": "A103托盘感应", "addr": "%I2.6"}, {"name": "A区输入备用6", "addr": "%I2.7"}, {"name": "A104确认按钮", "addr": "%I3.0"}, {"name": "A104清托按钮", "addr": "%I3.1"}, {"name": "A104托盘感应", "addr": "%I3.2"}, {"name": "A区输入备用7", "addr": "%I3.3"}, {"name": "A105确认按钮", "addr": "%I3.4"}, {"name": "A105清托按钮", "addr": "%I3.5"}, {"name": "A105托盘感应", "addr": "%I3.6"}, {"name": "A区输入备用8", "addr": "%I3.7"}, {"name": "A106确认按钮", "addr": "%I4.0"}, {"name": "A106清托按钮", "addr": "%I4.1"}, {"name": "A106托盘感应", "addr": "%I4.2"}, {"name": "A区输入备用9", "addr": "%I4.3"}, {"name": "A107确认按钮", "addr": "%I4.4"}, {"name": "A107清托按钮", "addr": "%I4.5"}, {"name": "A107托盘感应", "addr": "%I4.6"}, {"name": "A区输入备用10", "addr": "%I4.7"}, {"name": "A108确认按钮", "addr": "%I5.0"}, {"name": "A108清托按钮", "addr": "%I5.1"}, {"name": "A108托盘感应", "addr": "%I5.2"}, {"name": "A区输入备用11", "addr": "%I5.3"}, {"name": "A109确认按钮", "addr": "%I5.4"}, {"name": "A109清托按钮", "addr": "%I5.5"}, {"name": "A109托盘感应", "addr": "%I5.6"}, {"name": "A区输入备用12", "addr": "%I5.7"}, {"name": "A110确认按钮", "addr": "%I6.0"}, {"name": "A110清托按钮", "addr": "%I6.1"}, {"name": "A110托盘感应", "addr": "%I6.2"}, {"name": "A区输入备用13", "addr": "%I6.3"}, {"name": "A区输入备用14", "addr": "%I6.4"}, {"name": "A区输入备用15", "addr": "%I6.5"}, {"name": "A区输入备用16", "addr": "%I6.6"}, {"name": "A区输入备用17", "addr": "%I6.7"}, {"name": "A区输入备用18", "addr": "%I7.0"}, {"name": "A区输入备用19", "addr": "%I7.1"}, {"name": "A区输入备用20", "addr": "%I7.2"}, {"name": "A区输入备用21", "addr": "%I7.3"}, {"name": "A区输入备用22", "addr": "%I7.4"}, {"name": "A区输入备用23", "addr": "%I7.5"}, {"name": "A区输入备用24", "addr": "%I7.6"}, {"name": "A区输入备用25", "addr": "%I7.7"}, {"name": "名称", "addr": "地址"}], "A_OUT": [{"name": "A区绿灯", "addr": "%Q0.0"}, {"name": "A区黄灯", "addr": "%Q0.1"}, {"name": "A区红灯", "addr": "%Q0.2"}, {"name": "A区连蜂鸣器", "addr": "%Q0.3"}, {"name": "A区连锁输出", "addr": "%Q0.4"}, {"name": "A区输出备用1", "addr": "%Q0.5"}, {"name": "A区输出备用2", "addr": "%Q0.6"}, {"name": "A区输出备用3", "addr": "%Q0.7"}, {"name": "A101绿灯", "addr": "%Q1.0"}, {"name": "A101红灯", "addr": "%Q1.1"}, {"name": "A101蜂鸣器", "addr": "%Q1.2"}, {"name": "A101按钮绿灯", "addr": "%Q1.3"}, {"name": "A102绿灯", "addr": "%Q1.4"}, {"name": "A102红灯", "addr": "%Q1.5"}, {"name": "A102蜂鸣器", "addr": "%Q1.6"}, {"name": "A102按钮绿灯", "addr": "%Q1.7"}, {"name": "A103绿灯", "addr": "%Q2.0"}, {"name": "A103红灯", "addr": "%Q2.1"}, {"name": "A103蜂鸣器", "addr": "%Q2.2"}, {"name": "A103按钮绿灯", "addr": "%Q2.3"}, {"name": "A104绿灯", "addr": "%Q2.4"}, {"name": "A104红灯", "addr": "%Q2.5"}, {"name": "A104蜂鸣器", "addr": "%Q2.6"}, {"name": "A104按钮绿灯", "addr": "%Q2.7"}, {"name": "A105绿灯", "addr": "%Q3.0"}, {"name": "A105红灯", "addr": "%Q3.1"}, {"name": "A105蜂鸣器", "addr": "%Q3.2"}, {"name": "A105按钮绿灯", "addr": "%Q3.3"}, {"name": "A106绿灯", "addr": "%Q3.4"}, {"name": "A106红灯", "addr": "%Q3.5"}, {"name": "A106蜂鸣器", "addr": "%Q3.6"}, {"name": "A106按钮绿灯", "addr": "%Q3.7"}, {"name": "A107绿灯", "addr": "%Q4.0"}, {"name": "A107红灯", "addr": "%Q4.1"}, {"name": "A107蜂鸣器", "addr": "%Q4.2"}, {"name": "A107按钮绿灯", "addr": "%Q4.3"}, {"name": "A108绿灯", "addr": "%Q4.4"}, {"name": "A108红灯", "addr": "%Q4.5"}, {"name": "A108蜂鸣器", "addr": "%Q4.6"}, {"name": "A108按钮绿灯", "addr": "%Q4.7"}, {"name": "A109绿灯", "addr": "%Q5.0"}, {"name": "A109红灯", "addr": "%Q5.1"}, {"name": "A109蜂鸣器", "addr": "%Q5.2"}, {"name": "A109按钮绿灯", "addr": "%Q5.3"}, {"name": "A110绿灯", "addr": "%Q5.4"}, {"name": "A110红灯", "addr": "%Q5.5"}, {"name": "A110蜂鸣器", "addr": "%Q5.6"}, {"name": "A110按钮绿灯", "addr": "%Q5.7"}, {"name": "机械手A吸盘1真空", "addr": "%Q6.0"}, {"name": "机械手A吸盘1破真空", "addr": "%Q6.1"}, {"name": "机械手A吸盘2真空", "addr": "%Q6.2"}, {"name": "机械手A吸盘2破真空", "addr": "%Q6.3"}, {"name": "机械手A吸盘3真空", "addr": "%Q6.4"}, {"name": "机械手A吸盘3破真空", "addr": "%Q6.5"}, {"name": "A区输出备用4", "addr": "%Q6.6"}, {"name": "A区输出备用5", "addr": "%Q6.7"}, {"name": "A区输出备用6", "addr": "%Q7.0"}, {"name": "A区输出备用7", "addr": "%Q7.1"}, {"name": "A区输出备用8", "addr": "%Q7.2"}, {"name": "A区输出备用9", "addr": "%Q7.3"}, {"name": "A区输出备用10", "addr": "%Q7.4"}, {"name": "A区输出备用11", "addr": "%Q7.5"}, {"name": "A区输出备用12", "addr": "%Q7.6"}, {"name": "A区输出备用13", "addr": "%Q7.7"}, {"name": "名称", "addr": "地址"}], "B_IN": [{"name": "B区启动按钮", "addr": "%I10.0"}, {"name": "B区停止按钮", "addr": "%I10.1"}, {"name": "B区急停按钮", "addr": "%I10.2"}, {"name": "B区报警复位", "addr": "%I10.3"}, {"name": "B区连锁输入", "addr": "%I10.4"}, {"name": "B区相机检测报警", "addr": "%I10.5"}, {"name": "B区输入备用1", "addr": "%I10.6"}, {"name": "B区输入备用2", "addr": "%I10.7"}, {"name": "B区输入备用3", "addr": "%I11.0"}, {"name": "B区取料感应", "addr": "%I11.1"}, {"name": "B区取料下压感应1", "addr": "%I11.2"}, {"name": "B区取料下压感应2", "addr": "%I11.3"}, {"name": "B101确认按钮", "addr": "%I11.4"}, {"name": "B101清托按钮", "addr": "%I11.5"}, {"name": "B101托盘感应", "addr": "%I11.6"}, {"name": "B区输入备用4", "addr": "%I11.7"}, {"name": "B102确认按钮", "addr": "%I12.0"}, {"name": "B102清托按钮", "addr": "%I12.1"}, {"name": "B102托盘感应", "addr": "%I12.2"}, {"name": "B区输入备用5", "addr": "%I12.3"}, {"name": "B103确认按钮", "addr": "%I12.4"}, {"name": "B103清托按钮", "addr": "%I12.5"}, {"name": "B103托盘感应", "addr": "%I12.6"}, {"name": "B区输入备用6", "addr": "%I12.7"}, {"name": "B104确认按钮", "addr": "%I13.0"}, {"name": "B104清托按钮", "addr": "%I13.1"}, {"name": "B104托盘感应", "addr": "%I13.2"}, {"name": "B区输入备用7", "addr": "%I13.3"}, {"name": "B105确认按钮", "addr": "%I13.4"}, {"name": "B105清托按钮", "addr": "%I13.5"}, {"name": "B105托盘感应", "addr": "%I13.6"}, {"name": "B区输入备用8", "addr": "%I13.7"}, {"name": "B106确认按钮", "addr": "%I14.0"}, {"name": "B106清托按钮", "addr": "%I14.1"}, {"name": "B106托盘感应", "addr": "%I14.2"}, {"name": "B区输入备用9", "addr": "%I14.3"}, {"name": "B107确认按钮", "addr": "%I14.4"}, {"name": "B107清托按钮", "addr": "%I14.5"}, {"name": "B107托盘感应", "addr": "%I14.6"}, {"name": "B区输入备用10", "addr": "%I14.7"}, {"name": "B108确认按钮", "addr": "%I15.0"}, {"name": "B108清托按钮", "addr": "%I15.1"}, {"name": "B108托盘感应", "addr": "%I15.2"}, {"name": "B区输入备用11", "addr": "%I15.3"}, {"name": "B109确认按钮", "addr": "%I15.4"}, {"name": "B109清托按钮", "addr": "%I15.5"}, {"name": "B109托盘感应", "addr": "%I15.6"}, {"name": "B区输入备用12", "addr": "%I15.7"}, {"name": "B110确认按钮", "addr": "%I16.0"}, {"name": "B110清托按钮", "addr": "%I16.1"}, {"name": "B110托盘感应", "addr": "%I16.2"}, {"name": "B区输入备用13", "addr": "%I16.3"}, {"name": "B区输入备用14", "addr": "%I16.4"}, {"name": "B区输入备用15", "addr": "%I16.5"}, {"name": "B区输入备用16", "addr": "%I16.6"}, {"name": "B区输入备用17", "addr": "%I16.7"}, {"name": "B区输入备用18", "addr": "%I17.0"}, {"name": "B区输入备用19", "addr": "%I17.1"}, {"name": "B区输入备用20", "addr": "%I17.2"}, {"name": "B区输入备用21", "addr": "%I17.3"}, {"name": "B区输入备用22", "addr": "%I17.4"}, {"name": "B区输入备用23", "addr": "%I17.5"}, {"name": "B区输入备用24", "addr": "%I17.6"}, {"name": "B区输入备用25", "addr": "%I17.7"}], "B_OUT": [{"name": "B区绿灯", "addr": "%Q10.0"}, {"name": "B区黄灯", "addr": "%Q10.1"}, {"name": "B区红灯", "addr": "%Q10.2"}, {"name": "B区连蜂鸣器", "addr": "%Q10.3"}, {"name": "B区连锁输出", "addr": "%Q10.4"}, {"name": "B区输出备用1", "addr": "%Q10.5"}, {"name": "B区输出备用2", "addr": "%Q10.6"}, {"name": "B区输出备用3", "addr": "%Q10.7"}, {"name": "B101绿灯", "addr": "%Q11.0"}, {"name": "B101红灯", "addr": "%Q11.1"}, {"name": "B101蜂鸣器", "addr": "%Q11.2"}, {"name": "B101按钮绿灯", "addr": "%Q11.3"}, {"name": "B102绿灯", "addr": "%Q11.4"}, {"name": "B102红灯", "addr": "%Q11.5"}, {"name": "B102蜂鸣器", "addr": "%Q11.6"}, {"name": "B102按钮绿灯", "addr": "%Q11.7"}, {"name": "B103绿灯", "addr": "%Q12.0"}, {"name": "B103红灯", "addr": "%Q12.1"}, {"name": "B103蜂鸣器", "addr": "%Q12.2"}, {"name": "B103按钮绿灯", "addr": "%Q12.3"}, {"name": "B104绿灯", "addr": "%Q12.4"}, {"name": "B104红灯", "addr": "%Q12.5"}, {"name": "B104蜂鸣器", "addr": "%Q12.6"}, {"name": "B104按钮绿灯", "addr": "%Q12.7"}, {"name": "B105绿灯", "addr": "%Q13.0"}, {"name": "B105红灯", "addr": "%Q13.1"}, {"name": "B105蜂鸣器", "addr": "%Q13.2"}, {"name": "B105按钮绿灯", "addr": "%Q13.3"}, {"name": "B106绿灯", "addr": "%Q13.4"}, {"name": "B106红灯", "addr": "%Q13.5"}, {"name": "B106蜂鸣器", "addr": "%Q13.6"}, {"name": "B106按钮绿灯", "addr": "%Q13.7"}, {"name": "B107绿灯", "addr": "%Q14.0"}, {"name": "B107红灯", "addr": "%Q14.1"}, {"name": "B107蜂鸣器", "addr": "%Q14.2"}, {"name": "B107按钮绿灯", "addr": "%Q14.3"}, {"name": "B108绿灯", "addr": "%Q14.4"}, {"name": "B108红灯", "addr": "%Q14.5"}, {"name": "B108蜂鸣器", "addr": "%Q14.6"}, {"name": "B108按钮绿灯", "addr": "%Q14.7"}, {"name": "B109绿灯", "addr": "%Q15.0"}, {"name": "B109红灯", "addr": "%Q15.1"}, {"name": "B109蜂鸣器", "addr": "%Q15.2"}, {"name": "B109按钮绿灯", "addr": "%Q15.3"}, {"name": "B110绿灯", "addr": "%Q15.4"}, {"name": "B110红灯", "addr": "%Q15.5"}, {"name": "B110蜂鸣器", "addr": "%Q15.6"}, {"name": "B110按钮绿灯", "addr": "%Q15.7"}, {"name": "机械手B吸盘1真空", "addr": "%Q16.0"}, {"name": "机械手B吸盘破1真空", "addr": "%Q16.1"}, {"name": "机械手B吸盘2真空", "addr": "%Q16.2"}, {"name": "机械手B吸盘破2真空", "addr": "%Q16.3"}, {"name": "机械手B吸盘3真空", "addr": "%Q16.4"}, {"name": "机械手B吸盘破3真空", "addr": "%Q16.5"}, {"name": "B区输出备用4", "addr": "%Q16.6"}, {"name": "B区输出备用5", "addr": "%Q16.7"}, {"name": "B区输出备用6", "addr": "%Q17.0"}, {"name": "B区输出备用7", "addr": "%Q17.1"}, {"name": "B区输出备用8", "addr": "%Q17.2"}, {"name": "B区输出备用9", "addr": "%Q17.3"}, {"name": "B区输出备用10", "addr": "%Q17.4"}, {"name": "B区输出备用11", "addr": "%Q17.5"}, {"name": "B区输出备用12", "addr": "%Q17.6"}, {"name": "B区输出备用13", "addr": "%Q17.7"}]};
+
+    /* --------------------------------------------------------------------------
+       PLC 状态与数据模型 (A区与B区双域)
+       -------------------------------------------------------------------------- */
+    const plcData = {
+      currentZone: 'A',
+      heartbeatWord: 1200,
+      servoEnabled: { A: false, B: false },
+      jogModeInching: { A: false, B: false },
+      inchingStep: { A: 1.0, B: 1.0 },
+      
+      // 机械手四轴物理状态
+      axes: {
+        A: {
+          X: { name: 'X1轴', type: '主行走轴', pos: 150.00, target: 1200.00, wait: 100.00, posLimit: 2500.00, negLimit: 0.00, fastSpd: 1500, slowSpd: 200, jogSpd: 500, acc: 2000, dec: 2000, isHomed: true, moving: 0 },
+          Y: { name: 'Y1轴', type: '横移出叉轴', pos: 200.00, target: 800.00, wait: 100.00, posLimit: 1600.00, negLimit: 0.00, fastSpd: 1200, slowSpd: 150, jogSpd: 400, acc: 1800, dec: 1800, isHomed: true, moving: 0 },
+          Z: { name: 'Z1轴', type: '垂直升降轴', pos: 850.00, target: 650.00, wait: 850.00, posLimit: 1200.00, negLimit: 0.00, fastSpd: 800, slowSpd: 100, jogSpd: 300, acc: 1500, dec: 1500, isHomed: true, moving: 0 },
+          R: { name: 'R1轴', type: '转腕角度轴', pos: 0.00, target: 90.00, wait: 0.00, posLimit: 360.00, negLimit: -360.00, fastSpd: 360, slowSpd: 60, jogSpd: 180, acc: 720, dec: 720, isHomed: true, moving: 0 }
+        },
+        B: {
+          X: { name: 'X2轴', type: '主行走轴', pos: 200.00, target: 1400.00, wait: 120.00, posLimit: 2500.00, negLimit: 0.00, fastSpd: 1500, slowSpd: 200, jogSpd: 500, acc: 2000, dec: 2000, isHomed: true, moving: 0 },
+          Y: { name: 'Y2轴', type: '横移出叉轴', pos: 150.00, target: 900.00, wait: 100.00, posLimit: 1600.00, negLimit: 0.00, fastSpd: 1200, slowSpd: 150, jogSpd: 400, acc: 1800, dec: 1800, isHomed: true, moving: 0 },
+          Z: { name: 'Z2轴', type: '垂直升降轴', pos: 850.00, target: 700.00, wait: 850.00, posLimit: 1200.00, negLimit: 0.00, fastSpd: 800, slowSpd: 100, jogSpd: 300, acc: 1500, dec: 1500, isHomed: true, moving: 0 },
+          R: { name: 'R2轴', type: '转腕角度轴', pos: 0.00, target: 0.00, wait: 0.00, posLimit: 360.00, negLimit: -360.00, fastSpd: 360, slowSpd: 60, jogSpd: 180, acc: 720, dec: 720, isHomed: true, moving: 0 }
+        }
+      },
+
+      // 气动吸盘夹爪 (3组)
+      grippers: {
+        A: [
+          { id: 1, name: '吸盘1', vacOn: false, blowOn: false, pressure: 0, sensorOk: false },
+          { id: 2, name: '吸盘2', vacOn: false, blowOn: false, pressure: 0, sensorOk: false },
+          { id: 3, name: '吸盘3', vacOn: false, blowOn: false, pressure: 0, sensorOk: false }
+        ],
+        B: [
+          { id: 1, name: '吸盘1', vacOn: false, blowOn: false, pressure: 0, sensorOk: false },
+          { id: 2, name: '吸盘2', vacOn: false, blowOn: false, pressure: 0, sensorOk: false },
+          { id: 3, name: '吸盘3', vacOn: false, blowOn: false, pressure: 0, sensorOk: false }
+        ]
+      },
+
+      // 托盘垛位工位 (A区 A101~A110, B区 B101~B110)
+      stations: {
+        A: Array.from({ length: 10 }, (_, i) => ({
+          id: i === 9 ? 'A110' : `A10${i + 1}`,
+          index: i + 1,
+          palletInPlace: true,
+          palletCode: i === 9 ? 'P-A110-001' : `P-A10${i + 1}-001`,
+          status: i === 0 ? '码垛中' : (i === 1 ? '满垛待出' : '空托待上'),
+          currentBox: 'BOX-2026-A' + (i + 1),
+          totalLayers: 8, totalRows: 3, totalCols: 2,
+          curLayer: i === 0 ? 3 : (i === 1 ? 8 : 0),
+          curRow: i === 0 ? 2 : (i === 1 ? 3 : 0),
+          curCol: i === 0 ? 1 : (i === 1 ? 2 : 0),
+          lampGreen: i === 0,
+          lampRed: i === 1,
+          buzzer: false,
+          btnLamp: true,
+          isOffline: false
+        })),
+        B: Array.from({ length: 10 }, (_, i) => ({
+          id: i === 9 ? 'B110' : `B10${i + 1}`,
+          index: i + 11,
+          palletInPlace: true,
+          palletCode: i === 9 ? 'P-B110-001' : `P-B10${i + 1}-001`,
+          status: i === 2 ? '码垛中' : '空托待上',
+          currentBox: 'BOX-2026-B' + (i + 1),
+          totalLayers: 8, totalRows: 3, totalCols: 2,
+          curLayer: i === 2 ? 1 : 0,
+          curRow: i === 2 ? 1 : 0,
+          curCol: i === 2 ? 1 : 0,
+          lampGreen: i === 2,
+          lampRed: false,
+          buzzer: false,
+          btnLamp: true,
+          isOffline: false
+        }))
+      },
+
+      // 安全信号与传感器
+      safety: {
+        estop: true,       // %I0.2 急停释放 (常闭触点闭合)
+        interlock: true,   // %I0.4 安全连锁闭合
+        camAlarm: false,   // %I0.5 相机检测报警
+        pickSensor: true,  // %I1.1 取料在位感应
+        pressSensor1: true,// %I1.2 取料下压1
+        pressSensor2: true // %I1.3 取料下压2
+      },
+
+      // 报警中心
+      alarms: [
+        // 初始无停机告警
+      ],
+
+      // I/O 强制列表
+      forcedOutputs: {}
+    };
+
+    /* --------------------------------------------------------------------------
+       系统时钟与 PLC 心跳定时器 (1000ms 周期)
+       -------------------------------------------------------------------------- */
+    setInterval(() => {
+      // 更新时间
+      const now = new Date();
+      document.getElementById('currentTimeDisplay').innerText = now.toLocaleString('zh-CN', { hour12: false });
+      
+      // 更新 PLC 通信状态字递增 (%MW2500 / %MW5300)
+      plcData.heartbeatWord = (plcData.heartbeatWord + 1) % 65535;
+      const addr = plcData.currentZone === 'A' ? '%MW2500' : '%MW2520';
+      document.getElementById('hbWordDisplay').innerText = `${addr}: ${plcData.heartbeatWord}`;
+    }, 1000);
+
+    /* --------------------------------------------------------------------------
+       物理运动学积分仿真循环 (100ms 周期)
+       -------------------------------------------------------------------------- */
+    let jogHoldInterval = null;
+
+    setInterval(() => {
+      const zone = plcData.currentZone;
+      const axes = plcData.axes[zone];
+      const isEnabled = plcData.servoEnabled[zone];
+      
+      // 遍历各轴运动状态
+      for (const axisKey of ['X', 'Y', 'Z', 'R']) {
+        const ax = axes[axisKey];
+        if (ax.moving !== 0 && isEnabled && plcData.safety.estop && plcData.safety.interlock) {
+          // 速度增量 (每100ms)
+          const spd = ax.jogSpd; // mm/s
+          const delta = (spd * 0.1) * ax.moving;
+          let newPos = ax.pos + delta;
+          
+          // 软限位判断
+          if (newPos >= ax.posLimit) {
+            newPos = ax.posLimit;
+            ax.moving = 0;
+            logEvent('WARN', `${ax.name} 触碰正软限位 (${ax.posLimit} mm)，运动已停止`);
+          } else if (newPos <= ax.negLimit) {
+            newPos = ax.negLimit;
+            ax.moving = 0;
+            logEvent('WARN', `${ax.name} 触碰负软限位 (${ax.negLimit} mm)，运动已停止`);
+          }
+          ax.pos = Math.round(newPos * 100) / 100;
+          updateAxisCardUI(axisKey);
+        }
+      }
+
+      // 气动吸盘压力动态仿真
+      const grippers = plcData.grippers[zone];
+      for (const g of grippers) {
+        if (g.vacOn) {
+          // 负压建立至 -85 kPa
+          if (g.pressure > -85) g.pressure = Math.max(-85, g.pressure - 15);
+          g.sensorOk = g.pressure <= -60;
+        } else if (g.blowOn) {
+          // 破空中微正压
+          g.pressure = 5;
+          g.sensorOk = false;
+        } else {
+          // 常压归零
+          if (g.pressure < 0) g.pressure = Math.min(0, g.pressure + 20);
+          else if (g.pressure > 0) g.pressure = Math.max(0, g.pressure - 5);
+          g.sensorOk = false;
+        }
+      }
+      renderVacuumUI();
+
+      // Z 轴安全互锁检查
+      const zPos = axes.Z.pos;
+      const zAlert = document.getElementById('zAxisInterlockAlert');
+      if (zPos < 500) {
+        zAlert.style.display = 'flex';
+      } else {
+        zAlert.style.display = 'none';
+      }
+    }, 100);
+
+    /* --------------------------------------------------------------------------
+       页面切换逻辑 (Tabs & Zone)
+       -------------------------------------------------------------------------- */
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      
+      const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+      if (targetBtn) targetBtn.classList.add('active');
+      
+      const targetPane = document.getElementById(`pane-${tabId}`);
+      if (targetPane) targetPane.classList.add('active');
+    }
+
+    function switchZone(zone) {
+      plcData.currentZone = zone;
+      document.getElementById('btnZoneA').classList.toggle('active', zone === 'A');
+      document.getElementById('btnZoneB').classList.toggle('active', zone === 'B');
+      document.getElementById('zoneALed').className = zone === 'A' ? 'led-dot green' : 'led-dot';
+      document.getElementById('zoneBLed').className = zone === 'B' ? 'led-dot green' : 'led-dot';
+
+      logEvent('SYS', `已切换至【${zone}区 · ${zone === 'A' ? '1号' : '2号'}机械手】维护台`);
+      refreshAllViews();
+    }
+
+    /* --------------------------------------------------------------------------
+       轴控与点动长按处理 (Hold to Jog)
+       -------------------------------------------------------------------------- */
+    function startJog(axisKey, direction) {
+      const zone = plcData.currentZone;
+      if (!plcData.servoEnabled[zone]) {
+        alert('安全门禁未满足：请先开启轴伺服使能！');
+        return;
+      }
+      if (!plcData.safety.estop || !plcData.safety.interlock) {
+        alert('安全回路未闭合：急停或安全连锁异常！');
+        return;
+      }
+
+      // 若处于寸动模式，则按步进距离移动
+      if (plcData.jogModeInching[zone]) {
+        stepInching(axisKey, direction);
+        return;
+      }
+
+      // 连续点动
+      plcData.axes[zone][axisKey].moving = direction;
+      updateAxisCardUI(axisKey);
+      logEvent('JOG', `${plcData.axes[zone][axisKey].name} 开始${direction > 0 ? '正转 (Jog+)' : '反转 (Jog-)'}`);
+    }
+
+    function stopJog(axisKey) {
+      const zone = plcData.currentZone;
+      if (plcData.axes[zone][axisKey].moving !== 0) {
+        plcData.axes[zone][axisKey].moving = 0;
+        updateAxisCardUI(axisKey);
+        logEvent('JOG', `${plcData.axes[zone][axisKey].name} 点动停止`);
+      }
+    }
+
+    function stepInching(axisKey, direction) {
+      const zone = plcData.currentZone;
+      const ax = plcData.axes[zone][axisKey];
+      const step = plcData.inchingStep[zone] * direction;
+      let newPos = Math.round((ax.pos + step) * 100) / 100;
+      if (newPos > ax.posLimit) newPos = ax.posLimit;
+      if (newPos < ax.negLimit) newPos = ax.negLimit;
+      ax.pos = newPos;
+      updateAxisCardUI(axisKey);
+      logEvent('INCH', `${ax.name} 寸动步进 ${step > 0 ? '+' : ''}${step} mm，当前位置: ${ax.pos}`);
+    }
+
+    function setJogMode(isInching) {
+      const zone = plcData.currentZone;
+      plcData.jogModeInching[zone] = isInching;
+      document.getElementById('modeContinuousBtn').classList.toggle('active', !isInching);
+      document.getElementById('modeInchingBtn').classList.toggle('active', isInching);
+      document.getElementById('inchStepOptions').style.display = isInching ? 'inline-flex' : 'none';
+      logEvent('MODE', `点动模式切换为: ${isInching ? '寸动步进 (Inching)' : '连续点动 (Continuous)'}`);
+    }
+
+    function setInchingStep(stepVal) {
+      const zone = plcData.currentZone;
+      plcData.inchingStep[zone] = stepVal;
+      document.querySelectorAll('#inchStepOptions .step-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.innerText.includes(`${stepVal}`));
+      });
+      logEvent('MODE', `寸动步长设定为: ${stepVal} mm`);
+    }
+
+    function toggleServoEnable() {
+      const zone = plcData.currentZone;
+      if (!plcData.safety.estop) {
+        alert('急停回路断开，禁止使能伺服！');
+        return;
+      }
+      plcData.servoEnabled[zone] = !plcData.servoEnabled[zone];
+      const enabled = plcData.servoEnabled[zone];
+      
+      const btn = document.getElementById('btnServoEnable');
+      const led = document.getElementById('servoLed');
+      const label = document.getElementById('servoBtnLabel');
+      
+      btn.classList.toggle('active', enabled);
+      led.className = enabled ? 'led-dot green' : 'led-dot';
+      label.innerText = enabled ? `${zone}区轴伺服已使能` : `${zone}区轴使能未开启`;
+      
+      logEvent('SEC', `${zone}区轴伺服使能状态: ${enabled ? '【ON 已就绪】' : '【OFF 已切断】'}`);
+      renderAxisCards();
+    }
+
+    function fillCurrentAsTarget() {
+      const zone = plcData.currentZone;
+      const axes = plcData.axes[zone];
+      document.getElementById('mdiTargetX').value = axes.X.pos.toFixed(2);
+      document.getElementById('mdiTargetY').value = axes.Y.pos.toFixed(2);
+      document.getElementById('mdiTargetZ').value = axes.Z.pos.toFixed(2);
+      document.getElementById('mdiTargetR').value = axes.R.pos.toFixed(2);
+    }
+
+    function executeMdiMove() {
+      const zone = plcData.currentZone;
+      if (!plcData.servoEnabled[zone]) {
+        alert('请先开启轴伺服使能！');
+        return;
+      }
+      const tX = parseFloat(document.getElementById('mdiTargetX').value);
+      const tY = parseFloat(document.getElementById('mdiTargetY').value);
+      const tZ = parseFloat(document.getElementById('mdiTargetZ').value);
+      const tR = parseFloat(document.getElementById('mdiTargetR').value);
+
+      logEvent('MDI', `执行四轴绝对定位 ➔ X:${tX}, Y:${tY}, Z:${tZ}, R:${tR}`);
+      
+      // 简单平滑仿真
+      let count = 0;
+      const interval = setInterval(() => {
+        count++;
+        const axes = plcData.axes[zone];
+        axes.X.pos += (tX - axes.X.pos) * 0.2;
+        axes.Y.pos += (tY - axes.Y.pos) * 0.2;
+        axes.Z.pos += (tZ - axes.Z.pos) * 0.2;
+        axes.R.pos += (tR - axes.R.pos) * 0.2;
+        renderAxisCards();
+        if (count >= 15) {
+          axes.X.pos = tX; axes.Y.pos = tY; axes.Z.pos = tZ; axes.R.pos = tR;
+          renderAxisCards();
+          clearInterval(interval);
+          logEvent('MDI', `多轴绝对定位已顺利到位`);
+        }
+      }, 100);
+    }
+
+    function returnToWaitPosition() {
+      const zone = plcData.currentZone;
+      if (!plcData.servoEnabled[zone]) {
+        alert('请先开启轴伺服使能！');
+        return;
+      }
+      logEvent('HOME', `开始执行安全回待料位程序 (Z轴优先提升)...`);
+      const axes = plcData.axes[zone];
+      // 1. 先抬升 Z 轴
+      axes.Z.pos = axes.Z.wait;
+      renderAxisCards();
+      setTimeout(() => {
+        axes.X.pos = axes.X.wait;
+        axes.Y.pos = axes.Y.wait;
+        axes.R.pos = axes.R.wait;
+        renderAxisCards();
+        logEvent('HOME', `四轴均已就位于安全待料位`);
+      }, 500);
+    }
+
+    function stopAllAxes() {
+      const zone = plcData.currentZone;
+      for (const k of ['X', 'Y', 'Z', 'R']) {
+        plcData.axes[zone][k].moving = 0;
+      }
+      renderAxisCards();
+      logEvent('WARN', `已发送全轴紧急刹车停止`);
+    }
+
+    /* --------------------------------------------------------------------------
+       气动吸盘控制逻辑
+       -------------------------------------------------------------------------- */
+    function toggleVacuum(cupIdx) {
+      const zone = plcData.currentZone;
+      const g = plcData.grippers[zone][cupIdx];
+      g.vacOn = !g.vacOn;
+      if (g.vacOn) g.blowOn = false;
+      logEvent('VAC', `${zone}区机械手${g.name} 真空吸附: ${g.vacOn ? '【ON】' : '【OFF】'}`);
+      renderVacuumUI();
+    }
+
+    function triggerBlowOff(cupIdx) {
+      const zone = plcData.currentZone;
+      const g = plcData.grippers[zone][cupIdx];
+      g.vacOn = false;
+      g.blowOn = true;
+      logEvent('VAC', `${zone}区机械手${g.name} 破气吹气释放...`);
+      renderVacuumUI();
+      setTimeout(() => {
+        g.blowOn = false;
+        renderVacuumUI();
+      }, 600);
+    }
+
+    function batchVacuum(count) {
+      const zone = plcData.currentZone;
+      plcData.grippers[zone].forEach((g, idx) => {
+        g.vacOn = idx < count;
+        g.blowOn = false;
+      });
+      logEvent('VAC', `多吸盘组合: 启用前 ${count} 个吸盘抓取物料`);
+      renderVacuumUI();
+    }
+
+    function batchBlowOff() {
+      const zone = plcData.currentZone;
+      plcData.grippers[zone].forEach(g => {
+        g.vacOn = false;
+        g.blowOn = true;
+      });
+      logEvent('VAC', `执行全部吸盘破空释放物料`);
+      renderVacuumUI();
+      setTimeout(() => {
+        plcData.grippers[zone].forEach(g => g.blowOn = false);
+        renderVacuumUI();
+      }, 600);
+    }
+
+    /* --------------------------------------------------------------------------
+       垛位工位维护逻辑
+       -------------------------------------------------------------------------- */
+    let selectedClearStation = null;
+
+    function promptClearPallet(stId) {
+      selectedClearStation = stId;
+      document.getElementById('clearPalletModalMsg').innerText = `即将对工位【${stId}】发送人工清托信号（%I1.5），清空已码托盘计数并向调度系统回传清空确认。`;
+      document.getElementById('clearPalletModalOverlay').classList.add('active');
+    }
+
+    function closeClearPalletModal() {
+      document.getElementById('clearPalletModalOverlay').classList.remove('active');
+    }
+
+    function confirmClearPallet() {
+      closeClearPalletModal();
+      const zone = plcData.currentZone;
+      const st = plcData.stations[zone].find(s => s.id === selectedClearStation);
+      if (st) {
+        st.curLayer = 0; st.curRow = 0; st.curCol = 0;
+        st.status = '空托待上';
+        st.lampGreen = false; st.lampRed = false;
+        logEvent('PALLET', `工位【${st.id}】人工清托完成，垛位计数已归零`);
+        renderStationsUI();
+      }
+    }
+
+    function confirmPalletManual(stId) {
+      const zone = plcData.currentZone;
+      const st = plcData.stations[zone].find(s => s.id === stId);
+      if (st) {
+        st.palletInPlace = true;
+        st.status = '码垛中';
+        st.lampGreen = true;
+        logEvent('PALLET', `工位【${st.id}】人工确认信号已置位 (%I 确认按钮)`);
+        renderStationsUI();
+      }
+    }
+
+    function toggleStationOffline(stId) {
+      const zone = plcData.currentZone;
+      const st = plcData.stations[zone].find(s => s.id === stId);
+      if (st) {
+        st.isOffline = !st.isOffline;
+        st.status = st.isOffline ? '已离线' : '空托待上';
+        logEvent('PALLET', `工位【${st.id}】垛申请离线/在线状态: ${st.isOffline ? '离线' : '在线'}`);
+        renderStationsUI();
+      }
+    }
+
+    function batchPalletTest() {
+      const zone = plcData.currentZone;
+      plcData.stations[zone].forEach(s => {
+        s.lampGreen = true; s.lampRed = true; s.buzzer = true; s.btnLamp = true;
+      });
+      renderStationsUI();
+      logEvent('TEST', `全工位三色灯与蜂鸣器测试脉冲输出中...`);
+      setTimeout(() => {
+        plcData.stations[zone].forEach(s => {
+          s.lampGreen = false; s.lampRed = false; s.buzzer = false;
+        });
+        renderStationsUI();
+      }, 1500);
+    }
+
+    /* --------------------------------------------------------------------------
+       报警与弹窗逻辑 (PLC 报警弹窗是按钮 / 否按钮)
+       -------------------------------------------------------------------------- */
+    function triggerSimAlarm(code, msg) {
+      plcData.alarms.push({ code, msg, time: new Date().toLocaleTimeString() });
+      document.getElementById('alarmModalTitle').innerText = `🚨 PLC停机报警: ${code}`;
+      document.getElementById('alarmModalMsg').innerText = msg;
+      document.getElementById('alarmModalOverlay').classList.add('active');
+      logEvent('ALM', `[报警弹窗触发] ${code}: ${msg}`);
+      updateAlarmBadge();
+    }
+
+    function respondAlarmModal(isConfirm) {
+      document.getElementById('alarmModalOverlay').classList.remove('active');
+      const btnName = isConfirm ? '【报警弹窗是按钮】(确认并复位)' : '【报警弹窗否按钮】(暂缓排查)';
+      logEvent('ALM', `操作员响应了 PLC 弹窗: ${btnName}`);
+      if (isConfirm) {
+        plcData.alarms = [];
+        updateAlarmBadge();
+      }
+    }
+
+    function triggerEstop() {
+      plcData.safety.estop = !plcData.safety.estop;
+      const estop = plcData.safety.estop;
+      document.getElementById('estopLed').className = estop ? 'led-dot green' : 'led-dot red';
+      document.getElementById('secEstopInd').className = estop ? 'safety-indicator ok' : 'safety-indicator';
+      
+      if (!estop) {
+        // 切断使能
+        plcData.servoEnabled.A = false;
+        plcData.servoEnabled.B = false;
+        document.getElementById('btnServoEnable').classList.remove('active');
+        document.getElementById('servoLed').className = 'led-dot';
+        document.getElementById('servoBtnLabel').innerText = '急停断开 (轴使能强制切断)';
+        triggerSimAlarm('ALM-01', '硬件急停回路断开 (%I0.2)，伺服动力电源已切断！');
+      } else {
+        logEvent('SEC', '急停回路复位释放');
+      }
+    }
+
+    function triggerFlowReset() {
+      logEvent('CMD', `触发【${plcData.currentZone}区流程复位按钮】，当前动作步进序号已重置`);
+      alert(`已向 PLC 写入【${plcData.currentZone}区流程复位按钮】脉冲！`);
+    }
+
+    function triggerAlarmReset() {
+      plcData.alarms = [];
+      updateAlarmBadge();
+      logEvent('CMD', `触发【${plcData.currentZone}区报警复位 %I0.3】，告警标志已清空`);
+    }
+
+    function clearAllAlarms() {
+      plcData.alarms = [];
+      updateAlarmBadge();
+      logEvent('ALM', '清除全部告警标志');
+    }
+
+    function updateAlarmBadge() {
+      const b = document.getElementById('activeAlarmBadge');
+      b.innerText = `${plcData.alarms.length} 告警`;
+      b.className = plcData.alarms.length > 0 ? 'tab-badge alarm' : 'tab-badge';
+      renderAlarmsUI();
+    }
+
+    /* --------------------------------------------------------------------------
+       UI 渲染与刷新函数
+       -------------------------------------------------------------------------- */
+    function renderAxisCards() {
+      const zone = plcData.currentZone;
+      const axes = plcData.axes[zone];
+      const grid = document.getElementById('axisCardsGrid');
+      grid.innerHTML = '';
+
+      for (const [key, ax] of Object.entries(axes)) {
+        const isEnabled = plcData.servoEnabled[zone];
+        const isAtPosLimit = ax.pos >= ax.posLimit;
+        const isAtNegLimit = ax.pos <= ax.negLimit;
+        const pct = Math.min(100, Math.max(0, ((ax.pos - ax.negLimit) / (ax.posLimit - ax.negLimit)) * 100));
+        const waitPct = Math.min(100, Math.max(0, ((ax.wait - ax.negLimit) / (ax.posLimit - ax.negLimit)) * 100));
+        const unit = key === 'R' ? '°' : 'mm';
+
+        const card = document.createElement('div');
+        card.className = `axis-card ${ax.moving !== 0 ? 'is-moving' : ''}`;
+        card.id = `axisCard-${key}`;
+        
+        card.innerHTML = `
+          <div class="axis-card-head">
+            <div class="axis-name">
+              <span>${ax.name}</span>
+              <span style="font-size: 12px; color: var(--text-dim); font-weight: 400;">(${ax.type})</span>
+            </div>
+            <div class="axis-badges">
+              <span class="axis-badge ${isEnabled ? 'active' : ''}">${isEnabled ? '使能就绪' : '未使能'}</span>
+              <span class="axis-badge ${ax.isHomed ? 'active' : ''}">${ax.isHomed ? '标定就绪' : '未标定'}</span>
+            </div>
+          </div>
+
+          <div class="lcd-display">
+            <div class="lcd-sub">ACTUAL POSITION</div>
+            <div class="lcd-pos" id="posVal-${key}">${ax.pos.toFixed(2)}</div>
+            <div class="lcd-unit">${unit}</div>
+          </div>
+
+          <div class="limit-bar-wrapper">
+            <div class="limit-labels">
+              <span>负软限位: ${ax.negLimit}${unit}</span>
+              <span style="color: var(--amber);">待料位: ${ax.wait}${unit}</span>
+              <span>正软限位: ${ax.posLimit}${unit}</span>
+            </div>
+            <div class="limit-track">
+              <div class="limit-marker-wait" style="left: ${waitPct}%;"></div>
+              <div class="limit-cursor" id="cursor-${key}" style="left: ${pct}%;"></div>
+            </div>
+          </div>
+
+          <div class="jog-controls">
+            <button class="jog-btn" id="jogMinusBtn-${key}"
+              ${!isEnabled || isAtNegLimit ? 'disabled' : ''}
+              onmousedown="startJog('${key}', -1)" onmouseup="stopJog('${key}')" onmouseleave="stopJog('${key}')"
+              ontouchstart="startJog('${key}', -1)" ontouchend="stopJog('${key}')">
+              <span>◀ JOG - (反转)</span>
+              <span class="jog-subtext">${plcData.jogModeInching[zone] ? '寸动步进' : '长按动作 · 松手即停'}</span>
+            </button>
+
+            <button class="jog-btn" id="jogPlusBtn-${key}"
+              ${!isEnabled || isAtPosLimit ? 'disabled' : ''}
+              onmousedown="startJog('${key}', 1)" onmouseup="stopJog('${key}')" onmouseleave="stopJog('${key}')"
+              ontouchstart="startJog('${key}', 1)" ontouchend="stopJog('${key}')">
+              <span>JOG + (正转) ▶</span>
+              <span class="jog-subtext">${plcData.jogModeInching[zone] ? '寸动步进' : '长按动作 · 松手即停'}</span>
+            </button>
+          </div>
+
+          <div class="axis-actions">
+            <button class="ind-btn" onclick="openHomingModal('${key}')">🎯 位置标定</button>
+            <button class="ind-btn" onclick="stepInching('${key}', 1)">寸动单动</button>
+          </div>
+        `;
+        grid.appendChild(card);
+      }
+
+      // 更新 MDI 标签
+      document.getElementById('mdiLabelX').innerText = `${axes.X.name} 目标坐标 (mm):`;
+      document.getElementById('mdiLabelY').innerText = `${axes.Y.name} 目标坐标 (mm):`;
+      document.getElementById('mdiLabelZ').innerText = `${axes.Z.name} 目标坐标 (mm):`;
+      document.getElementById('mdiLabelR').innerText = `${axes.R.name} 目标坐标 (°):`;
+      document.getElementById('waitPosSummary').innerText = `待料位坐标：X=${axes.X.wait}, Y=${axes.Y.wait}, Z=${axes.Z.wait}, R=${axes.R.wait}`;
+    }
+
+    function updateAxisCardUI(key) {
+      const zone = plcData.currentZone;
+      const ax = plcData.axes[zone][key];
+      const posEl = document.getElementById(`posVal-${key}`);
+      const cursorEl = document.getElementById(`cursor-${key}`);
+      if (posEl) posEl.innerText = ax.pos.toFixed(2);
+      if (cursorEl) {
+        const pct = Math.min(100, Math.max(0, ((ax.pos - ax.negLimit) / (ax.posLimit - ax.negLimit)) * 100));
+        cursorEl.style.left = `${pct}%`;
+      }
+    }
+
+    function renderVacuumUI() {
+      const zone = plcData.currentZone;
+      const grippers = plcData.grippers[zone];
+      const grid = document.getElementById('vacuumGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+
+      grippers.forEach((g, idx) => {
+        const isGripping = g.vacOn && g.pressure <= -60;
+        const isBlowing = g.blowOn;
+        const qVacAddr = zone === 'A' ? `%Q6.${idx * 2}` : `%Q16.${idx * 2}`;
+        const qBlowAddr = zone === 'A' ? `%Q6.${idx * 2 + 1}` : `%Q16.${idx * 2 + 1}`;
+
+        const card = document.createElement('div');
+        card.className = 'cup-card';
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; width: 100%;">
+            <b style="font-size: 16px;">${g.name}</b>
+            <span class="axis-badge ${isGripping ? 'active' : ''}">${isGripping ? '真空到达' : '未吸附'}</span>
+          </div>
+
+          <div class="cup-visual ${isGripping ? 'gripping' : (isBlowing ? 'blowing' : '')}">
+            <div>
+              <div class="gauge-dial">${Math.round(g.pressure)}</div>
+              <div class="gauge-unit">kPa 负压</div>
+            </div>
+          </div>
+
+          <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-dim);">
+            真空点位: ${qVacAddr} | 破空点位: ${qBlowAddr}
+          </div>
+
+          <div class="cup-valves">
+            <button class="ind-btn btn-vac ${g.vacOn ? 'active' : ''}" onclick="toggleVacuum(${idx})">
+              ${g.vacOn ? '✓ 真空吸附中' : '开启真空'}
+            </button>
+            <button class="ind-btn btn-blow ${g.blowOn ? 'active' : ''}" onclick="triggerBlowOff(${idx})">
+              破空吹气
+            </button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+
+      // 传感器文本
+      const p1 = zone === 'A' ? '%I1.1' : '%I11.1';
+      const p2 = zone === 'A' ? '%I1.2' : '%I11.2';
+      const p3 = zone === 'A' ? '%I1.3' : '%I11.3';
+      document.getElementById('sensPickInPlaceLabel').innerText = `${zone}区取料感应 (${p1}): 物料在位`;
+      document.getElementById('sensPress1Label').innerText = `${zone}区取料下压感应1 (${p2}): 正常到位`;
+      document.getElementById('sensPress2Label').innerText = `${zone}区取料下压感应2 (${p3}): 正常到位`;
+    }
+
+    function renderStationsUI() {
+      const zone = plcData.currentZone;
+      const stations = plcData.stations[zone];
+      const grid = document.getElementById('stationsGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+
+      document.getElementById('palletsTitle').innerText = `📦 ${zone}区托盘工位维护台 (${stations[0].id} ~ ${stations[stations.length - 1].id})`;
+
+      stations.forEach(s => {
+        const card = document.createElement('div');
+        card.className = `station-card ${s.palletInPlace ? 'has-pallet' : ''}`;
+        card.innerHTML = `
+          <div class="station-head">
+            <div class="station-id">${s.id}</div>
+            <div class="station-lamp-bar" title="现场指示灯与蜂鸣器">
+              <span class="mini-lamp g ${s.lampGreen ? 'active' : ''}" title="绿灯"></span>
+              <span class="mini-lamp r ${s.lampRed ? 'active' : ''}" title="红灯"></span>
+              <span class="mini-lamp buzz ${s.buzzer ? 'active' : ''}" title="蜂鸣器"></span>
+              <span class="mini-lamp btn ${s.btnLamp ? 'active' : ''}" title="按钮指示灯"></span>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="axis-badge ${s.palletInPlace ? 'active' : ''}">${s.palletInPlace ? '托盘在位 (%I)' : '托盘缺位'}</span>
+            <span style="font-size: 12px; color: var(--cyan); font-weight: 600;">${s.status}</span>
+          </div>
+
+          <div class="station-metrics">
+            <div>垛编号: <b>${s.palletCode}</b></div>
+            <div>当前层/行/列: <b>${s.curLayer}/${s.totalLayers}层 · ${s.curRow}/${s.totalRows}行 · ${s.curCol}/${s.totalCols}列</b></div>
+          </div>
+
+          <div class="station-actions">
+            <button class="ind-btn" onclick="confirmPalletManual('${s.id}')">人工确认</button>
+            <button class="ind-btn" style="border-color: var(--amber); color: var(--amber);" onclick="promptClearPallet('${s.id}')">清托指令</button>
+            <button class="ind-btn" style="grid-column: span 2;" onclick="toggleStationOffline('${s.id}')">
+              ${s.isOffline ? '申请在线' : '申请离线'}
+            </button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    let currentIoFilter = 'all';
+
+    function setIoFilter(filterKey) {
+      currentIoFilter = filterKey;
+      document.querySelectorAll('.io-filters .step-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('onclick').includes(filterKey));
+      });
+      renderIoTableUI();
+    }
+
+    function filterIoTable() {
+      renderIoTableUI();
+    }
+
+    function renderIoTableUI() {
+      const zone = plcData.currentZone;
+      const inList = RAW_IO_POINTS[`${zone}_IN`] || [];
+      const outList = RAW_IO_POINTS[`${zone}_OUT`] || [];
+      const search = (document.getElementById('ioSearchInput')?.value || '').toLowerCase();
+      const tbody = document.getElementById('ioTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      let combined = [];
+      if (currentIoFilter === 'all' || currentIoFilter === 'in' || currentIoFilter === 'panel' || currentIoFilter === 'sensor' || currentIoFilter === 'station' || currentIoFilter === 'spare') {
+        combined.push(...inList.map(item => ({ ...item, kind: 'IN' })));
+      }
+      if (currentIoFilter === 'all' || currentIoFilter === 'out' || currentIoFilter === 'station' || currentIoFilter === 'valve' || currentIoFilter === 'spare') {
+        combined.push(...outList.map(item => ({ ...item, kind: 'OUT' })));
+      }
+
+      // 分类过滤
+      combined = combined.filter(item => {
+        if (currentIoFilter === 'panel') return item.name.includes('按钮') || item.name.includes('急停') || item.name.includes('复位') || item.name.includes('连锁');
+        if (currentIoFilter === 'sensor') return item.name.includes('感应') || item.name.includes('相机');
+        if (currentIoFilter === 'station') return item.name.includes('10') || item.name.includes('11') || item.name.includes('托盘') || item.name.includes('清托');
+        if (currentIoFilter === 'valve') return item.name.includes('吸盘') || item.name.includes('真空');
+        if (currentIoFilter === 'spare') return item.name.includes('备用');
+        return true;
+      });
+
+      // 文本搜索
+      if (search) {
+        combined = combined.filter(item => item.name.toLowerCase().includes(search) || item.addr.toLowerCase().includes(search));
+      }
+
+      combined.forEach(item => {
+        const isForced = plcData.forcedOutputs[item.addr] !== undefined;
+        let val = false;
+        if (isForced) {
+          val = plcData.forcedOutputs[item.addr];
+        } else {
+          // 模拟自然状态
+          if (item.name.includes('急停') || item.name.includes('连锁') || item.name.includes('感应')) val = true;
+        }
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="led-dot ${val ? 'green' : ''}"></span></td>
+          <td class="io-addr">${item.addr}</td>
+          <td><span style="font-size: 11px; padding: 2px 6px; border-radius: 3px; background: ${item.kind === 'IN' ? '#064e3b; color: #a7f3d0;' : '#1e3a8a; color: #bfdbfe;'}">${item.kind === 'IN' ? '数字输入' : '数字输出'}</span></td>
+          <td>${item.name} ${isForced ? '<span class="badge-forced">FORCED</span>' : ''}</td>
+          <td><b style="font-family: var(--font-mono); color: ${val ? 'var(--green)' : 'var(--text-dim)'}">${val ? '1 (TRUE)' : '0 (FALSE)'}</b></td>
+          <td style="text-align: center;">
+            ${item.kind === 'OUT' ? `
+              <button class="step-btn ${isForced ? 'active' : ''}" onclick="toggleForceOutput('${item.addr}')">
+                ${isForced ? '取消强制' : '强制置位'}
+              </button>
+            ` : '<span style="color: var(--text-dim); font-size: 11px;">监视只读</span>'}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function toggleForceOutput(addr) {
+      if (plcData.forcedOutputs[addr] !== undefined) {
+        delete plcData.forcedOutputs[addr];
+        logEvent('FORCE', `已解除点位 ${addr} 的现场强制驱动`);
+      } else {
+        plcData.forcedOutputs[addr] = true;
+        logEvent('FORCE', `[警告] 现场维护强制置位点位 ${addr} 为 HIGH`);
+      }
+      renderIoTableUI();
+    }
+
+    function renderParamsUI() {
+      const zone = plcData.currentZone;
+      const axes = plcData.axes[zone];
+      const tbody = document.getElementById('paramsTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      document.getElementById('paramsTitle').innerText = `⚙️ ${zone}区机械手四轴运动学参数与软限位配置`;
+
+      for (const [key, ax] of Object.entries(axes)) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><b style="color: #fff;">${ax.name}</b></td>
+          <td><input type="number" class="param-input" value="${ax.fastSpd}" id="p_fast_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.slowSpd}" id="p_slow_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.jogSpd}" id="p_jog_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.acc}" id="p_acc_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.dec}" id="p_dec_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.negLimit}" id="p_neg_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.posLimit}" id="p_pos_${key}"></td>
+          <td><input type="number" class="param-input" value="${ax.wait}" id="p_wait_${key}"></td>
+          <td><button class="step-btn" onclick="openHomingModal('${key}')">标定</button></td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function saveParametersToPlc() {
+      const zone = plcData.currentZone;
+      const axes = plcData.axes[zone];
+      for (const key of ['X', 'Y', 'Z', 'R']) {
+        axes[key].fastSpd = parseFloat(document.getElementById(`p_fast_${key}`).value);
+        axes[key].slowSpd = parseFloat(document.getElementById(`p_slow_${key}`).value);
+        axes[key].jogSpd = parseFloat(document.getElementById(`p_jog_${key}`).value);
+        axes[key].acc = parseFloat(document.getElementById(`p_acc_${key}`).value);
+        axes[key].dec = parseFloat(document.getElementById(`p_dec_${key}`).value);
+        axes[key].negLimit = parseFloat(document.getElementById(`p_neg_${key}`).value);
+        axes[key].posLimit = parseFloat(document.getElementById(`p_pos_${key}`).value);
+        axes[key].wait = parseFloat(document.getElementById(`p_wait_${key}`).value);
+      }
+      logEvent('PARAM', `已将${zone}区四轴运动参数成功写入 PLC 保持寄存器 (%MW)`);
+      alert(`已成功将四轴参数写入 PLC！`);
+      renderAxisCards();
+    }
+
+    function resetDefaultParameters() {
+      logEvent('PARAM', `恢复默认运动学出厂参数`);
+      renderParamsUI();
+    }
+
+    function renderAlarmsUI() {
+      const stopList = document.getElementById('stopAlarmList');
+      const warnList = document.getElementById('warningAlarmList');
+      if (!stopList || !warnList) return;
+      stopList.innerHTML = '';
+      warnList.innerHTML = '';
+
+      if (plcData.alarms.length === 0) {
+        stopList.innerHTML = '<div style="color: var(--text-dim); font-size: 13px;">无正在触发的停机报警 (Normal)</div>';
+        warnList.innerHTML = '<div style="color: var(--text-dim); font-size: 13px;">无正在触发的警告报警 (Normal)</div>';
+        return;
+      }
+
+      plcData.alarms.forEach(alm => {
+        const item = document.createElement('div');
+        item.style.background = 'rgba(239, 68, 68, 0.1)';
+        item.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+        item.style.padding = '8px 12px';
+        item.style.borderRadius = '4px';
+        item.style.display = 'flex';
+        item.style.justifyContent = 'space-between';
+        item.innerHTML = `
+          <div><b style="color: var(--red);">${alm.code}</b> - ${alm.msg}</div>
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">${alm.time}</div>
+        `;
+        stopList.appendChild(item);
+      });
+    }
+
+    let homingTargetAxis = null;
+    function openHomingModal(axisKey) {
+      homingTargetAxis = axisKey;
+      const axName = plcData.axes[plcData.currentZone][axisKey].name;
+      document.getElementById('homingModalMsg').innerText = `即将把【${axName}】当前位置标定为零点物理基准 (%M 变量位置标定)。此操作直接影响伺服定位精度，请确保机械手已停靠在指定示教基准点！`;
+      document.getElementById('homingModalOverlay').classList.add('active');
+    }
+
+    function closeHomingModal() {
+      document.getElementById('homingModalOverlay').classList.remove('active');
+    }
+
+    function confirmHoming() {
+      closeHomingModal();
+      if (homingTargetAxis) {
+        const ax = plcData.axes[plcData.currentZone][homingTargetAxis];
+        ax.pos = ax.wait; // 标定为标准示教待料坐标
+        ax.isHomed = true;
+        logEvent('CALIB', `已完成【${ax.name}】零点示教位置标定，基准更新为 ${ax.wait} mm`);
+        renderAxisCards();
+      }
+    }
+
+    function simulateTask(cmdId) {
+      const zone = plcData.currentZone;
+      document.getElementById('pcReqVal').innerText = '1 (True)';
+      document.getElementById('pcCmdVal').innerText = cmdId === 5 ? '5 (取料任务)' : '15 (放料任务)';
+      logEvent('TASK', `PC ➔ PLC: 发送任务命令请求 (Cmd: ${cmdId})`);
+
+      setTimeout(() => {
+        document.getElementById('plcReqVal').innerText = '1 (True)';
+        document.getElementById('plcCmdVal').innerText = cmdId === 5 ? '5 (允许取料)' : '15 (允许放料)';
+        document.getElementById('plcTaskStatusVal').innerText = cmdId === 5 ? '10 (取料进行中)' : '20 (放料进行中)';
+        document.getElementById('plcErrorVal').innerText = '0 (正常无错误)';
+        logEvent('TASK', `PLC ➔ PC: 回复命令确认 (Status: OK)`);
+      }, 400);
+    }
+
+    function simulateTaskError(errCode) {
+      document.getElementById('plcReqVal').innerText = '1 (True)';
+      document.getElementById('plcCmdVal').innerText = '25 (指令错误)';
+      document.getElementById('plcErrorVal').innerText = `${errCode} (取料位坐标错误)`;
+      logEvent('TASK', `PLC ➔ PC: 反馈错误代码 ${errCode} (取料位坐标超出工作行程包络)`);
+    }
+
+    function injectFault(faultType) {
+      if (faultType === 'estop') {
+        triggerEstop();
+      } else if (faultType === 'door') {
+        plcData.safety.interlock = !plcData.safety.interlock;
+        document.getElementById('interlockLed').className = plcData.safety.interlock ? 'led-dot green' : 'led-dot red';
+        logEvent('FAULT', `安全连锁断开 (%I0.4)，设备进入安全互锁`);
+      } else if (faultType === 'cam') {
+        plcData.safety.camAlarm = !plcData.safety.camAlarm;
+        document.getElementById('camLed').className = !plcData.safety.camAlarm ? 'led-dot green' : 'led-dot red';
+        logEvent('FAULT', `相机检测报警 (%I0.5)，视觉检测失败`);
+      } else if (faultType === 'pallet_lost') {
+        plcData.stations.A[0].palletInPlace = false;
+        renderStationsUI();
+        logEvent('FAULT', `工位 A101 托盘感应脱落 (%I1.6)`);
+      } else if (faultType === 'air_low') {
+        triggerSimAlarm('ALM-05', '主供气回路气压不足 (&lt; 0.45 MPa)，真空吸盘动作锁定');
+      } else if (faultType === 'soft_limit') {
+        triggerSimAlarm('ALM-03', 'X1轴触发正软限位报警，已自动停止运动');
+      } else if (faultType === 'recover') {
+        plcData.safety.estop = true;
+        plcData.safety.interlock = true;
+        plcData.safety.camAlarm = false;
+        plcData.stations.A[0].palletInPlace = true;
+        document.getElementById('estopLed').className = 'led-dot green';
+        document.getElementById('interlockLed').className = 'led-dot green';
+        document.getElementById('camLed').className = 'led-dot green';
+        clearAllAlarms();
+        renderStationsUI();
+        logEvent('SYS', '一键恢复所有正常信号与回路');
+      }
+    }
+
+    function logEvent(tag, msg) {
+      const consoleEl = document.getElementById('logConsole');
+      if (!consoleEl) return;
+      const now = new Date().toTimeString().split(' ')[0];
+      const div = document.createElement('div');
+      div.className = 'log-entry';
+      div.innerHTML = `<span class="log-time">[${now}]</span> <span class="log-tag">[${tag}]</span> <span>${msg}</span>`;
+      consoleEl.prepend(div);
+      while (consoleEl.children.length > 80) {
+        consoleEl.removeChild(consoleEl.lastChild);
+      }
+    }
+
+    function refreshAllViews() {
+      renderAxisCards();
+      renderVacuumUI();
+      renderStationsUI();
+      renderIoTableUI();
+      renderParamsUI();
+      renderAlarmsUI();
+    }
+
+    // 初始启动执行
+    refreshAllViews();
+    logEvent('SYS', 'DOMEC DPS 码垛机 PLC HMI 手动维护台初始化就绪');
+    logEvent('INFO', '依据规范：《码垛机信号交互V1.1.xlsx》加载 128 点位与四轴控制');
+  </script>
+</body>
+</html>

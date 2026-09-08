@@ -50,6 +50,8 @@ describe('Command gate catalog', () => {
       'RemoteControl.SetEnabled',
       'Recovery.ResolveTask',
       'User.Disable',
+      'User.ResetPassword',
+      'Role.SavePermissions',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(

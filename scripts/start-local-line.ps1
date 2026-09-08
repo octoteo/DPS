@@ -78,10 +78,6 @@ $env:Recipes__SiteConstraints__PalletSpecification__MaximumHeightMm = '1800'
 $env:Recipes__SiteConstraints__PalletSpecification__MaximumLoadKg = '1000'
 $serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
 Write-Host "Server PID=$($serverProcess.Id)"
-$serverOut = Join-Path $dataRoot 'server-console.log'
-$serverErr = Join-Path $dataRoot 'server-console.err.log'
-$serverProcess = Start-Process -FilePath $serverExe -WorkingDirectory (Split-Path $serverExe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverOut -RedirectStandardError $serverErr
-Write-Host "Server PID=$($serverProcess.Id)"
 
 # 6. 等待就绪
 $deadline = [DateTime]::UtcNow.AddSeconds(60)

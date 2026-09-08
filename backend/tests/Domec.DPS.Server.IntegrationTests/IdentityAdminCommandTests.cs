@@ -30,7 +30,7 @@ public sealed class IdentityAdminCommandTests
     {
         var factory = new DpsWebApplicationFactory(services =>
         {
-            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, MaintenanceRuntimeProjectionReader>();
         });
         await factory.SeedOperatorAsync(
             AdministratorName,
@@ -228,7 +228,7 @@ public sealed class IdentityAdminCommandTests
 
         using var systemRole = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody("TestRole-1000000000000000", 1, ["Production.Read"]));
+            SavePermissionsBody("custom-operator", 2, ["Production.Read"]));
         Assert.Equal(HttpStatusCode.Accepted, systemRole.StatusCode);
 
         // 系统角色（Installer/Admin）冻结：拒绝并给出 SystemRoleImmutable。
@@ -244,7 +244,7 @@ public sealed class IdentityAdminCommandTests
 
         using var unknown = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody("TestRole-0100000000000000", 1, ["Not.A.Permission"]));
+            SavePermissionsBody("custom-operator", 2, ["Not.A.Permission"]));
         Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
         var unknownReceipt = await unknown.Content.ReadFromJsonAsync<JsonElement>();
         var unknownTerminal = await WaitForTerminalAsync(
@@ -280,5 +280,19 @@ public sealed class IdentityAdminCommandTests
             Assert.Equal(CommandState.Failed, replayTerminal.State);
             Assert.Equal("RoleVersionConflict", replayTerminal.FailureCode);
         }
+    }
+
+
+    private static readonly string[] IdentityTestReasons = ["identity-test"];
+
+    /// <summary>测试替身：Maintenance 模式投影。</summary>
+    private sealed class MaintenanceRuntimeProjectionReader : Domec.DPS.Application.Runtime.IRuntimeProjectionReader
+    {
+        public ValueTask<Domec.DPS.Application.Runtime.RuntimeProjection> GetSnapshotAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new Domec.DPS.Application.Runtime.RuntimeProjection(
+                "identity-test-epoch", 1, 0, DateTimeOffset.UtcNow,
+                "Unknown", "Maintenance",
+                ServiceReady: true, OperationalReady: false,
+                IdentityTestReasons, 0, false, Array.Empty<Domec.DPS.Application.Runtime.RuntimeCommandProjection>()));
     }
 }

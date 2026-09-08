@@ -55,5 +55,20 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4173,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:5043',
+        changeOrigin: true,
+      },
+      '/hubs': {
+        target: 'http://localhost:5043',
+        ws: true,
+        changeOrigin: true,
+      },
+      '/health': {
+        target: 'http://localhost:5043',
+        changeOrigin: true,
+      },
+    },
   },
 })

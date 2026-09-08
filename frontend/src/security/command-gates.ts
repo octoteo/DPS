@@ -394,11 +394,11 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresExpectedVersion: false,
     requiresTargetStateEvidence: true,
   }),
-  'User.ResetPassword': highRisk(PERMISSIONS.userManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
+  'User.ResetPassword': command(PERMISSIONS.userManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
     requiresExpectedVersion: false,
   }),
-  'Role.SavePermissions': highRisk(PERMISSIONS.roleManage, ALL_MODES, MANUAL_ENGINEERING_STATES, {
+  'Role.SavePermissions': command(PERMISSIONS.roleManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
   }),
   'System.UpdateSettings': highRisk(PERMISSIONS.systemConfigure, ['Manual'], MANUAL_ENGINEERING_STATES, {

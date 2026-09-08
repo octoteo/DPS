@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
 import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
-import StatusTag from '@/components/StatusTag.vue'
 import WorkstationLockOverlay from '@/components/WorkstationLockOverlay.vue'
 import {
   usePreferencesStore,
@@ -44,46 +43,86 @@ onBeforeUnmount(() => {
   window.clearInterval(clockTimer)
 })
 
+const ICONS: Record<string, string> = {
+  overview:
+    '<svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>',
+  materials:
+    '<svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>',
+  recipes:
+    '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>',
+  pallets:
+    '<svg viewBox="0 0 24 24"><path d="M2 17h20v3H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4zM2 9h20v2H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4z"/></svg>',
+  batches:
+    '<svg viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM9 10H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2zm-8 4H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2z"/></svg>',
+  devices:
+    '<svg viewBox="0 0 24 24"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>',
+  alarms:
+    '<svg viewBox="0 0 24 24"><path d="M12 2L1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg>',
+  traceability:
+    '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
+  reports:
+    '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14H7v-4h5v4zm0-6H7V7h5v4zm6 6h-4v-8h4v8z"/></svg>',
+  system:
+    '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>',
+  layout:
+    '<svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zm-9 9h7v7H4zm9 0h7v7h-7z"/></svg>',
+  authority:
+    '<svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>',
+  recovery:
+    '<svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>',
+  manual:
+    '<svg viewBox="0 0 24 24"><path d="M13 1.07V9h7c.55 0 1 .45 1 1v6c0 2.76-2.24 5-5 5H8c-2.76 0-5-2.24-5-5V7c0-.55.45-1 1-1h5V1.07c0-.59.48-1.07 1.07-1.07h1.86c.59 0 1.07.48 1.07 1.07z"/></svg>',
+  diagnostics:
+    '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>',
+  observability:
+    '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>',
+  audit:
+    '<svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>',
+}
+
+function navIconSvg(icon: string): string {
+  return ICONS[icon] ?? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>'
+}
+
 const primaryNav = computed<NavigationItem[]>(() => [
-  { to: '/overview', icon: '◉', label: t('nav.overview') },
-  { to: '/materials', icon: '▤', label: t('nav.materials') },
-  { to: '/recipes', icon: '▧', label: t('nav.recipes') },
-  { to: '/pallets', icon: '▦', label: t('nav.pallets') },
-  { to: '/batches', icon: '▣', label: t('nav.batches') },
-  { to: '/devices', icon: '◎', label: t('nav.devices') },
+  { to: '/overview', icon: 'overview', label: t('nav.overview') },
+  { to: '/materials', icon: 'materials', label: t('nav.materials') },
+  { to: '/recipes', icon: 'recipes', label: t('nav.recipes') },
+  { to: '/pallets', icon: 'pallets', label: t('nav.pallets') },
+  { to: '/batches', icon: 'batches', label: t('nav.batches') },
+  { to: '/devices', icon: 'devices', label: t('nav.devices') },
   {
     to: '/alarms',
-    icon: '△',
+    icon: 'alarms',
     label: t('nav.alarms'),
     badge: runtime.snapshot?.activeAlarms.length,
   },
-  { to: '/traceability', icon: '⌕', label: t('nav.traceability') },
-  { to: '/reports', icon: '▨', label: t('nav.reports') },
-  { to: '/system/system-info', icon: '≡', label: t('nav.system') },
+  { to: '/traceability', icon: 'traceability', label: t('nav.traceability') },
+  { to: '/reports', icon: 'reports', label: t('nav.reports') },
+  { to: '/system/system-info', icon: 'system', label: t('nav.system') },
 ])
 
 const engineeringNav: NavigationItem[] = [
-  { to: '/layout', icon: '▦', label: '全线布局' },
-  { to: '/control-authority', icon: '✦', label: '终端控制权' },
-  { to: '/system/recovery', icon: '∪', label: '恢复处置' },
-  { to: '/manual', icon: '✋', label: '手动控制' },
-  { to: '/diagnostics', icon: '⊙', label: '设备诊断' },
-  { to: '/observability', icon: '▥', label: '通信观测' },
-  { to: '/audit', icon: '≡', label: '审计日志' },
+  { to: '/layout', icon: 'layout', label: '全线布局' },
+  { to: '/control-authority', icon: 'authority', label: '终端控制权' },
+  { to: '/system/recovery', icon: 'recovery', label: '恢复处置' },
+  { to: '/manual', icon: 'manual', label: '手动控制' },
+  { to: '/diagnostics', icon: 'diagnostics', label: '设备诊断' },
+  { to: '/observability', icon: 'observability', label: '通信观测' },
+  { to: '/audit', icon: 'audit', label: '审计日志' },
 ]
 
 function visible(path: SecuredRoutePath): boolean {
   const permission = routePermission(path)
   return session.authenticated && (permission === null || session.hasPermission(permission))
 }
-function setTheme(value: Event): void {
-  preferences.setTheme((value.target as HTMLSelectElement).value as ThemePreference)
+function selectTheme(next: ThemePreference): void {
+  preferences.setTheme(next)
 }
-function setDensity(value: Event): void {
-  preferences.setDensity((value.target as HTMLSelectElement).value as DensityPreference)
+function selectDensity(next: DensityPreference): void {
+  preferences.setDensity(next)
 }
-function setLocale(value: Event): void {
-  const next = (value.target as HTMLSelectElement).value as LocalePreference
+function selectLocale(next: LocalePreference): void {
   preferences.setLocale(next)
   locale.value = next
 }
@@ -125,30 +164,100 @@ async function lock(): Promise<void> {
         <span class="titlebar__version">{{ hmiReleaseId }}</span>
       </RouterLink>
       <div class="titlebar__controls">
-        <select :value="preferences.theme" aria-label="主题" @change="setTheme">
-          <option value="light">浅色</option>
-          <option value="dark">深色</option>
-          <option value="system">系统</option>
-        </select>
-        <select :value="preferences.locale" aria-label="语言" @change="setLocale">
-          <option value="zh-CN">简体中文</option>
-          <option value="en-US">English</option>
-        </select>
-        <select :value="preferences.density" aria-label="密度" @change="setDensity">
-          <option value="compact">紧凑</option>
-          <option value="standard">标准</option>
-          <option value="comfortable">舒适</option>
-        </select>
-        <StatusTag
-          :tone="runtime.bootstrap?.serviceReady ? 'success' : 'danger'"
-          :label="runtime.bootstrap?.serviceReady ? 'ServiceReady' : 'Service Not Ready'"
-        />
-        <button class="user-button" type="button" @click="router.push('/profile')">
-          {{ session.user?.displayName ?? '未登录' }} · {{ session.user?.roles.join(', ') || '—' }}
+        <!-- 工业胶囊切片：主题切换 -->
+        <div class="seg-pill" role="group" aria-label="主题">
+          <button
+            :class="{ active: preferences.theme === 'light' }"
+            type="button"
+            @click="selectTheme('light')"
+          >
+            浅色
+          </button>
+          <button
+            :class="{ active: preferences.theme === 'dark' }"
+            type="button"
+            @click="selectTheme('dark')"
+          >
+            深色
+          </button>
+          <button
+            :class="{ active: preferences.theme === 'system' }"
+            type="button"
+            @click="selectTheme('system')"
+          >
+            系统
+          </button>
+        </div>
+
+        <!-- 工业胶囊切片：语言切换 -->
+        <div class="seg-pill" role="group" aria-label="语言">
+          <button
+            :class="{ active: preferences.locale === 'zh-CN' }"
+            type="button"
+            @click="selectLocale('zh-CN')"
+          >
+            中
+          </button>
+          <button
+            :class="{ active: preferences.locale === 'en-US' }"
+            type="button"
+            @click="selectLocale('en-US')"
+          >
+            EN
+          </button>
+        </div>
+
+        <!-- 工业胶囊切片：界面密度 -->
+        <div class="seg-pill" role="group" aria-label="密度">
+          <button
+            :class="{ active: preferences.density === 'compact' }"
+            type="button"
+            @click="selectDensity('compact')"
+          >
+            紧凑
+          </button>
+          <button
+            :class="{ active: preferences.density === 'standard' }"
+            type="button"
+            @click="selectDensity('standard')"
+          >
+            标准
+          </button>
+          <button
+            :class="{ active: preferences.density === 'comfortable' }"
+            type="button"
+            @click="selectDensity('comfortable')"
+          >
+            舒适
+          </button>
+        </div>
+
+        <!-- 生产服务就绪指示灯 (带呼吸灯) -->
+        <span
+          :class="['led', runtime.bootstrap?.serviceReady ? 'success live' : 'danger']"
+          :title="runtime.bootstrap?.serviceReady ? '生产服务已连接且就绪' : '生产服务离线'"
+        >
+          {{ runtime.bootstrap?.serviceReady ? '服务在线' : '服务离线' }}
+        </span>
+
+        <!-- 生产操作就绪指示灯 -->
+        <span
+          :class="['led', runtime.bootstrap?.operationalReady ? 'success' : 'warning']"
+          :title="runtime.bootstrap?.operationalReady ? '操作已就绪' : '操作受限'"
+        >
+          {{ runtime.bootstrap?.operationalReady ? '操作就绪' : '操作受限' }}
+        </span>
+
+        <!-- 用户卡片按钮 -->
+        <button class="user-chip-btn" type="button" @click="router.push('/profile')">
+          <span class="user-chip-icon">👤</span>
+          <span class="user-chip-name">{{ session.user?.displayName ?? '未登录' }}</span>
+          <span v-if="session.user?.roles.length" class="user-chip-role">{{ session.user.roles[0] }}</span>
         </button>
+
         <button
           v-if="session.authenticated"
-          class="user-button"
+          class="tactile-btn"
           type="button"
           :disabled="lockBusy"
           :title="lockError ?? '由 Server 锁定当前工作站'"
@@ -157,7 +266,7 @@ async function lock(): Promise<void> {
           {{ lockBusy ? '锁定中…' : '锁屏' }}
         </button>
         <button
-          class="user-button"
+          class="tactile-btn"
           type="button"
           :disabled="logoutBusy"
           :title="logoutError ?? '注销当前 Session'"
@@ -177,7 +286,7 @@ async function lock(): Promise<void> {
           class="nav-item"
           :to="item.to"
         >
-          <span class="nav-item__icon" aria-hidden="true">{{ item.icon }}</span
+          <span class="nav-item__icon" aria-hidden="true" v-html="navIconSvg(item.icon)"></span
           ><span>{{ item.label }}</span
           ><span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
         </RouterLink>
@@ -188,7 +297,7 @@ async function lock(): Promise<void> {
           class="nav-item"
           :to="item.to"
         >
-          <span class="nav-item__icon" aria-hidden="true">{{ item.icon }}</span
+          <span class="nav-item__icon" aria-hidden="true" v-html="navIconSvg(item.icon)"></span
           ><span>{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -217,23 +326,75 @@ async function lock(): Promise<void> {
   display: grid;
 }
 
-.user-button {
-  min-height: 30px;
+.user-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
   padding: 0 8px;
-  background: transparent;
-  border: 0;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
   cursor: pointer;
+  font-size: 11px;
+  color: var(--dps-text);
+  transition: all 0.15s;
+}
+.user-chip-btn:hover {
+  background: var(--dps-surface-3);
+  border-color: var(--dps-border-strong);
+}
+.user-chip-icon {
+  font-size: 11px;
+}
+.user-chip-name {
+  font-weight: 600;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.user-chip-role {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dps-primary) 18%, transparent);
+  color: var(--dps-primary-strong);
+  font-size: 10px;
+  font-family: var(--dps-font-mono);
+}
+
+.tactile-btn {
+  height: 28px;
+  padding: 0 9px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--dps-text);
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.tactile-btn:hover:not(:disabled) {
+  background: var(--dps-surface-2);
+  border-color: var(--dps-border-strong);
+}
+.tactile-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .nav-badge {
-  min-width: 20px;
+  min-width: 18px;
+  height: 18px;
   margin-left: auto;
-  padding: 2px 5px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: #fff;
   background: var(--dps-danger);
-  border-radius: 10px;
-  text-align: center;
+  border-radius: 9px;
   font: 10px var(--dps-font-mono);
 }
 </style>
