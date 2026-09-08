@@ -138,7 +138,7 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
     })
   })
 
-  it('renders all 7 core operational KPI cards with proper units', async () => {
+  it('renders all 5 core operational KPI cards and 4-stage flow strip with proper units', async () => {
     const stations = [mockStation('L01', 'Active', 24), mockStation('R07', 'Full', 48)]
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue(stations),
@@ -179,16 +179,22 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
 
     const text = wrapper.text()
     expect(text).toContain('今日产量')
+    expect(text).toContain('运行托盘')
     expect(text).toContain('有效码放节拍')
-    expect(text).toContain('质检合格率')
-    expect(text).toContain('设备 OEE')
-    expect(text).toContain('批次达成率')
+    expect(text).toContain('设备通信')
     expect(text).toContain('活动报警')
-    expect(text).toContain('开机运行时长')
 
     expect(text).toContain('72') // 实际产量
     expect(text).toContain('1,000 箱') // 计划产量
     expect(text).toContain('1条') // 报警数
+
+    // 4 阶段分流卡片条
+    const stageStrip = wrapper.find('.rc2-stage-strip')
+    expect(stageStrip.exists()).toBe(true)
+    expect(stageStrip.text()).toContain('S1 · 质量分流')
+    expect(stageStrip.text()).toContain('S2 · 物流分流')
+    expect(stageStrip.text()).toContain('最终抓取点')
+    expect(stageStrip.text()).toContain('机器人执行')
   })
 
   it('renders MiniConveyorLine with 20 stations and dual robot gantries', async () => {

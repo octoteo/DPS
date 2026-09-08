@@ -3,7 +3,8 @@
 param(
     [int]$Boxes = 6,
     [int]$NgEvery = 4,
-    [string]$AdminPassword
+    [string]$AdminPassword,
+    [switch]$KeepRunning
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -127,3 +128,8 @@ Write-Host "PASSWORD: $AdminPassword"
 Write-Host "BOXES: $Boxes (NG every $NgEvery)"
 Write-Host "PID: server=$($serverProcess.Id) sim=$($simProcess.Id)"
 Write-Host "DATA: $dataRoot"
+
+if ($KeepRunning) {
+    Write-Host "产线保持运行中..."
+    Wait-Process -Id $serverProcess.Id, $simProcess.Id
+}

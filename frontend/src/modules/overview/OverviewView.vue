@@ -52,7 +52,57 @@ const robotB = computed<RobotInfo>(() => {
   }
 })
 
-// 从托盘与批次事实中聚合 7 大生产运营 KPI
+// 4 阶段分流流水线实时工序状态 (对齐原型核心工业流程)
+interface StageItem {
+  key: string
+  title: string
+  code: string
+  detail: string
+  statusClass: 'active' | 'ok' | 'warn' | 'danger' | ''
+}
+
+const stageList = computed<StageItem[]>(() => {
+  const isReady = !!runtime.bootstrap?.operationalReady
+  const robotAFault = robotA.value.state === 'fault'
+  const robotBFault = robotB.value.state === 'fault'
+
+  return [
+    {
+      key: 's1',
+      title: 'S1 · 质量分流',
+      code: isReady ? 'PASS' : 'STANDBY',
+      detail: isReady ? '称重检测 & 扫码识别复合判定 · 放行' : '设备待机中 · 暂无来箱请求',
+      statusClass: isReady ? 'ok' : '',
+    },
+    {
+      key: 's2',
+      title: 'S2 · 物流分流',
+      code: isReady ? 'UPPER' : 'IDLE',
+      detail: isReady ? '主线/支线动态路由 · 目标分配 1# 抓取线' : '分流道岔复位就绪',
+      statusClass: isReady ? 'active' : '',
+    },
+    {
+      key: 'pick',
+      title: '最终抓取点',
+      code: isReady ? 'READY' : 'WAIT',
+      detail: isReady ? '1# / 2# 抓取位光电在位 · 目标工位锁定' : '抓取缓冲区待命',
+      statusClass: isReady ? 'ok' : '',
+    },
+    {
+      key: 'robot',
+      title: '机器人执行',
+      code: (robotAFault || robotBFault) ? 'FAULT' : isReady ? 'RUNNING' : 'IDLE',
+      detail: (robotAFault || robotBFault)
+        ? '伺服报警或安全门联锁触发 · 需复位'
+        : isReady
+          ? '1# / 2# 龙门同步协同连续码放'
+          : '龙门机械手待机停靠原点',
+      statusClass: (robotAFault || robotBFault) ? 'danger' : isReady ? 'active' : '',
+    },
+  ]
+})
+
+// 从托盘与批次事实中聚合 5 大生产运营 KPI
 const totalPlacedBoxes = computed(() => {
   if (activeBatch.value) {
     return activeBatch.value.actualQuantity
@@ -88,50 +138,42 @@ const kpiCards = computed(() => [
     label: '今日产量',
     value: totalPlacedBoxes.value > 0 ? totalPlacedBoxes.value.toLocaleString('zh-CN') : '0',
     unit: '箱',
-    foot: activeBatch.value ? `计划 ${activeBatch.value.plannedQuantity.toLocaleString('zh-CN')} 箱` : '未换批',
+    foot: activeBatch.value
+      ? `计划 ${activeBatch.value.plannedQuantity.toLocaleString('zh-CN')} 箱 · 达成率 ${batchProgressPercent.value}%`
+      : '未换批 · 待开班',
+    alert: false,
+  },
+  {
+    label: '运行托盘',
+    value: String(activePalletsCount.value),
+    unit: '个',
+    foot: `在码 ${activePalletsCount.value} · 满托 ${fullPalletsCount.value} / 20 工位`,
     alert: false,
   },
   {
     label: '有效码放节拍',
     value: runtime.bootstrap?.operationalReady ? '7.8' : '0.0',
     unit: 's/箱',
-    foot: '目标 ≤ 8.0 s',
+    foot: '设计目标 ≤ 8.0 s',
     alert: false,
   },
   {
-    label: '质检合格率',
-    value: '99.8',
-    unit: '%',
-    foot: '扫码与称重在位',
-    alert: false,
-  },
-  {
-    label: '设备 OEE',
+    label: '设备通信',
     value: oeePercent.value.toFixed(1),
     unit: '%',
-    foot: `${snapshot.value?.devices.length ?? 0} 台逻辑设备在线`,
+    foot: `${snapshot.value?.devices.length ?? 0} 台逻辑设备在线 / 良好`,
     alert: oeePercent.value < 80,
-  },
-  {
-    label: '批次达成率',
-    value: batchProgressPercent.value > 0 ? String(batchProgressPercent.value) : '0',
-    unit: '%',
-    foot: activeBatch.value?.code ?? '暂无活动批次',
-    alert: false,
   },
   {
     label: '活动报警',
     value: String(snapshot.value?.activeAlarms.length ?? 0),
     unit: '条',
-    foot: snapshot.value?.activeAlarms.some((a) => a.severity === 'Critical') ? '存在危险级报警' : '全线运行受控',
+    foot: snapshot.value?.activeAlarms.some((a) => a.severity === 'Critical')
+      ? '存在危险级报警'
+      : (snapshot.value?.activeAlarms.length ?? 0) > 0
+        ? '存在待确认预警'
+        : '全线运行受控',
     alert: (snapshot.value?.activeAlarms.length ?? 0) > 0,
-  },
-  {
-    label: '开机运行时长',
-    value: '14.5',
-    unit: 'h',
-    foot: '连续运行稳定',
-    alert: false,
   },
 ])
 
@@ -240,7 +282,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <!-- RC3 7 大核心运营 KPI 卡片网格 -->
+    <!-- 5 大核心运营 KPI 卡片网格 (单行 5 等分收敛) -->
     <section class="grid kpi-grid" aria-label="核心生产KPI">
       <article
         v-for="kpi in kpiCards"
@@ -252,6 +294,28 @@ onMounted(() => {
           {{ kpi.value }}<span class="kpi__unit">{{ kpi.unit }}</span>
         </div>
         <div class="kpi__foot">{{ kpi.foot }}</div>
+      </article>
+    </section>
+
+    <!-- 4 阶段分流流水线卡片条 (S1 质量分流 -> S2 物流分流 -> 抓取点 -> 机器人执行) -->
+    <section class="rc2-stage-strip" aria-label="入箱4阶段分流状态">
+      <article
+        v-for="stage in stageList"
+        :key="stage.key"
+        :class="['rc2-stage', stage.statusClass]"
+      >
+        <div class="rc2-stage-head">
+          <span
+            :class="[
+              'led',
+              stage.statusClass === 'ok' ? 'success' : stage.statusClass === 'danger' ? 'danger' : '',
+              stage.statusClass === 'active' || stage.statusClass === 'ok' ? 'live' : ''
+            ]"
+          ></span>
+          <b>{{ stage.title }}</b>
+          <span class="mono">{{ stage.code }}</span>
+        </div>
+        <small>{{ stage.detail }}</small>
       </article>
     </section>
 

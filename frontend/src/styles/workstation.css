@@ -223,11 +223,73 @@ html[data-theme='dark'] .nav-item.router-link-active {
   margin-left: auto;
 }
 
-/* 7 大 KPI 卡片网格 */
+/* 核心运营 KPI 卡片网格 (单行 5 等分) */
 .kpi-grid {
-  grid-template-columns: repeat(7, minmax(110px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+}
+
+/* 4 阶段分流流水线状态卡条 (S1 -> S2 -> 抓取点 -> 机器人) */
+.rc2-stage-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.rc2-stage {
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-left: 4px solid var(--dps-border-strong);
+  border-radius: 5px;
+  padding: 8px 11px;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+.rc2-stage.active {
+  border-color: var(--dps-primary);
+  border-left-color: var(--dps-primary);
+  background: color-mix(in srgb, var(--dps-primary) 6%, var(--dps-surface));
+  box-shadow: 0 2px 8px rgba(184, 134, 11, 0.12);
+}
+.rc2-stage.ok {
+  border-left-color: var(--dps-success);
+}
+.rc2-stage.warn {
+  border-left-color: var(--dps-warning);
+}
+.rc2-stage.danger {
+  border-left-color: var(--dps-danger);
+}
+.rc2-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+}
+.rc2-stage-head b {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dps-text);
+}
+.rc2-stage small {
+  display: block;
+  margin-top: 3px;
+  color: var(--dps-muted);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc2-stage .mono {
+  font-size: 10px;
+  font-family: var(--dps-font-mono);
+  color: var(--dps-muted);
+  margin-left: auto;
 }
 .card.kpi {
   padding: 10px 12px;
