@@ -16,24 +16,26 @@ flowchart LR
     物料[物料与包装能力] --> 配方[配方与批次]
     配方 --> 检测[S1 读码与称重]
     检测 --> 分流[S2 分流]
-    分流 --> 取箱[机械手取箱]
-    取箱 --> 放箱[托盘码放]
-    放箱 --> 追溯[追溯与恢复]
+    分流 --> 取料[机械手取料/取容器]
+    取料 --> 放料[托盘码垛放料]
+    放料 --> 追溯[追溯与恢复]
     操作员[操作员与工程人员] --> HMI[工业 HMI]
     HMI --> 运行时[生产 Runtime]
     运行时 --> 检测
     运行时 --> 分流
-    运行时 --> 取箱
-    运行时 --> 放箱
+    运行时 --> 取料
+    运行时 --> 放料
 ```
 
 | 中文业务概念 | Code / API 映射 | 业务含义 |
 |---|---|---|
-| 单箱流程 | `BoxFlow` | 一只纸箱从读码到码放完成的身份与状态 |
-| 托盘工位 | `PalletStation` | PLC 与 DPS 共同识别的固定码放目标 |
+| 容器流程 | `ContainerFlow` (`BoxFlow`) | 一只容器（当前为纸箱，抽象支持周转箱/料箱）从读码到码垛完成的唯一生命周期 |
+| 容器编号 | `ContainerCode` / `Barcode` | 容器的物理唯一条码，穿透 S1、S2、取放料、PLC 校验与停机对账 |
+| 托盘工位 | `PalletStation` | PLC 与 DPS 共同识别的固定物理码放目标（A101~A110，B101~B110） |
 | 托盘周期 | `PalletCycle` | 一块物理托盘从开始到满托或清托的业务周期 |
-| 取箱任务 | `PickTask` | 抓取点到位后机械手取走纸箱的任务 |
-| 放箱任务 | `PlaceTask` | 重新确认目标后将纸箱放入托盘工位的任务 |
+| 取料任务 | `PickTask` | 抓取点到位后机械手取走容器的任务，ID 绑定 `PICK:{ContainerCode}` |
+| 放料任务 | `PlaceTask` | 重新确认目标后将容器放入托盘工位的任务，ID 绑定 `PLACE:{ContainerCode}` |
+| 机械手持物 | `HeldByRobot` | 取料完成、放料未完成的持物状态，对应 PLC 机械手当前箱号 |
 | 控制命令 | `ControlCommand` | 经 Server 持久化、执行和审计的副作用意图 |
 | 结果未知 | `Unknown` | 已派发但不能证明远端最终结果的状态 |
 
@@ -44,7 +46,7 @@ flowchart LR
 | 中文名称 | 统一含义 | 禁止混用 |
 |---|---|---|
 | 物料 | 成品物料与包装物料的统一主数据 | 不再使用“产品”作为第二套实体 |
-| 单箱身份 | 当前业务流程中的纸箱身份 | 不按时间队列猜测身份 |
+| 容器身份 | 当前业务流程中的容器/箱体身份（`ContainerCode = Barcode`） | 不按时间队列猜测身份 |
 | 生产事实 | 已由 Server 事务提交的业务状态 | 不以 HMI、设备缓存或 HTTP `202` 代替 |
 | 设备实况 | 带质量、新鲜度和连接 Epoch 的外部状态 | 不直接作为已完成业务事实 |
 | 本地主控终端 | 工控一体机上的受信任 HMI | 不表示绕过权限或命令合同 |
@@ -68,7 +70,7 @@ flowchart LR
 sequenceDiagram
     participant PLC as PLC
     participant DPS as 生产 Runtime
-    participant DEV as 相机/秤/机器人
+    participant DEV as 相机/秤/机械手
     participant DB as 业务数据库
     participant HMI as 工业 HMI
     PLC->>DPS: 工位到位与身份请求
@@ -81,10 +83,10 @@ sequenceDiagram
 ```
 
 1. 二维码工位由 PLC 到位请求触发，CAM-01 不能自行创建生产事务。
-2. 称重工位必须使用 PLC 提供的当前 Barcode 恢复单箱身份，再读取 SCALE-01。
-3. S2 识别结果只决定固定上层或下层服务域，不提前决定最终托盘和箱位。
-4. 抓取完成后纸箱进入“机械手持有”；放箱前必须重新确认托盘工位并生成最终目标。
-5. 放箱完成只有在业务事务提交后才推进托盘计数。
+2. 称重工位必须使用 PLC 提供的当前 Barcode 恢复容器身份，再读取 SCALE-01。
+3. S2 识别结果只决定固定上层或下层服务域（对应 A区 / B区 机械手），不提前决定最终托盘和坐标。
+4. 抓取点到位后 DPS 下发取料命令（含取料位 XYZR 坐标与吸盘数）；抓取完成后容器进入“机械手持物（HeldByRobot）”，PLC 状态变量同步记录该容器号。
+5. 放料前基于最新托盘占用重新确认目标，由 DPS 计算预放位 XYZR、目标位 XYZR 坐标与吸盘数；放料完成只有在业务事务提交后才推进托盘计数。
 6. HMI 只消费 Query、Command 和 Realtime Projection，不持有生产事实。
 
 详细状态、握手和恢复见[核心业务流程](../architecture/core-business.md)；设备时序见[设备通信架构](../architecture/device-communication.md)。
@@ -108,12 +110,16 @@ sequenceDiagram
 | 规则 | 必须保持的结论 |
 |---|---|
 | 单一事实所有者 | `backend` Runtime 与持久化层拥有生产事实；前端 Projection 可重建 |
-| 单箱身份 | `BoxFlowId = Barcode`；身份冲突或缺失时 fail-closed |
+| 容器身份 | `ContainerFlowId = ContainerCode = Barcode`；身份冲突或缺失时 fail-closed；现场映射为“箱号” |
 | 命令完成 | HTTP `202`、设备 Write 成功和 PLC 接收确认都不等于机械完成 |
-| 托盘目标 | 对 PLC 只使用 `PalletStationId`；内部周期使用 `PalletCycle` |
+| 任务绑定 | `PickTask` 与 `PlaceTask` 业务主键强绑定 `ContainerCode`，面向 PLC 握手不引入额外 Task Seq，以容器号作为 Correlation ID |
+| 空间坐标与吸盘决策 | DPS 配方与几何运动规划器负责计算取料位、预放位、目标位 3 组 XYZR 空间坐标与 1~3 吸盘组合下发；PLC 仅负责防呆校验与执行运动 |
+| 托盘目标与基线同步 | 对 PLC 使用 `PalletStationId`（A101~A110, B101~B110）；DPS 向 PLC 维护并同步 20 工位基线数组（总层/行/列与当前层/行/列） |
+| 垛位离线安全 | 支持工位“申请离线 ➔ 允许离线 ➔ 换托确认 ➔ 恢复在线”安全流程，离线状态下 PLC 拒绝放料（错误码 200） |
+| 上位机心跳看门狗 | DPS 维持 1Hz `上位机在线状态` 心跳写入，供 PLC 看门狗监控；心跳中断触发 PLC 安全停止 |
 | 任务拆分 | `PickTask` 与 `PlaceTask` 分别握手、审计和恢复 |
 | 最终规划 | 放箱前基于当前托盘状态重新规划，旧状态版本不能继续使用 |
-| 生产推进 | 只有数据库提交完成才能推进单箱和托盘计数 |
+| 生产推进 | 只有数据库提交完成才能推进容器和托盘计数 |
 | 安全边界 | 急停、安全门和安全停止属于安全 PLC/回路，不由 Web 软件实现 |
 | 现场事实 | 未确认参数只允许 `TODO_SITE_CONFIRMATION`、`Unknown` 或 `Unconfigured` |
 | 远程控制 | 所有终端使用同一 Server 权限、命令和审计管道，不存在设备旁路 |
@@ -166,14 +172,14 @@ stateDiagram-v2
 | `BAT-002` | BAT | P0 | 若存在活动批次，当前 PalletCycle 绑定的 RecipeVersion.FinishedMaterial 必须与批次一致。 | 不一致的托盘周期激活被阻断。 |
 | `BAT-003` | BAT | P0 | 换批/结班不得修改已在执行中的托盘周期配方版本。 | 现有 PalletCycle 按策略完成或受控结束。 |
 
-### BOX 能力验收
+### BOX 能力验收（容器与箱体生命周期）
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `BOX-001` | BOX | P0 | 业务单箱主键语义为 Barcode。 | API/Domain/Trace 不再产生第二套业务 BoxId。 |
-| `BOX-002` | BOX | P0 | 每个活动 BoxFlow 具有可证明的来源和状态。 | 全链路可追溯。 |
-| `BOX-003` | BOX | P0 | 跨工位 Barcode 不一致时禁止自动继续。 | 进入 IdentityMismatch/Recovery。 |
-| `BOX-004` | BOX | P0 | S2 与抓取点均通过 Barcode 恢复当前箱业务上下文。 | 不按时间猜测。 |
+| `BOX-001` | BOX | P0 | 业务单箱/容器主键语义为 `ContainerCode`（物理条码 Barcode，对 PLC 映射为“箱号”）。 | API/Domain/Trace/PLC 统一以此为准，不再产生第二套业务主键。 |
+| `BOX-002` | BOX | P0 | 每个活动 ContainerFlow 具有可证明的物理来源、状态和所属批次。 | 全链路可追溯。 |
+| `BOX-003` | BOX | P0 | 跨工位 Barcode/ContainerCode 不一致时禁止自动继续。 | 进入 IdentityMismatch/Recovery。 |
+| `BOX-004` | BOX | P0 | S2 与抓取点均通过 ContainerCode 恢复当前容器业务上下文。 | 不按时间猜测。 |
 | `BOX-005` | BOX | P0 | 历史 Barcode 如允许重复，数据库不得简单依赖 Barcode 的永久全局唯一索引。 | 历史可保留且活动唯一规则仍成立。 |
 
 ### CAP 能力验收
@@ -209,6 +215,7 @@ stateDiagram-v2
 | `HMI-014` | HMI | P1 | 支持浅色/深色工业主题，但报警严重度、状态含义在主题间必须一致。 | 主题切换不改变语义。 |
 | `HMI-015` | HMI | P0 | HMI 必须明确显示 SignalR Stale/Offline，而不是继续显示“在线”。 | 强制断开 SignalR Transport/网络后状态明显变化。 |
 | `HMI-016` | HMI | P0 | 浏览器本地存储只允许保存非事实偏好，如主题和列表列宽；不得保存长期凭据、生产计数或配方发布事实。 | LocalStorage/IndexedDB 审计通过。 |
+| `HMI-017` | HMI | P0 | HMI 必须响应 PLC 驱动的模态报警弹窗；当 PLC 置位对应工区报警弹窗时，HMI 必须弹出模态提示，并在操作员确认后向 PLC 发送对应【是】/【否】按钮确认脉冲。 | 仿真注入 PLC 报警弹窗，HMI 弹出并正确回写按钮脉冲。 |
 
 ### INS 能力验收
 
@@ -380,28 +387,30 @@ stateDiagram-v2
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `PAL-001` | PAL | P0 | 每个 PalletStation 具有唯一 `PalletStationId`，作为 DPS 与 PLC 的托盘目标标识。 | PLC Place/Clear 等合同不得同时传第二套“运行托盘号”。 |
+| `PAL-001` | PAL | P0 | 每个 PalletStation 具有唯一 `PalletStationId`（A101~A110, B101~B110），作为 DPS 与 PLC 的托盘目标标识。 | PLC Place/Clear 等合同不得同时传第二套“运行托盘号”。 |
 | `PAL-002` | PAL | P0 | PalletStation 运行状态必须可持久化/恢复，并包含单调递增或等价的 `StateVersion`。 | 状态变化后旧放箱计划可被识别为过期。 |
 | `PAL-003` | PAL | P0 | PalletCycle 在新托盘开始时创建，在满托、强制清托或经批准的周期终止时结束。 | 同一工位连续两块物理托盘的历史可区分。 |
 | `PAL-004` | PAL | P0 | PalletCycle 绑定已发布 RecipeVersion；周期内不得因配方原地编辑而漂移。 | 历史任务可恢复当时配方版本。 |
-| `PAL-005` | PAL | P0 | Place 下发前重新验证 PalletStation 可用性、配方/物料匹配、未满、无故障、未锁定。 | 任一变化使旧计划失效并重新规划。 |
+| `PAL-005` | PAL | P0 | Place 下发前重新验证 PalletStation 可用性、配方/物料匹配、未满、无故障、未锁定、非离线。 | 任一变化使旧计划失效并重新规划；离线垛位不可选为目标。 |
 | `PAL-006` | PAL | P0 | Place Done 经业务事务提交成功后才能推进 CurrentLayerCount/TotalPlacedCount。 | PLC Done 回调本身不直接 +1。 |
 | `PAL-007` | PAL | P0 | 满托后 PalletStation 进入不可继续放箱状态，等待物理换托/PLC 状态恢复和新 PalletCycle。 | 满托后不会继续生成 PlaceTask。 |
 | `PAL-008` | PAL | P0 | 强制清托可在未满时提前终止 PalletCycle；必须记录原因、用户、实际数量、PLC 结果。 | 审计与追溯完整。 |
 | `PAL-009` | PAL | P1 | HMI 显示工位、当前周期、配方、层、层内序号、总数、目标总数、状态版本和阻断原因。 | 页面可解释“为什么不可码放”。 |
+| `PAL-010` | PAL | P0 | DPS 负责维护并向 PLC 同步 20 工位基线数组（总层/行/列与当前层/行/列）；支持“垛申请离线 ➔ 允许离线 ➔ 换托确认 ➔ 恢复在线”安全交互时序。 | 离线时放料被安全拦截（PLC 错误码 200）；换托后计数与基线一致。 |
 
 ### PLZ 能力验收
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `PLZ-001` | PLZ | P0 | 抓取点到位必须包含当前 Barcode，并与活动 BoxFlow 匹配。 | 不按时间队列猜身份。 |
-| `PLZ-002` | PLZ | P0 | PickTask 与 PlaceTask 必须独立 RequestSeq、状态、错误和审计。 | 任一失败可单独恢复。 |
-| `PLZ-003` | PLZ | P0 | Accepted 后 DPS 本地进入 Executing。 | PLC 不需要 Executing 节点。 |
-| `PLZ-004` | PLZ | P0 | Pick Done 后进入 HeldByRobot，Robot 在 Place 结束前不可开始下一 Pick。 | 并发测试通过。 |
-| `PLZ-005` | PLZ | P0 | Place 前必须重新验证 PalletStation 并计算最终计划。 | Pick 期间清托会触发重规划。 |
-| `PLZ-006` | PLZ | P0 | 对 PLC 的目标托盘只发送 PalletStationId。 | 不发送第二套运行托盘编号。 |
-| `PLZ-007` | PLZ | P0 | Place Done 只有在 SQLite 完成事务成功后才推进托盘计数。 | Done 重复不重复计数。 |
+| `PLZ-001` | PLZ | P0 | 抓取点到位必须包含当前 Barcode/ContainerCode，并与活动 ContainerFlow 匹配。 | 不按时间队列猜身份。 |
+| `PLZ-002` | PLZ | P0 | PickTask 与 PlaceTask 业务主键强绑定 `ContainerCode`（`PICK:{ContainerCode}`、`PLACE:{ContainerCode}`），状态、错误和审计独立，面向 PLC 不依赖外部 Task Seq。 | 任一失败可单独恢复，全链路 Correlation 清晰。 |
+| `PLZ-003` | PLZ | P0 | Accepted（PLC 回复命令请求且参数回读校验通过）后 DPS 本地进入 Executing。 | PLC 镜像校验失败直接报警拦截。 |
+| `PLZ-004` | PLZ | P0 | Pick Done 后进入 HeldByRobot，Robot 在 Place 结束前不可开始下一 Pick；PLC 状态变量同步记录该容器号。 | 并发与重启对账测试通过。 |
+| `PLZ-005` | PLZ | P0 | Place 前必须重新验证 PalletStation 并计算最终规划（坐标与吸盘数）。 | Pick 期间清托或离线会触发重规划。 |
+| `PLZ-006` | PLZ | P0 | 放料任务必须向 PLC 下发 `PalletStationId`（垛编号）、预放位坐标 (XYZR)、目标位坐标 (XYZR)、目标层/行/列及吸盘数量 (1~3)，由 DPS 规划器计算。 | PLC 校验坐标合法性，超界或冲突时返回错误码拒绝。 |
+| `PLZ-007` | PLZ | P0 | Place Done 只有在 SQLite 完成事务成功后才推进托盘计数与当前层行列。 | Done 重复不重复计数。 |
 | `PLZ-008` | PLZ | P0 | Timeout/断线后无法证明结果时进入 Unknown/Reconcile，禁止自动生成新的等价 Place。 | 故障注入通过。 |
+| `PLZ-009` | PLZ | P0 | 取料任务必须向 PLC 下发取料位坐标 (XYZR)、容器号及吸盘数量 (1~3)，吸盘开启组合由 DPS 根据物料尺寸与重量规则下发。 | PLC 接收并执行对应吸盘真空开启。 |
 
 ### RCP 能力验收
 
@@ -521,8 +530,11 @@ stateDiagram-v2
 | 引导快照 | `BootstrapResponse`、`RuntimeSnapshot` | [机器 Contract](../../contracts/README.md) |
 | 命令受理 | `CommandRequest`、`CommandReceipt` | [版本与兼容策略](../../contracts/versioning-policy.md) |
 | 命令状态 | `CommandStatus` | HTTP Query 与 Realtime Event |
-| 单箱流程 | `BoxFlow` | Domain / Runtime |
-| 托盘工位与周期 | `PalletStation`、`PalletCycle` | Domain / Runtime |
-| 取箱与放箱 | `PickTask`、`PlaceTask` | PLC Task Contract |
+| 容器流程 | `ContainerFlow` (`BoxFlow`) | Domain / Runtime |
+| 容器编号 | `ContainerCode` (`Barcode`，现场 PLC 映射“箱号”) | Domain / Contract |
+| 机械手持物 | `HeldByRobot` (对应 PLC `机械手当前箱号`) | Domain / Realtime Projection |
+| 托盘工位与周期 | `PalletStation` (20工位基线)、`PalletCycle` | Domain / Runtime |
+| 取料与放料 | `PickTask` (`PICK:{ContainerCode}`)、`PlaceTask` (`PLACE:{ContainerCode}`) | PLC Task Contract |
+| 上位机心跳看门狗 | `HeartbeatWatchdog` (1Hz `上位机在线状态`) | Device Communication |
 | 控制权 | `ControlLease` | Server Command Contract |
 | 现场待确认 | `SITE-001..SITE-021` | [待确认项登记](../../contracts/tbc-register.json) |

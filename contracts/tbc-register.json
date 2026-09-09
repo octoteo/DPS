@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/tbc-register.schema.json",
   "schemaVersion": "1.0.0",
-  "registerVersion": "1.2.0",
-  "updatedAt": "2026-09-01",
+  "registerVersion": "1.2.1",
+  "updatedAt": "2026-09-09",
   "items": [
     {
       "id": "SITE-001",
@@ -31,9 +31,9 @@
     {
       "id": "SITE-003",
       "type": "SiteInput",
-      "title": "PLC OPC UA 节点、类型、时序与错误码",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/device-communication.md", "anchor": "plc-任务握手" },
+      "title": "PLC 信号交互、时序与错误码（已对齐码垛机信号交互V1.1）",
+      "status": "Accepted",
+      "canonicalSource": { "path": "docs/architecture/device-communication.md", "anchor": "plc-任务握手与驱动适配" },
       "affectedCapabilities": ["PlcContract", "Pick", "Place", "Routing"],
       "configurationKeys": ["Devices.PLC.BindingProfile", "Devices.PLC.ErrorMapping"],
       "failClosedBehavior": "PLC Binding 与 Error Mapping 不可激活。",
@@ -67,8 +67,8 @@
     {
       "id": "SITE-006",
       "type": "SiteInput",
-      "title": "Robot 与 PalletStation 可达关系",
-      "status": "Open",
+      "title": "Robot 与 20 工位可达及坐标规划关系（已对齐A/B工区各10工位拓扑）",
+      "status": "Accepted",
       "canonicalSource": { "path": "docs/architecture/core-business.md", "anchor": "物理拓扑与责任边界" },
       "affectedCapabilities": ["Robot", "PalletSelection", "Interlock"],
       "configurationKeys": ["Robots.ReachabilityMatrix"],

@@ -13,55 +13,55 @@ documentType: domain-architecture
 
 ```mermaid
 flowchart LR
-    入线[纸箱入线] --> 读码[S1 二维码相机工位]
+    入线[容器入线] --> 读码[S1 二维码相机工位]
     读码 --> 称重[S1 称重工位]
     称重 -->|合格| 分流[S2 分流工位]
     称重 -->|不合格| NG[NG 处理]
-    分流 --> 上层[上层抓取点<br/>Robot1]
-    分流 --> 下层[下层抓取点<br/>Robot2]
-    上层 --> 取箱[取箱任务]
-    下层 --> 取箱
-    取箱 --> 持箱[机械手持箱]
-    持箱 --> 重规划[放箱前重新规划]
-    重规划 --> 码放[放箱任务]
+    分流 --> 上层[上层抓取点<br/>Robot1 / A区]
+    分流 --> 下层[下层抓取点<br/>Robot2 / B区]
+    上层 --> 取料[取料任务]
+    下层 --> 取料
+    取料 --> 持物[机械手持物 HeldByRobot]
+    持物 --> 重规划[放料前重规划: 坐标与吸盘]
+    重规划 --> 码放[放料任务]
     码放 --> 托盘[托盘工位与托盘周期]
 ```
 
 | 中文业务概念 | Code / API 映射 | 唯一含义 |
 |---|---|---|
-| 单箱流程标识 | `BoxFlowId` / `Barcode` | 同一只纸箱在全流程中的业务身份，二者相等 |
-| 二维码相机工位 | `QrStation` | S1 中采集纸箱身份的独立物理工位 |
+| 容器流程标识 | `ContainerFlowId` / `ContainerCode` (`Barcode`) | 同一只容器（当前为纸箱，抽象支持周转箱/料箱）在全流程中的唯一业务身份 |
+| 二维码相机工位 | `QrStation` | S1 中采集容器条码身份的独立物理工位 |
 | 称重工位 | `ScaleStation` | S1 中采集重量并判定 NG 的独立物理工位 |
-| 分流层级 | `UPPER` / `LOWER` | S2 为纸箱选择的固定机器人区域 |
-| 取箱任务 | `PickTask` | 从抓取点拿起纸箱的独立任务 |
-| 机械手持箱 | `HeldByRobot` | 取箱成功、放箱尚未完成的一等状态 |
-| 放箱任务 | `PlaceTask` | 将已持有纸箱放入目标托盘位置的独立任务 |
-| 托盘工位 | `PalletStationId` | PLC 与 DPS 共同使用的固定工位编号 |
-| 托盘周期 | `PalletCycleId` | DPS 内部追踪一块物理托盘的周期身份 |
+| 分流层级 | `UPPER` / `LOWER` | S2 为容器选择的固定机器人区域（UPPER ➔ Robot1/A区，LOWER ➔ Robot2/B区） |
+| 取料任务 | `PickTask` | 从抓取点拿起容器的独立任务，ID 绑定 `PICK:{ContainerCode}` |
+| 机械手持物 | `HeldByRobot` | 取料成功、放料尚未完成的一等状态，PLC 寄存器锁定记录该容器号 |
+| 放料任务 | `PlaceTask` | 将已持有容器放入目标托盘位置的独立任务，ID 绑定 `PLACE:{ContainerCode}` |
+| 托盘工位 | `PalletStationId` | PLC 与 DPS 共同使用的固定工位编号（A101~A110，B101~B110 共 20 工位） |
+| 托盘周期 | `PalletCycleId` | DPS 内部追踪一块物理托盘的周期身份，不发送给 PLC |
 
 ## 物理拓扑与责任边界
 
 ```mermaid
 flowchart TB
-    PLC[PLC<br/>到位、互锁、执行握手] --> DPS[DPS<br/>身份、规则、任务与追溯]
+    PLC[PLC<br/>到位、互锁、执行握手、安全防呆] --> DPS[DPS<br/>身份、规划、坐标计算、吸盘决策、追溯与恢复]
     CAM1[CAM-01] --> DPS
     SCALE[SCALE-01] --> DPS
     CAM2[CAM-02] --> DPS
     DPS --> PLC
-    PLC --> R1[Robot1<br/>上层 / 第 2 层]
-    PLC --> R2[Robot2<br/>下层 / 第 1 层]
+    PLC --> R1[Robot1 / A区<br/>四轴 X1/Y1/Z1/R1 + 3吸盘]
+    PLC --> R2[Robot2 / B区<br/>四轴 X2/Y2/Z2/R2 + 3吸盘]
     Safety[Safety PLC / 硬接线] --> R1
     Safety --> R2
 ```
 
 | 参与方 | 负责 | 不负责 |
 |---|---|---|
-| PLC | 纸箱到位、输送与分流执行、互锁、握手序列、机器人动作代理 | 配方选择、业务身份、码垛位置决策 |
-| DPS | Barcode 身份、重量/路由规则、任务生命周期、托盘目标、追溯与恢复 | Safety、硬实时运动控制、PLC 内部缓存实现 |
+| PLC | 容器到位、输送与分流执行、互锁、四轴伺服运动、气动真空发生、硬防呆拦截 | 配方选择、业务身份、托盘目标选择、空间坐标与吸盘决策 |
+| DPS | 容器身份、重量/路由规则、三组空间坐标（取料/预放/目标位 XYZR）计算、吸盘组合决策、20工位基线同步、任务生命周期、追溯与断电恢复 | Safety、硬实时伺服脉冲/插补控制、PLC 内部缓存实现 |
 | 相机与称重 | 返回采集结果及设备质量 | 决定生产业务状态 |
-| Robot1 | 固定上层/第 2 层区域取放 | 跨到下层区域 |
-| Robot2 | 固定下层/第 1 层区域取放 | 跨到上层区域 |
-| HMI | 提交命令、展示状态与恢复入口 | 直接写设备或生产数据库 |
+| Robot1 / A区 | 覆盖上层抓取点与 A101~A110 托盘工区 | 跨到 B区 / 下层区域 |
+| Robot2 / B区 | 覆盖下层抓取点与 B101~B110 托盘工区 | 跨到 A区 / 上层区域 |
+| HMI | 提交命令、展示 2D/3D 遥测与报警弹窗响应 | 直接写 PLC 硬件点位或生产数据库 |
 
 S1 是二维码相机工位与称重工位两个独立物理工位。跨工位身份交接只规定“上游 DPS 返回 Barcode、下游 PLC 在到位事件中提供 Barcode”，不规定 PLC 内部如何缓存或关联。
 
@@ -101,34 +101,37 @@ sequenceDiagram
     participant Q as CAM-01
     participant S as SCALE-01
     participant C as CAM-02
-    participant R as Robot
+    participant R as 机械手单元
     P->>D: 二维码工位到位
     D->>Q: 触发读码
-    Q-->>D: Barcode + Quality
-    D-->>P: Barcode / 拒绝原因
-    P->>D: 称重工位到位 + Barcode
+    Q-->>D: ContainerCode + Quality
+    D-->>P: ContainerCode / 拒绝原因
+    P->>D: 称重工位到位 + ContainerCode
     D->>S: 读取重量
     S-->>D: Weight + Quality
     D-->>P: 合格或 NG
-    P->>D: S2 到位 + Barcode
+    P->>D: S2 到位 + ContainerCode
     D->>C: 二次读码
-    C-->>D: Barcode + Quality
-    D-->>P: UPPER / LOWER + Barcode
-    P->>D: 抓取点到位 + Barcode
-    D-->>P: PickTask
-    P-->>D: Pick Accepted / Done
-    D->>D: HeldByRobot + 重新规划
-    D-->>P: PlaceTask + PalletStationId
-    P-->>D: Place Accepted / Done
+    C-->>D: ContainerCode + Quality
+    D-->>P: UPPER / LOWER + ContainerCode
+    P->>D: 抓取点到位 + ContainerCode
+    D-->>P: PickTask (取料位XYZR, 容器号, 吸盘数 1~3)
+    P-->>D: Pick Accepted (镜像参数回读校验)
+    P-->>D: Pick Done (状态10) + 锁存机械手当前箱号
+    D->>D: HeldByRobot + 放料重规划 (计算预放位/目标位XYZR, 层行列, 吸盘数)
+    D-->>P: PlaceTask (垛编号, 预放位XYZR, 目标位XYZR, 目标层行列, 吸盘数)
+    P-->>D: Place Accepted (镜像参数回读校验)
+    P-->>D: Place Done (状态20) + 清空机械手当前箱号
+    D->>D: 原子事务提交: 推进托盘层行列与计数
 ```
 
 | 阶段 | 输入 | DPS 决策 | 提交点 |
 |---|---|---|---|
-| 读码 | PLC 到位、CAM-01 结果 | 校验 Barcode、创建单箱流程 | 身份被持久化后响应 PLC |
-| 称重 | Barcode、重量与质量 | 合格、超差或设备异常 | 重量结果与判定同事务提交 |
-| 分流 | PLC Barcode、CAM-02 Barcode | 身份一致性与 UPPER/LOWER | 路由决定持久化后响应 PLC |
-| 取箱 | 抓取点 Barcode | 匹配单箱与固定机器人区域 | PickTask Accepted/Done 分别记录 |
-| 放箱 | HeldByRobot、当前托盘事实 | 重新选择工位与坐标 | Place Done 后提交码放计数 |
+| 读码 | PLC 到位、CAM-01 结果 | 校验 ContainerCode、创建容器流程 | 身份被持久化后响应 PLC |
+| 称重 | ContainerCode、重量与质量 | 合格、超差或设备异常 | 重量结果与判定同事务提交 |
+| 分流 | PLC ContainerCode、CAM-02 条码 | 身份一致性与 UPPER/LOWER 路由 | 路由决定持久化后响应 PLC |
+| 取料 | 抓取点 ContainerCode | 匹配单箱与固定工区；计算取料位 XYZR 坐标与吸盘开启数（1~3） | Pick Accepted/Done 分别记录 |
+| 放料 | HeldByRobot、当前托盘事实 | 重新选择工位；计算预放位 XYZR、目标位 XYZR、目标层/行/列与吸盘数 | Place Done 后原子事务提交码放计数 |
 
 ## 单箱生命周期
 
@@ -204,13 +207,35 @@ stateDiagram-v2
 
 | 操作 | 前置条件 | 结果 |
 |---|---|---|
-| 正常码放 | 工位可用、配方匹配、目标位置为空 | Place Done 后增加已码放计数 |
-| 满托 | 达到发布配方容量 | 工位停止接收新 PlaceTask |
+| 正常码放 | 工位可用、配方匹配、目标位置为空、工位在线 | Place Done 后增加已码放计数 |
+| 满托 | 达到发布配方容量 | 工位停止接收新 PlaceTask，工位红灯点亮 |
+| 垛申请离线 | 操作员现场按键或 HMI 申请换托/暂停 | 触发离线安全握手，暂停向该工位派发放料任务 |
+| 垛允许离线 | 机械手脱离该工位且无在途动作 | 上位机置位 `垛允许离线`，工位绿灯/按钮绿灯提示允许叉车介入 |
+| 换托确认 | 叉车完成换托，操作员按下工位确认按钮 | 复位离线信号，清空托盘层行列，恢复工位在线 |
 | 强制清托 | 权限、模式、无不可中断动作 | 结束当前 `PalletCycleId` 并等待物理确认 |
 | 换托 | 清托完成、传感器与 PLC 状态一致 | 创建新 `PalletCycleId` |
 | 反向操作 | 专用模式、权限、互锁与审计 | 不得静默改写既有追溯 |
 
-PLC 只接收 `PalletStationId`。数据库中 Place Done 与托盘计数、位置占用、单箱完成必须在一个可恢复提交边界内更新。
+### 20 工位基线同步与安全离线交互
+
+```mermaid
+sequenceDiagram
+    participant OP as 现场操作员/叉车
+    participant PLC as PLC
+    participant DPS as 生产 Runtime
+    Note over PLC,DPS: 周期/事件同步: DPS 向 PLC 写入 20 工位当前层/行/列与总层/行/列
+    OP->>PLC: 触发工位申请离线 (%I1.5 清托 / 现场按钮)
+    PLC->>DPS: 置位对应工位【垛申请离线】
+    DPS->>DPS: 标记工位离线，放料重规划排除该工位
+    DPS-->>PLC: 确认机械手离开安全干涉区，置位【垛允许离线】
+    PLC-->>OP: 允许进叉指示灯点亮
+    OP->>PLC: 叉车移走满托盘，放入新托盘，按下【工位确认按钮】(%I1.4)
+    PLC->>DPS: 托盘在位感应(%I1.6)有效 + 确认信号
+    DPS->>DPS: 归零该工位当前层行列，创建新 PalletCycle
+    DPS-->>PLC: 同步基线数据并复位【垛允许离线】
+```
+
+PLC 维护 20 工位数组（A101~A110 为 1~10，B101~B110 为 11~20），并在下发放料时进行防呆拦截（错误码 150: 垛编号错误，170~190: 层行列错误，200: 目标垛离线）。DPS 必须周期及在状态突变时同步 20 工位基线。
 
 ## 取消、重置与恢复
 
@@ -219,9 +244,9 @@ PLC 只接收 `PalletStationId`。数据库中 Place Done 与托盘计数、位�
 | 未提交任务 | 取消 | 不产生设备副作用 |
 | 已提交未 Accepted | 请求取消并读取 PLC 状态 | 不把本地取消当作远端撤销 |
 | Accepted/Executing | 禁止普通取消；进入受控恢复 | 先确认机械与 PLC 事实 |
-| Failed | 修复根因后重试或终止 | 仅在幂等与相关序列可证明时重试 |
+| Failed | 修复根因后重试或终止 | 仅在幂等与相关容器号可证明时重试 |
 | Unknown | Reconcile | 不自动认定成功或失败 |
-| 重启 | 读取未终结任务、设备状态与托盘事实 | 恢复前阻断新冲突命令 |
+| 重启（断电对账） | 读取 PLC `A/B区机械手当前箱号` 状态变量 | 若非空且与 DB 未终结 ContainerFlow 匹配，直接对账确认恢复为 `HeldByRobot`；若为空确认仍在抓取点或已落位 |
 | 任务重置 | 专用权限、原因与 Audit | 不删除原任务与 Evidence |
 
 故障复位只清除已确认消失的故障条件，不得重写生产历史。恢复操作必须形成新事件并关联原任务。

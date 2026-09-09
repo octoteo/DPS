@@ -84,11 +84,11 @@ flowchart LR
 | 组件 | 事实或责任 | 关键约束 |
 |---|---|---|
 | `Domec.DPS.Server` | 托管 API、Runtime、后台任务与静态 HMI | Production 只发布一个服务端入口 |
-| `Single Writer` | 推进批次、单箱、任务、托盘与恢复状态 | 不等待设备网络 I/O |
+| `Single Writer` | 推进批次、容器流（ContainerFlow）、任务、托盘（含20工位基线）与恢复状态 | 不等待设备网络 I/O |
 | `Outbox/Inbox` | 可靠交付与外部事件去重 | 与业务提交保持可恢复关联 |
 | `Query Service` | 构建查询结果 | 不产生副作用 |
 | `Realtime Projection` | 推送快照后的增量事件 | 不作为事实源 |
-| `DeviceRuntime` | 提供稳定 Read/Write/Observe/Invoke 语义 | 不暴露协议细节给 Application |
+| `DeviceRuntime` | 提供稳定 Read/Write/Observe/Invoke 语义；在 PLC 驱动层封装命令请求/回复电平握手、参数镜像回读防呆校验及 15 种底层错误码映射，维持 DPS 内部通用任务契约；维护 1Hz 上位机心跳看门狗 | 不暴露协议细节给 Application |
 | `ConnectionRuntime` | 管理连接、Epoch、调度和背压 | 共享连接即共享故障域 |
 
 ## Command、Query 与 Realtime 数据流

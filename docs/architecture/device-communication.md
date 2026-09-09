@@ -185,37 +185,64 @@ Driver Registry 只负责协议驱动发现与版本匹配。新增协议通过 
 
 Custom TCP 必须处理粘包、拆包、最大帧长、编码、Checksum、相关序列、迟到响应和连接关闭。厂商命令及真实地址未冻结时保持未配置。
 
-## PLC 任务握手
+## PLC 任务握手与驱动适配
+
+### 1. 握手协议模型与现场适配
+
+根据现场权威输入《码垛机信号交互V1.1》，PLC 码垛机单元采用**命令号电平握手 + 参数镜像回读校验**模型，业务主键直接使用 `ContainerCode`（现场点位“箱号 STRING[40]”），不依赖额外的面向 PLC 的 Task Seq。DPS 的 `DeviceRuntime` 适配层负责封装该现场握手时序，向 Application 暴露标准的 `Accepted / Executing / Done / Failed / Unknown` 状态。
 
 ```mermaid
 sequenceDiagram
-    participant A as Application
-    participant D as DeviceRuntime
-    participant P as PLC
-    A->>D: Invoke(Operation, RequestSeq, Payload)
-    D->>P: 写入请求与 RequestSeq
-    P-->>D: AcceptedSeq + AcceptedErrorCode
-    D-->>A: Accepted / Rejected
-    P-->>D: DoneSeq + Result + ExecutionErrorCode
-    D-->>A: Done / Failed
-    Note over D,P: 超时、取消或断线后结果可能为 Unknown
-    A->>D: Reconcile(Query by Correlation)
-    D->>P: 读取当前任务与结果状态
-    P-->>D: 可观察事实
-    D-->>A: 唯一恢复结论或继续阻断
+    participant App as Application
+    participant DR as DeviceRuntime (驱动适配)
+    participant PLC as PLC (码垛机单元)
+    App->>DR: Invoke(Pick/Place, ContainerCode, Payload)
+    Note over DR,PLC: 1. 参数写入与命令请求
+    DR->>PLC: 写入三组XYZR坐标、容器号、垛编号、目标层行列、吸盘数(1~3)
+    DR->>PLC: 写入 PC发送命令号 (5:取料 / 15:放料) 并置位 PC发送命令请求 = true
+    Note over DR,PLC: 2. PLC 校验与参数镜像回读
+    PLC-->>DR: 置位 PLC回复命令请求 = true
+    PLC-->>DR: 回写 PLC回复命令号 (5/15:允许, 25:错误) + 镜像参数回读
+    alt 参数回读一致且允许
+        DR->>App: Accepted (进入 Executing)
+    else 校验失败或 PLC反馈错误 (100~1000)
+        DR->>App: Rejected / Failed (携带稳定错误码)
+    end
+    Note over DR,PLC: 3. 动作执行与完成通知
+    PLC-->>DR: 写入 PLC回复任务状态 (10:取料完成 / 20:放料完成)
+    DR->>App: Done (触发上层单箱/托盘原子事务提交)
+    Note over DR,PLC: 4. 握手信号复位周期
+    DR->>PLC: 复位 PC发送命令请求 = false, 命令号 = 0
+    PLC-->>DR: 复位 PLC回复命令请求 = false, 任务状态 = 0
 ```
 
-| 阶段 | 稳定语义 | 错误域 |
-|---|---|---|
-| Request | 请求已通过 Runtime 调度并写入 PLC Contract | Transport / Protocol |
-| Accepted | PLC 接受或拒绝该序列 | `Rejected` + Accepted ErrorCode |
-| Executing | PLC 已接受，设备动作仍在进行 | 不允许视为完成 |
-| Done | PLC 报告终态且序列匹配 | Success 或 Execution Failed |
-| Unknown | 无法判断远端是否执行 | 必须 Reconcile |
+### 2. PLC 错误码到 DPS 稳定错误域映射
 
-`RequestSeq / AcceptedSeq / DoneSeq` 的位宽、回绕、复位和重启语义必须在 ICD 冻结。PLC 必须提供 Interface Contract Version；不兼容时生产就绪门禁关闭。
+依据《码垛机信号交互V1.1》任务交互表，PLC 暴露的 15 种原始错误码通过下表映射为 DPS 系统的稳定错误域：
 
-PLC 原始 ErrorCode 通过版本化 Error Mapping Catalog 映射为稳定 ErrorCode。未知数值保留原值并产生合同异常，不允许猜测含义。
+| PLC 原始错误码 | 现场定义说明 | DPS 稳定错误码 | 业务处理策略 |
+|---|---|---|---|
+| `0` | 空 / 正常 | `SUCCESS` | 正常继续推进 |
+| `100` | 已取料，需放料 | `ROBOT_STATE_CONFLICT` | 阻断取料，引导进行放料或人工对账 |
+| `110` | 已放料，需取料 | `ROBOT_STATE_CONFLICT` | 阻断放料，引导进行取料或人工对账 |
+| `120` | 取料位坐标错误 | `PICK_COORDINATE_INVALID` | 报警并阻断，检查取料工位配置与机械原点 |
+| `130` | 预放位坐标错误 | `PRE_PLACE_COORDINATE_INVALID` | 报警并阻断，检查避障与过渡路径参数 |
+| `140` | 目标位坐标错误 | `TARGET_COORDINATE_INVALID` | 报警并阻断，检查配方层型展开坐标与软限位 |
+| `150` | 垛编号错误 | `PALLET_STATION_INVALID` | 阻断，检查目标工位是否在 1~20 范围内 |
+| `160` | 箱号与目标垛不符 | `CONTAINER_PALLET_MISMATCH` | 防呆拦截，检查配方 FinishedMaterial 与托盘绑定 |
+| `170` | 目标层数错误 | `LAYER_INDEX_OUT_OF_RANGE` | 阻断，校验配方总层数与当前层 |
+| `180` | 目标行数错误 | `ROW_INDEX_OUT_OF_RANGE` | 阻断，校验层型矩阵行界限 |
+| `190` | 目标列错误 | `COLUMN_INDEX_OUT_OF_RANGE` | 阻断，校验层型矩阵列界限 |
+| `200` | 目标垛离线 | `PALLET_STATION_OFFLINE` | 阻断，工位处于换托离线保护中，等待恢复在线 |
+| `210` | 取料指令重复 | `DUPLICATE_PICK_COMMAND` | 幂等忽略或拒绝重复派发 |
+| `220` | 放料指令重复 | `DUPLICATE_PLACE_COMMAND` | 幂等忽略或拒绝重复派发 |
+| `230` | 吸盘数量错误 | `SUCTION_CUP_COUNT_INVALID` | 阻断，校验配方吸盘配置 (仅限 1~3) |
+| `1000` | 指令号错误 | `COMMAND_CODE_INVALID` | 严重协议错误，仅支持 5 与 15 |
+
+### 3. 上位机心跳看门狗与 PLC 报警弹窗闭环
+
+- **心跳看门狗**：DPS `DeviceRuntime` 后台服务每秒向 PLC `上位机在线状态` 变量写入数值 `1`（1Hz 周期脉冲），证明上位机在线；PLC 内部看门狗计时器若检测到超时未收到心跳，将自动触发全线安全减速停机，防止上位机失联造成失控。
+- **PLC 模态报警弹窗闭环**：当 PLC 检测到严重故障需人工干预时，置位对应工区的 `A/B区报警弹窗` (BOOL)；HMI 接收到实时遥测后立即弹出不可遮挡的模态确认框；操作员点击后，HMI 通过 Command 经由 `DeviceRuntime` 向 PLC 回传 `报警弹窗是按钮` 或 `报警弹窗否按钮` 的脉冲信号，形成人机双向闭环。
 
 ## 取消、超时与重试
 

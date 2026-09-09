@@ -4,6 +4,9 @@ param(
     [int]$Boxes = 6,
     [int]$NgEvery = 4,
     [string]$AdminPassword,
+    [int]$CameraPort = 20101,
+    [int]$ScalePort = 20102,
+    [int]$Camera2Port = 20103,
     [switch]$KeepRunning
 )
 $ErrorActionPreference = 'Stop'
@@ -21,7 +24,7 @@ $dataRoot = Join-Path $root '.run\local-line'
 $serverPki = Join-Path $dataRoot 'server-pki'
 
 foreach ($f in @($serverExe, $simDll)) {
-    if (-not (Test-Path $f)) { throw "构建产物缺失：$f — 请先 dotnet build DPS.slnx -c Release -p:IncludeSimulator=true" }
+    if (-not (Test-Path $f)) { throw "构建产物缺失：$f — 请先 dotnet build backend/DPS.slnx -c Release -p:IncludeSimulator=true" }
 }
 
 # 1. 清理旧运行（Server 按进程名；模拟器按 PID 文件）
@@ -37,7 +40,7 @@ if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
 # 2. 写模拟产线配置（模拟器最后启动：剧本等客户会话 + 批次就绪后起跑）
 $plcPkiRoot = Join-Path $dataRoot 'sim-pki\plc'
 $plcPkiJson = $plcPkiRoot -replace '\\', '/'
-$lineConfig = '{"devices":[{"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":900,"pkiRoot":"' + $plcPkiJson + '","values":{"simBoxCount":' + $Boxes + ',"simNgEvery":' + $NgEvery + '}},{"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":50101,"preset":"CodeReader","pushIntervalMs":500},{"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":50102,"preset":"Scale","pushIntervalMs":500,"values":{"Data.Weight":25.0,"Status.Stable":true,"simNgEvery":' + $NgEvery + '}},{"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":50103,"preset":"CodeReader","pushIntervalMs":500}]}'
+$lineConfig = '{"devices":[{"id":"PLC-01","type":"OpcUa","host":"127.0.0.1","port":48420,"preset":"PlcHandshake","executionDelayMs":900,"pkiRoot":"' + $plcPkiJson + '","values":{"simBoxCount":' + $Boxes + ',"simNgEvery":' + $NgEvery + '}},{"id":"CAM-01","type":"CustomTcp","host":"127.0.0.1","port":' + $CameraPort + ',"preset":"CodeReader","pushIntervalMs":500},{"id":"SCALE-01","type":"CustomTcp","host":"127.0.0.1","port":' + $ScalePort + ',"preset":"Scale","pushIntervalMs":500,"values":{"Data.Weight":25.0,"Status.Stable":true,"simNgEvery":' + $NgEvery + '}},{"id":"CAM-02","type":"CustomTcp","host":"127.0.0.1","port":' + $Camera2Port + ',"preset":"CodeReader","pushIntervalMs":500}]}'
 $lineConfigPath = Join-Path $dataRoot 'simulation.line.json'
 New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
 [System.IO.File]::WriteAllText($lineConfigPath, $lineConfig)
@@ -50,9 +53,9 @@ $env:ASPNETCORE_URLS = 'http://localhost:5043'
 $env:DeviceSimulation__Enabled = 'true'
 $env:DeviceSimulation__SimulatorPkiRoot = Join-Path $dataRoot 'sim-pki\plc'
 $env:DeviceSimulation__PlcPort = '48420'
-$env:DeviceSimulation__CameraPort = '50101'
-$env:DeviceSimulation__Camera2Port = '50103'
-$env:DeviceSimulation__ScalePort = '50102'
+$env:DeviceSimulation__CameraPort = "$CameraPort"
+$env:DeviceSimulation__Camera2Port = "$Camera2Port"
+$env:DeviceSimulation__ScalePort = "$ScalePort"
 $env:Communication__OpcUaCertificateStorePath = $serverPki
 $env:Inspection__OrchestrationEnabled = 'true'
 $env:Inspection__WeightPolicy__PolicyVersion = 'WeightPolicy-V1'
