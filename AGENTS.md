@@ -53,7 +53,7 @@ powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
 
 必须根据改动风险选择适用 Profile 或仓库已有专项验证入口，不得自行拼装一套更弱的命令替代 canonical verify。Work Item 必须明确验证范围及选择依据；涉及 Contract、Persistence、Recovery 等核心行为的交付不得仅以 Build 作为正式验证依据。专项验证的适用条件遵循 canonical 验证文档。
 
-正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程；当前 `eng/evidence.ps1` 尚未支持发布兼容版本与签名参数透传（参见 [发布说明](deploy/README.md)），正式 Release 验证需直接调用发布流程工具，不作为日常普通验证。
+正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程；当前 `eng/evidence.ps1` 尚未支持发布兼容版本与签名参数透传（参见 [发布说明](deploy/README.md)）。Release 验证按发布说明执行统一 `eng/verify.ps1 -Profile Release`；在 `eng/evidence.ps1` 支持发布参数前，不得宣称 Release Work Item 的正式 Evidence 交付已完成，严禁手工拼装成功 Evidence 或以 Full Evidence 替代 Release Evidence。
 
 验证必须覆盖实际受影响行为；编译通过、静态检查通过或测试进程退出码为 `0`，均不得自动等同于业务行为已验证。
 
