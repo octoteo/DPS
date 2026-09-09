@@ -67,10 +67,7 @@ Simulator、软件集成、真实硬件和现场验收必须严格区分；无�
 
 `main` 是受保护的集成基线，禁止直接 Push 和 Force Push。所有修改通过任务分支进入 `main`。
 
-分支命名：
-
-- 存在 Work Item：`work/<work-item-id>`
-- 无 Work Item 的局部任务：`work/<short-topic>`
+分支命名采用业界标准语义前缀：`feat/*`（新功能）、`fix/*`（Bug修复）、`docs/*`（文档规范）、`refactor/*`（代码重构）、`chore/*`（工程工具）。存在 Work Item 时格式为 `<type>/<work-item-id>`（如 `feat/alarm-commands`）；无 Work Item 的局部任务格式为 `<type>/<short-topic>`（如 `docs/agent-rules`）。
 
 方案讨论、审查和排查默认不修改仓库。实施前必须检查当前分支与工作区；**不得覆盖、清理、暂存或提交不属于本任务的已有改动**。需要 clean worktree 时必须使用隔离工作区，严禁通过丢弃、重置（如 `git reset --hard`、`git clean`）已有改动来满足验证要求。
 
