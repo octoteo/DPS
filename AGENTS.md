@@ -53,7 +53,7 @@ powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
 
 必须根据改动风险选择适用 Profile 或仓库已有专项验证入口，不得自行拼装一套更弱的命令替代 canonical verify。Work Item 必须明确验证范围及选择依据；涉及 Contract、Persistence、Recovery 等核心行为的交付不得仅以 Build 作为正式验证依据。专项验证的适用条件遵循 canonical 验证文档。
 
-正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程，不作为日常普通验证。
+正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程；当前 `eng/evidence.ps1` 尚未支持发布兼容版本与签名参数透传（参见 [发布说明](deploy/README.md)），正式 Release 验证需直接调用发布流程工具，不作为日常普通验证。
 
 验证必须覆盖实际受影响行为；编译通过、静态检查通过或测试进程退出码为 `0`，均不得自动等同于业务行为已验证。
 
@@ -83,12 +83,12 @@ Simulator、软件集成、真实硬件和现场验收必须严格区分；无�
 交付流程与证据纯粹性要求：
 
 - **Work Item 正式交付**：必须遵循 `final implementation commit → clean testedCommit → canonical verify → evidence.json → Evidence Commit` 双提交结构。
-- **Evidence Commit 纯粹性**：Evidence Commit **仅允许包含对应 Work Item 的 `evidence.json`**（可伴随对应 `spec.md` 的状态结项）。严禁夹带任何源码、配置或测试修改。验证后若发生任何非 Evidence 摘要变更，必须退回形成新的 implementation commit，并重新执行适用验证与生成 Evidence。
+- **Evidence Commit 纯粹性**：Evidence Commit **仅允许包含对应 Work Item 的 `evidence.json`**。严禁夹带任何源码、配置、测试或规范修改（`spec.md` 状态与内容必须在最终实现提交前确定）。验证后若发生任何非 Evidence 摘要变更，必须退回形成新的 implementation commit，并重新执行适用验证与生成 Evidence。
 - **轻量局部任务**：在任务分支上以语义清晰的单个 Commit 交付，通过适用层级验证即可，不强制生成 `evidence.json`。
 
 Pull Request 默认采用 **fast-forward-only** 合并，保持 `testedCommit` 与 Evidence 对应的原始 Commit 身份。不得使用 Squash 或其他会破坏正式 Evidence 提交对应关系的合并方式。
 
-如果 PR 在最终验证后因 `main` 前进、冲突处理、Rebase、历史重建或其他操作导致 `testedCommit` 或实际集成基线发生变化，原 Evidence 不再证明新的候选版本，必须在 Rebase 后的 Clean 基线上重新执行验证并生成新的 Evidence Commit。
+候选提交或集成基线变化后，原 Evidence 不再证明新的候选版本，必须在更新后的 clean 候选版本上重新执行验证并生成新的 Evidence Commit。更新方式须遵守历史重写授权边界；未获独立授权时不执行 Force Push，可从最新 `main` 创建替代任务分支。
 
 **异常与阻断交付状态**：
 当前交付范围内的必需验证未通过时，不得声明该范围已验证或 PR 可合并。需要保留阶段进展时，可 Push 分支并创建 **Draft PR**，清晰披露失败（`FAIL`）或阻断（`BLOCKED_ENVIRONMENT` / `BLOCKED_TBC`）项。范围外的 Production TBC 不阻断已通过的软件范围交付，但必须明确披露。
@@ -100,7 +100,7 @@ Pull Request 默认采用 **fast-forward-only** 合并，保持 `testedCommit` �
 
 Work Item Evidence 必须绑定真实 `testedCommit` 和 Clean Worktree，并使用仓库既有状态与 Schema；不得自行创造模糊成功状态。
 
-正式原始验证日志、截图、压测输出等继续写入 ignored `artifacts/evidence/`；交接时需确保本地关键日志留存；一次性分析和调试产物进入 `.tmp/`。版本库只保留需要长期追溯的小型 Work Item 规格与 Evidence 摘要。
+正式原始验证日志、截图、压测输出等继续写入 ignored `artifacts/evidence/`；交接时需确保本地关键日志留存并说明访问位置；一次性分析和调试产物进入 `.tmp/`。版本库只保留需要长期追溯的小型 Work Item 规格与 Evidence 摘要。
 
 Production TBC 未关闭时，软件范围内的验证可以完成，但 Production Release 必须保持 fail-closed。
 
