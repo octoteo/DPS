@@ -31,7 +31,7 @@ flowchart LR
 
 ## 触发 Work Item
 
-满足任一条件即创建 `docs/work-items/<id>/spec.md`：高风险、跨层、Contract、Migration、Persistence、Security、Recovery 或 Release 变更。
+满足任一条件即创建 `docs/work-items/<id>/spec.md`：Contract、Migration / Persistence、Security、Recovery、Release、高风险或明显跨层行为变更。
 
 简单、局部、可逆的修改可直接以清晰 commit 和风险匹配测试交付。
 

@@ -1,44 +1,119 @@
 # DPS Agent 工程规则
 
-## 架构不变量
+## 1. 架构不变量
 
 1. `backend` 是生产 Runtime 与业务事实所有者；`frontend` 只保存可重建 Projection，不得直接访问设备、SQLite、PLC 或散落的 HTTP endpoint。
 2. 所有副作用必须经过 Command Contract；HTTP `202` 只表示已受理。外部调用必须区分未派发、已派发但结果未知、协议拒绝、远端拒绝、远端失败与成功。
-3. Runtime 生产写入必须经过 Single Writer；Identity 独立使用 `identity.db`；活动 WAL 不得用普通文件复制备份。
+3. Runtime 生产写入必须经过 Single Writer；Identity 独立使用 `identity.db`；活动 WAL 不得用普通文件复制作为正式备份。
 4. SignalR 断线、`streamSeq` 缺口或 `serverEpoch` 变化后必须重新 Bootstrap/Snapshot。
 5. `Domec.DPS.Domain` 不依赖 Framework、Persistence、Identity 或设备 Driver。
-6. Contract 变更必须同步 Schema/Contract Test、兼容策略和 `contracts/traceability.json`。
+6. Contract 变更必须保持 Schema、Contract Test、兼容策略与 `contracts/traceability.json` 一致。
 7. Production build 不得包含 Simulator、演示凭据、CDN、Service Worker 或现场秘密。
 8. LAN HTTP 是已登记偏离 `SEC-RISK-001`；不得将其描述为满足 Web Security P0。
 
-## 事实源优先级
+## 2. 事实源与冲突处理
+
+事实优先级：
 
 1. 用户最新明确决策。
-2. 主 PRD；功能 PRD 只在委托能力域内细化。
-3. SAD 与 ADR。
-4. Contract Schema/Manifest。
+2. [主 PRD](docs/product/prd.md)；功能 PRD 只在委托能力域内细化。
+3. [主 SAD](docs/architecture/sad.md) 与 ADR。
+4. Contract Schema / Manifest。
 5. 源码、Migration 与测试只作为当前实现证据。
-6. Work Item 不得覆盖 canonical facts；同级冲突返回 `SPEC_CONFLICT`。
 
-## 文档表达
+全局事实索引遵循 [文档地图](docs/README.md)。
 
-1. 中文业务概念优先；English 仅用于代码、API、Schema、协议与必要行业专名映射。
-2. 先用流程图、状态图、时序图或关系图表达整体，再给规则、异常与验收表。
-3. 使用短段落、决策表和状态转换表；图示不能替代可测试 Contract。
-4. 同一概念只允许一个中文 canonical name；详细规范见 `docs/engineering/document-style.md`。
+Work Item 不得覆盖 canonical facts。同级事实源对同一语义存在相互矛盾时返回 `SPEC_CONFLICT`，暂停受影响工作。规格信息缺失时明确列出待决策项；未知现场事实保持 `TODO_SITE_CONFIRMATION`、`Unknown` 或 `Unconfigured`，并按现有 TBC 机制登记；不得猜测生产值，不影响独立工作的继续执行。
 
-## Work Item 与 TBC
+## 3. Work Item
 
-- 高风险、跨层、Contract、Migration、Persistence、Security、Recovery 或 Release 变更必须创建 `docs/work-items/<id>/spec.md`；任务状态由当前 Agent 计划管理，不创建 `tasks.md` 或 `checklist.md`。
-- Work Item 完成后只提交小型 `evidence.json`；原始日志写入 ignored `artifacts/evidence/`。
-- 未知现场事实保持 `TODO_SITE_CONFIRMATION`、`Unknown` 或 `Unconfigured`，并登记到 `contracts/tbc-register.json`；不得猜测生产值。
-- Evidence 状态只允许 `PASS`、`FAIL`、`NOT_RUN`、`BLOCKED_TBC`、`BLOCKED_ENVIRONMENT`、`SPEC_CONFLICT`。
+`docs/work-items/<id>/spec.md` 是本次任务的**变更契约**，用于**明确并受控维护**目标、范围、非目标、约束、关键决策、预期行为与验收条件，不重新定义 DPS 长期 canonical facts。
 
-## 验证与交付
+以下变更必须创建 Work Item（对应 [DPS Agent 工作流](docs/engineering/agent-workflow.md)）：
 
-- 验证范围必须与风险匹配；不得删除、跳过或放宽 P0 测试来获得成功结果。
-- 可交付变更先创建实现 commit，再在 clean commit 上执行 canonical verify，最后用独立 Evidence commit 引用 `testedCommit`。
-- Production TBC 未关闭时软件验证可以完成，但 Release 必须 fail-closed。
-- 未取得真实环境证据时，不得宣称 HIL、FAT、SAT、72h 长稳或 Production Ready。
+- Contract
+- Migration / Persistence
+- Security
+- Recovery
+- Release
+- 高风险或明显跨层行为变更
+
+其他任务根据行为影响、决策复杂度与跨会话交接需要决定，不以代码行数作为判断标准。
+
+同一 Work Item 只维护一个 `spec.md` 入口，不创建并行 `plan.md`、`tasks.md` 或 `checklist.md`。任务形成新的长期系统事实时，完成前必须同步回相应 PRD、SAD、ADR 或 Contract。
+
+## 4. 验证
+
+仓库 canonical 验证入口示例如下（兼容 Windows PowerShell 5.1 与 PowerShell 7+）：
+```powershell
+powershell -NoProfile -File ./eng/verify.ps1 -Profile Build
+powershell -NoProfile -File ./eng/verify.ps1 -Profile Full
+powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
+```
+
+必须根据改动风险选择适用 Profile 或仓库已有专项验证入口，不得自行拼装一套更弱的命令替代 canonical verify。Work Item 必须明确验证范围及选择依据；涉及 Contract、Persistence、Recovery 等核心行为的交付不得仅以 Build 作为正式验证依据。专项验证的适用条件遵循 canonical 验证文档。
+
+正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程，不作为日常普通验证。
+
+验证必须覆盖实际受影响行为；编译通过、静态检查通过或测试进程退出码为 `0`，均不得自动等同于业务行为已验证。
+
+不得通过删除、禁用、跳过测试，降低断言、扩大容忍范围或改变测试选择条件来掩盖本次变更导致的失败。
+
+环境依赖型验证在当前交付范围内属于必需项但环境不可用时，应如实记录为 `BLOCKED_ENVIRONMENT`，不得静默 Skip 后宣称 PASS。
+
+Simulator、软件集成、真实硬件和现场验收必须严格区分；无真实证据不得宣称 HIL、FAT、SAT、72h 长稳或 Production Ready。
+
+## 5. Git 与交付
+
+`main` 是受保护的集成基线，禁止直接 Push 和 Force Push。所有修改通过任务分支进入 `main`。
+
+分支命名：
+
+- 存在 Work Item：`work/<work-item-id>`
+- 无 Work Item 的局部任务：`work/<short-topic>`
+
+方案讨论、审查和排查默认不修改仓库。实施前必须检查当前分支与工作区；**不得覆盖、清理、暂存或提交不属于本任务的已有改动**。需要 clean worktree 时必须使用隔离工作区，严禁通过丢弃、重置（如 `git reset --hard`、`git clean`）已有改动来满足验证要求。
+
+用户明确要求实施、修复、开发或交付后，视为一次任务范围内的连续授权。Agent 可自主完成：
+
+`创建任务分支 → 修改 → Implementation Commit(s) → 匹配验证 → Evidence Commit（仅限 Work Item）→ Push 任务分支 → 发起 Pull Request`
+
+上述正常交付步骤不逐项重复请求确认。远程针对自建 Git（如 Gitea），若环境已配置相应 CLI（如 `tea`）则自动创建 PR；未就绪时，在完成分支推送后向用户明确输出远程分支与 PR 创建入口。
+
+交付流程与证据纯粹性要求：
+
+- **Work Item 正式交付**：必须遵循 `final implementation commit → clean testedCommit → canonical verify → evidence.json → Evidence Commit` 双提交结构。
+- **Evidence Commit 纯粹性**：Evidence Commit **仅允许包含对应 Work Item 的 `evidence.json`**（可伴随对应 `spec.md` 的状态结项）。严禁夹带任何源码、配置或测试修改。验证后若发生任何非 Evidence 摘要变更，必须退回形成新的 implementation commit，并重新执行适用验证与生成 Evidence。
+- **轻量局部任务**：在任务分支上以语义清晰的单个 Commit 交付，通过适用层级验证即可，不强制生成 `evidence.json`。
+
+Pull Request 默认采用 **fast-forward-only** 合并，保持 `testedCommit` 与 Evidence 对应的原始 Commit 身份。不得使用 Squash 或其他会破坏正式 Evidence 提交对应关系的合并方式。
+
+如果 PR 在最终验证后因 `main` 前进、冲突处理、Rebase、历史重建或其他操作导致 `testedCommit` 或实际集成基线发生变化，原 Evidence 不再证明新的候选版本，必须在 Rebase 后的 Clean 基线上重新执行验证并生成新的 Evidence Commit。
+
+**异常与阻断交付状态**：
+当前交付范围内的必需验证未通过时，不得声明该范围已验证或 PR 可合并。需要保留阶段进展时，可 Push 分支并创建 **Draft PR**，清晰披露失败（`FAIL`）或阻断（`BLOCKED_ENVIRONMENT` / `BLOCKED_TBC`）项。范围外的 Production TBC 不阻断已通过的软件范围交付，但必须明确披露。
+
+**独立授权边界**：
+当前 **Merge 属于独立授权边界**。Agent 完成 Push 与 PR 准备后不得自行合入 `main`，除非用户明确授权 Merge。Force Push、破坏性历史重写、绕过分支保护、Tag、Release 与 Deploy 均不属于普通实施授权。
+
+## 6. Evidence、TBC 与 Release
+
+Work Item Evidence 必须绑定真实 `testedCommit` 和 Clean Worktree，并使用仓库既有状态与 Schema；不得自行创造模糊成功状态。
+
+正式原始验证日志、截图、压测输出等继续写入 ignored `artifacts/evidence/`；交接时需确保本地关键日志留存；一次性分析和调试产物进入 `.tmp/`。版本库只保留需要长期追溯的小型 Work Item 规格与 Evidence 摘要。
+
+Production TBC 未关闭时，软件范围内的验证可以完成，但 Production Release 必须保持 fail-closed。
+
+`BLOCKED_TBC` 或 `BLOCKED_ENVIRONMENT` 不等于软件实现失败，也绝不等于 Production Ready；交付说明必须明确其边界。
+
+## 7. 文档与局部规则
+
+中文业务概念优先；English 仅用于代码、API、Schema、协议及必要行业专名映射。同一业务概念只保留一个中文 canonical name。
+
+流程、状态和时序优先使用 Mermaid 表达，但图示不能替代可测试 Contract，也不得隐藏超时、重试、幂等、异常分支或量化验收条件。
+
+详细文档格式遵循 `docs/engineering/document-style.md`。
+
+Root `AGENTS.md` 只保存所有 Agent 都必须长期遵守的全局规则。特定 Backend、Frontend、Contracts、Docs 的实现约束应放入对应 scoped instruction 或 canonical document，不在根文件重复复制机器已经强制的细节。
 
 
