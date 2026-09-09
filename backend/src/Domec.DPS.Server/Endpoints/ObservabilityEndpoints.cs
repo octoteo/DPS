@@ -24,7 +24,7 @@ internal static class ObservabilityEndpoints
     }
 
     private static async Task<IResult> GetRuntimeAsync(
-        IRuntimeProjectionReader projectionReader,
+        [Microsoft.AspNetCore.Mvc.FromServices] IRuntimeProjectionReader projectionReader,
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDelivery,

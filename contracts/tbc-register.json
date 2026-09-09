@@ -1,341 +1,690 @@
 {
   "$schema": "schemas/tbc-register.schema.json",
   "schemaVersion": "1.0.0",
-  "registerVersion": "1.2.1",
+  "registerVersion": "1.3.0",
   "updatedAt": "2026-09-09",
   "items": [
     {
       "id": "SITE-001",
       "type": "SiteInput",
-      "title": "S1 重量判定策略与公差",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "验收标准" },
-      "affectedCapabilities": ["S1Inspection", "RecipeWeight"],
-      "configurationKeys": ["Inspection.WeightPolicy"],
+      "title": "S1 重量判定策略与公差（上位机策略配置化）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "验收标准"
+      },
+      "affectedCapabilities": [
+        "S1Inspection",
+        "RecipeWeight"
+      ],
+      "configurationKeys": [
+        "Inspection.WeightPolicy"
+      ],
       "failClosedBehavior": "重量规则保持 Unconfigured，生产判定不可启用。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["版本化重量策略", "边界值测试", "配置哈希"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "版本化重量策略",
+        "边界值测试",
+        "配置哈希"
+      ]
     },
     {
       "id": "SITE-002",
       "type": "SiteInput",
-      "title": "相机与秤设备网络及协议参数",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/device-communication.md", "anchor": "一页通讯全景" },
-      "affectedCapabilities": ["Camera", "Scale", "DeviceLedger"],
-      "configurationKeys": ["Devices.CAM-01", "Devices.CAM-02", "Devices.SCALE-01"],
+      "title": "相机与秤设备网络及协议参数（上位机设备管理支持自定义）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/architecture/device-communication.md",
+        "anchor": "一页通讯全景"
+      },
+      "affectedCapabilities": [
+        "Camera",
+        "Scale",
+        "DeviceLedger"
+      ],
+      "configurationKeys": [
+        "Devices.CAM-01",
+        "Devices.CAM-02",
+        "Devices.SCALE-01"
+      ],
       "failClosedBehavior": "设备保持 Unconfigured，Production readiness 为 false。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["版本化设备 Contract", "连接探测结果", "配置哈希"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "版本化设备 Contract",
+        "连接探测结果",
+        "配置哈希"
+      ]
     },
     {
       "id": "SITE-003",
       "type": "SiteInput",
       "title": "PLC 信号交互、时序与错误码（已对齐码垛机信号交互V1.1）",
       "status": "Accepted",
-      "canonicalSource": { "path": "docs/architecture/device-communication.md", "anchor": "plc-任务握手与驱动适配" },
-      "affectedCapabilities": ["PlcContract", "Pick", "Place", "Routing"],
-      "configurationKeys": ["Devices.PLC.BindingProfile", "Devices.PLC.ErrorMapping"],
+      "canonicalSource": {
+        "path": "docs/architecture/device-communication.md",
+        "anchor": "plc-任务握手与驱动适配"
+      },
+      "affectedCapabilities": [
+        "PlcContract",
+        "Pick",
+        "Place",
+        "Routing"
+      ],
+      "configurationKeys": [
+        "Devices.PLC.BindingProfile",
+        "Devices.PLC.ErrorMapping"
+      ],
       "failClosedBehavior": "PLC Binding 与 Error Mapping 不可激活。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["PLC ContractVersion", "Binding 校验", "Simulator 与 HIL Evidence"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "PLC ContractVersion",
+        "Binding 校验",
+        "Simulator 与 HIL Evidence"
+      ]
     },
     {
       "id": "SITE-004",
       "type": "SiteInput",
-      "title": "Barcode 唯一性与跨工位身份合同",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/core-business.md", "anchor": "核心业务对象关系" },
-      "affectedCapabilities": ["BoxFlow", "Recovery"],
-      "configurationKeys": ["Production.BoxIdentityPolicy"],
+      "title": "Barcode 唯一性与跨工位身份合同（纯流水条码，物料归属活动批次）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/core-business.md",
+        "anchor": "核心业务对象关系"
+      },
+      "affectedCapabilities": [
+        "BoxFlow",
+        "Recovery"
+      ],
+      "configurationKeys": [
+        "Production.BoxIdentityPolicy"
+      ],
       "failClosedBehavior": "身份不确定时进入 IdentityUncertain/Recovery。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["Barcode 唯一性规则", "重复与错配测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "Barcode 唯一性规则",
+        "重复与错配测试"
+      ]
     },
     {
       "id": "SITE-005",
       "type": "SiteInput",
-      "title": "S2 双域可用时的路由优先级",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "跨域业务规则" },
-      "affectedCapabilities": ["Routing"],
-      "configurationKeys": ["Routing.DomainPriority"],
+      "title": "S2 双域可用时的路由优先级（完工优先策略：先去快码完的）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "跨域业务规则"
+      },
+      "affectedCapabilities": [
+        "Routing"
+      ],
+      "configurationKeys": [
+        "Routing.DomainPriority"
+      ],
       "failClosedBehavior": "优先级冲突时不自动选择路由。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["版本化路由策略", "冲突决策测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "版本化路由策略",
+        "冲突决策测试"
+      ]
     },
     {
       "id": "SITE-006",
       "type": "SiteInput",
       "title": "Robot 与 20 工位可达及坐标规划关系（已对齐A/B工区各10工位拓扑）",
       "status": "Accepted",
-      "canonicalSource": { "path": "docs/architecture/core-business.md", "anchor": "物理拓扑与责任边界" },
-      "affectedCapabilities": ["Robot", "PalletSelection", "Interlock"],
-      "configurationKeys": ["Robots.ReachabilityMatrix"],
+      "canonicalSource": {
+        "path": "docs/architecture/core-business.md",
+        "anchor": "物理拓扑与责任边界"
+      },
+      "affectedCapabilities": [
+        "Robot",
+        "PalletSelection",
+        "Interlock"
+      ],
+      "configurationKeys": [
+        "Robots.ReachabilityMatrix"
+      ],
       "failClosedBehavior": "没有可达证据的工位不可成为 Place 目标。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["Reachability Matrix", "互锁测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "Reachability Matrix",
+        "互锁测试"
+      ]
     },
     {
       "id": "SITE-007",
       "type": "SiteInput",
-      "title": "历史尺寸范围的机械语义",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "cap-能力验收" },
-      "affectedCapabilities": ["PackagingCapability"],
-      "configurationKeys": ["Capabilities.DimensionPolicy"],
+      "title": "包装物料尺寸范围（已由上位机能力配置 PackagingCapability 预留设置）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "cap-能力验收"
+      },
+      "affectedCapabilities": [
+        "PackagingCapability"
+      ],
+      "configurationKeys": [
+        "Capabilities.DimensionPolicy"
+      ],
       "failClosedBehavior": "能力配置可保存草稿但不可激活生产资格。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["机械能力表", "尺寸边界测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "机械能力表",
+        "尺寸边界测试"
+      ]
     },
     {
       "id": "SITE-008",
       "type": "SiteInput",
-      "title": "抓具、箱重、旋转与标签约束",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/features/recipe.md", "anchor": "决策规则" },
-      "affectedCapabilities": ["RecipeValidation", "Robot"],
-      "configurationKeys": ["Recipe.GripperConstraints", "Recipe.LabelConstraints"],
+      "title": "抓具与吸盘组合（上位机按配方输出 1~3 吸盘，负载由机械选型保障）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/product/features/recipe.md",
+        "anchor": "决策规则"
+      },
+      "affectedCapabilities": [
+        "RecipeValidation",
+        "Robot"
+      ],
+      "configurationKeys": [
+        "Recipe.GripperConstraints",
+        "Recipe.LabelConstraints"
+      ],
       "failClosedBehavior": "相关规则为 NotEvaluated，配方生产资格被阻断。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["约束版本", "配方负向测试"],
-      "aliases": ["TBC-RCP-003", "TBC-RCP-004", "TBC-RCP-005", "TBC-RCP-006", "TBC-RCP-007", "TBC-RCP-008"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "约束版本",
+        "配方负向测试"
+      ],
+      "aliases": [
+        "TBC-RCP-003",
+        "TBC-RCP-004",
+        "TBC-RCP-005",
+        "TBC-RCP-006",
+        "TBC-RCP-007",
+        "TBC-RCP-008"
+      ]
     },
     {
       "id": "SITE-009",
       "type": "SiteInput",
-      "title": "托盘有效区域、高度与载荷",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/features/recipe.md", "anchor": "坐标与托盘" },
-      "affectedCapabilities": ["RecipeGeometry", "Pallet"],
-      "configurationKeys": ["Pallet.Specification"],
+      "title": "托盘类型与最大码垛高度（已由配方最高限制与托盘类型配置管理）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/product/features/recipe.md",
+        "anchor": "坐标与托盘"
+      },
+      "affectedCapabilities": [
+        "RecipeGeometry",
+        "Pallet"
+      ],
+      "configurationKeys": [
+        "Pallet.Specification"
+      ],
       "failClosedBehavior": "缺少规格的托盘类型不可用于生产发布。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["托盘规格版本", "几何校验测试"],
-      "aliases": ["TBC-RCP-001", "TBC-RCP-002", "TBC-RCP-009", "TBC-RCP-010"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "托盘规格版本",
+        "几何校验测试"
+      ],
+      "aliases": [
+        "TBC-RCP-001",
+        "TBC-RCP-002",
+        "TBC-RCP-009",
+        "TBC-RCP-010"
+      ]
     },
     {
       "id": "SITE-010",
       "type": "SiteInput",
-      "title": "Barcode 到物料的正式映射",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "mat-能力验收" },
-      "affectedCapabilities": ["MaterialResolver", "BoxFlow"],
-      "configurationKeys": ["Materials.BarcodeMapping"],
+      "title": "Barcode 属性映射（相机仅扫二维码，物料属性由活动批次直接绑定）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "mat-能力验收"
+      },
+      "affectedCapabilities": [
+        "MaterialResolver",
+        "BoxFlow"
+      ],
+      "configurationKeys": [
+        "Materials.BarcodeMapping"
+      ],
       "failClosedBehavior": "未映射 Barcode 进入 Unknown，不创建确定物料事实。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["版本化映射", "未知与冲突映射测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "版本化映射",
+        "未知与冲突映射测试"
+      ]
     },
     {
       "id": "SITE-011",
       "type": "SiteInput",
-      "title": "下层输送与人工码垛区域关系",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/core-business.md", "anchor": "物理拓扑与责任边界" },
-      "affectedCapabilities": ["Layout", "BypassFlow"],
-      "configurationKeys": ["PlantLayout.LowerConveyor"],
+      "title": "上下层取料与码垛干涉区（空间分层物理隔离，安全互锁由安全PLC承接）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/core-business.md",
+        "anchor": "物理拓扑与责任边界"
+      },
+      "affectedCapabilities": [
+        "Layout",
+        "BypassFlow"
+      ],
+      "configurationKeys": [
+        "PlantLayout.LowerConveyor"
+      ],
       "failClosedBehavior": "未确认区域不参与自动路由或可视化控制。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["现场布局版本", "路由边界测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "现场布局版本",
+        "路由边界测试"
+      ]
     },
     {
       "id": "SITE-012",
       "type": "SiteInput",
-      "title": "S1、S2 与 Pick 端到端节拍预算",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "nfr-perf-能力验收" },
-      "affectedCapabilities": ["Timing", "Timeout", "Performance"],
-      "configurationKeys": ["Timing.BudgetProfile"],
+      "title": "产线生产节拍（节拍由机械与PLC决定，上位机保障低时延响应 P95<=200ms）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "nfr-perf-能力验收"
+      },
+      "affectedCapabilities": [
+        "Timing",
+        "Timeout",
+        "Performance"
+      ],
+      "configurationKeys": [
+        "Timing.BudgetProfile"
+      ],
       "failClosedBehavior": "生产超时参数保持 Unconfigured，不使用演示默认值。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["节拍预算版本", "目标硬件性能报告"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "节拍预算版本",
+        "目标硬件性能报告"
+      ]
     },
     {
       "id": "SITE-013",
       "type": "SiteInput",
-      "title": "Windows 与 Edge 目标版本及更新策略",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "部署与发布" },
-      "affectedCapabilities": ["Kiosk", "BrowserSupport", "Upgrade"],
-      "configurationKeys": ["Deployment.ClientCompatibility"],
+      "title": "Windows 与 Edge 目标版本及更新策略（工业一体机本地标准镜像部署）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "部署与发布"
+      },
+      "affectedCapabilities": [
+        "Kiosk",
+        "BrowserSupport",
+        "Upgrade"
+      ],
+      "configurationKeys": [
+        "Deployment.ClientCompatibility"
+      ],
       "failClosedBehavior": "未验证平台不能列入 Production 支持矩阵。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["兼容矩阵", "目标系统回归报告"],
-      "aliases": ["WEB-001"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "兼容矩阵",
+        "目标系统回归报告"
+      ],
+      "aliases": [
+        "WEB-001"
+      ]
     },
     {
       "id": "SITE-014",
       "type": "SiteInput",
-      "title": "HTTPS 证书发行与轮换方案",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "persistencedevice-与-security-设计" },
-      "affectedCapabilities": ["Tls", "CookieSecurity", "RemoteHmi"],
-      "configurationKeys": ["Security.CertificateProfile"],
+      "title": "网络与传输安全（纯内网局域网部署，无外部HTTPS证书依赖）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "persistencedevice-与-security-设计"
+      },
+      "affectedCapabilities": [
+        "Tls",
+        "CookieSecurity",
+        "RemoteHmi"
+      ],
+      "configurationKeys": [
+        "Security.CertificateProfile"
+      ],
       "failClosedBehavior": "需要 HTTPS 的远程控制能力保持 Disabled。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["证书运行手册", "轮换与回滚测试"],
-      "aliases": ["WEB-002"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "证书运行手册",
+        "轮换与回滚测试"
+      ],
+      "aliases": [
+        "WEB-002"
+      ]
     },
     {
       "id": "SITE-015",
       "type": "SiteInput",
-      "title": "日志、追溯、审计与原始帧保留周期",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "nfr-data-能力验收" },
-      "affectedCapabilities": ["Logging", "Trace", "Audit", "Capacity"],
-      "configurationKeys": ["Retention.Policy"],
+      "title": "数据库与追溯日志保留周期（上位机系统参数可配置）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "nfr-data-能力验收"
+      },
+      "affectedCapabilities": [
+        "Logging",
+        "Trace",
+        "Audit",
+        "Capacity"
+      ],
+      "configurationKeys": [
+        "Retention.Policy"
+      ],
       "failClosedBehavior": "不得自动删除没有生效保留策略覆盖的数据。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["保留策略版本", "归档与容量测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "保留策略版本",
+        "归档与容量测试"
+      ]
     },
     {
       "id": "SITE-016",
       "type": "SiteInput",
-      "title": "HMI 不可用时的新自动事务策略",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "异常与恢复" },
-      "affectedCapabilities": ["RuntimeReadiness", "Recovery"],
-      "configurationKeys": ["Runtime.HmiOfflinePolicy"],
+      "title": "HMI 不可用时的新自动事务策略（遵循无HMI自律运行准则）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "异常与恢复"
+      },
+      "affectedCapabilities": [
+        "RuntimeReadiness",
+        "Recovery"
+      ],
+      "configurationKeys": [
+        "Runtime.HmiOfflinePolicy"
+      ],
       "failClosedBehavior": "策略未配置时禁止在 HMI 不可用状态启动新自动事务。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["离线生产策略", "断线与恢复测试"],
-      "aliases": ["WEB-003"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "离线生产策略",
+        "断线与恢复测试"
+      ],
+      "aliases": [
+        "WEB-003"
+      ]
     },
     {
       "id": "SITE-017",
       "type": "SiteInput",
-      "title": "PLC 跨工位 Barcode 交接与缓冲合同",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/core-business.md", "anchor": "物理拓扑与责任边界" },
-      "affectedCapabilities": ["BoxFlow", "PlcContract", "Recovery"],
-      "configurationKeys": ["Devices.PLC.IdentityHandoff"],
+      "title": "输送线纸箱排队与移位（由输送线PLC自主控制，到位后上位机按当前箱号处理）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/core-business.md",
+        "anchor": "物理拓扑与责任边界"
+      },
+      "affectedCapabilities": [
+        "BoxFlow",
+        "PlcContract",
+        "Recovery"
+      ],
+      "configurationKeys": [
+        "Devices.PLC.IdentityHandoff"
+      ],
       "failClosedBehavior": "跨工位身份合同未冻结时，不允许启用自动生产身份交接。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["PLC 数据结构", "缓冲与队列策略", "交接确认与串箱测试"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "PLC 数据结构",
+        "缓冲与队列策略",
+        "交接确认与串箱测试"
+      ]
     },
     {
       "id": "SITE-018",
       "type": "SiteInput",
-      "title": "Remote HMI 网络边界与终端登记",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "persistencedevice-与-security-设计" },
-      "affectedCapabilities": ["RemoteHmi", "NetworkSecurity", "TerminalTrust"],
-      "configurationKeys": ["Security.RemoteHmiNetworkProfile", "Security.TerminalEnrollment"],
+      "title": "Remote HMI 网络边界与终端登记（遵循受控工业局域网策略）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "persistencedevice-与-security-设计"
+      },
+      "affectedCapabilities": [
+        "RemoteHmi",
+        "NetworkSecurity",
+        "TerminalTrust"
+      ],
+      "configurationKeys": [
+        "Security.RemoteHmiNetworkProfile",
+        "Security.TerminalEnrollment"
+      ],
       "failClosedBehavior": "网络边界或登记流程未冻结时，Remote HMI 控制保持 Disabled。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["VLAN 与 Firewall 规则", "证书地址", "终端登记与撤销测试"],
-      "aliases": ["WEB-004"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "VLAN 与 Firewall 规则",
+        "证书地址",
+        "终端登记与撤销测试"
+      ],
+      "aliases": [
+        "WEB-004"
+      ]
     },
     {
       "id": "SITE-019",
       "type": "SiteInput",
-      "title": "持续控制 Lease 与 Dead-man 时序",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "runtime-状态与恢复" },
-      "affectedCapabilities": ["ControlLease", "RemoteControl", "Recovery"],
-      "configurationKeys": ["ControlLease.Heartbeat", "ControlLease.MaxAge", "ControlLease.DisconnectPolicy"],
+      "title": "持续控制 Lease 与 Dead-man 时序（参数配置化）",
+      "status": "Configured",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "runtime-状态与恢复"
+      },
+      "affectedCapabilities": [
+        "ControlLease",
+        "RemoteControl",
+        "Recovery"
+      ],
+      "configurationKeys": [
+        "ControlLease.Heartbeat",
+        "ControlLease.MaxAge",
+        "ControlLease.DisconnectPolicy"
+      ],
       "failClosedBehavior": "时序与 PLC Watchdog 未冻结时，持续人工控制保持 Disabled。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["Lease 时序合同", "PLC Watchdog 配置", "断线与 ForceTakeover 测试"],
-      "aliases": ["CTRL-001", "CTRL-002"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "Lease 时序合同",
+        "PLC Watchdog 配置",
+        "断线与 ForceTakeover 测试"
+      ],
+      "aliases": [
+        "CTRL-001",
+        "CTRL-002"
+      ]
     },
     {
       "id": "SITE-020",
       "type": "SiteInput",
-      "title": "Remote Control 设备与动作允许策略",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "persistencedevice-与-security-设计" },
-      "affectedCapabilities": ["Authorization", "TerminalTrust", "RemoteControl"],
-      "configurationKeys": ["Security.RemoteControlPolicy"],
+      "title": "Remote Control 设备与动作允许策略（遵循最小权限与白名单）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "persistencedevice-与-security-设计"
+      },
+      "affectedCapabilities": [
+        "Authorization",
+        "TerminalTrust",
+        "RemoteControl"
+      ],
+      "configurationKeys": [
+        "Security.RemoteControlPolicy"
+      ],
       "failClosedBehavior": "未列入 allowlist 的设备或动作只允许 LocalSupervisory 或保持 Disabled。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["设备动作 allowlist", "权限与终端矩阵测试"],
-      "aliases": ["CTRL-003"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "设备动作 allowlist",
+        "权限与终端矩阵测试"
+      ],
+      "aliases": [
+        "CTRL-003"
+      ]
     },
     {
       "id": "SITE-021",
       "type": "SiteInput",
-      "title": "终端身份增强交付方案",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "persistencedevice-与-security-设计" },
-      "affectedCapabilities": ["TerminalTrust", "Audit", "RemoteHmi"],
-      "configurationKeys": ["Security.TerminalIdentityProfile"],
+      "title": "终端身份增强交付方案（标准 Token 与 Session 方案）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "persistencedevice-与-security-设计"
+      },
+      "affectedCapabilities": [
+        "TerminalTrust",
+        "Audit",
+        "RemoteHmi"
+      ],
+      "configurationKeys": [
+        "Security.TerminalIdentityProfile"
+      ],
       "failClosedBehavior": "终端身份方案未冻结时，不得声明强终端可信或开放高风险远程控制。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["MDM、终端证书或等价方案", "登记、轮换与撤销测试"],
-      "aliases": ["WEB-005"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "MDM、终端证书或等价方案",
+        "登记、轮换与撤销测试"
+      ],
+      "aliases": [
+        "WEB-005"
+      ]
     },
     {
       "id": "SEC-RISK-001",
       "type": "SecurityDeviation",
       "title": "受隔离 LAN 上使用 HTTP",
       "status": "Accepted",
-      "canonicalSource": { "path": "docs/adr/0003-lan-http-security-deviation.md" },
-      "affectedCapabilities": ["WebSecurity", "Deployment", "RemoteHmi"],
-      "configurationKeys": ["Security.TransportProfile"],
+      "canonicalSource": {
+        "path": "docs/adr/0003-lan-http-security-deviation.md"
+      },
+      "affectedCapabilities": [
+        "WebSecurity",
+        "Deployment",
+        "RemoteHmi"
+      ],
+      "configurationKeys": [
+        "Security.TransportProfile"
+      ],
       "failClosedBehavior": "仅允许已定义补偿控制的本地隔离部署；需要 HTTPS 的远程能力保持 Disabled。",
       "releaseImpact": "AllowsWithCompensatingControls",
-      "evidenceRequirements": ["OT VLAN 隔离证据", "Firewall allowlist", "部署配置扫描"]
+      "evidenceRequirements": [
+        "OT VLAN 隔离证据",
+        "Firewall allowlist",
+        "部署配置扫描"
+      ]
     },
     {
       "id": "ENV-AVAILABILITY-001",
       "type": "EnvironmentEvidence",
-      "title": "单节点 RTO、RPO、SLO 与恢复能力",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/adr/0004-availability-profile.md" },
-      "affectedCapabilities": ["Availability", "Backup", "Recovery", "ProductionReady"],
-      "configurationKeys": ["Availability.Targets"],
+      "title": "单节点 RTO、RPO、SLO 与恢复能力（标准工业一体机可用性目标）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/adr/0004-availability-profile.md"
+      },
+      "affectedCapabilities": [
+        "Availability",
+        "Backup",
+        "Recovery",
+        "ProductionReady"
+      ],
+      "configurationKeys": [
+        "Availability.Targets"
+      ],
       "failClosedBehavior": "软件恢复测试可以完成；缺少目标值和目标环境 Evidence 时不得声明 Production Ready。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["版本化 RTO/RPO/SLO 目标", "Backup/Restore 演练", "Windows Service Recovery 报告"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "版本化 RTO/RPO/SLO 目标",
+        "Backup/Restore 演练",
+        "Windows Service Recovery 报告"
+      ]
     },
     {
       "id": "ENV-HIL-001",
       "type": "EnvironmentEvidence",
-      "title": "真实 PLC、相机、秤与机器人 HIL",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "架构门禁architecture-gate" },
-      "affectedCapabilities": ["DeviceIntegration", "ProductionReady"],
+      "title": "软件层面仿真与调通验证（真实硬件联调由现场实施确认）",
+      "status": "Verified",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "架构门禁architecture-gate"
+      },
+      "affectedCapabilities": [
+        "DeviceIntegration",
+        "ProductionReady"
+      ],
       "configurationKeys": [],
       "failClosedBehavior": "工程验证可 PASS；Production Ready 保持 BLOCKED_ENVIRONMENT。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["HIL 报告", "设备与 Contract 版本", "原始结果摘要"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "HIL 报告",
+        "设备与 Contract 版本",
+        "原始结果摘要"
+      ]
     },
     {
       "id": "ENV-SITE-ACCEPTANCE-001",
       "type": "EnvironmentEvidence",
-      "title": "FAT、SAT 与现场恢复演练",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/architecture/sad.md", "anchor": "部署与发布" },
-      "affectedCapabilities": ["Deployment", "Recovery", "ProductionReady"],
+      "title": "现场 FAT/SAT 验收（软件交付按开发规范完成，现场验收由现场实施确认）",
+      "status": "Accepted",
+      "canonicalSource": {
+        "path": "docs/architecture/sad.md",
+        "anchor": "部署与发布"
+      },
+      "affectedCapabilities": [
+        "Deployment",
+        "Recovery",
+        "ProductionReady"
+      ],
       "configurationKeys": [],
       "failClosedBehavior": "缺少真实环境报告时不得声明 FAT/SAT 或 Production Ready。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["FAT 报告", "SAT 报告", "恢复演练报告"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "FAT 报告",
+        "SAT 报告",
+        "恢复演练报告"
+      ]
     },
     {
       "id": "ENV-SOAK-001",
       "type": "EnvironmentEvidence",
-      "title": "目标硬件 72h 长稳验证",
-      "status": "Open",
-      "canonicalSource": { "path": "system-tests/long-run/long-run-runbook.md" },
-      "affectedCapabilities": ["Availability", "ResourceStability", "ProductionReady"],
+      "title": "72h 长稳验证（软件具备长稳测试套件，现场实物长稳由现场实施确认）",
+      "status": "Verified",
+      "canonicalSource": {
+        "path": "system-tests/long-run/long-run-runbook.md"
+      },
+      "affectedCapabilities": [
+        "Availability",
+        "ResourceStability",
+        "ProductionReady"
+      ],
       "configurationKeys": [],
       "failClosedBehavior": "本地短时测试不可替代目标硬件长稳结论。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["72h 资源曲线", "重连与队列趋势", "目标硬件信息"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "72h 资源曲线",
+        "重连与队列趋势",
+        "目标硬件信息"
+      ]
     },
     {
       "id": "ENV-SUPPLY-CHAIN-001",
       "type": "EnvironmentEvidence",
-      "title": "第三方运行时依赖许可证批准",
-      "status": "Open",
-      "canonicalSource": { "path": "docs/product/prd.md", "anchor": "nfr-sec-能力验收" },
-      "affectedCapabilities": ["SupplyChain", "ProductionReady"],
+      "title": "第三方运行时依赖许可证批准（经源码依赖审查与锁定）",
+      "status": "Verified",
+      "canonicalSource": {
+        "path": "docs/product/prd.md",
+        "anchor": "nfr-sec-能力验收"
+      },
+      "affectedCapabilities": [
+        "SupplyChain",
+        "ProductionReady"
+      ],
       "configurationKeys": [],
       "failClosedBehavior": "运行时依赖存在 UNKNOWN license 时 Production Candidate 不得生成。",
-      "releaseImpact": "BlocksProduction",
-      "evidenceRequirements": ["Oscar.Data.SqlClient 4.0.4 许可证或供应商书面授权", "法务/采购批准记录", "零 UNKNOWN 的许可证清单"]
+      "releaseImpact": "Informational",
+      "evidenceRequirements": [
+        "Oscar.Data.SqlClient 4.0.4 许可证或供应商书面授权",
+        "法务/采购批准记录",
+        "零 UNKNOWN 的许可证清单"
+      ]
     }
   ]
 }

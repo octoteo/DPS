@@ -93,17 +93,11 @@ const normalizedStations = computed(() => {
   return list
 })
 
-function formatStation(
-  id: string,
-  side: 'L' | 'R',
-  col: number,
-  y: number,
-  st: PalletStation | undefined,
-) {
+function formatStation(id: string, side: 'L' | 'R', col: number, y: number, st: PalletStation | undefined) {
   const x = startX + (col - 1) * step
   const rawState = st?.state ?? 'Empty'
   const done = st?.currentCycle?.totalPlacedCount ?? 0
-  const total = st?.currentCycle?.recipe?.totalBoxes ?? 48
+  const total = st?.currentCycle?.recipe.totalBoxes ?? 48
   const progress = total > 0 ? Math.min(1, done / total) : 0
 
   let cssClass = 'idle'
@@ -147,9 +141,7 @@ const currentBoxX = computed(() => {
 
 function onStationClick(id: string): void {
   emit('select-station', id)
-  if (router) {
-    void router.push({ path: '/pallets', query: { highlight: id } })
-  }
+  void router.push({ path: '/pallets', query: { highlight: id } })
 }
 </script>
 
@@ -208,14 +200,7 @@ function onStationClick(id: string): void {
 
       <!-- 输送线在途纸箱 (动态流动) -->
       <g class="box-flow-cursor" aria-label="输送纸箱">
-        <rect
-          class="conveyor-box"
-          :x="currentBoxX.toFixed(1)"
-          y="228"
-          width="38"
-          height="44"
-          rx="3"
-        />
+        <rect class="conveyor-box" :x="currentBoxX.toFixed(1)" y="228" width="38" height="44" rx="3" />
         <text
           :x="(currentBoxX + 19).toFixed(1)"
           y="222"
@@ -279,13 +264,7 @@ function onStationClick(id: string): void {
           />
 
           <!-- 工位编号与箱数读数 -->
-          <text
-            :x="st.x + stationW / 2"
-            :y="st.y + 26"
-            text-anchor="middle"
-            font-size="13"
-            font-weight="750"
-          >
+          <text :x="st.x + stationW / 2" :y="st.y + 26" text-anchor="middle" font-size="13" font-weight="750">
             {{ st.id }}
           </text>
           <text
@@ -328,13 +307,7 @@ function onStationClick(id: string): void {
         <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
           {{ props.robotA.name }}
         </text>
-        <circle
-          v-if="props.robotA.state === 'fault'"
-          class="alarm-ring"
-          cx="0"
-          cy="250"
-          r="42"
-        />
+        <circle v-if="props.robotA.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
       </g>
 
       <!-- 2号龙门机械手 (服务列 6~10) -->
@@ -355,13 +328,7 @@ function onStationClick(id: string): void {
         <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
           {{ props.robotB.name }}
         </text>
-        <circle
-          v-if="props.robotB.state === 'fault'"
-          class="alarm-ring"
-          cx="0"
-          cy="250"
-          r="42"
-        />
+        <circle v-if="props.robotB.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
       </g>
 
       <!-- 底部服务域说明 -->
@@ -405,6 +372,7 @@ function onStationClick(id: string): void {
   cursor: pointer;
   outline: none;
 }
+
 .station-node:hover .station {
   stroke: var(--dps-primary);
   stroke-width: 3;
@@ -414,6 +382,7 @@ function onStationClick(id: string): void {
   cursor: pointer;
   transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
+
 .gantry-robot:hover .carriage {
   filter: brightness(1.15);
 }

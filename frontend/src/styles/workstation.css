@@ -113,17 +113,32 @@ html[data-theme='dark'] .seg-pill button.active {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
   flex-shrink: 0;
 }
-.led.success:before { background: var(--dps-success); }
-.led.warning:before { background: var(--dps-warning); }
-.led.danger:before { background: var(--dps-accent); }
-.led.primary:before { background: var(--dps-primary); }
-.led.info:before { background: var(--dps-info); }
+.led.success:before {
+  background: var(--dps-success);
+}
+.led.warning:before {
+  background: var(--dps-warning);
+}
+.led.danger:before {
+  background: var(--dps-accent);
+}
+.led.primary:before {
+  background: var(--dps-primary);
+}
+.led.info:before {
+  background: var(--dps-info);
+}
 .led.live:before {
   animation: dpsBreathe 1.8s infinite ease-in-out;
 }
 @keyframes dpsBreathe {
-  0%, 100% { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12); }
-  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--dps-success) 35%, transparent); }
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--dps-success) 35%, transparent);
+  }
 }
 
 .shell {
@@ -160,7 +175,10 @@ html[data-theme='dark'] .seg-pill button.active {
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 .nav-item:hover {
   background: color-mix(in srgb, var(--dps-primary) 8%, var(--dps-surface));
@@ -169,14 +187,18 @@ html[data-theme='dark'] .seg-pill button.active {
   color: #775400;
   background: #fffaf0;
   border-color: #dfc98c;
-  box-shadow: inset 3px 0 var(--dps-primary), inset 0 0 0 1px #ddcfaa;
+  box-shadow:
+    inset 3px 0 var(--dps-primary),
+    inset 0 0 0 1px #ddcfaa;
   font-weight: 600;
 }
 html[data-theme='dark'] .nav-item.router-link-active {
   color: #f3ce69;
   background: #302b1f;
   border-color: #5f5232;
-  box-shadow: inset 3px 0 var(--dps-primary), inset 0 0 0 1px #5f5232;
+  box-shadow:
+    inset 3px 0 var(--dps-primary),
+    inset 0 0 0 1px #5f5232;
 }
 .nav-item__icon {
   width: 18px;
@@ -392,30 +414,46 @@ html[data-theme='dark'] .nav-item.router-link-active {
   animation: dpsFlowDash 1.4s linear infinite;
 }
 @keyframes dpsFlowDash {
-  to { stroke-dashoffset: -32; }
+  to {
+    stroke-dashoffset: -32;
+  }
 }
 .plant-svg .station {
   stroke: #88745a;
   stroke-width: 2;
   cursor: pointer;
-  transition: stroke 0.16s, fill 0.16s;
+  transition:
+    stroke 0.16s,
+    fill 0.16s;
 }
 .plant-svg .station:hover {
   stroke: var(--dps-primary);
   stroke-width: 3;
 }
-.plant-svg .station.idle { fill: #d7c5a4; }
-.plant-svg .station.running { fill: #e2c35d; }
-.plant-svg .station.full { fill: #78b890; }
-.plant-svg .station.fault { fill: #de737c; }
-.plant-svg .pallet-progress { fill: rgba(0, 0, 0, 0.22); }
+.plant-svg .station.idle {
+  fill: #d7c5a4;
+}
+.plant-svg .station.running {
+  fill: #e2c35d;
+}
+.plant-svg .station.full {
+  fill: #78b890;
+}
+.plant-svg .station.fault {
+  fill: #de737c;
+}
+.plant-svg .pallet-progress {
+  fill: rgba(0, 0, 0, 0.22);
+}
 
 .plant-svg .gantry {
   fill: #59626a;
   stroke: #343a3f;
   stroke-width: 2;
 }
-.plant-svg .gantry.fault { fill: var(--dps-accent); }
+.plant-svg .gantry.fault {
+  fill: var(--dps-accent);
+}
 .plant-svg .carriage {
   fill: var(--dps-primary);
   stroke: #6b4e05;
@@ -433,7 +471,10 @@ html[data-theme='dark'] .nav-item.router-link-active {
   animation: dpsRingPulse 1.35s ease-in-out infinite;
 }
 @keyframes dpsRingPulse {
-  50% { opacity: 0.32; stroke-width: 7; }
+  50% {
+    opacity: 0.32;
+    stroke-width: 7;
+  }
 }
 .plant-svg .conveyor-box {
   fill: #d6aa67;

@@ -18,7 +18,6 @@ namespace Domec.DPS.Server;
 /// 撤销全部活动会话 + SignalR 断连 + RowVersion 乐观并发推进。
 /// </summary>
 internal sealed class UserResetPasswordCommandExecutor(
-    IDbContextFactory<DpsIdentityDbContext> contextFactory,
     IServiceScopeFactory scopeFactory,
     RuntimeHubConnectionRegistry hubConnections,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
@@ -53,26 +52,18 @@ internal sealed class UserResetPasswordCommandExecutor(
         }
 
         var now = timeProvider.GetUtcNow();
-        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var user = await context.Users
-            .SingleOrDefaultAsync(item => item.Id == payload.UserId, cancellationToken)
-            .ConfigureAwait(false);
+        using var identityScope = scopeFactory.CreateScope();
+        var userManager = identityScope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var context = identityScope.ServiceProvider.GetRequiredService<DpsIdentityDbContext>();
+
+        var user = await userManager.FindByIdAsync(payload.UserId.ToString("D")).ConfigureAwait(false);
         if (user is null)
         {
             return CommandExecutionResult.Failed("UserNotFound", $"User '{payload.UserId:D}' was not found.");
         }
 
-        // 复用 UserManager 的密码策略校验与散列：临时密码必须满足复杂度。
-        // UserManager 是 scoped 服务，单写者执行器经 scope 工厂按次解析。
-        using var identityScope = scopeFactory.CreateScope();
-        var userManager = identityScope.ServiceProvider
-            .GetRequiredService<UserManager<DpsUser>>();
-        var token = await userManager
-            .GeneratePasswordResetTokenAsync(user)
-            .ConfigureAwait(false);
-        var reset = await userManager.ResetPasswordAsync(user, token, payload.TemporaryPassword)
-            .ConfigureAwait(false);
+        var token = await userManager.GeneratePasswordResetTokenAsync(user).ConfigureAwait(false);
+        var reset = await userManager.ResetPasswordAsync(user, token, payload.TemporaryPassword).ConfigureAwait(false);
         if (!reset.Succeeded)
         {
             return CommandExecutionResult.Failed(
@@ -81,9 +72,9 @@ internal sealed class UserResetPasswordCommandExecutor(
         }
 
         user.RequiresPasswordChange = true;
-        user.SecurityStamp = Guid.NewGuid().ToString("N");
-        user.ConcurrencyStamp = Guid.NewGuid().ToString("N");
         user.RowVersion++;
+        await userManager.UpdateAsync(user).ConfigureAwait(false);
+
         var activeSessions = await context.Sessions
             .Where(session => session.UserId == payload.UserId && session.RevokedAt == null)
             .ToListAsync(cancellationToken)
@@ -96,8 +87,6 @@ internal sealed class UserResetPasswordCommandExecutor(
         }
 
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-
         hubConnections.AbortSession(payload.UserId.ToString("D"), sessionId: null);
         return CommandExecutionResult.Completed();
     }

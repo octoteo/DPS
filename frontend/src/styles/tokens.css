@@ -21,7 +21,8 @@
   --dps-grid-line: #cfc7ba;
   --dps-shadow: 0 24px 70px rgba(48, 38, 24, 0.2), 0 2px 8px rgba(48, 38, 24, 0.13);
   --dps-font-body: 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  --dps-font-display: 'Space Grotesk', 'Bahnschrift SemiCondensed', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  --dps-font-display:
+    'Space Grotesk', 'Bahnschrift SemiCondensed', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
   --dps-font-mono: 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
   --dps-radius: 5px;
   --dps-touch: 46px;

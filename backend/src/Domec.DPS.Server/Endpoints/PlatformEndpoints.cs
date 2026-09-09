@@ -40,7 +40,7 @@ internal static partial class PlatformEndpoints
     private static async Task<IResult> GetBootstrapAsync(
         HttpContext httpContext,
         IOptions<ReleaseOptions> releaseOptions,
-        IRuntimeProjectionReader projectionReader,
+        [Microsoft.AspNetCore.Mvc.FromServices] IRuntimeProjectionReader projectionReader,
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
@@ -94,7 +94,7 @@ internal static partial class PlatformEndpoints
     }
 
     private static async Task<IResult> GetSnapshotAsync(
-        IRuntimeProjectionReader projectionReader,
+        [Microsoft.AspNetCore.Mvc.FromServices] IRuntimeProjectionReader projectionReader,
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,

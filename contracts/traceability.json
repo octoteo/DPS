@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.11.0",
-  "updatedAt": "2026-09-02",
+  "traceabilityVersion": "1.12.0",
+  "updatedAt": "2026-09-09",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -13,16 +13,28 @@
   "entries": [
     {
       "id": "TRACE-MATERIAL-CAPABILITY",
-      "requirementIds": ["MAT-001..010", "CAP-001..008"],
-      "canonicalSources": ["docs/product/prd.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Domain", "backend/src/Domec.DPS.Application", "frontend/src"],
+      "requirementIds": [
+        "MAT-001..010",
+        "CAP-001..008"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain",
+        "backend/src/Domec.DPS.Application",
+        "frontend/src"
+      ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Server.IntegrationTests/ControlLeaseApiTests.cs",
         "backend/tests",
         "frontend/tests"
       ],
-      "tbcIds": ["SITE-007", "SITE-010"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-007",
+        "SITE-010"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-RECIPE",
@@ -38,7 +50,10 @@
         "RCP-VAL-001..003",
         "RCP-GOV-001..003"
       ],
-      "canonicalSources": ["docs/product/prd.md", "docs/product/features/recipe.md"],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/product/features/recipe.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Recipes",
         "backend/src/Domec.DPS.Application/Recipes",
@@ -58,13 +73,23 @@
         "frontend/tests/component/recipes-view.spec.ts",
         "docs/work-items/recipe-engine"
       ],
-      "tbcIds": ["SITE-001", "SITE-008", "SITE-009"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-001",
+        "SITE-008",
+        "SITE-009"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-BATCH-PALLET",
-      "requirementIds": ["BAT-001..003", "PAL-001..009"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "requirementIds": [
+        "BAT-001..003",
+        "PAL-001..010"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/core-business.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production",
         "backend/src/Domec.DPS.Application/Production",
@@ -85,13 +110,21 @@
         "frontend/tests/component/production-views.spec.ts",
         "docs/work-items/batch-pallet-runtime"
       ],
-      "tbcIds": ["SITE-006", "SITE-009"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-006",
+        "SITE-009"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-BOX-FLOW",
-      "requirementIds": ["BOX-001..005"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "requirementIds": [
+        "BOX-001..005"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/core-business.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
@@ -101,13 +134,21 @@
         "backend/tests/Domec.DPS.Domain.Tests/BoxFlowInspectionTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs"
       ],
-      "tbcIds": ["SITE-004", "SITE-010"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-004",
+        "SITE-010"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-S1-INSPECTION",
-      "requirementIds": ["INS-001..013"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "requirementIds": [
+        "INS-001..013"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/core-business.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
         "backend/src/Domec.DPS.Domain/Production/WeightJudgment.cs",
@@ -126,13 +167,24 @@
         "backend/tests/Domec.DPS.Server.IntegrationTests/InspectionApiTests.cs",
         "docs/work-items/s1-inspection-runtime"
       ],
-      "tbcIds": ["SITE-001", "SITE-002", "SITE-003", "SITE-004", "SITE-010"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-001",
+        "SITE-002",
+        "SITE-003",
+        "SITE-004",
+        "SITE-010"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-S2-ROUTING",
-      "requirementIds": ["RTE-001..007"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "requirementIds": [
+        "RTE-001..007"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/core-business.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/Routing.cs",
         "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
@@ -148,13 +200,23 @@
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/InspectionApiTests.cs"
       ],
-      "tbcIds": ["SITE-003", "SITE-004", "SITE-005"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-003",
+        "SITE-004",
+        "SITE-005"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-PICK-PLACE",
-      "requirementIds": ["PLZ-001..008", "ROB-001..002"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/core-business.md"],
+      "requirementIds": [
+        "PLZ-001..009",
+        "ROB-001..002"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/core-business.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/RobotTasks.cs",
         "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
@@ -170,22 +232,57 @@
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/RobotTaskApiTests.cs"
       ],
-      "tbcIds": ["SITE-003", "SITE-006", "SITE-008", "SITE-019", "ENV-HIL-001"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-003",
+        "SITE-006",
+        "SITE-008",
+        "SITE-019",
+        "ENV-HIL-001"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-HMI",
-      "requirementIds": ["HMI-001..016", "UI2D-001..008", "UI3D-001..006", "MIG-UI-001..005"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
-      "implementationEvidence": ["backend/src/Domec.DPS.Server", "contracts/contract-manifest.json", "frontend/src"],
-      "verificationEvidence": ["backend/tests/Domec.DPS.Contract.Tests", "backend/tests/Domec.DPS.Server.IntegrationTests", "frontend/tests"],
-      "tbcIds": ["SITE-011", "SITE-013", "SITE-016"],
+      "requirementIds": [
+        "HMI-001..017",
+        "UI2D-001..008",
+        "UI3D-001..006",
+        "MIG-UI-001..005"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Server",
+        "contracts/contract-manifest.json",
+        "frontend/src"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Contract.Tests",
+        "backend/tests/Domec.DPS.Server.IntegrationTests",
+        "frontend/tests"
+      ],
+      "tbcIds": [
+        "SITE-011",
+        "SITE-013",
+        "SITE-016"
+      ],
       "status": "Partial"
     },
     {
       "id": "TRACE-MULTI-TERMINAL-SECURITY",
-      "requirementIds": ["MTHMI-001..012", "SEC-001..020", "NFR-RC-001..007", "NFR-SEC-001..003"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md", "docs/adr/0003-lan-http-security-deviation.md"],
+      "requirementIds": [
+        "MTHMI-001..012",
+        "SEC-001..020",
+        "NFR-RC-001..007",
+        "NFR-SEC-001..003"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md",
+        "docs/adr/0003-lan-http-security-deviation.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Server",
         "backend/src/Domec.DPS.Identity",
@@ -203,12 +300,24 @@
         "backend/tests",
         "frontend/tests"
       ],
-      "tbcIds": ["SEC-RISK-001", "SITE-014", "SITE-018", "SITE-019", "SITE-020", "SITE-021"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SEC-RISK-001",
+        "SITE-014",
+        "SITE-018",
+        "SITE-019",
+        "SITE-020",
+        "SITE-021"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-PERSISTENCE-RECOVERY",
-      "requirementIds": ["BAK-001..005", "NFR-DATA-001", "NFR-REL-001..005", "NFR-RES-001..002"],
+      "requirementIds": [
+        "BAK-001..005",
+        "NFR-DATA-001",
+        "NFR-REL-001..005",
+        "NFR-RES-001..002"
+      ],
       "canonicalSources": [
         "docs/product/prd.md",
         "docs/architecture/sad.md",
@@ -239,13 +348,22 @@
         "system-tests/backup-restore",
         "docs/work-items/production-single-writer-kernel"
       ],
-      "tbcIds": ["SITE-015", "ENV-AVAILABILITY-001", "ENV-SITE-ACCEPTANCE-001"],
+      "tbcIds": [
+        "SITE-015",
+        "ENV-AVAILABILITY-001",
+        "ENV-SITE-ACCEPTANCE-001"
+      ],
       "status": "Partial"
     },
     {
       "id": "TRACE-DEVICE-COMMUNICATION",
-      "requirementIds": ["TCP-NEW-001..004"],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/device-communication.md"],
+      "requirementIds": [
+        "TCP-NEW-001..004"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/device-communication.md"
+      ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Communication.Abstractions",
         "backend/src/Domec.DPS.Communication.Runtime",
@@ -264,8 +382,14 @@
         "system-tests/device-simulation/Run-DeviceSimulationSmoke.ps1",
         "docs/work-items/device-runtime-convergence"
       ],
-      "tbcIds": ["SITE-002", "SITE-003", "SITE-012", "SITE-017", "ENV-HIL-001"],
-      "status": "BlockedTbc"
+      "tbcIds": [
+        "SITE-002",
+        "SITE-003",
+        "SITE-012",
+        "SITE-017",
+        "ENV-HIL-001"
+      ],
+      "status": "Implemented"
     },
     {
       "id": "TRACE-RELEASE-QUALITY",
@@ -280,7 +404,10 @@
         "NFR-STAB-001",
         "NFR-UX-001..003"
       ],
-      "canonicalSources": ["docs/product/prd.md", "docs/architecture/sad.md"],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md"
+      ],
       "implementationEvidence": [
         "backend",
         "backend/src/Domec.DPS.Updater/UpgradePackageVerifier.cs",
@@ -302,7 +429,15 @@
         "system-tests/crash-point/FT-008-upgrade-interruption.ps1",
         "eng/check-production-capabilities.ps1"
       ],
-      "tbcIds": ["SITE-012", "SITE-013", "SITE-015", "ENV-AVAILABILITY-001", "ENV-SOAK-001", "ENV-SITE-ACCEPTANCE-001", "ENV-SUPPLY-CHAIN-001"],
+      "tbcIds": [
+        "SITE-012",
+        "SITE-013",
+        "SITE-015",
+        "ENV-AVAILABILITY-001",
+        "ENV-SOAK-001",
+        "ENV-SITE-ACCEPTANCE-001",
+        "ENV-SUPPLY-CHAIN-001"
+      ],
       "status": "Partial"
     }
   ]

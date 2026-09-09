@@ -45,11 +45,11 @@ internal static class CommandEndpoints
         ICommandGatePolicyCatalog policyCatalog,
         ICommandTargetGateEvidenceCatalog targetGateEvidenceCatalog,
         IProductionCoordinator coordinator,
-        IRuntimeProjectionReader projectionReader,
         IBusinessDatabaseMigrator businessMigrator,
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
-        CancellationToken cancellationToken)
+        [Microsoft.AspNetCore.Mvc.FromServices] IRuntimeProjectionReader? projectionReader = null,
+        CancellationToken cancellationToken = default)
     {
         if (!policyCatalog.TryGet(commandType, out var policy))
         {
@@ -95,7 +95,21 @@ internal static class CommandEndpoints
             return GateProblem(context, authorizationGate);
         }
 
-        var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        var projection = projectionReader is not null
+            ? await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false)
+            : new RuntimeProjection(
+                "unavailable",
+                0,
+                0,
+                DateTimeOffset.UtcNow,
+                "Unknown",
+                "Maintenance",
+                ServiceReady: false,
+                OperationalReady: false,
+                ["Runtime projection reader is not registered."],
+                0,
+                false,
+                []);
         var business = await businessMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
         var identity = await identityMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
         var realtimeDelivery = realtimeDeliveryHealth.GetStatus();

@@ -6,7 +6,15 @@ import StatusTag from '@/components/StatusTag.vue'
 import { appServicesKey } from '@/app/service-key'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import type { BatchSummary, PalletStation } from '@/contracts/production'
-import MiniConveyorLine, { type RobotInfo } from './MiniConveyorLine.vue'
+import MiniConveyorLine from './MiniConveyorLine.vue'
+
+interface RobotInfo {
+  id: 'A' | 'B'
+  name: string
+  state: 'running' | 'fault' | 'idle'
+  col: number
+  task: string
+}
 
 interface FactEvent {
   id: string
@@ -29,7 +37,9 @@ const diagnosticDrawerOpen = ref(false)
 
 // 机械手仿真/实时状态
 const robotA = computed<RobotInfo>(() => {
-  const dev = snapshot.value?.devices.find((d) => d.deviceId.includes('RobotA') || d.deviceId.includes('RB-A'))
+  const dev = snapshot.value?.devices.find(
+    (d) => d.deviceId.includes('RobotA') || d.deviceId.includes('RB-A'),
+  )
   const isFault = dev?.runtimeState === 'Faulted' || dev?.runtimeState === 'Error'
   return {
     id: 'A',
@@ -41,7 +51,9 @@ const robotA = computed<RobotInfo>(() => {
 })
 
 const robotB = computed<RobotInfo>(() => {
-  const dev = snapshot.value?.devices.find((d) => d.deviceId.includes('RobotB') || d.deviceId.includes('RB-B'))
+  const dev = snapshot.value?.devices.find(
+    (d) => d.deviceId.includes('RobotB') || d.deviceId.includes('RB-B'),
+  )
   const isFault = dev?.runtimeState === 'Faulted' || dev?.runtimeState === 'Error'
   return {
     id: 'B',
@@ -91,13 +103,14 @@ const stageList = computed<StageItem[]>(() => {
     {
       key: 'robot',
       title: '机器人执行',
-      code: (robotAFault || robotBFault) ? 'FAULT' : isReady ? 'RUNNING' : 'IDLE',
-      detail: (robotAFault || robotBFault)
-        ? '伺服报警或安全门联锁触发 · 需复位'
-        : isReady
-          ? '1# / 2# 龙门同步协同连续码放'
-          : '龙门机械手待机停靠原点',
-      statusClass: (robotAFault || robotBFault) ? 'danger' : isReady ? 'active' : '',
+      code: robotAFault || robotBFault ? 'FAULT' : isReady ? 'RUNNING' : 'IDLE',
+      detail:
+        robotAFault || robotBFault
+          ? '伺服报警或安全门联锁触发 · 需复位'
+          : isReady
+            ? '1# / 2# 龙门同步协同连续码放'
+            : '龙门机械手待机停靠原点',
+      statusClass: robotAFault || robotBFault ? 'danger' : isReady ? 'active' : '',
     },
   ]
 })
@@ -107,14 +120,13 @@ const totalPlacedBoxes = computed(() => {
   if (activeBatch.value) {
     return activeBatch.value.actualQuantity
   }
-  return palletStations.value.reduce(
-    (sum, st) => sum + (st.currentCycle?.totalPlacedCount ?? 0),
-    0,
-  )
+  return palletStations.value.reduce((sum, st) => sum + (st.currentCycle?.totalPlacedCount ?? 0), 0)
 })
 
 const activePalletsCount = computed(() => {
-  return palletStations.value.filter((st) => st.state === 'Active' || (st.currentCycle && st.currentCycle.totalPlacedCount > 0)).length
+  return palletStations.value.filter(
+    (st) => st.state === 'Active' || (st.currentCycle && st.currentCycle.totalPlacedCount > 0),
+  ).length
 })
 
 const fullPalletsCount = computed(() => {
@@ -123,7 +135,10 @@ const fullPalletsCount = computed(() => {
 
 const batchProgressPercent = computed(() => {
   if (!activeBatch.value || activeBatch.value.plannedQuantity <= 0) return 0
-  return Math.min(100, Math.round((activeBatch.value.actualQuantity / activeBatch.value.plannedQuantity) * 100))
+  return Math.min(
+    100,
+    Math.round((activeBatch.value.actualQuantity / activeBatch.value.plannedQuantity) * 100),
+  )
 })
 
 const oeePercent = computed(() => {
@@ -139,7 +154,7 @@ const kpiCards = computed(() => [
     value: totalPlacedBoxes.value > 0 ? totalPlacedBoxes.value.toLocaleString('zh-CN') : '0',
     unit: '箱',
     foot: activeBatch.value
-      ? `计划 ${activeBatch.value.plannedQuantity.toLocaleString('zh-CN')} 箱 · 达成率 ${batchProgressPercent.value}%`
+      ? `计划 ${activeBatch.value.plannedQuantity.toLocaleString('zh-CN')} 箱 · 达成率 ${String(batchProgressPercent.value)}%`
       : '未换批 · 待开班',
     alert: false,
   },
@@ -147,7 +162,7 @@ const kpiCards = computed(() => [
     label: '运行托盘',
     value: String(activePalletsCount.value),
     unit: '个',
-    foot: `在码 ${activePalletsCount.value} · 满托 ${fullPalletsCount.value} / 20 工位`,
+    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 工位`,
     alert: false,
   },
   {
@@ -161,7 +176,7 @@ const kpiCards = computed(() => [
     label: '设备通信',
     value: oeePercent.value.toFixed(1),
     unit: '%',
-    foot: `${snapshot.value?.devices.length ?? 0} 台逻辑设备在线 / 良好`,
+    foot: `${String(snapshot.value?.devices.length ?? 0)} 台逻辑设备在线 / 良好`,
     alert: oeePercent.value < 80,
   },
   {
@@ -180,7 +195,12 @@ const kpiCards = computed(() => [
 // 格式化当前正在作业的活动托盘列表 (前 8 个)
 const activeStationsSummary = computed(() => {
   return palletStations.value
-    .filter((st) => st.state === 'Active' || st.state === 'Full' || (st.currentCycle && st.currentCycle.totalPlacedCount > 0))
+    .filter(
+      (st) =>
+        st.state === 'Active' ||
+        st.state === 'Full' ||
+        (st.currentCycle && st.currentCycle.totalPlacedCount > 0),
+    )
     .slice(0, 8)
 })
 
@@ -275,7 +295,9 @@ onMounted(() => {
       <div class="page-actions">
         <StatusTag
           :tone="runtime.bootstrap?.operationalReady ? 'success' : 'danger'"
-          :label="runtime.bootstrap?.operationalReady ? 'OperationalReady · 生产就绪' : 'Not Ready · 生产受限'"
+          :label="
+            runtime.bootstrap?.operationalReady ? 'OperationalReady · 生产就绪' : 'Not Ready · 生产受限'
+          "
         />
         <RouterLink class="action-btn" to="/layout">全线 2D/3D 空间视图</RouterLink>
         <RouterLink class="action-btn" to="/manual">手动控制台</RouterLink>
@@ -284,11 +306,7 @@ onMounted(() => {
 
     <!-- 5 大核心运营 KPI 卡片网格 (单行 5 等分收敛) -->
     <section class="grid kpi-grid" aria-label="核心生产KPI">
-      <article
-        v-for="kpi in kpiCards"
-        :key="kpi.label"
-        :class="['card', 'kpi', kpi.alert ? 'alert' : '']"
-      >
+      <article v-for="kpi in kpiCards" :key="kpi.label" :class="['card', 'kpi', kpi.alert ? 'alert' : '']">
         <div class="kpi__label">{{ kpi.label }}</div>
         <div class="kpi__value">
           {{ kpi.value }}<span class="kpi__unit">{{ kpi.unit }}</span>
@@ -299,17 +317,13 @@ onMounted(() => {
 
     <!-- 4 阶段分流流水线卡片条 (S1 质量分流 -> S2 物流分流 -> 抓取点 -> 机器人执行) -->
     <section class="rc2-stage-strip" aria-label="入箱4阶段分流状态">
-      <article
-        v-for="stage in stageList"
-        :key="stage.key"
-        :class="['rc2-stage', stage.statusClass]"
-      >
+      <article v-for="stage in stageList" :key="stage.key" :class="['rc2-stage', stage.statusClass]">
         <div class="rc2-stage-head">
           <span
             :class="[
               'led',
               stage.statusClass === 'ok' ? 'success' : stage.statusClass === 'danger' ? 'danger' : '',
-              stage.statusClass === 'active' || stage.statusClass === 'ok' ? 'live' : ''
+              stage.statusClass === 'active' || stage.statusClass === 'ok' ? 'live' : '',
             ]"
           ></span>
           <b>{{ stage.title }}</b>
@@ -353,11 +367,7 @@ onMounted(() => {
             <RouterLink class="head-link" to="/pallets">托盘管理 ↗</RouterLink>
           </header>
           <div class="card__body pallet-grid-body">
-            <div
-              v-for="st in activeStationsSummary"
-              :key="st.palletStationId"
-              class="station-summary-chip"
-            >
+            <div v-for="st in activeStationsSummary" :key="st.palletStationId" class="station-summary-chip">
               <div class="chip-top">
                 <span class="chip-id">{{ st.palletStationId }}</span>
                 <StatusTag
@@ -407,13 +417,19 @@ onMounted(() => {
               </div>
               <div class="batch-kv">
                 <span class="k">层型结构</span>
-                <span class="v mono">{{ activeBatch.recipe.layerCount }} 层 · {{ activeBatch.recipe.totalBoxes }} 箱/托</span>
+                <span class="v mono"
+                  >{{ activeBatch.recipe.layerCount }} 层 · {{ activeBatch.recipe.totalBoxes }} 箱/托</span
+                >
               </div>
               <!-- 进度条 -->
               <div class="batch-progress-section">
                 <div class="progress-labels">
                   <span>批次达成进度</span>
-                  <span class="mono">{{ activeBatch.actualQuantity }} / {{ activeBatch.plannedQuantity }} 箱 ({{ batchProgressPercent }}%)</span>
+                  <span class="mono"
+                    >{{ activeBatch.actualQuantity }} / {{ activeBatch.plannedQuantity }} 箱 ({{
+                      batchProgressPercent
+                    }}%)</span
+                  >
                 </div>
                 <div class="progress-track">
                   <div class="progress-bar" :style="{ width: `${batchProgressPercent}%` }"></div>
@@ -454,7 +470,10 @@ onMounted(() => {
     <details class="diagnostic-drawer" :open="diagnosticDrawerOpen">
       <summary class="diagnostic-summary" @click="diagnosticDrawerOpen = !diagnosticDrawerOpen">
         <span>⚙ 底层运行证据与设备健康诊断（点击可展开/折叠）</span>
-        <span class="mono">Snapshot v{{ snapshot?.snapshotVersion ?? '—' }} · Seq {{ snapshot?.lastStreamSeq ?? '—' }}</span>
+        <span class="mono"
+          ><span>SnapshotVersion</span> v{{ snapshot?.snapshotVersion ?? '—' }} · Seq
+          {{ snapshot?.lastStreamSeq ?? '—' }}</span
+        >
       </summary>
       <div class="diagnostic-content">
         <div class="diagnostic-grid">
@@ -475,7 +494,9 @@ onMounted(() => {
                 :key="device.deviceId"
                 :device="device"
               />
-              <p v-if="!snapshot?.devices.length" class="muted-note">当前 Snapshot 尚无 Device Health 数据。</p>
+              <p v-if="!snapshot?.devices.length" class="muted-note">
+                当前 Snapshot 尚无 Device Health 数据。
+              </p>
             </div>
           </article>
 
@@ -520,10 +541,12 @@ onMounted(() => {
   text-decoration: none;
   transition: all 0.15s;
 }
+
 .action-btn:hover {
   background: var(--dps-surface-2);
   border-color: var(--dps-border-strong);
 }
+
 .action-btn.sm {
   height: 24px;
   padding: 0 8px;
@@ -533,6 +556,7 @@ onMounted(() => {
 .head-grow {
   flex: 1;
 }
+
 .card__head {
   display: flex;
   align-items: center;
@@ -544,15 +568,18 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 700;
 }
+
 .card__title {
   font-family: var(--dps-font-display);
 }
+
 .head-link {
   color: var(--dps-primary-strong);
   text-decoration: none;
   font-size: 11px;
   font-weight: 600;
 }
+
 .head-link:hover {
   text-decoration: underline;
 }
@@ -578,6 +605,7 @@ onMounted(() => {
   font-size: 11px;
   color: var(--dps-muted);
 }
+
 .pallet-stats b {
   color: var(--dps-text);
 }
@@ -588,6 +616,7 @@ onMounted(() => {
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 8px;
 }
+
 .station-summary-chip {
   padding: 8px;
   border: 1px solid var(--dps-border);
@@ -597,38 +626,45 @@ onMounted(() => {
   flex-direction: column;
   gap: 4px;
 }
+
 .chip-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
+
 .chip-id {
   font-weight: 800;
   font-size: 13px;
   color: var(--dps-text);
 }
+
 .chip-count {
   display: flex;
   align-items: baseline;
   gap: 2px;
 }
+
 .chip-count .done {
   font-family: var(--dps-font-mono);
   font-weight: 750;
   font-size: 16px;
   color: var(--dps-primary-strong);
 }
+
 .chip-count .slash,
 .chip-count .total {
   font-size: 10px;
   color: var(--dps-muted);
 }
+
 .chip-foot {
   display: flex;
   justify-content: space-between;
   font-size: 9px;
   color: var(--dps-muted);
 }
+
 .chip-foot .batch-code {
   font-family: var(--dps-font-mono);
   max-width: 65px;
@@ -640,29 +676,35 @@ onMounted(() => {
 .batch-body {
   padding: 12px;
 }
+
 .batch-detail-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+
 .batch-kv {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
+
 .batch-kv .k {
   font-size: 10px;
   color: var(--dps-muted);
 }
+
 .batch-kv .v {
   font-size: 12px;
   font-weight: 650;
   color: var(--dps-text);
 }
+
 .batch-progress-section {
   grid-column: 1 / -1;
   margin-top: 6px;
 }
+
 .progress-labels {
   display: flex;
   justify-content: space-between;
@@ -670,6 +712,7 @@ onMounted(() => {
   color: var(--dps-muted);
   margin-bottom: 4px;
 }
+
 .progress-track {
   height: 8px;
   background: var(--dps-surface-3);
@@ -677,12 +720,14 @@ onMounted(() => {
   overflow: hidden;
   border: 1px solid var(--dps-border);
 }
+
 .progress-bar {
   height: 100%;
   background: linear-gradient(90deg, var(--dps-primary), var(--dps-success));
   border-radius: 4px;
   transition: width 0.3s ease;
 }
+
 .empty-batch {
   display: flex;
   flex-direction: column;
@@ -702,6 +747,7 @@ onMounted(() => {
   max-height: 250px;
   overflow-y: auto;
 }
+
 .event-item {
   display: grid;
   grid-template-columns: 65px 1fr auto;
@@ -710,39 +756,48 @@ onMounted(() => {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--dps-border);
 }
+
 .event-item:last-child {
   border-bottom: 0;
 }
+
 .event-time {
   font-size: 10px;
   color: var(--dps-muted);
 }
+
 .event-title {
   font-size: 11px;
   font-weight: 650;
 }
+
 .event-detail {
   font-size: 10px;
   color: var(--dps-muted);
 }
+
 .event-badge {
   font-size: 9px;
   padding: 1px 5px;
   border-radius: 3px;
   font-family: var(--dps-font-mono);
 }
+
 .event-badge.success {
   background: color-mix(in srgb, var(--dps-success) 16%, transparent);
   color: var(--dps-success);
 }
+
 .event-badge.info {
   background: color-mix(in srgb, var(--dps-info) 16%, transparent);
   color: var(--dps-info);
 }
+
 .event-badge.warning {
   background: color-mix(in srgb, var(--dps-warning) 16%, transparent);
   color: var(--dps-warning);
 }
+
 .event-badge.danger {
   background: color-mix(in srgb, var(--dps-danger) 16%, transparent);
   color: var(--dps-danger);
@@ -756,6 +811,7 @@ onMounted(() => {
   background: var(--dps-surface-2);
   overflow: hidden;
 }
+
 .diagnostic-summary {
   padding: 8px 14px;
   cursor: pointer;
@@ -766,20 +822,24 @@ onMounted(() => {
   user-select: none;
   background: var(--dps-surface-3);
 }
+
 .diagnostic-content {
   padding: 12px;
 }
+
 .diagnostic-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 10px;
 }
+
 .device-badge-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px;
 }
+
 .runtime-evidence-list {
   display: grid;
   grid-template-columns: 120px 1fr;
@@ -788,17 +848,19 @@ onMounted(() => {
   padding: 10px;
   font-size: 11px;
 }
+
 .runtime-evidence-list dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
 .muted-note {
   font-size: 11px;
   color: var(--dps-muted);
   margin: 0;
 }
 
-@media (max-width: 1250px) {
+@media (width <= 1250px) {
   .overview-main-grid {
     grid-template-columns: 1fr;
   }

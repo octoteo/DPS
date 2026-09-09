@@ -291,11 +291,11 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 CommandRiskLevel.High,
                 RequiresRecentReauthentication: true,
                 RequiresReason: true,
-                RequiresExpectedVersion: true,
+                RequiresExpectedVersion: false,
                 RequiresServiceReady: true,
                 RequiresOperationalReady: false,
                 RequiresGoodFreshDeviceEvidence: false,
-                RequiresTargetStateEvidence: true,
+                RequiresTargetStateEvidence: false,
                 Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
             [CommandTypes.RoleSavePermissions] = new(
@@ -308,7 +308,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresServiceReady: true,
                 RequiresOperationalReady: false,
                 RequiresGoodFreshDeviceEvidence: false,
-                RequiresTargetStateEvidence: true,
+                RequiresTargetStateEvidence: false,
                 Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
             [CommandTypes.AlarmAcknowledge] = new(

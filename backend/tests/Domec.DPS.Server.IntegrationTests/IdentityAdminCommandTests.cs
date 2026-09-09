@@ -162,6 +162,10 @@ public sealed class IdentityAdminCommandTests
             "/api/v1/commands/User.ResetPassword",
             ResetPasswordBody(targetUserId, null, temporaryPassword));
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var resetReceipt = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        var resetTerminal = await WaitForTerminalAsync(
+            adminClient, resetReceipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Completed, resetTerminal.State);
 
         using var targetClient = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -198,15 +202,19 @@ public sealed class IdentityAdminCommandTests
     public async Task SavePermissions_replaces_role_permission_set_and_persists()
     {
         var (factory, adminClient) = await CreateWithAdminAsync();
-        const string roleName = "TestRole-1000000000000000";
-        await factory.SeedOperatorAsync("role-perm-target", "Role-Perm-Target-Passw0rd!");
+        const string roleName = "custom-edit-role";
+        var (_, rowVersion) = await factory.CreateNonSystemRoleAsync(roleName, ["Production.Read"]);
         var roleId = await factory.GetRoleIdAsync(roleName);
         Assert.NotEqual(Guid.Empty, roleId);
 
         using var accepted = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody(roleName, 1, ["Production.Read", "Material.Read"]));
+            SavePermissionsBody(roleName, rowVersion, ["Production.Read", "Material.Read"]));
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var receipt = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        var terminal = await WaitForTerminalAsync(
+            adminClient, receipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Completed, terminal.State);
 
         using var scope = factory.Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -225,16 +233,27 @@ public sealed class IdentityAdminCommandTests
     public async Task SavePermissions_rejects_system_role_and_unknown_permission()
     {
         var (factory, adminClient) = await CreateWithAdminAsync();
+        const string customRole = "custom-test-role";
+        var (_, rowVersion) = await factory.CreateNonSystemRoleAsync(customRole, ["Production.Read"]);
 
-        using var systemRole = await adminClient.PostAsJsonAsync(
-            "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody("custom-operator", 2, ["Production.Read"]));
-        Assert.Equal(HttpStatusCode.Accepted, systemRole.StatusCode);
+        // 播种系统角色（Administrator）验证冻结行为：拒绝并给出 SystemRoleImmutable。
+        using (var scope = factory.Services.CreateScope())
+        {
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+            if (await roleManager.FindByNameAsync("Administrator") is null)
+            {
+                await roleManager.CreateAsync(new DpsRole
+                {
+                    Name = "Administrator",
+                    DisplayName = "Administrator",
+                    IsSystemRole = true,
+                });
+            }
+        }
 
-        // 系统角色（Installer/Admin）冻结：拒绝并给出 SystemRoleImmutable。
         using var immutable = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody("Installer", 1, ["Production.Read"]));
+            SavePermissionsBody("Administrator", 1, ["Production.Read"]));
         Assert.Equal(HttpStatusCode.Accepted, immutable.StatusCode);
         var immutableReceipt = await immutable.Content.ReadFromJsonAsync<JsonElement>();
         var immutableTerminal = await WaitForTerminalAsync(
@@ -244,7 +263,7 @@ public sealed class IdentityAdminCommandTests
 
         using var unknown = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody("custom-operator", 2, ["Not.A.Permission"]));
+            SavePermissionsBody(customRole, rowVersion, ["Not.A.Permission"]));
         Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
         var unknownReceipt = await unknown.Content.ReadFromJsonAsync<JsonElement>();
         var unknownTerminal = await WaitForTerminalAsync(
@@ -257,21 +276,25 @@ public sealed class IdentityAdminCommandTests
     public async Task SavePermissions_version_conflict_is_rejected()
     {
         var (factory, adminClient) = await CreateWithAdminAsync();
-        const string roleName = "TestRole-1000000000000000";
-        await factory.SeedOperatorAsync("role-conflict-target", "Role-Conflict-Target-Passw0rd!");
+        const string roleName = "custom-conflict-role";
+        var (_, rowVersion) = await factory.CreateNonSystemRoleAsync(roleName, ["Production.Read"]);
         await factory.GetRoleIdAsync(roleName);
 
         // 第一次保存推进 RowVersion → 同版本重放触发 RoleVersionConflict。
         using (var first = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody(roleName, 1, ["Production.Read"])))
+            SavePermissionsBody(roleName, rowVersion, ["Production.Read"])))
         {
             Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+            var firstReceipt = await first.Content.ReadFromJsonAsync<JsonElement>();
+            var firstTerminal = await WaitForTerminalAsync(
+                adminClient, firstReceipt.GetProperty("commandId").GetGuid());
+            Assert.Equal(CommandState.Completed, firstTerminal.State);
         }
 
         using (var replay = await adminClient.PostAsJsonAsync(
             "/api/v1/commands/Role.SavePermissions",
-            SavePermissionsBody(roleName, 1, ["Production.Read"])))
+            SavePermissionsBody(roleName, rowVersion, ["Production.Read"])))
         {
             Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
             var replayReceipt = await replay.Content.ReadFromJsonAsync<JsonElement>();

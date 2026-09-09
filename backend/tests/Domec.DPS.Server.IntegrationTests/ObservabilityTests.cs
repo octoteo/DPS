@@ -45,7 +45,7 @@ public sealed class ObservabilityTests
         Assert.NotNull(model);
         Assert.False(string.IsNullOrWhiteSpace(model.ServerEpoch));
         Assert.Equal("0017", model.DpsDatabase.SchemaVersion);
-        Assert.Equal("20260811021020_PersistedSessions", model.IdentityDatabase.SchemaVersion);
+        Assert.Equal("20260906121344_AddIdentityVersionColumns", model.IdentityDatabase.SchemaVersion);
         Assert.True(model.DpsDatabase.Writable);
         Assert.True(model.IdentityDatabase.Writable);
         Assert.DoesNotContain("connectionString", json, StringComparison.OrdinalIgnoreCase);

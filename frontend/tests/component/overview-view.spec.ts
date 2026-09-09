@@ -139,7 +139,9 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
   })
 
   it('renders all 5 core operational KPI cards and 4-stage flow strip with proper units', async () => {
-    const stations = [mockStation('L01', 'Active', 24), mockStation('R07', 'Full', 48)]
+    const s0 = mockStation('L01', 'Active', 24)
+    if (!s0.currentCycle) throw new Error('Expected currentCycle to be present')
+    const stations = [s0, mockStation('R07', 'Full', 48)]
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue(stations),
       batches: vi.fn().mockResolvedValue({
@@ -147,7 +149,7 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
           {
             batchId: 'B-01',
             code: 'BATCH-20260908',
-            recipe: stations[0]!.currentCycle!.recipe,
+            recipe: s0.currentCycle.recipe,
             plannedQuantity: 1000,
             actualQuantity: 72,
             source: 'HMI',
