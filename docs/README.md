@@ -21,6 +21,7 @@ flowchart LR
 | 业务架构 | [核心业务](architecture/core-business.md) |
 | 集成架构 | [设备通讯](architecture/device-communication.md) |
 | 架构决策 | [ADR 索引](adr/README.md) |
+| 行业对标 | [工业边缘架构对标](architecture/industrial-edge-benchmarks.md) |
 | Contract 策略 | [版本与兼容策略](../contracts/versioning-policy.md) |
 
 ## 工程入口
