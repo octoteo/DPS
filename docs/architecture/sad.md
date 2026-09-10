@@ -62,6 +62,78 @@ flowchart TB
 
 依赖方向由外向内收敛到 `Domain`。应用层可以编排业务与端口，但不得让协议地址、数据库实现或 UI 状态渗入领域模型。
 
+### 物理工程拓扑与依赖流向
+
+```mermaid
+flowchart TB
+    subgraph Frontend["前端层 (Vue 3 投影客户端)"]
+        Modules["业务功能模块 (17个)"]
+        RealtimeCoord["实时协调器<br/>RealtimeCoordinator"]
+        Store["状态投影<br/>runtime.store"]
+    end
+
+    subgraph Channels["受契约治理的主干通道"]
+        CmdUp["命令通道<br/>HTTP 202 Accepted"]
+        EventDown["投影通道<br/>SignalR RuntimeEvent"]
+    end
+
+    subgraph Host["宿主进程"]
+        Server["Domec.DPS.Server<br/>ASP.NET Core 组合根"]
+    end
+
+    subgraph Core["生产核心 (Single Writer)"]
+        Runtime["Domec.DPS.Runtime<br/>命令队列 / 恢复 / 生产协调 / 投影推送"]
+    end
+
+    subgraph Logic["业务逻辑与抽象"]
+        App["Domec.DPS.Application<br/>用例编排"]
+        Dom["Domec.DPS.Domain<br/>纯领域模型"]
+    end
+
+    subgraph Persist["持久化隔离"]
+        SqlSugar["Domec.DPS.Persistence.SqlSugar<br/>主库 production.db"]
+        IdDb["Domec.DPS.Identity<br/>独立库 identity.db"]
+    end
+
+    subgraph Comm["设备通信层"]
+        CommAbs["Domec.DPS.Communication.Abstractions<br/>驱动抽象契约"]
+        CommRt["Domec.DPS.Communication.Runtime<br/>通信调度运行时"]
+        Drivers["设备驱动<br/>OpcUa / Modbus / Tcp"]
+    end
+
+    subgraph FieldDev["现场设备"]
+        PLC["PLC / 机器人 / 相机 / 称重"]
+    end
+
+    Modules --> CmdUp
+    CmdUp --> Server
+    Server --> Runtime
+    Runtime --> EventDown
+    EventDown --> RealtimeCoord
+    RealtimeCoord --> Store
+
+    Server --> App
+    Runtime --> App
+    Runtime --> Dom
+    App --> Dom
+    Server --> SqlSugar
+    Server --> IdDb
+    Runtime --> CommAbs
+    Runtime --> CommRt
+    CommRt --> Drivers
+    Drivers --> PLC
+```
+
+| 物理分层 | 工程与目录 | 核心职责 | 依赖与隔离约束 |
+|---|---|---|---|
+| 前端投影层 | `frontend/src/` | 呈现只读业务投影与交互；管理 SignalR 自动重连与 Snapshot 重建 | 严禁直接访问数据库、PLC 或散落端点；无本地持久化 |
+| 服务端宿主 | `Domec.DPS.Server` | ASP.NET Core 宿主、依赖注入装配、SignalR Hub（`/hubs/dps`）与静态资源托管 | 依赖各业务工程与基础设施，作为唯一组合根与进程入口 |
+| 运行时核心 | `Domec.DPS.Runtime` | Single Writer 生产事实写入、命令排队与恢复、设备副作用派发、生产协调 | 生产写入的唯一所有者；不直接依赖 Persistence 实现与具体驱动 |
+| 应用与领域 | `Domec.DPS.Application`<br/>`Domec.DPS.Domain` | 业务用例编排与核心业务规则（批次、配方、托盘、设备模型） | `Domain` 保持绝对纯粹，禁止依赖框架、持久化、身份或驱动 |
+| 独立持久化 | `Domec.DPS.Persistence.SqlSugar`<br/>`Domec.DPS.Identity` | 生产数据库（`production.db`，SqlSugar/SQLite WAL）与身份库（`identity.db`） | 身份库生命周期与生产库严格隔离；禁止通过普通文件复制备份活动 WAL |
+| 设备通信层 | `Domec.DPS.Communication.Abstractions`<br/>`Domec.DPS.Communication.Runtime`<br/>`Domec.DPS.Communication.*` | 稳定 Read/Write/Observe 语义抽象、调度守护、OPC UA/Modbus/TCP 驱动实现 | 驱动仅负责协议转换与物理通信，禁止承载配方与业务路由决策 |
+
+
 ## 核心组件关系
 
 ```mermaid
@@ -121,6 +193,57 @@ sequenceDiagram
 | Device I/O | 设备请求与观察 | Dispatch 后取消或超时可能进入 `Unknown` 与 Reconcile |
 
 所有副作用必须经过 Command Contract。SignalR 只推送投影，不新增业务 Raw WebSocket API，也不允许前端把本地 optimistic state 当作机械完成。
+
+### 命令契约状态机与终态
+
+```mermaid
+stateDiagram-v2
+    [*] --> 已接收: HTTP 202 (返回 CommandId)
+    已接收 --> 未派发: 进入 Single Writer 命令队列
+    未派发 --> 已派发结果未知: 派发至设备通信层 (网络 I/O 飞行中)
+    已派发结果未知 --> 协议拒绝: 参数防呆校验未通过或协议错误
+    已派发结果未知 --> 远端拒绝: PLC/硬件处于非就绪状态
+    已派发结果未知 --> 远端失败: 设备执行中报错或机械异常
+    已派发结果未知 --> 成功: 握手应答完成且电平校验一致
+    已派发结果未知 --> 对账中: 通信超时 / 重启恢复
+    对账中 --> 成功: 现场状态对账一致
+    对账中 --> 远端失败: 现场判定未执行且已安全收敛
+```
+
+| 命令状态 | 语义说明 | 前端与恢复处理 |
+|---|---|---|
+| `已接收` | 后端已受理业务意图并分配 `CommandId` | HTTP `202` 返回，前端记录追踪；不得视为机械动作完成 |
+| `未派发` | 处于命令队列等待 Single Writer 调度 | 若断电重启，启动对齐服务加载持久化队列重新仲裁 |
+| `已派发结果未知` | 副作用已发送但尚未收到确定证据 | 系统核心不确定态；禁止盲目重试；由恢复服务与看门狗对账 |
+| `协议/远端拒绝` | 语法错误、模式不匹配或联锁阻断 | 命令终态；记录审计日志并向前端暴露具体拒绝码 |
+| `远端失败` | 设备执行报错或底层硬件故障 | 命令终态；触发报警协同并进入安全收敛状态 |
+| `成功` | 设备电平握手确认且参数镜像回读一致 | 命令终态；推进生产状态机并广播实时投影增量 |
+
+### 实时投影重建与恢复矩阵
+
+```mermaid
+sequenceDiagram
+    participant F as 前端 RealtimeCoordinator
+    participant H as SignalR RuntimeHub
+    participant R as 后端 Runtime Projection
+    Note over F,H: 触发条件：网络断开重连 / 序列缺口 / Epoch 变更
+    F->>F: 暂停增量应用，标记进入 Resyncing
+    F->>H: GET /api/v1/runtime/bootstrap
+    H-->>F: BootstrapResponse (serverEpoch, snapshotVersion)
+    F->>H: GET /api/v1/runtime/snapshot
+    H-->>F: RuntimeSnapshot (全量最新事实投影)
+    F->>F: 校验 snapshot.serverEpoch === bootstrap.serverEpoch
+    F->>F: runtime.replaceSnapshot() 全量替换投影
+    H-->>F: SignalR RuntimeEvent (后续增量事件)
+    F->>F: 恢复 streamSeq 严格递增校验
+```
+
+| 异常触发条件 | 判定标准 | 恢复机制 |
+|---|---|---|
+| SignalR 网络断线 | 连接丢失触发自动重连（0/1/3/8/15s 退避） | 重连成功后丢弃离线期间假定，重新执行 Bootstrap 与 Snapshot |
+| `streamSeq` 序列缺口 | 收到事件的 `streamSeq !== lastSeq + 1` | 检测到事件丢失，立即废弃当前增量流并触发全量快照拉取 |
+| `serverEpoch` 世代变化 | 收到事件或 Bootstrap 的 `serverEpoch` 不一致 | 表明服务端已重启，清空旧世代投影基线，重新拉取快照对齐 |
+
 
 ## Runtime 状态与恢复
 
@@ -249,4 +372,30 @@ Architecture Gate 要求相应测试证明依赖方向、Single Writer、Contrac
 | 未决现场事实 | `contracts/tbc-register.json` | [TBC Register](../../contracts/tbc-register.json) |
 | 需求追踪 | `contracts/traceability.json` | [Traceability](../../contracts/traceability.json) |
 
+### 物理工程与代码目录映射
+
+| 架构概念 | 源码工程 / 目录 | 主要职责与定位 |
+|---|---|---|
+| 宿主进程 | `backend/src/Domec.DPS.Server` | 单进程 Windows Service 宿主与 SignalR 终端 |
+| 运行时引擎 | `backend/src/Domec.DPS.Runtime` | Single Writer 生产事实引擎与命令/投影调度 |
+| 应用编排 | `backend/src/Domec.DPS.Application` | 业务用例、命令处理与查询接口定义 |
+| 领域模型 | `backend/src/Domec.DPS.Domain` | 纯净领域实体与业务规则（无外部依赖） |
+| 生产持久化 | `backend/src/Domec.DPS.Persistence.SqlSugar` | `production.db` 实体映射与 WAL 事务操作 |
+| 身份持久化 | `backend/src/Domec.DPS.Identity` | `identity.db` 认证、角色与会话管理 |
+| 通信抽象契约 | `backend/src/Domec.DPS.Communication.Abstractions` | 驱动接口、连接定义与报文契约 |
+| 通信运行时 | `backend/src/Domec.DPS.Communication.Runtime` | 设备连接池、通信调度与看门狗服务 |
+| OPC UA 驱动 | `backend/src/Domec.DPS.Communication.OpcUa` | OPC UA 节点读写、订阅与会话管理 |
+| Modbus 驱动 | `backend/src/Domec.DPS.Communication.Modbus` | Modbus TCP 保持寄存器与线圈读写 |
+| 自定义 TCP 驱动 | `backend/src/Domec.DPS.Communication.Tcp` | 自定义工控协议解析与报文电平交互 |
+| 契约定义与测试 | `backend/src/Domec.DPS.Contracts` | 后端契约 DTO 与兼容性验证 |
+| 基础设施 | `backend/src/Domec.DPS.Infrastructure` | 时间、日志、加解密等通用基础服务 |
+| 仿真模拟器 | `backend/src/Domec.DPS.Simulation` | 协议仿真桩（生产构建严格排除） |
+| Kiosk 启动器 | `backend/src/Domec.DPS.KioskLauncher` | 工业一体机全屏 Edge 托管与生命周期守护 |
+| 离线升级器 | `backend/src/Domec.DPS.Updater` | 具备回滚能力的独立自升级程序 |
+| 数据种子工具 | `backend/src/Domec.DPS.Seeder` | 初始化与测试数据准备工具 |
+| 前端实时层 | `frontend/src/realtime/` | SignalR 客户端封装与快照协调器 |
+| 前端状态投影 | `frontend/src/stores/` | `runtime.store`（无持久化）与用户会话 |
+| 前端业务模块 | `frontend/src/modules/` | 17 个按能力域切分的视图与组件 |
+
 详细业务流程见 [核心业务架构](core-business.md)，设备接入见 [设备通讯架构](device-communication.md)，产品验收见 [产品需求](../product/prd.md)。
+
