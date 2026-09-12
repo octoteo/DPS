@@ -411,7 +411,7 @@ class SimulatorQuery implements QueryPort {
   }
 
   systemRoles(): Promise<SystemRoles> {
-    return Promise.resolve({ items: [] })
+    return Promise.resolve({ items: [], permissionCatalog: [] })
   }
 
   systemUsers(): Promise<SystemUsers> {

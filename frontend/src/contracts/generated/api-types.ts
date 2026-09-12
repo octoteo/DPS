@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 123
+// Schemas: 128
 
 export type paths = {
   '/api/v1/materials': {
@@ -2819,6 +2819,14 @@ export type components = {
     RecoveryVerdict: 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
     /** @enum {unknown} */
     RobotTaskStatus: 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
+    RoleCreatePayload: {
+      roleName: string
+      displayName: string
+    }
+    RoleSavePermissionsPayload: {
+      roleName: string
+      permissions: string[]
+    }
     RuntimeSnapshotResponse: {
       serverEpoch: string
       /** Format: int64 */
@@ -2855,9 +2863,12 @@ export type components = {
       permissions: string[]
       /** Format: int32 */
       userCount: number | string
+      /** Format: int64 */
+      rowVersion: number | string
     }
     SystemRolesResponse: {
       items: components['schemas']['SystemRoleResponse'][]
+      permissionCatalog: string[]
     }
     SystemUserResponse: {
       /** Format: uuid */
@@ -2871,6 +2882,8 @@ export type components = {
       createdAt: string
       /** Format: date-time */
       lastLoginAt: null | string
+      /** Format: int64 */
+      version: number | string
     }
     SystemUsersResponse: {
       items: components['schemas']['SystemUserResponse'][]
@@ -2930,9 +2943,25 @@ export type components = {
     UnlockWorkstationRequest: {
       password: string
     }
+    UserAssignRolesPayload: {
+      /** Format: uuid */
+      userId: string
+      roleNames: string[]
+    }
+    UserCreatePayload: {
+      userName: string
+      displayName: string
+      temporaryPassword: string
+      roleNames: string[]
+    }
     UserDisablePayload: {
       /** Format: uuid */
       userId: string
+    }
+    UserResetPasswordPayload: {
+      /** Format: uuid */
+      userId: string
+      temporaryPassword: string
     }
     /** @enum {unknown} */
     WeightVerdict: 'Continue' | 'Ng' | null
@@ -3858,6 +3887,16 @@ export type RecoveryVerdict =
 
 export type RobotTaskStatus = 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
 
+export type RoleCreatePayload = {
+  roleName: string
+  displayName: string
+}
+
+export type RoleSavePermissionsPayload = {
+  roleName: string
+  permissions: string[]
+}
+
 export type RuntimeSnapshotResponse = {
   serverEpoch: string
   snapshotVersion: number | string
@@ -3890,10 +3929,12 @@ export type SystemRoleResponse = {
   isSystemRole: boolean
   permissions: string[]
   userCount: number | string
+  rowVersion: number | string
 }
 
 export type SystemRolesResponse = {
   items: SystemRoleResponse[]
+  permissionCatalog: string[]
 }
 
 export type SystemUserResponse = {
@@ -3905,6 +3946,7 @@ export type SystemUserResponse = {
   requiresPasswordChange: boolean
   createdAt: string
   lastLoginAt: string | null
+  version: number | string
 }
 
 export type SystemUsersResponse = {
@@ -3954,8 +3996,25 @@ export type UnlockWorkstationRequest = {
   password: string
 }
 
+export type UserAssignRolesPayload = {
+  userId: string
+  roleNames: string[]
+}
+
+export type UserCreatePayload = {
+  userName: string
+  displayName: string
+  temporaryPassword: string
+  roleNames: string[]
+}
+
 export type UserDisablePayload = {
   userId: string
+}
+
+export type UserResetPasswordPayload = {
+  userId: string
+  temporaryPassword: string
 }
 
 export type WeightVerdict = 'Continue' | 'Ng' | null

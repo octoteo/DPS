@@ -29,6 +29,9 @@ public static class CommandTypes
     public const string AlarmReset = "Alarm.Reset";
     public const string UserResetPassword = "User.ResetPassword"; // placeholder command-type name
     public const string RoleSavePermissions = "Role.SavePermissions";
+    public const string UserCreate = "User.Create";
+    public const string UserAssignRoles = "User.AssignRoles";
+    public const string RoleCreate = "Role.Create";
 }
 
 public enum CommandRiskLevel

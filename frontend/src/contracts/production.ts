@@ -312,10 +312,14 @@ export interface SystemRole {
   isSystemRole: boolean
   permissions: string[]
   userCount: number
+  /** 角色 RowVersion：Role.SavePermissions 的 expectedVersion 乐观并发证据。 */
+  rowVersion: number
 }
 
 export interface SystemRoles {
   items: SystemRole[]
+  /** 服务端原子权限目录（Permissions.All）；授权编辑器数据源。 */
+  permissionCatalog: string[]
 }
 
 // ---- System users read-only projection (R12 prototype parity) ----
@@ -329,8 +333,29 @@ export interface SystemUser {
   requiresPasswordChange: boolean
   createdAt: string
   lastLoginAt: string | null
+  /** 用户 RowVersion：AssignRoles/ResetPassword 的 expectedVersion 乐观并发证据。 */
+  version: number
 }
 
 export interface SystemUsers {
   items: SystemUser[]
+}
+
+// ---- Identity admin command payloads ----
+
+export interface UserCreatePayload {
+  userName: string
+  displayName: string
+  temporaryPassword: string
+  roleNames: string[]
+}
+
+export interface UserAssignRolesPayload {
+  userId: string
+  roleNames: string[]
+}
+
+export interface RoleCreatePayload {
+  roleName: string
+  displayName: string
 }

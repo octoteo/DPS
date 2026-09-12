@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.12.0",
-  "updatedAt": "2026-09-09",
+  "traceabilityVersion": "1.13.0",
+  "updatedAt": "2026-09-12",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -290,13 +290,17 @@
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarControlLeaseRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/ControlLeaseCommandExecutor.cs",
         "backend/src/Domec.DPS.Server/IdentityAdminCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/IdentityAdminUserRoleExecutors.cs",
         "backend/src/Domec.DPS.Server/Security/UserDisableGateEvidenceProvider.cs",
+        "backend/src/Domec.DPS.Server/Security/IdentityAdminGateEvidenceProviders.cs",
         "deploy/windows/Install-DpsAcl.ps1",
         "deploy/windows/Test-DpsAcl.ps1",
         "frontend/src"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Server.IntegrationTests/UserAdminCommandTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/IdentityAdminCommandTests.cs",
+        "frontend/tests/component/identity-admin-views.spec.ts",
         "backend/tests",
         "frontend/tests"
       ],

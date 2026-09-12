@@ -13,6 +13,8 @@ const props = defineProps<{
   impact: string
   requiresReason?: boolean
   requiresReauthentication?: boolean
+  /** 视图插槽表单的额外阻断原因（如必填字段未填）；为空表示不阻断。 */
+  extraBlockedReason?: string | null
 }>()
 const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
 const services = useServices()
@@ -30,6 +32,7 @@ const blockedReason = computed(() => {
   if (busy.value) return '正在完成 Server 再认证'
   if (props.requiresReason && !reason.value.trim()) return '必须填写操作原因'
   if (needsPassword.value && !password.value) return '必须输入当前用户密码完成再认证'
+  if (props.extraBlockedReason) return props.extraBlockedReason
   return null
 })
 

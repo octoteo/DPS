@@ -5776,6 +5776,39 @@
           "Unknown"
         ]
       },
+      "RoleCreatePayload": {
+        "required": [
+          "roleName",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleSavePermissionsPayload": {
+        "required": [
+          "roleName",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RuntimeSnapshotResponse": {
         "required": [
           "serverEpoch",
@@ -5901,7 +5934,8 @@
           "displayName",
           "isSystemRole",
           "permissions",
-          "userCount"
+          "userCount",
+          "rowVersion"
         ],
         "type": "object",
         "properties": {
@@ -5931,12 +5965,21 @@
               "string"
             ],
             "format": "int32"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
       "SystemRolesResponse": {
         "required": [
-          "items"
+          "items",
+          "permissionCatalog"
         ],
         "type": "object",
         "properties": {
@@ -5944,6 +5987,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SystemRoleResponse"
+            }
+          },
+          "permissionCatalog": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -5957,7 +6006,8 @@
           "isDisabled",
           "requiresPasswordChange",
           "createdAt",
-          "lastLoginAt"
+          "lastLoginAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -5993,6 +6043,14 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -6226,6 +6284,51 @@
           }
         }
       },
+      "UserAssignRolesPayload": {
+        "required": [
+          "userId",
+          "roleNames"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roleNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UserCreatePayload": {
+        "required": [
+          "userName",
+          "displayName",
+          "temporaryPassword",
+          "roleNames"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          },
+          "roleNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "UserDisablePayload": {
         "required": [
           "userId"
@@ -6235,6 +6338,22 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "UserResetPasswordPayload": {
+        "required": [
+          "userId",
+          "temporaryPassword"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "temporaryPassword": {
+            "type": "string"
           }
         }
       },
@@ -6317,6 +6436,11 @@
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
     "User.Disable": "#/components/schemas/UserDisablePayload",
     "Alarm.Acknowledge": "#/components/schemas/AlarmAcknowledgePayload",
-    "Alarm.Reset": "#/components/schemas/AlarmResetPayload"
+    "Alarm.Reset": "#/components/schemas/AlarmResetPayload",
+    "User.ResetPassword": "#/components/schemas/UserResetPasswordPayload",
+    "Role.SavePermissions": "#/components/schemas/RoleSavePermissionsPayload",
+    "User.Create": "#/components/schemas/UserCreatePayload",
+    "User.AssignRoles": "#/components/schemas/UserAssignRolesPayload",
+    "Role.Create": "#/components/schemas/RoleCreatePayload"
   }
 }

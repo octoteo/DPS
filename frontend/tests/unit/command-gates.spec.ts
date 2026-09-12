@@ -52,6 +52,9 @@ describe('Command gate catalog', () => {
       'User.Disable',
       'User.ResetPassword',
       'Role.SavePermissions',
+      'User.Create',
+      'User.AssignRoles',
+      'Role.Create',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(

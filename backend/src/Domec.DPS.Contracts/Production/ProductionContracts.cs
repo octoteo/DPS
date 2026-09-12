@@ -431,11 +431,15 @@ public sealed record SystemRoleResponse(
     string DisplayName,
     bool IsSystemRole,
     IReadOnlyList<string> Permissions,
-    int UserCount);
+    int UserCount,
+    long RowVersion);
 
-public sealed record SystemRolesResponse(IReadOnlyList<SystemRoleResponse> Items);
+/// <summary>角色投影与原子权限目录（授权编辑器数据源；目录来自服务端 Permissions.All，前端不维护副本）。</summary>
+public sealed record SystemRolesResponse(
+    IReadOnlyList<SystemRoleResponse> Items,
+    IReadOnlyList<string> PermissionCatalog);
 
-/// <summary>用户管理投影（User.Manage）。</summary>
+/// <summary>用户管理投影（User.Manage）。version 为 RowVersion，供 AssignRoles/ResetPassword 的 expectedVersion 证据。</summary>
 public sealed record SystemUserResponse(
     Guid UserId,
     string UserName,
@@ -444,7 +448,8 @@ public sealed record SystemUserResponse(
     bool IsDisabled,
     bool RequiresPasswordChange,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LastLoginAt);
+    DateTimeOffset? LastLoginAt,
+    long Version);
 
 public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items);
 
@@ -464,3 +469,16 @@ public sealed record UserResetPasswordPayload(Guid UserId, string TemporaryPassw
 
 /// <summary>整体替换角色权限声明集（系统角色冻结不可改）。</summary>
 public sealed record RoleSavePermissionsPayload(string RoleName, IReadOnlyList<string> Permissions);
+
+/// <summary>新增用户：临时密码 + 强制首登改密 + 初始角色指派；用户名唯一且不可改名。</summary>
+public sealed record UserCreatePayload(
+    string UserName,
+    string DisplayName,
+    string TemporaryPassword,
+    IReadOnlyList<string> RoleNames);
+
+/// <summary>整体替换用户角色集（角色必须存在；不得移除操作者自身全部管理角色）。</summary>
+public sealed record UserAssignRolesPayload(Guid UserId, IReadOnlyList<string> RoleNames);
+
+/// <summary>新增非系统角色；角色名唯一，创建后通过 Role.SavePermissions 配置权限。</summary>
+public sealed record RoleCreatePayload(string RoleName, string DisplayName);

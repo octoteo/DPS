@@ -146,8 +146,10 @@ describe('R12 prototype-parity views', () => {
           isSystemRole: true,
           permissions: ['Trace.Read', 'Role.Manage'],
           userCount: 1,
+          rowVersion: 1,
         },
       ],
+      permissionCatalog: ['Trace.Read', 'Role.Manage'],
     }
     const wrapper = mount(RolesView, {
       global: {
@@ -161,7 +163,10 @@ describe('R12 prototype-parity views', () => {
 
     expect(wrapper.text()).toContain('VerifyAdmin')
     expect(wrapper.text()).toContain('Trace.Read')
-    expect(wrapper.text()).toContain('受控安装流程')
+    // 系统角色权限集冻结，授权入口被禁用并给出原因。
+    expect(wrapper.text()).toContain('系统角色')
+    const grantButton = wrapper.findAll('button').find((button) => button.text().includes('授权'))
+    expect(grantButton?.attributes('disabled')).toBeDefined()
     const buttons = wrapper.findAll('button').map((button) => button.text())
     expect(buttons.some((text) => text.includes('＋ 新增角色'))).toBe(true)
   })
@@ -247,6 +252,7 @@ describe('R12 prototype-parity views', () => {
           requiresPasswordChange: false,
           createdAt: '2026-08-30T00:00:00.000Z',
           lastLoginAt: null,
+          version: 1,
         },
       ],
     }

@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Domec.DPS.Server.Endpoints;
 
 /// <summary>
-/// 单箱追溯、用户与角色的授权 Query 投影。用户禁用通过 User.Disable
-/// Command Contract 执行；用户新增/编辑/重置密码与角色写入仍保持 fail-closed。
+/// 单箱追溯、用户与角色的授权 Query 投影。用户/角色写入经 User.* / Role.*
+/// Command Contract 执行（expectedVersion 依赖本投影暴露的 RowVersion）。
 /// </summary>
 internal static class TraceSystemEndpoints
 {
@@ -97,8 +97,9 @@ internal static class TraceSystemEndpoints
                 .Select(claim => claim.ClaimValue ?? string.Empty)
                 .OrderBy(value => value, StringComparer.Ordinal)
                 .ToArray(),
-            countByRole.GetValueOrDefault(role.Id))).ToArray();
-        return Results.Ok(new SystemRolesResponse(items));
+            countByRole.GetValueOrDefault(role.Id),
+            role.RowVersion)).ToArray();
+        return Results.Ok(new SystemRolesResponse(items, Permissions.All));
     }
 
     private static async Task<IResult> ReadUsersAsync(
@@ -130,7 +131,8 @@ internal static class TraceSystemEndpoints
             user.IsDisabled,
             user.RequiresPasswordChange,
             user.CreatedAt,
-            user.LastLoginAt)).ToArray();
+            user.LastLoginAt,
+            user.RowVersion)).ToArray();
         return Results.Ok(new SystemUsersResponse(items));
     }
 }

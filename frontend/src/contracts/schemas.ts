@@ -680,6 +680,7 @@ export const SystemRoleSchema = z
     isSystemRole: z.boolean(),
     permissions: z.array(z.string()),
     userCount: z.number().int().min(0),
+    rowVersion: version,
   })
   .strict()
 
@@ -693,6 +694,7 @@ export const SystemUserSchema = z
     requiresPasswordChange: z.boolean(),
     createdAt: timestamp,
     lastLoginAt: timestamp.nullable(),
+    version,
   })
   .strict()
 
@@ -705,6 +707,7 @@ export const SystemUsersSchema = z
 export const SystemRolesSchema = z
   .object({
     items: z.array(SystemRoleSchema),
+    permissionCatalog: z.array(z.string()),
   })
   .strict()
 
