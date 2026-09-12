@@ -332,10 +332,7 @@ onMounted(() => {
       <!-- 右列：活动批次与配方简报 + 车间实时生产事实事件流 -->
       <div class="stack right-col">
         <!-- 4. 当前活动批次与配方简报组件 -->
-        <BatchDetailCard
-          :active-batch="activeBatch"
-          :batch-progress-percent="batchProgressPercent"
-        />
+        <BatchDetailCard :active-batch="activeBatch" :batch-progress-percent="batchProgressPercent" />
 
         <!-- 5. 实时生产事实事件流组件 -->
         <LiveFactsLogCard :events="liveFacts" />

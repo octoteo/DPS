@@ -281,12 +281,7 @@ function handleCreateRevision(): void {
       v-if="detail && ['Published', 'NeedsRevalidation', 'Disabled'].includes(detail.lifecycle)"
       class="revision-box"
     >
-      <textarea
-        v-model="revisionReason"
-        rows="2"
-        maxlength="240"
-        placeholder="创建 Revision 的工程原因"
-      />
+      <textarea v-model="revisionReason" rows="2" maxlength="240" placeholder="创建 Revision 的工程原因" />
       <IndustrialButton
         :disabled="!revisionGate.allowed || !revisionReason.trim()"
         :disabled-reason="revisionGate.disabledReason ?? '必须填写 Revision 原因。'"

@@ -108,6 +108,6 @@ defineProps<{
 }
 
 .led.live {
-  box-shadow: 0 0 6px currentColor;
+  box-shadow: 0 0 6px currentcolor;
 }
 </style>

@@ -41,9 +41,7 @@ const emit = defineEmits<{
               :key="device.deviceId"
               :device="device"
             />
-            <p v-if="!snapshot?.devices.length" class="muted-note">
-              当前 Snapshot 尚无 Device Health 数据。
-            </p>
+            <p v-if="!snapshot?.devices.length" class="muted-note">当前 Snapshot 尚无 Device Health 数据。</p>
           </div>
         </article>
 
