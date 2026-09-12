@@ -53,6 +53,7 @@ secrets.json
 
 # Local inputs and IDE files
 .tmp/
+.trae/
 .vs/
 .vscode/
 .idea/
