@@ -32,6 +32,8 @@ public static class CommandTypes
     public const string UserCreate = "User.Create";
     public const string UserAssignRoles = "User.AssignRoles";
     public const string RoleCreate = "Role.Create";
+    public const string SystemConfigSave = "SystemConfig.Save";
+    public const string SystemConfigDelete = "SystemConfig.Delete";
 }
 
 public enum CommandRiskLevel

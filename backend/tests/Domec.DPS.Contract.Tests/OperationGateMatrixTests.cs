@@ -98,7 +98,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(29, active.Count);
+        Assert.Equal(31, active.Count);
         Assert.Contains(CommandTypes.UserDisable, active.Keys);
         Assert.Contains(CommandTypes.AlarmAcknowledge, active.Keys);
         Assert.Contains(CommandTypes.AlarmReset, active.Keys);
@@ -107,6 +107,8 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.UserCreate, active.Keys);
         Assert.Contains(CommandTypes.UserAssignRoles, active.Keys);
         Assert.Contains(CommandTypes.RoleCreate, active.Keys);
+        Assert.Contains(CommandTypes.SystemConfigSave, active.Keys);
+        Assert.Contains(CommandTypes.SystemConfigDelete, active.Keys);
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
         Assert.Contains(CommandTypes.MaterialSave, active.Keys);
         Assert.Contains(CommandTypes.CapabilitySaveDraft, active.Keys);

@@ -436,6 +436,30 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresExpectedVersion: false,
     requiresTargetStateEvidence: true,
   }),
+  'SystemConfig.Save': command(
+    PERMISSIONS.systemConfigure,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'SystemConfig.Delete': command(
+    PERMISSIONS.systemConfigure,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'System.UpdateSettings': highRisk(PERMISSIONS.systemConfigure, ['Manual'], MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
   }),

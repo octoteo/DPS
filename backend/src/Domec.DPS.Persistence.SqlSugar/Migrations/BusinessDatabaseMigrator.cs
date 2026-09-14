@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0017";
+    public const string CurrentVersion = "0018";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -22,6 +22,11 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "alarm_id", "code", "severity", "message", "source", "raised_at",
                 "acknowledged_at", "acknowledged_by", "reset_at", "reset_by", "state", "version",
+            ],
+            ["system_configs"] =
+            [
+                "code", "name", "value", "group_code", "is_system", "order_no",
+                "remark", "version", "updated_by", "updated_at",
             ],
             ["command_records"] =
             [
@@ -929,6 +934,36 @@ internal sealed class BusinessDatabaseMigrator(
                 version INTEGER NOT NULL
             );
             CREATE INDEX ix_alarms_state_raised ON alarms (state, raised_at DESC);
+            """),
+        new(
+            "0018",
+            "Add system config parameters with built-in seed keys",
+            """
+            CREATE TABLE IF NOT EXISTS system_configs (
+                code TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                value TEXT NULL,
+                group_code TEXT NULL,
+                is_system INTEGER NOT NULL CHECK (is_system IN (0, 1)),
+                order_no INTEGER NOT NULL DEFAULT 100,
+                remark TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                updated_by TEXT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_system_configs_group
+            ON system_configs(group_code, order_no, code);
+
+            INSERT OR IGNORE INTO system_configs
+                (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('security.session.lifetimeMinutes', '会话时长（分钟）', '480', 'security', 1, 10,
+                 '登录时覆盖会话时长；缺失或非法回落部署默认。', 1, 'system:bootstrap',
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('security.login.singleDeviceEnabled', '单设备登录', 'false', 'security', 1, 20,
+                 '开启后同一账号新登录将撤销其余活动会话并中断其连接。', 1, 'system:bootstrap',
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
     ];
 

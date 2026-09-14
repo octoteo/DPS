@@ -34,6 +34,8 @@ import type {
   ControlLeaseState,
   PalletStation,
   RecoveryCasePage,
+  DeploymentSettings,
+  SystemConfigs,
   SystemRoles,
   SystemUsers,
   TraceDetail,
@@ -416,6 +418,30 @@ class SimulatorQuery implements QueryPort {
 
   systemUsers(): Promise<SystemUsers> {
     return Promise.resolve({ items: [] })
+  }
+
+  systemConfigs(): Promise<SystemConfigs> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  deploymentSettings(): Promise<DeploymentSettings> {
+    return Promise.resolve({
+      transportMode: 'HttpLan',
+      sessionLifetimeMinutesDefault: 480,
+      runtimeQueueCapacity: 256,
+      executionQueueCapacity: 64,
+      outboxBatchSize: 128,
+      outboxPollIntervalMilliseconds: 50,
+      communicationDefaultTimeoutMs: 5000,
+      communicationReconnectMinMs: 1000,
+      communicationReconnectMaxMs: 30000,
+      persistenceBusyTimeoutSeconds: 5,
+      serverReleaseId: '0.1.0-dev',
+      hmiReleaseId: '0.1.0-dev',
+      apiContractVersion: '2.1.0-candidate',
+      realtimeContractVersion: '2.1.0-candidate',
+      siteConstraints: [],
+    })
   }
 
   controlLease(): Promise<ControlLeaseState> {

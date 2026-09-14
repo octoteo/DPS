@@ -37,6 +37,15 @@ public interface IDpsSessionStore
         Guid userId,
         DateTimeOffset revokedAt,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 撤销指定用户的全部活动会话（单设备登录消费：新登录前清退其余会话）。
+    /// 返回被撤销的会话 Id 集合（用于中断对应 SignalR 连接）。
+    /// </summary>
+    Task<IReadOnlyList<string>> RevokeAllForUserAsync(
+        Guid userId,
+        DateTimeOffset revokedAt,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record DpsSessionState(

@@ -443,6 +443,33 @@
         "ENV-SUPPLY-CHAIN-001"
       ],
       "status": "Partial"
+    },
+    {
+      "id": "TRACE-SYSTEM-CONFIG",
+      "requirementIds": [
+        "CFG-001..004"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Application/Commands/SystemConfigStore.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/SystemConfigs/SqlSugarSystemConfigStore.cs",
+        "backend/src/Domec.DPS.Server/SystemConfigCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Security/SystemConfigGateEvidenceProviders.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/SystemConfigEndpoints.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/AuthEndpoints.cs",
+        "frontend/src/modules/system/SettingsView.vue"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Server.IntegrationTests/SystemConfigCommandTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/OperationGateMatrixTests.cs",
+        "frontend/tests/component/settings-view.spec.ts",
+        "docs/work-items/system-config-domain"
+      ],
+      "tbcIds": [],
+      "status": "Implemented"
     }
   ]
 }

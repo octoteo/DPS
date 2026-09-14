@@ -456,6 +456,61 @@ public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items
 /// <summary>禁用用户；该动作是单向且幂等的，重新启用需要独立受控 Contract。</summary>
 public sealed record UserDisablePayload(Guid UserId);
 
+/// <summary>系统参数项投影（System.Read）：version 为 RowVersion，供 Save 的 expectedVersion 乐观并发。</summary>
+public sealed record SystemConfigResponse(
+    string Code,
+    string Name,
+    string? Value,
+    string? GroupCode,
+    bool IsSystem,
+    int OrderNo,
+    string? Remark,
+    long Version,
+    string? UpdatedBy,
+    DateTimeOffset UpdatedAt);
+
+public sealed record SystemConfigsResponse(
+    IReadOnlyList<SystemConfigResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+/// <summary>部署参数只读投影（System.Read）：appsettings 生效值，不接受在线写。</summary>
+public sealed record DeploymentSettingsResponse(
+    string TransportMode,
+    int SessionLifetimeMinutesDefault,
+    int RuntimeQueueCapacity,
+    int ExecutionQueueCapacity,
+    int OutboxBatchSize,
+    int OutboxPollIntervalMilliseconds,
+    int CommunicationDefaultTimeoutMs,
+    int CommunicationReconnectMinMs,
+    int CommunicationReconnectMaxMs,
+    int PersistenceBusyTimeoutSeconds,
+    string ServerReleaseId,
+    string HmiReleaseId,
+    string ApiContractVersion,
+    string RealtimeContractVersion,
+    IReadOnlyList<DeploymentSettingConstraint> SiteConstraints);
+
+/// <summary>现场工艺约束投影（Recipes:SiteConstraints 存在时暴露；部署事实只读）。</summary>
+public sealed record DeploymentSettingConstraint(string Key, string Value);
+
+/// <summary>
+/// 新增或更新系统参数（按 code 定位，创建后 code 不可变）；
+/// 更新需 expectedVersion 命中当前 RowVersion；内置参数仅可改值不可删。
+/// </summary>
+public sealed record SystemConfigSavePayload(
+    string Code,
+    string Name,
+    string Value,
+    string? GroupCode,
+    int OrderNo,
+    string? Remark);
+
+/// <summary>删除自定义系统参数（内置参数拒绝删除）。</summary>
+public sealed record SystemConfigDeletePayload(string Code);
+
 /// <summary>确认报警：操作员知悉报警事实；幂等（已确认的报警重复确认返回 Completed）。</summary>
 public sealed record AlarmAcknowledgePayload(string AlarmId);
 
