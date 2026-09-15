@@ -57,6 +57,16 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(UserResetPasswordPayload), null, cancellationToken).ConfigureAwait(false);
         var roleSavePermissionsPayload = await context.GetOrCreateSchemaAsync(
             typeof(RoleSavePermissionsPayload), null, cancellationToken).ConfigureAwait(false);
+        var userCreatePayload = await context.GetOrCreateSchemaAsync(
+            typeof(UserCreatePayload), null, cancellationToken).ConfigureAwait(false);
+        var userAssignRolesPayload = await context.GetOrCreateSchemaAsync(
+            typeof(UserAssignRolesPayload), null, cancellationToken).ConfigureAwait(false);
+        var roleCreatePayload = await context.GetOrCreateSchemaAsync(
+            typeof(RoleCreatePayload), null, cancellationToken).ConfigureAwait(false);
+        var systemConfigSavePayload = await context.GetOrCreateSchemaAsync(
+            typeof(SystemConfigSavePayload), null, cancellationToken).ConfigureAwait(false);
+        var systemConfigDeletePayload = await context.GetOrCreateSchemaAsync(
+            typeof(SystemConfigDeletePayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
@@ -78,6 +88,11 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["AlarmResetPayload"] = alarmResetPayload;
         document.Components.Schemas["UserResetPasswordPayload"] = userResetPasswordPayload;
         document.Components.Schemas["RoleSavePermissionsPayload"] = roleSavePermissionsPayload;
+        document.Components.Schemas["UserCreatePayload"] = userCreatePayload;
+        document.Components.Schemas["UserAssignRolesPayload"] = userAssignRolesPayload;
+        document.Components.Schemas["RoleCreatePayload"] = roleCreatePayload;
+        document.Components.Schemas["SystemConfigSavePayload"] = systemConfigSavePayload;
+        document.Components.Schemas["SystemConfigDeletePayload"] = systemConfigDeletePayload;
         document.Extensions ??= new Dictionary<string, IOpenApiExtension>();
         document.Extensions["x-dps-command-payloads"] = new JsonNodeExtension(new JsonObject
         {
@@ -100,6 +115,11 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.AlarmReset] = "#/components/schemas/AlarmResetPayload",
             [CommandTypes.UserResetPassword] = "#/components/schemas/UserResetPasswordPayload",
             [CommandTypes.RoleSavePermissions] = "#/components/schemas/RoleSavePermissionsPayload",
+            [CommandTypes.UserCreate] = "#/components/schemas/UserCreatePayload",
+            [CommandTypes.UserAssignRoles] = "#/components/schemas/UserAssignRolesPayload",
+            [CommandTypes.RoleCreate] = "#/components/schemas/RoleCreatePayload",
+            [CommandTypes.SystemConfigSave] = "#/components/schemas/SystemConfigSavePayload",
+            [CommandTypes.SystemConfigDelete] = "#/components/schemas/SystemConfigDeletePayload",
         });
     }
 }

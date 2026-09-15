@@ -17,8 +17,10 @@ import type {
   BoxFlow,
   BoxFlowStage,
   ControlLeaseState,
+  DeploymentSettings,
   PalletStation,
   RecoveryCasePage,
+  SystemConfigs,
   SystemRoles,
   SystemUsers,
   TraceDetail,
@@ -28,6 +30,7 @@ import {
   AutoLayoutResponseSchema,
   CapabilityOverviewSchema,
   CommandAuditItemSchema,
+  DeploymentSettingsSchema,
   MaterialSchema,
   PagedResultSchema,
   RecipeSummarySchema,
@@ -39,6 +42,7 @@ import {
   BoxFlowSchema,
   ControlLeaseStateSchema,
   RecoveryCaseSchema,
+  SystemConfigsSchema,
   SystemRolesSchema,
   SystemUsersSchema,
   TraceDetailSchema,
@@ -80,6 +84,11 @@ export interface BoxFlowPageRequest extends PageRequest {
   search?: string
 }
 
+export interface SystemConfigPageRequest extends PageRequest {
+  group?: string
+  search?: string
+}
+
 export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
@@ -98,6 +107,8 @@ export interface QueryPort {
   traceDetail(barcode: string): Promise<TraceDetail>
   systemRoles(): Promise<SystemRoles>
   systemUsers(): Promise<SystemUsers>
+  systemConfigs(request?: SystemConfigPageRequest): Promise<SystemConfigs>
+  deploymentSettings(): Promise<DeploymentSettings>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
@@ -223,6 +234,19 @@ export class QueryClient implements QueryPort {
   async systemRoles(): Promise<SystemRoles> {
     assertQueryActive('SystemRoles')
     return await this.http.request('/api/v1/system/roles', SystemRolesSchema)
+  }
+
+  async systemConfigs(request: SystemConfigPageRequest = {}): Promise<SystemConfigs> {
+    assertQueryActive('SystemConfigs')
+    const params = pageParams(request)
+    if (request.group?.trim()) params.set('group', request.group.trim())
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(`/api/v1/system/configs?${params.toString()}`, SystemConfigsSchema)
+  }
+
+  async deploymentSettings(): Promise<DeploymentSettings> {
+    assertQueryActive('DeploymentSettings')
+    return await this.http.request('/api/v1/system/deployment-settings', DeploymentSettingsSchema)
   }
 
   async controlLease(): Promise<ControlLeaseState> {

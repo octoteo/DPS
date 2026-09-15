@@ -1,24 +1,48 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { SystemRoles } from '@/contracts/production'
+import type { CommandStatus } from '@/contracts/commands'
+import type { SystemRole, SystemRoles } from '@/contracts/production'
+import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
 const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
 const loading = ref(false)
+const submitting = ref(false)
 const error = ref<string | null>(null)
+const command = ref<CommandStatus | null>(null)
+const createOpen = ref(false)
+const editTarget = ref<SystemRole | null>(null)
+const createForm = reactive({ roleName: '', displayName: '' })
+const editSelection = ref<string[]>([])
+const createGate = useCommandGate('Role.Create', { targetStateEvidence: true })
+const saveGate = useCommandGate('Role.SavePermissions', { targetStateEvidence: true })
 let requestGeneration = 0
+let commandGeneration = 0
 
-// 角色与授权变更为受控管理面（User/Role 写 Contract 在 v2.2 不存在）→ fail-closed。
-const editDisabledReason = '角色写 Contract（新增/编辑/授权保存）尚未冻结；授权以受控安装流程管理。'
+// 权限目录按 Domain.Action 前缀分组（目录来自 Server Permissions.All，前端不维护副本）。
+const permissionGroups = computed(() => {
+  const catalog = roles.value?.permissionCatalog ?? []
+  const groups = new Map<string, string[]>()
+  for (const permission of catalog) {
+    const domain = permission.split('.')[0] ?? permission
+    const bucket = groups.get(domain) ?? []
+    bucket.push(permission)
+    groups.set(domain, bucket)
+  }
+  return [...groups.entries()].map(([domain, permissions]) => ({ domain, permissions }))
+})
 
 onMounted(() => void loadRoles())
 onBeforeUnmount(() => {
   requestGeneration += 1
+  commandGeneration += 1
 })
 
 async function loadRoles(): Promise<void> {
@@ -35,6 +59,103 @@ async function loadRoles(): Promise<void> {
     if (generation === requestGeneration) loading.value = false
   }
 }
+
+function createDisabledReason(): string | null {
+  if (!createGate.value.allowed) return createGate.value.disabledReason
+  return null
+}
+
+// 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
+function createFormBlockedReason(): string | null {
+  if (!createForm.roleName.trim()) return '必须填写角色编码'
+  if (!createForm.displayName.trim()) return '必须填写显示名'
+  return null
+}
+
+function editDisabledReason(role: SystemRole): string | null {
+  if (role.isSystemRole) return '系统角色权限集冻结，不可修改'
+  if (submitting.value) return '授权保存命令正在处理'
+  return saveGate.value.disabledReason ?? null
+}
+
+function openEdit(role: SystemRole): void {
+  if (editDisabledReason(role)) return
+  editSelection.value = [...role.permissions]
+  editTarget.value = role
+}
+
+async function submitCreate(reason: string): Promise<void> {
+  createOpen.value = false
+  const payload = {
+    roleName: createForm.roleName.trim(),
+    displayName: createForm.displayName.trim(),
+  }
+  createForm.roleName = ''
+  createForm.displayName = ''
+  if (!payload.roleName || !payload.displayName) return
+  await runCommand('Role.Create', payload, { reason })
+}
+
+async function submitSave(reason: string): Promise<void> {
+  const target = editTarget.value
+  const permissions = [...editSelection.value]
+  editTarget.value = null
+  if (!target) return
+  await runCommand(
+    'Role.SavePermissions',
+    { roleName: target.name, permissions },
+    { reason, expectedVersion: target.rowVersion },
+  )
+}
+
+async function runCommand(
+  commandType: 'Role.Create' | 'Role.SavePermissions',
+  payload: unknown,
+  options: { reason: string; expectedVersion?: number },
+): Promise<void> {
+  submitting.value = true
+  error.value = null
+  const generation = ++commandGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      commandType,
+      {
+        commandId: crypto.randomUUID(),
+        reason: options.reason,
+        ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }),
+        clientTimestamp: new Date().toISOString(),
+        payload,
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = await reconcile(receipt.commandId, generation)
+    if (command.value.state !== 'Completed') {
+      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+    }
+    await loadRoles()
+  } catch (cause) {
+    if (generation === commandGeneration) {
+      error.value =
+        cause instanceof ApplicationError
+          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+          : `${commandType} 失败`
+    }
+  } finally {
+    if (generation === commandGeneration) submitting.value = false
+  }
+}
+
+async function reconcile(commandId: string, generation: number): Promise<CommandStatus> {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    if (generation !== commandGeneration) throw new Error('Command reconciliation cancelled.')
+    const current = await services.commands.get(commandId)
+    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state))
+      return current
+    await new Promise((resolve) => window.setTimeout(resolve, 100))
+  }
+  throw new Error('Command reconciliation timed out; outcome remains Unknown until Server reconciliation.')
+}
 </script>
 
 <template>
@@ -42,14 +163,23 @@ async function loadRoles(): Promise<void> {
     <header class="page-head">
       <div>
         <h1>权限管理</h1>
-        <p class="page-sub">角色与权限声明为 Server 只读投影；授权变更走受控安装流程。</p>
+        <p class="page-sub">角色权限变更为高风险命令（再认证 + 原因 + 版本证据）；系统角色冻结不可修改。</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton disabled :disabled-reason="editDisabledReason">＋ 新增角色</IndustrialButton>
+        <IndustrialButton
+          :disabled="Boolean(createDisabledReason()) || submitting"
+          :disabled-reason="createDisabledReason()"
+          @click="createOpen = true"
+        >
+          ＋ 新增角色
+        </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
+    <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
+      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+    </p>
     <section class="card">
       <div class="card__head">Role Projection</div>
       <table class="role-table" :aria-busy="loading">
@@ -78,11 +208,23 @@ async function loadRoles(): Promise<void> {
               </div>
             </td>
             <td class="mono">{{ role.userCount }}</td>
-            <td><StatusTag tone="success" label="启用" /></td>
+            <td>
+              <StatusTag
+                :tone="role.isSystemRole ? 'info' : 'success'"
+                :label="role.isSystemRole ? '系统角色' : '自定义'"
+              />
+            </td>
             <td>
               <div class="action-cell">
-                <IndustrialButton disabled :disabled-reason="editDisabledReason">编辑</IndustrialButton>
-                <IndustrialButton disabled :disabled-reason="editDisabledReason">授权</IndustrialButton>
+                <IndustrialButton
+                  variant="primary"
+                  :busy="submitting && editTarget?.roleId === role.roleId"
+                  :disabled="Boolean(editDisabledReason(role))"
+                  :disabled-reason="editDisabledReason(role)"
+                  @click="openEdit(role)"
+                >
+                  授权（v{{ role.rowVersion }}）
+                </IndustrialButton>
               </div>
             </td>
           </tr>
@@ -92,6 +234,67 @@ async function loadRoles(): Promise<void> {
         </tbody>
       </table>
     </section>
+
+    <section class="card">
+      <div class="card__head">原子权限目录（{{ roles?.permissionCatalog?.length ?? 0 }}）</div>
+      <div class="catalog">
+        <div v-for="group in permissionGroups" :key="group.domain" class="catalog-group">
+          <b class="mono">{{ group.domain }}</b>
+          <div class="claim-badges">
+            <span v-for="permission in group.permissions" :key="permission" class="claim mono">{{
+              permission
+            }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <HighRiskConfirmDialog
+      :open="createOpen"
+      title="新增角色"
+      :target="createForm.roleName || '新角色'"
+      current-state="创建后无权限声明，需通过「授权」配置权限集"
+      impact="创建非系统自定义角色；角色名创建后不可改名，仅可通过受控流程停用。"
+      :extra-blocked-reason="createFormBlockedReason()"
+      requires-reason
+      requires-reauthentication
+      @close="createOpen = false"
+      @confirm="submitCreate"
+    >
+      <label class="dialog-field">
+        <span>角色编码（不可改名）</span>
+        <input v-model="createForm.roleName" maxlength="64" autocomplete="off" />
+      </label>
+      <label class="dialog-field">
+        <span>显示名</span>
+        <input v-model="createForm.displayName" maxlength="64" autocomplete="off" />
+      </label>
+    </HighRiskConfirmDialog>
+
+    <HighRiskConfirmDialog
+      :open="editTarget !== null"
+      title="编辑角色权限"
+      :target="editTarget ? `${editTarget.name} / ${editTarget.displayName}` : 'Unknown'"
+      :current-state="
+        editTarget ? `已声明 ${editTarget.permissions.length} 项 · v${editTarget.rowVersion}` : 'Unknown'
+      "
+      impact="整体替换该角色的权限声明集；该角色全部用户的在线权限随安全戳校验收敛。"
+      requires-reason
+      requires-reauthentication
+      @close="editTarget = null"
+      @confirm="submitSave"
+    >
+      <fieldset class="dialog-field permission-matrix">
+        <legend>权限声明集（整体替换）</legend>
+        <div v-for="group in permissionGroups" :key="group.domain" class="permission-domain">
+          <b class="mono">{{ group.domain }}</b>
+          <label v-for="permission in group.permissions" :key="permission" class="permission-option">
+            <input v-model="editSelection" type="checkbox" :value="permission" />
+            <span class="mono">{{ permission }}</span>
+          </label>
+        </div>
+      </fieldset>
+    </HighRiskConfirmDialog>
   </div>
 </template>
 
@@ -125,6 +328,14 @@ async function loadRoles(): Promise<void> {
   padding: 8px 10px;
   background: rgb(200 77 87 / 12%);
   border-left: 3px solid var(--dps-danger);
+}
+
+.inline-success {
+  margin-top: 10px;
+  padding: 8px 10px;
+  color: var(--dps-success);
+  background: color-mix(in srgb, var(--dps-success) 8%, transparent);
+  border-left: 3px solid var(--dps-success);
 }
 
 .card {
@@ -191,5 +402,66 @@ async function loadRoles(): Promise<void> {
 .empty-state {
   color: var(--dps-muted);
   text-align: center;
+}
+
+.catalog {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+
+.catalog-group {
+  display: grid;
+  gap: 6px;
+}
+
+.dialog-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 14px 12px;
+}
+
+.dialog-field span,
+.dialog-field legend {
+  color: var(--dps-muted);
+  font-size: 11px;
+}
+
+.dialog-field input {
+  min-height: 38px;
+  padding: 7px 9px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
+.permission-matrix {
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
+.permission-domain {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed var(--dps-border);
+}
+
+.permission-domain:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.permission-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 11px;
 }
 </style>

@@ -103,6 +103,7 @@ sequenceDiagram
 | 取箱与放箱 | 两阶段任务、重规划和计数提交点 | [核心业务流程](../architecture/core-business.md) | `PLZ-*`、`ROB-*`、`BOX-*` |
 | 工业 HMI | 2D/3D、终端控制、命令反馈 | [系统架构设计](../architecture/sad.md) | `HMI-*`、`MTHMI-*`、`UI2D-*`、`UI3D-*` |
 | 安全与交付 | 身份、安全、备份、升级和非功能门禁 | [系统架构设计](../architecture/sad.md) | `SEC-*`、`BAK-*`、`UPD-*`、`NFR-*` |
+| 系统参数与配置 | 在线参数管理、部署配置只读投影与安全参数热消费 | 本文件验收目录 | `CFG-*` |
 | 数据迁移 | 历史业务数据与视觉资产迁移 | [Traceability](../../contracts/traceability.json) | `MIG-DATA-*`、`MIG-UI-*` |
 
 ## 跨域业务规则
@@ -523,6 +524,15 @@ stateDiagram-v2
 | `UPD-007` | UPD | P0 | 升级、回滚、失败原因、包版本、签名、备份和健康结果必须审计。 | 审计记录完整。 |
 | `UPD-008` | UPD | P1 | 支持 U 盘离线升级；生产终端不要求访问互联网更新源。 | 断网状态完成升级与回滚。 |
 
+### CFG 能力验收
+
+| Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
+|---|---|---|---|---|
+| `CFG-001` | CFG | P0 | 系统参数在线管理经 Command 管道（Single Writer），编码唯一且创建后不可变；更新需匹配 RowVersion 乐观并发控制并记录审计。 | 增改删全链路经过受控命令，并发冲突被 409 拦截。 |
+| `CFG-002` | CFG | P0 | 部署参数（安全传输、会话默认时长、队列容量、通信超时、工艺约束等）由配置文件持有，HMI 仅提供只读投影，无在线写入口。 | 页面只读展示，修改走受控变更流程。 |
+| `CFG-003` | CFG | P0 | 内置系统参数（如安全会话参数）由迁移种子预置，允许维护值与说明，但严格禁止在线删除（fail-closed 拒绝）。 | 尝试删除内置键返回 `SystemConfigIsProtected`。 |
+| `CFG-004` | CFG | P0 | 核心安全参数（会话时长、单设备登录）支持热消费生效；参数缺失或类型非法时自动回落部署默认值，单设备登录触发旧会话撤销与连接中断。 | 修改参数后新登录即时生效，旧会话被强制吊销。 |
+
 ## Code/API Mapping
 
 | 中文业务概念 | Code / API | Contract |
@@ -530,6 +540,8 @@ stateDiagram-v2
 | 引导快照 | `BootstrapResponse`、`RuntimeSnapshot` | [机器 Contract](../../contracts/README.md) |
 | 命令受理 | `CommandRequest`、`CommandReceipt` | [版本与兼容策略](../../contracts/versioning-policy.md) |
 | 命令状态 | `CommandStatus` | HTTP Query 与 Realtime Event |
+| 系统参数配置 | `SystemConfig`、`SystemConfigRecord` | `SystemConfig.Save`、`SystemConfig.Delete` |
+| 部署参数投影 | `DeploymentSettingsResponse` | `GET /api/v1/system/deployment-settings` |
 | 容器流程 | `ContainerFlow` (`BoxFlow`) | Domain / Runtime |
 | 容器编号 | `ContainerCode` (`Barcode`，现场 PLC 映射“箱号”) | Domain / Contract |
 | 机械手持物 | `HeldByRobot` (对应 PLC `机械手当前箱号`) | Domain / Realtime Projection |

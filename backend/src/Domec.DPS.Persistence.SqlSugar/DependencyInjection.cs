@@ -18,6 +18,7 @@ using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Domec.DPS.Persistence.SqlSugar.Production;
 using Domec.DPS.Persistence.SqlSugar.Recipes;
+using Domec.DPS.Persistence.SqlSugar.SystemConfigs;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -60,6 +61,10 @@ public static class DependencyInjection
         services.AddSingleton<ICommandStore, SqlSugarCommandStore>();
         services.AddSingleton<IProductionSideEffectStore, SqlSugarProductionSideEffectStore>();
         services.AddSingleton<IAlarmStore, SqlSugarAlarmStore>();
+        // 系统参数域：Store 与 Reader 同实例（读取器共享写透失效缓存）。
+        services.AddSingleton<SqlSugarSystemConfigStore>();
+        services.AddSingleton<ISystemConfigStore>(static provider => provider.GetRequiredService<SqlSugarSystemConfigStore>());
+        services.AddSingleton<ISystemConfigReader>(static provider => provider.GetRequiredService<SqlSugarSystemConfigStore>());
         services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();

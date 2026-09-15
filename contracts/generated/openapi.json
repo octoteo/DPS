@@ -371,6 +371,106 @@
         }
       }
     },
+    "/api/v1/system/configs": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConfigsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/system/deployment-settings": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/health/version": {
       "get": {
         "tags": [
@@ -3132,6 +3232,136 @@
           "Stale"
         ]
       },
+      "DeploymentSettingConstraint": {
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DeploymentSettingsResponse": {
+        "required": [
+          "transportMode",
+          "sessionLifetimeMinutesDefault",
+          "runtimeQueueCapacity",
+          "executionQueueCapacity",
+          "outboxBatchSize",
+          "outboxPollIntervalMilliseconds",
+          "communicationDefaultTimeoutMs",
+          "communicationReconnectMinMs",
+          "communicationReconnectMaxMs",
+          "persistenceBusyTimeoutSeconds",
+          "serverReleaseId",
+          "hmiReleaseId",
+          "apiContractVersion",
+          "realtimeContractVersion",
+          "siteConstraints"
+        ],
+        "type": "object",
+        "properties": {
+          "transportMode": {
+            "type": "string"
+          },
+          "sessionLifetimeMinutesDefault": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "runtimeQueueCapacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "executionQueueCapacity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "outboxBatchSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "outboxPollIntervalMilliseconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "communicationDefaultTimeoutMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "communicationReconnectMinMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "communicationReconnectMaxMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "persistenceBusyTimeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "serverReleaseId": {
+            "type": "string"
+          },
+          "hmiReleaseId": {
+            "type": "string"
+          },
+          "apiContractVersion": {
+            "type": "string"
+          },
+          "realtimeContractVersion": {
+            "type": "string"
+          },
+          "siteConstraints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentSettingConstraint"
+            }
+          }
+        }
+      },
       "DeviceHealthResponse": {
         "required": [
           "deviceId",
@@ -5776,6 +6006,39 @@
           "Unknown"
         ]
       },
+      "RoleCreatePayload": {
+        "required": [
+          "roleName",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleSavePermissionsPayload": {
+        "required": [
+          "roleName",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "roleName": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RuntimeSnapshotResponse": {
         "required": [
           "serverEpoch",
@@ -5894,6 +6157,170 @@
           }
         }
       },
+      "SystemConfigDeletePayload": {
+        "required": [
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "SystemConfigResponse": {
+        "required": [
+          "code",
+          "name",
+          "value",
+          "groupCode",
+          "isSystem",
+          "orderNo",
+          "remark",
+          "version",
+          "updatedBy",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "groupCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "orderNo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "remark": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "updatedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SystemConfigSavePayload": {
+        "required": [
+          "code",
+          "name",
+          "value",
+          "groupCode",
+          "orderNo",
+          "remark"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "groupCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderNo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "remark": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SystemConfigsResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemConfigResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "SystemRoleResponse": {
         "required": [
           "roleId",
@@ -5901,7 +6328,8 @@
           "displayName",
           "isSystemRole",
           "permissions",
-          "userCount"
+          "userCount",
+          "rowVersion"
         ],
         "type": "object",
         "properties": {
@@ -5931,12 +6359,21 @@
               "string"
             ],
             "format": "int32"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
       "SystemRolesResponse": {
         "required": [
-          "items"
+          "items",
+          "permissionCatalog"
         ],
         "type": "object",
         "properties": {
@@ -5944,6 +6381,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SystemRoleResponse"
+            }
+          },
+          "permissionCatalog": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -5957,7 +6400,8 @@
           "isDisabled",
           "requiresPasswordChange",
           "createdAt",
-          "lastLoginAt"
+          "lastLoginAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -5993,6 +6437,14 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -6226,6 +6678,51 @@
           }
         }
       },
+      "UserAssignRolesPayload": {
+        "required": [
+          "userId",
+          "roleNames"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roleNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UserCreatePayload": {
+        "required": [
+          "userName",
+          "displayName",
+          "temporaryPassword",
+          "roleNames"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          },
+          "roleNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "UserDisablePayload": {
         "required": [
           "userId"
@@ -6235,6 +6732,22 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "UserResetPasswordPayload": {
+        "required": [
+          "userId",
+          "temporaryPassword"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "temporaryPassword": {
+            "type": "string"
           }
         }
       },
@@ -6259,6 +6772,9 @@
     },
     {
       "name": "Recipes"
+    },
+    {
+      "name": "System"
     },
     {
       "name": "Domec.DPS.Server"
@@ -6295,9 +6811,6 @@
     },
     {
       "name": "Trace"
-    },
-    {
-      "name": "System"
     }
   ],
   "x-dps-command-payloads": {
@@ -6317,6 +6830,13 @@
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",
     "User.Disable": "#/components/schemas/UserDisablePayload",
     "Alarm.Acknowledge": "#/components/schemas/AlarmAcknowledgePayload",
-    "Alarm.Reset": "#/components/schemas/AlarmResetPayload"
+    "Alarm.Reset": "#/components/schemas/AlarmResetPayload",
+    "User.ResetPassword": "#/components/schemas/UserResetPasswordPayload",
+    "Role.SavePermissions": "#/components/schemas/RoleSavePermissionsPayload",
+    "User.Create": "#/components/schemas/UserCreatePayload",
+    "User.AssignRoles": "#/components/schemas/UserAssignRolesPayload",
+    "Role.Create": "#/components/schemas/RoleCreatePayload",
+    "SystemConfig.Save": "#/components/schemas/SystemConfigSavePayload",
+    "SystemConfig.Delete": "#/components/schemas/SystemConfigDeletePayload"
   }
 }

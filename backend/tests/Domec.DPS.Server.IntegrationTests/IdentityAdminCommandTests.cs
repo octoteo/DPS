@@ -308,6 +308,187 @@ public sealed class IdentityAdminCommandTests
 
     private static readonly string[] IdentityTestReasons = ["identity-test"];
 
+    [Fact]
+    public async Task UserCreate_creates_user_with_temporary_password_and_roles()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        await factory.CreateNonSystemRoleAsync("line-operator-role", ["Production.Read"]);
+
+        using var accepted = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/User.Create",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                reason = "new line operator onboarding",
+                payload = new UserCreatePayload(
+                    "created-operator-1",
+                    "新建操作员",
+                    "Temp-Create-Passw0rd!",
+                    ["line-operator-role"]),
+            });
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var receipt = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        var terminal = await WaitForTerminalAsync(adminClient, receipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Completed, terminal.State);
+
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var created = await userManager.FindByNameAsync("created-operator-1");
+        Assert.NotNull(created);
+        Assert.True(created!.RequiresPasswordChange);
+        var assignedRoles = await userManager.GetRolesAsync(created);
+        Assert.Contains("line-operator-role", assignedRoles);
+    }
+
+    [Fact]
+    public async Task UserCreate_rejects_duplicate_user_name_at_the_gate()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        await factory.SeedOperatorAsync("existing-operator", "Existing-Operator-Passw0rd!");
+
+        using var response = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/User.Create",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                reason = "duplicate attempt",
+                payload = new UserCreatePayload(
+                    "existing-operator",
+                    "重复账号",
+                    "Temp-Dup-Passw0rd!",
+                    []),
+            });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("UserNameConflict", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task AssignRoles_replaces_role_set_and_advances_row_version()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        await factory.CreateNonSystemRoleAsync("assign-target-role", ["Production.Read"]);
+        var targetUserId = await factory.SeedOperatorAsync("assign-target-1", "Assign-Target-Passw0rd!");
+
+        long currentVersion;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<DpsIdentityDbContext>();
+            currentVersion = (await context.Users.SingleAsync(user => user.Id == targetUserId)).RowVersion;
+        }
+
+        using var accepted = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/User.AssignRoles",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                expectedVersion = currentVersion,
+                reason = "assign line operator role",
+                payload = new UserAssignRolesPayload(targetUserId, ["assign-target-role"]),
+            });
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var receipt = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        var terminal = await WaitForTerminalAsync(adminClient, receipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Completed, terminal.State);
+
+        using var verifyScope = factory.Services.CreateScope();
+        var userManager = verifyScope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
+        var updated = await userManager.FindByIdAsync(targetUserId.ToString("D"));
+        Assert.NotNull(updated);
+        Assert.Equal(currentVersion + 1, updated!.RowVersion);
+        var assignedRoles = await userManager.GetRolesAsync(updated);
+        Assert.Equal(["assign-target-role"], assignedRoles.ToArray());
+    }
+
+    [Fact]
+    public async Task AssignRoles_rejects_self_privilege_removal_at_the_gate()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+        Guid adminId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<DpsIdentityDbContext>();
+            adminId = (await context.Users.SingleAsync(user => user.UserName == AdministratorName)).Id;
+        }
+
+        // 操作者把自己从全部 User.Manage 角色中移除 → 门禁拒绝（管理面自锁保护）。
+        using var response = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/User.AssignRoles",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                expectedVersion = 1,
+                reason = "self privilege removal attempt",
+                payload = new UserAssignRolesPayload(adminId, []),
+            });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SelfPrivilegeRemoval", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task RoleCreate_creates_non_system_role_and_rejects_duplicates()
+    {
+        var (factory, adminClient) = await CreateWithAdminAsync();
+
+        using var accepted = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.Create",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                reason = "create shift-lead role",
+                payload = new RoleCreatePayload("shift-lead-role", "班组长"),
+            });
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var receipt = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        var terminal = await WaitForTerminalAsync(adminClient, receipt.GetProperty("commandId").GetGuid());
+        Assert.Equal(CommandState.Completed, terminal.State);
+
+        using var scope = factory.Services.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
+        var created = await roleManager.FindByNameAsync("shift-lead-role");
+        Assert.NotNull(created);
+        Assert.False(created!.IsSystemRole);
+
+        using var duplicate = await adminClient.PostAsJsonAsync(
+            "/api/v1/commands/Role.Create",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                reason = "duplicate role attempt",
+                payload = new RoleCreatePayload("shift-lead-role", "重复角色"),
+            });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var problem = await duplicate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("RoleNameConflict", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task UserCreate_requires_user_manage_permission()
+    {
+        var (_, operatorClient) = await CreateOperatorWithoutManagePermissionAsync();
+
+        using var denied = await operatorClient.PostAsJsonAsync(
+            "/api/v1/commands/User.Create",
+            new
+            {
+                commandId = Guid.NewGuid(),
+                clientTimestamp = DateTimeOffset.UtcNow,
+                reason = "no permission attempt",
+                payload = new UserCreatePayload("denied-user", "无权限", "Temp-Denied-Passw0rd!", []),
+            });
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
     /// <summary>测试替身：Maintenance 模式投影。</summary>
     private sealed class MaintenanceRuntimeProjectionReader : Domec.DPS.Application.Runtime.IRuntimeProjectionReader
     {

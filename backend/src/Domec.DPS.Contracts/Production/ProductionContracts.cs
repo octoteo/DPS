@@ -431,11 +431,15 @@ public sealed record SystemRoleResponse(
     string DisplayName,
     bool IsSystemRole,
     IReadOnlyList<string> Permissions,
-    int UserCount);
+    int UserCount,
+    long RowVersion);
 
-public sealed record SystemRolesResponse(IReadOnlyList<SystemRoleResponse> Items);
+/// <summary>角色投影与原子权限目录（授权编辑器数据源；目录来自服务端 Permissions.All，前端不维护副本）。</summary>
+public sealed record SystemRolesResponse(
+    IReadOnlyList<SystemRoleResponse> Items,
+    IReadOnlyList<string> PermissionCatalog);
 
-/// <summary>用户管理投影（User.Manage）。</summary>
+/// <summary>用户管理投影（User.Manage）。version 为 RowVersion，供 AssignRoles/ResetPassword 的 expectedVersion 证据。</summary>
 public sealed record SystemUserResponse(
     Guid UserId,
     string UserName,
@@ -444,12 +448,68 @@ public sealed record SystemUserResponse(
     bool IsDisabled,
     bool RequiresPasswordChange,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LastLoginAt);
+    DateTimeOffset? LastLoginAt,
+    long Version);
 
 public sealed record SystemUsersResponse(IReadOnlyList<SystemUserResponse> Items);
 
 /// <summary>禁用用户；该动作是单向且幂等的，重新启用需要独立受控 Contract。</summary>
 public sealed record UserDisablePayload(Guid UserId);
+
+/// <summary>系统参数项投影（System.Read）：version 为 RowVersion，供 Save 的 expectedVersion 乐观并发。</summary>
+public sealed record SystemConfigResponse(
+    string Code,
+    string Name,
+    string? Value,
+    string? GroupCode,
+    bool IsSystem,
+    int OrderNo,
+    string? Remark,
+    long Version,
+    string? UpdatedBy,
+    DateTimeOffset UpdatedAt);
+
+public sealed record SystemConfigsResponse(
+    IReadOnlyList<SystemConfigResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+/// <summary>部署参数只读投影（System.Read）：appsettings 生效值，不接受在线写。</summary>
+public sealed record DeploymentSettingsResponse(
+    string TransportMode,
+    int SessionLifetimeMinutesDefault,
+    int RuntimeQueueCapacity,
+    int ExecutionQueueCapacity,
+    int OutboxBatchSize,
+    int OutboxPollIntervalMilliseconds,
+    int CommunicationDefaultTimeoutMs,
+    int CommunicationReconnectMinMs,
+    int CommunicationReconnectMaxMs,
+    int PersistenceBusyTimeoutSeconds,
+    string ServerReleaseId,
+    string HmiReleaseId,
+    string ApiContractVersion,
+    string RealtimeContractVersion,
+    IReadOnlyList<DeploymentSettingConstraint> SiteConstraints);
+
+/// <summary>现场工艺约束投影（Recipes:SiteConstraints 存在时暴露；部署事实只读）。</summary>
+public sealed record DeploymentSettingConstraint(string Key, string Value);
+
+/// <summary>
+/// 新增或更新系统参数（按 code 定位，创建后 code 不可变）；
+/// 更新需 expectedVersion 命中当前 RowVersion；内置参数仅可改值不可删。
+/// </summary>
+public sealed record SystemConfigSavePayload(
+    string Code,
+    string Name,
+    string Value,
+    string? GroupCode,
+    int OrderNo,
+    string? Remark);
+
+/// <summary>删除自定义系统参数（内置参数拒绝删除）。</summary>
+public sealed record SystemConfigDeletePayload(string Code);
 
 /// <summary>确认报警：操作员知悉报警事实；幂等（已确认的报警重复确认返回 Completed）。</summary>
 public sealed record AlarmAcknowledgePayload(string AlarmId);
@@ -464,3 +524,16 @@ public sealed record UserResetPasswordPayload(Guid UserId, string TemporaryPassw
 
 /// <summary>整体替换角色权限声明集（系统角色冻结不可改）。</summary>
 public sealed record RoleSavePermissionsPayload(string RoleName, IReadOnlyList<string> Permissions);
+
+/// <summary>新增用户：临时密码 + 强制首登改密 + 初始角色指派；用户名唯一且不可改名。</summary>
+public sealed record UserCreatePayload(
+    string UserName,
+    string DisplayName,
+    string TemporaryPassword,
+    IReadOnlyList<string> RoleNames);
+
+/// <summary>整体替换用户角色集（角色必须存在；不得移除操作者自身全部管理角色）。</summary>
+public sealed record UserAssignRolesPayload(Guid UserId, IReadOnlyList<string> RoleNames);
+
+/// <summary>新增非系统角色；角色名唯一，创建后通过 Role.SavePermissions 配置权限。</summary>
+public sealed record RoleCreatePayload(string RoleName, string DisplayName);

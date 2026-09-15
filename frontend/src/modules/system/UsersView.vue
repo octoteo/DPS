@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
-import type { SystemUsers } from '@/contracts/production'
+import type { SystemRoles, SystemUser, SystemUsers } from '@/contracts/production'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
@@ -14,26 +15,50 @@ const services = useServices()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
+const roles = ref<SystemRoles | null>(null)
+const rolesUnavailable = ref<string | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
-const disableTarget = ref<SystemUsers['items'][number] | null>(null)
+const disableTarget = ref<SystemUser | null>(null)
+const resetTarget = ref<SystemUser | null>(null)
+const assignTarget = ref<SystemUser | null>(null)
+const createOpen = ref(false)
+const createForm = reactive({
+  userName: '',
+  displayName: '',
+  temporaryPassword: '',
+  roleNames: [] as string[],
+})
+const assignSelection = ref<string[]>([])
+const resetPassword = ref('')
 const disableGate = useCommandGate('User.Disable', { targetStateEvidence: true })
+const createGate = useCommandGate('User.Create', { targetStateEvidence: true })
+const assignGate = useCommandGate('User.AssignRoles', { targetStateEvidence: true })
+const resetGate = useCommandGate('User.ResetPassword', { targetStateEvidence: true })
 let requestGeneration = 0
 let commandGeneration = 0
 
-const writeDisabledReason = '新增、编辑与重置密码 Contract 尚未冻结；当前仅禁用操作已接入受审计 Command。'
+const roleCatalog = computed(() => roles.value?.items.map((role) => role.name) ?? [])
 
-onMounted(() => void loadUsers())
+onMounted(() => void initialize())
 onBeforeUnmount(() => {
   requestGeneration += 1
   commandGeneration += 1
 })
 
+async function initialize(): Promise<void> {
+  loading.value = true
+  try {
+    await Promise.all([loadUsers(), loadRoles()])
+  } finally {
+    loading.value = false
+  }
+}
+
 async function loadUsers(): Promise<void> {
   const generation = ++requestGeneration
-  loading.value = true
   try {
     const projection = await services.query.systemUsers()
     if (generation !== requestGeneration) return
@@ -41,42 +66,118 @@ async function loadUsers(): Promise<void> {
     error.value = null
   } catch {
     if (generation === requestGeneration) error.value = '用户投影查询失败，列表以最后投影为准'
-  } finally {
-    if (generation === requestGeneration) loading.value = false
   }
 }
 
-function disableReason(user: SystemUsers['items'][number]): string | null {
+async function loadRoles(): Promise<void> {
+  try {
+    roles.value = await services.query.systemRoles()
+    rolesUnavailable.value = null
+  } catch {
+    // User.Manage 与 Role.Manage 是独立权限原子；缺 Role.Manage 时角色选择不可用。
+    rolesUnavailable.value = '角色目录查询需要 Role.Manage 权限；新增/指派中的角色选择不可用。'
+  }
+}
+
+function disableReason(user: SystemUser): string | null {
   if (user.isDisabled) return '该账号已禁用'
   if (user.userId === session.user?.userId) return '当前管理员不能禁用自己'
   if (submitting.value) return '禁用命令正在处理'
   return disableGate.value.disabledReason ?? null
 }
 
-function openDisable(user: SystemUsers['items'][number]): void {
-  if (disableReason(user)) return
-  disableTarget.value = user
+function createDisabledReason(): string | null {
+  if (!createGate.value.allowed) return createGate.value.disabledReason
+  if (rolesUnavailable.value) return rolesUnavailable.value
+  return null
 }
 
-function closeDisable(): void {
-  disableTarget.value = null
+// 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
+function createFormBlockedReason(): string | null {
+  if (!createForm.userName.trim()) return '必须填写登录账号'
+  if (!createForm.displayName.trim()) return '必须填写显示名'
+  if (!createForm.temporaryPassword) return '必须设置临时密码'
+  if (createForm.temporaryPassword.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  return null
+}
+
+function resetFormBlockedReason(): string | null {
+  if (resetTarget.value && !resetPassword.value) return '必须设置临时密码'
+  if (resetPassword.value && resetPassword.value.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  return null
+}
+
+function openAssign(user: SystemUser): void {
+  assignSelection.value = [...user.roles]
+  assignTarget.value = user
 }
 
 async function submitDisable(reason: string): Promise<void> {
   const target = disableTarget.value
+  disableTarget.value = null
   if (!target) return
+  await runCommand('User.Disable', { userId: target.userId }, { reason })
+}
+
+async function submitReset(reason: string): Promise<void> {
+  const target = resetTarget.value
+  const temporaryPassword = resetPassword.value
+  resetTarget.value = null
+  resetPassword.value = ''
+  if (!target || !temporaryPassword) return
+  await runCommand(
+    'User.ResetPassword',
+    { userId: target.userId, temporaryPassword },
+    { reason, expectedVersion: target.version },
+  )
+}
+
+async function submitAssign(reason: string): Promise<void> {
+  const target = assignTarget.value
+  const roleNames = [...assignSelection.value]
+  assignTarget.value = null
+  if (!target) return
+  await runCommand(
+    'User.AssignRoles',
+    { userId: target.userId, roleNames },
+    { reason, expectedVersion: target.version },
+  )
+}
+
+async function submitCreate(reason: string): Promise<void> {
+  createOpen.value = false
+  const payload = {
+    userName: createForm.userName.trim(),
+    displayName: createForm.displayName.trim(),
+    temporaryPassword: createForm.temporaryPassword,
+    roleNames: [...createForm.roleNames],
+  }
+  createForm.userName = ''
+  createForm.displayName = ''
+  createForm.temporaryPassword = ''
+  createForm.roleNames = []
+  if (!payload.userName || !payload.displayName || !payload.temporaryPassword) return
+  await runCommand('User.Create', payload, { reason })
+}
+
+async function runCommand(
+  commandType: 'User.Disable' | 'User.ResetPassword' | 'User.AssignRoles' | 'User.Create',
+  payload: unknown,
+  options: { reason: string; expectedVersion?: number },
+): Promise<void> {
   submitting.value = true
   error.value = null
   const generation = ++commandGeneration
   try {
     await services.auth.refreshAntiforgery()
     const receipt = await services.commands.submit(
-      'User.Disable',
+      commandType,
       {
         commandId: crypto.randomUUID(),
-        reason,
+        reason: options.reason,
+        ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }),
         clientTimestamp: new Date().toISOString(),
-        payload: { userId: target.userId },
+        payload,
       },
       { targetStateEvidence: true },
     )
@@ -84,10 +185,14 @@ async function submitDisable(reason: string): Promise<void> {
     if (command.value.state !== 'Completed') {
       error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
     }
-    closeDisable()
     await loadUsers()
-  } catch {
-    if (generation === commandGeneration) error.value = 'User.Disable 失败'
+  } catch (cause) {
+    if (generation === commandGeneration) {
+      error.value =
+        cause instanceof ApplicationError
+          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+          : `${commandType} 失败`
+    }
   } finally {
     if (generation === commandGeneration) submitting.value = false
   }
@@ -110,17 +215,24 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     <header class="page-head">
       <div>
         <h1>用户管理</h1>
-        <p class="page-sub">用户列表为 Server 投影；禁用经高风险 Command 执行并立即撤销目标账号 Session。</p>
+        <p class="page-sub">新增用户使用临时密码并强制首登改密；禁用/重置密码立即撤销目标账号全部会话。</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton disabled :disabled-reason="writeDisabledReason">＋ 新增用户</IndustrialButton>
+        <IndustrialButton
+          :disabled="Boolean(createDisabledReason()) || submitting"
+          :disabled-reason="createDisabledReason()"
+          @click="createOpen = true"
+        >
+          ＋ 新增用户
+        </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      User.Disable 已完成 · <span class="mono">{{ command.commandId }}</span>
+      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
     </p>
+    <p v-if="rolesUnavailable" class="inline-alert" role="status">{{ rolesUnavailable }}</p>
     <section class="card">
       <div class="card__head">User Projection</div>
       <table class="user-table" :aria-busy="loading">
@@ -157,14 +269,36 @@ async function reconcile(commandId: string, generation: number): Promise<Command
             <td class="mono">{{ user.lastLoginAt ?? '—' }}</td>
             <td>
               <div class="action-cell">
-                <IndustrialButton disabled :disabled-reason="writeDisabledReason">编辑</IndustrialButton>
-                <IndustrialButton disabled :disabled-reason="writeDisabledReason">重置密码</IndustrialButton>
+                <IndustrialButton
+                  :busy="submitting"
+                  :disabled="
+                    user.isDisabled || Boolean(assignGate.disabledReason) || Boolean(rolesUnavailable)
+                  "
+                  :disabled-reason="
+                    assignGate.disabledReason ??
+                    rolesUnavailable ??
+                    (user.isDisabled ? '已禁用账号不可指派角色' : null)
+                  "
+                  @click="openAssign(user)"
+                >
+                  角色
+                </IndustrialButton>
+                <IndustrialButton
+                  :busy="submitting"
+                  :disabled="user.isDisabled || Boolean(resetGate.disabledReason)"
+                  :disabled-reason="
+                    resetGate.disabledReason ?? (user.isDisabled ? '已禁用账号不可重置密码' : null)
+                  "
+                  @click="((resetTarget = user), (resetPassword = ''))"
+                >
+                  重置密码
+                </IndustrialButton>
                 <IndustrialButton
                   variant="danger"
                   :busy="submitting && disableTarget?.userId === user.userId"
                   :disabled="Boolean(disableReason(user))"
                   :disabled-reason="disableReason(user)"
-                  @click="openDisable(user)"
+                  @click="disableTarget = user"
                 >
                   禁用
                 </IndustrialButton>
@@ -177,17 +311,122 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         </tbody>
       </table>
     </section>
+
     <HighRiskConfirmDialog
       :open="disableTarget !== null"
       title="禁用用户账号"
       :target="disableTarget ? `${disableTarget.userName} / ${disableTarget.displayName}` : 'Unknown'"
       :current-state="disableTarget?.isDisabled ? '已禁用' : '启用'"
       impact="账号将被单向禁用，所有持久化 Session 被撤销，已连接 SignalR 会话被中断；重新启用需要独立受控流程。"
+      default-reason="产线岗位变动或账号停用"
       requires-reason
       requires-reauthentication
-      @close="closeDisable"
+      @close="disableTarget = null"
       @confirm="submitDisable"
     />
+
+    <HighRiskConfirmDialog
+      :open="resetTarget !== null"
+      title="重置用户密码"
+      :target="resetTarget ? `${resetTarget.userName} / ${resetTarget.displayName}` : 'Unknown'"
+      :current-state="resetTarget ? `启用 · v${resetTarget.version}` : 'Unknown'"
+      impact="密码替换为临时密码并强制首登改密；目标账号全部活动会话立即撤销。"
+      default-reason="用户忘记密码重置临时凭证"
+      :extra-blocked-reason="resetFormBlockedReason()"
+      requires-reason
+      requires-reauthentication
+      @close="resetTarget = null"
+      @confirm="submitReset"
+    >
+      <label class="dialog-field">
+        <span>临时密码（用户首登后强制修改） <span class="required-star">*</span></span>
+        <input
+          v-model="resetPassword"
+          type="password"
+          autocomplete="new-password"
+          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+        />
+        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
+      </label>
+      <p v-if="resetTarget && !resetPassword" class="dialog-hint">必须设置临时密码才能提交。</p>
+    </HighRiskConfirmDialog>
+
+    <HighRiskConfirmDialog
+      :open="assignTarget !== null"
+      title="指派用户角色"
+      :target="assignTarget ? `${assignTarget.userName} / ${assignTarget.displayName}` : 'Unknown'"
+      :current-state="
+        assignTarget
+          ? `当前角色：${assignTarget.roles.join('、') || '无角色'} · v${assignTarget.version}`
+          : 'Unknown'
+      "
+      impact="整体替换该用户的角色集；权限随下一次安全戳校验收敛，可能影响在线会话。"
+      default-reason="岗位职责变动调整角色权限"
+      requires-reason
+      requires-reauthentication
+      @close="assignTarget = null"
+      @confirm="submitAssign"
+    >
+      <fieldset class="dialog-field role-picker">
+        <legend>目标角色集（整体替换）</legend>
+        <label v-for="roleName in roleCatalog" :key="roleName" class="role-option">
+          <input v-model="assignSelection" type="checkbox" :value="roleName" />
+          <span class="mono">{{ roleName }}</span>
+        </label>
+      </fieldset>
+    </HighRiskConfirmDialog>
+
+    <HighRiskConfirmDialog
+      :open="createOpen"
+      title="新增用户"
+      :target="createForm.userName || '新用户'"
+      :current-state="
+        createForm.roleNames.length > 0 ? `角色：${createForm.roleNames.join('、')}` : '无初始角色'
+      "
+      impact="创建账号并设置临时密码；用户首次登录必须修改密码。用户名创建后不可改名。"
+      default-reason="新增系统操作账号"
+      :extra-blocked-reason="createFormBlockedReason()"
+      requires-reason
+      requires-reauthentication
+      @close="createOpen = false"
+      @confirm="submitCreate"
+    >
+      <label class="dialog-field">
+        <span>登录账号（不可改名） <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.userName"
+          maxlength="64"
+          autocomplete="off"
+          placeholder="例如 operator_01"
+        />
+      </label>
+      <label class="dialog-field">
+        <span>显示名 <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.displayName"
+          maxlength="64"
+          autocomplete="off"
+          placeholder="例如 产线操作员"
+        />
+      </label>
+      <label class="dialog-field">
+        <span>临时密码（首登强制修改） <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.temporaryPassword"
+          type="password"
+          autocomplete="new-password"
+          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+        />
+        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
+      </label>
+      <fieldset class="dialog-field role-picker">
+        <legend>初始角色（可选）</legend>
+        <label v-for="roleName in roleCatalog" :key="roleName" class="role-option">
+          <input v-model="createForm.roleNames" type="checkbox" :value="roleName" />
+          <span class="mono">{{ roleName }}</span>
+        </label>
+      </fieldset>
+    </HighRiskConfirmDialog>
   </div>
 </template>
 
@@ -295,5 +534,51 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 .empty-state {
   color: var(--dps-muted);
   text-align: center;
+}
+
+.dialog-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 14px 12px;
+}
+
+.dialog-field span,
+.dialog-field legend {
+  color: var(--dps-muted);
+  font-size: 11px;
+}
+
+.dialog-field input {
+  min-height: 38px;
+  padding: 7px 9px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
+.dialog-hint {
+  margin: 0 14px 12px;
+  color: var(--dps-warning, #8a5a00);
+  font-size: 11px;
+}
+
+.role-picker {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
+.role-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.required-star {
+  color: var(--dps-danger);
+  font-weight: bold;
 }
 </style>

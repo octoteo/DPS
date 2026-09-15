@@ -122,6 +122,26 @@ internal sealed class EfDpsSessionStore(IDbContextFactory<DpsIdentityDbContext> 
             },
             cancellationToken);
 
+    public async Task<IReadOnlyList<string>> RevokeAllForUserAsync(
+        Guid userId,
+        DateTimeOffset revokedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var activeSessions = await context.Sessions
+            .Where(session => session.UserId == userId && session.RevokedAt == null)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var session in activeSessions)
+        {
+            session.RevokedAt = revokedAt;
+            session.ReauthenticatedUntil = null;
+            session.Version++;
+        }
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return activeSessions.Select(session => session.Id).ToArray();
+    }
+
     private async Task<bool> UpdateAsync(
         string sessionId,
         Guid userId,

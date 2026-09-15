@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Domec.DPS.Application.Commands;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Security;
@@ -99,6 +100,8 @@ internal static partial class AuthEndpoints
         UserManager<DpsUser> userManager,
         DpsSignInManager signInManager,
         IDpsSessionStore sessions,
+        ISystemConfigReader configReader,
+        RuntimeHubConnectionRegistry hubConnections,
         IOptions<SecurityTransportOptions> securityOptions,
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory)
@@ -134,7 +137,31 @@ internal static partial class AuthEndpoints
         }
 
         var issuedAt = timeProvider.GetUtcNow();
-        var expiresAt = issuedAt.Add(securityOptions.Value.SessionLifetime);
+        // 系统参数热消费（fail-closed）：会话时长覆盖与单设备登录。
+        // 参数缺失/非法时回落 appsettings 部署默认值。
+        var configuredLifetime = await configReader
+            .GetValueAsync<int>("security.session.lifetimeMinutes", httpContext.RequestAborted)
+            .ConfigureAwait(false);
+        var effectiveLifetime = configuredLifetime is >= 5 and <= 1440
+            ? TimeSpan.FromMinutes(configuredLifetime.Value)
+            : securityOptions.Value.SessionLifetime;
+
+        var singleDeviceLogin = await configReader
+            .GetValueAsync<bool>("security.login.singleDeviceEnabled", httpContext.RequestAborted)
+            .ConfigureAwait(false);
+        if (singleDeviceLogin == true)
+        {
+            var revokedSessionIds = await sessions.RevokeAllForUserAsync(
+                user.Id,
+                issuedAt,
+                httpContext.RequestAborted).ConfigureAwait(false);
+            foreach (var revokedSessionId in revokedSessionIds)
+            {
+                hubConnections.AbortSession(user.Id.ToString("D"), revokedSessionId);
+            }
+        }
+
+        var expiresAt = issuedAt.Add(effectiveLifetime);
         var session = new DpsSessionState(
             Guid.NewGuid().ToString("N"),
             user.Id,

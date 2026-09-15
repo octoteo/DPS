@@ -312,10 +312,14 @@ export interface SystemRole {
   isSystemRole: boolean
   permissions: string[]
   userCount: number
+  /** 角色 RowVersion：Role.SavePermissions 的 expectedVersion 乐观并发证据。 */
+  rowVersion: number
 }
 
 export interface SystemRoles {
   items: SystemRole[]
+  /** 服务端原子权限目录（Permissions.All）；授权编辑器数据源。 */
+  permissionCatalog: string[]
 }
 
 // ---- System users read-only projection (R12 prototype parity) ----
@@ -329,8 +333,91 @@ export interface SystemUser {
   requiresPasswordChange: boolean
   createdAt: string
   lastLoginAt: string | null
+  /** 用户 RowVersion：AssignRoles/ResetPassword 的 expectedVersion 乐观并发证据。 */
+  version: number
 }
 
 export interface SystemUsers {
   items: SystemUser[]
+}
+
+// ---- Identity admin command payloads ----
+
+export interface UserCreatePayload {
+  userName: string
+  displayName: string
+  temporaryPassword: string
+  roleNames: string[]
+}
+
+export interface UserAssignRolesPayload {
+  userId: string
+  roleNames: string[]
+}
+
+export interface RoleCreatePayload {
+  roleName: string
+  displayName: string
+}
+
+// ---- System config domain（在线可改参数 + 部署参数只读投影） ----
+
+export interface SystemConfig {
+  code: string
+  name: string
+  value: string | null
+  groupCode: string | null
+  isSystem: boolean
+  orderNo: number
+  remark: string | null
+  /** RowVersion：SystemConfig.Save 更新时的 expectedVersion 乐观并发证据。 */
+  version: number
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export interface SystemConfigs {
+  items: SystemConfig[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface DeploymentSettingConstraint {
+  key: string
+  value: string
+}
+
+/** 部署参数（appsettings 生效值只读投影；修改走受控变更流程，不接受在线写）。 */
+export interface DeploymentSettings {
+  transportMode: string
+  sessionLifetimeMinutesDefault: number
+  runtimeQueueCapacity: number
+  executionQueueCapacity: number
+  outboxBatchSize: number
+  outboxPollIntervalMilliseconds: number
+  communicationDefaultTimeoutMs: number
+  communicationReconnectMinMs: number
+  communicationReconnectMaxMs: number
+  persistenceBusyTimeoutSeconds: number
+  serverReleaseId: string
+  hmiReleaseId: string
+  apiContractVersion: string
+  realtimeContractVersion: string
+  siteConstraints: DeploymentSettingConstraint[]
+}
+
+// ---- System config command payloads ----
+
+export interface SystemConfigSavePayload {
+  code: string
+  name: string
+  value: string
+  groupCode: string | null
+  orderNo: number
+  remark: string | null
+}
+
+export interface SystemConfigDeletePayload {
+  code: string
 }

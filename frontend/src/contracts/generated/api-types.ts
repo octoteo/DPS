@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 123
+// Schemas: 134
 
 export type paths = {
   '/api/v1/materials': {
@@ -354,6 +354,118 @@ export type paths = {
         }
         /** @description Not Found */
         404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/configs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          group?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['SystemConfigsResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/deployment-settings': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeploymentSettingsResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
           headers: {
             [name: string]: unknown
           }
@@ -2180,6 +2292,36 @@ export type components = {
     }
     /** @enum {unknown} */
     DataQuality: 'Unknown' | 'Good' | 'Uncertain' | 'Bad' | 'Stale'
+    DeploymentSettingConstraint: {
+      key: string
+      value: string
+    }
+    DeploymentSettingsResponse: {
+      transportMode: string
+      /** Format: int32 */
+      sessionLifetimeMinutesDefault: number | string
+      /** Format: int32 */
+      runtimeQueueCapacity: number | string
+      /** Format: int32 */
+      executionQueueCapacity: number | string
+      /** Format: int32 */
+      outboxBatchSize: number | string
+      /** Format: int32 */
+      outboxPollIntervalMilliseconds: number | string
+      /** Format: int32 */
+      communicationDefaultTimeoutMs: number | string
+      /** Format: int32 */
+      communicationReconnectMinMs: number | string
+      /** Format: int32 */
+      communicationReconnectMaxMs: number | string
+      /** Format: int32 */
+      persistenceBusyTimeoutSeconds: number | string
+      serverReleaseId: string
+      hmiReleaseId: string
+      apiContractVersion: string
+      realtimeContractVersion: string
+      siteConstraints: components['schemas']['DeploymentSettingConstraint'][]
+    }
     DeviceHealthResponse: {
       deviceId: string
       runtimeState: string
@@ -2819,6 +2961,14 @@ export type components = {
     RecoveryVerdict: 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
     /** @enum {unknown} */
     RobotTaskStatus: 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
+    RoleCreatePayload: {
+      roleName: string
+      displayName: string
+    }
+    RoleSavePermissionsPayload: {
+      roleName: string
+      permissions: string[]
+    }
     RuntimeSnapshotResponse: {
       serverEpoch: string
       /** Format: int64 */
@@ -2846,6 +2996,42 @@ export type components = {
       dps: string
       identity: string
     }
+    SystemConfigDeletePayload: {
+      code: string
+    }
+    SystemConfigResponse: {
+      code: string
+      name: string
+      value: null | string
+      groupCode: null | string
+      isSystem: boolean
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+      /** Format: int64 */
+      version: number | string
+      updatedBy: null | string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    SystemConfigSavePayload: {
+      code: string
+      name: string
+      value: string
+      groupCode: null | string
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+    }
+    SystemConfigsResponse: {
+      items: components['schemas']['SystemConfigResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
     SystemRoleResponse: {
       /** Format: uuid */
       roleId: string
@@ -2855,9 +3041,12 @@ export type components = {
       permissions: string[]
       /** Format: int32 */
       userCount: number | string
+      /** Format: int64 */
+      rowVersion: number | string
     }
     SystemRolesResponse: {
       items: components['schemas']['SystemRoleResponse'][]
+      permissionCatalog: string[]
     }
     SystemUserResponse: {
       /** Format: uuid */
@@ -2871,6 +3060,8 @@ export type components = {
       createdAt: string
       /** Format: date-time */
       lastLoginAt: null | string
+      /** Format: int64 */
+      version: number | string
     }
     SystemUsersResponse: {
       items: components['schemas']['SystemUserResponse'][]
@@ -2930,9 +3121,25 @@ export type components = {
     UnlockWorkstationRequest: {
       password: string
     }
+    UserAssignRolesPayload: {
+      /** Format: uuid */
+      userId: string
+      roleNames: string[]
+    }
+    UserCreatePayload: {
+      userName: string
+      displayName: string
+      temporaryPassword: string
+      roleNames: string[]
+    }
     UserDisablePayload: {
       /** Format: uuid */
       userId: string
+    }
+    UserResetPasswordPayload: {
+      /** Format: uuid */
+      userId: string
+      temporaryPassword: string
     }
     /** @enum {unknown} */
     WeightVerdict: 'Continue' | 'Ng' | null
@@ -3325,6 +3532,29 @@ export type CurrentUserResponse = {
 }
 
 export type DataQuality = 'Unknown' | 'Good' | 'Uncertain' | 'Bad' | 'Stale'
+
+export type DeploymentSettingConstraint = {
+  key: string
+  value: string
+}
+
+export type DeploymentSettingsResponse = {
+  transportMode: string
+  sessionLifetimeMinutesDefault: number | string
+  runtimeQueueCapacity: number | string
+  executionQueueCapacity: number | string
+  outboxBatchSize: number | string
+  outboxPollIntervalMilliseconds: number | string
+  communicationDefaultTimeoutMs: number | string
+  communicationReconnectMinMs: number | string
+  communicationReconnectMaxMs: number | string
+  persistenceBusyTimeoutSeconds: number | string
+  serverReleaseId: string
+  hmiReleaseId: string
+  apiContractVersion: string
+  realtimeContractVersion: string
+  siteConstraints: DeploymentSettingConstraint[]
+}
 
 export type DeviceHealthResponse = {
   deviceId: string
@@ -3858,6 +4088,16 @@ export type RecoveryVerdict =
 
 export type RobotTaskStatus = 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
 
+export type RoleCreatePayload = {
+  roleName: string
+  displayName: string
+}
+
+export type RoleSavePermissionsPayload = {
+  roleName: string
+  permissions: string[]
+}
+
 export type RuntimeSnapshotResponse = {
   serverEpoch: string
   snapshotVersion: number | string
@@ -3883,6 +4123,39 @@ export type SchemaVersionsResponse = {
   identity: string
 }
 
+export type SystemConfigDeletePayload = {
+  code: string
+}
+
+export type SystemConfigResponse = {
+  code: string
+  name: string
+  value: string | null
+  groupCode: string | null
+  isSystem: boolean
+  orderNo: number | string
+  remark: string | null
+  version: number | string
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export type SystemConfigSavePayload = {
+  code: string
+  name: string
+  value: string
+  groupCode: string | null
+  orderNo: number | string
+  remark: string | null
+}
+
+export type SystemConfigsResponse = {
+  items: SystemConfigResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
 export type SystemRoleResponse = {
   roleId: string
   name: string
@@ -3890,10 +4163,12 @@ export type SystemRoleResponse = {
   isSystemRole: boolean
   permissions: string[]
   userCount: number | string
+  rowVersion: number | string
 }
 
 export type SystemRolesResponse = {
   items: SystemRoleResponse[]
+  permissionCatalog: string[]
 }
 
 export type SystemUserResponse = {
@@ -3905,6 +4180,7 @@ export type SystemUserResponse = {
   requiresPasswordChange: boolean
   createdAt: string
   lastLoginAt: string | null
+  version: number | string
 }
 
 export type SystemUsersResponse = {
@@ -3954,8 +4230,25 @@ export type UnlockWorkstationRequest = {
   password: string
 }
 
+export type UserAssignRolesPayload = {
+  userId: string
+  roleNames: string[]
+}
+
+export type UserCreatePayload = {
+  userName: string
+  displayName: string
+  temporaryPassword: string
+  roleNames: string[]
+}
+
 export type UserDisablePayload = {
   userId: string
+}
+
+export type UserResetPasswordPayload = {
+  userId: string
+  temporaryPassword: string
 }
 
 export type WeightVerdict = 'Continue' | 'Ng' | null

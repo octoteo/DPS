@@ -415,6 +415,51 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresOperationalReady: false,
     },
   ),
+  'User.Create': command(PERMISSIONS.userManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
+    requiresOperationalReady: false,
+    requiresExpectedVersion: false,
+    requiresTargetStateEvidence: true,
+  }),
+  'User.AssignRoles': command(
+    PERMISSIONS.userManage,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Role.Create': command(PERMISSIONS.roleManage, 'High', 'Active', ALL_MODES, MANUAL_ENGINEERING_STATES, {
+    requiresOperationalReady: false,
+    requiresExpectedVersion: false,
+    requiresTargetStateEvidence: true,
+  }),
+  'SystemConfig.Save': command(
+    PERMISSIONS.systemConfigure,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'SystemConfig.Delete': command(
+    PERMISSIONS.systemConfigure,
+    'High',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'System.UpdateSettings': highRisk(PERMISSIONS.systemConfigure, ['Manual'], MANUAL_ENGINEERING_STATES, {
     requiresOperationalReady: false,
   }),

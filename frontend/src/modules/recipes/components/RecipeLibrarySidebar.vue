@@ -32,10 +32,7 @@ function eligibilityTone(
     >
       <b>{{ recipe.code }} · r{{ recipe.revision }}</b
       ><span>{{ recipe.name }}</span>
-      <StatusTag
-        :tone="recipe.lifecycle === 'Published' ? 'success' : 'warning'"
-        :label="recipe.lifecycle"
-      />
+      <StatusTag :tone="recipe.lifecycle === 'Published' ? 'success' : 'warning'" :label="recipe.lifecycle" />
       <StatusTag
         :tone="eligibilityTone(recipe.productionEligibility.status)"
         :label="recipe.productionEligibility.status"

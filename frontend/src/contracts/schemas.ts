@@ -680,6 +680,7 @@ export const SystemRoleSchema = z
     isSystemRole: z.boolean(),
     permissions: z.array(z.string()),
     userCount: z.number().int().min(0),
+    rowVersion: version,
   })
   .strict()
 
@@ -693,6 +694,7 @@ export const SystemUserSchema = z
     requiresPasswordChange: z.boolean(),
     createdAt: timestamp,
     lastLoginAt: timestamp.nullable(),
+    version,
   })
   .strict()
 
@@ -705,6 +707,51 @@ export const SystemUsersSchema = z
 export const SystemRolesSchema = z
   .object({
     items: z.array(SystemRoleSchema),
+    permissionCatalog: z.array(z.string()),
+  })
+  .strict()
+
+export const SystemConfigSchema = z
+  .object({
+    code: nonEmptyText,
+    name: nonEmptyText,
+    value: z.string().nullable(),
+    groupCode: z.string().nullable(),
+    isSystem: z.boolean(),
+    orderNo: z.number().int(),
+    remark: z.string().nullable(),
+    version,
+    updatedBy: z.string().nullable(),
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const SystemConfigsSchema = z
+  .object({
+    items: z.array(SystemConfigSchema),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+    total: z.number().int().min(0),
+  })
+  .strict()
+
+export const DeploymentSettingsSchema = z
+  .object({
+    transportMode: nonEmptyText,
+    sessionLifetimeMinutesDefault: z.number().int().min(0),
+    runtimeQueueCapacity: z.number().int().min(0),
+    executionQueueCapacity: z.number().int().min(0),
+    outboxBatchSize: z.number().int().min(0),
+    outboxPollIntervalMilliseconds: z.number().int().min(0),
+    communicationDefaultTimeoutMs: z.number().int().min(0),
+    communicationReconnectMinMs: z.number().int().min(0),
+    communicationReconnectMaxMs: z.number().int().min(0),
+    persistenceBusyTimeoutSeconds: z.number().int().min(0),
+    serverReleaseId: nonEmptyText,
+    hmiReleaseId: nonEmptyText,
+    apiContractVersion: nonEmptyText,
+    realtimeContractVersion: nonEmptyText,
+    siteConstraints: z.array(z.object({ key: nonEmptyText, value: z.string() }).strict()),
   })
   .strict()
 

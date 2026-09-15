@@ -54,6 +54,14 @@ export const QUERY_POLICIES = {
   TraceDetail: query('/api/v1/trace/{barcode}', PERMISSIONS.traceRead, 'Active', true, 'None'),
   SystemRoles: query('/api/v1/system/roles', PERMISSIONS.roleManage, 'Active', true, 'None'),
   SystemUsers: query('/api/v1/system/users', PERMISSIONS.userManage, 'Active', true, 'None'),
+  SystemConfigs: query('/api/v1/system/configs', PERMISSIONS.systemRead, 'Active', true, 'Server'),
+  DeploymentSettings: query(
+    '/api/v1/system/deployment-settings',
+    PERMISSIONS.systemRead,
+    'Active',
+    true,
+    'None',
+  ),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.12.0",
-  "updatedAt": "2026-09-09",
+  "traceabilityVersion": "1.13.0",
+  "updatedAt": "2026-09-12",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -290,13 +290,17 @@
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarControlLeaseRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/ControlLeaseCommandExecutor.cs",
         "backend/src/Domec.DPS.Server/IdentityAdminCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/IdentityAdminUserRoleExecutors.cs",
         "backend/src/Domec.DPS.Server/Security/UserDisableGateEvidenceProvider.cs",
+        "backend/src/Domec.DPS.Server/Security/IdentityAdminGateEvidenceProviders.cs",
         "deploy/windows/Install-DpsAcl.ps1",
         "deploy/windows/Test-DpsAcl.ps1",
         "frontend/src"
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Server.IntegrationTests/UserAdminCommandTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/IdentityAdminCommandTests.cs",
+        "frontend/tests/component/identity-admin-views.spec.ts",
         "backend/tests",
         "frontend/tests"
       ],
@@ -439,6 +443,33 @@
         "ENV-SUPPLY-CHAIN-001"
       ],
       "status": "Partial"
+    },
+    {
+      "id": "TRACE-SYSTEM-CONFIG",
+      "requirementIds": [
+        "CFG-001..004"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md",
+        "docs/architecture/sad.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Application/Commands/SystemConfigStore.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/SystemConfigs/SqlSugarSystemConfigStore.cs",
+        "backend/src/Domec.DPS.Server/SystemConfigCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Security/SystemConfigGateEvidenceProviders.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/SystemConfigEndpoints.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/AuthEndpoints.cs",
+        "frontend/src/modules/system/SettingsView.vue"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Server.IntegrationTests/SystemConfigCommandTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/OperationGateMatrixTests.cs",
+        "frontend/tests/component/settings-view.spec.ts",
+        "docs/work-items/system-config-domain"
+      ],
+      "tbcIds": [],
+      "status": "Implemented"
     }
   ]
 }
