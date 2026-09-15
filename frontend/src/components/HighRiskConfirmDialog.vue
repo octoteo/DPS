@@ -13,6 +13,8 @@ const props = defineProps<{
   impact: string
   requiresReason?: boolean
   requiresReauthentication?: boolean
+  /** 默认操作原因（如“新增用户账号”），便于快速填报合规审计原因 */
+  defaultReason?: string
   /** 视图插槽表单的额外阻断原因（如必填字段未填）；为空表示不阻断。 */
   extraBlockedReason?: string | null
 }>()
@@ -30,9 +32,9 @@ const needsPassword = computed(
 )
 const blockedReason = computed(() => {
   if (busy.value) return '正在完成 Server 再认证'
-  if (props.requiresReason && !reason.value.trim()) return '必须填写操作原因'
-  if (needsPassword.value && !password.value) return '必须输入当前用户密码完成再认证'
   if (props.extraBlockedReason) return props.extraBlockedReason
+  if (props.requiresReason && !reason.value.trim()) return '必须填写操作原因'
+  if (needsPassword.value && !password.value) return '必须输入当前管理员密码完成再认证'
   return null
 })
 
@@ -40,7 +42,7 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      reason.value = ''
+      reason.value = props.defaultReason ?? ''
       password.value = ''
       error.value = null
       busy.value = false
@@ -106,18 +108,36 @@ async function confirm(): Promise<void> {
         <dt>预计动作</dt>
         <dd>{{ impact }}</dd>
       </dl>
-      <label v-if="requiresReason"
-        ><span>操作原因</span><textarea v-model="reason" rows="3" maxlength="240" />
-      </label>
       <slot />
+      <label v-if="requiresReason" class="reason-field">
+        <span>操作原因 <span class="required-star">*</span></span>
+        <textarea
+          v-model="reason"
+          rows="2"
+          maxlength="240"
+          placeholder="请输入合规审计要求的操作原因"
+        />
+      </label>
       <p v-if="requiresReauthentication && !needsPassword" class="reauth-status" role="status">
         ● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。
       </p>
-      <label v-if="needsPassword"
-        ><span>当前用户密码（再认证）</span
-        ><input v-model="password" type="password" autocomplete="current-password"
-      /></label>
+      <label v-if="needsPassword" class="reauth-field">
+        <span class="reauth-label">
+          当前登录管理员密码 [{{ session.user?.displayName || session.user?.userName || '当前管理员' }}]
+          <span class="required-star">*</span>
+        </span>
+        <input
+          v-model="password"
+          type="password"
+          autocomplete="current-password"
+          :placeholder="`请输入您本人 (${session.user?.userName || 'admin'}) 的登录密码完成再认证`"
+        />
+        <small class="reauth-tip">⚠️ 操作提示：此处要求输入当前管理员登录密码进行安全提权，并非新用户的临时密码。</small>
+      </label>
       <p v-if="error" class="confirm-error" role="alert">{{ error }}</p>
+      <p v-else-if="blockedReason" class="blocked-tip" role="status">
+        ⚠️ 提交前需要完成：{{ blockedReason }}
+      </p>
       <footer>
         <IndustrialButton @click="emit('close')"> 取消 </IndustrialButton>
         <IndustrialButton
@@ -240,5 +260,38 @@ footer {
 .confirm-error {
   color: var(--dps-danger);
   background: color-mix(in srgb, var(--dps-danger) 7%, transparent);
+}
+
+.reauth-label {
+  font-weight: 600;
+  color: var(--dps-danger);
+}
+
+.reauth-tip {
+  color: var(--dps-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.required-star {
+  color: var(--dps-danger);
+  font-weight: bold;
+}
+
+.reason-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.blocked-tip {
+  margin: 0 14px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--dps-warning);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dps-warning);
+  background: color-mix(in srgb, var(--dps-warning) 10%, transparent);
 }
 </style>

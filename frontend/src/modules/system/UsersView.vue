@@ -97,11 +97,13 @@ function createFormBlockedReason(): string | null {
   if (!createForm.userName.trim()) return '必须填写登录账号'
   if (!createForm.displayName.trim()) return '必须填写显示名'
   if (!createForm.temporaryPassword) return '必须设置临时密码'
+  if (createForm.temporaryPassword.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
   return null
 }
 
 function resetFormBlockedReason(): string | null {
   if (resetTarget.value && !resetPassword.value) return '必须设置临时密码'
+  if (resetPassword.value && resetPassword.value.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
   return null
 }
 
@@ -316,6 +318,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       :target="disableTarget ? `${disableTarget.userName} / ${disableTarget.displayName}` : 'Unknown'"
       :current-state="disableTarget?.isDisabled ? '已禁用' : '启用'"
       impact="账号将被单向禁用，所有持久化 Session 被撤销，已连接 SignalR 会话被中断；重新启用需要独立受控流程。"
+      default-reason="产线岗位变动或账号停用"
       requires-reason
       requires-reauthentication
       @close="disableTarget = null"
@@ -328,6 +331,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       :target="resetTarget ? `${resetTarget.userName} / ${resetTarget.displayName}` : 'Unknown'"
       :current-state="resetTarget ? `启用 · v${resetTarget.version}` : 'Unknown'"
       impact="密码替换为临时密码并强制首登改密；目标账号全部活动会话立即撤销。"
+      default-reason="用户忘记密码重置临时凭证"
       :extra-blocked-reason="resetFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -335,8 +339,14 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitReset"
     >
       <label class="dialog-field">
-        <span>临时密码（用户首登后强制修改）</span>
-        <input v-model="resetPassword" type="password" autocomplete="new-password" />
+        <span>临时密码（用户首登后强制修改） <span class="required-star">*</span></span>
+        <input
+          v-model="resetPassword"
+          type="password"
+          autocomplete="new-password"
+          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+        />
+        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
       </label>
       <p v-if="resetTarget && !resetPassword" class="dialog-hint">必须设置临时密码才能提交。</p>
     </HighRiskConfirmDialog>
@@ -351,6 +361,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           : 'Unknown'
       "
       impact="整体替换该用户的角色集；权限随下一次安全戳校验收敛，可能影响在线会话。"
+      default-reason="岗位职责变动调整角色权限"
       requires-reason
       requires-reauthentication
       @close="assignTarget = null"
@@ -373,6 +384,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         createForm.roleNames.length > 0 ? `角色：${createForm.roleNames.join('、')}` : '无初始角色'
       "
       impact="创建账号并设置临时密码；用户首次登录必须修改密码。用户名创建后不可改名。"
+      default-reason="新增系统操作账号"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -380,16 +392,32 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>登录账号（不可改名）</span>
-        <input v-model="createForm.userName" maxlength="64" autocomplete="off" />
+        <span>登录账号（不可改名） <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.userName"
+          maxlength="64"
+          autocomplete="off"
+          placeholder="例如 operator_01"
+        />
       </label>
       <label class="dialog-field">
-        <span>显示名</span>
-        <input v-model="createForm.displayName" maxlength="64" autocomplete="off" />
+        <span>显示名 <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.displayName"
+          maxlength="64"
+          autocomplete="off"
+          placeholder="例如 产线操作员"
+        />
       </label>
       <label class="dialog-field">
-        <span>临时密码（首登强制修改）</span>
-        <input v-model="createForm.temporaryPassword" type="password" autocomplete="new-password" />
+        <span>临时密码（首登强制修改） <span class="required-star">*</span></span>
+        <input
+          v-model="createForm.temporaryPassword"
+          type="password"
+          autocomplete="new-password"
+          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+        />
+        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
       </label>
       <fieldset class="dialog-field role-picker">
         <legend>初始角色（可选）</legend>
@@ -547,5 +575,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   align-items: center;
   gap: 8px;
   min-height: 32px;
+}
+
+.required-star {
+  color: var(--dps-danger);
+  font-weight: bold;
 }
 </style>
