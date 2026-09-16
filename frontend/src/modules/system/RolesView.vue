@@ -25,7 +25,9 @@ const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const commandError = ref<string | null>(null)
+const queryError = ref<string | null>(null)
+const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const createOpen = ref(false)
 const editTarget = ref<SystemRole | null>(null)
@@ -62,9 +64,9 @@ async function loadRoles(): Promise<void> {
     const projection = await services.query.systemRoles()
     if (generation !== requestGeneration) return
     roles.value = projection
-    error.value = null
+    queryError.value = null
   } catch {
-    if (generation === requestGeneration) error.value = '角色投影查询失败，列表以最后投影为准'
+    if (generation === requestGeneration) queryError.value = t('system.queryFailedRoles')
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
@@ -77,14 +79,14 @@ function createDisabledReason(): string | null {
 
 // 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
 function createFormBlockedReason(): string | null {
-  if (!createForm.roleName.trim()) return '必须填写角色编码'
-  if (!createForm.displayName.trim()) return '必须填写显示名'
+  if (!createForm.roleName.trim()) return t('system.mustFillRoleName')
+  if (!createForm.displayName.trim()) return t('system.mustFillDisplayName')
   return null
 }
 
 function editDisabledReason(role: SystemRole): string | null {
-  if (role.isSystemRole) return '系统角色权限集冻结，不可修改'
-  if (submitting.value) return '授权保存命令正在处理'
+  if (role.isSystemRole) return t('system.systemRoleFrozen')
+  if (submitting.value) return t('system.roleProcessing')
   return saveGate.value.disabledReason ?? null
 }
 
@@ -124,7 +126,7 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  commandError.value = null
   const generation = ++commandGeneration
   try {
     await services.auth.refreshAntiforgery()
@@ -141,12 +143,12 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = formatCommandFailure(command.value, currentLocale.value)
+      commandError.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadRoles()
   } catch (cause) {
     if (generation === commandGeneration) {
-      error.value =
+      commandError.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
@@ -268,10 +270,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="createOpen"
-      title="新增角色"
-      :target="createForm.roleName || '新角色'"
-      current-state="创建后无权限声明，需通过「授权」配置权限集"
-      impact="创建非系统自定义角色；角色名创建后不可改名，仅可通过受控流程停用。"
+      :title="t('system.addRoleTitle')"
+      :target="createForm.roleName || t('system.newRoleTarget')"
+      :current-state="t('system.addRoleCurrentState')"
+      :impact="t('system.addRoleImpact')"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -279,30 +281,32 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>角色编码（不可改名）</span>
+        <span>{{ t('system.fieldRoleCode') }}</span>
         <input v-model="createForm.roleName" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>显示名</span>
+        <span>{{ t('system.fieldDisplayName') }}</span>
         <input v-model="createForm.displayName" maxlength="64" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="editTarget !== null"
-      title="编辑角色权限"
+      :title="t('system.editRolePermissionsTitle')"
       :target="editTarget ? `${editTarget.name} / ${editTarget.displayName}` : 'Unknown'"
       :current-state="
-        editTarget ? `已声明 ${editTarget.permissions.length} 项 · v${editTarget.rowVersion}` : 'Unknown'
+        editTarget
+          ? `${t('system.declaredPermissions', { count: editTarget.permissions.length, version: editTarget.rowVersion })}`
+          : 'Unknown'
       "
-      impact="整体替换该角色的权限声明集；该角色全部用户的在线权限随安全戳校验收敛。"
+      :impact="t('system.editRolePermissionsImpact')"
       requires-reason
       requires-reauthentication
       @close="editTarget = null"
       @confirm="submitSave"
     >
       <fieldset class="dialog-field permission-matrix">
-        <legend>权限声明集（整体替换）</legend>
+        <legend>{{ t('system.permissionClaimsSet') }}</legend>
         <div v-for="group in permissionGroups" :key="group.domain" class="permission-domain">
           <b class="mono">{{ group.domain }}</b>
           <label v-for="permission in group.permissions" :key="permission" class="permission-option">

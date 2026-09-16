@@ -59,16 +59,20 @@
 ### 3.4 自动化测试套件
 - `frontend/tests/unit/formatters.spec.ts` (新建：覆盖全部领域枚举、运行模式、能力维度策略、已知与未知 ProblemCode 的中英双语保真映射)
 - `frontend/tests/component/runtime-status-rail-responsive.spec.ts` (新建：验证 1024px 视口下状态导轨流式自适应、无截断、核心单元格触控面积)
+- `frontend/tests/component/command-error-persistence.spec.ts` (新建：验证命令终态失败时不被后续后台 query 刷新清除的独立错误通道)
+- `frontend/tests/e2e/responsive-1024.spec.ts` (新建：端到端验证 1024x768 与 1280x800 双视口下 Lock/Logout 按钮可见性、无溢出裁切、状态轨无省略号截断与业务弹窗双语)
 - `frontend/tests/setup.ts` (修改：配置全局测试插件注入，保障单测环境与运行时环境双重健壮)
-- **既有测试契约保持 100% 向后兼容**：保留关键工业标记（如“原子权限目录”），现有 31 个测试文件 128 个测试全部无侵入通过。
+- **既有测试契约保持 100% 向后兼容**：保留关键工业标记（如“原子权限目录”），全部 32 个测试文件 134 个单元与组件测试、5 个集成测试以及 12 个 E2E 测试全部无侵入通过。
 
 ### 3.5 关键工程决策沉淀
 1. **单测防御性 i18n 机制 (`useSafeI18n`)**：
    原生 `useI18n()` 强依赖 `app.use(i18n)` 注入，在孤立组件测试中易因未挂载上下文而抛出致命异常。本期在 `i18n/index.ts` 抽象并导出 `useSafeI18n()`，遇到未挂载上下文时自动回退至内部安全的静态代理字典（优雅降级输出 key 或默认中文）；配合 `tests/setup.ts` 的全局注入，形成双层安全网。
 2. **TypeScript 严格模式与 ESLint 规范收敛 (`toSupportedLocale`)**：
    通过纯函数 `toSupportedLocale(locale: string | null | undefined): SupportedLocale` 统一收敛 Locale 规范化，消除组件内的强转断言与 ESLint `no-unnecessary-condition` 警告。
-3. **事实保真错误展示管道**：
-   严格落实 `[本地化简述]：服务器原始详情 (ProblemCode)` 格式，发生错误时保证排障线索完整可见，既提升工业现场交互可读性，又严禁吞掉底层事实。
+3. **事实保真错误展示管道与错误状态解耦**：
+   严格落实 `[本地化简述]：服务器原始详情 (ProblemCode)` 格式，发生错误时保证排障线索完整可见；同时彻底解耦各视图的 `commandError` 与 `queryError`，确保高危写命令的错误提示不会因随后自动触发的后台 `loadXxx()` 读查询成功而被意外冲刷。
+4. **小屏与宽屏渐进断点布局 (1365px 断点与双行排版)**：
+   工控机与上位机典型分辨率涵盖 1024×768、1280×800、1366×768 等；将紧凑断点提升至 `@media (max-width: 1365px)`，确保 1280px 视口下 Logout 等核心操作保留安全边距；状态轨时间与设备状态采用竖向紧凑双行排版，根治了文字单行撑宽导致的省略号截断。
 
 ---
 

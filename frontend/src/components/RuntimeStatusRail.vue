@@ -54,17 +54,22 @@ const userLabel = computed(() => {
   const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : t('rail.noRole')
   return `${props.displayName} · ${roleLabel}`
 })
-const timeLabel = computed(() =>
-  props.now.toLocaleString(props.locale, {
-    hour12: false,
+const dateOnlyLabel = computed(() =>
+  props.now.toLocaleDateString(props.locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
+  }),
+)
+const timeOnlyLabel = computed(() =>
+  props.now.toLocaleTimeString(props.locale, {
+    hour12: false,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   }),
 )
+const timeLabel = computed(() => `${dateOnlyLabel.value} ${timeOnlyLabel.value}`)
 
 function findDevice(slot: DeviceSlot): DeviceHealth | null {
   return props.snapshot?.devices.find((device) => slot.match(device.deviceId.toUpperCase())) ?? null
@@ -96,9 +101,14 @@ function deviceTone(device: DeviceHealth | null): StatusTone {
   return 'success'
 }
 
-function deviceLabel(device: DeviceHealth | null): string {
-  if (!device) return 'Unknown · Unknown'
-  return `${device.runtimeState} · ${device.quality}/${device.freshness}`
+function deviceStatePart(device: DeviceHealth | null): string {
+  if (!device) return 'Unknown'
+  return device.runtimeState
+}
+
+function deviceQualityPart(device: DeviceHealth | null): string {
+  if (!device) return 'Unknown'
+  return `${device.quality}/${device.freshness}`
 }
 
 function statusIcon(tone: StatusTone): string {
@@ -149,13 +159,19 @@ function statusIcon(tone: StatusTone): string {
       v-for="slot in deviceSlots"
       :key="slot.key"
       class="runtime-rail__cell runtime-rail__cell--device"
-      :title="findDevice(slot)?.disabledReason ?? `${slot.label} Contract 尚未提供状态`"
+      :title="findDevice(slot)?.disabledReason ?? `${slot.label}: ${t('rail.notProvided')}`"
     >
       <span class="runtime-rail__label">{{ slot.label }}</span>
-      <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
-        <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
-        {{ deviceLabel(findDevice(slot)) }}
-      </strong>
+      <span class="runtime-rail__facts">
+        <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
+          <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
+          {{ deviceStatePart(findDevice(slot)) }}
+        </strong>
+        <strong class="runtime-rail__value mono runtime-rail__subvalue">
+          <span class="runtime-rail__subsep">{{ ' · ' }}</span
+          >{{ deviceQualityPart(findDevice(slot)) }}
+        </strong>
+      </span>
     </div>
 
     <div class="runtime-rail__cell">
@@ -184,9 +200,16 @@ function statusIcon(tone: StatusTone): string {
       </span>
     </div>
 
-    <time class="runtime-rail__cell runtime-rail__cell--time" :datetime="now.toISOString()">
+    <time
+      class="runtime-rail__cell runtime-rail__cell--time"
+      :datetime="now.toISOString()"
+      :title="timeLabel"
+    >
       <span class="runtime-rail__label">{{ t('rail.localTime') }}</span>
-      <strong class="runtime-rail__value mono">{{ timeLabel }}</strong>
+      <span class="runtime-rail__facts mono">
+        <strong class="runtime-rail__value">{{ dateOnlyLabel }}</strong>
+        <strong class="runtime-rail__value">{{ timeOnlyLabel }}</strong>
+      </span>
     </time>
   </footer>
 </template>
@@ -295,12 +318,22 @@ function statusIcon(tone: StatusTone): string {
   border-right: 0;
 }
 
-/* 1024px ~ 1279px 工控机/触控平板防截断与流式收缩 */
-@media (width <= 1279px) {
+.runtime-rail__subvalue {
+  font-size: 10px;
+  color: #aeb5b6;
+}
+
+.runtime-rail__subsep {
+  opacity: 0.5;
+  margin-right: 2px;
+}
+
+/* 1024px ~ 1365px 工控机/触控平板防截断与流式收缩 */
+@media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(3, minmax(0, 0.85fr))
-      minmax(0, 0.75fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 0.95fr);
+      minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(3, minmax(0, 0.88fr))
+      minmax(0, 0.72fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 0.95fr);
     width: 100%;
     max-width: 100vw;
   }
@@ -319,6 +352,10 @@ function statusIcon(tone: StatusTone): string {
   .runtime-rail__readiness strong {
     font-size: 9.5px;
     line-height: 1.15;
+  }
+
+  .runtime-rail__subvalue {
+    font-size: 8.5px;
   }
 }
 </style>

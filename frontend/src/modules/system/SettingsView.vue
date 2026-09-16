@@ -26,7 +26,9 @@ const configs = ref<SystemConfigs | null>(null)
 const deployment = ref<DeploymentSettings | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const commandError = ref<string | null>(null)
+const queryError = ref<string | null>(null)
+const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const createOpen = ref(false)
 const editTarget = ref<SystemConfig | null>(null)
@@ -128,9 +130,9 @@ async function loadConfigs(): Promise<void> {
     })
     if (generation !== requestGeneration) return
     configs.value = projection
-    error.value = null
+    queryError.value = null
   } catch {
-    if (generation === requestGeneration) error.value = '系统参数查询失败，列表以最后投影为准'
+    if (generation === requestGeneration) queryError.value = t('system.queryFailedConfigs')
   }
 }
 
@@ -149,24 +151,24 @@ function createDisabledReason(): string | null {
 
 // 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
 function createFormBlockedReason(): string | null {
-  if (!createForm.code.trim()) return '必须填写参数编码'
-  if (!createForm.name.trim()) return '必须填写参数名称'
+  if (!createForm.code.trim()) return t('system.mustFillCode')
+  if (!createForm.name.trim()) return t('system.mustFillName')
   return null
 }
 
 function editFormBlockedReason(): string | null {
-  if (!editForm.name.trim()) return '必须填写参数名称'
+  if (!editForm.name.trim()) return t('system.mustFillName')
   return null
 }
 
 function editDisabledReason(): string | null {
-  if (submitting.value) return '参数命令正在处理'
+  if (submitting.value) return t('system.configProcessing')
   return saveGate.value.disabledReason ?? null
 }
 
 function deleteDisabledReason(config: SystemConfig): string | null {
-  if (config.isSystem) return '内置参数不可删除，可清空其值'
-  if (submitting.value) return '参数命令正在处理'
+  if (config.isSystem) return t('system.builtinParamCannotDelete')
+  if (submitting.value) return t('system.configProcessing')
   return deleteGate.value.disabledReason ?? null
 }
 
@@ -228,7 +230,7 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  commandError.value = null
   const generation = ++commandGeneration
   try {
     await services.auth.refreshAntiforgery()
@@ -245,12 +247,12 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = formatCommandFailure(command.value, currentLocale.value)
+      commandError.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadConfigs()
   } catch (cause) {
     if (generation === commandGeneration) {
-      error.value =
+      commandError.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
@@ -395,10 +397,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="createOpen"
-      title="新增系统参数"
-      :target="createForm.code || '新参数'"
-      current-state="创建后立即可被消费方读取；消费方对缺失/非法值回落部署默认"
-      impact="新增自定义参数（非内置）；编码创建后不可变，删除需再次执行高风险命令。"
+      :title="t('system.addConfigTitle')"
+      :target="createForm.code || t('system.newConfigTarget')"
+      :current-state="t('system.addConfigCurrentState')"
+      :impact="t('system.addConfigImpact')"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -406,41 +408,41 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>参数编码（点分标识，创建后不可变，如 hmi.report.pageSize）</span>
+        <span>{{ t('system.fieldCode') }}</span>
         <input v-model="createForm.code" maxlength="128" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数名称</span>
+        <span>{{ t('system.fieldName') }}</span>
         <input v-model="createForm.name" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数值（字符串存储，消费方按类型解析）</span>
+        <span>{{ t('system.fieldValue') }}</span>
         <input v-model="createForm.value" maxlength="512" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>分组编码（可选）</span>
+        <span>{{ t('system.fieldGroup') }}</span>
         <input v-model="createForm.groupCode" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>排序（可选，默认 100）</span>
+        <span>{{ t('system.fieldOrder') }}</span>
         <input v-model.number="createForm.orderNo" type="number" min="0" max="9999" />
       </label>
       <label class="dialog-field">
-        <span>备注（可选）</span>
+        <span>{{ t('system.fieldRemark') }}</span>
         <input v-model="createForm.remark" maxlength="256" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="editTarget !== null"
-      title="编辑系统参数"
+      :title="t('system.editConfigTitle')"
       :target="editTarget ? `${editTarget.code}（v${editTarget.version}）` : 'Unknown'"
       :current-state="
         editTarget
-          ? `${editTarget.name} = ${editTarget.value ?? '（空）'}${editTarget.isSystem ? ' · 内置参数（编码/分组保持不变）' : ''}`
+          ? `${editTarget.name} = ${editTarget.value ?? t('system.emptyValue')}${editTarget.isSystem ? ` · ${t('system.systemReserved')}` : ''}`
           : 'Unknown'
       "
-      impact="修改立即生效并写透消费缓存；expectedVersion 必须命中当前版本（乐观并发）。"
+      :impact="t('system.editConfigImpact')"
       :extra-blocked-reason="editFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -448,27 +450,29 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitEdit"
     >
       <label class="dialog-field">
-        <span>参数名称</span>
+        <span>{{ t('system.fieldName') }}</span>
         <input v-model="editForm.name" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数值（字符串存储，消费方按类型解析；留空表示清除）</span>
+        <span>{{ t('system.editFieldValueHint') }}</span>
         <input v-model="editForm.value" maxlength="512" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>备注（可选）</span>
+        <span>{{ t('system.fieldRemark') }}</span>
         <input v-model="editForm.remark" maxlength="256" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="deleteTarget !== null"
-      title="删除系统参数"
+      :title="t('system.deleteConfigTitle')"
       :target="deleteTarget ? `${deleteTarget.code}（v${deleteTarget.version}）` : 'Unknown'"
       :current-state="
-        deleteTarget ? `${deleteTarget.name} = ${deleteTarget.value ?? '（空）'} · 自定义参数` : 'Unknown'
+        deleteTarget
+          ? `${deleteTarget.name} = ${deleteTarget.value ?? t('system.emptyValue')} · ${t('system.customConfig')}`
+          : 'Unknown'
       "
-      impact="删除后消费方立即回落部署默认值（fail-closed）；不可撤销，需重建参数。"
+      :impact="t('system.deleteConfigImpact')"
       requires-reason
       requires-reauthentication
       @close="deleteTarget = null"

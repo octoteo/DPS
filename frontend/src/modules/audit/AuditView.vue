@@ -23,17 +23,17 @@ let requestGeneration = 0
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const firstItem = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
 const lastItem = computed(() => Math.min(page.value * pageSize, total.value))
-const columns: { key: Extract<keyof CommandAuditItem, string>; label: string }[] = [
-  { key: 'updatedAt', label: '更新时间' },
-  { key: 'commandType', label: 'Command' },
-  { key: 'state', label: '状态' },
-  { key: 'commandId', label: 'CommandId' },
-  { key: 'actorUserId', label: '操作者' },
-  { key: 'reason', label: '原因' },
-  { key: 'version', label: 'Version' },
-  { key: 'correlationId', label: 'CorrelationId' },
-  { key: 'failureCode', label: '失败代码' },
-]
+const columns = computed<{ key: Extract<keyof CommandAuditItem, string>; label: string }[]>(() => [
+  { key: 'updatedAt', label: t('audit.updatedAt') },
+  { key: 'commandType', label: t('audit.command') },
+  { key: 'state', label: t('audit.state') },
+  { key: 'commandId', label: t('audit.commandId') },
+  { key: 'actorUserId', label: t('audit.actor') },
+  { key: 'reason', label: t('audit.reason') },
+  { key: 'version', label: t('audit.version') },
+  { key: 'correlationId', label: t('audit.correlationId') },
+  { key: 'failureCode', label: t('audit.failureCode') },
+])
 
 onMounted(() => void loadPage(1))
 
@@ -49,7 +49,7 @@ async function loadPage(targetPage: number): Promise<void> {
     total.value = result.total
   } catch (cause) {
     if (generation !== requestGeneration) return
-    error.value = cause instanceof Error ? cause.message : 'Command 审计查询失败。'
+    error.value = cause instanceof Error ? cause.message : t('audit.queryFailed')
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
@@ -89,7 +89,7 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
         <span class="muted">{{ firstItem }}–{{ lastItem }} / {{ total }}</span>
       </header>
 
-      <div v-if="loading && rows.length === 0" class="empty-state">正在读取 Server Audit Read Model…</div>
+      <div v-if="loading && rows.length === 0" class="empty-state">{{ t('audit.loadingReason') }}</div>
       <div v-else-if="error" class="empty-state audit-error" role="alert">
         <div>
           <StatusTag tone="danger" label="Query Failed" />
@@ -97,7 +97,7 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
           <IndustrialButton @click="loadPage(page)">{{ t('common.retry') }}</IndustrialButton>
         </div>
       </div>
-      <div v-else-if="rows.length === 0" class="empty-state">当前没有 Command 审计记录。</div>
+      <div v-else-if="rows.length === 0" class="empty-state">{{ t('audit.empty') }}</div>
       <DataTable v-else :columns="columns" :rows="rows" row-key="commandId">
         <template #cell-updatedAt="{ row }">{{ formatTime(row.updatedAt) }}</template>
         <template #cell-state="{ row }">
@@ -116,18 +116,18 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
       <footer class="audit-pagination">
         <IndustrialButton
           :disabled="loading || page <= 1"
-          :disabled-reason="page <= 1 ? '已是第一页。' : '正在读取审计记录。'"
+          :disabled-reason="page <= 1 ? t('audit.firstPageReason') : t('audit.loadingReason')"
           @click="loadPage(page - 1)"
         >
-          上一页
+          {{ t('audit.prevPage') }}
         </IndustrialButton>
-        <span>第 {{ page }} / {{ totalPages }} 页</span>
+        <span>{{ t('audit.pageInfo', { page, total: totalPages }) }}</span>
         <IndustrialButton
           :disabled="loading || page >= totalPages"
-          :disabled-reason="page >= totalPages ? '已是最后一页。' : '正在读取审计记录。'"
+          :disabled-reason="page >= totalPages ? t('audit.lastPageReason') : t('audit.loadingReason')"
           @click="loadPage(page + 1)"
         >
-          下一页
+          {{ t('audit.nextPage') }}
         </IndustrialButton>
       </footer>
     </article>

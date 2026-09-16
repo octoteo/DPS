@@ -1,0 +1,232 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppServices } from '@/app/services'
+import { appServicesKey as servicesKey } from '@/app/service-key'
+import SettingsView from '@/modules/system/SettingsView.vue'
+import UsersView from '@/modules/system/UsersView.vue'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
+import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
+import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
+
+function makeConfig(overrides: Partial<SystemConfig> = {}): SystemConfig {
+  return {
+    code: 'test.custom.key',
+    name: '测试自定义参数',
+    value: '100',
+    groupCode: 'test',
+    isSystem: false,
+    orderNo: 10,
+    remark: '测试备注',
+    version: 1,
+    updatedBy: 'admin',
+    updatedAt: timestamp,
+    ...overrides,
+  }
+}
+
+function makeDeploymentSettings(): DeploymentSettings {
+  return {
+    transportMode: 'HttpLan',
+    sessionLifetimeMinutesDefault: 480,
+    runtimeQueueCapacity: 256,
+    executionQueueCapacity: 64,
+    outboxBatchSize: 128,
+    outboxPollIntervalMilliseconds: 50,
+    communicationDefaultTimeoutMs: 5000,
+    communicationReconnectMinMs: 1000,
+    communicationReconnectMaxMs: 30000,
+    persistenceBusyTimeoutSeconds: 5,
+    serverReleaseId: 'test-server-release',
+    hmiReleaseId: 'test-hmi-release',
+    apiContractVersion: '2.1.0',
+    realtimeContractVersion: '2.1.0',
+    siteConstraints: [],
+  }
+}
+
+describe('CQRS 错误管道解耦：命令终态失败不被后续投影查询冲刷', () => {
+  let pinia: ReturnType<typeof createPinia>
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    const session = useSessionStore()
+    session.replaceUser({
+      userId: 'admin-1',
+      userName: 'admin',
+      displayName: '管理员',
+      roles: ['Administrator'],
+      permissions: ['System.Read', 'System.Configure', 'System.Manage', 'User.Manage'],
+      requiresPasswordChange: false,
+      sessionLocked: false,
+      sessionExpiresAt: null,
+      recentReauthenticationUntil: '2099-01-01T00:05:00.000Z',
+    })
+    const runtime = useRuntimeStore()
+    runtime.clientState = 'Live'
+    runtime.bootstrap = makeBootstrap({ currentUser: session.user })
+    runtime.snapshot = makeSnapshot({ operatingMode: 'Manual', runtimeState: 'Maintenance' })
+  })
+
+  it('SettingsView: SystemConfig.Save 失败后，随后 loadConfigs 成功，命令失败信息依然稳固展示', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-fail-1',
+      correlationId: 'corr-fail-1',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-fail-1',
+      commandType: 'SystemConfig.Save',
+      state: 'Rejected',
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      correlationId: 'corr-fail-1',
+      failureCode: 'RecentReauthenticationRequired',
+      failureDetail: 'Session escalation expired',
+    })
+    const systemConfigs = vi.fn().mockResolvedValue(configs)
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    expect(dialog.exists()).toBe(true)
+
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-edit-reason')
+    }
+
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 验证命令已被执行，且 loadConfigs 被触发重载
+    expect(submit).toHaveBeenCalled()
+    expect(systemConfigs).toHaveBeenCalledTimes(2) // 初始化 1 次 + 命令完成后 1 次
+
+    // 关键断言：错误警报元素依然存在，且包含格式化后的错误码与详情，未被 loadConfigs 的成功清空！
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('RecentReauthenticationRequired')
+    expect(alert.text()).toContain('Session escalation expired')
+  })
+
+  it('UsersView: User.Disable 失败后，随后 loadUsers 成功，命令失败信息依然稳固展示', async () => {
+    const users = {
+      items: [
+        {
+          userId: 'u-target',
+          userName: 'target-operator',
+          displayName: '目标操作员',
+          roles: ['Operator'],
+          isDisabled: false,
+          requiresPasswordChange: false,
+          createdAt: timestamp,
+          lastLoginAt: null,
+          version: 2,
+        },
+      ],
+    }
+    const roles = { items: [], permissionCatalog: [] }
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-user-fail',
+      correlationId: 'corr-user-fail',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-user-fail',
+      commandType: 'User.Disable',
+      state: 'Failed',
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      correlationId: 'corr-user-fail',
+      failureCode: 'ConcurrencyConflict',
+      failureDetail: 'User version already updated',
+    })
+    const systemUsers = vi.fn().mockResolvedValue(users)
+
+    const services = {
+      query: {
+        systemUsers,
+        systemRoles: vi.fn().mockResolvedValue(roles),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(UsersView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 点击禁用按钮
+    const disableButton = wrapper
+      .findAll('.user-table tbody tr button')
+      .find((b) => b.text().includes('禁用'))
+    if (!disableButton) throw new Error('Disable button missing')
+    await disableButton.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    expect(dialog.exists()).toBe(true)
+
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-disable-reason')
+    }
+
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    expect(submit).toHaveBeenCalled()
+    expect(systemUsers).toHaveBeenCalledTimes(2)
+
+    // 关键断言：错误警报依然存在
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('ConcurrencyConflict')
+    expect(alert.text()).toContain('User version already updated')
+  })
+})

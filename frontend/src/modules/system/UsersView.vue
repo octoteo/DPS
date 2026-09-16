@@ -29,7 +29,9 @@ const roles = ref<SystemRoles | null>(null)
 const rolesUnavailable = ref<string | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const commandError = ref<string | null>(null)
+const queryError = ref<string | null>(null)
+const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const disableTarget = ref<SystemUser | null>(null)
 const resetTarget = ref<SystemUser | null>(null)
@@ -73,9 +75,9 @@ async function loadUsers(): Promise<void> {
     const projection = await services.query.systemUsers()
     if (generation !== requestGeneration) return
     users.value = projection
-    error.value = null
+    queryError.value = null
   } catch {
-    if (generation === requestGeneration) error.value = '用户投影查询失败，列表以最后投影为准'
+    if (generation === requestGeneration) queryError.value = t('system.queryFailedUsers')
   }
 }
 
@@ -90,9 +92,9 @@ async function loadRoles(): Promise<void> {
 }
 
 function disableReason(user: SystemUser): string | null {
-  if (user.isDisabled) return '该账号已禁用'
-  if (user.userId === session.user?.userId) return '当前管理员不能禁用自己'
-  if (submitting.value) return '禁用命令正在处理'
+  if (user.isDisabled) return t('system.disableUser')
+  if (user.userId === session.user?.userId) return t('system.currentAccount')
+  if (submitting.value) return t('system.userProcessing')
   return disableGate.value.disabledReason ?? null
 }
 
@@ -104,18 +106,16 @@ function createDisabledReason(): string | null {
 
 // 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
 function createFormBlockedReason(): string | null {
-  if (!createForm.userName.trim()) return '必须填写登录账号'
-  if (!createForm.displayName.trim()) return '必须填写显示名'
-  if (!createForm.temporaryPassword) return '必须设置临时密码'
-  if (createForm.temporaryPassword.length < 12)
-    return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  if (!createForm.userName.trim()) return t('system.mustFillUserName')
+  if (!createForm.displayName.trim()) return t('system.mustFillDisplayName')
+  if (!createForm.temporaryPassword) return t('system.mustFillTempPassword')
+  if (createForm.temporaryPassword.length < 12) return t('system.passwordHint')
   return null
 }
 
 function resetFormBlockedReason(): string | null {
-  if (resetTarget.value && !resetPassword.value) return '必须设置临时密码'
-  if (resetPassword.value && resetPassword.value.length < 12)
-    return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  if (resetTarget.value && !resetPassword.value) return t('system.mustFillTempPassword')
+  if (resetPassword.value && resetPassword.value.length < 12) return t('system.passwordHint')
   return null
 }
 
@@ -178,7 +178,7 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  commandError.value = null
   const generation = ++commandGeneration
   try {
     await services.auth.refreshAntiforgery()
@@ -195,12 +195,12 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = formatCommandFailure(command.value, currentLocale.value)
+      commandError.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadUsers()
   } catch (cause) {
     if (generation === commandGeneration) {
-      error.value =
+      commandError.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
@@ -342,11 +342,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="resetTarget !== null"
-      title="重置用户密码"
+      :title="t('system.resetPasswordTitle')"
       :target="resetTarget ? `${resetTarget.userName} / ${resetTarget.displayName}` : 'Unknown'"
-      :current-state="resetTarget ? `启用 · v${resetTarget.version}` : 'Unknown'"
-      impact="密码替换为临时密码并强制首登改密；目标账号全部活动会话立即撤销。"
-      default-reason="用户忘记密码重置临时凭证"
+      :current-state="resetTarget ? `${t('system.enableUser')} · v${resetTarget.version}` : 'Unknown'"
+      :impact="t('system.resetPasswordImpact')"
+      :default-reason="t('system.defaultReasonResetPassword')"
       :extra-blocked-reason="resetFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -354,38 +354,36 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitReset"
     >
       <label class="dialog-field">
-        <span>临时密码（用户首登后强制修改） <span class="required-star">*</span></span>
+        <span>{{ t('system.fieldTempPassword') }} <span class="required-star">*</span></span>
         <input
           v-model="resetPassword"
           type="password"
           autocomplete="new-password"
-          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+          :placeholder="t('system.passwordPlaceholder')"
         />
-        <small class="dialog-hint"
-          >⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small
-        >
+        <small class="dialog-hint">{{ t('system.passwordHint') }}</small>
       </label>
-      <p v-if="resetTarget && !resetPassword" class="dialog-hint">必须设置临时密码才能提交。</p>
+      <p v-if="resetTarget && !resetPassword" class="dialog-hint">{{ t('system.mustInputTempPassword') }}</p>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="assignTarget !== null"
-      title="指派用户角色"
+      :title="t('system.assignRolesTitle')"
       :target="assignTarget ? `${assignTarget.userName} / ${assignTarget.displayName}` : 'Unknown'"
       :current-state="
         assignTarget
-          ? `当前角色：${assignTarget.roles.join('、') || '无角色'} · v${assignTarget.version}`
+          ? `${t('system.currentRolesPrefix')}${assignTarget.roles.join('、') || t('system.noRoles')} · v${assignTarget.version}`
           : 'Unknown'
       "
-      impact="整体替换该用户的角色集；权限随下一次安全戳校验收敛，可能影响在线会话。"
-      default-reason="岗位职责变动调整角色权限"
+      :impact="t('system.assignRolesImpact')"
+      :default-reason="t('system.defaultReasonAssignRoles')"
       requires-reason
       requires-reauthentication
       @close="assignTarget = null"
       @confirm="submitAssign"
     >
       <fieldset class="dialog-field role-picker">
-        <legend>目标角色集（整体替换）</legend>
+        <legend>{{ t('system.targetRoleSet') }}</legend>
         <label v-for="roleName in roleCatalog" :key="roleName" class="role-option">
           <input v-model="assignSelection" type="checkbox" :value="roleName" />
           <span class="mono">{{ roleName }}</span>
@@ -395,13 +393,15 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="createOpen"
-      title="新增用户"
-      :target="createForm.userName || '新用户'"
+      :title="t('system.addUserTitle')"
+      :target="createForm.userName || t('system.newUserTarget')"
       :current-state="
-        createForm.roleNames.length > 0 ? `角色：${createForm.roleNames.join('、')}` : '无初始角色'
+        createForm.roleNames.length > 0
+          ? `${t('system.roles')}：${createForm.roleNames.join('、')}`
+          : t('system.noInitialRole')
       "
-      impact="创建账号并设置临时密码；用户首次登录必须修改密码。用户名创建后不可改名。"
-      default-reason="新增系统操作账号"
+      :impact="t('system.addUserImpact')"
+      :default-reason="t('system.defaultReasonAddUser')"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -409,37 +409,25 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>登录账号（不可改名） <span class="required-star">*</span></span>
-        <input
-          v-model="createForm.userName"
-          maxlength="64"
-          autocomplete="off"
-          placeholder="例如 operator_01"
-        />
+        <span>{{ t('system.fieldUserName') }} <span class="required-star">*</span></span>
+        <input v-model="createForm.userName" maxlength="64" autocomplete="off" placeholder="operator_01" />
       </label>
       <label class="dialog-field">
-        <span>显示名 <span class="required-star">*</span></span>
-        <input
-          v-model="createForm.displayName"
-          maxlength="64"
-          autocomplete="off"
-          placeholder="例如 产线操作员"
-        />
+        <span>{{ t('system.fieldDisplayName') }} <span class="required-star">*</span></span>
+        <input v-model="createForm.displayName" maxlength="64" autocomplete="off" placeholder="Operator" />
       </label>
       <label class="dialog-field">
-        <span>临时密码（首登强制修改） <span class="required-star">*</span></span>
+        <span>{{ t('system.fieldTempPassword') }} <span class="required-star">*</span></span>
         <input
           v-model="createForm.temporaryPassword"
           type="password"
           autocomplete="new-password"
-          placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
+          :placeholder="t('system.passwordPlaceholder')"
         />
-        <small class="dialog-hint"
-          >⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small
-        >
+        <small class="dialog-hint">{{ t('system.passwordHint') }}</small>
       </label>
       <fieldset class="dialog-field role-picker">
-        <legend>初始角色（可选）</legend>
+        <legend>{{ t('system.initialRoles') }}</legend>
         <label v-for="roleName in roleCatalog" :key="roleName" class="role-option">
           <input v-model="createForm.roleNames" type="checkbox" :value="roleName" />
           <span class="mono">{{ roleName }}</span>

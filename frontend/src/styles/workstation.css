@@ -523,8 +523,8 @@ html[data-theme='dark'] .nav-item.router-link-active {
   }
 }
 
-/* 1024px ~ 1279px 工控机/触控平板防溢出与关键操作保护 */
-@media (max-width: 1279px) {
+/* 1024px ~ 1365px 工控机/触控平板（含 1280 视口）防溢出与关键操作保护 */
+@media (max-width: 1365px) {
   .short-text {
     display: inline;
   }
