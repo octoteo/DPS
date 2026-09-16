@@ -8,6 +8,7 @@ import UsersView from '@/modules/system/UsersView.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
+import { ApplicationError } from '@/api/http-client'
 import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
 
 function makeConfig(overrides: Partial<SystemConfig> = {}): SystemConfig {
@@ -292,5 +293,125 @@ describe('CQRS 错误管道解耦：命令终态失败不被后续投影查询�
     expect(alertText).toContain('Unknown')
     expect(alertText).toContain('cmd-timeout-123')
     expect(alertText).toContain('请勿重复提交')
+  })
+
+  it('SettingsView: 提交阶段断网丢失回执，预生成的 commandId 被保全且状态进入 Unknown 警告不可重复提交', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    // 模拟在 submit 阶段网络中断或服务端未及时响应
+    const submit = vi.fn().mockRejectedValue(new Error('NetworkError: Failed to fetch receipt'))
+    const get = vi.fn()
+    const systemConfigs = vi.fn().mockResolvedValue(configs)
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗并提交
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-reason')
+    }
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 关键断言：决不能误判为 Failed，必须是 Unknown，必须提示“提交回执未确认”与“请勿重复提交”，且保留有 UUID
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    const alertText = alert.text()
+    expect(alertText).toContain('Unknown')
+    expect(alertText).toContain('提交回执未确认')
+    expect(alertText).toContain('请勿重复提交')
+    // 确保保留了生成的 commandId（包含标准的 UUID 模式）
+    expect(alertText).toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+  })
+
+  it('SettingsView: 前端安全门禁阻断（409 ApplicationError 明确拒绝），正确判定为拒绝受理并不误判为 Unknown', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    // 模拟服务端或前端门禁返回 409 明确拒绝
+    const submit = vi.fn().mockRejectedValue(
+      new ApplicationError({
+        type: 'about:blank',
+        title: 'Command 被 HMI 安全门禁阻断',
+        status: 409,
+        code: 'CommandGateRejected',
+        detail: 'Line is not in Maintenance mode.',
+        correlationId: 'client',
+      }),
+    )
+    const get = vi.fn()
+    const systemConfigs = vi.fn().mockResolvedValue(configs)
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗并提交
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-reason')
+    }
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 关键断言：此时明确拒绝受理，必须明确展示拒绝信息，决不能误判为 Unknown，也不提示不可重复提交
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    const alertText = alert.text()
+    expect(alertText).not.toContain('Unknown')
+    expect(alertText).not.toContain('请勿重复提交')
+    expect(alertText).toContain('CommandGateRejected')
+    expect(alertText).toContain('Line is not in Maintenance mode.')
   })
 })

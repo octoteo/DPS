@@ -9,6 +9,10 @@ import {
   formatDeviceFreshness,
   formatProblemCode,
   formatCommandFailure,
+  formatOperatingMode,
+  formatOperatingState,
+  formatRailClientState,
+  formatCommandUnknownOutcome,
 } from '@/utils/formatters'
 
 describe('formatters 领域术语与错误码格式化管道', () => {
@@ -153,6 +157,77 @@ describe('formatters 领域术语与错误码格式化管道', () => {
       expect(formatCommandFailure(rejectedCommand, 'en-US')).toBe(
         'User.Create Rejected: Gateway refused execution',
       )
+    })
+  })
+
+  describe('formatRailClientState 状态指示轨紧凑客户端连接状态', () => {
+    it('应精确映射契约 ClientRuntimeState 枚举（Offline、Stale 等）', () => {
+      expect(formatRailClientState('Offline', 'zh-CN')).toBe('离线')
+      expect(formatRailClientState('Offline', 'en-US')).toBe('Offline')
+      expect(formatRailClientState('Stale', 'zh-CN')).toBe('数据滞后')
+      expect(formatRailClientState('Stale', 'en-US')).toBe('Stale')
+      expect(formatRailClientState('Live', 'zh-CN')).toBe('在线')
+      expect(formatRailClientState('Live', 'en-US')).toBe('Live')
+      expect(formatRailClientState('VersionMismatch', 'zh-CN')).toBe('版本不兼容')
+      expect(formatRailClientState('VersionMismatch', 'en-US')).toBe('Version Mismatch')
+      expect(formatRailClientState(null, 'zh-CN')).toBe('离线')
+      expect(formatRailClientState(undefined, 'en-US')).toBe('Offline')
+    })
+  })
+
+  describe('formatOperatingMode 运行模式本地化', () => {
+    it('应覆盖契约 OperatingMode 枚举（Automatic, Manual, Unknown）', () => {
+      expect(formatOperatingMode('Automatic', 'zh-CN')).toBe('自动 (Automatic)')
+      expect(formatOperatingMode('Manual', 'zh-CN')).toBe('手动 (Manual)')
+      expect(formatOperatingMode('Unknown', 'zh-CN')).toBe('未知 (Unknown)')
+      expect(formatOperatingMode('Automatic', 'en-US')).toBe('Automatic')
+      expect(formatOperatingMode(null, 'zh-CN')).toBe('未知 (Unknown)')
+    })
+  })
+
+  describe('formatOperatingState 运行时状态本地化', () => {
+    it('应覆盖契约 RuntimeState 枚举（Initializing, Ready, Running, Paused, Recovery, Faulted, Maintenance, Stopping, Unknown）', () => {
+      expect(formatOperatingState('Initializing', 'zh-CN')).toBe('初始化中 (Initializing)')
+      expect(formatOperatingState('Ready', 'zh-CN')).toBe('就绪 (Ready)')
+      expect(formatOperatingState('Running', 'zh-CN')).toBe('运行中 (Running)')
+      expect(formatOperatingState('Paused', 'zh-CN')).toBe('暂停 (Paused)')
+      expect(formatOperatingState('Recovery', 'zh-CN')).toBe('恢复中 (Recovery)')
+      expect(formatOperatingState('Faulted', 'zh-CN')).toBe('故障 (Faulted)')
+      expect(formatOperatingState('Maintenance', 'zh-CN')).toBe('维护中 (Maintenance)')
+      expect(formatOperatingState('Stopping', 'zh-CN')).toBe('停止中 (Stopping)')
+      expect(formatOperatingState('Unknown', 'zh-CN')).toBe('未知 (Unknown)')
+      expect(formatOperatingState('Ready', 'en-US')).toBe('Ready')
+      expect(formatOperatingState(null, 'zh-CN')).toBe('未知 (Unknown)')
+    })
+  })
+
+  describe('formatCommandUnknownOutcome 未知结果双语告警', () => {
+    it('支持提交回执未确认场景（receipt-unconfirmed），保留 commandId 并警告不可重复提交', () => {
+      const zh = formatCommandUnknownOutcome('SystemConfig.Save', 'cmd-rec-1', 'zh-CN', 'receipt-unconfirmed')
+      expect(zh).toContain('SystemConfig.Save 已尝试提交（ID: cmd-rec-1）')
+      expect(zh).toContain('提交回执未确认')
+      expect(zh).toContain('未知 (Unknown)')
+      expect(zh).toContain('请勿重复提交')
+
+      const en = formatCommandUnknownOutcome('SystemConfig.Save', 'cmd-rec-1', 'en-US', 'receipt-unconfirmed')
+      expect(en).toContain('SystemConfig.Save submission attempted (ID: cmd-rec-1)')
+      expect(en).toContain('receipt confirmation was lost or timed out')
+      expect(en).toContain('Outcome is Unknown')
+      expect(en).toContain('Do not resubmit')
+    })
+
+    it('支持受理后对账超时场景（reconcile-timeout），保留 commandId 并警告不可重复提交', () => {
+      const zh = formatCommandUnknownOutcome('User.Disable', 'cmd-rec-2', 'zh-CN', 'reconcile-timeout')
+      expect(zh).toContain('User.Disable 已受理（ID: cmd-rec-2）')
+      expect(zh).toContain('状态对账超时/网络查询中断')
+      expect(zh).toContain('未知 (Unknown)')
+      expect(zh).toContain('请勿重复提交')
+
+      const en = formatCommandUnknownOutcome('User.Disable', 'cmd-rec-2', 'en-US', 'reconcile-timeout')
+      expect(en).toContain('User.Disable accepted (ID: cmd-rec-2)')
+      expect(en).toContain('reconciliation query timed out or failed')
+      expect(en).toContain('Outcome is Unknown')
+      expect(en).toContain('Do not resubmit')
     })
   })
 })

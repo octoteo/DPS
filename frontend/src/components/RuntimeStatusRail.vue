@@ -7,6 +7,12 @@ import type {
   DeviceHealth,
   RuntimeSnapshot,
 } from '@/contracts/runtime'
+import {
+  formatOperatingMode,
+  formatOperatingState,
+  formatRailClientState,
+  type SupportedLocale,
+} from '@/utils/formatters'
 
 type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
@@ -28,6 +34,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => (props.locale === 'en-US' ? 'en-US' : 'zh-CN'))
 
 const deviceSlots: DeviceSlot[] = [
   {
@@ -129,10 +136,12 @@ function statusIcon(tone: StatusTone): string {
       <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value"
-          >{{ t('rail.modePrefix') }} {{ snapshot?.operatingMode ?? t('rail.unknown') }}</strong
+          >{{ t('rail.modePrefix') }}
+          {{ formatOperatingMode(snapshot?.operatingMode, currentLocale) }}</strong
         >
         <strong class="runtime-rail__value"
-          >{{ t('rail.statePrefix') }} {{ snapshot?.runtimeState ?? t('rail.unknown') }}</strong
+          >{{ t('rail.statePrefix') }}
+          {{ formatOperatingState(snapshot?.runtimeState, currentLocale) }}</strong
         >
       </span>
     </div>
@@ -182,7 +191,7 @@ function statusIcon(tone: StatusTone): string {
       <span class="runtime-rail__label">{{ t('rail.signalr') }}</span>
       <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
         <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>
-        {{ clientState }}
+        {{ formatRailClientState(clientState, currentLocale) }}
       </strong>
     </div>
 

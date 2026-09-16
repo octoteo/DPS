@@ -387,7 +387,7 @@ export function formatCommandFailure(
 }
 
 /**
- * 运行模式本地化 (Automatic / Manual / SemiAuto / Maintenance)
+ * 运行模式本地化 (Automatic / Manual / SemiAuto / Maintenance / Unknown)
  */
 export function formatOperatingMode(
   mode: string | null | undefined,
@@ -404,13 +404,15 @@ export function formatOperatingMode(
       return '半自动 (SemiAuto)'
     case 'Maintenance':
       return '维护 (Maintenance)'
+    case 'Unknown':
+      return '未知 (Unknown)'
     default:
       return mode
   }
 }
 
 /**
- * 运行时状态本地化 (Ready / Running / Paused / Faulted / Maintenance)
+ * 运行时状态本地化 (Initializing / Ready / Running / Paused / Recovery / Faulted / Maintenance / Stopping / Unknown)
  */
 export function formatOperatingState(
   state: string | null | undefined,
@@ -419,16 +421,24 @@ export function formatOperatingState(
   if (!state) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
   if (locale === 'en-US') return state
   switch (state) {
+    case 'Initializing':
+      return '初始化中 (Initializing)'
     case 'Ready':
       return '就绪 (Ready)'
     case 'Running':
       return '运行中 (Running)'
     case 'Paused':
       return '暂停 (Paused)'
+    case 'Recovery':
+      return '恢复中 (Recovery)'
     case 'Faulted':
       return '故障 (Faulted)'
     case 'Maintenance':
       return '维护中 (Maintenance)'
+    case 'Stopping':
+      return '停止中 (Stopping)'
+    case 'Unknown':
+      return '未知 (Unknown)'
     default:
       return state
   }
@@ -436,12 +446,13 @@ export function formatOperatingState(
 
 /**
  * 状态指示轨紧凑客户端连接状态（专为 80~100px 窄单元格设计，不带长括号后缀）
+ * 对齐契约 ClientRuntimeState: Bootstrapping | Live | Stale | Reconnecting | Resyncing | Offline | VersionMismatch
  */
 export function formatRailClientState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '离线' : 'Disconnected'
+  if (!state) return locale === 'zh-CN' ? '离线' : 'Offline'
   if (locale === 'en-US') {
     return state === 'VersionMismatch' ? 'Version Mismatch' : state
   }
@@ -454,10 +465,15 @@ export function formatRailClientState(
       return '重连中'
     case 'Bootstrapping':
       return '引导中'
-    case 'Degraded':
-      return '降级'
+    case 'Stale':
+      return '数据滞后'
+    case 'Offline':
+      return '离线'
     case 'VersionMismatch':
       return '版本不兼容'
+    // 兼容历史或异常降级分支
+    case 'Degraded':
+      return '降级'
     case 'Disconnected':
       return '离线'
     default:
@@ -465,17 +481,26 @@ export function formatRailClientState(
   }
 }
 
+export type UnknownOutcomeReason = 'receipt-unconfirmed' | 'reconcile-timeout'
+
 /**
- * 格式化命令已受理但查询超时/网络中断导致的 Unknown 结果提示
+ * 格式化命令已尝试发送但回执丢失，或已受理但查询超时/网络中断导致的 Unknown 结果提示
  * 遵循主 PRD 第 40 行与 SAD 架构不变量：明确保留 Command ID，严禁归为 Failed，警告不可重复提交并指引人工对账。
  */
 export function formatCommandUnknownOutcome(
   commandType: string,
   commandId: string,
   locale: SupportedLocale = 'zh-CN',
+  reason: UnknownOutcomeReason = 'reconcile-timeout',
 ): string {
   if (locale === 'en-US') {
+    if (reason === 'receipt-unconfirmed') {
+      return `${commandType} submission attempted (ID: ${commandId}), but receipt confirmation was lost or timed out. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`
+    }
     return `${commandType} accepted (ID: ${commandId}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`
+  }
+  if (reason === 'receipt-unconfirmed') {
+    return `${commandType} 已尝试提交（ID: ${commandId}），但提交回执未确认（网络中断或服务无响应）。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
   }
   return `${commandType} 已受理（ID: ${commandId}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
 }

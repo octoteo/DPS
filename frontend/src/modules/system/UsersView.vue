@@ -181,13 +181,17 @@ async function runCommand(
   submitting.value = true
   commandError.value = null
   const generation = ++commandGeneration
-  let acceptedCommandId: string | null = null
+  const initialCommandId = crypto.randomUUID()
+  let trackingCommandId: string = initialCommandId
+  let sendAttempted = false
+  let accepted = false
   try {
     await services.auth.refreshAntiforgery()
+    sendAttempted = true
     const receipt = await services.commands.submit(
       commandType,
       {
-        commandId: crypto.randomUUID(),
+        commandId: initialCommandId,
         reason: options.reason,
         ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }),
         clientTimestamp: new Date().toISOString(),
@@ -195,7 +199,8 @@ async function runCommand(
       },
       { targetStateEvidence: true },
     )
-    acceptedCommandId = receipt.commandId
+    accepted = true
+    trackingCommandId = receipt.commandId
     command.value = {
       commandId: receipt.commandId,
       commandType,
@@ -215,29 +220,48 @@ async function runCommand(
     await loadUsers()
   } catch (cause) {
     if (generation === commandGeneration) {
-      if (acceptedCommandId) {
-        // 命令已经获得受理 (Accepted)，但在 reconcile 轮询中抛出超时或网络异常
-        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed，必须显式保持 Unknown 终态并保留 commandId
-        command.value = {
-          ...(command.value ?? {
-            commandId: acceptedCommandId,
-            commandType,
-            version: 1,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            correlationId: acceptedCommandId,
-            failureCode: null,
-            failureDetail: null,
-          }),
-          state: 'Unknown',
-        }
-        commandError.value = formatCommandUnknownOutcome(commandType, acceptedCommandId, currentLocale.value)
-      } else {
-        // 提交前或提交调用本身失败（未受理）
+      // 区分：确定未发送 / 服务端明确拒绝 VS 请求已尝试发送、结果无法确认 (Unknown)
+      // 确定未发送：本地校验未过、refreshAntiforgery 失败（sendAttempted 为 false）；
+      // 明确拒绝：服务端返回确定性 4xx 错误（排除 408 请求超时）或前端门禁拦截
+      const isDefinitiveRejection =
+        !sendAttempted ||
+        (cause instanceof ApplicationError &&
+          cause.problem.status >= 400 &&
+          cause.problem.status < 500 &&
+          cause.problem.status !== 408)
+
+      if (isDefinitiveRejection) {
+        // 确定未发送或服务端明确返回 4xx 拒绝受理
         commandError.value =
           cause instanceof ApplicationError
             ? formatProblemCode(cause.problem, currentLocale.value)
             : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+      } else {
+        // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
+        // 或命令已获得受理但在后续对账查询中超时或网络中断。
+        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed 或未受理，必须显式保持 Unknown 终态并保留 commandId，警告不可重复提交并指引人工对账。
+        command.value = {
+          commandId: trackingCommandId,
+          commandType,
+          version: command.value?.commandId === trackingCommandId ? command.value.version : 1,
+          createdAt:
+            command.value?.commandId === trackingCommandId
+              ? command.value.createdAt
+              : new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          correlationId:
+            command.value?.commandId === trackingCommandId ? command.value.correlationId : trackingCommandId,
+          failureCode: null,
+          failureDetail: null,
+          state: 'Unknown',
+        }
+        const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
+        commandError.value = formatCommandUnknownOutcome(
+          commandType,
+          trackingCommandId,
+          currentLocale.value,
+          unknownReason,
+        )
       }
     }
   } finally {
