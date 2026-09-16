@@ -82,7 +82,7 @@
    彻底解耦高危写命令与随后的后台读刷新（`loadConfigs`/`loadUsers`/`loadRoles`/`load`）：写命令达成终态（Completed/Failed/Unknown）后，后台列表刷新独立包裹在内部 `try...catch` 中，读刷新遇到故障时仅设置 `queryError`，绝不外溢或反向污染写状态机的终态。
 8. **状态指示轨紧凑格式化、Store 真实状态注入与中英双全量 E2E 验证 (Astra 审查 P2 深度闭环)**：
    针对 1024px 视口下状态轨第一格（分配宽度仅 ~97px）此前因带有长英文全称括号（`状态 维护中 (Maintenance)` 宽达 113px）导致的截断问题，专门引入 `formatRailOperatingMode` 与 `formatRailOperatingState` 紧凑纯中/英格式化器（中文仅 2~4 字符，宽度降至 ~48-56px，余量高达 40px+），同时在父元素绑定 `:title="modeStateTitle"` 完整保全中英对照与技术全称；
-   彻底废弃生硬的 DOM textContent 篡改方式，重构 Playwright 端到端测试与组件测试：在开发测试模式下通过 Runtime Store 真实注入合法契约状态（Maintenance / Initializing / VersionMismatch），强断言目标元素存在、实际文本严格由格式化器计算输出，再精确测量裁切（`scrollWidth <= clientWidth + 1`），并在业务交互前恢复通信状态，实现全语言 100% 真实端到端防护。
+   彻底废弃生硬的 DOM textContent 篡改方式，重构 Playwright 端到端测试与组件测试：在开发测试模式下通过 Runtime Store 真实注入合法契约状态（Maintenance / Initializing / VersionMismatch）；注入与导轨槽位精准匹配的 PLC/Robot 完整设备数据，真实呈现最长状态组合（`· Uncertain/Unknown`）与长工程版本号（`S 0.1.0-engineering-build`），先强断言目标元素实际渲染注入值，再精确测量裁切（`scrollWidth <= clientWidth + 1`），并在业务交互前恢复通信与发布状态，实现全语言 100% 真实端到端防护。
 
 ---
 

@@ -31,7 +31,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     })
     expect(truncatedZhElements).toEqual([])
 
-    // 1. 中文模式：通过 Runtime Store 真实注入合法极端状态（OperatingMode: Automatic, RuntimeState: Maintenance, ClientState: VersionMismatch）
+    // 1. 中文模式：通过 Runtime Store 真实注入合法极端状态（OperatingMode: Automatic, RuntimeState: Maintenance, ClientState: VersionMismatch, PLC 异常质量/新鲜度, 长工程版本号）
     await page.evaluate(() => {
       const store = (
         window as unknown as {
@@ -44,25 +44,68 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
                 runtimeState: string
                 quality: string
                 freshness: string
+                sourceTimestamp: string | null
+                receivedAt: string | null
+                connectionEpoch: number
+                version: number
+                disabledReason: string | null
               }>
+            } | null
+            bootstrap: {
+              serverReleaseId: string
             } | null
             clientState: string
           }
         }
       ).__dps_runtime_store__
       if (!store) throw new Error('__dps_runtime_store__ 未在 window 上挂载')
-      if (store.snapshot) {
-        store.snapshot.operatingMode = 'Automatic'
-        store.snapshot.runtimeState = 'Maintenance'
-        if (store.snapshot.devices && store.snapshot.devices[0]) {
-          store.snapshot.devices[0].quality = 'Uncertain'
-          store.snapshot.devices[0].freshness = 'Aging'
-        }
-      }
+      if (!store.snapshot) throw new Error('store.snapshot 不能为空')
+      if (!store.bootstrap) throw new Error('store.bootstrap 不能为空')
+
+      store.snapshot.operatingMode = 'Automatic'
+      store.snapshot.runtimeState = 'Maintenance'
+      store.bootstrap.serverReleaseId = '0.1.0-engineering-build'
+
+      const nowIso = new Date().toISOString()
+      store.snapshot.devices = [
+        {
+          deviceId: 'PLC-MAIN',
+          runtimeState: 'Running',
+          quality: 'Uncertain',
+          freshness: 'Unknown',
+          sourceTimestamp: nowIso,
+          receivedAt: nowIso,
+          connectionEpoch: 1,
+          version: 1,
+          disabledReason: null,
+        },
+        {
+          deviceId: 'ROBOT-01',
+          runtimeState: 'Maintenance',
+          quality: 'Good',
+          freshness: 'Fresh',
+          sourceTimestamp: nowIso,
+          receivedAt: nowIso,
+          connectionEpoch: 1,
+          version: 1,
+          disabledReason: null,
+        },
+        {
+          deviceId: 'ROBOT-02',
+          runtimeState: 'Ready',
+          quality: 'Good',
+          freshness: 'Fresh',
+          sourceTimestamp: nowIso,
+          receivedAt: nowIso,
+          connectionEpoch: 1,
+          version: 1,
+          disabledReason: null,
+        },
+      ]
       store.clientState = 'VersionMismatch'
     })
 
-    // 强断言：目标 DOM 必须存在，且实际文本必须严格由格式化器计算输出（断言目标存在、实际文本正确）
+    // 强断言：目标 DOM 必须存在，且实际文本必须严格由格式化器与 Store 真实计算输出
     const modeCell = page.locator('.runtime-rail__cell--mode')
     await expect(modeCell).toBeVisible()
     await expect(modeCell.locator('.runtime-rail__value').nth(0)).toHaveText('模式 自动')
@@ -72,6 +115,16 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     const commCell = page.locator('.runtime-rail__cell--comm')
     await expect(commCell).toBeVisible()
     await expect(commCell.locator('strong')).toHaveText('▲ 版本不兼容')
+
+    // 强断言：设备单元格与 Release 单元格实际出现注入值（先断言目标元素实际出现 Uncertain/Unknown 与长版本号，再检查裁切）
+    const plcCell = page.locator('.runtime-rail__cell--device').filter({ hasText: 'PLC' })
+    await expect(plcCell).toBeVisible()
+    await expect(plcCell.locator('.runtime-rail__value').nth(0)).toContainText('Running')
+    await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
+
+    const releaseCell = page.locator('.runtime-rail__cell--release')
+    await expect(releaseCell).toBeVisible()
+    await expect(releaseCell.locator('.runtime-rail__value').nth(0)).toHaveText('S 0.1.0-engineering-build')
 
     // 真实防截断扫描：在中文注入极端合法状态后，断言状态轨全量单元格 scrollWidth <= clientWidth + 1
     const extremeZhTruncatedElements = await page.evaluate(() => {
@@ -105,6 +158,12 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(modeCell.locator('.runtime-rail__value').nth(1)).toHaveText('State Maintenance')
     await expect(modeCell).toHaveAttribute('title', 'Mode: Automatic · State: Maintenance')
     await expect(commCell.locator('strong')).toHaveText('▲ Version Mismatch')
+
+    // 强断言：英文模式下设备与 Release 同样由 Store 持续驱动生效
+    await expect(plcCell).toBeVisible()
+    await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
+    await expect(releaseCell).toBeVisible()
+    await expect(releaseCell.locator('.runtime-rail__value').nth(0)).toHaveText('S 0.1.0-engineering-build')
 
     // 3. 验证顶部栏关键操作在 1024 视口内完全可见且未被溢出裁切
     const lockBtn = page.locator('button.tactile-btn--lock')
@@ -161,15 +220,21 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     })
     expect(extremeEnTruncatedElements).toEqual([])
 
-    // 7. 恢复 clientState 为 Live，使安全门禁解除以继续业务页面交互验证
+    // 7. 恢复 clientState 为 Live，并恢复 serverReleaseId，使安全门禁解除以继续业务页面交互验证
     await page.evaluate(() => {
       const store = (
         window as unknown as {
-          __dps_runtime_store__?: { clientState: string }
+          __dps_runtime_store__?: {
+            clientState: string
+            bootstrap?: { serverReleaseId: string } | null
+          }
         }
       ).__dps_runtime_store__
       if (store) {
         store.clientState = 'Live'
+        if (store.bootstrap) {
+          store.bootstrap.serverReleaseId = '0.1.0'
+        }
       }
     })
 
