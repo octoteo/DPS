@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n } from '@/i18n'
 import DataTable from '@/components/DataTable.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandAuditItem } from '@/contracts/audit'
+import { formatCommandState, toSupportedLocale, type SupportedLocale } from '@/utils/formatters'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
+
 const rows = ref<CommandAuditItem[]>([])
 const page = ref(1)
 const pageSize = 50
@@ -68,12 +73,12 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
   <div class="page">
     <header class="page-head">
       <div>
-        <h1>Command 审计</h1>
-        <p>生产命令的只读生命周期记录 · Server 分页 · 不展示 Payload 与原始设备失败详情</p>
+        <h1>{{ t('system.auditTitle') }}</h1>
+        <p>{{ t('system.auditSubtitle') }}</p>
       </div>
       <div class="page-actions">
         <StatusTag tone="info" label="Audit.Read" />
-        <IndustrialButton :busy="loading" @click="loadPage(page)">刷新</IndustrialButton>
+        <IndustrialButton :busy="loading" @click="loadPage(page)">{{ t('common.refresh') }}</IndustrialButton>
       </div>
     </header>
 
@@ -89,14 +94,14 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
         <div>
           <StatusTag tone="danger" label="Query Failed" />
           <p>{{ error }}</p>
-          <IndustrialButton @click="loadPage(page)">重试</IndustrialButton>
+          <IndustrialButton @click="loadPage(page)">{{ t('common.retry') }}</IndustrialButton>
         </div>
       </div>
       <div v-else-if="rows.length === 0" class="empty-state">当前没有 Command 审计记录。</div>
       <DataTable v-else :columns="columns" :rows="rows" row-key="commandId">
         <template #cell-updatedAt="{ row }">{{ formatTime(row.updatedAt) }}</template>
         <template #cell-state="{ row }">
-          <StatusTag :tone="stateTone(row.state)" :label="row.state" />
+          <StatusTag :tone="stateTone(row.state)" :label="formatCommandState(row.state, currentLocale)" />
         </template>
         <template #cell-commandId="{ row }">
           <code class="audit-id" :title="row.commandId">{{ row.commandId }}</code>

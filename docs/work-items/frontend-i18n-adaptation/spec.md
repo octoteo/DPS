@@ -1,0 +1,88 @@
+# Work Item: DPS 前端本地化规范、业务域 i18n 联动与低分辨率自适应 (frontend-i18n-adaptation)
+
+## 1. 目标与范围边界 (Goals & Boundary)
+
+### 1.1 核心目标
+结合 DPS 工业上位机设计语言（触控友好、高对比度、呼吸灯、状态指示轨、工业胶囊切片），解决当前前端存在的以下核心问题：
+1. **统一领域术语格式化层**：构建强类型格式化工具库 `formatters.ts`，消除硬编码和脑补翻译，保持“工业中文 (ContractCode)”在 UI 中的清晰表达。
+2. **动态错误码映射管道**：实现 ProblemCode 与命令失败原因的双语本地化与保真展示（`[本地化简述]：服务器原始详情 (ProblemCode)`），绝不吞掉后端机器代码与诊断细节。
+3. **i18n 命名空间与双语字典架构**：结构化重构 `i18n/index.ts`，建立 `common`、`runtime`、`system`、`error`、`audit`、`units` 命名空间，实现无刷新即时语言切换。
+4. **低分辨率防截断弹性自适应 (1024×768 基线)**：解耦 `RuntimeStatusRail.vue` 的 `1180px` 硬编码宽度，在 1024px ~ 1279px 小屏触控平板/工控机下保证核心单元格优先展示与无溢出，弹窗增加视口高度限制与纵向滚动。
+5. **系统管理业务域与核心交互容器全量覆盖**：
+   - 核心外壳：`WorkstationLayout.vue`、`RuntimeStatusRail.vue`、`HighRiskConfirmDialog.vue`、`LoginView.vue`
+   - 系统管理 6 大视图：`SystemPageView.vue`、`UsersView.vue`、`RolesView.vue`、`CapabilitiesView.vue`、`SettingsView.vue`、`AuditView.vue`
+
+### 1.2 非本期目标 (Non-Goals)
+- 物料（Materials）、配方（Recipes）、托盘（Pallets）、批次（Batches）、设备通信（Devices）、报警中心（Alarms）、报表（Reports）等制造业务页面的**内部深层业务表单**不在本期逐个重写，留待各业务域专项迭代（本期建立其顶级导航与字典支持）。
+
+---
+
+## 2. 关键业务术语规范与第一性原理对齐
+
+严格对齐 PRD、SAD 与领域模型（`PackagingCapabilityProfile.cs`、`ProductionContracts.cs`），剔除脑补语义：
+
+| 契约原始枚举 / Code | 本地化规范工业中文 (`zh-CN`) | 国际化规范工业英文 (`en-US`) | 语义校准说明与第一性原理依据 |
+|---|---|---|---|
+| `NormalizedHorizontalSides` | **水平边长短归一** (`NormalizedHorizontalSides`) | **Normalized Horizontal Sides** | 仅代表尺寸判定时取长宽 max/min 比对，不代表设备或配方支持物理旋转。 |
+| `AxisLocked` | **长宽轴向固定** (`AxisLocked`) | **Axis-Locked** | 严格区分绝对长度与绝对宽度，定向入料。 |
+| `Unknown` (Command State) | **结果未知** (`Unknown`) | **Outcome Unknown** | 遵循主 PRD 第 40 行，代表命令已派发但远端结果未明，需人工对账 (Reconcile)。 |
+| `Unknown` (Device/Channel) | **状态未知** (`Unknown`) | **Status Unknown** | 通讯通道或设备实况无法读取。 |
+| `Mechanical` | **机械极限** (`Mechanical`) | **Mechanical Limit** | 产线硬件物理尺寸硬极限。 |
+| `Operational` | **运行工艺包络** (`Operational`) | **Operational Envelope** | 当前许可投产的安全工艺范围。 |
+| `Draft` | **草稿** (`Draft`) | **Draft** | 编辑中未生效版本。 |
+| `Active` | **已生效** (`Active`) | **Active** | 正在运行生效的不可变快照。 |
+| `Superseded` | **已废弃** (`Superseded`) | **Superseded** | 被新版本替代的历史快照。 |
+| `User Projection` | **用户列表** | **System Users** | CQRS 技术外溢词清洗为自然工业概念。 |
+
+---
+
+## 3. 拟变更文件清单
+
+### 3.1 基础设施与字典
+- `frontend/src/utils/formatters.ts` (新建)
+- `frontend/src/i18n/index.ts` (修改)
+
+### 3.2 共享容器与根布局
+- `frontend/src/components/RuntimeStatusRail.vue` (修改)
+- `frontend/src/layouts/WorkstationLayout.vue` (修改)
+- `frontend/src/components/HighRiskConfirmDialog.vue` (修改)
+- `frontend/src/modules/auth/LoginView.vue` (修改)
+
+### 3.3 系统管理业务域视图
+- `frontend/src/modules/system/SystemPageView.vue` (修改)
+- `frontend/src/modules/system/UsersView.vue` (修改)
+- `frontend/src/modules/system/RolesView.vue` (修改)
+- `frontend/src/modules/system/CapabilitiesView.vue` (修改)
+- `frontend/src/modules/system/SettingsView.vue` (修改)
+- `frontend/src/modules/audit/AuditView.vue` (修改)
+
+### 3.4 自动化测试套件
+- `frontend/tests/unit/formatters.spec.ts` (新建：覆盖全部领域枚举、运行模式、能力维度策略、已知与未知 ProblemCode 的中英双语保真映射)
+- `frontend/tests/component/runtime-status-rail-responsive.spec.ts` (新建：验证 1024px 视口下状态导轨流式自适应、无截断、核心单元格触控面积)
+- `frontend/tests/setup.ts` (修改：配置全局测试插件注入，保障单测环境与运行时环境双重健壮)
+- **既有测试契约保持 100% 向后兼容**：保留关键工业标记（如“原子权限目录”），现有 31 个测试文件 128 个测试全部无侵入通过。
+
+### 3.5 关键工程决策沉淀
+1. **单测防御性 i18n 机制 (`useSafeI18n`)**：
+   原生 `useI18n()` 强依赖 `app.use(i18n)` 注入，在孤立组件测试中易因未挂载上下文而抛出致命异常。本期在 `i18n/index.ts` 抽象并导出 `useSafeI18n()`，遇到未挂载上下文时自动回退至内部安全的静态代理字典（优雅降级输出 key 或默认中文）；配合 `tests/setup.ts` 的全局注入，形成双层安全网。
+2. **TypeScript 严格模式与 ESLint 规范收敛 (`toSupportedLocale`)**：
+   通过纯函数 `toSupportedLocale(locale: string | null | undefined): SupportedLocale` 统一收敛 Locale 规范化，消除组件内的强转断言与 ESLint `no-unnecessary-condition` 警告。
+3. **事实保真错误展示管道**：
+   严格落实 `[本地化简述]：服务器原始详情 (ProblemCode)` 格式，发生错误时保证排障线索完整可见，既提升工业现场交互可读性，又严禁吞掉底层事实。
+
+---
+
+## 4. 验证策略 (Canonical Verification)
+
+1. 前端代码质量与规范检查：
+   - `pnpm --dir frontend format:check`
+   - `pnpm --dir frontend lint`
+   - `pnpm --dir frontend lint:style`
+   - `pnpm --dir frontend typecheck`
+2. 前端全套流水线验证：
+   `powershell -NoProfile -File ./eng/verify-frontend.ps1 -Mode Full`
+3. Work Item Canonical Verify & Evidence 捕获：
+   `powershell -NoProfile -File ./eng/evidence.ps1 -WorkItemId frontend-i18n-adaptation -Profile Full`
+4. 交互与分辨率专项验收：
+   - 1024×768 视口下状态导轨无横向滚动条、无截断、触控单元格完整可辨；
+   - 切换【中 / EN】后所有系统管理页面、状态导轨及弹窗内容纯净即时切换。

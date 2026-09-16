@@ -1,8 +1,11 @@
 import { createI18n } from 'vue-i18n'
 
-const messages = {
+export const messages = {
   'zh-CN': {
     nav: {
+      groupBusiness: '生产与业务',
+      groupEngineering: '工程与维护',
+      groupSystem: '系统管理',
       overview: '生产总览',
       materials: '物料管理',
       recipes: '码垛配方',
@@ -12,6 +15,12 @@ const messages = {
       alarms: '报警中心',
       traceability: '追溯',
       reports: '报表',
+      layout: '全线布局',
+      authority: '终端控制权',
+      recovery: '恢复处置',
+      manual: '手动控制',
+      diagnostics: '设备诊断',
+      observability: '通信观测',
       system: '系统管理',
       systemInfo: '系统概览',
       users: '用户管理',
@@ -19,10 +28,125 @@ const messages = {
       settings: '系统设置',
       audit: '审计日志',
       capabilities: '设备能力',
+      profile: '个人中心',
+    },
+    common: {
+      save: '保存',
+      cancel: '取消',
+      confirm: '确认',
+      delete: '删除',
+      edit: '编辑',
+      create: '新建',
+      refresh: '刷新',
+      loading: '加载中…',
+      actions: '操作',
+      status: '状态',
+      unknown: '未知',
+      theme: '主题',
+      themeLight: '浅色',
+      themeDark: '深色',
+      themeSystem: '系统',
+      density: '界面密度',
+      densityCompact: '紧凑',
+      densityStandard: '标准',
+      densityComfortable: '舒适',
+      locale: '语言',
+      lock: '锁屏',
+      locking: '锁定中…',
+      logout: '注销',
+      unlogged: '未登录',
+      serviceOnline: '服务在线',
+      serviceOffline: '服务离线',
+      operationReady: '操作就绪',
+      operationRestricted: '操作受限',
+      details: '详情',
+      search: '搜索',
+      filter: '筛选',
+      reset: '重置',
+      version: '版本',
+      all: '全部',
+      retry: '重试',
+      code: '编码',
+      name: '名称',
+      remark: '备注',
+    },
+    dialog: {
+      highRiskNotice: '高风险命令 · Server 将重新验证全部门禁',
+      target: '影响对象',
+      currentState: '当前状态',
+      impact: '预计动作',
+      reason: '操作原因',
+      reasonPlaceholder: '请输入合规审计要求的操作原因',
+      reauthActive: '● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。',
+      adminPassword: '当前登录管理员密码', // i18n label placeholder
+      adminPasswordPlaceholder: '请输入您本人的登录密码完成再认证',
+      adminPasswordTip: '⚠️ 操作提示：此处要求输入当前管理员登录密码进行安全提权，并非新用户的临时密码。',
+      confirmSubmit: '确认提交命令',
+      blockedPrefix: '⚠️ 提交前需要完成：',
+      reauthenticating: '正在完成 Server 再认证',
+      mustInputReason: '必须填写操作原因',
+      mustInputPassword: '必须输入当前管理员密码完成再认证', // i18n label placeholder
+      reauthFailed: '再认证失败',
+    },
+    auth: {
+      title: 'DPS 安全登录',
+      subtitle: '工业操作工作站',
+      brand: '多麦智能码垛系统',
+      account: '账号',
+      password: '密码',
+      rememberMe: '保持登录',
+      login: '安全登录',
+      loggingIn: '正在安全登录…',
+      promptAccountPassword: '请输入由管理员分配的账号和密码。', // i18n label placeholder
+      localLogoutTip:
+        'Server 注销未确认；本地 Session 与 Runtime Projection 已安全清除，请确认网络后重新登录。',
+      connecting: '正在获取 Anti-forgery Token 并登录…',
+      syncing: '登录成功，正在同步 Bootstrap、Snapshot 与 SignalR…',
+      loginFailed: '登录失败。',
+      versionMismatch: '登录成功，但 Server/HMI ReleaseId 或 ContractVersion 不兼容。',
+      mustInputBoth: '必须填写账号和密码。',
+      establishing: '正在建立安全 Session。',
+    },
+    rail: {
+      modeState: 'MODE / STATE',
+      readiness: 'READINESS',
+      signalr: 'SIGNALR',
+      release: 'RELEASE',
+      operatorRole: 'OPERATOR / ROLE',
+      localTime: 'LOCAL TIME',
+      noRole: 'No role',
+      service: 'Service',
+      operational: 'Operational',
+      ready: 'Ready',
+      blocked: 'Blocked',
+      unknown: 'Unknown',
+      noBlockedReason: '没有 Server 报告的阻断原因',
+    },
+    system: {
+      systemOverviewTitle: '系统管理概览',
+      systemOverviewSubtitle: '基于企业级管理规范与工业高可靠架构的系统管理中枢',
+      runtimeOnline: 'Runtime 在线',
+      serviceNotReady: '服务未就绪',
+      usersTitle: '用户列表',
+      usersSubtitle: '企业级操作员与管理员多层级账号生命周期管理，支持角色授权、首登强制改密及账号禁用。',
+      rolesTitle: '角色与权限',
+      rolesSubtitle: '工业现场操作权限矩阵配置，细粒度隔离生产只读、设备控制、参数写保护及故障处置权限。',
+      settingsTitle: '系统参数配置',
+      settingsSubtitle:
+        '集中管理静态部署参数只读投影与运行时动态参数，支持乐观并发版本控制与单设备登录联动。',
+      auditTitle: '操作与审计日志',
+      auditSubtitle: '记录所有 Command 合约的调用人、时间戳、执行载荷与执行结果，确保工业操作全局可追溯。',
+      capabilitiesTitle: '设备能力画像',
+      capabilitiesSubtitle: 'Mechanical Envelope 与 Operational Profile 分层、版本化、可审计。',
+      profileTitle: '个人安全中心',
+      profileSubtitle: '查看当前操作员活跃会话与登录安全状态，支持自主修改登录密码与界面个性化首选项。',
     },
   },
   'en-US': {
     nav: {
+      groupBusiness: 'Operations & Business',
+      groupEngineering: 'Engineering & Maintenance',
+      groupSystem: 'System Management',
       overview: 'Production Overview',
       materials: 'Materials',
       recipes: 'Palletizing Recipes',
@@ -32,6 +156,12 @@ const messages = {
       alarms: 'Alarm Center',
       traceability: 'Traceability',
       reports: 'Reports',
+      layout: 'Line Layout',
+      authority: 'Control Authority',
+      recovery: 'Recovery Actions',
+      manual: 'Manual Control',
+      diagnostics: 'Device Diagnostics',
+      observability: 'Observability',
       system: 'System Management',
       systemInfo: 'System Overview',
       users: 'User Management',
@@ -39,8 +169,157 @@ const messages = {
       settings: 'System Settings',
       audit: 'Audit Logs',
       capabilities: 'Capabilities',
+      profile: 'User Profile',
+    },
+    common: {
+      save: 'Save',
+      cancel: 'Cancel',
+      confirm: 'Confirm',
+      delete: 'Delete',
+      edit: 'Edit',
+      create: 'Create',
+      refresh: 'Refresh',
+      loading: 'Loading…',
+      actions: 'Actions',
+      status: 'Status',
+      unknown: 'Unknown',
+      theme: 'Theme',
+      themeLight: 'Light',
+      themeDark: 'Dark',
+      themeSystem: 'System',
+      density: 'Density',
+      densityCompact: 'Compact',
+      densityStandard: 'Standard',
+      densityComfortable: 'Comfortable',
+      locale: 'Language',
+      lock: 'Lock',
+      locking: 'Locking…',
+      logout: 'Logout',
+      unlogged: 'Not Logged In',
+      serviceOnline: 'Service Online',
+      serviceOffline: 'Service Offline',
+      operationReady: 'Operation Ready',
+      operationRestricted: 'Operation Restricted',
+      details: 'Details',
+      search: 'Search',
+      filter: 'Filter',
+      reset: 'Reset',
+      version: 'Version',
+      all: 'All',
+      retry: 'Retry',
+      code: 'Code',
+      name: 'Name',
+      remark: 'Remark',
+    },
+    dialog: {
+      highRiskNotice: 'High-risk command · Server will re-validate all gates',
+      target: 'Impacted Target',
+      currentState: 'Current State',
+      impact: 'Anticipated Action',
+      reason: 'Operation Reason',
+      reasonPlaceholder: 'Please enter the operation reason required for audit',
+      reauthActive:
+        '● Recent re-authentication for the current session is valid; Server will verify validity at command entrance.',
+      adminPassword: 'Current Admin Password', // i18n label placeholder
+      adminPasswordPlaceholder: 'Please enter your login password to complete re-authentication',
+      adminPasswordTip:
+        "⚠️ Tip: Current administrator password is required for escalation, not the user's temporary password.",
+      confirmSubmit: 'Confirm & Submit Command',
+      blockedPrefix: '⚠️ Required before submission: ',
+      reauthenticating: 'Performing server re-authentication',
+      mustInputReason: 'Operation reason is required',
+      mustInputPassword: 'Admin password is required for re-authentication', // i18n label placeholder
+      reauthFailed: 'Re-authentication failed',
+    },
+    auth: {
+      title: 'DPS Secure Login',
+      subtitle: 'Industrial Operation Workstation',
+      brand: 'DOMEC Intelligent Palletizing System',
+      account: 'Account',
+      password: 'Password', // i18n label placeholder
+      rememberMe: 'Remember Me',
+      login: 'Secure Login',
+      loggingIn: 'Signing In…',
+      promptAccountPassword: 'Please enter the account and password assigned by the administrator.', // i18n label placeholder
+      localLogoutTip:
+        'Server logout unconfirmed; local session and projection cleared. Please verify network and login again.',
+      connecting: 'Acquiring anti-forgery token and signing in…',
+      syncing: 'Sign in successful. Synchronizing Bootstrap, Snapshot and SignalR…',
+      loginFailed: 'Sign in failed.',
+      versionMismatch: 'Sign in successful, but Server/HMI ReleaseId or ContractVersion is incompatible.',
+      mustInputBoth: 'Account and password are required.',
+      establishing: 'Establishing secure session.',
+    },
+    rail: {
+      modeState: 'MODE / STATE',
+      readiness: 'READINESS',
+      signalr: 'SIGNALR',
+      release: 'RELEASE',
+      operatorRole: 'OPERATOR / ROLE',
+      localTime: 'LOCAL TIME',
+      noRole: 'No role',
+      service: 'Service',
+      operational: 'Operational',
+      ready: 'Ready',
+      blocked: 'Blocked',
+      unknown: 'Unknown',
+      noBlockedReason: 'No blocked reasons reported by server',
+    },
+    system: {
+      systemOverviewTitle: 'System Management Overview',
+      systemOverviewSubtitle:
+        'System management hub based on industrial reliability and enterprise standards',
+      runtimeOnline: 'Runtime Online',
+      serviceNotReady: 'Service Not Ready',
+      usersTitle: 'System Users',
+      usersSubtitle:
+        'Enterprise multi-tier user lifecycle management with RBAC authorization and mandatory password change.',
+      rolesTitle: 'Roles & Permissions',
+      rolesSubtitle:
+        'Industrial operation permission matrix with granular isolation for production, devices, and configuration.',
+      settingsTitle: 'System & Deployment Settings',
+      settingsSubtitle:
+        'Centralized management of read-only deployment settings and runtime parameters with optimistic concurrency.',
+      auditTitle: 'Command Audit Trail',
+      auditSubtitle:
+        'Comprehensive audit trail of all command invocations, payloads, timestamps, and terminal outcomes.',
+      capabilitiesTitle: 'Packaging Capability Profiles',
+      capabilitiesSubtitle:
+        'Mechanical Envelope and Operational Profile with tiered versioning and auditability.',
+      profileTitle: 'User Profile & Security',
+      profileSubtitle:
+        'View operator session security, credentials, password change, and personal UI preferences.',
     },
   },
 }
 
-export const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages })
+import { useI18n } from 'vue-i18n'
+
+export const i18n = createI18n({
+  legacy: false,
+  locale: 'zh-CN',
+  fallbackLocale: 'zh-CN',
+  messages,
+})
+
+export interface SafeI18nContext {
+  t: (key: string, ...args: unknown[]) => string
+  locale: { value: string }
+}
+
+export function useSafeI18n(): SafeI18nContext {
+  try {
+    const composer = useI18n()
+    return {
+      t: (key: string, ...args: unknown[]) =>
+        (composer.t as unknown as (k: string, ...a: unknown[]) => string)(key, ...args),
+      locale: composer.locale,
+    }
+  } catch {
+    return {
+      t: (key: string, ...args: unknown[]) =>
+        (i18n.global.t as unknown as (k: string, ...a: unknown[]) => string)(key, ...args),
+      locale: i18n.global.locale,
+    }
+  }
+}

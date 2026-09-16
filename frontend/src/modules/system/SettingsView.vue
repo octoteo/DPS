@@ -2,15 +2,24 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
+import {
+  formatProblemCode,
+  formatCommandState,
+  toSupportedLocale,
+  type SupportedLocale,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const configs = ref<SystemConfigs | null>(null)
 const deployment = ref<DeploymentSettings | null>(null)
@@ -242,7 +251,7 @@ async function runCommand(
     if (generation === commandGeneration) {
       error.value =
         cause instanceof ApplicationError
-          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+          ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} 失败`
     }
   } finally {
@@ -266,9 +275,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   <div class="page settings-page">
     <header class="page-head">
       <div>
-        <h1>系统设置</h1>
+        <h1>{{ t('system.settingsTitle') }}</h1>
         <p class="page-sub">
-          系统参数在线可改（高风险命令：再认证 + 原因 + 版本证据）；部署参数由部署配置持有，只读展示。
+          {{ t('system.settingsSubtitle') }}
         </p>
       </div>
       <div class="page-actions">
@@ -284,7 +293,8 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+      {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
+      <span class="mono">{{ command.commandId }}</span>
     </p>
 
     <section class="card">
@@ -306,59 +316,61 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           <IndustrialButton :busy="loading" @click="loadConfigs"> 查询 </IndustrialButton>
         </div>
       </div>
-      <table class="config-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>编码</th>
-            <th>名称</th>
-            <th>当前值</th>
-            <th>分组</th>
-            <th>类型</th>
-            <th>版本</th>
-            <th>备注</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="config in configs?.items ?? []" :key="config.code">
-            <td class="mono">{{ config.code }}</td>
-            <td>{{ config.name }}</td>
-            <td class="mono">{{ config.value ?? '—' }}</td>
-            <td class="mono">{{ config.groupCode ?? '—' }}</td>
-            <td>
-              <StatusTag
-                :tone="config.isSystem ? 'info' : 'success'"
-                :label="config.isSystem ? '内置' : '自定义'"
-              />
-            </td>
-            <td class="mono">v{{ config.version }}</td>
-            <td class="remark-cell">{{ config.remark ?? '—' }}</td>
-            <td>
-              <div class="action-cell">
-                <IndustrialButton
-                  :busy="submitting && editTarget?.code === config.code"
-                  :disabled="Boolean(editDisabledReason())"
-                  :disabled-reason="editDisabledReason()"
-                  @click="openEdit(config)"
-                >
-                  编辑
-                </IndustrialButton>
-                <IndustrialButton
-                  variant="danger"
-                  :disabled="Boolean(deleteDisabledReason(config))"
-                  :disabled-reason="deleteDisabledReason(config)"
-                  @click="deleteTarget = config"
-                >
-                  删除
-                </IndustrialButton>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!configs || configs.items.length === 0">
-            <td colspan="8" class="empty-state">没有匹配的系统参数</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-responsive">
+        <table class="config-table" :aria-busy="loading">
+          <thead>
+            <tr>
+              <th>编码</th>
+              <th>名称</th>
+              <th>当前值</th>
+              <th>分组</th>
+              <th>类型</th>
+              <th>版本</th>
+              <th>备注</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="config in configs?.items ?? []" :key="config.code">
+              <td class="mono">{{ config.code }}</td>
+              <td>{{ config.name }}</td>
+              <td class="mono">{{ config.value ?? '—' }}</td>
+              <td class="mono">{{ config.groupCode ?? '—' }}</td>
+              <td>
+                <StatusTag
+                  :tone="config.isSystem ? 'info' : 'success'"
+                  :label="config.isSystem ? '内置' : '自定义'"
+                />
+              </td>
+              <td class="mono">v{{ config.version }}</td>
+              <td class="remark-cell">{{ config.remark ?? '—' }}</td>
+              <td>
+                <div class="action-cell">
+                  <IndustrialButton
+                    :busy="submitting && editTarget?.code === config.code"
+                    :disabled="Boolean(editDisabledReason())"
+                    :disabled-reason="editDisabledReason()"
+                    @click="openEdit(config)"
+                  >
+                    编辑
+                  </IndustrialButton>
+                  <IndustrialButton
+                    variant="danger"
+                    :disabled="Boolean(deleteDisabledReason(config))"
+                    :disabled-reason="deleteDisabledReason(config)"
+                    @click="deleteTarget = config"
+                  >
+                    删除
+                  </IndustrialButton>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!configs || configs.items.length === 0">
+              <td colspan="8" class="empty-state">没有匹配的系统参数</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
@@ -647,5 +659,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 </style>

@@ -1,0 +1,339 @@
+import type { ProblemDetails } from '@/contracts/common'
+
+export type SupportedLocale = 'zh-CN' | 'en-US'
+
+/**
+ * 将任意语言字符串安全规范化为支持的语言
+ */
+export function toSupportedLocale(locale: string | null | undefined): SupportedLocale {
+  return locale === 'en-US' ? 'en-US' : 'zh-CN'
+}
+
+/**
+ * 尺寸策略本地化与规范化映射
+ * 严格依据 PRD 与物理拓扑，NormalizedHorizontalSides 仅代表尺寸判定取长宽 max/min 比对，不代表物理旋转。
+ */
+export function formatDimensionPolicy(
+  policy: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!policy) return locale === 'zh-CN' ? '未配置 (Unconfigured)' : 'Unconfigured'
+  if (locale === 'en-US') {
+    switch (policy) {
+      case 'NormalizedHorizontalSides':
+        return 'Normalized Horizontal Sides'
+      case 'AxisLocked':
+        return 'Axis-Locked'
+      default:
+        return policy
+    }
+  }
+  switch (policy) {
+    case 'NormalizedHorizontalSides':
+      return '水平边长短归一 (NormalizedHorizontalSides)'
+    case 'AxisLocked':
+      return '长宽轴向固定 (AxisLocked)'
+    default:
+      return policy
+  }
+}
+
+/**
+ * 设备能力作用域本地化映射
+ */
+export function formatCapabilityScope(
+  scope: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!scope) return locale === 'zh-CN' ? '未配置 (Unconfigured)' : 'Unconfigured'
+  if (locale === 'en-US') {
+    switch (scope) {
+      case 'Mechanical':
+        return 'Mechanical Limit'
+      case 'Operational':
+        return 'Operational Envelope'
+      default:
+        return scope
+    }
+  }
+  switch (scope) {
+    case 'Mechanical':
+      return '机械极限 (Mechanical)'
+    case 'Operational':
+      return '运行工艺包络 (Operational)'
+    default:
+      return scope
+  }
+}
+
+/**
+ * 能力画像生命周期状态
+ */
+export function formatCapabilityLifecycle(
+  lifecycle: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!lifecycle) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
+  if (locale === 'en-US') {
+    switch (lifecycle) {
+      case 'Draft':
+        return 'Draft'
+      case 'Active':
+        return 'Active'
+      case 'Superseded':
+        return 'Superseded'
+      default:
+        return lifecycle
+    }
+  }
+  switch (lifecycle) {
+    case 'Draft':
+      return '草稿 (Draft)'
+    case 'Active':
+      return '已生效 (Active)'
+    case 'Superseded':
+      return '已废弃 (Superseded)'
+    default:
+      return lifecycle
+  }
+}
+
+/**
+ * 命令生命周期状态本地化
+ * 遵循主 PRD 第 40 行，Unknown 代表已派发但远端结果未明，必须提示需人工对账 (Reconcile)。
+ */
+export function formatCommandState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!state) return locale === 'zh-CN' ? '结果未知 (Unknown)' : 'Outcome Unknown'
+  if (locale === 'en-US') {
+    switch (state) {
+      case 'Completed':
+        return 'Completed'
+      case 'Executing':
+        return 'Executing'
+      case 'Accepted':
+        return 'Accepted'
+      case 'Validating':
+        return 'Validating'
+      case 'Failed':
+        return 'Failed'
+      case 'Rejected':
+        return 'Rejected'
+      case 'TimedOut':
+        return 'Timed Out'
+      case 'Cancelled':
+        return 'Cancelled'
+      case 'Unknown':
+        return 'Outcome Unknown'
+      default:
+        return state
+    }
+  }
+  switch (state) {
+    case 'Completed':
+      return '已完成 (Completed)'
+    case 'Executing':
+      return '执行中 (Executing)'
+    case 'Accepted':
+      return '已受理 (Accepted)'
+    case 'Validating':
+      return '验证中 (Validating)'
+    case 'Failed':
+      return '失败 (Failed)'
+    case 'Rejected':
+      return '已拒绝 (Rejected)'
+    case 'TimedOut':
+      return '超时 (TimedOut)'
+    case 'Cancelled':
+      return '已取消 (Cancelled)'
+    case 'Unknown':
+      return '结果未知 (Unknown)'
+    default:
+      return state
+  }
+}
+
+/**
+ * 客户端运行时连接状态 (SignalR)
+ */
+export function formatClientRuntimeState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!state) return locale === 'zh-CN' ? '离线 (Disconnected)' : 'Disconnected'
+  if (locale === 'en-US') {
+    switch (state) {
+      case 'Live':
+        return 'Live'
+      case 'Resyncing':
+        return 'Resyncing'
+      case 'Reconnecting':
+        return 'Reconnecting'
+      case 'Bootstrapping':
+        return 'Bootstrapping'
+      case 'Degraded':
+        return 'Degraded'
+      case 'VersionMismatch':
+        return 'Version Mismatch'
+      case 'Disconnected':
+        return 'Disconnected'
+      default:
+        return state
+    }
+  }
+  switch (state) {
+    case 'Live':
+      return '实时在线 (Live)'
+    case 'Resyncing':
+      return '数据重同步中 (Resyncing)'
+    case 'Reconnecting':
+      return '连接重试中 (Reconnecting)'
+    case 'Bootstrapping':
+      return '系统引导中 (Bootstrapping)'
+    case 'Degraded':
+      return '降级运行 (Degraded)'
+    case 'VersionMismatch':
+      return '版本不兼容 (VersionMismatch)'
+    case 'Disconnected':
+      return '连接断开 (Disconnected)'
+    default:
+      return state
+  }
+}
+
+/**
+ * 设备品质与新鲜度状态
+ */
+export function formatDeviceQuality(
+  quality: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!quality) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
+  if (locale === 'en-US') return quality
+  switch (quality) {
+    case 'Good':
+      return '良好 (Good)'
+    case 'Uncertain':
+      return '可疑 (Uncertain)'
+    case 'Bad':
+      return '故障 (Bad)'
+    case 'Unknown':
+      return '未知 (Unknown)'
+    default:
+      return quality
+  }
+}
+
+export function formatDeviceFreshness(
+  freshness: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!freshness) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
+  if (locale === 'en-US') return freshness
+  switch (freshness) {
+    case 'Fresh':
+      return '即时 (Fresh)'
+    case 'Aging':
+      return '延迟 (Aging)'
+    case 'Stale':
+      return '陈旧 (Stale)'
+    case 'Unknown':
+      return '未知 (Unknown)'
+    default:
+      return freshness
+  }
+}
+
+/**
+ * 已知 ProblemCode 解释字典
+ */
+const PROBLEM_DESCRIPTIONS: Record<string, { 'zh-CN': string; 'en-US': string }> = {
+  RecentReauthenticationRequired: {
+    'zh-CN': '需要重新验证管理员密码以完成提权',
+    'en-US': 'Re-authentication required with current administrator password',
+  },
+  InvalidCredentials: {
+    'zh-CN': '账号或密码错误',
+    'en-US': 'Invalid account or password',
+  },
+  RoleNotFound: {
+    'zh-CN': '指定的系统角色不存在',
+    'en-US': 'Specified role was not found',
+  },
+  PasswordPolicyRejected: {
+    'zh-CN': '密码不满足工业安全强度策略（需至少12位且含大小写字母、数字及符号）',
+    'en-US': 'Password rejected by security policy (min 12 chars, upper, lower, digit, symbol)',
+  },
+  PackagingDimensionsOutsideOperationalCapability: {
+    'zh-CN': '包装箱尺寸超出当前生效的运行工艺包络 (Operational Envelope)',
+    'en-US': 'Packaging dimensions outside active operational capability envelope',
+  },
+  ActiveMechanicalCapabilityRequired: {
+    'zh-CN': '必须先激活机械极限 (Mechanical Limit) 能力画像',
+    'en-US': 'Active mechanical limit profile is required first',
+  },
+  ActiveOperationalCapabilityRequired: {
+    'zh-CN': '必须先激活运行工艺包络 (Operational Envelope) 能力画像',
+    'en-US': 'Active operational envelope profile is required first',
+  },
+  DuplicatePackagingMaterialCode: {
+    'zh-CN': '物料编码已存在，禁止重复创建',
+    'en-US': 'Packaging material code already exists',
+  },
+  ConcurrentUpdateConflict: {
+    'zh-CN': '检测到并发修改冲突，请刷新后重试',
+    'en-US': 'Concurrent update conflict detected, please refresh and retry',
+  },
+  ConcurrencyConflict: {
+    'zh-CN': '版本并发冲突，底层数据已被其他客户端修改',
+    'en-US': 'Concurrency conflict, underlying data was modified by another client',
+  },
+  PermissionDenied: {
+    'zh-CN': '权限不足，当前操作已被 Server 门禁策略拒绝',
+    'en-US': 'Permission denied by server gate policy',
+  },
+  Unauthorized: {
+    'zh-CN': '会话已过期或未认证，请重新登录',
+    'en-US': 'Session expired or unauthenticated, please login again',
+  },
+  Forbidden: {
+    'zh-CN': '操作受限，无权执行该高风险指令',
+    'en-US': 'Forbidden, unauthorized to execute this high-risk command',
+  },
+  BadRequest: {
+    'zh-CN': '请求参数校验失败',
+    'en-US': 'Bad request, validation failed',
+  },
+  SystemConfigProtected: {
+    'zh-CN': '该系统参数受内置保护，禁止删除',
+    'en-US': 'System configuration is protected and cannot be deleted',
+  },
+  CannotDisableSelf: {
+    'zh-CN': '当前管理员不能禁用自身账号',
+    'en-US': 'Administrator cannot disable self account',
+  },
+}
+
+/**
+ * 强类型业务错误格式化管道
+ * 保证事实保真性：[本地化简述]：服务器原始详情 (ProblemCode)，绝不吞掉后端代码与诊断细节。
+ */
+export function formatProblemCode(
+  problem: Partial<ProblemDetails> | { code?: string; title?: string; detail?: string } | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!problem) return locale === 'zh-CN' ? '未知系统错误' : 'Unknown system error'
+
+  const code = problem.code || 'UnknownError'
+  const detail = problem.detail || problem.title || ''
+  const mapping = PROBLEM_DESCRIPTIONS[code]
+
+  const summary = mapping ? mapping[locale] : locale === 'zh-CN' ? '操作未成功' : 'Operation Failed'
+
+  if (detail) {
+    return `[${summary}]：${detail} (${code})`
+  }
+  return `[${summary}] (${code})`
+}

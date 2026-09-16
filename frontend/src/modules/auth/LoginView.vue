@@ -8,44 +8,46 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
+import { useSafeI18n } from '@/i18n'
+import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 
 const services = useServices()
 const route = useRoute()
 const router = useRouter()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
+const { t, locale } = useSafeI18n()
+
 const account = ref('')
 const password = ref('')
 const rememberMe = ref(false)
 const busy = ref(false)
 const message = ref(
-  route.query.logout === 'local-only'
-    ? 'Server 注销未确认；本地 Session 与 Runtime Projection 已安全清除，请确认网络后重新登录。'
-    : '请输入由管理员分配的账号和密码。',
+  route.query.logout === 'local-only' ? t('auth.localLogoutTip') : t('auth.promptAccountPassword'),
 )
 const canSubmit = computed(() => account.value.trim().length > 0 && password.value.length > 0 && !busy.value)
 const disabledReason = computed(() => {
-  if (busy.value) return '正在建立安全 Session。'
-  if (!account.value.trim() || !password.value) return '必须填写账号和密码。'
+  if (busy.value) return t('auth.establishing')
+  if (!account.value.trim() || !password.value) return t('auth.mustInputBoth')
   return null
 })
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   busy.value = true
-  message.value = '正在获取 Anti-forgery Token 并登录…'
+  message.value = t('auth.connecting')
   try {
     const login = await services.auth.login({
       userName: account.value.trim(),
       password: password.value,
       rememberMe: rememberMe.value,
     })
-    message.value = '登录成功，正在同步 Bootstrap、Snapshot 与 SignalR…'
+    message.value = t('auth.syncing')
     await services.coordinator.start()
 
     if (!session.authenticated) throw new Error('登录后 Bootstrap 未返回 CurrentUser。')
     if (runtime.clientState === 'VersionMismatch') {
-      message.value = '登录成功，但 Server/HMI ReleaseId 或 ContractVersion 不兼容。'
+      message.value = t('auth.versionMismatch')
       return
     }
     if (login.requiresPasswordChange !== session.user?.requiresPasswordChange) {
@@ -64,10 +66,10 @@ async function submit(): Promise<void> {
   } catch (cause) {
     message.value =
       cause instanceof ApplicationError
-        ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+        ? formatProblemCode(cause.problem, toSupportedLocale(locale.value))
         : cause instanceof Error
           ? cause.message
-          : '登录失败。'
+          : t('auth.loginFailed')
   } finally {
     password.value = ''
     busy.value = false
@@ -79,23 +81,26 @@ async function submit(): Promise<void> {
   <main class="entry-screen">
     <section class="entry-window">
       <header>
-        <img src="/assets/domec-logo-red.png" alt="DOMEC" /><span>DPS 安全登录</span
+        <img src="/assets/domec-logo-red.png" alt="DOMEC" /><span>{{ t('auth.title') }}</span
         ><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form @submit.prevent="submit">
         <div class="login-brand">
           <img src="/assets/domec-app-icon.png" alt="" />
           <div>
-            <h1>多麦智能码垛系统</h1>
-            <p>工业操作工作站</p>
+            <h1>{{ t('auth.brand') }}</h1>
+            <p>{{ t('auth.subtitle') }}</p>
           </div>
         </div>
-        <label>账号<input v-model="account" autocomplete="username" :disabled="busy" /></label>
         <label
-          >密码<input v-model="password" type="password" autocomplete="current-password" :disabled="busy"
+          >{{ t('auth.account') }}<input v-model="account" autocomplete="username" :disabled="busy"
+        /></label>
+        <label
+          >{{ t('auth.password')
+          }}<input v-model="password" type="password" autocomplete="current-password" :disabled="busy"
         /></label>
         <label class="remember"
-          ><input v-model="rememberMe" type="checkbox" :disabled="busy" />保持登录</label
+          ><input v-model="rememberMe" type="checkbox" :disabled="busy" />{{ t('auth.rememberMe') }}</label
         >
         <IndustrialButton
           variant="primary"
@@ -103,7 +108,7 @@ async function submit(): Promise<void> {
           :busy="busy"
           :disabled="!canSubmit"
           :disabled-reason="disabledReason"
-          >安全登录</IndustrialButton
+          >{{ busy ? t('auth.loggingIn') : t('auth.login') }}</IndustrialButton
         >
         <p role="status">{{ message }}</p>
       </form>

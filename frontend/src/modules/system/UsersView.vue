@@ -2,16 +2,25 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRoles, SystemUser, SystemUsers } from '@/contracts/production'
+import {
+  formatProblemCode,
+  formatCommandState,
+  toSupportedLocale,
+  type SupportedLocale,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
@@ -97,13 +106,15 @@ function createFormBlockedReason(): string | null {
   if (!createForm.userName.trim()) return '必须填写登录账号'
   if (!createForm.displayName.trim()) return '必须填写显示名'
   if (!createForm.temporaryPassword) return '必须设置临时密码'
-  if (createForm.temporaryPassword.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  if (createForm.temporaryPassword.length < 12)
+    return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
   return null
 }
 
 function resetFormBlockedReason(): string | null {
   if (resetTarget.value && !resetPassword.value) return '必须设置临时密码'
-  if (resetPassword.value && resetPassword.value.length < 12) return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
+  if (resetPassword.value && resetPassword.value.length < 12)
+    return '临时密码长度至少为 12 位，且须包含大写、小写、数字及符号'
   return null
 }
 
@@ -190,7 +201,7 @@ async function runCommand(
     if (generation === commandGeneration) {
       error.value =
         cause instanceof ApplicationError
-          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+          ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} 失败`
     }
   } finally {
@@ -214,8 +225,8 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   <div class="page users-page">
     <header class="page-head">
       <div>
-        <h1>用户管理</h1>
-        <p class="page-sub">新增用户使用临时密码并强制首登改密；禁用/重置密码立即撤销目标账号全部会话。</p>
+        <h1>{{ t('system.usersTitle') }}</h1>
+        <p class="page-sub">{{ t('system.usersSubtitle') }}</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
@@ -230,86 +241,89 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+      {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
+      <span class="mono">{{ command.commandId }}</span>
     </p>
     <p v-if="rolesUnavailable" class="inline-alert" role="status">{{ rolesUnavailable }}</p>
-    <section class="card">
-      <div class="card__head">User Projection</div>
-      <table class="user-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>账号</th>
-            <th>姓名</th>
-            <th>角色</th>
-            <th>状态</th>
-            <th>首次改密</th>
-            <th>创建时间</th>
-            <th>最近登录</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="user in users?.items ?? []" :key="user.userId">
-            <td class="mono">{{ user.userName }}</td>
-            <td>{{ user.displayName }}</td>
-            <td>
-              <div class="role-badges">
-                <span v-for="role in user.roles" :key="role" class="role mono">{{ role }}</span>
-                <span v-if="user.roles.length === 0" class="muted">无角色</span>
-              </div>
-            </td>
-            <td>
-              <StatusTag
-                :tone="user.isDisabled ? 'danger' : 'success'"
-                :label="user.isDisabled ? '禁用' : '启用'"
-              />
-            </td>
-            <td>{{ user.requiresPasswordChange ? '待完成' : '已完成' }}</td>
-            <td class="mono">{{ user.createdAt }}</td>
-            <td class="mono">{{ user.lastLoginAt ?? '—' }}</td>
-            <td>
-              <div class="action-cell">
-                <IndustrialButton
-                  :busy="submitting"
-                  :disabled="
-                    user.isDisabled || Boolean(assignGate.disabledReason) || Boolean(rolesUnavailable)
-                  "
-                  :disabled-reason="
-                    assignGate.disabledReason ??
-                    rolesUnavailable ??
-                    (user.isDisabled ? '已禁用账号不可指派角色' : null)
-                  "
-                  @click="openAssign(user)"
-                >
-                  角色
-                </IndustrialButton>
-                <IndustrialButton
-                  :busy="submitting"
-                  :disabled="user.isDisabled || Boolean(resetGate.disabledReason)"
-                  :disabled-reason="
-                    resetGate.disabledReason ?? (user.isDisabled ? '已禁用账号不可重置密码' : null)
-                  "
-                  @click="((resetTarget = user), (resetPassword = ''))"
-                >
-                  重置密码
-                </IndustrialButton>
-                <IndustrialButton
-                  variant="danger"
-                  :busy="submitting && disableTarget?.userId === user.userId"
-                  :disabled="Boolean(disableReason(user))"
-                  :disabled-reason="disableReason(user)"
-                  @click="disableTarget = user"
-                >
-                  禁用
-                </IndustrialButton>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!users || users.items.length === 0">
-            <td colspan="8" class="empty-state">没有用户投影</td>
-          </tr>
-        </tbody>
-      </table>
+    <section class="card table-card">
+      <div class="card__head">{{ t('system.usersTitle') }}</div>
+      <div class="table-responsive">
+        <table class="user-table" :aria-busy="loading">
+          <thead>
+            <tr>
+              <th>账号</th>
+              <th>姓名</th>
+              <th>角色</th>
+              <th>状态</th>
+              <th>首次改密</th>
+              <th>创建时间</th>
+              <th>最近登录</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="user in users?.items ?? []" :key="user.userId">
+              <td class="mono">{{ user.userName }}</td>
+              <td>{{ user.displayName }}</td>
+              <td>
+                <div class="role-badges">
+                  <span v-for="role in user.roles" :key="role" class="role mono">{{ role }}</span>
+                  <span v-if="user.roles.length === 0" class="muted">无角色</span>
+                </div>
+              </td>
+              <td>
+                <StatusTag
+                  :tone="user.isDisabled ? 'danger' : 'success'"
+                  :label="user.isDisabled ? '禁用' : '启用'"
+                />
+              </td>
+              <td>{{ user.requiresPasswordChange ? '待完成' : '已完成' }}</td>
+              <td class="mono">{{ user.createdAt }}</td>
+              <td class="mono">{{ user.lastLoginAt ?? '—' }}</td>
+              <td>
+                <div class="action-cell">
+                  <IndustrialButton
+                    :busy="submitting"
+                    :disabled="
+                      user.isDisabled || Boolean(assignGate.disabledReason) || Boolean(rolesUnavailable)
+                    "
+                    :disabled-reason="
+                      assignGate.disabledReason ??
+                      rolesUnavailable ??
+                      (user.isDisabled ? '已禁用账号不可指派角色' : null)
+                    "
+                    @click="openAssign(user)"
+                  >
+                    角色
+                  </IndustrialButton>
+                  <IndustrialButton
+                    :busy="submitting"
+                    :disabled="user.isDisabled || Boolean(resetGate.disabledReason)"
+                    :disabled-reason="
+                      resetGate.disabledReason ?? (user.isDisabled ? '已禁用账号不可重置密码' : null)
+                    "
+                    @click="((resetTarget = user), (resetPassword = ''))"
+                  >
+                    重置密码
+                  </IndustrialButton>
+                  <IndustrialButton
+                    variant="danger"
+                    :busy="submitting && disableTarget?.userId === user.userId"
+                    :disabled="Boolean(disableReason(user))"
+                    :disabled-reason="disableReason(user)"
+                    @click="disableTarget = user"
+                  >
+                    禁用
+                  </IndustrialButton>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!users || users.items.length === 0">
+              <td colspan="8" class="empty-state">没有用户投影</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <HighRiskConfirmDialog
@@ -346,7 +360,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           autocomplete="new-password"
           placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
         />
-        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
+        <small class="dialog-hint"
+          >⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small
+        >
       </label>
       <p v-if="resetTarget && !resetPassword" class="dialog-hint">必须设置临时密码才能提交。</p>
     </HighRiskConfirmDialog>
@@ -417,7 +433,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           autocomplete="new-password"
           placeholder="至少12位，含大小写、数字及符号，如 Demo@2026!Pass"
         />
-        <small class="dialog-hint">⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small>
+        <small class="dialog-hint"
+          >⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !@#$）。</small
+        >
       </label>
       <fieldset class="dialog-field role-picker">
         <legend>初始角色（可选）</legend>
@@ -580,5 +598,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 .required-star {
   color: var(--dps-danger);
   font-weight: bold;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 </style>

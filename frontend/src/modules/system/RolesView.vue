@@ -2,15 +2,24 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRole, SystemRoles } from '@/contracts/production'
+import {
+  formatProblemCode,
+  formatCommandState,
+  toSupportedLocale,
+  type SupportedLocale,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
 const loading = ref(false)
@@ -138,7 +147,7 @@ async function runCommand(
     if (generation === commandGeneration) {
       error.value =
         cause instanceof ApplicationError
-          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+          ? formatProblemCode(cause.problem, currentLocale.value)
           : `${commandType} 失败`
     }
   } finally {
@@ -162,8 +171,8 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   <div class="page roles-page">
     <header class="page-head">
       <div>
-        <h1>权限管理</h1>
-        <p class="page-sub">角色权限变更为高风险命令（再认证 + 原因 + 版本证据）；系统角色冻结不可修改。</p>
+        <h1>{{ t('system.rolesTitle') }}</h1>
+        <p class="page-sub">{{ t('system.rolesSubtitle') }}</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
@@ -178,61 +187,64 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+      {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
+      <span class="mono">{{ command.commandId }}</span>
     </p>
-    <section class="card">
-      <div class="card__head">Role Projection</div>
-      <table class="role-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>角色编码</th>
-            <th>显示名</th>
-            <th>
-              权限声明（{{ roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0 }}）
-            </th>
-            <th>用户数</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="role in roles?.items ?? []" :key="role.roleId">
-            <td class="mono">{{ role.name }}</td>
-            <td>{{ role.displayName }}</td>
-            <td>
-              <div class="claim-badges">
-                <span v-for="permission in role.permissions" :key="permission" class="claim mono">{{
-                  permission
-                }}</span>
-                <span v-if="role.permissions.length === 0" class="muted">无权限声明</span>
-              </div>
-            </td>
-            <td class="mono">{{ role.userCount }}</td>
-            <td>
-              <StatusTag
-                :tone="role.isSystemRole ? 'info' : 'success'"
-                :label="role.isSystemRole ? '系统角色' : '自定义'"
-              />
-            </td>
-            <td>
-              <div class="action-cell">
-                <IndustrialButton
-                  variant="primary"
-                  :busy="submitting && editTarget?.roleId === role.roleId"
-                  :disabled="Boolean(editDisabledReason(role))"
-                  :disabled-reason="editDisabledReason(role)"
-                  @click="openEdit(role)"
-                >
-                  授权（v{{ role.rowVersion }}）
-                </IndustrialButton>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!roles || roles.items.length === 0">
-            <td colspan="6" class="empty-state">没有角色投影</td>
-          </tr>
-        </tbody>
-      </table>
+    <section class="card table-card">
+      <div class="card__head">{{ t('system.rolesTitle') }}</div>
+      <div class="table-responsive">
+        <table class="role-table" :aria-busy="loading">
+          <thead>
+            <tr>
+              <th>角色编码</th>
+              <th>显示名</th>
+              <th>
+                权限声明（{{ roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0 }}）
+              </th>
+              <th>用户数</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="role in roles?.items ?? []" :key="role.roleId">
+              <td class="mono">{{ role.name }}</td>
+              <td>{{ role.displayName }}</td>
+              <td>
+                <div class="claim-badges">
+                  <span v-for="permission in role.permissions" :key="permission" class="claim mono">{{
+                    permission
+                  }}</span>
+                  <span v-if="role.permissions.length === 0" class="muted">无权限声明</span>
+                </div>
+              </td>
+              <td class="mono">{{ role.userCount }}</td>
+              <td>
+                <StatusTag
+                  :tone="role.isSystemRole ? 'info' : 'success'"
+                  :label="role.isSystemRole ? '系统角色' : '自定义'"
+                />
+              </td>
+              <td>
+                <div class="action-cell">
+                  <IndustrialButton
+                    variant="primary"
+                    :busy="submitting && editTarget?.roleId === role.roleId"
+                    :disabled="Boolean(editDisabledReason(role))"
+                    :disabled-reason="editDisabledReason(role)"
+                    @click="openEdit(role)"
+                  >
+                    授权（v{{ role.rowVersion }}）
+                  </IndustrialButton>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!roles || roles.items.length === 0">
+              <td colspan="6" class="empty-state">没有角色投影</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
@@ -463,5 +475,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   gap: 8px;
   min-height: 28px;
   font-size: 11px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 </style>

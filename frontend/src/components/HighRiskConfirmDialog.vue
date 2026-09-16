@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useSafeI18n } from '@/i18n'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import { useSessionStore } from '@/stores/session.store'
+import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import IndustrialButton from './IndustrialButton.vue'
 
 const props = defineProps<{
@@ -21,6 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
 const services = useServices()
 const session = useSessionStore()
+const { t, locale } = useSafeI18n()
 const reason = ref('')
 const password = ref('')
 const busy = ref(false)
@@ -31,10 +34,10 @@ const needsPassword = computed(
   () => props.requiresReauthentication && !session.hasRecentReauthentication(reauthenticationClock.value),
 )
 const blockedReason = computed(() => {
-  if (busy.value) return '正在完成 Server 再认证'
+  if (busy.value) return t('dialog.reauthenticating')
   if (props.extraBlockedReason) return props.extraBlockedReason
-  if (props.requiresReason && !reason.value.trim()) return '必须填写操作原因'
-  if (needsPassword.value && !password.value) return '必须输入当前管理员密码完成再认证'
+  if (props.requiresReason && !reason.value.trim()) return t('dialog.mustInputReason')
+  if (needsPassword.value && !password.value) return t('dialog.mustInputPassword')
   return null
 })
 
@@ -79,10 +82,10 @@ async function confirm(): Promise<void> {
   } catch (cause) {
     error.value =
       cause instanceof ApplicationError
-        ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+        ? formatProblemCode(cause.problem, toSupportedLocale(locale.value))
         : cause instanceof Error
           ? cause.message
-          : '再认证失败'
+          : t('dialog.reauthFailed')
   } finally {
     password.value = ''
     busy.value = false
@@ -97,49 +100,46 @@ async function confirm(): Promise<void> {
         <span class="confirm-dialog__mark">!</span>
         <div>
           <strong>{{ title }}</strong
-          ><small>高风险命令 · Server 将重新验证全部门禁</small>
+          ><small>{{ t('dialog.highRiskNotice') }}</small>
         </div>
       </header>
       <dl>
-        <dt>影响对象</dt>
+        <dt>{{ t('dialog.target') }}</dt>
         <dd>{{ target }}</dd>
-        <dt>当前状态</dt>
+        <dt>{{ t('dialog.currentState') }}</dt>
         <dd>{{ currentState }}</dd>
-        <dt>预计动作</dt>
+        <dt>{{ t('dialog.impact') }}</dt>
         <dd>{{ impact }}</dd>
       </dl>
       <slot />
       <label v-if="requiresReason" class="reason-field">
-        <span>操作原因 <span class="required-star">*</span></span>
-        <textarea
-          v-model="reason"
-          rows="2"
-          maxlength="240"
-          placeholder="请输入合规审计要求的操作原因"
-        />
+        <span>{{ t('dialog.reason') }} <span class="required-star">*</span></span>
+        <textarea v-model="reason" rows="2" maxlength="240" :placeholder="t('dialog.reasonPlaceholder')" />
       </label>
       <p v-if="requiresReauthentication && !needsPassword" class="reauth-status" role="status">
-        ● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。
+        {{ t('dialog.reauthActive') }}
       </p>
       <label v-if="needsPassword" class="reauth-field">
         <span class="reauth-label">
-          当前登录管理员密码 [{{ session.user?.displayName || session.user?.userName || '当前管理员' }}]
+          {{ t('dialog.adminPassword') }} [{{
+            session.user?.displayName || session.user?.userName || 'Admin'
+          }}]
           <span class="required-star">*</span>
         </span>
         <input
           v-model="password"
           type="password"
           autocomplete="current-password"
-          :placeholder="`请输入您本人 (${session.user?.userName || 'admin'}) 的登录密码完成再认证`"
+          :placeholder="t('dialog.adminPasswordPlaceholder')"
         />
-        <small class="reauth-tip">⚠️ 操作提示：此处要求输入当前管理员登录密码进行安全提权，并非新用户的临时密码。</small>
+        <small class="reauth-tip">{{ t('dialog.adminPasswordTip') }}</small>
       </label>
       <p v-if="error" class="confirm-error" role="alert">{{ error }}</p>
       <p v-else-if="blockedReason" class="blocked-tip" role="status">
-        ⚠️ 提交前需要完成：{{ blockedReason }}
+        {{ t('dialog.blockedPrefix') }}{{ blockedReason }}
       </p>
       <footer>
-        <IndustrialButton @click="emit('close')"> 取消 </IndustrialButton>
+        <IndustrialButton @click="emit('close')"> {{ t('common.cancel') }} </IndustrialButton>
         <IndustrialButton
           variant="danger"
           :busy="busy"
@@ -147,7 +147,7 @@ async function confirm(): Promise<void> {
           :disabled-reason="blockedReason"
           @click="confirm"
         >
-          确认提交命令
+          {{ t('dialog.confirmSubmit') }}
         </IndustrialButton>
       </footer>
     </section>
@@ -167,6 +167,8 @@ async function confirm(): Promise<void> {
 
 .confirm-dialog {
   width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);
   border-radius: 7px;

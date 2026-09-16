@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import NumericKeypadInput from '@/components/NumericKeypadInput.vue'
@@ -14,9 +15,19 @@ import type {
   CapabilityScope,
   DimensionPolicy,
 } from '@/contracts/domain'
+import {
+  formatDimensionPolicy,
+  formatCapabilityScope,
+  formatCommandState,
+  formatProblemCode,
+  toSupportedLocale,
+  type SupportedLocale,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const overview = ref<CapabilityOverview | null>(null)
 const selected = ref<CapabilityProfile | null>(null)
 const loading = ref(false)
@@ -292,8 +303,7 @@ function rangesAreOrdered(value: CompleteCapabilityForm): boolean {
 }
 
 function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApplicationError)
-    return `${cause.problem.code}: ${cause.problem.detail || cause.problem.title}`
+  if (cause instanceof ApplicationError) return formatProblemCode(cause.problem, currentLocale.value)
   return cause instanceof Error ? cause.message : fallback
 }
 </script>
@@ -302,11 +312,11 @@ function message(cause: unknown, fallback: string): string {
   <div class="page capability-page">
     <header class="page-head">
       <div>
-        <h1>Packaging Capability Profile</h1>
-        <p>Mechanical Envelope 与 Operational Profile 分层、版本化、可审计。</p>
+        <h1>{{ t('system.capabilitiesTitle') }}</h1>
+        <p>{{ t('system.capabilitiesSubtitle') }}</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton :busy="loading" @click="load">刷新</IndustrialButton>
+        <IndustrialButton :busy="loading" @click="load">{{ t('common.refresh') }}</IndustrialButton>
         <StatusTag tone="warning" label="SITE-007 Pending" />
       </div>
     </header>
@@ -325,7 +335,7 @@ function message(cause: unknown, fallback: string): string {
               ? 'danger'
               : 'warning'
         "
-        :label="command.state"
+        :label="formatCommandState(command.state, currentLocale)"
       />
     </article>
 
@@ -333,7 +343,7 @@ function message(cause: unknown, fallback: string): string {
       <article v-for="item in activeProfiles" :key="item.scope" class="card capability-summary">
         <header>
           <div>
-            <small>{{ item.scope }}</small>
+            <small>{{ formatCapabilityScope(item.scope, currentLocale) }}</small>
             <h2>{{ profileLabel(item.profile) }}</h2>
           </div>
           <StatusTag
@@ -343,7 +353,13 @@ function message(cause: unknown, fallback: string): string {
         </header>
         <dl>
           <dt>DimensionPolicy</dt>
-          <dd>{{ item.profile?.dimensionPolicy ?? 'Unconfigured' }}</dd>
+          <dd>
+            {{
+              item.profile
+                ? formatDimensionPolicy(item.profile.dimensionPolicy, currentLocale)
+                : 'Unconfigured'
+            }}
+          </dd>
           <dt>Length / LongSide</dt>
           <dd>{{ range(item.profile, 'lengthMm') }}</dd>
           <dt>Width / ShortSide</dt>
@@ -359,7 +375,11 @@ function message(cause: unknown, fallback: string): string {
         <header class="panel-head">
           <div>
             <h2>
-              {{ selected ? `编辑 ${selected.scope} r${selected.revision}` : `新建 ${form.scope} Draft` }}
+              {{
+                selected
+                  ? `编辑 ${formatCapabilityScope(selected.scope, currentLocale)} r${selected.revision}`
+                  : `新建 ${formatCapabilityScope(form.scope, currentLocale)} Draft`
+              }}
             </h2>
             <p>未签署尺寸保持 Unconfigured，不提供演示默认值。</p>
           </div>
@@ -377,15 +397,17 @@ function message(cause: unknown, fallback: string): string {
           <label
             ><span>Scope</span
             ><select v-model="form.scope" :disabled="Boolean(selected)">
-              <option value="Mechanical">Mechanical</option>
-              <option value="Operational">Operational</option>
+              <option value="Mechanical">{{ formatCapabilityScope('Mechanical', currentLocale) }}</option>
+              <option value="Operational">{{ formatCapabilityScope('Operational', currentLocale) }}</option>
             </select></label
           >
           <label
             ><span>DimensionPolicy</span
             ><select v-model="form.dimensionPolicy">
-              <option value="NormalizedHorizontalSides">NormalizedHorizontalSides</option>
-              <option value="AxisLocked">AxisLocked</option>
+              <option value="NormalizedHorizontalSides">
+                {{ formatDimensionPolicy('NormalizedHorizontalSides', currentLocale) }}
+              </option>
+              <option value="AxisLocked">{{ formatDimensionPolicy('AxisLocked', currentLocale) }}</option>
             </select></label
           >
           <label

@@ -75,12 +75,10 @@ const ICON_PATHS: Record<string, string> = {
     'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   users:
     'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
-  roles:
-    'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z',
+  roles: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z',
   settings:
     'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
-  capabilities:
-    'M13 2L3 14h9l-1 8 10-12h-9l1-8z',
+  capabilities: 'M13 2L3 14h9l-1 8 10-12h-9l1-8z',
 }
 
 function navIconPath(icon: string): string {
@@ -104,14 +102,14 @@ const primaryNav = computed<NavigationItem[]>(() => [
   { to: '/reports', icon: 'reports', label: t('nav.reports') },
 ])
 
-const engineeringNav: NavigationItem[] = [
-  { to: '/layout', icon: 'layout', label: '全线布局' },
-  { to: '/control-authority', icon: 'authority', label: '终端控制权' },
-  { to: '/system/recovery', icon: 'recovery', label: '恢复处置' },
-  { to: '/manual', icon: 'manual', label: '手动控制' },
-  { to: '/diagnostics', icon: 'diagnostics', label: '设备诊断' },
-  { to: '/observability', icon: 'observability', label: '通信观测' },
-]
+const engineeringNav = computed<NavigationItem[]>(() => [
+  { to: '/layout', icon: 'layout', label: t('nav.layout') },
+  { to: '/control-authority', icon: 'authority', label: t('nav.authority') },
+  { to: '/system/recovery', icon: 'recovery', label: t('nav.recovery') },
+  { to: '/manual', icon: 'manual', label: t('nav.manual') },
+  { to: '/diagnostics', icon: 'diagnostics', label: t('nav.diagnostics') },
+  { to: '/observability', icon: 'observability', label: t('nav.observability') },
+])
 
 const systemNav = computed<NavigationItem[]>(() => [
   { to: '/system/system-info', icon: 'system', label: t('nav.systemInfo') },
@@ -175,32 +173,32 @@ async function lock(): Promise<void> {
       </RouterLink>
       <div class="titlebar__controls">
         <!-- 工业胶囊切片：主题切换 -->
-        <div class="seg-pill" role="group" aria-label="主题">
+        <div class="seg-pill" role="group" :aria-label="t('common.theme')">
           <button
             :class="{ active: preferences.theme === 'light' }"
             type="button"
             @click="selectTheme('light')"
           >
-            浅色
+            {{ t('common.themeLight') }}
           </button>
           <button
             :class="{ active: preferences.theme === 'dark' }"
             type="button"
             @click="selectTheme('dark')"
           >
-            深色
+            {{ t('common.themeDark') }}
           </button>
           <button
             :class="{ active: preferences.theme === 'system' }"
             type="button"
             @click="selectTheme('system')"
           >
-            系统
+            {{ t('common.themeSystem') }}
           </button>
         </div>
 
         <!-- 工业胶囊切片：语言切换 -->
-        <div class="seg-pill" role="group" aria-label="语言">
+        <div class="seg-pill" role="group" :aria-label="t('common.locale')">
           <button
             :class="{ active: preferences.locale === 'zh-CN' }"
             type="button"
@@ -218,27 +216,27 @@ async function lock(): Promise<void> {
         </div>
 
         <!-- 工业胶囊切片：界面密度 -->
-        <div class="seg-pill" role="group" aria-label="密度">
+        <div class="seg-pill" role="group" :aria-label="t('common.density')">
           <button
             :class="{ active: preferences.density === 'compact' }"
             type="button"
             @click="selectDensity('compact')"
           >
-            紧凑
+            {{ t('common.densityCompact') }}
           </button>
           <button
             :class="{ active: preferences.density === 'standard' }"
             type="button"
             @click="selectDensity('standard')"
           >
-            标准
+            {{ t('common.densityStandard') }}
           </button>
           <button
             :class="{ active: preferences.density === 'comfortable' }"
             type="button"
             @click="selectDensity('comfortable')"
           >
-            舒适
+            {{ t('common.densityComfortable') }}
           </button>
         </div>
 
@@ -247,7 +245,7 @@ async function lock(): Promise<void> {
           :class="['led', runtime.bootstrap?.serviceReady ? 'success live' : 'danger']"
           :title="runtime.bootstrap?.serviceReady ? '生产服务已连接且就绪' : '生产服务离线'"
         >
-          {{ runtime.bootstrap?.serviceReady ? '服务在线' : '服务离线' }}
+          {{ runtime.bootstrap?.serviceReady ? t('common.serviceOnline') : t('common.serviceOffline') }}
         </span>
 
         <!-- 生产操作就绪指示灯 -->
@@ -255,13 +253,15 @@ async function lock(): Promise<void> {
           :class="['led', runtime.bootstrap?.operationalReady ? 'success' : 'warning']"
           :title="runtime.bootstrap?.operationalReady ? '操作已就绪' : '操作受限'"
         >
-          {{ runtime.bootstrap?.operationalReady ? '操作就绪' : '操作受限' }}
+          {{
+            runtime.bootstrap?.operationalReady ? t('common.operationReady') : t('common.operationRestricted')
+          }}
         </span>
 
         <!-- 用户卡片按钮 -->
         <button class="user-chip-btn" type="button" @click="router.push('/profile')">
           <span class="user-chip-icon">👤</span>
-          <span class="user-chip-name">{{ session.user?.displayName ?? '未登录' }}</span>
+          <span class="user-chip-name">{{ session.user?.displayName ?? t('common.unlogged') }}</span>
           <span v-if="session.user?.roles.length" class="user-chip-role">{{ session.user.roles[0] }}</span>
         </button>
 
@@ -273,7 +273,7 @@ async function lock(): Promise<void> {
           :title="lockError ?? '由 Server 锁定当前工作站'"
           @click="lock"
         >
-          {{ lockBusy ? '锁定中…' : '锁屏' }}
+          {{ lockBusy ? t('common.locking') : t('common.lock') }}
         </button>
         <button
           class="tactile-btn"
@@ -282,14 +282,14 @@ async function lock(): Promise<void> {
           :title="logoutError ?? '注销当前 Session'"
           @click="logout"
         >
-          注销
+          {{ t('common.logout') }}
         </button>
       </div>
     </header>
     <div class="banner-stack"><RecoveryBanner /><AlarmBanner /></div>
     <div class="shell">
       <nav class="sidebar" aria-label="主导航">
-        <div class="nav-group">生产与业务</div>
+        <div class="nav-group">{{ t('nav.groupBusiness') }}</div>
         <RouterLink
           v-for="item in primaryNav.filter((entry) => visible(entry.to))"
           :key="item.to"
@@ -301,7 +301,7 @@ async function lock(): Promise<void> {
           ><span>{{ item.label }}</span
           ><span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
         </RouterLink>
-        <div class="nav-group">工程与维护</div>
+        <div class="nav-group">{{ t('nav.groupEngineering') }}</div>
         <RouterLink
           v-for="item in engineeringNav.filter((entry) => visible(entry.to))"
           :key="item.to"
@@ -312,7 +312,7 @@ async function lock(): Promise<void> {
             <svg viewBox="0 0 24 24"><path :d="navIconPath(item.icon)" /></svg> </span
           ><span>{{ item.label }}</span>
         </RouterLink>
-        <div class="nav-group">{{ t('nav.system') }}</div>
+        <div class="nav-group">{{ t('nav.groupSystem') }}</div>
         <RouterLink
           v-for="item in systemNav.filter((entry) => visible(entry.to))"
           :key="item.to"

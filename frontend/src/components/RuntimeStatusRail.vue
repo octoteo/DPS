@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useSafeI18n } from '@/i18n'
 import type {
   BootstrapResponse,
   ClientRuntimeState,
@@ -26,6 +27,8 @@ const props = defineProps<{
   hmiReleaseId: string
 }>()
 
+const { t } = useSafeI18n()
+
 const deviceSlots: DeviceSlot[] = [
   {
     key: 'plc',
@@ -43,12 +46,12 @@ const operationalReady = computed(
 const readinessTitle = computed(() => {
   const reasons =
     props.snapshot?.operationalDisabledReasons ?? props.bootstrap?.operationalDisabledReasons ?? []
-  return reasons.length > 0 ? reasons.join('；') : '没有 Server 报告的阻断原因'
+  return reasons.length > 0 ? reasons.join('；') : t('rail.noBlockedReason')
 })
 const serverReleaseId = computed(() => props.bootstrap?.serverReleaseId ?? 'Unknown')
 const releaseLabel = computed(() => `Server ${serverReleaseId.value}; HMI ${props.hmiReleaseId}`)
 const userLabel = computed(() => {
-  const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : 'No role'
+  const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : t('rail.noRole')
   return `${props.displayName} · ${roleLabel}`
 })
 const timeLabel = computed(() =>
@@ -168,7 +171,9 @@ function statusIcon(tone: StatusTone): string {
       <span class="runtime-rail__label">OPERATOR / ROLE</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value">{{ displayName }}</strong>
-        <strong class="runtime-rail__value">{{ roles.length > 0 ? roles.join(', ') : 'No role' }}</strong>
+        <strong class="runtime-rail__value">{{
+          roles.length > 0 ? roles.join(', ') : t('rail.noRole')
+        }}</strong>
       </span>
     </div>
 
@@ -183,10 +188,10 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail {
   display: grid;
   grid-template-columns:
-    minmax(126px, 0.85fr) minmax(164px, 1.15fr) repeat(3, minmax(112px, 0.9fr))
-    minmax(94px, 0.7fr) minmax(166px, 1.15fr) minmax(138px, 0.95fr) minmax(150px, 1fr);
-  min-width: 1180px;
-  min-height: 58px;
+    minmax(115px, 0.85fr) minmax(150px, 1.15fr) repeat(3, minmax(100px, 0.9fr))
+    minmax(85px, 0.7fr) minmax(135px, 1.05fr) minmax(120px, 0.95fr) minmax(140px, 1fr);
+  width: 100%;
+  min-height: 56px;
   overflow: hidden;
   color: #f5f1e8;
   background:
@@ -205,8 +210,8 @@ function statusIcon(tone: StatusTone): string {
   min-width: 0;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 7px 10px 6px;
+  gap: 3px;
+  padding: 6px 8px 5px;
   border-right: 1px solid rgb(255 255 255 / 11%);
 }
 
@@ -222,7 +227,7 @@ function statusIcon(tone: StatusTone): string {
   overflow: hidden;
   color: #aeb5b6;
   font: 600 9px/1 var(--dps-font-display);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -250,7 +255,7 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail__readiness strong {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .runtime-state--success {
@@ -277,15 +282,27 @@ function statusIcon(tone: StatusTone): string {
   border-right: 0;
 }
 
-@media (width <= 1500px) {
+/* 1024px ~ 1279px 工控机/触控平板防截断与流式收缩 */
+@media (width <= 1279px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(116px, 0.9fr) minmax(152px, 1.1fr) repeat(3, minmax(104px, 0.88fr))
-      minmax(88px, 0.68fr) minmax(140px, 1fr) minmax(120px, 0.85fr) minmax(134px, 0.95fr);
+      minmax(100px, 0.85fr) minmax(130px, 1.1fr) repeat(3, minmax(88px, 0.8fr))
+      minmax(72px, 0.65fr) minmax(110px, 0.95fr) minmax(105px, 0.9fr) minmax(120px, 1fr);
   }
 
   .runtime-rail__cell {
-    padding-inline: 7px;
+    padding: 5px 6px 4px;
+  }
+
+  .runtime-rail__label {
+    font-size: 8.5px;
+    letter-spacing: 0.05em;
+  }
+
+  .runtime-rail__value,
+  .runtime-rail__facts,
+  .runtime-rail__readiness strong {
+    font-size: 10px;
   }
 }
 </style>
