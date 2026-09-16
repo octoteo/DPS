@@ -11,6 +11,8 @@ import {
   formatCommandFailure,
   formatOperatingMode,
   formatOperatingState,
+  formatRailOperatingMode,
+  formatRailOperatingState,
   formatRailClientState,
   formatCommandUnknownOutcome,
 } from '@/utils/formatters'
@@ -198,6 +200,44 @@ describe('formatters 领域术语与错误码格式化管道', () => {
       expect(formatOperatingState('Unknown', 'zh-CN')).toBe('未知 (Unknown)')
       expect(formatOperatingState('Ready', 'en-US')).toBe('Ready')
       expect(formatOperatingState(null, 'zh-CN')).toBe('未知 (Unknown)')
+    })
+  })
+
+  describe('formatRailOperatingMode 状态轨紧凑运行模式（防视口截断）', () => {
+    it('中文模式下紧凑纯中文输出无英文全称括号（仅 2 字符 ~48px）', () => {
+      expect(formatRailOperatingMode('Automatic', 'zh-CN')).toBe('自动')
+      expect(formatRailOperatingMode('Manual', 'zh-CN')).toBe('手动')
+      expect(formatRailOperatingMode('Unknown', 'zh-CN')).toBe('未知')
+      expect(formatRailOperatingMode(null, 'zh-CN')).toBe('未知')
+      expect(formatRailOperatingMode(undefined, 'zh-CN')).toBe('未知')
+    })
+
+    it('英文模式下精确对应英文枚举', () => {
+      expect(formatRailOperatingMode('Automatic', 'en-US')).toBe('Automatic')
+      expect(formatRailOperatingMode('Manual', 'en-US')).toBe('Manual')
+      expect(formatRailOperatingMode('Unknown', 'en-US')).toBe('Unknown')
+    })
+  })
+
+  describe('formatRailOperatingState 状态轨紧凑运行时状态（防视口截断）', () => {
+    it('中文模式下紧凑纯中文输出无英文全称括号（仅 2-4 字符 ~56px）', () => {
+      expect(formatRailOperatingState('Initializing', 'zh-CN')).toBe('初始化中')
+      expect(formatRailOperatingState('Ready', 'zh-CN')).toBe('就绪')
+      expect(formatRailOperatingState('Running', 'zh-CN')).toBe('运行中')
+      expect(formatRailOperatingState('Paused', 'zh-CN')).toBe('暂停')
+      expect(formatRailOperatingState('Recovery', 'zh-CN')).toBe('恢复中')
+      expect(formatRailOperatingState('Faulted', 'zh-CN')).toBe('故障')
+      expect(formatRailOperatingState('Maintenance', 'zh-CN')).toBe('维护中')
+      expect(formatRailOperatingState('Stopping', 'zh-CN')).toBe('停止中')
+      expect(formatRailOperatingState('Unknown', 'zh-CN')).toBe('未知')
+      expect(formatRailOperatingState(null, 'zh-CN')).toBe('未知')
+      expect(formatRailOperatingState(undefined, 'zh-CN')).toBe('未知')
+    })
+
+    it('英文模式下精确对应英文枚举', () => {
+      expect(formatRailOperatingState('Maintenance', 'en-US')).toBe('Maintenance')
+      expect(formatRailOperatingState('Ready', 'en-US')).toBe('Ready')
+      expect(formatRailOperatingState('Running', 'en-US')).toBe('Running')
     })
   })
 

@@ -445,6 +445,64 @@ export function formatOperatingState(
 }
 
 /**
+ * 状态指示轨紧凑运行模式（专为 80~100px 窄单元格设计，不带长括号后缀）
+ */
+export function formatRailOperatingMode(
+  mode: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!mode) return locale === 'zh-CN' ? '未知' : 'Unknown'
+  if (locale === 'en-US') return mode
+  switch (mode) {
+    case 'Automatic':
+      return '自动'
+    case 'Manual':
+      return '手动'
+    case 'SemiAuto':
+      return '半自动'
+    case 'Maintenance':
+      return '维护'
+    case 'Unknown':
+      return '未知'
+    default:
+      return mode
+  }
+}
+
+/**
+ * 状态指示轨紧凑运行时状态（专为 80~100px 窄单元格设计，不带长括号后缀）
+ */
+export function formatRailOperatingState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!state) return locale === 'zh-CN' ? '未知' : 'Unknown'
+  if (locale === 'en-US') return state
+  switch (state) {
+    case 'Initializing':
+      return '初始化中'
+    case 'Ready':
+      return '就绪'
+    case 'Running':
+      return '运行中'
+    case 'Paused':
+      return '暂停'
+    case 'Recovery':
+      return '恢复中'
+    case 'Faulted':
+      return '故障'
+    case 'Maintenance':
+      return '维护中'
+    case 'Stopping':
+      return '停止中'
+    case 'Unknown':
+      return '未知'
+    default:
+      return state
+  }
+}
+
+/**
  * 状态指示轨紧凑客户端连接状态（专为 80~100px 窄单元格设计，不带长括号后缀）
  * 对齐契约 ClientRuntimeState: Bootstrapping | Live | Stale | Reconnecting | Resyncing | Offline | VersionMismatch
  */

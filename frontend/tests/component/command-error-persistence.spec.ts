@@ -414,4 +414,155 @@ describe('CQRS 错误管道解耦：命令终态失败不被后续投影查询�
     expect(alertText).toContain('CommandGateRejected')
     expect(alertText).toContain('Line is not in Maintenance mode.')
   })
+
+  it('SettingsView: 受理后轮询查询抛出 403 权限降级，决不能误判为写命令被拒绝，必须判定为 Unknown 并保留 Command ID', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    // 模拟服务端返回受理 202
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-reconcile-403-uuid',
+      correlationId: 'corr-reconcile-403',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+    })
+    // 模拟后续查询因操作员权限在轮询期间被收回而返回 403 Forbidden
+    const get = vi.fn().mockRejectedValue(
+      new ApplicationError({
+        type: 'about:blank',
+        title: 'Forbidden',
+        status: 403,
+        code: 'Forbidden',
+        detail: 'Operator permission downgraded during reconcile polling.',
+        correlationId: 'reconcile-poll',
+      }),
+    )
+    const systemConfigs = vi.fn().mockResolvedValue(configs)
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗并提交
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-edit-reconcile')
+    }
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 核心断言：
+    // 1. 查询被拒绝绝不能等同于写命令被拒绝，必须判定为 Unknown
+    // 2. 必须显式展示未知提示和请勿重复提交
+    // 3. 必须保留并展示 accepted 阶段的 commandId
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    const alertText = alert.text()
+    expect(alertText).toContain('Unknown')
+    expect(alertText).toContain('请勿重复提交')
+    expect(alertText).toContain('cmd-reconcile-403-uuid')
+    expect(alertText).toContain('状态对账超时/网络查询中断')
+  })
+
+  it('SettingsView: 写命令成功执行完成后，随后的后台列表刷新 loadConfigs 失败，写命令终态保持 Completed，不被反向污染', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    // 模拟写命令顺利完成
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-completed-ok',
+      correlationId: 'corr-ok',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-completed-ok',
+      commandType: 'SystemConfig.Save',
+      state: 'Completed',
+      version: 2,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      correlationId: 'corr-ok',
+      failureCode: null,
+      failureDetail: null,
+    })
+    // 模拟初始化查询成功，但保存成功后的后台 loadConfigs 发生网络故障
+    const systemConfigs = vi
+      .fn()
+      .mockResolvedValueOnce(configs)
+      .mockRejectedValueOnce(new Error('Background network drop during configs refresh'))
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗并提交
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-save')
+    }
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 核心断言：
+    // 1. 写命令自身已成功执行，处于 Completed 状态（commandError 为 null）
+    // 2. 错误警报展示的只是后台数据查询失败的提示，绝不宣称写命令失败或 Unknown
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    const alertText = alert.text()
+    expect(alertText).toContain('系统参数查询失败')
+    expect(alertText).toContain('cmd-completed-ok')
+    expect(alertText).not.toContain('Unknown')
+    expect(alertText).not.toContain('请勿重复提交')
+  })
 })

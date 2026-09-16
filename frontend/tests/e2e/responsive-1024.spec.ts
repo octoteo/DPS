@@ -9,7 +9,59 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(page.locator('button.tactile-btn--lock')).toBeVisible()
     await expect(page.locator('button.tactile-btn--logout')).toBeVisible()
 
-    // 切换为英文模式
+    // 1. 中文模式：验证默认中文环境下顶部栏与状态轨全量单元格真实零截断
+    const userChipNameZh = page.locator('.user-chip-name')
+    await expect(userChipNameZh).toBeVisible()
+    const userChipNoTruncationZh = await userChipNameZh.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    expect(userChipNoTruncationZh).toBe(true)
+
+    const truncatedZhElements = await page.evaluate(() => {
+      const elements = Array.from(
+        document.querySelectorAll(
+          '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
+        ),
+      )
+      return elements
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => ({
+          text: el.textContent,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }))
+    })
+    expect(truncatedZhElements).toEqual([])
+
+    // 中文注入极端合法长状态（状态 维护中、▲ 版本不兼容、S/H 工程长版本），验证紧凑格式化与零截断
+    const extremeZhTruncatedElements = await page.evaluate(() => {
+      const stateVal = document.querySelector('.runtime-rail__cell--mode-state strong:last-child')
+      if (stateVal) {
+        stateVal.textContent = '状态 维护中'
+      }
+      const signalrVal = document.querySelector('.runtime-rail__cell:nth-child(6) strong')
+      if (signalrVal) {
+        signalrVal.textContent = '▲ 版本不兼容'
+      }
+      const releaseVals = document.querySelectorAll('.runtime-rail__cell--release strong')
+      if (releaseVals[0] && releaseVals[1]) {
+        releaseVals[0].textContent = 'S 0.1.0-engineering-build'
+        releaseVals[1].textContent = 'H 0.1.0-engineering-build'
+      }
+      const elements = Array.from(
+        document.querySelectorAll(
+          '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
+        ),
+      )
+      return elements
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => ({
+          text: el.textContent,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }))
+    })
+    expect(extremeZhTruncatedElements).toEqual([])
+
+    // 2. 切换为英文模式
     const enButton = page.locator('.seg-pill--locale button', { hasText: 'EN' })
     await enButton.click()
 

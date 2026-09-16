@@ -11,6 +11,8 @@ import {
   formatOperatingMode,
   formatOperatingState,
   formatRailClientState,
+  formatRailOperatingMode,
+  formatRailOperatingState,
   type SupportedLocale,
 } from '@/utils/formatters'
 
@@ -50,6 +52,11 @@ const serviceReady = computed(() => props.bootstrap?.serviceReady ?? null)
 const operationalReady = computed(
   () => props.snapshot?.operationalReady ?? props.bootstrap?.operationalReady ?? null,
 )
+const modeStateTitle = computed(() => {
+  const modeFull = formatOperatingMode(props.snapshot?.operatingMode, currentLocale.value)
+  const stateFull = formatOperatingState(props.snapshot?.runtimeState, currentLocale.value)
+  return `${t('rail.modePrefix')}: ${modeFull} · ${t('rail.statePrefix')}: ${stateFull}`
+})
 const readinessTitle = computed(() => {
   const reasons =
     props.snapshot?.operationalDisabledReasons ?? props.bootstrap?.operationalDisabledReasons ?? []
@@ -132,16 +139,16 @@ function statusIcon(tone: StatusTone): string {
 
 <template>
   <footer class="runtime-rail" aria-label="DPS 持续运行状态">
-    <div class="runtime-rail__cell runtime-rail__cell--mode">
+    <div class="runtime-rail__cell runtime-rail__cell--mode" :title="modeStateTitle">
       <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value"
           >{{ t('rail.modePrefix') }}
-          {{ formatOperatingMode(snapshot?.operatingMode, currentLocale) }}</strong
+          {{ formatRailOperatingMode(snapshot?.operatingMode, currentLocale) }}</strong
         >
         <strong class="runtime-rail__value"
           >{{ t('rail.statePrefix') }}
-          {{ formatOperatingState(snapshot?.runtimeState, currentLocale) }}</strong
+          {{ formatRailOperatingState(snapshot?.runtimeState, currentLocale) }}</strong
         >
       </span>
     </div>

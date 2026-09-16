@@ -62,7 +62,7 @@
 - `frontend/tests/component/command-error-persistence.spec.ts` (新建：验证命令终态失败时不被后续后台 query 刷新清除的独立错误通道)
 - `frontend/tests/e2e/responsive-1024.spec.ts` (新建：端到端验证 1024x768 与 1280x800 双视口下 Lock/Logout 按钮可见性、无溢出裁切、状态轨无省略号截断与业务弹窗双语)
 - `frontend/tests/setup.ts` (修改：配置全局测试插件注入，保障单测环境与运行时环境双重健壮)
-- **既有测试契约保持 100% 向后兼容**：保留关键工业标记（如“原子权限目录”），全部 32 个测试文件 134 个单元与组件测试、5 个集成测试以及 12 个 E2E 测试全部无侵入通过。
+- **既有测试契约保持 100% 向后兼容**：保留关键工业标记（如“原子权限目录”），全部 32 个测试文件 148 个单元与组件测试、5 个集成测试（26 项）以及 12 个 E2E 测试全部无侵入通过。
 
 ### 3.5 关键工程决策沉淀
 1. **单测防御性 i18n 机制 (`useSafeI18n`)**：
@@ -77,6 +77,12 @@
    严格遵循主 PRD 第 40 行与 SAD 架构不变量：命令受理（HTTP 202）后若轮询超时或查询网络异常，绝不推断为“失败”（`Failed`），而必须将命令状态保持为 `Unknown` 并强保留 `commandId`，向操作员提示人工对账（Reconcile）警告，并在各系统管理视图的错误信息中完整呈现 `commandId`，防止误导重复提交。
 6. **低分辨率极端合法状态零截断与能力画像双语闭环 (P2 闭环)**：
    结构性放宽 `@media (max-width: 1365px)` 下 `.user-chip-name` 最大宽度至 115px（消除 `Simulator User` 的截断）；在 1024px 视口下微调 SignalR 与设备列宽及字距，在合法极端长状态（`▲ VersionMismatch`、`· Uncertain/Unknown`）下实现状态轨全单元格 100% 零省略号截断；彻底清空 `CapabilitiesView.vue` 硬编码中文，补齐 `capabilities` 与 `rail` 工业本地化双语字典。
+7. **写命令受理后查询 4xx 状态分类与读写时序彻底解耦 (Astra 第五轮审查 P1 闭环)**：
+   严格区分生命周期阶段：只有在尚未受理（`!accepted`）的前提下，收到 4xx 才代表服务端明确拒绝受理（`isDefinitiveRejection`）；一旦命令已返回 202（`accepted === true`），说明写命令已由 Single Writer 接管，后续轮询查询遇到任何 403（会话权限降级）或 404（从库延迟不可见）等，只能判定为结果未知（`Unknown`）并提示人工对账，绝不能判定为写命令被服务端拒绝；
+   彻底解耦高危写命令与随后的后台读刷新（`loadConfigs`/`loadUsers`/`loadRoles`/`load`）：写命令达成终态（Completed/Failed/Unknown）后，后台列表刷新独立包裹在内部 `try...catch` 中，读刷新遇到故障时仅设置 `queryError`，绝不外溢或反向污染写状态机的终态。
+8. **状态指示轨紧凑格式化与中英双全量 E2E 验证 (Astra 第五轮审查 P2 闭环)**：
+   针对 1024px 视口下状态轨第一格（分配宽度仅 ~97px）此前因带有长英文全称括号（`状态 维护中 (Maintenance)` 宽达 113px）导致的截断问题，专门引入 `formatRailOperatingMode` 与 `formatRailOperatingState` 紧凑纯中/英格式化器（中文仅 2~4 字符，宽度降至 ~48-56px，余量高达 40px+），同时在父元素绑定 `:title="modeStateTitle"` 完整保全中英对照与技术全称；
+   扩展 Playwright 端到端测试，在默认中文和切换英文下分别执行状态轨全单元格真实防截断断言（`scrollWidth <= clientWidth + 1`）及极端合法长状态注入断言，消除语言盲区。
 
 ---
 

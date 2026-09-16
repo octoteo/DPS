@@ -165,18 +165,29 @@ async function runCommand(
     if (terminal.state !== 'Completed') {
       commandError.value = formatCommandFailure(terminal, currentLocale.value)
     }
-    await loadRoles()
+    // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
+    try {
+      await loadRoles()
+    } catch (queryCause) {
+      queryError.value =
+        queryCause instanceof ApplicationError
+          ? formatProblemCode(queryCause.problem, currentLocale.value)
+          : `${t('system.queryFailed')}: ${queryCause instanceof Error ? queryCause.message : String(queryCause)}`
+    }
   } catch (cause) {
     if (generation === commandGeneration) {
       // 区分：确定未发送 / 服务端明确拒绝 VS 请求已尝试发送、结果无法确认 (Unknown)
-      // 确定未发送：本地校验未过、refreshAntiforgery 失败（sendAttempted 为 false）；
-      // 明确拒绝：服务端返回确定性 4xx 错误（排除 408 请求超时）或前端门禁拦截
+      // 只有在尚未受理（!accepted）的前提下：
+      // - 确定未发送：本地校验未过、refreshAntiforgery 失败（sendAttempted 为 false）；
+      // - 明确拒绝：服务端返回确定性 4xx 错误（排除 408 请求超时）或前端门禁拦截；
+      // 一旦 accepted 为 true，任何后续查询异常（无论 4xx、5xx 还是断网）绝不能推翻写命令已受理的事实，必须判定为 Unknown！
       const isDefinitiveRejection =
-        !sendAttempted ||
-        (cause instanceof ApplicationError &&
-          cause.problem.status >= 400 &&
-          cause.problem.status < 500 &&
-          cause.problem.status !== 408)
+        !accepted &&
+        (!sendAttempted ||
+          (cause instanceof ApplicationError &&
+            cause.problem.status >= 400 &&
+            cause.problem.status < 500 &&
+            cause.problem.status !== 408))
 
       if (isDefinitiveRejection) {
         // 确定未发送或服务端明确返回 4xx 拒绝受理

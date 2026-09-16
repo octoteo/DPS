@@ -36,8 +36,10 @@ describe('RuntimeStatusRail', () => {
 
     const text = wrapper.text()
     expect(text).toContain('模式 / 状态')
-    expect(text).toContain('模式 自动 (Automatic)')
-    expect(text).toContain('状态 就绪 (Ready)')
+    expect(text).toContain('模式 自动')
+    expect(text).toContain('状态 就绪')
+    const modeStateCell = wrapper.find('.runtime-rail__cell--mode')
+    expect(modeStateCell.attributes('title')).toBe('模式: 自动 (Automatic) · 状态: 就绪 (Ready)')
     expect(text).toContain('服务 就绪')
     expect(text).toContain('运行 阻断')
     expect(text).toContain('PLC')
