@@ -116,7 +116,7 @@ function statusIcon(tone: StatusTone): string {
 <template>
   <footer class="runtime-rail" aria-label="DPS 持续运行状态">
     <div class="runtime-rail__cell runtime-rail__cell--mode">
-      <span class="runtime-rail__label">MODE / STATE</span>
+      <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value">Mode {{ snapshot?.operatingMode ?? 'Unknown' }}</strong>
         <strong class="runtime-rail__value">State {{ snapshot?.runtimeState ?? 'Unknown' }}</strong>
@@ -124,16 +124,23 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <div class="runtime-rail__cell" :title="readinessTitle">
-      <span class="runtime-rail__label">READINESS</span>
+      <span class="runtime-rail__label">{{ t('rail.readiness') }}</span>
       <span class="runtime-rail__readiness">
         <strong :class="`runtime-state--${booleanTone(serviceReady)}`">
           <span aria-hidden="true">{{ statusIcon(booleanTone(serviceReady)) }}</span>
-          Service {{ serviceReady === null ? 'Unknown' : serviceReady ? 'Ready' : 'Blocked' }}
+          {{ t('rail.service') }}
+          {{ serviceReady === null ? t('rail.unknown') : serviceReady ? t('rail.ready') : t('rail.blocked') }}
         </strong>
         <strong :class="`runtime-state--${booleanTone(operationalReady)}`">
           <span aria-hidden="true">{{ statusIcon(booleanTone(operationalReady)) }}</span>
-          Operational
-          {{ operationalReady === null ? 'Unknown' : operationalReady ? 'Ready' : 'Blocked' }}
+          {{ t('rail.operational') }}
+          {{
+            operationalReady === null
+              ? t('rail.unknown')
+              : operationalReady
+                ? t('rail.ready')
+                : t('rail.blocked')
+          }}
         </strong>
       </span>
     </div>
@@ -152,7 +159,7 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <div class="runtime-rail__cell">
-      <span class="runtime-rail__label">SIGNALR</span>
+      <span class="runtime-rail__label">{{ t('rail.signalr') }}</span>
       <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
         <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>
         {{ clientState }}
@@ -160,7 +167,7 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <div class="runtime-rail__cell runtime-rail__cell--release" :title="releaseLabel">
-      <span class="runtime-rail__label">RELEASE</span>
+      <span class="runtime-rail__label">{{ t('rail.release') }}</span>
       <span class="runtime-rail__facts mono">
         <strong class="runtime-rail__value">S {{ serverReleaseId }}</strong>
         <strong class="runtime-rail__value">H {{ hmiReleaseId }}</strong>
@@ -168,7 +175,7 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <div class="runtime-rail__cell runtime-rail__cell--operator" :title="userLabel">
-      <span class="runtime-rail__label">OPERATOR / ROLE</span>
+      <span class="runtime-rail__label">{{ t('rail.operatorRole') }}</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value">{{ displayName }}</strong>
         <strong class="runtime-rail__value">{{
@@ -178,7 +185,7 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <time class="runtime-rail__cell runtime-rail__cell--time" :datetime="now.toISOString()">
-      <span class="runtime-rail__label">LOCAL TIME</span>
+      <span class="runtime-rail__label">{{ t('rail.localTime') }}</span>
       <strong class="runtime-rail__value mono">{{ timeLabel }}</strong>
     </time>
   </footer>
@@ -188,9 +195,11 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail {
   display: grid;
   grid-template-columns:
-    minmax(115px, 0.85fr) minmax(150px, 1.15fr) repeat(3, minmax(100px, 0.9fr))
-    minmax(85px, 0.7fr) minmax(135px, 1.05fr) minmax(120px, 0.95fr) minmax(140px, 1fr);
+    minmax(0, 1.1fr) minmax(0, 1.35fr) repeat(3, minmax(0, 0.9fr))
+    minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1fr);
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 56px;
   overflow: hidden;
   color: #f5f1e8;
@@ -213,6 +222,8 @@ function statusIcon(tone: StatusTone): string {
   gap: 3px;
   padding: 6px 8px 5px;
   border-right: 1px solid rgb(255 255 255 / 11%);
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .runtime-rail__cell::before {
@@ -230,6 +241,7 @@ function statusIcon(tone: StatusTone): string {
   letter-spacing: 0.1em;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .runtime-rail__value,
@@ -240,6 +252,7 @@ function statusIcon(tone: StatusTone): string {
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .runtime-rail__facts {
@@ -286,23 +299,26 @@ function statusIcon(tone: StatusTone): string {
 @media (width <= 1279px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(100px, 0.85fr) minmax(130px, 1.1fr) repeat(3, minmax(88px, 0.8fr))
-      minmax(72px, 0.65fr) minmax(110px, 0.95fr) minmax(105px, 0.9fr) minmax(120px, 1fr);
+      minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(3, minmax(0, 0.85fr))
+      minmax(0, 0.75fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 0.95fr);
+    width: 100%;
+    max-width: 100vw;
   }
 
   .runtime-rail__cell {
-    padding: 5px 6px 4px;
+    padding: 4px 4px 3px;
   }
 
   .runtime-rail__label {
-    font-size: 8.5px;
-    letter-spacing: 0.05em;
+    font-size: 8px;
+    letter-spacing: 0.02em;
   }
 
   .runtime-rail__value,
   .runtime-rail__facts,
   .runtime-rail__readiness strong {
-    font-size: 10px;
+    font-size: 9.5px;
+    line-height: 1.15;
   }
 }
 </style>

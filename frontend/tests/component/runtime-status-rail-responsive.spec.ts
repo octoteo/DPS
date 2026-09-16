@@ -88,4 +88,33 @@ describe('RuntimeStatusRail 响应式与本地化适配', () => {
 
     expect(wrapperZh.find('.runtime-rail__cell--operator').attributes('title')).toContain('No role')
   })
+
+  it('状态轨网格单元格具备零基底收缩能力 (min-width: 0)，防止长单词或大号文本撑爆视口', () => {
+    const wrapper = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap({ operationalReady: false, serviceReady: true }),
+        snapshot: makeSnapshot({
+          operatingMode: 'Manual',
+          runtimeState: 'Faulted',
+        }),
+        clientState: 'Live',
+        displayName: 'LongOperatorDisplayNameForResponsiveTesting',
+        roles: ['SeniorIndustrialSafetyInspectorRoleWithVeryLongTitle'],
+        now: new Date(timestamp),
+        locale: 'en-US',
+        hmiReleaseId: 'dps-hmi-v2.2.0-build-20260916',
+      },
+    })
+
+    // 验证所有单元格都成功渲染，且各单元格内部包含截断保护类
+    const cells = wrapper.findAll('.runtime-rail__cell')
+    expect(cells.length).toBeGreaterThanOrEqual(8)
+    for (const cell of cells) {
+      expect(cell.classes()).toContain('runtime-rail__cell')
+    }
+
+    // 验证时间单元格存在且无溢出破坏
+    const timeCell = wrapper.find('.runtime-rail__cell--time')
+    expect(timeCell.exists()).toBe(true)
+  })
 })

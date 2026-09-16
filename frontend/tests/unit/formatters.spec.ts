@@ -8,6 +8,7 @@ import {
   formatDeviceQuality,
   formatDeviceFreshness,
   formatProblemCode,
+  formatCommandFailure,
 } from '@/utils/formatters'
 
 describe('formatters 领域术语与错误码格式化管道', () => {
@@ -93,7 +94,7 @@ describe('formatters 领域术语与错误码格式化管道', () => {
         '[需要重新验证管理员密码以完成提权]：Admin password reauthentication is required. (RecentReauthenticationRequired)',
       )
       expect(formatProblemCode(problem, 'en-US')).toBe(
-        '[Re-authentication required with current administrator password]：Admin password reauthentication is required. (RecentReauthenticationRequired)',
+        '[Re-authentication required with current administrator password]: Admin password reauthentication is required. (RecentReauthenticationRequired)',
       )
     })
 
@@ -107,13 +108,51 @@ describe('formatters 领域术语与错误码格式化管道', () => {
         '[操作未成功]：Motor driver 0x4F faulted (CustomHardwareError)',
       )
       expect(formatProblemCode(unknownProblem, 'en-US')).toBe(
-        '[Operation Failed]：Motor driver 0x4F faulted (CustomHardwareError)',
+        '[Operation Failed]: Motor driver 0x4F faulted (CustomHardwareError)',
       )
     })
 
     it('应对无 detail 的错误正常格式化', () => {
       const problem = { code: 'InvalidCredentials', title: 'Unauthorized' }
       expect(formatProblemCode(problem, 'zh-CN')).toBe('[账号或密码错误]：Unauthorized (InvalidCredentials)')
+    })
+  })
+
+  describe('formatCommandFailure 命令终态失败事实保真管道', () => {
+    it('Completed 状态或空命令返回空字符串', () => {
+      expect(formatCommandFailure(null, 'zh-CN')).toBe('')
+      expect(formatCommandFailure(undefined, 'en-US')).toBe('')
+      expect(formatCommandFailure({ state: 'Completed' }, 'zh-CN')).toBe('')
+    })
+
+    it('含有 failureCode 时接入 formatProblemCode 管道', () => {
+      const failedCommand = {
+        commandType: 'SystemConfig.Save',
+        state: 'Failed',
+        failureCode: 'PackagingDimensionsOutsideOperationalCapability',
+        failureDetail: 'Length exceeds 500mm',
+      }
+      expect(formatCommandFailure(failedCommand, 'zh-CN')).toBe(
+        '[包装箱尺寸超出当前生效的运行工艺包络 (Operational Envelope)]：Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
+      )
+      expect(formatCommandFailure(failedCommand, 'en-US')).toBe(
+        '[Packaging dimensions outside active operational capability envelope]: Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
+      )
+    })
+
+    it('无 failureCode 时保真呈现 commandType、state 与 failureDetail', () => {
+      const rejectedCommand = {
+        commandType: 'User.Create',
+        state: 'Rejected',
+        failureCode: null,
+        failureDetail: 'Gateway refused execution',
+      }
+      expect(formatCommandFailure(rejectedCommand, 'zh-CN')).toBe(
+        'User.Create 已拒绝 (Rejected)：Gateway refused execution',
+      )
+      expect(formatCommandFailure(rejectedCommand, 'en-US')).toBe(
+        'User.Create Rejected: Gateway refused execution',
+      )
     })
   })
 })

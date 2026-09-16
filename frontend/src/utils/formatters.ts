@@ -314,6 +314,18 @@ const PROBLEM_DESCRIPTIONS: Record<string, { 'zh-CN': string; 'en-US': string }>
     'zh-CN': '当前管理员不能禁用自身账号',
     'en-US': 'Administrator cannot disable self account',
   },
+  UserDisabled: {
+    'zh-CN': '该用户账号已被禁用',
+    'en-US': 'User account has been disabled',
+  },
+  TimedOut: {
+    'zh-CN': '操作超时未完成',
+    'en-US': 'Operation timed out',
+  },
+  Cancelled: {
+    'zh-CN': '操作已取消',
+    'en-US': 'Operation cancelled',
+  },
 }
 
 /**
@@ -331,9 +343,45 @@ export function formatProblemCode(
   const mapping = PROBLEM_DESCRIPTIONS[code]
 
   const summary = mapping ? mapping[locale] : locale === 'zh-CN' ? '操作未成功' : 'Operation Failed'
+  const colon = locale === 'zh-CN' ? '：' : ': '
 
   if (detail) {
-    return `[${summary}]：${detail} (${code})`
+    return `[${summary}]${colon}${detail} (${code})`
   }
   return `[${summary}] (${code})`
+}
+
+/**
+ * 格式化命令受理后的终态失败结果（如 Failed、Rejected、TimedOut、Cancelled、Unknown）
+ * 将轮询得到的 failureCode 与 failureDetail 纳入统一的事实保真管道：[本地化简述]：failureDetail (failureCode)
+ */
+export function formatCommandFailure(
+  command:
+    | { commandType?: string; state: string; failureCode?: string | null; failureDetail?: string | null }
+    | null
+    | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!command || command.state === 'Completed') return ''
+
+  const stateText = formatCommandState(command.state, locale)
+  const detail = command.failureDetail?.trim()
+  const code = command.failureCode?.trim()
+  const commandType = command.commandType || (locale === 'zh-CN' ? '命令' : 'Command')
+
+  if (code) {
+    const problem = {
+      code,
+      title: `${commandType} ${stateText}`,
+      ...(detail ? { detail } : {}),
+    }
+    return formatProblemCode(problem, locale)
+  }
+
+  const prefix = `${commandType} ${stateText}`
+  const colon = locale === 'zh-CN' ? '：' : ': '
+  if (detail) {
+    return `${prefix}${colon}${detail}`
+  }
+  return prefix
 }

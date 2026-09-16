@@ -15,6 +15,7 @@ export default defineConfig({
     toHaveScreenshot: { threshold: 0.15, maxDiffPixelRatio: 0.002 },
   },
   projects: [
+    { name: 'edge-1024', use: { ...devices['Desktop Edge'], viewport: { width: 1024, height: 768 } } },
     { name: 'edge-1366', use: { ...devices['Desktop Edge'], viewport: { width: 1366, height: 768 } } },
     { name: 'edge-1920', use: { ...devices['Desktop Edge HiDPI'], viewport: { width: 1920, height: 1080 } } },
   ],

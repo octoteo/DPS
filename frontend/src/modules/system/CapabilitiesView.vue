@@ -20,6 +20,7 @@ import {
   formatCapabilityScope,
   formatCommandState,
   formatProblemCode,
+  formatCommandFailure,
   toSupportedLocale,
   type SupportedLocale,
 } from '@/utils/formatters'
@@ -232,7 +233,7 @@ async function submitAndReconcile(
     }
     const terminal = await reconcile(receipt.commandId, current)
     if (terminal.state !== 'Completed') {
-      error.value = `${terminal.failureCode ?? terminal.state}: ${terminal.failureDetail ?? '需要人工对账。'}`
+      error.value = formatCommandFailure(terminal, currentLocale.value)
       return
     }
     selected.value = null

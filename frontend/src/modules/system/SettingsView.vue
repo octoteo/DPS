@@ -10,6 +10,7 @@ import type { CommandStatus } from '@/contracts/commands'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
 import {
   formatProblemCode,
+  formatCommandFailure,
   formatCommandState,
   toSupportedLocale,
   type SupportedLocale,
@@ -51,40 +52,40 @@ let commandGeneration = 0
 const groupFilter = ref('')
 const searchFilter = ref('')
 
-const deploymentUnavailableReason = '部署参数查询需要 System.Read 权限；当前账号无法查看部署生效值。'
+const deploymentUnavailableReason = computed(() => t('system.deploymentUnavailableReason'))
 
 const deploymentSections = computed(() => {
   const settings = deployment.value
   if (!settings) return []
   return [
     {
-      title: '安全与会话',
+      title: t('system.groupSecurity'),
       fields: [
-        { label: '传输模式', value: settings.transportMode },
-        { label: '会话时长默认（分钟）', value: String(settings.sessionLifetimeMinutesDefault) },
+        { label: t('system.transportMode'), value: settings.transportMode },
+        { label: t('system.sessionLifetime'), value: String(settings.sessionLifetimeMinutesDefault) },
       ],
     },
     {
-      title: '运行时队列',
+      title: t('system.groupQueue'),
       fields: [
-        { label: '生产队列容量', value: String(settings.runtimeQueueCapacity) },
-        { label: '执行队列容量', value: String(settings.executionQueueCapacity) },
-        { label: 'Outbox 批大小', value: String(settings.outboxBatchSize) },
-        { label: 'Outbox 轮询间隔 ms', value: String(settings.outboxPollIntervalMilliseconds) },
+        { label: t('system.productionQueue'), value: String(settings.runtimeQueueCapacity) },
+        { label: t('system.executionQueue'), value: String(settings.executionQueueCapacity) },
+        { label: t('system.outboxBatchSize'), value: String(settings.outboxBatchSize) },
+        { label: t('system.outboxPollInterval'), value: String(settings.outboxPollIntervalMilliseconds) },
       ],
     },
     {
-      title: '设备通信',
+      title: t('system.groupComm'),
       fields: [
-        { label: '默认请求超时 ms', value: String(settings.communicationDefaultTimeoutMs) },
-        { label: '重连最小间隔 ms', value: String(settings.communicationReconnectMinMs) },
-        { label: '重连最大间隔 ms', value: String(settings.communicationReconnectMaxMs) },
+        { label: t('system.defaultTimeout'), value: String(settings.communicationDefaultTimeoutMs) },
+        { label: t('system.reconnectInterval'), value: String(settings.communicationReconnectMinMs) },
+        { label: t('system.reconnectMaxInterval'), value: String(settings.communicationReconnectMaxMs) },
       ],
     },
     {
-      title: '持久化与发布',
+      title: t('system.groupPersistence'),
       fields: [
-        { label: '数据库忙超时 s', value: String(settings.persistenceBusyTimeoutSeconds) },
+        { label: t('system.busyTimeout'), value: String(settings.persistenceBusyTimeoutSeconds) },
         { label: 'Server Release', value: settings.serverReleaseId },
         { label: 'HMI Release', value: settings.hmiReleaseId },
         { label: 'API Contract', value: settings.apiContractVersion },
@@ -92,7 +93,7 @@ const deploymentSections = computed(() => {
       ],
     },
     {
-      title: '现场工艺约束',
+      title: t('system.siteConstraints'),
       fields: settings.siteConstraints.map((constraint) => ({
         label: constraint.key,
         value: constraint.value,
@@ -244,7 +245,7 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+      error.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadConfigs()
   } catch (cause) {
@@ -252,7 +253,7 @@ async function runCommand(
       error.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
-          : `${commandType} 失败`
+          : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -286,7 +287,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :disabled-reason="createDisabledReason()"
           @click="createOpen = true"
         >
-          ＋ 新增参数
+          {{ t('system.addConfig') }}
         </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
@@ -299,35 +300,35 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <section class="card">
       <div class="card__head">
-        系统参数（在线可改 · 共 {{ configs?.total ?? 0 }} 项）
+        {{ t('system.runtimeConfigsTitle', { count: configs?.total ?? 0 }) }}
         <div class="filter-row">
           <input
             v-model="groupFilter"
             class="filter-input"
-            placeholder="按分组过滤（如 security）"
+            :placeholder="t('system.filterByGroupPlaceholder')"
             @change="loadConfigs"
           />
           <input
             v-model="searchFilter"
             class="filter-input"
-            placeholder="按编码/名称搜索"
+            :placeholder="t('system.searchByCodeOrNamePlaceholder')"
             @change="loadConfigs"
           />
-          <IndustrialButton :busy="loading" @click="loadConfigs"> 查询 </IndustrialButton>
+          <IndustrialButton :busy="loading" @click="loadConfigs"> {{ t('system.query') }} </IndustrialButton>
         </div>
       </div>
       <div class="table-responsive">
         <table class="config-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>编码</th>
-              <th>名称</th>
-              <th>当前值</th>
-              <th>分组</th>
-              <th>类型</th>
-              <th>版本</th>
-              <th>备注</th>
-              <th>操作</th>
+              <th>{{ t('common.code') }}</th>
+              <th>{{ t('common.name') }}</th>
+              <th>{{ t('system.colValue') }}</th>
+              <th>{{ t('system.colGroup') }}</th>
+              <th>{{ t('system.colType') }}</th>
+              <th>{{ t('common.version') }}</th>
+              <th>{{ t('system.colRemark') }}</th>
+              <th>{{ t('common.actions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -339,7 +340,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
               <td>
                 <StatusTag
                   :tone="config.isSystem ? 'info' : 'success'"
-                  :label="config.isSystem ? '内置' : '自定义'"
+                  :label="config.isSystem ? t('system.builtIn') : t('system.customRole')"
                 />
               </td>
               <td class="mono">v{{ config.version }}</td>
@@ -352,7 +353,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     :disabled-reason="editDisabledReason()"
                     @click="openEdit(config)"
                   >
-                    编辑
+                    {{ t('common.edit') }}
                   </IndustrialButton>
                   <IndustrialButton
                     variant="danger"
@@ -360,13 +361,13 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     :disabled-reason="deleteDisabledReason(config)"
                     @click="deleteTarget = config"
                   >
-                    删除
+                    {{ t('common.delete') }}
                   </IndustrialButton>
                 </div>
               </td>
             </tr>
             <tr v-if="!configs || configs.items.length === 0">
-              <td colspan="8" class="empty-state">没有匹配的系统参数</td>
+              <td colspan="8" class="empty-state">{{ t('system.noMatchingConfigs') }}</td>
             </tr>
           </tbody>
         </table>
@@ -374,7 +375,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     </section>
 
     <section class="card">
-      <div class="card__head">部署参数（appsettings 生效值 · 只读）</div>
+      <div class="card__head">{{ t('system.deploymentSettingsTitle') }}</div>
       <p v-if="!deployment" class="empty-state">{{ deploymentUnavailableReason }}</p>
       <div v-else class="settings-grid">
         <section v-for="section in deploymentSections" :key="section.title" class="settings-card">
@@ -388,8 +389,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         </section>
       </div>
       <p class="boundary-note">
-        部署参数（工艺基准/调度策略/通信与持久化事实）由部署配置文件持有，运行时不提供在线写入口；
-        修改走受控变更流程。系统参数（上表）在线修改经审计命令管道。
+        {{ t('system.deploymentBoundaryNote') }}
       </p>
     </section>
 

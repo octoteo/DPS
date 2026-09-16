@@ -173,32 +173,38 @@ async function lock(): Promise<void> {
       </RouterLink>
       <div class="titlebar__controls">
         <!-- 工业胶囊切片：主题切换 -->
-        <div class="seg-pill" role="group" :aria-label="t('common.theme')">
+        <div class="seg-pill seg-pill--theme" role="group" :aria-label="t('common.theme')">
           <button
             :class="{ active: preferences.theme === 'light' }"
             type="button"
+            :title="t('common.themeLight')"
             @click="selectTheme('light')"
           >
-            {{ t('common.themeLight') }}
+            <span class="full-text">{{ t('common.themeLight') }}</span>
+            <span class="short-text" aria-hidden="true">☀</span>
           </button>
           <button
             :class="{ active: preferences.theme === 'dark' }"
             type="button"
+            :title="t('common.themeDark')"
             @click="selectTheme('dark')"
           >
-            {{ t('common.themeDark') }}
+            <span class="full-text">{{ t('common.themeDark') }}</span>
+            <span class="short-text" aria-hidden="true">🌙</span>
           </button>
           <button
             :class="{ active: preferences.theme === 'system' }"
             type="button"
+            :title="t('common.themeSystem')"
             @click="selectTheme('system')"
           >
-            {{ t('common.themeSystem') }}
+            <span class="full-text">{{ t('common.themeSystem') }}</span>
+            <span class="short-text" aria-hidden="true">💻</span>
           </button>
         </div>
 
         <!-- 工业胶囊切片：语言切换 -->
-        <div class="seg-pill" role="group" :aria-label="t('common.locale')">
+        <div class="seg-pill seg-pill--locale" role="group" :aria-label="t('common.locale')">
           <button
             :class="{ active: preferences.locale === 'zh-CN' }"
             type="button"
@@ -216,27 +222,33 @@ async function lock(): Promise<void> {
         </div>
 
         <!-- 工业胶囊切片：界面密度 -->
-        <div class="seg-pill" role="group" :aria-label="t('common.density')">
+        <div class="seg-pill seg-pill--density" role="group" :aria-label="t('common.density')">
           <button
             :class="{ active: preferences.density === 'compact' }"
             type="button"
+            :title="t('common.densityCompact')"
             @click="selectDensity('compact')"
           >
-            {{ t('common.densityCompact') }}
+            <span class="full-text">{{ t('common.densityCompact') }}</span>
+            <span class="short-text" aria-hidden="true">C</span>
           </button>
           <button
             :class="{ active: preferences.density === 'standard' }"
             type="button"
+            :title="t('common.densityStandard')"
             @click="selectDensity('standard')"
           >
-            {{ t('common.densityStandard') }}
+            <span class="full-text">{{ t('common.densityStandard') }}</span>
+            <span class="short-text" aria-hidden="true">S</span>
           </button>
           <button
             :class="{ active: preferences.density === 'comfortable' }"
             type="button"
+            :title="t('common.densityComfortable')"
             @click="selectDensity('comfortable')"
           >
-            {{ t('common.densityComfortable') }}
+            <span class="full-text">{{ t('common.densityComfortable') }}</span>
+            <span class="short-text" aria-hidden="true">F</span>
           </button>
         </div>
 
@@ -245,7 +257,10 @@ async function lock(): Promise<void> {
           :class="['led', runtime.bootstrap?.serviceReady ? 'success live' : 'danger']"
           :title="runtime.bootstrap?.serviceReady ? '生产服务已连接且就绪' : '生产服务离线'"
         >
-          {{ runtime.bootstrap?.serviceReady ? t('common.serviceOnline') : t('common.serviceOffline') }}
+          <span class="full-text">{{
+            runtime.bootstrap?.serviceReady ? t('common.serviceOnline') : t('common.serviceOffline')
+          }}</span>
+          <span class="short-text">{{ runtime.bootstrap?.serviceReady ? 'Service' : 'Offline' }}</span>
         </span>
 
         <!-- 生产操作就绪指示灯 -->
@@ -253,9 +268,10 @@ async function lock(): Promise<void> {
           :class="['led', runtime.bootstrap?.operationalReady ? 'success' : 'warning']"
           :title="runtime.bootstrap?.operationalReady ? '操作已就绪' : '操作受限'"
         >
-          {{
+          <span class="full-text">{{
             runtime.bootstrap?.operationalReady ? t('common.operationReady') : t('common.operationRestricted')
-          }}
+          }}</span>
+          <span class="short-text">{{ runtime.bootstrap?.operationalReady ? 'Ready' : 'Restricted' }}</span>
         </span>
 
         <!-- 用户卡片按钮 -->
@@ -267,7 +283,7 @@ async function lock(): Promise<void> {
 
         <button
           v-if="session.authenticated"
-          class="tactile-btn"
+          class="tactile-btn tactile-btn--lock"
           type="button"
           :disabled="lockBusy"
           :title="lockError ?? '由 Server 锁定当前工作站'"
@@ -276,7 +292,7 @@ async function lock(): Promise<void> {
           {{ lockBusy ? t('common.locking') : t('common.lock') }}
         </button>
         <button
-          class="tactile-btn"
+          class="tactile-btn tactile-btn--logout"
           type="button"
           :disabled="logoutBusy"
           :title="logoutError ?? '注销当前 Session'"

@@ -10,6 +10,7 @@ import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRoles, SystemUser, SystemUsers } from '@/contracts/production'
 import {
   formatProblemCode,
+  formatCommandFailure,
   formatCommandState,
   toSupportedLocale,
   type SupportedLocale,
@@ -194,7 +195,7 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+      error.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadUsers()
   } catch (cause) {
@@ -202,7 +203,7 @@ async function runCommand(
       error.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
-          : `${commandType} 失败`
+          : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -234,7 +235,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :disabled-reason="createDisabledReason()"
           @click="createOpen = true"
         >
-          ＋ 新增用户
+          {{ t('system.addUser') }}
         </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
@@ -251,14 +252,14 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         <table class="user-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>账号</th>
-              <th>姓名</th>
-              <th>角色</th>
-              <th>状态</th>
-              <th>首次改密</th>
-              <th>创建时间</th>
-              <th>最近登录</th>
-              <th>操作</th>
+              <th>{{ t('system.colAccount') }}</th>
+              <th>{{ t('system.colDisplayName') }}</th>
+              <th>{{ t('system.colRoles') }}</th>
+              <th>{{ t('system.colStatus') }}</th>
+              <th>{{ t('system.firstLoginChange') }}</th>
+              <th>{{ t('system.colCreatedAt') }}</th>
+              <th>{{ t('system.lastLogin') }}</th>
+              <th>{{ t('common.actions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -268,16 +269,16 @@ async function reconcile(commandId: string, generation: number): Promise<Command
               <td>
                 <div class="role-badges">
                   <span v-for="role in user.roles" :key="role" class="role mono">{{ role }}</span>
-                  <span v-if="user.roles.length === 0" class="muted">无角色</span>
+                  <span v-if="user.roles.length === 0" class="muted">{{ t('system.noRoles') }}</span>
                 </div>
               </td>
               <td>
                 <StatusTag
                   :tone="user.isDisabled ? 'danger' : 'success'"
-                  :label="user.isDisabled ? '禁用' : '启用'"
+                  :label="user.isDisabled ? t('system.disableUser') : t('system.enableUser')"
                 />
               </td>
-              <td>{{ user.requiresPasswordChange ? '待完成' : '已完成' }}</td>
+              <td>{{ user.requiresPasswordChange ? t('system.pending') : t('system.completed') }}</td>
               <td class="mono">{{ user.createdAt }}</td>
               <td class="mono">{{ user.lastLoginAt ?? '—' }}</td>
               <td>
@@ -294,7 +295,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     "
                     @click="openAssign(user)"
                   >
-                    角色
+                    {{ t('system.roles') }}
                   </IndustrialButton>
                   <IndustrialButton
                     :busy="submitting"
@@ -304,7 +305,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     "
                     @click="((resetTarget = user), (resetPassword = ''))"
                   >
-                    重置密码
+                    {{ t('system.resetPassword') }}
                   </IndustrialButton>
                   <IndustrialButton
                     variant="danger"
@@ -313,13 +314,13 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     :disabled-reason="disableReason(user)"
                     @click="disableTarget = user"
                   >
-                    禁用
+                    {{ t('system.disableUser') }}
                   </IndustrialButton>
                 </div>
               </td>
             </tr>
             <tr v-if="!users || users.items.length === 0">
-              <td colspan="8" class="empty-state">没有用户投影</td>
+              <td colspan="8" class="empty-state">{{ t('system.noUsers') }}</td>
             </tr>
           </tbody>
         </table>

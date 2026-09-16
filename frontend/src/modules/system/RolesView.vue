@@ -10,6 +10,7 @@ import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRole, SystemRoles } from '@/contracts/production'
 import {
   formatProblemCode,
+  formatCommandFailure,
   formatCommandState,
   toSupportedLocale,
   type SupportedLocale,
@@ -140,7 +141,7 @@ async function runCommand(
     )
     command.value = await reconcile(receipt.commandId, generation)
     if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+      error.value = formatCommandFailure(command.value, currentLocale.value)
     }
     await loadRoles()
   } catch (cause) {
@@ -148,7 +149,7 @@ async function runCommand(
       error.value =
         cause instanceof ApplicationError
           ? formatProblemCode(cause.problem, currentLocale.value)
-          : `${commandType} 失败`
+          : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -180,7 +181,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :disabled-reason="createDisabledReason()"
           @click="createOpen = true"
         >
-          ＋ 新增角色
+          {{ t('system.addRole') }}
         </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
@@ -196,14 +197,16 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         <table class="role-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>角色编码</th>
-              <th>显示名</th>
+              <th>{{ t('system.colRoleCode') }}</th>
+              <th>{{ t('system.colDisplayName') }}</th>
               <th>
-                权限声明（{{ roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0 }}）
+                {{ t('system.colClaims') }}（{{
+                  roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0
+                }}）
               </th>
-              <th>用户数</th>
-              <th>状态</th>
-              <th>操作</th>
+              <th>{{ t('system.userCount') }}</th>
+              <th>{{ t('system.colStatus') }}</th>
+              <th>{{ t('common.actions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -215,14 +218,14 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                   <span v-for="permission in role.permissions" :key="permission" class="claim mono">{{
                     permission
                   }}</span>
-                  <span v-if="role.permissions.length === 0" class="muted">无权限声明</span>
+                  <span v-if="role.permissions.length === 0" class="muted">{{ t('system.noClaims') }}</span>
                 </div>
               </td>
               <td class="mono">{{ role.userCount }}</td>
               <td>
                 <StatusTag
                   :tone="role.isSystemRole ? 'info' : 'success'"
-                  :label="role.isSystemRole ? '系统角色' : '自定义'"
+                  :label="role.isSystemRole ? t('system.systemRole') : t('system.customRole')"
                 />
               </td>
               <td>
@@ -234,13 +237,13 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                     :disabled-reason="editDisabledReason(role)"
                     @click="openEdit(role)"
                   >
-                    授权（v{{ role.rowVersion }}）
+                    {{ t('system.grantPermissions', { version: role.rowVersion }) }}
                   </IndustrialButton>
                 </div>
               </td>
             </tr>
             <tr v-if="!roles || roles.items.length === 0">
-              <td colspan="6" class="empty-state">没有角色投影</td>
+              <td colspan="6" class="empty-state">{{ t('system.noRolesFound') }}</td>
             </tr>
           </tbody>
         </table>
@@ -248,7 +251,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     </section>
 
     <section class="card">
-      <div class="card__head">原子权限目录（{{ roles?.permissionCatalog?.length ?? 0 }}）</div>
+      <div class="card__head">
+        {{ t('system.permissionCatalogTitle') }}（{{ roles?.permissionCatalog?.length ?? 0 }}）
+      </div>
       <div class="catalog">
         <div v-for="group in permissionGroups" :key="group.domain" class="catalog-group">
           <b class="mono">{{ group.domain }}</b>
