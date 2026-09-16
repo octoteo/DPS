@@ -31,21 +31,50 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     })
     expect(truncatedZhElements).toEqual([])
 
-    // 中文注入极端合法长状态（状态 维护中、▲ 版本不兼容、S/H 工程长版本），验证紧凑格式化与零截断
+    // 1. 中文模式：通过 Runtime Store 真实注入合法极端状态（OperatingMode: Automatic, RuntimeState: Maintenance, ClientState: VersionMismatch）
+    await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __dps_runtime_store__?: {
+            snapshot: {
+              operatingMode: string
+              runtimeState: string
+              devices?: Array<{
+                deviceId: string
+                runtimeState: string
+                quality: string
+                freshness: string
+              }>
+            } | null
+            clientState: string
+          }
+        }
+      ).__dps_runtime_store__
+      if (!store) throw new Error('__dps_runtime_store__ 未在 window 上挂载')
+      if (store.snapshot) {
+        store.snapshot.operatingMode = 'Automatic'
+        store.snapshot.runtimeState = 'Maintenance'
+        if (store.snapshot.devices && store.snapshot.devices[0]) {
+          store.snapshot.devices[0].quality = 'Uncertain'
+          store.snapshot.devices[0].freshness = 'Aging'
+        }
+      }
+      store.clientState = 'VersionMismatch'
+    })
+
+    // 强断言：目标 DOM 必须存在，且实际文本必须严格由格式化器计算输出（断言目标存在、实际文本正确）
+    const modeCell = page.locator('.runtime-rail__cell--mode')
+    await expect(modeCell).toBeVisible()
+    await expect(modeCell.locator('.runtime-rail__value').nth(0)).toHaveText('模式 自动')
+    await expect(modeCell.locator('.runtime-rail__value').nth(1)).toHaveText('状态 维护中')
+    await expect(modeCell).toHaveAttribute('title', '模式: 自动 (Automatic) · 状态: 维护中 (Maintenance)')
+
+    const commCell = page.locator('.runtime-rail__cell--comm')
+    await expect(commCell).toBeVisible()
+    await expect(commCell.locator('strong')).toHaveText('▲ 版本不兼容')
+
+    // 真实防截断扫描：在中文注入极端合法状态后，断言状态轨全量单元格 scrollWidth <= clientWidth + 1
     const extremeZhTruncatedElements = await page.evaluate(() => {
-      const stateVal = document.querySelector('.runtime-rail__cell--mode-state strong:last-child')
-      if (stateVal) {
-        stateVal.textContent = '状态 维护中'
-      }
-      const signalrVal = document.querySelector('.runtime-rail__cell:nth-child(6) strong')
-      if (signalrVal) {
-        signalrVal.textContent = '▲ 版本不兼容'
-      }
-      const releaseVals = document.querySelectorAll('.runtime-rail__cell--release strong')
-      if (releaseVals[0] && releaseVals[1]) {
-        releaseVals[0].textContent = 'S 0.1.0-engineering-build'
-        releaseVals[1].textContent = 'H 0.1.0-engineering-build'
-      }
       const elements = Array.from(
         document.querySelectorAll(
           '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
@@ -70,7 +99,14 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     const settingsLink = page.getByRole('link', { name: 'System Settings', exact: true })
     await expect(settingsLink).toBeVisible()
 
-    // 1. 验证顶部栏关键操作在 1024 视口内完全可见且未被溢出裁切
+    // 强断言：英文模式下响应式重新计算，目标 DOM 存在、文本正确、title 完整
+    await expect(modeCell).toBeVisible()
+    await expect(modeCell.locator('.runtime-rail__value').nth(0)).toHaveText('Mode Automatic')
+    await expect(modeCell.locator('.runtime-rail__value').nth(1)).toHaveText('State Maintenance')
+    await expect(modeCell).toHaveAttribute('title', 'Mode: Automatic · State: Maintenance')
+    await expect(commCell.locator('strong')).toHaveText('▲ Version Mismatch')
+
+    // 3. 验证顶部栏关键操作在 1024 视口内完全可见且未被溢出裁切
     const lockBtn = page.locator('button.tactile-btn--lock')
     const logoutBtn = page.locator('button.tactile-btn--logout')
     await expect(lockBtn).toBeVisible()
@@ -85,7 +121,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
       expect(logoutBox.x + logoutBox.width).toBeLessThanOrEqual(1024)
     }
 
-    // 2. 验证底部状态轨在 1024 视口内未溢出且处于视口内
+    // 4. 验证底部状态轨在 1024 视口内未溢出且处于视口内
     const rail = page.locator('footer.runtime-rail')
     await expect(rail).toBeVisible()
     const railBox = await rail.boundingBox()
@@ -102,14 +138,14 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
       expect(timeBox.x + timeBox.width).toBeLessThanOrEqual(1024)
     }
 
-    // 3. 顶部栏操作员卡片真实防截断断言
+    // 5. 顶部栏操作员卡片真实防截断断言
     const userChipName = page.locator('.user-chip-name')
     await expect(userChipName).toBeVisible()
     const userChipNoTruncation = await userChipName.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
     expect(userChipNoTruncation).toBe(true)
 
-    // 4. 状态轨全量单元格真实防截断断言（覆盖 Mode, Readiness, PLC, Robots, SignalR, Release, Operator, Time 全部单元格）
-    const truncatedElements = await page.evaluate(() => {
+    // 6. 测量英文模式下全量单元格防截断（覆盖 Mode, Readiness, PLC, Robots, Comm, Release, Operator, Time 全部单元格）
+    const extremeEnTruncatedElements = await page.evaluate(() => {
       const elements = Array.from(
         document.querySelectorAll(
           '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
@@ -123,47 +159,21 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
           clientWidth: el.clientWidth,
         }))
     })
-    expect(truncatedElements).toEqual([])
+    expect(extremeEnTruncatedElements).toEqual([])
 
-    // 5. 注入合法长异常状态（VersionMismatch、· Uncertain/Unknown、工程构建版本），验证极端合法状态下全量单元格零截断
-    const extremeTruncatedElements = await page.evaluate(() => {
-      // 注入 SignalR 异常长状态 VersionMismatch
-      const signalrVal = document.querySelector('.runtime-rail__cell:nth-child(6) strong')
-      if (signalrVal) {
-        signalrVal.textContent = '▲ VersionMismatch'
+    // 7. 恢复 clientState 为 Live，使安全门禁解除以继续业务页面交互验证
+    await page.evaluate(() => {
+      const store = (
+        window as unknown as {
+          __dps_runtime_store__?: { clientState: string }
+        }
+      ).__dps_runtime_store__
+      if (store) {
+        store.clientState = 'Live'
       }
-      // 注入 PLC 设备第二行极端长状态 · Uncertain/Unknown
-      const plcSub = document.querySelector(
-        '.runtime-rail__cell--device:nth-child(3) .runtime-rail__subvalue',
-      )
-      if (plcSub) {
-        plcSub.textContent = '· Uncertain/Unknown'
-      }
-      // 注入 Release 单元格极端长版本号（如工程构建 release id）
-      const releaseVals = document.querySelectorAll('.runtime-rail__cell--release strong')
-      const firstVal = releaseVals[0]
-      const secondVal = releaseVals[1]
-      if (firstVal && secondVal) {
-        firstVal.textContent = 'S 0.1.0-engineering-build'
-        secondVal.textContent = 'H 0.1.0-engineering-build'
-      }
-
-      const elements = Array.from(
-        document.querySelectorAll(
-          '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
-        ),
-      )
-      return elements
-        .filter((el) => el.scrollWidth > el.clientWidth + 1)
-        .map((el) => ({
-          text: el.textContent,
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-        }))
     })
-    expect(extremeTruncatedElements).toEqual([])
 
-    // 6. 点击导航进入系统设置页面，验证全量英文双语呈现（表头、操作、部署参数）
+    // 8. 点击导航进入系统设置页面，验证全量英文双语呈现（表头、操作、部署参数）
     await settingsLink.click()
     await expect(page.getByRole('heading', { name: 'System & Deployment Settings' })).toBeVisible()
     const addParamBtn = page.getByRole('button', { name: '＋ Add Parameter' })

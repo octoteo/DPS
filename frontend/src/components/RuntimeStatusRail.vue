@@ -35,8 +35,16 @@ const props = defineProps<{
   hmiReleaseId: string
 }>()
 
-const { t } = useSafeI18n()
+const { t: baseT } = useSafeI18n()
 const currentLocale = computed<SupportedLocale>(() => (props.locale === 'en-US' ? 'en-US' : 'zh-CN'))
+
+function t(key: string, ...args: unknown[]): string {
+  try {
+    return baseT(key, args[0] ?? {}, { locale: currentLocale.value })
+  } catch {
+    return baseT(key, ...args)
+  }
+}
 
 const deviceSlots: DeviceSlot[] = [
   {
@@ -153,7 +161,7 @@ function statusIcon(tone: StatusTone): string {
       </span>
     </div>
 
-    <div class="runtime-rail__cell" :title="readinessTitle">
+    <div class="runtime-rail__cell runtime-rail__cell--readiness" :title="readinessTitle">
       <span class="runtime-rail__label">{{ t('rail.readiness') }}</span>
       <span class="runtime-rail__readiness">
         <strong :class="`runtime-state--${booleanTone(serviceReady)}`">
@@ -194,7 +202,7 @@ function statusIcon(tone: StatusTone): string {
       </span>
     </div>
 
-    <div class="runtime-rail__cell">
+    <div class="runtime-rail__cell runtime-rail__cell--comm">
       <span class="runtime-rail__label">{{ t('rail.signalr') }}</span>
       <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
         <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>

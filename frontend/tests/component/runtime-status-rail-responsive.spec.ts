@@ -119,4 +119,84 @@ describe('RuntimeStatusRail 响应式与本地化适配', () => {
     const timeCell = wrapper.find('.runtime-rail__cell--time')
     expect(timeCell.exists()).toBe(true)
   })
+
+  it('合法极端状态（Maintenance / Initializing / VersionMismatch）在不同语言下紧凑输出且 Tooltip 保留完整全称', () => {
+    // 1. 中文模式验证
+    const wrapperZh = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap({ operationalReady: false, serviceReady: true }),
+        snapshot: makeSnapshot({
+          operatingMode: 'Automatic',
+          runtimeState: 'Maintenance',
+        }),
+        clientState: 'VersionMismatch',
+        displayName: 'Operator',
+        roles: ['Operator'],
+        now: new Date(timestamp),
+        locale: 'zh-CN',
+        hmiReleaseId: 'test-release',
+      },
+    })
+
+    const modeCellZh = wrapperZh.find('.runtime-rail__cell--mode')
+    expect(modeCellZh.exists()).toBe(true)
+    const valuesZh = modeCellZh.findAll('.runtime-rail__value')
+    expect(valuesZh[0]?.text()).toBe('模式 自动')
+    expect(valuesZh[1]?.text()).toBe('状态 维护中')
+    expect(modeCellZh.attributes('title')).toBe('模式: 自动 (Automatic) · 状态: 维护中 (Maintenance)')
+
+    const commCellZh = wrapperZh.find('.runtime-rail__cell--comm')
+    expect(commCellZh.exists()).toBe(true)
+    expect(commCellZh.text()).toContain('版本不兼容')
+
+    // 2. 英文模式验证
+    const wrapperEn = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap({ operationalReady: false, serviceReady: true }),
+        snapshot: makeSnapshot({
+          operatingMode: 'Automatic',
+          runtimeState: 'Maintenance',
+        }),
+        clientState: 'VersionMismatch',
+        displayName: 'Operator',
+        roles: ['Operator'],
+        now: new Date(timestamp),
+        locale: 'en-US',
+        hmiReleaseId: 'test-release',
+      },
+    })
+
+    const modeCellEn = wrapperEn.find('.runtime-rail__cell--mode')
+    expect(modeCellEn.exists()).toBe(true)
+    const valuesEn = modeCellEn.findAll('.runtime-rail__value')
+    expect(valuesEn[0]?.text()).toBe('Mode Automatic')
+    expect(valuesEn[1]?.text()).toBe('State Maintenance')
+    expect(modeCellEn.attributes('title')).toBe('Mode: Automatic · State: Maintenance')
+
+    const commCellEn = wrapperEn.find('.runtime-rail__cell--comm')
+    expect(commCellEn.exists()).toBe(true)
+    expect(commCellEn.text()).toContain('Version Mismatch')
+
+    // 3. 验证 Initializing 状态
+    const wrapperInit = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap(),
+        snapshot: makeSnapshot({
+          operatingMode: 'Manual',
+          runtimeState: 'Initializing',
+        }),
+        clientState: 'Live',
+        displayName: 'Operator',
+        roles: ['Operator'],
+        now: new Date(timestamp),
+        locale: 'zh-CN',
+        hmiReleaseId: 'test-release',
+      },
+    })
+    const initValues = wrapperInit.find('.runtime-rail__cell--mode').findAll('.runtime-rail__value')
+    expect(initValues[1]?.text()).toBe('状态 初始化中')
+    expect(wrapperInit.find('.runtime-rail__cell--mode').attributes('title')).toBe(
+      '模式: 手动 (Manual) · 状态: 初始化中 (Initializing)',
+    )
+  })
 })
