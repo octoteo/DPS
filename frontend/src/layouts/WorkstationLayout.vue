@@ -391,7 +391,7 @@ async function lock(): Promise<void> {
 
 .user-chip-name {
   font-weight: 600;
-  max-width: 90px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

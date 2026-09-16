@@ -229,4 +229,68 @@ describe('CQRS 错误管道解耦：命令终态失败不被后续投影查询�
     expect(alert.text()).toContain('ConcurrencyConflict')
     expect(alert.text()).toContain('User version already updated')
   })
+
+  it('SettingsView: 命令受理后轮询超时抛出异常，状态保持为 Unknown 且保留 commandId，显示警示文案', async () => {
+    const configs: SystemConfigs = { items: [makeConfig()], page: 1, pageSize: 50, total: 1 }
+    const deployment = makeDeploymentSettings()
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-timeout-123',
+      correlationId: 'corr-timeout-123',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+    })
+    // 模拟受理后轮询阶段发生网络中断或对账异常
+    const get = vi.fn().mockRejectedValue(new Error('Command reconciliation network interrupted'))
+    const systemConfigs = vi.fn().mockResolvedValue(configs)
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(deployment),
+      },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    // 打开编辑弹窗
+    const rows = wrapper.findAll('tbody tr')
+    const editBtn = rows[0]?.findAll('button').find((b) => b.text().includes('编辑'))
+    if (!editBtn) throw new Error('Edit button missing')
+    await editBtn.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.confirm-dialog')
+    expect(dialog.exists()).toBe(true)
+
+    const reasonTextarea = dialog.find('textarea')
+    if (reasonTextarea.exists()) {
+      await reasonTextarea.setValue('operator-edit-reason')
+    }
+
+    const confirmBtn = dialog.findAll('button').find((button) => button.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button missing')
+
+    // 触发提交
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 关键断言：不能显示为 Failed，而必须是 Unknown 并包含 commandId 且警告不可重复提交
+    const alert = wrapper.find('.inline-alert')
+    expect(alert.exists()).toBe(true)
+    const alertText = alert.text()
+    expect(alertText).toContain('Unknown')
+    expect(alertText).toContain('cmd-timeout-123')
+    expect(alertText).toContain('请勿重复提交')
+  })
 })

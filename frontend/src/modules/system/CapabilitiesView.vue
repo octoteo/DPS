@@ -21,6 +21,7 @@ import {
   formatCommandState,
   formatProblemCode,
   formatCommandFailure,
+  formatCommandUnknownOutcome,
   toSupportedLocale,
   type SupportedLocale,
 } from '@/utils/formatters'
@@ -33,7 +34,9 @@ const overview = ref<CapabilityOverview | null>(null)
 const selected = ref<CapabilityProfile | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const commandError = ref<string | null>(null)
+const queryError = ref<string | null>(null)
+const error = computed(() => commandError.value ?? queryError.value)
 const reason = ref('')
 const command = ref<CommandStatus | null>(null)
 const confirmOpen = ref(false)
@@ -82,15 +85,20 @@ const formComplete = computed(() =>
 const formValid = computed(() => isCompleteForm(form) && rangesAreOrdered(form))
 const saveDisabledReason = computed(() => {
   if (!saveGate.value.allowed) return saveGate.value.disabledReason
-  if (!formComplete.value) return '尺寸尚未配置；不得使用 RC3 候选值替代现场签署值。'
-  if (!formValid.value) return '每个最小值必须小于或等于对应最大值。'
-  if (!reason.value.trim()) return 'Draft 变更必须填写 Reason。'
+  if (!formComplete.value) return t('capabilities.dimensionsUnconfigured')
+  if (!formValid.value) return t('capabilities.rangesInvalid')
+  if (!reason.value.trim()) return t('capabilities.reasonRequired')
   return null
 })
 const activationImpact = computed(() => {
   const impact = overview.value?.impact
-  if (!impact) return '影响尚未由 Server 计算。'
-  return `重新评估 ${String(impact.affectedPackagingMaterialCount)} 个 Packaging Material；Published Recipe integration=${impact.recipeEligibilityIntegrationAvailable ? 'Available' : 'Pending'}`
+  if (!impact) return t('capabilities.impactNotCalculated')
+  return t('capabilities.impactSummary', {
+    count: impact.affectedPackagingMaterialCount,
+    integration: impact.recipeEligibilityIntegrationAvailable
+      ? t('capabilities.available')
+      : t('capabilities.pending'),
+  })
 })
 
 onMounted(() => void load())
@@ -102,7 +110,7 @@ onBeforeUnmount(() => {
 async function load(): Promise<void> {
   const current = ++generation
   loading.value = true
-  error.value = null
+  queryError.value = null
   try {
     const result = await services.query.capabilityOverview()
     if (current !== generation) return
@@ -112,7 +120,7 @@ async function load(): Promise<void> {
       : null
     if (currentSelection) edit(currentSelection)
   } catch (cause) {
-    if (current === generation) error.value = message(cause, 'Capability Query 失败')
+    if (current === generation) queryError.value = message(cause, t('capabilities.queryFailed'))
   } finally {
     if (current === generation) loading.value = false
   }
@@ -130,20 +138,23 @@ function newDraft(scope: CapabilityScope): void {
   form.maxHeightMm = null
   reason.value = ''
   command.value = null
-  error.value = null
+  commandError.value = null
 }
 
 function deriveFromActive(scope: CapabilityScope): void {
   const active = scope === 'Mechanical' ? overview.value?.activeMechanical : overview.value?.activeOperational
   if (!active) {
     newDraft(scope)
-    error.value = `当前没有 Active ${scope} Profile；尺寸保持 Unconfigured。`
+    queryError.value = t('capabilities.noActiveProfile', {
+      scope: formatCapabilityScope(scope, currentLocale.value),
+    })
     return
   }
   selected.value = null
   assign(active)
   reason.value = ''
   command.value = null
+  commandError.value = null
 }
 
 function edit(profile: CapabilityProfile): void {
@@ -151,7 +162,7 @@ function edit(profile: CapabilityProfile): void {
   assign(profile)
   reason.value = profile.reason
   command.value = null
-  error.value = null
+  commandError.value = null
 }
 
 function assign(profile: CapabilityProfile): void {
@@ -205,8 +216,9 @@ async function submitAndReconcile(
   expectedVersion?: number,
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  commandError.value = null
   const current = ++commandGeneration
+  let acceptedCommandId: string | null = null
   try {
     await services.auth.refreshAntiforgery()
     const receipt = await services.commands.submit(
@@ -220,6 +232,7 @@ async function submitAndReconcile(
       },
       { targetStateEvidence: true },
     )
+    acceptedCommandId = receipt.commandId
     command.value = {
       commandId: receipt.commandId,
       commandType,
@@ -232,15 +245,41 @@ async function submitAndReconcile(
       failureDetail: null,
     }
     const terminal = await reconcile(receipt.commandId, current)
+    command.value = terminal
     if (terminal.state !== 'Completed') {
-      error.value = formatCommandFailure(terminal, currentLocale.value)
+      commandError.value = formatCommandFailure(terminal, currentLocale.value)
       return
     }
     selected.value = null
     reason.value = ''
     await load()
   } catch (cause) {
-    if (current === commandGeneration) error.value = message(cause, `${commandType} 失败`)
+    if (current === commandGeneration) {
+      if (acceptedCommandId) {
+        // 命令已经获得受理 (Accepted)，但在 reconcile 轮询中抛出超时或网络异常
+        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed，必须显式保持 Unknown 终态并保留 commandId
+        command.value = {
+          ...(command.value ?? {
+            commandId: acceptedCommandId,
+            commandType,
+            version: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            correlationId: acceptedCommandId,
+            failureCode: null,
+            failureDetail: null,
+          }),
+          state: 'Unknown',
+        }
+        commandError.value = formatCommandUnknownOutcome(commandType, acceptedCommandId, currentLocale.value)
+      } else {
+        // 提交前或提交调用本身失败（未受理）
+        commandError.value =
+          cause instanceof ApplicationError
+            ? formatProblemCode(cause.problem, currentLocale.value)
+            : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+      }
+    }
   } finally {
     if (current === commandGeneration) submitting.value = false
   }
@@ -378,32 +417,41 @@ function message(cause: unknown, fallback: string): string {
             <h2>
               {{
                 selected
-                  ? `编辑 ${formatCapabilityScope(selected.scope, currentLocale)} r${selected.revision}`
-                  : `新建 ${formatCapabilityScope(form.scope, currentLocale)} Draft`
+                  ? t('capabilities.editTitle', {
+                      scope: formatCapabilityScope(selected.scope, currentLocale),
+                      revision: selected.revision,
+                    })
+                  : t('capabilities.newDraftTitle', {
+                      scope: formatCapabilityScope(form.scope, currentLocale),
+                    })
               }}
             </h2>
-            <p>未签署尺寸保持 Unconfigured，不提供演示默认值。</p>
+            <p>{{ t('capabilities.unconfiguredTip') }}</p>
           </div>
           <div class="panel-actions">
-            <IndustrialButton @click="newDraft('Mechanical')">新建 Mechanical</IndustrialButton>
-            <IndustrialButton @click="newDraft('Operational')">新建 Operational</IndustrialButton>
+            <IndustrialButton @click="newDraft('Mechanical')">{{
+              t('capabilities.createMechanical')
+            }}</IndustrialButton>
+            <IndustrialButton @click="newDraft('Operational')">{{
+              t('capabilities.createOperational')
+            }}</IndustrialButton>
           </div>
         </header>
         <div class="derive-actions">
-          <IndustrialButton variant="ghost" @click="deriveFromActive(form.scope)"
-            >基于当前 Active 创建 Revision</IndustrialButton
-          >
+          <IndustrialButton variant="ghost" @click="deriveFromActive(form.scope)">{{
+            t('capabilities.deriveFromActive')
+          }}</IndustrialButton>
         </div>
         <div class="form-grid">
           <label
-            ><span>Scope</span
+            ><span>{{ t('capabilities.scope') }}</span
             ><select v-model="form.scope" :disabled="Boolean(selected)">
               <option value="Mechanical">{{ formatCapabilityScope('Mechanical', currentLocale) }}</option>
               <option value="Operational">{{ formatCapabilityScope('Operational', currentLocale) }}</option>
             </select></label
           >
           <label
-            ><span>DimensionPolicy</span
+            ><span>{{ t('capabilities.dimensionPolicy') }}</span
             ><select v-model="form.dimensionPolicy">
               <option value="NormalizedHorizontalSides">
                 {{ formatDimensionPolicy('NormalizedHorizontalSides', currentLocale) }}
@@ -412,32 +460,33 @@ function message(cause: unknown, fallback: string): string {
             </select></label
           >
           <label
-            ><span>Min Length / LongSide</span
+            ><span>{{ t('capabilities.minLengthLongSide') }}</span
             ><NumericKeypadInput v-model="form.minLengthMm" :min="0.001" :max="100000" unit="mm"
           /></label>
           <label
-            ><span>Max Length / LongSide</span
+            ><span>{{ t('capabilities.maxLengthLongSide') }}</span
             ><NumericKeypadInput v-model="form.maxLengthMm" :min="0.001" :max="100000" unit="mm"
           /></label>
           <label
-            ><span>Min Width / ShortSide</span
+            ><span>{{ t('capabilities.minWidthShortSide') }}</span
             ><NumericKeypadInput v-model="form.minWidthMm" :min="0.001" :max="100000" unit="mm"
           /></label>
           <label
-            ><span>Max Width / ShortSide</span
+            ><span>{{ t('capabilities.maxWidthShortSide') }}</span
             ><NumericKeypadInput v-model="form.maxWidthMm" :min="0.001" :max="100000" unit="mm"
           /></label>
           <label
-            ><span>Min Height</span
+            ><span>{{ t('capabilities.minHeight') }}</span
             ><NumericKeypadInput v-model="form.minHeightMm" :min="0.001" :max="100000" unit="mm"
           /></label>
           <label
-            ><span>Max Height</span
+            ><span>{{ t('capabilities.maxHeight') }}</span
             ><NumericKeypadInput v-model="form.maxHeightMm" :min="0.001" :max="100000" unit="mm"
           /></label>
         </div>
         <label class="reason-field"
-          ><span>Reason</span><textarea v-model="reason" maxlength="512" rows="3" />
+          ><span>{{ t('capabilities.reason') }}</span
+          ><textarea v-model="reason" maxlength="512" rows="3" />
         </label>
         <footer class="editor-footer">
           <span class="disabled-copy">{{ saveDisabledReason }}</span>
@@ -447,23 +496,29 @@ function message(cause: unknown, fallback: string): string {
             :disabled="Boolean(saveDisabledReason)"
             :disabled-reason="saveDisabledReason"
             @click="saveDraft"
-            >保存 Draft</IndustrialButton
+            >{{ t('capabilities.saveDraft') }}</IndustrialButton
           >
         </footer>
       </article>
 
       <aside class="impact-panel">
         <header>
-          <h2>Diff / Impact</h2>
-          <StatusTag tone="info" label="Server Projection" />
+          <h2>{{ t('capabilities.diffImpact') }}</h2>
+          <StatusTag tone="info" :label="t('capabilities.serverProjection')" />
         </header>
         <dl>
-          <dt>Packaging Material</dt>
+          <dt>{{ t('capabilities.packagingMaterial') }}</dt>
           <dd>{{ overview?.impact.affectedPackagingMaterialCount ?? 0 }}</dd>
-          <dt>Published Recipe</dt>
+          <dt>{{ t('capabilities.publishedRecipe') }}</dt>
           <dd>{{ overview?.impact.affectedPublishedRecipeCount ?? 0 }}</dd>
-          <dt>Recipe Integration</dt>
-          <dd>{{ overview?.impact.recipeEligibilityIntegrationAvailable ? 'Available' : 'Pending' }}</dd>
+          <dt>{{ t('capabilities.recipeIntegration') }}</dt>
+          <dd>
+            {{
+              overview?.impact.recipeEligibilityIntegrationAvailable
+                ? t('capabilities.available')
+                : t('capabilities.pending')
+            }}
+          </dd>
         </dl>
         <ul>
           <li v-for="reasonCode in overview?.impact.disabledReasons ?? []" :key="reasonCode" class="mono">
@@ -475,9 +530,12 @@ function message(cause: unknown, fallback: string): string {
 
     <article class="card draft-list">
       <header class="card__head">
-        Draft Profiles<span class="grow" /><StatusTag tone="neutral" :label="String(drafts.length)" />
+        {{ t('capabilities.draftProfiles') }}<span class="grow" /><StatusTag
+          tone="neutral"
+          :label="String(drafts.length)"
+        />
       </header>
-      <div v-if="drafts.length === 0" class="empty-state">尚无 Draft。创建前必须获得现场尺寸签署。</div>
+      <div v-if="drafts.length === 0" class="empty-state">{{ t('capabilities.noDrafts') }}</div>
       <div v-else class="draft-rows">
         <div v-for="profile in drafts" :key="profile.id" class="draft-row">
           <button type="button" @click="edit(profile)">
@@ -490,7 +548,7 @@ function message(cause: unknown, fallback: string): string {
             :disabled="!activateGate.allowed"
             :disabled-reason="activateGate.disabledReason"
             @click="requestActivation(profile)"
-            >激活</IndustrialButton
+            >{{ t('capabilities.activate') }}</IndustrialButton
           >
         </div>
       </div>
@@ -498,7 +556,7 @@ function message(cause: unknown, fallback: string): string {
 
     <HighRiskConfirmDialog
       :open="confirmOpen"
-      title="激活 Packaging Capability"
+      :title="t('capabilities.activateDialogTitle')"
       :target="selected ? `${selected.scope} r${selected.revision}` : 'Unknown'"
       :current-state="selected?.lifecycle ?? 'Unknown'"
       :impact="activationImpact"

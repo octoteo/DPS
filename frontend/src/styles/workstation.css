@@ -571,11 +571,11 @@ html[data-theme='dark'] .nav-item.router-link-active {
   }
   .user-chip-btn {
     height: 26px;
-    padding: 0 5px;
-    max-width: 75px;
+    padding: 0 6px;
+    max-width: 150px;
   }
   .user-chip-name {
-    max-width: 50px;
+    max-width: 115px;
   }
   .user-chip-role {
     display: none;

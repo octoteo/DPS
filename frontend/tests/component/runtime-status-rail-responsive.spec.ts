@@ -58,16 +58,16 @@ describe('RuntimeStatusRail 响应式与本地化适配', () => {
     const footer = wrapper.find('footer.runtime-rail')
     expect(footer.exists()).toBe(true)
     const text = footer.text()
-    expect(text).toContain('Mode Automatic')
-    expect(text).toContain('State Ready')
-    expect(text).toContain('Service Ready')
-    expect(text).toContain('Operational Ready')
+    expect(text).toContain('模式 Automatic')
+    expect(text).toContain('状态 Ready')
+    expect(text).toContain('服务 就绪')
+    expect(text).toContain('运行 就绪')
     expect(text).toContain('PLC')
     expect(text).toContain('ROBOT 1')
     expect(text).toContain('ROBOT 2')
-    expect(text).toContain('SIGNALR')
+    expect(text).toContain('通信链路')
     expect(text).toContain('Live')
-    expect(text).toContain('RELEASE')
+    expect(text).toContain('系统发布')
     expect(text).toContain('Administrator')
     expect(text).toContain('Admin')
   })
@@ -86,7 +86,7 @@ describe('RuntimeStatusRail 响应式与本地化适配', () => {
       },
     })
 
-    expect(wrapperZh.find('.runtime-rail__cell--operator').attributes('title')).toContain('No role')
+    expect(wrapperZh.find('.runtime-rail__cell--operator').attributes('title')).toContain('无角色')
   })
 
   it('状态轨网格单元格具备零基底收缩能力 (min-width: 0)，防止长单词或大号文本撑爆视口', () => {

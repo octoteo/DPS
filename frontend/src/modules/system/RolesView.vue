@@ -12,6 +12,7 @@ import {
   formatProblemCode,
   formatCommandFailure,
   formatCommandState,
+  formatCommandUnknownOutcome,
   toSupportedLocale,
   type SupportedLocale,
 } from '@/utils/formatters'
@@ -128,6 +129,7 @@ async function runCommand(
   submitting.value = true
   commandError.value = null
   const generation = ++commandGeneration
+  let acceptedCommandId: string | null = null
   try {
     await services.auth.refreshAntiforgery()
     const receipt = await services.commands.submit(
@@ -141,17 +143,50 @@ async function runCommand(
       },
       { targetStateEvidence: true },
     )
-    command.value = await reconcile(receipt.commandId, generation)
-    if (command.value.state !== 'Completed') {
-      commandError.value = formatCommandFailure(command.value, currentLocale.value)
+    acceptedCommandId = receipt.commandId
+    command.value = {
+      commandId: receipt.commandId,
+      commandType,
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    command.value = terminal
+    if (terminal.state !== 'Completed') {
+      commandError.value = formatCommandFailure(terminal, currentLocale.value)
     }
     await loadRoles()
   } catch (cause) {
     if (generation === commandGeneration) {
-      commandError.value =
-        cause instanceof ApplicationError
-          ? formatProblemCode(cause.problem, currentLocale.value)
-          : `${commandType} ${formatCommandState('Failed', currentLocale.value)}`
+      if (acceptedCommandId) {
+        // 命令已经获得受理 (Accepted)，但在 reconcile 轮询中抛出超时或网络异常
+        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed，必须显式保持 Unknown 终态并保留 commandId
+        command.value = {
+          ...(command.value ?? {
+            commandId: acceptedCommandId,
+            commandType,
+            version: 1,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            correlationId: acceptedCommandId,
+            failureCode: null,
+            failureDetail: null,
+          }),
+          state: 'Unknown',
+        }
+        commandError.value = formatCommandUnknownOutcome(commandType, acceptedCommandId, currentLocale.value)
+      } else {
+        // 提交前或提交调用本身失败（未受理）
+        commandError.value =
+          cause instanceof ApplicationError
+            ? formatProblemCode(cause.problem, currentLocale.value)
+            : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+      }
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -188,7 +223,12 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
     </header>
-    <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
+    <p v-if="error" class="inline-alert" role="alert">
+      {{ error }}
+      <template v-if="command?.commandId && !error.includes(command.commandId)">
+        · <span class="mono">{{ command.commandId }}</span>
+      </template>
+    </p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
       {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
       <span class="mono">{{ command.commandId }}</span>

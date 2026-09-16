@@ -50,16 +50,68 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
       expect(timeBox.x + timeBox.width).toBeLessThanOrEqual(1024)
     }
 
-    // 3. 状态轨真实防截断断言：验证时间与设备文本不存在省略号截断 (scrollWidth <= clientWidth)
-    const noTruncation = await page.evaluate(() => {
-      const timeValues = Array.from(document.querySelectorAll('.runtime-rail__cell--time strong'))
-      const deviceValues = Array.from(document.querySelectorAll('.runtime-rail__cell--device strong'))
-      const elements = [...timeValues, ...deviceValues]
-      return elements.every((el) => el.scrollWidth <= el.clientWidth + 1) // 允许 1px 亚像素微差
-    })
-    expect(noTruncation).toBe(true)
+    // 3. 顶部栏操作员卡片真实防截断断言
+    const userChipName = page.locator('.user-chip-name')
+    await expect(userChipName).toBeVisible()
+    const userChipNoTruncation = await userChipName.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    expect(userChipNoTruncation).toBe(true)
 
-    // 4. 点击导航进入系统设置页面，验证全量英文双语呈现（表头、操作、部署参数）
+    // 4. 状态轨全量单元格真实防截断断言（覆盖 Mode, Readiness, PLC, Robots, SignalR, Release, Operator, Time 全部单元格）
+    const truncatedElements = await page.evaluate(() => {
+      const elements = Array.from(
+        document.querySelectorAll(
+          '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
+        ),
+      )
+      return elements
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => ({
+          text: el.textContent,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }))
+    })
+    expect(truncatedElements).toEqual([])
+
+    // 5. 注入合法长异常状态（VersionMismatch、· Uncertain/Unknown、工程构建版本），验证极端合法状态下全量单元格零截断
+    const extremeTruncatedElements = await page.evaluate(() => {
+      // 注入 SignalR 异常长状态 VersionMismatch
+      const signalrVal = document.querySelector('.runtime-rail__cell:nth-child(6) strong')
+      if (signalrVal) {
+        signalrVal.textContent = '▲ VersionMismatch'
+      }
+      // 注入 PLC 设备第二行极端长状态 · Uncertain/Unknown
+      const plcSub = document.querySelector(
+        '.runtime-rail__cell--device:nth-child(3) .runtime-rail__subvalue',
+      )
+      if (plcSub) {
+        plcSub.textContent = '· Uncertain/Unknown'
+      }
+      // 注入 Release 单元格极端长版本号（如工程构建 release id）
+      const releaseVals = document.querySelectorAll('.runtime-rail__cell--release strong')
+      const firstVal = releaseVals[0]
+      const secondVal = releaseVals[1]
+      if (firstVal && secondVal) {
+        firstVal.textContent = 'S 0.1.0-engineering-build'
+        secondVal.textContent = 'H 0.1.0-engineering-build'
+      }
+
+      const elements = Array.from(
+        document.querySelectorAll(
+          '.runtime-rail__cell strong, .runtime-rail__cell .runtime-rail__value, .runtime-rail__cell .runtime-rail__label',
+        ),
+      )
+      return elements
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => ({
+          text: el.textContent,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }))
+    })
+    expect(extremeTruncatedElements).toEqual([])
+
+    // 6. 点击导航进入系统设置页面，验证全量英文双语呈现（表头、操作、部署参数）
     await settingsLink.click()
     await expect(page.getByRole('heading', { name: 'System & Deployment Settings' })).toBeVisible()
     const addParamBtn = page.getByRole('button', { name: '＋ Add Parameter' })

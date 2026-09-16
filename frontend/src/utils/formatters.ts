@@ -385,3 +385,97 @@ export function formatCommandFailure(
   }
   return prefix
 }
+
+/**
+ * 运行模式本地化 (Automatic / Manual / SemiAuto / Maintenance)
+ */
+export function formatOperatingMode(
+  mode: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!mode) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
+  if (locale === 'en-US') return mode
+  switch (mode) {
+    case 'Automatic':
+      return '自动 (Automatic)'
+    case 'Manual':
+      return '手动 (Manual)'
+    case 'SemiAuto':
+      return '半自动 (SemiAuto)'
+    case 'Maintenance':
+      return '维护 (Maintenance)'
+    default:
+      return mode
+  }
+}
+
+/**
+ * 运行时状态本地化 (Ready / Running / Paused / Faulted / Maintenance)
+ */
+export function formatOperatingState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!state) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
+  if (locale === 'en-US') return state
+  switch (state) {
+    case 'Ready':
+      return '就绪 (Ready)'
+    case 'Running':
+      return '运行中 (Running)'
+    case 'Paused':
+      return '暂停 (Paused)'
+    case 'Faulted':
+      return '故障 (Faulted)'
+    case 'Maintenance':
+      return '维护中 (Maintenance)'
+    default:
+      return state
+  }
+}
+
+/**
+ * 状态指示轨紧凑客户端连接状态（专为 80~100px 窄单元格设计，不带长括号后缀）
+ */
+export function formatRailClientState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (!state) return locale === 'zh-CN' ? '离线' : 'Disconnected'
+  if (locale === 'en-US') {
+    return state === 'VersionMismatch' ? 'Version Mismatch' : state
+  }
+  switch (state) {
+    case 'Live':
+      return '在线'
+    case 'Resyncing':
+      return '重同步'
+    case 'Reconnecting':
+      return '重连中'
+    case 'Bootstrapping':
+      return '引导中'
+    case 'Degraded':
+      return '降级'
+    case 'VersionMismatch':
+      return '版本不兼容'
+    case 'Disconnected':
+      return '离线'
+    default:
+      return state
+  }
+}
+
+/**
+ * 格式化命令已受理但查询超时/网络中断导致的 Unknown 结果提示
+ * 遵循主 PRD 第 40 行与 SAD 架构不变量：明确保留 Command ID，严禁归为 Failed，警告不可重复提交并指引人工对账。
+ */
+export function formatCommandUnknownOutcome(
+  commandType: string,
+  commandId: string,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  if (locale === 'en-US') {
+    return `${commandType} accepted (ID: ${commandId}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`
+  }
+  return `${commandType} 已受理（ID: ${commandId}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
+}

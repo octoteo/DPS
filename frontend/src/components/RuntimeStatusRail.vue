@@ -128,8 +128,12 @@ function statusIcon(tone: StatusTone): string {
     <div class="runtime-rail__cell runtime-rail__cell--mode">
       <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
-        <strong class="runtime-rail__value">Mode {{ snapshot?.operatingMode ?? 'Unknown' }}</strong>
-        <strong class="runtime-rail__value">State {{ snapshot?.runtimeState ?? 'Unknown' }}</strong>
+        <strong class="runtime-rail__value"
+          >{{ t('rail.modePrefix') }} {{ snapshot?.operatingMode ?? t('rail.unknown') }}</strong
+        >
+        <strong class="runtime-rail__value"
+          >{{ t('rail.statePrefix') }} {{ snapshot?.runtimeState ?? t('rail.unknown') }}</strong
+        >
       </span>
     </div>
 
@@ -332,30 +336,36 @@ function statusIcon(tone: StatusTone): string {
 @media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(3, minmax(0, 0.88fr))
-      minmax(0, 0.72fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 0.95fr);
+      minmax(0, 0.85fr) minmax(0, 1.15fr) repeat(3, minmax(0, 0.85fr))
+      minmax(0, 0.98fr) minmax(0, 1.15fr) minmax(0, 0.92fr) minmax(0, 0.75fr);
     width: 100%;
     max-width: 100vw;
   }
 
   .runtime-rail__cell {
-    padding: 4px 4px 3px;
+    padding: 4px 3px 3px;
   }
 
   .runtime-rail__label {
     font-size: 8px;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
   }
 
   .runtime-rail__value,
   .runtime-rail__facts,
   .runtime-rail__readiness strong {
-    font-size: 9.5px;
+    font-size: 9px;
     line-height: 1.15;
   }
 
-  .runtime-rail__subvalue {
+  .runtime-rail__cell--release .runtime-rail__value {
     font-size: 8.5px;
+    letter-spacing: -0.01em;
+  }
+
+  .runtime-rail__subvalue {
+    font-size: 8px;
+    letter-spacing: -0.02em;
   }
 }
 </style>
