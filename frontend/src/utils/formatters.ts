@@ -1,4 +1,5 @@
 import type { ProblemDetails } from '@/contracts/common'
+import { ApplicationError } from '@/api/http-client'
 
 export type SupportedLocale = 'zh-CN' | 'en-US'
 
@@ -353,7 +354,10 @@ export function formatProblemCode(
 
 /**
  * 格式化命令受理后的终态失败结果（如 Failed、Rejected、TimedOut、Cancelled、Unknown）
- * 将轮询得到的 failureCode 与 failureDetail 纳入统一的事实保真管道：[本地化简述]：failureDetail (failureCode)
+ * 严格遵循架构不变量第 2 条与 PRD 事实保真性：
+ * 1. 终态信息 (${commandType} ${stateText}) 必须绝对保留，不得被 ProblemDetails 吞噬；
+ * 2. state 为 Unknown 时，必须包含人工对账警示，严禁误报为 Operation Failed / 操作未成功；
+ * 3. failureCode 与 failureDetail 保真呈现，绝不吞掉后端诊断细节。
  */
 export function formatCommandFailure(
   command:
@@ -368,18 +372,41 @@ export function formatCommandFailure(
   const detail = command.failureDetail?.trim()
   const code = command.failureCode?.trim()
   const commandType = command.commandType || (locale === 'zh-CN' ? '命令' : 'Command')
-
-  if (code) {
-    const problem = {
-      code,
-      title: `${commandType} ${stateText}`,
-      ...(detail ? { detail } : {}),
-    }
-    return formatProblemCode(problem, locale)
-  }
-
   const prefix = `${commandType} ${stateText}`
   const colon = locale === 'zh-CN' ? '：' : ': '
+
+  // 针对已派发但结果未明 (Unknown) 的终态，必须明确警示人工对账，绝不可作为常规 Failed 误导操作员
+  if (command.state === 'Unknown') {
+    const warning =
+      locale === 'zh-CN'
+        ? '当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。'
+        : 'Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.'
+
+    let diagnostic = ''
+    if (code) {
+      const mapping = PROBLEM_DESCRIPTIONS[code]
+      if (mapping) {
+        diagnostic = detail
+          ? `[${mapping[locale]}]${colon}${detail} (${code})`
+          : `[${mapping[locale]}] (${code})`
+      } else {
+        diagnostic = detail ? `${detail} (${code})` : `(${code})`
+      }
+    } else if (detail) {
+      diagnostic = detail
+    }
+
+    return diagnostic ? `${prefix} · ${warning} · ${diagnostic}` : `${prefix} · ${warning}`
+  }
+
+  // 针对确定性终态失败（如 Failed、Rejected、TimedOut、Cancelled）
+  if (code) {
+    const mapping = PROBLEM_DESCRIPTIONS[code]
+    const summary = mapping ? mapping[locale] : locale === 'zh-CN' ? '操作未成功' : 'Operation Failed'
+    const problemText = detail ? `[${summary}]${colon}${detail} (${code})` : `[${summary}] (${code})`
+    return `${prefix} · ${problemText}`
+  }
+
   if (detail) {
     return `${prefix}${colon}${detail}`
   }
@@ -561,4 +588,70 @@ export function formatCommandUnknownOutcome(
     return `${commandType} 已尝试提交（ID: ${commandId}），但提交回执未确认（网络中断或服务无响应）。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
   }
   return `${commandType} 已受理（ID: ${commandId}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
+}
+
+/**
+ * 结构化命令执行异常与结果保真对象
+ * 用于在 Vue 组件中保存原始事实，避免过早格式化为静态字符串而丢失语言响应式
+ */
+export type CommandErrorInfo =
+  | {
+      kind: 'terminal'
+      command: {
+        commandType?: string
+        state: string
+        failureCode?: string | null
+        failureDetail?: string | null
+      }
+    }
+  | { kind: 'exception'; commandType: string; cause: unknown }
+  | { kind: 'unknownOutcome'; commandType: string; commandId: string; reason: UnknownOutcomeReason }
+
+/**
+ * 结构化查询异常与提示对象
+ */
+export type QueryErrorInfo =
+  { key: string; params?: Record<string, unknown> } | { cause: unknown; fallbackKey?: string }
+
+/**
+ * 格式化结构化命令错误信息（配合 computed 达成语言切换自适应）
+ */
+export function formatCommandErrorInfo(
+  info: CommandErrorInfo | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string | null {
+  if (!info) return null
+  switch (info.kind) {
+    case 'terminal':
+      return formatCommandFailure(info.command, locale)
+    case 'exception': {
+      const { commandType, cause } = info
+      if (cause instanceof ApplicationError) {
+        return formatProblemCode(cause.problem, locale)
+      }
+      return `${commandType} ${formatCommandState('Failed', locale)}: ${cause instanceof Error ? cause.message : String(cause)}`
+    }
+    case 'unknownOutcome':
+      return formatCommandUnknownOutcome(info.commandType, info.commandId, locale, info.reason)
+  }
+}
+
+/**
+ * 格式化结构化查询错误信息（配合 computed 达成语言切换自适应）
+ */
+export function formatQueryErrorInfo(
+  info: QueryErrorInfo | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+  t: (key: string, values?: Record<string, unknown>) => string = (k) => k,
+): string | null {
+  if (!info) return null
+  if ('key' in info) {
+    return t(info.key, info.params)
+  }
+  const { cause, fallbackKey } = info
+  if (cause instanceof ApplicationError) {
+    return formatProblemCode(cause.problem, locale)
+  }
+  const prefix = t(fallbackKey || 'system.queryFailed')
+  return `${prefix}: ${cause instanceof Error ? cause.message : String(cause)}`
 }

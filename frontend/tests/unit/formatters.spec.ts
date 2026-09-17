@@ -15,6 +15,8 @@ import {
   formatRailOperatingState,
   formatRailClientState,
   formatCommandUnknownOutcome,
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
 } from '@/utils/formatters'
 
 describe('formatters 领域术语与错误码格式化管道', () => {
@@ -131,7 +133,7 @@ describe('formatters 领域术语与错误码格式化管道', () => {
       expect(formatCommandFailure({ state: 'Completed' }, 'zh-CN')).toBe('')
     })
 
-    it('含有 failureCode 时接入 formatProblemCode 管道', () => {
+    it('含有 failureCode 时保留终态并接入 formatProblemCode 管道', () => {
       const failedCommand = {
         commandType: 'SystemConfig.Save',
         state: 'Failed',
@@ -139,11 +141,31 @@ describe('formatters 领域术语与错误码格式化管道', () => {
         failureDetail: 'Length exceeds 500mm',
       }
       expect(formatCommandFailure(failedCommand, 'zh-CN')).toBe(
-        '[包装箱尺寸超出当前生效的运行工艺包络 (Operational Envelope)]：Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
+        'SystemConfig.Save 失败 (Failed) · [包装箱尺寸超出当前生效的运行工艺包络 (Operational Envelope)]：Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
       )
       expect(formatCommandFailure(failedCommand, 'en-US')).toBe(
-        '[Packaging dimensions outside active operational capability envelope]: Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
+        'SystemConfig.Save Failed · [Packaging dimensions outside active operational capability envelope]: Length exceeds 500mm (PackagingDimensionsOutsideOperationalCapability)',
       )
+    })
+
+    it('服务端返回 state: Unknown 时必须保留终态且显式包含人工对账警示，严禁误报为 Operation Failed', () => {
+      const unknownCommand = {
+        commandType: 'SystemConfig.Save',
+        state: 'Unknown',
+        failureCode: 'DeviceTimeout',
+        failureDetail: 'Gateway unreachable',
+      }
+      const zh = formatCommandFailure(unknownCommand, 'zh-CN')
+      expect(zh).toContain('SystemConfig.Save 结果未知 (Unknown)')
+      expect(zh).toContain('请勿重复提交，请核对审计日志或联系运维人工对账。')
+      expect(zh).toContain('Gateway unreachable (DeviceTimeout)')
+      expect(zh).not.toContain('操作未成功')
+
+      const en = formatCommandFailure(unknownCommand, 'en-US')
+      expect(en).toContain('SystemConfig.Save Outcome Unknown')
+      expect(en).toContain('Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.')
+      expect(en).toContain('Gateway unreachable (DeviceTimeout)')
+      expect(en).not.toContain('Operation Failed')
     })
 
     it('无 failureCode 时保真呈现 commandType、state 与 failureDetail', () => {
@@ -159,6 +181,61 @@ describe('formatters 领域术语与错误码格式化管道', () => {
       expect(formatCommandFailure(rejectedCommand, 'en-US')).toBe(
         'User.Create Rejected: Gateway refused execution',
       )
+    })
+  })
+
+  describe('formatCommandErrorInfo 与 formatQueryErrorInfo 响应式结构化适配', () => {
+    it('formatCommandErrorInfo 能正确格式化 terminal、exception 与 unknownOutcome', () => {
+      expect(
+        formatCommandErrorInfo(
+          {
+            kind: 'terminal',
+            command: {
+              commandType: 'User.Disable',
+              state: 'Failed',
+              failureCode: 'CannotDisableSelf',
+              failureDetail: null,
+            },
+          },
+          'zh-CN',
+        ),
+      ).toContain('User.Disable 失败 (Failed)')
+
+      expect(
+        formatCommandErrorInfo(
+          {
+            kind: 'exception',
+            commandType: 'User.Create',
+            cause: new Error('Network error'),
+          },
+          'en-US',
+        ),
+      ).toBe('User.Create Failed: Network error')
+
+      expect(
+        formatCommandErrorInfo(
+          {
+            kind: 'unknownOutcome',
+            commandType: 'SystemConfig.Save',
+            commandId: 'cmd-999',
+            reason: 'reconcile-timeout',
+          },
+          'en-US',
+        ),
+      ).toContain('Outcome is Unknown')
+    })
+
+    it('formatQueryErrorInfo 能正确格式化 key 与 cause', () => {
+      const mockT = (key: string) => (key === 'system.queryFailedUsers' ? '用户查询失败' : key)
+      expect(formatQueryErrorInfo({ key: 'system.queryFailedUsers' }, 'zh-CN', mockT)).toBe('用户查询失败')
+
+      expect(
+        formatQueryErrorInfo(
+          { cause: new Error('DB busy'), fallbackKey: 'system.queryFailed' },
+          'en-US',
+          () => 'Query failed',
+        ),
+      ).toBe('Query failed: DB busy')
     })
   })
 

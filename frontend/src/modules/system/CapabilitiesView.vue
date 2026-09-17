@@ -19,10 +19,11 @@ import {
   formatDimensionPolicy,
   formatCapabilityScope,
   formatCommandState,
-  formatProblemCode,
-  formatCommandFailure,
-  formatCommandUnknownOutcome,
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
   toSupportedLocale,
+  type CommandErrorInfo,
+  type QueryErrorInfo,
   type SupportedLocale,
 } from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
@@ -34,8 +35,10 @@ const overview = ref<CapabilityOverview | null>(null)
 const selected = ref<CapabilityProfile | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const commandError = ref<string | null>(null)
-const queryError = ref<string | null>(null)
+const rawCommandError = ref<CommandErrorInfo | null>(null)
+const rawQueryError = ref<QueryErrorInfo | null>(null)
+const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
+const queryError = computed(() => formatQueryErrorInfo(rawQueryError.value, currentLocale.value, t))
 const error = computed(() => commandError.value ?? queryError.value)
 const reason = ref('')
 const command = ref<CommandStatus | null>(null)
@@ -110,7 +113,7 @@ onBeforeUnmount(() => {
 async function load(): Promise<void> {
   const current = ++generation
   loading.value = true
-  queryError.value = null
+  rawQueryError.value = null
   try {
     const result = await services.query.capabilityOverview()
     if (current !== generation) return
@@ -120,7 +123,7 @@ async function load(): Promise<void> {
       : null
     if (currentSelection) edit(currentSelection)
   } catch (cause) {
-    if (current === generation) queryError.value = message(cause, t('capabilities.queryFailed'))
+    if (current === generation) rawQueryError.value = { cause, fallbackKey: 'capabilities.queryFailed' }
   } finally {
     if (current === generation) loading.value = false
   }
@@ -138,23 +141,24 @@ function newDraft(scope: CapabilityScope): void {
   form.maxHeightMm = null
   reason.value = ''
   command.value = null
-  commandError.value = null
+  rawCommandError.value = null
 }
 
 function deriveFromActive(scope: CapabilityScope): void {
   const active = scope === 'Mechanical' ? overview.value?.activeMechanical : overview.value?.activeOperational
   if (!active) {
     newDraft(scope)
-    queryError.value = t('capabilities.noActiveProfile', {
-      scope: formatCapabilityScope(scope, currentLocale.value),
-    })
+    rawQueryError.value = {
+      key: 'capabilities.noActiveProfile',
+      params: { scope: formatCapabilityScope(scope, currentLocale.value) },
+    }
     return
   }
   selected.value = null
   assign(active)
   reason.value = ''
   command.value = null
-  commandError.value = null
+  rawCommandError.value = null
 }
 
 function edit(profile: CapabilityProfile): void {
@@ -162,7 +166,7 @@ function edit(profile: CapabilityProfile): void {
   assign(profile)
   reason.value = profile.reason
   command.value = null
-  commandError.value = null
+  rawCommandError.value = null
 }
 
 function assign(profile: CapabilityProfile): void {
@@ -216,7 +220,7 @@ async function submitAndReconcile(
   expectedVersion?: number,
 ): Promise<void> {
   submitting.value = true
-  commandError.value = null
+  rawCommandError.value = null
   const current = ++commandGeneration
   const initialCommandId = crypto.randomUUID()
   let trackingCommandId: string = initialCommandId
@@ -252,7 +256,7 @@ async function submitAndReconcile(
     const terminal = await reconcile(receipt.commandId, current)
     command.value = terminal
     if (terminal.state !== 'Completed') {
-      commandError.value = formatCommandFailure(terminal, currentLocale.value)
+      rawCommandError.value = { kind: 'terminal', command: terminal }
       return
     }
     selected.value = null
@@ -261,10 +265,7 @@ async function submitAndReconcile(
     try {
       await load()
     } catch (queryCause) {
-      queryError.value =
-        queryCause instanceof ApplicationError
-          ? formatProblemCode(queryCause.problem, currentLocale.value)
-          : `${t('system.queryFailed')}: ${queryCause instanceof Error ? queryCause.message : String(queryCause)}`
+      rawQueryError.value = { cause: queryCause, fallbackKey: 'system.queryFailed' }
     }
   } catch (cause) {
     if (current === commandGeneration) {
@@ -283,10 +284,7 @@ async function submitAndReconcile(
 
       if (isDefinitiveRejection) {
         // 确定未发送或服务端明确返回 4xx 拒绝受理
-        commandError.value =
-          cause instanceof ApplicationError
-            ? formatProblemCode(cause.problem, currentLocale.value)
-            : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+        rawCommandError.value = { kind: 'exception', commandType, cause }
       } else {
         // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
         // 或命令已获得受理但在后续对账查询中超时或网络中断。
@@ -307,12 +305,12 @@ async function submitAndReconcile(
           state: 'Unknown',
         }
         const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
-        commandError.value = formatCommandUnknownOutcome(
+        rawCommandError.value = {
+          kind: 'unknownOutcome',
           commandType,
-          trackingCommandId,
-          currentLocale.value,
-          unknownReason,
-        )
+          commandId: trackingCommandId,
+          reason: unknownReason,
+        }
       }
     }
   } finally {
@@ -375,11 +373,6 @@ function rangesAreOrdered(value: CompleteCapabilityForm): boolean {
     value.minWidthMm <= value.maxWidthMm &&
     value.minHeightMm <= value.maxHeightMm
   )
-}
-
-function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApplicationError) return formatProblemCode(cause.problem, currentLocale.value)
-  return cause instanceof Error ? cause.message : fallback
 }
 </script>
 

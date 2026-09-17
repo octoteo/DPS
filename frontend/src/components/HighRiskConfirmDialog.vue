@@ -27,7 +27,15 @@ const { t, locale } = useSafeI18n()
 const reason = ref('')
 const password = ref('')
 const busy = ref(false)
-const error = ref<string | null>(null)
+const rawError = ref<unknown>(null)
+const error = computed(() => {
+  if (!rawError.value) return null
+  const cause = rawError.value
+  if (cause instanceof ApplicationError) {
+    return formatProblemCode(cause.problem, toSupportedLocale(locale.value))
+  }
+  return cause instanceof Error ? cause.message : t('dialog.reauthFailed')
+})
 const reauthenticationClock = ref(Date.now())
 let clockTimer: number | null = null
 const needsPassword = computed(
@@ -47,7 +55,7 @@ watch(
     if (open) {
       reason.value = props.defaultReason ?? ''
       password.value = ''
-      error.value = null
+      rawError.value = null
       busy.value = false
       reauthenticationClock.value = Date.now()
       if (clockTimer === null) {
@@ -70,7 +78,7 @@ onBeforeUnmount(() => {
 async function confirm(): Promise<void> {
   if (blockedReason.value) return
   busy.value = true
-  error.value = null
+  rawError.value = null
   try {
     if (needsPassword.value) {
       const response = await services.auth.reauthenticate({ password: password.value })
@@ -80,12 +88,7 @@ async function confirm(): Promise<void> {
     password.value = ''
     emit('confirm', reason.value.trim())
   } catch (cause) {
-    error.value =
-      cause instanceof ApplicationError
-        ? formatProblemCode(cause.problem, toSupportedLocale(locale.value))
-        : cause instanceof Error
-          ? cause.message
-          : t('dialog.reauthFailed')
+    rawError.value = cause
   } finally {
     password.value = ''
     busy.value = false

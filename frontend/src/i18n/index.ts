@@ -349,6 +349,13 @@ export const messages = {
       queryFailedRoles: '角色列表查询失败，列表以最后投影为准',
       builtinParamCannotDelete: '内置参数不可删除，可清空其值',
       systemRoleFrozen: '系统角色权限集冻结，不可修改',
+      disableUserTitle: '禁用用户账号',
+      disableUserImpact:
+        '账号将被单向禁用，所有持久化 Session 被撤销，已连接 SignalR 会话被中断；重新启用需要独立受控流程。',
+      defaultReasonDisableUser: '产线岗位变动或账号停用',
+      disabledState: '已禁用',
+      enabledState: '启用',
+      rolesUnavailableReason: '角色目录查询需要 Role.Manage 权限；新增/指派中的角色选择不可用。',
       commandUnknownOutcome:
         '{type} 已受理（ID: {id}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。',
     },
@@ -720,6 +727,14 @@ export const messages = {
       queryFailedRoles: 'Failed to query roles; displaying last known projection',
       builtinParamCannotDelete: 'Built-in parameters cannot be deleted; values may be cleared',
       systemRoleFrozen: 'System role permissions are frozen and cannot be modified',
+      disableUserTitle: 'Disable User Account',
+      disableUserImpact:
+        'The account will be disabled unidirectionally, all persistent sessions revoked, and active SignalR connections terminated; re-enabling requires an independent controlled procedure.',
+      defaultReasonDisableUser: 'Production line role change or account deactivation',
+      disabledState: 'Disabled',
+      enabledState: 'Enabled',
+      rolesUnavailableReason:
+        'Querying the role catalog requires Role.Manage permission; role selection during creation/assignment is unavailable.',
       commandUnknownOutcome:
         '{type} accepted (ID: {id}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.',
     },

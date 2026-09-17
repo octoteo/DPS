@@ -9,11 +9,12 @@ import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRoles, SystemUser, SystemUsers } from '@/contracts/production'
 import {
-  formatProblemCode,
-  formatCommandFailure,
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
   formatCommandState,
-  formatCommandUnknownOutcome,
   toSupportedLocale,
+  type CommandErrorInfo,
+  type QueryErrorInfo,
   type SupportedLocale,
 } from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
@@ -27,11 +28,14 @@ const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
 const roles = ref<SystemRoles | null>(null)
-const rolesUnavailable = ref<string | null>(null)
+const rolesUnavailableKey = ref<string | null>(null)
+const rolesUnavailable = computed(() => (rolesUnavailableKey.value ? t(rolesUnavailableKey.value) : null))
 const loading = ref(false)
 const submitting = ref(false)
-const commandError = ref<string | null>(null)
-const queryError = ref<string | null>(null)
+const rawCommandError = ref<CommandErrorInfo | null>(null)
+const rawQueryError = ref<QueryErrorInfo | null>(null)
+const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
+const queryError = computed(() => formatQueryErrorInfo(rawQueryError.value, currentLocale.value, t))
 const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const disableTarget = ref<SystemUser | null>(null)
@@ -76,19 +80,19 @@ async function loadUsers(): Promise<void> {
     const projection = await services.query.systemUsers()
     if (generation !== requestGeneration) return
     users.value = projection
-    queryError.value = null
+    rawQueryError.value = null
   } catch {
-    if (generation === requestGeneration) queryError.value = t('system.queryFailedUsers')
+    if (generation === requestGeneration) rawQueryError.value = { key: 'system.queryFailedUsers' }
   }
 }
 
 async function loadRoles(): Promise<void> {
   try {
     roles.value = await services.query.systemRoles()
-    rolesUnavailable.value = null
+    rolesUnavailableKey.value = null
   } catch {
     // User.Manage 与 Role.Manage 是独立权限原子；缺 Role.Manage 时角色选择不可用。
-    rolesUnavailable.value = '角色目录查询需要 Role.Manage 权限；新增/指派中的角色选择不可用。'
+    rolesUnavailableKey.value = 'system.rolesUnavailableReason'
   }
 }
 
@@ -179,7 +183,7 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  commandError.value = null
+  rawCommandError.value = null
   const generation = ++commandGeneration
   const initialCommandId = crypto.randomUUID()
   let trackingCommandId: string = initialCommandId
@@ -215,16 +219,13 @@ async function runCommand(
     const terminal = await reconcile(receipt.commandId, generation)
     command.value = terminal
     if (terminal.state !== 'Completed') {
-      commandError.value = formatCommandFailure(terminal, currentLocale.value)
+      rawCommandError.value = { kind: 'terminal', command: terminal }
     }
     // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
     try {
       await loadUsers()
     } catch (queryCause) {
-      queryError.value =
-        queryCause instanceof ApplicationError
-          ? formatProblemCode(queryCause.problem, currentLocale.value)
-          : `${t('system.queryFailed')}: ${queryCause instanceof Error ? queryCause.message : String(queryCause)}`
+      rawQueryError.value = { cause: queryCause, fallbackKey: 'system.queryFailed' }
     }
   } catch (cause) {
     if (generation === commandGeneration) {
@@ -243,10 +244,7 @@ async function runCommand(
 
       if (isDefinitiveRejection) {
         // 确定未发送或服务端明确返回 4xx 拒绝受理
-        commandError.value =
-          cause instanceof ApplicationError
-            ? formatProblemCode(cause.problem, currentLocale.value)
-            : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+        rawCommandError.value = { kind: 'exception', commandType, cause }
       } else {
         // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
         // 或命令已获得受理但在后续对账查询中超时或网络中断。
@@ -267,12 +265,12 @@ async function runCommand(
           state: 'Unknown',
         }
         const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
-        commandError.value = formatCommandUnknownOutcome(
+        rawCommandError.value = {
+          kind: 'unknownOutcome',
           commandType,
-          trackingCommandId,
-          currentLocale.value,
-          unknownReason,
-        )
+          commandId: trackingCommandId,
+          reason: unknownReason,
+        }
       }
     }
   } finally {
@@ -404,11 +402,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="disableTarget !== null"
-      title="禁用用户账号"
+      :title="t('system.disableUserTitle')"
       :target="disableTarget ? `${disableTarget.userName} / ${disableTarget.displayName}` : 'Unknown'"
-      :current-state="disableTarget?.isDisabled ? '已禁用' : '启用'"
-      impact="账号将被单向禁用，所有持久化 Session 被撤销，已连接 SignalR 会话被中断；重新启用需要独立受控流程。"
-      default-reason="产线岗位变动或账号停用"
+      :current-state="disableTarget?.isDisabled ? t('system.disabledState') : t('system.enabledState')"
+      :impact="t('system.disableUserImpact')"
+      :default-reason="t('system.defaultReasonDisableUser')"
       requires-reason
       requires-reauthentication
       @close="disableTarget = null"

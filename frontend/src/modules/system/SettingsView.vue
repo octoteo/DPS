@@ -9,11 +9,12 @@ import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
 import {
-  formatProblemCode,
-  formatCommandFailure,
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
   formatCommandState,
-  formatCommandUnknownOutcome,
   toSupportedLocale,
+  type CommandErrorInfo,
+  type QueryErrorInfo,
   type SupportedLocale,
 } from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
@@ -27,8 +28,10 @@ const configs = ref<SystemConfigs | null>(null)
 const deployment = ref<DeploymentSettings | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const commandError = ref<string | null>(null)
-const queryError = ref<string | null>(null)
+const rawCommandError = ref<CommandErrorInfo | null>(null)
+const rawQueryError = ref<QueryErrorInfo | null>(null)
+const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
+const queryError = computed(() => formatQueryErrorInfo(rawQueryError.value, currentLocale.value, t))
 const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const createOpen = ref(false)
@@ -131,9 +134,9 @@ async function loadConfigs(): Promise<void> {
     })
     if (generation !== requestGeneration) return
     configs.value = projection
-    queryError.value = null
+    rawQueryError.value = null
   } catch {
-    if (generation === requestGeneration) queryError.value = t('system.queryFailedConfigs')
+    if (generation === requestGeneration) rawQueryError.value = { key: 'system.queryFailedConfigs' }
   }
 }
 
@@ -231,7 +234,7 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  commandError.value = null
+  rawCommandError.value = null
   const generation = ++commandGeneration
   const initialCommandId = crypto.randomUUID()
   let trackingCommandId: string = initialCommandId
@@ -267,16 +270,13 @@ async function runCommand(
     const terminal = await reconcile(receipt.commandId, generation)
     command.value = terminal
     if (terminal.state !== 'Completed') {
-      commandError.value = formatCommandFailure(terminal, currentLocale.value)
+      rawCommandError.value = { kind: 'terminal', command: terminal }
     }
     // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
     try {
       await loadConfigs()
     } catch (queryCause) {
-      queryError.value =
-        queryCause instanceof ApplicationError
-          ? formatProblemCode(queryCause.problem, currentLocale.value)
-          : `${t('system.queryFailed')}: ${queryCause instanceof Error ? queryCause.message : String(queryCause)}`
+      rawQueryError.value = { cause: queryCause, fallbackKey: 'system.queryFailed' }
     }
   } catch (cause) {
     if (generation === commandGeneration) {
@@ -295,10 +295,7 @@ async function runCommand(
 
       if (isDefinitiveRejection) {
         // 确定未发送或服务端明确返回 4xx 拒绝受理
-        commandError.value =
-          cause instanceof ApplicationError
-            ? formatProblemCode(cause.problem, currentLocale.value)
-            : `${commandType} ${formatCommandState('Failed', currentLocale.value)}: ${cause instanceof Error ? cause.message : String(cause)}`
+        rawCommandError.value = { kind: 'exception', commandType, cause }
       } else {
         // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
         // 或命令已获得受理但在后续对账查询中超时或网络中断。
@@ -319,12 +316,12 @@ async function runCommand(
           state: 'Unknown',
         }
         const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
-        commandError.value = formatCommandUnknownOutcome(
+        rawCommandError.value = {
+          kind: 'unknownOutcome',
           commandType,
-          trackingCommandId,
-          currentLocale.value,
-          unknownReason,
-        )
+          commandId: trackingCommandId,
+          reason: unknownReason,
+        }
       }
     }
   } finally {
