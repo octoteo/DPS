@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { usePreferencesStore } from '@/stores/preferences.store'
-import { getInitialLocale, i18n } from '@/i18n'
+import { i18n, readStoredLocale } from '@/i18n'
 
 describe('Preferences Store & i18n Synchronization', () => {
   beforeEach(() => {
@@ -49,13 +49,13 @@ describe('Preferences Store & i18n Synchronization', () => {
     expect(i18n.global.t('nav.overview')).toBe('生产总览')
   })
 
-  it('resolves getInitialLocale correctly with fallback guard', () => {
-    expect(getInitialLocale()).toBe('zh-CN')
+  it('resolves readStoredLocale correctly with fallback guard', () => {
+    expect(readStoredLocale()).toBe('zh-CN')
 
     window.localStorage.setItem('dps.preference.locale', 'en-US')
-    expect(getInitialLocale()).toBe('en-US')
+    expect(readStoredLocale()).toBe('en-US')
 
     window.localStorage.setItem('dps.preference.locale', 'invalid-locale')
-    expect(getInitialLocale()).toBe('zh-CN')
+    expect(readStoredLocale()).toBe('zh-CN')
   })
 })

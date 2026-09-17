@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { SupportedLocale } from '@/i18n'
 import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
 import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
 import WorkstationLockOverlay from '@/components/WorkstationLockOverlay.vue'
-import {
-  usePreferencesStore,
-  type DensityPreference,
-  type LocalePreference,
-  type ThemePreference,
-} from '@/stores/preferences.store'
+import { usePreferencesStore, type DensityPreference, type ThemePreference } from '@/stores/preferences.store'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { useServices } from '@/app/use-services'
@@ -130,7 +126,7 @@ function selectTheme(next: ThemePreference): void {
 function selectDensity(next: DensityPreference): void {
   preferences.setDensity(next)
 }
-function selectLocale(next: LocalePreference): void {
+function selectLocale(next: SupportedLocale): void {
   preferences.setLocale(next)
 }
 async function logout(): Promise<void> {

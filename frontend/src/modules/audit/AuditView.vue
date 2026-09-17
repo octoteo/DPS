@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useServices } from '@/app/use-services'
-import { useSafeI18n } from '@/i18n'
+import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import DataTable from '@/components/DataTable.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandAuditItem } from '@/contracts/audit'
-import { formatCommandState, toSupportedLocale, type SupportedLocale } from '@/utils/formatters'
+import { formatCommandState, toSupportedLocale } from '@/utils/formatters'
 
 const services = useServices()
 const { t, locale } = useSafeI18n()

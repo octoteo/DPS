@@ -1,7 +1,6 @@
 import type { ProblemDetails } from '@/contracts/common'
 import { ApplicationError } from '@/api/http-client'
-
-export type SupportedLocale = 'zh-CN' | 'en-US'
+import type { SupportedLocale } from '@/i18n'
 
 /**
  * 将任意语言字符串安全规范化为支持的语言

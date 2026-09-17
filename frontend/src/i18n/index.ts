@@ -1,4 +1,4 @@
-import { createI18n } from 'vue-i18n'
+import { createI18n, useI18n } from 'vue-i18n'
 
 export const messages = {
   'zh-CN': {
@@ -741,24 +741,28 @@ export const messages = {
   },
 }
 
-import { useI18n } from 'vue-i18n'
+/** 语言偏好的持久化存储键：locale 持久化的唯一事实源 */
+export const LOCALE_STORAGE_KEY = 'dps.preference.locale'
 
-const LOCALE_STORAGE_KEY = 'dps.preference.locale'
+/** 前端支持的语言集合：locale 领域契约的唯一事实源 */
+export type SupportedLocale = 'zh-CN' | 'en-US'
+
+export const DEFAULT_LOCALE: SupportedLocale = 'zh-CN'
 
 /**
- * 获取初始语言环境配置。
- * 优先读取 localStorage 中持久化的用户偏好，若未设置或不合法则回退为 'zh-CN'。
- * 保证在应用启动创建 i18n 实例的第一时间，默认 locale 即与持久化配置完全一致。
+ * 读取持久化的语言偏好并规范化为受支持的 locale。
+ * 存储键、合法性校验与默认回退的唯一事实源：i18n 实例创建与 preferences store
+ * 均消费本函数，保证启动 locale 与持久化配置一致，杜绝双份解析逻辑漂移。
  */
-export function getInitialLocale(): 'zh-CN' | 'en-US' {
+export function readStoredLocale(): SupportedLocale {
   const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
-  return saved === 'en-US' ? 'en-US' : 'zh-CN'
+  return saved === 'en-US' ? 'en-US' : DEFAULT_LOCALE
 }
 
 export const i18n = createI18n({
   legacy: false,
-  locale: getInitialLocale(),
-  fallbackLocale: 'zh-CN',
+  locale: readStoredLocale(),
+  fallbackLocale: DEFAULT_LOCALE,
   messages,
 })
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSafeI18n } from '@/i18n'
+import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import type {
   BootstrapResponse,
   ClientRuntimeState,
@@ -13,7 +13,6 @@ import {
   formatRailClientState,
   formatRailOperatingMode,
   formatRailOperatingState,
-  type SupportedLocale,
 } from '@/utils/formatters'
 
 type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'

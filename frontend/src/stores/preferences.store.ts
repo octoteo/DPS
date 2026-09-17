@@ -1,14 +1,13 @@
 import { defineStore } from 'pinia'
-import { i18n } from '@/i18n'
+import { i18n, LOCALE_STORAGE_KEY, readStoredLocale, type SupportedLocale } from '@/i18n'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type DensityPreference = 'compact' | 'standard' | 'comfortable'
-export type LocalePreference = 'zh-CN' | 'en-US'
 
 const allowedKeys = {
   theme: 'dps.preference.theme',
   density: 'dps.preference.density',
-  locale: 'dps.preference.locale',
+  locale: LOCALE_STORAGE_KEY,
 } as const
 
 function readPreference<T extends string>(key: string, fallback: T, values: readonly T[]): T {
@@ -20,7 +19,7 @@ export const usePreferencesStore = defineStore('preferences', {
   state: () => ({
     theme: readPreference(allowedKeys.theme, 'light', ['light', 'dark', 'system'] as const),
     density: readPreference(allowedKeys.density, 'standard', ['compact', 'standard', 'comfortable'] as const),
-    locale: readPreference(allowedKeys.locale, 'zh-CN', ['zh-CN', 'en-US'] as const),
+    locale: readStoredLocale(),
   }),
   actions: {
     /**
@@ -60,7 +59,7 @@ export const usePreferencesStore = defineStore('preferences', {
      * 统一更新应用语言偏好并同步全系统。
      * 持久化到 localStorage，并通过 apply() 联动更新 DOM lang 与 vue-i18n 实例。
      */
-    setLocale(locale: LocalePreference): void {
+    setLocale(locale: SupportedLocale): void {
       this.locale = locale
       window.localStorage.setItem(allowedKeys.locale, locale)
       this.apply()
