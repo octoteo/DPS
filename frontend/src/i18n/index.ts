@@ -743,9 +743,21 @@ export const messages = {
 
 import { useI18n } from 'vue-i18n'
 
+const LOCALE_STORAGE_KEY = 'dps.preference.locale'
+
+/**
+ * 获取初始语言环境配置。
+ * 优先读取 localStorage 中持久化的用户偏好，若未设置或不合法则回退为 'zh-CN'。
+ * 保证在应用启动创建 i18n 实例的第一时间，默认 locale 即与持久化配置完全一致。
+ */
+export function getInitialLocale(): 'zh-CN' | 'en-US' {
+  const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
+  return saved === 'en-US' ? 'en-US' : 'zh-CN'
+}
+
 export const i18n = createI18n({
   legacy: false,
-  locale: 'zh-CN',
+  locale: getInitialLocale(),
   fallbackLocale: 'zh-CN',
   messages,
 })

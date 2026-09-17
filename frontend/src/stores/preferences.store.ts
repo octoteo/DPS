@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { i18n } from '@/i18n'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type DensityPreference = 'compact' | 'standard' | 'comfortable'
@@ -22,6 +23,13 @@ export const usePreferencesStore = defineStore('preferences', {
     locale: readPreference(allowedKeys.locale, 'zh-CN', ['zh-CN', 'en-US'] as const),
   }),
   actions: {
+    /**
+     * 将当前偏好应用到运行环境：
+     * 1. 解析系统颜色并写入 dataset.theme
+     * 2. 设置界面密度 dataset.density
+     * 3. 设置 HTML lang 属性
+     * 4. 同步至全局 vue-i18n 实例，确保组件挂载前及语言切换后国际化状态一致
+     */
     apply(): void {
       const resolvedTheme =
         this.theme === 'system'
@@ -32,6 +40,11 @@ export const usePreferencesStore = defineStore('preferences', {
       document.documentElement.dataset.theme = resolvedTheme
       document.documentElement.dataset.density = this.density
       document.documentElement.lang = this.locale
+
+      // 同步 vue-i18n 全局响应式语言状态，解决刷新或启动后恢复中文的缺陷（P2）
+      if (i18n.global.locale.value !== this.locale) {
+        i18n.global.locale.value = this.locale
+      }
     },
     setTheme(theme: ThemePreference): void {
       this.theme = theme
@@ -43,6 +56,10 @@ export const usePreferencesStore = defineStore('preferences', {
       window.localStorage.setItem(allowedKeys.density, density)
       this.apply()
     },
+    /**
+     * 统一更新应用语言偏好并同步全系统。
+     * 持久化到 localStorage，并通过 apply() 联动更新 DOM lang 与 vue-i18n 实例。
+     */
     setLocale(locale: LocalePreference): void {
       this.locale = locale
       window.localStorage.setItem(allowedKeys.locale, locale)

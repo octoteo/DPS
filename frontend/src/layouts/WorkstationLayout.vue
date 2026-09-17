@@ -32,7 +32,7 @@ const session = useSessionStore()
 const services = useServices()
 const preferences = usePreferencesStore()
 const router = useRouter()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const clock = ref(new Date())
 const logoutBusy = ref(false)
 const logoutError = ref<string | null>(null)
@@ -132,7 +132,6 @@ function selectDensity(next: DensityPreference): void {
 }
 function selectLocale(next: LocalePreference): void {
   preferences.setLocale(next)
-  locale.value = next
 }
 async function logout(): Promise<void> {
   if (logoutBusy.value) return
