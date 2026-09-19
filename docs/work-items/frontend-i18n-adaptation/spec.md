@@ -66,7 +66,7 @@
 - `frontend/tests/e2e/locale-persistence.spec.ts` (新建：端到端语言切换持久化测试，1 个用例，使用 Playwright project 配置视口，不覆盖尺寸、不篡改 Store/DOM，通过真实按钮点击与 `page.reload()` 验证中英文双向持久化与首次挂载一致性)
 - `frontend/tests/setup.ts` (修改：配置全局测试插件注入，保障单测环境与运行时环境双重健壮)
 - **测试指标精准区分**：
-  - **单元与组件测试**：35 个测试文件，共 164 个测试用例（Test Cases）全部通过；
+  - **单元与组件测试**：35 个测试文件，共 166 个测试用例全部通过（补充真实字典兜底与双语插值回归用例）；
   - **集成测试**：5 个测试文件，共 26 个测试用例全部通过；
   - **端到端 E2E 测试**：3 个测试文件，共 4 个测试用例（Test Cases），在 4 组 Project 视口配置下共运行 16 次（Test Runs）全部通过。
 
@@ -93,6 +93,8 @@
 10. **状态指示轨紧凑格式化、Store 真实状态注入与中英双全量 E2E 验证 (Astra 审查 P2 深度闭环)**：
    针对 1024px 视口下状态轨第一格（分配宽度仅 ~97px）此前因带有长英文全称括号（`状态 维护中 (Maintenance)` 宽达 113px）导致的截断问题，专门引入 `formatRailOperatingMode` 与 `formatRailOperatingState` 紧凑纯中/英格式化器（中文仅 2~4 字符，宽度降至 ~48-56px，余量高达 40px+），同时在父元素绑定 `:title="modeStateTitle"` 完整保全中英对照与技术全称；
    彻底废弃生硬的 DOM textContent 篡改方式，重构 Playwright 端到端测试与组件测试：在开发测试模式下通过 Runtime Store 真实注入合法契约状态（Maintenance / Initializing / VersionMismatch）；注入与导轨槽位精准匹配的 PLC/Robot 完整设备数据，真实呈现最长状态组合（`· Uncertain/Unknown`）与长工程版本号（`S 0.1.0-engineering-build`），先强断言目标元素实际渲染注入值，再精确测量裁剪（`scrollWidth <= clientWidth + 1`），并在业务交互前恢复通信与发布状态，实现全语言 100% 真实端到端防护。
+11. **通用查询与命令错误兜底字典对齐与真实字典验证 (P3 闭环)**：
+    补齐 `system.queryFailed` 双语字典（中：'系统查询失败'，英：'System query failed'），消除 `formatQueryErrorInfo` 在普通 `Error` 场景下输出未翻译 key 的缺口；同时补齐 `system.declaredPermissions` 英文翻译，并将 `capabilities.unknownOutcome` 中文插值参数与英文 `{type}` / `{id}` 对齐；单测中废弃单一的 mock 翻译函数，增加针对真实字典导出内容及其插值槽位的断言回归。
 
 ---
 

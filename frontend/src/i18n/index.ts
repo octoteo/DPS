@@ -178,7 +178,7 @@ export const messages = {
       draftProfiles: 'Draft Profiles',
       site007Pending: 'SITE-007 Pending',
       unknownOutcome:
-        '命令已受理（ID: {id}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或人工对账。',
+        '{type} 已受理（ID: {id}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或人工对账。',
     },
     audit: {
       updatedAt: '更新时间',
@@ -310,6 +310,7 @@ export const messages = {
       mustFillName: '必须填写参数名称',
       configProcessing: '参数命令正在处理',
       queryFailedConfigs: '系统参数查询失败，列表以最后投影为准',
+      queryFailed: '系统查询失败',
       addUserTitle: '新增用户',
       newUserTarget: '新用户',
       noInitialRole: '无初始角色',
@@ -683,6 +684,7 @@ export const messages = {
       mustFillName: 'Parameter name is required',
       configProcessing: 'Parameter command is processing',
       queryFailedConfigs: 'Failed to query system parameters; displaying last known projection',
+      queryFailed: 'System query failed',
       addUserTitle: 'Add System User',
       newUserTarget: 'New User',
       noInitialRole: 'No Initial Role',
@@ -719,6 +721,7 @@ export const messages = {
         'Create custom non-system role; role name is immutable once created, decommissioning requires controlled workflow.',
       fieldRoleCode: 'Role Code (immutable once created)',
       editRolePermissionsTitle: 'Edit Role Permissions',
+      declaredPermissions: '{count} declared · v{version}',
       editRolePermissionsImpact:
         'Atomically replaces permission claims for this role; active operator permissions converge on security stamp check.',
       permissionClaimsSet: 'Permission Claims Set (atomic replacement)',

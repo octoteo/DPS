@@ -18,6 +18,7 @@ import {
   formatCommandErrorInfo,
   formatQueryErrorInfo,
 } from '@/utils/formatters'
+import { messages } from '@/i18n'
 
 describe('formatters 领域术语与错误码格式化管道', () => {
   describe('formatDimensionPolicy 尺寸策略', () => {
@@ -236,6 +237,37 @@ describe('formatters 领域术语与错误码格式化管道', () => {
           () => 'Query failed',
         ),
       ).toBe('Query failed: DB busy')
+    })
+
+    it('formatQueryErrorInfo 默认 fallbackKey 使用真实字典中的 system.queryFailed', () => {
+      const createRealT = (loc: 'zh-CN' | 'en-US') => (key: string) => {
+        const parts = key.split('.')
+        const ns = parts[0] ?? ''
+        const k = parts[1] ?? ''
+        return (messages[loc] as Record<string, Record<string, string>>)[ns]?.[k] ?? key
+      }
+
+      expect(formatQueryErrorInfo({ cause: new Error('DB busy') }, 'zh-CN', createRealT('zh-CN'))).toBe(
+        '系统查询失败: DB busy',
+      )
+
+      expect(formatQueryErrorInfo({ cause: new Error('DB busy') }, 'en-US', createRealT('en-US'))).toBe(
+        'System query failed: DB busy',
+      )
+    })
+
+    it('capabilities.unknownOutcome 与 system.declaredPermissions 在双语字典中均对齐', () => {
+      const zhUnknown = messages['zh-CN'].capabilities.unknownOutcome
+      const enUnknown = messages['en-US'].capabilities.unknownOutcome
+      expect(zhUnknown).toContain('{type}')
+      expect(zhUnknown).toContain('{id}')
+      expect(enUnknown).toContain('{type}')
+      expect(enUnknown).toContain('{id}')
+
+      const zhDeclared = messages['zh-CN'].system.declaredPermissions
+      const enDeclared = messages['en-US'].system.declaredPermissions
+      expect(zhDeclared).toBe('已声明 {count} 项 · v{version}')
+      expect(enDeclared).toBe('{count} declared · v{version}')
     })
   })
 
