@@ -741,13 +741,8 @@ export const messages = {
   },
 }
 
-/** 语言偏好的持久化存储键：locale 持久化的唯一事实源 */
-export const LOCALE_STORAGE_KEY = 'dps.preference.locale'
-
-/** 前端支持的语言集合：locale 领域契约的唯一事实源 */
-export type SupportedLocale = 'zh-CN' | 'en-US'
-
-export const DEFAULT_LOCALE: SupportedLocale = 'zh-CN'
+export * from './locale'
+import { LOCALE_STORAGE_KEY, DEFAULT_LOCALE, toSupportedLocale, type SupportedLocale } from './locale'
 
 /**
  * 读取持久化的语言偏好并规范化为受支持的 locale。
@@ -755,8 +750,7 @@ export const DEFAULT_LOCALE: SupportedLocale = 'zh-CN'
  * 均消费本函数，保证启动 locale 与持久化配置一致，杜绝双份解析逻辑漂移。
  */
 export function readStoredLocale(): SupportedLocale {
-  const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
-  return saved === 'en-US' ? 'en-US' : DEFAULT_LOCALE
+  return toSupportedLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY))
 }
 
 export const i18n = createI18n({

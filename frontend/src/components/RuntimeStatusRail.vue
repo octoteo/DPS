@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSafeI18n, type SupportedLocale } from '@/i18n'
+import { toSupportedLocale, useSafeI18n, type SupportedLocale } from '@/i18n'
 import type {
   BootstrapResponse,
   ClientRuntimeState,
@@ -35,7 +35,7 @@ const props = defineProps<{
 }>()
 
 const { t: baseT } = useSafeI18n()
-const currentLocale = computed<SupportedLocale>(() => (props.locale === 'en-US' ? 'en-US' : 'zh-CN'))
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(props.locale))
 
 function t(key: string, ...args: unknown[]): string {
   try {
