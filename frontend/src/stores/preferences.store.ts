@@ -49,14 +49,14 @@ export const usePreferencesStore = defineStore('preferences', {
     setTheme(theme: ThemePreference): void {
       this.theme = theme
       this.apply()
-      const saved = safeSetItem(allowedKeys.theme, theme)
-      this.storageDegraded = !saved
+      safeSetItem(allowedKeys.theme, theme)
+      this.storageDegraded = isStorageDegraded()
     },
     setDensity(density: DensityPreference): void {
       this.density = density
       this.apply()
-      const saved = safeSetItem(allowedKeys.density, density)
-      this.storageDegraded = !saved
+      safeSetItem(allowedKeys.density, density)
+      this.storageDegraded = isStorageDegraded()
     },
     /**
      * 统一更新应用语言偏好并同步全系统。
@@ -66,8 +66,8 @@ export const usePreferencesStore = defineStore('preferences', {
     setLocale(locale: SupportedLocale): void {
       this.locale = locale
       this.apply()
-      const saved = safeSetItem(allowedKeys.locale, locale)
-      this.storageDegraded = !saved
+      safeSetItem(allowedKeys.locale, locale)
+      this.storageDegraded = isStorageDegraded()
     },
   },
 })

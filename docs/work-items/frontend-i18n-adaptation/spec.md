@@ -63,12 +63,12 @@
 - `frontend/tests/component/runtime-status-rail-responsive.spec.ts` (新建：验证 1024px 视口下状态导轨流式自适应、无截断、核心单元格触控面积)
 - `frontend/tests/component/command-error-persistence.spec.ts` (新建：验证命令终态失败时不被后续后台 query 刷新清除的独立错误通道)
 - `frontend/tests/e2e/responsive-1024.spec.ts` (新建：固定针对 1024×768 与 1280×800 两个工控机实际视口尺寸的布局验证用例，2 个用例，验证操作可见性、无溢出裁剪与状态轨无省略号截断)
-- `frontend/tests/e2e/locale-persistence.spec.ts` (新建：端到端语言切换持久化测试，1 个用例，使用 Playwright project 配置视口，不覆盖尺寸、不篡改 Store/DOM，通过真实按钮点击与 `page.reload()` 验证中英文双向持久化与首次挂载一致性)
+- `frontend/tests/e2e/locale-persistence.spec.ts` (端到端语言切换持久化及 Storage getter、读取、写入故障测试；使用 Playwright project 配置视口，不覆盖尺寸、不篡改 Store/DOM，通过真实按钮点击与 `page.reload()` 验证语言恢复与故障隔离)
 - `frontend/tests/setup.ts` (修改：配置全局测试插件注入，保障单测环境与运行时环境双重健壮)
 - **测试指标精准区分**：
-  - **单元与组件测试**：35 个测试文件，共 166 个测试用例全部通过（补充真实字典兜底与双语插值回归用例）；
+  - **单元与组件测试**：覆盖 locale、偏好存储、字典契约、格式化及共享组件；实际运行数量与状态以本次 Evidence 对应日志为准；
   - **集成测试**：5 个测试文件，共 26 个测试用例全部通过；
-  - **端到端 E2E 测试**：3 个测试文件，共 4 个测试用例（Test Cases），在 4 组 Project 视口配置下共运行 16 次（Test Runs）全部通过。
+  - **端到端 E2E 测试**：语言用例继承 4 组 Project 视口；实际运行数量与状态以本次 Evidence 对应日志为准。响应式布局用例存在自身视口设置，不将 Project 数量等同于不同视口的覆盖数量。
 
 #### 3.5 关键工程决策沉淀
 1. **`locale` 领域契约与单一事实源收敛 (`frontend/src/i18n/locale.ts`)**：
@@ -103,6 +103,16 @@
 ---
 
 ## 4. 验证策略 (Canonical Verification)
+
+本轮核心框架审查修复仅覆盖以下三项，不增加语言种类或扩展业务页面翻译范围。实现已落地；正式验证状态、测试提交与原始日志以对应 `evidence.json` 为准。
+
+| 审查项 | 修复与验收条件 |
+|---|---|
+| 全语言扩展契约 | 按 `SUPPORTED_LOCALES` 遍历所有字典，与默认语言比较 key 和插值参数集合；用动态生成的参数标记验证实际替换结果。增加第三语言错误样本，必须拒绝缺 key、参数错配、编译错误及缺失关联消息。领域 formatter 使用覆盖 `SupportedLocale` 与已有枚举项的类型化映射，新增语言缺映射时编译失败；保留既有中英文输出与未知代码。 |
+| 翻译 key 类型 | `MessageKey` 只包含字符串叶子路径；核心 `t`、查询错误 key 与 fallbackKey 使用该类型。类型测试必须拒绝命名空间和不存在的 key；收紧类型时发现的旧错误 key 使用已有正确文案修复。 |
+| 存储读取诊断 | Storage getter、读取和写入异常均隔离；读取失败不得显示为健康。按偏好键分别记录读写失败，同键同类操作成功才清除；无关操作不掩盖故障。键不存在与非法值回退不属于存储故障。覆盖属性访问被禁止时的真实浏览器启动、切换和刷新。 |
+
+长期架构边界同步至主 SAD 的“界面语言与偏好故障边界”。本轮选择 `Full`，因为变更涉及启动偏好、共享翻译接口、领域格式化与浏览器行为；Build 不能替代故障路径和交互验收。开发期先运行受影响的单元与类型检查；最终实现提交后直接运行下述 Evidence 命令，避免重复前置执行完整 Full。
 
 1. 前端代码质量与规范检查：
    - `pnpm --dir frontend format:check`

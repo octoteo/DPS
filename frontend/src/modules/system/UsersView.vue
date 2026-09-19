@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
-import { useSafeI18n, type SupportedLocale } from '@/i18n'
+import { useSafeI18n, type SupportedLocale, type MessageKey } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -27,7 +27,7 @@ const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
 const roles = ref<SystemRoles | null>(null)
-const rolesUnavailableKey = ref<string | null>(null)
+const rolesUnavailableKey = ref<MessageKey | null>(null)
 const rolesUnavailable = computed(() => (rolesUnavailableKey.value ? t(rolesUnavailableKey.value) : null))
 const loading = ref(false)
 const submitting = ref(false)
@@ -435,7 +435,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         />
         <small class="dialog-hint">{{ t('system.passwordHint') }}</small>
       </label>
-      <p v-if="resetTarget && !resetPassword" class="dialog-hint">{{ t('system.mustInputTempPassword') }}</p>
+      <p v-if="resetTarget && !resetPassword" class="dialog-hint">{{ t('system.mustFillTempPassword') }}</p>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog

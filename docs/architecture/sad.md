@@ -126,13 +126,21 @@ flowchart TB
 
 | 物理分层 | 工程与目录 | 核心职责 | 依赖与隔离约束 |
 |---|---|---|---|
-| 前端投影层 | `frontend/src/` | 呈现只读业务投影与交互；管理 SignalR 自动重连与 Snapshot 重建 | 严禁直接访问数据库、PLC 或散落端点；无本地持久化 |
+| 前端投影层 | `frontend/src/` | 呈现只读业务投影与交互；管理 SignalR 自动重连与 Snapshot 重建 | 严禁直接访问数据库、PLC 或散落端点；不持久化业务事实，仅允许可降级的界面偏好 |
 | 服务端宿主 | `Domec.DPS.Server` | ASP.NET Core 宿主、依赖注入装配、SignalR Hub（`/hubs/dps`）与静态资源托管 | 依赖各业务工程与基础设施，作为唯一组合根与进程入口 |
 | 运行时核心 | `Domec.DPS.Runtime` | Single Writer 生产事实写入、命令排队与恢复、设备副作用派发、生产协调 | 生产写入的唯一所有者；不直接依赖 Persistence 实现与具体驱动 |
 | 应用与领域 | `Domec.DPS.Application`<br/>`Domec.DPS.Domain` | 业务用例编排与核心业务规则（批次、配方、托盘、设备模型） | `Domain` 保持绝对纯粹，禁止依赖框架、持久化、身份或驱动 |
 | 独立持久化 | `Domec.DPS.Persistence.SqlSugar`<br/>`Domec.DPS.Identity` | 生产数据库（`production.db`，SqlSugar/SQLite WAL）与身份库（`identity.db`） | 身份库生命周期与生产库严格隔离；禁止通过普通文件复制备份活动 WAL |
 | 设备通信层 | `Domec.DPS.Communication.Abstractions`<br/>`Domec.DPS.Communication.Runtime`<br/>`Domec.DPS.Communication.*` | 稳定 Read/Write/Observe 语义抽象、调度守护、OPC UA/Modbus/TCP 驱动实现 | 驱动仅负责协议转换与物理通信，禁止承载配方与业务路由决策 |
 
+
+### 界面语言与偏好故障边界
+
+前端只在浏览器中保存语言、主题和密度偏好；这些偏好不影响业务事实与命令语义。启动时在组件挂载前恢复并同步语言；读取失败使用默认值，切换先更新会话再尝试保存。存储故障不得中断 HMI 启动或造成 Store、vue-i18n 与 HTML `lang` 不一致。
+
+存储诊断按偏好键区分读取和写入失败，仅同键同类操作成功后清除对应故障。键不存在或值非法不属于存储访问失败；其他键写入成功不得覆盖未恢复故障。诊断不保存偏好值，不触发自动重试。
+
+语言集合由 `SUPPORTED_LOCALES` 定义；消息 key 仅允许字符串叶子路径，字典与领域格式化映射必须覆盖全部支持语言。验证逐语言检查 key 和插值参数集合、实际格式化结果；未知业务代码与原始错误细节保持保真。
 
 ## 核心组件关系
 

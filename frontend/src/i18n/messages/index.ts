@@ -15,16 +15,8 @@ export const messages: Record<SupportedLocale, MessageSchema> = {
   'en-US': enUS,
 }
 
-type Prev = [never, 0, 1, 2, 3, 4]
-
-type Leaves<T, D extends number = 4> = [D] extends [never]
-  ? never
-  : T extends object
-    ? {
-        [K in keyof T]-?: K extends string | number
-          ? `${K}` | (Leaves<T[K], Prev[D]> extends never ? never : `${K}.${Leaves<T[K], Prev[D]>}`)
-          : never
-      }[keyof T]
-    : never
+type Leaves<T> = {
+  [K in keyof T & string]: T[K] extends string ? K : `${K}.${Leaves<T[K]>}`
+}[keyof T & string]
 
 export type MessageKey = Leaves<MessageSchema>

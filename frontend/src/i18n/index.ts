@@ -1,7 +1,7 @@
 import { getCurrentInstance } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY, toSupportedLocale, type SupportedLocale } from './locale'
-import { messages } from './messages'
+import { messages, type MessageKey } from './messages'
 import { safeGetItem } from '@/utils/preference-storage'
 
 export * from './locale'
@@ -28,7 +28,7 @@ export const i18n = createI18n({
 })
 
 export interface SafeI18nContext {
-  t: (key: string, ...args: unknown[]) => string
+  t: (key: MessageKey, ...args: unknown[]) => string
   locale: { value: string }
 }
 
@@ -42,7 +42,7 @@ export function useSafeI18n(): SafeI18nContext {
   const instance = getCurrentInstance()
   if (!instance) {
     return {
-      t: (key: string, ...args: unknown[]) =>
+      t: (key: MessageKey, ...args: unknown[]) =>
         (i18n.global.t as unknown as (k: string, ...a: unknown[]) => string)(key, ...args),
       locale: i18n.global.locale,
     }
@@ -50,7 +50,7 @@ export function useSafeI18n(): SafeI18nContext {
 
   const composer = useI18n()
   return {
-    t: (key: string, ...args: unknown[]) =>
+    t: (key: MessageKey, ...args: unknown[]) =>
       (composer.t as unknown as (k: string, ...a: unknown[]) => string)(key, ...args),
     locale: composer.locale,
   }

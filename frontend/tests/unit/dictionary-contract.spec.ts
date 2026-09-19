@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { createI18n } from 'vue-i18n'
-import { SUPPORTED_LOCALES, DEFAULT_LOCALE, toSupportedLocale } from '@/i18n/locale'
+﻿import { describe, expect, expectTypeOf, it } from 'vitest'
+import { SUPPORTED_LOCALES, DEFAULT_LOCALE, toSupportedLocale, type SupportedLocale } from '@/i18n/locale'
 import { messages, type MessageKey } from '@/i18n/messages'
+import type { SafeI18nContext } from '@/i18n'
 import {
   formatDimensionPolicy,
   formatCapabilityScope,
@@ -15,155 +15,124 @@ import {
   formatRailOperatingState,
   formatRailClientState,
   formatQueryErrorInfo,
+  type QueryErrorInfo,
 } from '@/utils/formatters'
-
-// Helper to flatten nested object keys with dot notation
-function getDeepKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  return Object.keys(obj).reduce<string[]>((res, el) => {
-    const nextPrefix = prefix ? `${prefix}.${el}` : el
-    if (typeof obj[el] === 'object' && obj[el] !== null && !Array.isArray(obj[el])) {
-      res.push(...getDeepKeys(obj[el] as Record<string, unknown>, nextPrefix))
-    } else {
-      res.push(nextPrefix)
-    }
-    return res
-  }, [])
-}
-
-// Helper to get nested value by dot path
-function getDeepValue(obj: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce<unknown>((curr, key) => {
-    if (curr && typeof curr === 'object' && key in curr) {
-      return (curr as Record<string, unknown>)[key]
-    }
-    return undefined
-  }, obj)
-}
-
-// Extract interpolation parameter names like {foo} from message string
-function extractParams(msg: string): string[] {
-  const matches = msg.match(/\{([a-zA-Z0-9_]+)\}/g)
-  if (!matches) return []
-  return matches.map((m) => m.slice(1, -1)).sort()
-}
+import { assertDictionaryContract } from '../helpers/dictionary-contract'
 
 describe('Dictionary & Language Extension Contract', () => {
-  it('defines SUPPORTED_LOCALES and derives SupportedLocale correctly', () => {
-    expect(SUPPORTED_LOCALES).toBeDefined()
-    expect(Array.isArray(SUPPORTED_LOCALES)).toBe(true)
+  it('normalizes every supported locale and rejects unknown input', () => {
     expect(SUPPORTED_LOCALES).toContain('zh-CN')
     expect(SUPPORTED_LOCALES).toContain('en-US')
     expect(DEFAULT_LOCALE).toBe('zh-CN')
-  })
-
-  it('toSupportedLocale validates against SUPPORTED_LOCALES', () => {
-    for (const loc of SUPPORTED_LOCALES) {
-      expect(toSupportedLocale(loc)).toBe(loc)
+    for (const locale of SUPPORTED_LOCALES) expect(toSupportedLocale(locale)).toBe(locale)
+    for (const locale of [null, undefined, '', 'unsupported-locale']) {
+      expect(toSupportedLocale(locale)).toBe(DEFAULT_LOCALE)
     }
-    expect(toSupportedLocale('fr-FR')).toBe(DEFAULT_LOCALE)
-    expect(toSupportedLocale(null)).toBe(DEFAULT_LOCALE)
-    expect(toSupportedLocale(undefined)).toBe(DEFAULT_LOCALE)
-    expect(toSupportedLocale('')).toBe(DEFAULT_LOCALE)
   })
 
-  it('all supported locales have 100% identical message keys', () => {
-    const zhKeys = getDeepKeys(messages['zh-CN']).sort()
-    const enKeys = getDeepKeys(messages['en-US']).sort()
-
-    const missingInEn = zhKeys.filter((k) => !enKeys.includes(k))
-    const missingInZh = enKeys.filter((k) => !zhKeys.includes(k))
-
-    expect(missingInEn, `Keys present in zh-CN but missing in en-US: ${missingInEn.join(', ')}`).toEqual([])
-    expect(missingInZh, `Keys present in en-US but missing in zh-CN: ${missingInZh.join(', ')}`).toEqual([])
+  it('checks keys, interpolation parameters and real rendering for every supported locale', () => {
+    assertDictionaryContract(messages, SUPPORTED_LOCALES, DEFAULT_LOCALE)
   })
 
-  it('all message interpolation parameters match across all supported languages', () => {
-    const zhKeys = getDeepKeys(messages['zh-CN'])
+  it('rejects missing keys and mismatched parameters in an additional locale', () => {
+    const catalogs = {
+      'zh-CN': { message: '鍛戒护 {id}' },
+      'en-US': { message: 'Command {id}' },
+      'de-DE': { message: 'Befehl {id}' },
+    }
+    const locales = Object.keys(catalogs)
+    expect(() => {
+      assertDictionaryContract(catalogs, locales, DEFAULT_LOCALE)
+    }).not.toThrow()
+    expect(() => {
+      assertDictionaryContract({ ...catalogs, 'de-DE': {} }, locales, DEFAULT_LOCALE)
+    }).toThrow()
+    expect(() => {
+      assertDictionaryContract(
+        { ...catalogs, 'de-DE': { message: 'Befehl {newParam}' } },
+        locales,
+        DEFAULT_LOCALE,
+      )
+    }).toThrow()
+  })
 
-    for (const key of zhKeys) {
-      const zhVal = getDeepValue(messages['zh-CN'], key)
-      const enVal = getDeepValue(messages['en-US'], key)
+  it('rejects syntax errors and missing linked messages rather than silently falling back', () => {
+    for (const message of ['Invalid }', 'Missing @:absent']) {
+      expect(() => {
+        assertDictionaryContract({ 'zh-CN': { message } }, ['zh-CN'], DEFAULT_LOCALE)
+      }).toThrow()
+    }
+  })
 
-      if (typeof zhVal === 'string' && typeof enVal === 'string') {
-        const zhParams = extractParams(zhVal)
-        const enParams = extractParams(enVal)
+  it('accepts repeated parameters as a set and verifies their rendered values', () => {
+    expect(() => {
+      assertDictionaryContract(
+        { 'zh-CN': { message: '{id}/{id}' }, 'en-US': { message: 'ID: {id}' } },
+        ['zh-CN', 'en-US'],
+        DEFAULT_LOCALE,
+      )
+    }).not.toThrow()
+  })
 
-        expect(
-          zhParams,
-          `Interpolation params mismatch for key "${key}": zh-CN has [${zhParams.join(', ')}], en-US has [${enParams.join(', ')}]`,
-        ).toEqual(enParams)
+  it('only exposes string leaf paths through translation and query error APIs', () => {
+    expectTypeOf<'system.queryFailed'>().toExtend<MessageKey>()
+    expectTypeOf<'system'>().not.toExtend<MessageKey>()
+    expectTypeOf<'nav'>().not.toExtend<MessageKey>()
+    expectTypeOf<'system.doesNotExist'>().not.toExtend<MessageKey>()
+    expectTypeOf<Parameters<SafeI18nContext['t']>[0]>().toEqualTypeOf<MessageKey>()
+    expectTypeOf<Extract<QueryErrorInfo, { key: MessageKey }>['key']>().toEqualTypeOf<MessageKey>()
+  })
+
+  it.each(SUPPORTED_LOCALES)(
+    'checks exact formatter outputs and raw diagnostic preservation in %s',
+    (locale) => {
+      const expected: Record<SupportedLocale, string[]> = {
+        'zh-CN': [
+          '水平边长短归一 (NormalizedHorizontalSides)',
+          '机械极限 (Mechanical)',
+          '已生效 (Active)',
+          '已完成 (Completed)',
+          '实时在线 (Live)',
+          '良好 (Good)',
+          '即时 (Fresh)',
+          '自动',
+          '就绪',
+          '在线',
+        ],
+        'en-US': [
+          'Normalized Horizontal Sides',
+          'Mechanical Limit',
+          'Active',
+          'Completed',
+          'Live',
+          'Good',
+          'Fresh',
+          'Automatic',
+          'Ready',
+          'Live',
+        ],
       }
-    }
-  })
-
-  it('all messages compile and format without error using vue-i18n', () => {
-    const testI18n = createI18n({
-      legacy: false,
-      locale: 'zh-CN',
-      fallbackLocale: 'zh-CN',
-      messages,
-    })
-
-    const zhKeys = getDeepKeys(messages['zh-CN'])
-    for (const key of zhKeys) {
-      // Mock dummy params for keys that require them
-      const dummyParams: Record<string, unknown> = {
-        count: 5,
-        version: '1.0.0',
-        page: 1,
-        total: 10,
-        scope: 'Mechanical',
-        revision: 2,
-        type: 'TestCommand',
-        id: 'cmd-123',
-        integration: 'Wms',
-      }
-
-      for (const loc of SUPPORTED_LOCALES) {
-        testI18n.global.locale.value = loc
-        expect(() => {
-          testI18n.global.t(key, dummyParams)
-        }).not.toThrow()
-        const translated = testI18n.global.t(key, dummyParams)
-        expect(translated).toBeTruthy()
-        // Ensure no unrendered raw placeholders {xyz}
-        expect(translated).not.toMatch(/\{[a-zA-Z0-9_]+\}/)
-      }
-    }
-  })
-
-  it('formatQueryErrorInfo accepts typed MessageKey and formats properly', () => {
-    const t = (k: string) => {
-      if (k === 'system.queryFailed') return 'System query failed'
-      if (k === 'capabilities.queryFailed') return 'Capability query failed'
-      return k
-    }
-
-    const res1 = formatQueryErrorInfo({ key: 'system.queryFailed' as MessageKey }, 'zh-CN', t)
-    expect(res1).toBe('System query failed')
-
-    const res2 = formatQueryErrorInfo(
-      { cause: new Error('Network error'), fallbackKey: 'system.queryFailed' as MessageKey },
-      'zh-CN',
-      t,
-    )
-    expect(res2).toBe('System query failed: Network error')
-  })
-
-  it('all formatters produce distinct, valid translations for each supported locale', () => {
-    for (const loc of SUPPORTED_LOCALES) {
-      expect(formatDimensionPolicy('NormalizedHorizontalSides', loc)).toBeTruthy()
-      expect(formatDimensionPolicy('AxisLocked', loc)).toBeTruthy()
-      expect(formatCapabilityScope('Mechanical', loc)).toBeTruthy()
-      expect(formatCapabilityLifecycle('Active', loc)).toBeTruthy()
-      expect(formatCommandState('Completed', loc)).toBeTruthy()
-      expect(formatClientRuntimeState('Live', loc)).toBeTruthy()
-      expect(formatDeviceQuality('Good', loc)).toBeTruthy()
-      expect(formatDeviceFreshness('Fresh', loc)).toBeTruthy()
-      expect(formatProblemCode({ code: 'InvalidCredentials' }, loc)).toBeTruthy()
-      expect(formatRailOperatingMode('Automatic', loc)).toBeTruthy()
-      expect(formatRailOperatingState('Ready', loc)).toBeTruthy()
-      expect(formatRailClientState('Live', loc)).toBeTruthy()
-    }
-  })
+      expect([
+        formatDimensionPolicy('NormalizedHorizontalSides', locale),
+        formatCapabilityScope('Mechanical', locale),
+        formatCapabilityLifecycle('Active', locale),
+        formatCommandState('Completed', locale),
+        formatClientRuntimeState('Live', locale),
+        formatDeviceQuality('Good', locale),
+        formatDeviceFreshness('Fresh', locale),
+        formatRailOperatingMode('Automatic', locale),
+        formatRailOperatingState('Ready', locale),
+        formatRailClientState('Live', locale),
+      ]).toEqual(expected[locale])
+      expect(formatCommandState('FutureState', locale)).toBe('FutureState')
+      expect(formatProblemCode({ code: 'FutureCode', detail: 'raw diagnostic' }, locale)).toContain(
+        'raw diagnostic (FutureCode)',
+      )
+      const t = (key: MessageKey) => (key === 'system.queryFailed' ? 'Query failed' : key)
+      expect(formatQueryErrorInfo({ key: 'system.queryFailed' }, locale, t)).toBe('Query failed')
+      expect(formatQueryErrorInfo({ cause: new Error('Network error') }, locale, t)).toBe(
+        'Query failed: Network error',
+      )
+    },
+  )
 })

@@ -5,247 +5,246 @@ import type { MessageKey } from '@/i18n/messages'
 
 export { toSupportedLocale, type SupportedLocale }
 
+function localizedText(locale: SupportedLocale, text: Record<SupportedLocale, string>): string {
+  return text[locale]
+}
+
+function formatLabel(
+  value: string | null | undefined,
+  locale: SupportedLocale,
+  labels: Record<SupportedLocale, Record<string, string>>,
+): string {
+  const key = value || ''
+  const translations = labels[locale]
+  return Object.hasOwn(translations, key) ? (translations[key] ?? key) : key
+}
+
 /**
  * 尺寸策略本地化与规范化映射
  * 严格依据 PRD 与物理拓扑，NormalizedHorizontalSides 仅代表尺寸判定取长宽 max/min 比对，不代表物理旋转。
  */
+const DIMENSION_POLICY_LABELS = {
+  'zh-CN': {
+    '': '未配置 (Unconfigured)',
+    NormalizedHorizontalSides: '水平边长短归一 (NormalizedHorizontalSides)',
+    AxisLocked: '长宽轴向固定 (AxisLocked)',
+  },
+  'en-US': {
+    '': 'Unconfigured',
+    NormalizedHorizontalSides: 'Normalized Horizontal Sides',
+    AxisLocked: 'Axis-Locked',
+  },
+} satisfies Record<SupportedLocale, Record<'' | 'NormalizedHorizontalSides' | 'AxisLocked', string>>
+
 export function formatDimensionPolicy(
   policy: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!policy) return locale === 'zh-CN' ? '未配置 (Unconfigured)' : 'Unconfigured'
-  if (locale === 'en-US') {
-    switch (policy) {
-      case 'NormalizedHorizontalSides':
-        return 'Normalized Horizontal Sides'
-      case 'AxisLocked':
-        return 'Axis-Locked'
-      default:
-        return policy
-    }
-  }
-  switch (policy) {
-    case 'NormalizedHorizontalSides':
-      return '水平边长短归一 (NormalizedHorizontalSides)'
-    case 'AxisLocked':
-      return '长宽轴向固定 (AxisLocked)'
-    default:
-      return policy
-  }
+  return formatLabel(policy, locale, DIMENSION_POLICY_LABELS)
 }
 
 /**
  * 设备能力作用域本地化映射
  */
+const CAPABILITY_SCOPE_LABELS = {
+  'zh-CN': {
+    '': '未配置 (Unconfigured)',
+    Mechanical: '机械极限 (Mechanical)',
+    Operational: '运行工艺包络 (Operational)',
+  },
+  'en-US': {
+    '': 'Unconfigured',
+    Mechanical: 'Mechanical Limit',
+    Operational: 'Operational Envelope',
+  },
+} satisfies Record<SupportedLocale, Record<'' | 'Mechanical' | 'Operational', string>>
+
 export function formatCapabilityScope(
   scope: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!scope) return locale === 'zh-CN' ? '未配置 (Unconfigured)' : 'Unconfigured'
-  if (locale === 'en-US') {
-    switch (scope) {
-      case 'Mechanical':
-        return 'Mechanical Limit'
-      case 'Operational':
-        return 'Operational Envelope'
-      default:
-        return scope
-    }
-  }
-  switch (scope) {
-    case 'Mechanical':
-      return '机械极限 (Mechanical)'
-    case 'Operational':
-      return '运行工艺包络 (Operational)'
-    default:
-      return scope
-  }
+  return formatLabel(scope, locale, CAPABILITY_SCOPE_LABELS)
 }
 
 /**
  * 能力画像生命周期状态
  */
+const CAPABILITY_LIFECYCLE_LABELS = {
+  'zh-CN': {
+    '': '未知 (Unknown)',
+    Draft: '草稿 (Draft)',
+    Active: '已生效 (Active)',
+    Superseded: '已废弃 (Superseded)',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Draft: 'Draft',
+    Active: 'Active',
+    Superseded: 'Superseded',
+  },
+} satisfies Record<SupportedLocale, Record<'' | 'Draft' | 'Active' | 'Superseded', string>>
+
 export function formatCapabilityLifecycle(
   lifecycle: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!lifecycle) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
-  if (locale === 'en-US') {
-    switch (lifecycle) {
-      case 'Draft':
-        return 'Draft'
-      case 'Active':
-        return 'Active'
-      case 'Superseded':
-        return 'Superseded'
-      default:
-        return lifecycle
-    }
-  }
-  switch (lifecycle) {
-    case 'Draft':
-      return '草稿 (Draft)'
-    case 'Active':
-      return '已生效 (Active)'
-    case 'Superseded':
-      return '已废弃 (Superseded)'
-    default:
-      return lifecycle
-  }
+  return formatLabel(lifecycle, locale, CAPABILITY_LIFECYCLE_LABELS)
 }
 
 /**
  * 命令生命周期状态本地化
  * 遵循主 PRD 第 40 行，Unknown 代表已派发但远端结果未明，必须提示需人工对账 (Reconcile)。
  */
+const COMMAND_STATE_LABELS = {
+  'zh-CN': {
+    '': '结果未知 (Unknown)',
+    Completed: '已完成 (Completed)',
+    Executing: '执行中 (Executing)',
+    Accepted: '已受理 (Accepted)',
+    Validating: '验证中 (Validating)',
+    Failed: '失败 (Failed)',
+    Rejected: '已拒绝 (Rejected)',
+    TimedOut: '超时 (TimedOut)',
+    Cancelled: '已取消 (Cancelled)',
+    Unknown: '结果未知 (Unknown)',
+  },
+  'en-US': {
+    '': 'Outcome Unknown',
+    Completed: 'Completed',
+    Executing: 'Executing',
+    Accepted: 'Accepted',
+    Validating: 'Validating',
+    Failed: 'Failed',
+    Rejected: 'Rejected',
+    TimedOut: 'Timed Out',
+    Cancelled: 'Cancelled',
+    Unknown: 'Outcome Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Completed'
+    | 'Executing'
+    | 'Accepted'
+    | 'Validating'
+    | 'Failed'
+    | 'Rejected'
+    | 'TimedOut'
+    | 'Cancelled'
+    | 'Unknown',
+    string
+  >
+>
+
 export function formatCommandState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '结果未知 (Unknown)' : 'Outcome Unknown'
-  if (locale === 'en-US') {
-    switch (state) {
-      case 'Completed':
-        return 'Completed'
-      case 'Executing':
-        return 'Executing'
-      case 'Accepted':
-        return 'Accepted'
-      case 'Validating':
-        return 'Validating'
-      case 'Failed':
-        return 'Failed'
-      case 'Rejected':
-        return 'Rejected'
-      case 'TimedOut':
-        return 'Timed Out'
-      case 'Cancelled':
-        return 'Cancelled'
-      case 'Unknown':
-        return 'Outcome Unknown'
-      default:
-        return state
-    }
-  }
-  switch (state) {
-    case 'Completed':
-      return '已完成 (Completed)'
-    case 'Executing':
-      return '执行中 (Executing)'
-    case 'Accepted':
-      return '已受理 (Accepted)'
-    case 'Validating':
-      return '验证中 (Validating)'
-    case 'Failed':
-      return '失败 (Failed)'
-    case 'Rejected':
-      return '已拒绝 (Rejected)'
-    case 'TimedOut':
-      return '超时 (TimedOut)'
-    case 'Cancelled':
-      return '已取消 (Cancelled)'
-    case 'Unknown':
-      return '结果未知 (Unknown)'
-    default:
-      return state
-  }
+  return formatLabel(state, locale, COMMAND_STATE_LABELS)
 }
 
 /**
  * 客户端运行时连接状态 (SignalR)
  */
+const CLIENT_RUNTIME_STATE_LABELS = {
+  'zh-CN': {
+    '': '离线 (Disconnected)',
+    Live: '实时在线 (Live)',
+    Resyncing: '数据重同步中 (Resyncing)',
+    Reconnecting: '连接重试中 (Reconnecting)',
+    Bootstrapping: '系统引导中 (Bootstrapping)',
+    Degraded: '降级运行 (Degraded)',
+    VersionMismatch: '版本不兼容 (VersionMismatch)',
+    Disconnected: '连接断开 (Disconnected)',
+  },
+  'en-US': {
+    '': 'Disconnected',
+    Live: 'Live',
+    Resyncing: 'Resyncing',
+    Reconnecting: 'Reconnecting',
+    Bootstrapping: 'Bootstrapping',
+    Degraded: 'Degraded',
+    VersionMismatch: 'Version Mismatch',
+    Disconnected: 'Disconnected',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Live'
+    | 'Resyncing'
+    | 'Reconnecting'
+    | 'Bootstrapping'
+    | 'Degraded'
+    | 'VersionMismatch'
+    | 'Disconnected',
+    string
+  >
+>
+
 export function formatClientRuntimeState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '离线 (Disconnected)' : 'Disconnected'
-  if (locale === 'en-US') {
-    switch (state) {
-      case 'Live':
-        return 'Live'
-      case 'Resyncing':
-        return 'Resyncing'
-      case 'Reconnecting':
-        return 'Reconnecting'
-      case 'Bootstrapping':
-        return 'Bootstrapping'
-      case 'Degraded':
-        return 'Degraded'
-      case 'VersionMismatch':
-        return 'Version Mismatch'
-      case 'Disconnected':
-        return 'Disconnected'
-      default:
-        return state
-    }
-  }
-  switch (state) {
-    case 'Live':
-      return '实时在线 (Live)'
-    case 'Resyncing':
-      return '数据重同步中 (Resyncing)'
-    case 'Reconnecting':
-      return '连接重试中 (Reconnecting)'
-    case 'Bootstrapping':
-      return '系统引导中 (Bootstrapping)'
-    case 'Degraded':
-      return '降级运行 (Degraded)'
-    case 'VersionMismatch':
-      return '版本不兼容 (VersionMismatch)'
-    case 'Disconnected':
-      return '连接断开 (Disconnected)'
-    default:
-      return state
-  }
+  return formatLabel(state, locale, CLIENT_RUNTIME_STATE_LABELS)
 }
 
 /**
  * 设备品质与新鲜度状态
  */
+const DEVICE_QUALITY_LABELS = {
+  'zh-CN': {
+    '': '未知 (Unknown)',
+    Good: '良好 (Good)',
+    Uncertain: '可疑 (Uncertain)',
+    Bad: '故障 (Bad)',
+    Unknown: '未知 (Unknown)',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Good: 'Good',
+    Uncertain: 'Uncertain',
+    Bad: 'Bad',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<SupportedLocale, Record<'' | 'Good' | 'Uncertain' | 'Bad' | 'Unknown', string>>
+
 export function formatDeviceQuality(
   quality: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!quality) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
-  if (locale === 'en-US') return quality
-  switch (quality) {
-    case 'Good':
-      return '良好 (Good)'
-    case 'Uncertain':
-      return '可疑 (Uncertain)'
-    case 'Bad':
-      return '故障 (Bad)'
-    case 'Unknown':
-      return '未知 (Unknown)'
-    default:
-      return quality
-  }
+  return formatLabel(quality, locale, DEVICE_QUALITY_LABELS)
 }
+
+const DEVICE_FRESHNESS_LABELS = {
+  'zh-CN': {
+    '': '未知 (Unknown)',
+    Fresh: '即时 (Fresh)',
+    Aging: '延迟 (Aging)',
+    Stale: '陈旧 (Stale)',
+    Unknown: '未知 (Unknown)',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Fresh: 'Fresh',
+    Aging: 'Aging',
+    Stale: 'Stale',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<SupportedLocale, Record<'' | 'Fresh' | 'Aging' | 'Stale' | 'Unknown', string>>
 
 export function formatDeviceFreshness(
   freshness: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!freshness) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
-  if (locale === 'en-US') return freshness
-  switch (freshness) {
-    case 'Fresh':
-      return '即时 (Fresh)'
-    case 'Aging':
-      return '延迟 (Aging)'
-    case 'Stale':
-      return '陈旧 (Stale)'
-    case 'Unknown':
-      return '未知 (Unknown)'
-    default:
-      return freshness
-  }
+  return formatLabel(freshness, locale, DEVICE_FRESHNESS_LABELS)
 }
 
 /**
  * 已知 ProblemCode 解释字典
  */
-const PROBLEM_DESCRIPTIONS: Record<string, { 'zh-CN': string; 'en-US': string }> = {
+const PROBLEM_DESCRIPTIONS: Record<string, Record<SupportedLocale, string>> = {
   RecentReauthenticationRequired: {
     'zh-CN': '需要重新验证管理员密码以完成提权',
     'en-US': 'Re-authentication required with current administrator password',
@@ -332,14 +331,16 @@ export function formatProblemCode(
   problem: Partial<ProblemDetails> | { code?: string; title?: string; detail?: string } | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!problem) return locale === 'zh-CN' ? '未知系统错误' : 'Unknown system error'
+  if (!problem) return localizedText(locale, { 'zh-CN': '未知系统错误', 'en-US': 'Unknown system error' })
 
   const code = problem.code || 'UnknownError'
   const detail = problem.detail || problem.title || ''
   const mapping = PROBLEM_DESCRIPTIONS[code]
 
-  const summary = mapping ? mapping[locale] : locale === 'zh-CN' ? '操作未成功' : 'Operation Failed'
-  const colon = locale === 'zh-CN' ? '：' : ': '
+  const summary = mapping
+    ? mapping[locale]
+    : localizedText(locale, { 'zh-CN': '操作未成功', 'en-US': 'Operation Failed' })
+  const colon = localizedText(locale, { 'zh-CN': '：', 'en-US': ': ' })
 
   if (detail) {
     return `[${summary}]${colon}${detail} (${code})`
@@ -366,16 +367,16 @@ export function formatCommandFailure(
   const stateText = formatCommandState(command.state, locale)
   const detail = command.failureDetail?.trim()
   const code = command.failureCode?.trim()
-  const commandType = command.commandType || (locale === 'zh-CN' ? '命令' : 'Command')
+  const commandType = command.commandType || localizedText(locale, { 'zh-CN': '命令', 'en-US': 'Command' })
   const prefix = `${commandType} ${stateText}`
-  const colon = locale === 'zh-CN' ? '：' : ': '
+  const colon = localizedText(locale, { 'zh-CN': '：', 'en-US': ': ' })
 
   // 针对已派发但结果未明 (Unknown) 的终态，必须明确警示人工对账，绝不可作为常规 Failed 误导操作员
   if (command.state === 'Unknown') {
-    const warning =
-      locale === 'zh-CN'
-        ? '当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。'
-        : 'Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.'
+    const warning = localizedText(locale, {
+      'zh-CN': '当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。',
+      'en-US': 'Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.',
+    })
 
     let diagnostic = ''
     if (code) {
@@ -397,7 +398,9 @@ export function formatCommandFailure(
   // 针对确定性终态失败（如 Failed、Rejected、TimedOut、Cancelled）
   if (code) {
     const mapping = PROBLEM_DESCRIPTIONS[code]
-    const summary = mapping ? mapping[locale] : locale === 'zh-CN' ? '操作未成功' : 'Operation Failed'
+    const summary = mapping
+      ? mapping[locale]
+      : localizedText(locale, { 'zh-CN': '操作未成功', 'en-US': 'Operation Failed' })
     const problemText = detail ? `[${summary}]${colon}${detail} (${code})` : `[${summary}] (${code})`
     return `${prefix} · ${problemText}`
   }
@@ -411,154 +414,222 @@ export function formatCommandFailure(
 /**
  * 运行模式本地化 (Automatic / Manual / SemiAuto / Maintenance / Unknown)
  */
+const OPERATING_MODE_LABELS = {
+  'zh-CN': {
+    '': '未知 (Unknown)',
+    Automatic: '自动 (Automatic)',
+    Manual: '手动 (Manual)',
+    SemiAuto: '半自动 (SemiAuto)',
+    Maintenance: '维护 (Maintenance)',
+    Unknown: '未知 (Unknown)',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Automatic: 'Automatic',
+    Manual: 'Manual',
+    SemiAuto: 'SemiAuto',
+    Maintenance: 'Maintenance',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<'' | 'Automatic' | 'Manual' | 'SemiAuto' | 'Maintenance' | 'Unknown', string>
+>
+
 export function formatOperatingMode(
   mode: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!mode) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
-  if (locale === 'en-US') return mode
-  switch (mode) {
-    case 'Automatic':
-      return '自动 (Automatic)'
-    case 'Manual':
-      return '手动 (Manual)'
-    case 'SemiAuto':
-      return '半自动 (SemiAuto)'
-    case 'Maintenance':
-      return '维护 (Maintenance)'
-    case 'Unknown':
-      return '未知 (Unknown)'
-    default:
-      return mode
-  }
+  return formatLabel(mode, locale, OPERATING_MODE_LABELS)
 }
 
 /**
  * 运行时状态本地化 (Initializing / Ready / Running / Paused / Recovery / Faulted / Maintenance / Stopping / Unknown)
  */
+const OPERATING_STATE_LABELS = {
+  'zh-CN': {
+    '': '未知 (Unknown)',
+    Initializing: '初始化中 (Initializing)',
+    Ready: '就绪 (Ready)',
+    Running: '运行中 (Running)',
+    Paused: '暂停 (Paused)',
+    Recovery: '恢复中 (Recovery)',
+    Faulted: '故障 (Faulted)',
+    Maintenance: '维护中 (Maintenance)',
+    Stopping: '停止中 (Stopping)',
+    Unknown: '未知 (Unknown)',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Initializing: 'Initializing',
+    Ready: 'Ready',
+    Running: 'Running',
+    Paused: 'Paused',
+    Recovery: 'Recovery',
+    Faulted: 'Faulted',
+    Maintenance: 'Maintenance',
+    Stopping: 'Stopping',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Initializing'
+    | 'Ready'
+    | 'Running'
+    | 'Paused'
+    | 'Recovery'
+    | 'Faulted'
+    | 'Maintenance'
+    | 'Stopping'
+    | 'Unknown',
+    string
+  >
+>
+
 export function formatOperatingState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '未知 (Unknown)' : 'Unknown'
-  if (locale === 'en-US') return state
-  switch (state) {
-    case 'Initializing':
-      return '初始化中 (Initializing)'
-    case 'Ready':
-      return '就绪 (Ready)'
-    case 'Running':
-      return '运行中 (Running)'
-    case 'Paused':
-      return '暂停 (Paused)'
-    case 'Recovery':
-      return '恢复中 (Recovery)'
-    case 'Faulted':
-      return '故障 (Faulted)'
-    case 'Maintenance':
-      return '维护中 (Maintenance)'
-    case 'Stopping':
-      return '停止中 (Stopping)'
-    case 'Unknown':
-      return '未知 (Unknown)'
-    default:
-      return state
-  }
+  return formatLabel(state, locale, OPERATING_STATE_LABELS)
 }
 
 /**
  * 状态指示轨紧凑运行模式（专为 80~100px 窄单元格设计，不带长括号后缀）
  */
+const RAIL_OPERATING_MODE_LABELS = {
+  'zh-CN': {
+    '': '未知',
+    Automatic: '自动',
+    Manual: '手动',
+    SemiAuto: '半自动',
+    Maintenance: '维护',
+    Unknown: '未知',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Automatic: 'Automatic',
+    Manual: 'Manual',
+    SemiAuto: 'SemiAuto',
+    Maintenance: 'Maintenance',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<'' | 'Automatic' | 'Manual' | 'SemiAuto' | 'Maintenance' | 'Unknown', string>
+>
+
 export function formatRailOperatingMode(
   mode: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!mode) return locale === 'zh-CN' ? '未知' : 'Unknown'
-  if (locale === 'en-US') return mode
-  switch (mode) {
-    case 'Automatic':
-      return '自动'
-    case 'Manual':
-      return '手动'
-    case 'SemiAuto':
-      return '半自动'
-    case 'Maintenance':
-      return '维护'
-    case 'Unknown':
-      return '未知'
-    default:
-      return mode
-  }
+  return formatLabel(mode, locale, RAIL_OPERATING_MODE_LABELS)
 }
 
 /**
  * 状态指示轨紧凑运行时状态（专为 80~100px 窄单元格设计，不带长括号后缀）
  */
+const RAIL_OPERATING_STATE_LABELS = {
+  'zh-CN': {
+    '': '未知',
+    Initializing: '初始化中',
+    Ready: '就绪',
+    Running: '运行中',
+    Paused: '暂停',
+    Recovery: '恢复中',
+    Faulted: '故障',
+    Maintenance: '维护中',
+    Stopping: '停止中',
+    Unknown: '未知',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Initializing: 'Initializing',
+    Ready: 'Ready',
+    Running: 'Running',
+    Paused: 'Paused',
+    Recovery: 'Recovery',
+    Faulted: 'Faulted',
+    Maintenance: 'Maintenance',
+    Stopping: 'Stopping',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Initializing'
+    | 'Ready'
+    | 'Running'
+    | 'Paused'
+    | 'Recovery'
+    | 'Faulted'
+    | 'Maintenance'
+    | 'Stopping'
+    | 'Unknown',
+    string
+  >
+>
+
 export function formatRailOperatingState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '未知' : 'Unknown'
-  if (locale === 'en-US') return state
-  switch (state) {
-    case 'Initializing':
-      return '初始化中'
-    case 'Ready':
-      return '就绪'
-    case 'Running':
-      return '运行中'
-    case 'Paused':
-      return '暂停'
-    case 'Recovery':
-      return '恢复中'
-    case 'Faulted':
-      return '故障'
-    case 'Maintenance':
-      return '维护中'
-    case 'Stopping':
-      return '停止中'
-    case 'Unknown':
-      return '未知'
-    default:
-      return state
-  }
+  return formatLabel(state, locale, RAIL_OPERATING_STATE_LABELS)
 }
 
 /**
  * 状态指示轨紧凑客户端连接状态（专为 80~100px 窄单元格设计，不带长括号后缀）
  * 对齐契约 ClientRuntimeState: Bootstrapping | Live | Stale | Reconnecting | Resyncing | Offline | VersionMismatch
  */
+const RAIL_CLIENT_STATE_LABELS = {
+  'zh-CN': {
+    '': '离线',
+    Live: '在线',
+    Resyncing: '重同步',
+    Reconnecting: '重连中',
+    Bootstrapping: '引导中',
+    Stale: '数据滞后',
+    Offline: '离线',
+    VersionMismatch: '版本不兼容',
+    Degraded: '降级',
+    Disconnected: '离线',
+  },
+  'en-US': {
+    '': 'Offline',
+    Live: 'Live',
+    Resyncing: 'Resyncing',
+    Reconnecting: 'Reconnecting',
+    Bootstrapping: 'Bootstrapping',
+    Stale: 'Stale',
+    Offline: 'Offline',
+    VersionMismatch: 'Version Mismatch',
+    Degraded: 'Degraded',
+    Disconnected: 'Disconnected',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Live'
+    | 'Resyncing'
+    | 'Reconnecting'
+    | 'Bootstrapping'
+    | 'Stale'
+    | 'Offline'
+    | 'VersionMismatch'
+    | 'Degraded'
+    | 'Disconnected',
+    string
+  >
+>
+
 export function formatRailClientState(
   state: string | null | undefined,
   locale: SupportedLocale = 'zh-CN',
 ): string {
-  if (!state) return locale === 'zh-CN' ? '离线' : 'Offline'
-  if (locale === 'en-US') {
-    return state === 'VersionMismatch' ? 'Version Mismatch' : state
-  }
-  switch (state) {
-    case 'Live':
-      return '在线'
-    case 'Resyncing':
-      return '重同步'
-    case 'Reconnecting':
-      return '重连中'
-    case 'Bootstrapping':
-      return '引导中'
-    case 'Stale':
-      return '数据滞后'
-    case 'Offline':
-      return '离线'
-    case 'VersionMismatch':
-      return '版本不兼容'
-    // 兼容历史或异常降级分支
-    case 'Degraded':
-      return '降级'
-    case 'Disconnected':
-      return '离线'
-    default:
-      return state
-  }
+  return formatLabel(state, locale, RAIL_CLIENT_STATE_LABELS)
 }
 
 export type UnknownOutcomeReason = 'receipt-unconfirmed' | 'reconcile-timeout'
@@ -573,16 +644,16 @@ export function formatCommandUnknownOutcome(
   locale: SupportedLocale = 'zh-CN',
   reason: UnknownOutcomeReason = 'reconcile-timeout',
 ): string {
-  if (locale === 'en-US') {
-    if (reason === 'receipt-unconfirmed') {
-      return `${commandType} submission attempted (ID: ${commandId}), but receipt confirmation was lost or timed out. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`
-    }
-    return `${commandType} accepted (ID: ${commandId}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`
-  }
   if (reason === 'receipt-unconfirmed') {
-    return `${commandType} 已尝试提交（ID: ${commandId}），但提交回执未确认（网络中断或服务无响应）。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
+    return localizedText(locale, {
+      'zh-CN': `${commandType} 已尝试提交（ID: ${commandId}），但提交回执未确认（网络中断或服务无响应）。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`,
+      'en-US': `${commandType} submission attempted (ID: ${commandId}), but receipt confirmation was lost or timed out. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`,
+    })
   }
-  return `${commandType} 已受理（ID: ${commandId}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`
+  return localizedText(locale, {
+    'zh-CN': `${commandType} 已受理（ID: ${commandId}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。`,
+    'en-US': `${commandType} accepted (ID: ${commandId}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.`,
+  })
 }
 
 /**
@@ -637,7 +708,7 @@ export function formatCommandErrorInfo(
 export function formatQueryErrorInfo(
   info: QueryErrorInfo | null | undefined,
   locale: SupportedLocale = 'zh-CN',
-  t: (key: string, values?: Record<string, unknown>) => string = (k) => k,
+  t: (key: MessageKey, values?: Record<string, unknown>) => string = (k) => k,
 ): string | null {
   if (!info) return null
   if ('key' in info) {

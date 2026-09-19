@@ -4,14 +4,16 @@
  * 防范 SecurityError、QuotaExceededError 等异常导致 HMI 启动中断或状态不同步。
  */
 
-let _storageDegraded = false
+const failedReads = new Set<string>()
+const failedWrites = new Set<string>()
 
 /**
  * 获取当前存储降级诊断状态。
- * 当写入失败（如 QuotaExceededError / 禁用存储）时置为 true；写入成功后恢复为 false。
+ * 按键和读写操作保留失败；只有同键、同类操作成功才清除对应失败。
+ * 未保存的键属于成功读取，不应标记为存储故障。
  */
 export function isStorageDegraded(): boolean {
-  return _storageDegraded
+  return failedReads.size > 0 || failedWrites.size > 0
 }
 
 /**
@@ -34,8 +36,15 @@ function getLocalStorage(): Storage | null {
 export function safeGetItem(key: string): string | null {
   try {
     const storage = getLocalStorage()
-    return storage ? storage.getItem(key) : null
+    if (!storage) {
+      failedReads.add(key)
+      return null
+    }
+    const value = storage.getItem(key)
+    failedReads.delete(key)
+    return value
   } catch {
+    failedReads.add(key)
     return null
   }
 }
@@ -43,20 +52,20 @@ export function safeGetItem(key: string): string | null {
 /**
  * 安全写入 localStorage 项。
  * 写入失败记录最小诊断状态（storageDegraded = true），返回 false，不抛错；
- * 写入成功恢复状态（storageDegraded = false），返回 true。
+ * 写入成功清除同键写入故障，其他未恢复的故障仍保留，返回 true。
  */
 export function safeSetItem(key: string, value: string): boolean {
   try {
     const storage = getLocalStorage()
     if (!storage) {
-      _storageDegraded = true
+      failedWrites.add(key)
       return false
     }
     storage.setItem(key, value)
-    _storageDegraded = false
+    failedWrites.delete(key)
     return true
   } catch {
-    _storageDegraded = true
+    failedWrites.add(key)
     return false
   }
 }
@@ -67,10 +76,15 @@ export function safeSetItem(key: string, value: string): boolean {
 export function safeRemoveItem(key: string): boolean {
   try {
     const storage = getLocalStorage()
-    if (!storage) return false
+    if (!storage) {
+      failedWrites.add(key)
+      return false
+    }
     storage.removeItem(key)
+    failedWrites.delete(key)
     return true
   } catch {
+    failedWrites.add(key)
     return false
   }
 }

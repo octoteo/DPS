@@ -1,6 +1,26 @@
 import { expect, test } from '@playwright/test'
 
 test.describe('语言切换持久化端到端验证', () => {
+  test('localStorage 属性访问被禁止时仍可启动、切换并在刷新后安全回退', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('Access denied', 'SecurityError')
+        },
+      })
+    })
+    await page.goto('/')
+    await expect(page.getByRole('link', { name: '生产总览', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+    await page.locator('.seg-pill--locale button', { hasText: 'EN' }).click()
+    await expect(page.getByRole('link', { name: 'Production Overview', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+    await page.reload()
+    await expect(page.getByRole('link', { name: '生产总览', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  })
+
   test('通过 UI 切换语言在页面刷新后完整持久化并支持恢复', async ({ page }) => {
     // 1. 访问首页，验证初始默认语言为中文
     await page.goto('/')
