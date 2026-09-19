@@ -66,4 +66,62 @@ test.describe('语言切换持久化端到端验证', () => {
     const restoredLocale = await page.evaluate(() => window.localStorage.getItem('dps.preference.locale'))
     expect(restoredLocale).toBe('zh-CN')
   })
+
+  test('启动前存储读取故障时 HMI 依然正常启动并支持内存中切换语言', async ({ page }) => {
+    // 注入启动前存储故障：读取偏好时抛出 SecurityError
+    await page.addInitScript(() => {
+      const original = window.localStorage.getItem.bind(window.localStorage)
+      window.localStorage.getItem = (key: string) => {
+        if (key.startsWith('dps.preference')) {
+          throw new DOMException('SecurityError: The operation is insecure.', 'SecurityError')
+        }
+        return original(key)
+      }
+    })
+
+    await page.goto('/')
+
+    // 断言安全降级为默认中文且应用正常渲染
+    const overviewLinkZh = page.getByRole('link', { name: '生产总览', exact: true })
+    await expect(overviewLinkZh).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+
+    // 内存中点击 EN 按钮切换
+    const enButton = page.locator('.seg-pill--locale button', { hasText: 'EN' })
+    await enButton.click()
+
+    // 界面与 HTML lang 依然即时更新
+    const overviewLinkEn = page.getByRole('link', { name: 'Production Overview', exact: true })
+    await expect(overviewLinkEn).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  })
+
+  test('切换语言时存储写入故障不阻断当前会话语言切换与界面同步', async ({ page }) => {
+    // 注入写入故障：写入偏好时抛出 QuotaExceededError
+    await page.addInitScript(() => {
+      const original = window.localStorage.setItem.bind(window.localStorage)
+      window.localStorage.setItem = (key: string, value: string) => {
+        if (key.startsWith('dps.preference')) {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+        }
+        original(key, value)
+      }
+    })
+
+    await page.goto('/')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+
+    // 点击切换为 EN
+    const enButton = page.locator('.seg-pill--locale button', { hasText: 'EN' })
+    await enButton.click()
+
+    // 即使写入存储失败，本次会话依然成功切换为英文
+    await expect(page.getByRole('link', { name: 'Production Overview', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+
+    // 刷新后按实际保存值恢复（因为未写入成功，恢复为默认中文）
+    await page.reload()
+    await expect(page.getByRole('link', { name: '生产总览', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  })
 })

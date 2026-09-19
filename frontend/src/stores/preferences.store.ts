@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { i18n, LOCALE_STORAGE_KEY, readStoredLocale, type SupportedLocale } from '@/i18n'
+import { safeSetItem, readSafePreference, isStorageDegraded } from '@/utils/preference-storage'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type DensityPreference = 'compact' | 'standard' | 'comfortable'
@@ -10,16 +11,16 @@ const allowedKeys = {
   locale: LOCALE_STORAGE_KEY,
 } as const
 
-function readPreference<T extends string>(key: string, fallback: T, values: readonly T[]): T {
-  const value = window.localStorage.getItem(key)
-  return value && values.includes(value as T) ? (value as T) : fallback
-}
-
 export const usePreferencesStore = defineStore('preferences', {
   state: () => ({
-    theme: readPreference(allowedKeys.theme, 'light', ['light', 'dark', 'system'] as const),
-    density: readPreference(allowedKeys.density, 'standard', ['compact', 'standard', 'comfortable'] as const),
+    theme: readSafePreference(allowedKeys.theme, 'light', ['light', 'dark', 'system'] as const),
+    density: readSafePreference(allowedKeys.density, 'standard', [
+      'compact',
+      'standard',
+      'comfortable',
+    ] as const),
     locale: readStoredLocale(),
+    storageDegraded: isStorageDegraded(),
   }),
   actions: {
     /**
@@ -40,29 +41,33 @@ export const usePreferencesStore = defineStore('preferences', {
       document.documentElement.dataset.density = this.density
       document.documentElement.lang = this.locale
 
-      // 同步 vue-i18n 全局响应式语言状态，解决刷新或启动后恢复中文的缺陷（P2）
+      // 同步 vue-i18n 全局响应式语言状态，确保启动恢复与即时切换一致
       if (i18n.global.locale.value !== this.locale) {
         i18n.global.locale.value = this.locale
       }
     },
     setTheme(theme: ThemePreference): void {
       this.theme = theme
-      window.localStorage.setItem(allowedKeys.theme, theme)
       this.apply()
+      const saved = safeSetItem(allowedKeys.theme, theme)
+      this.storageDegraded = !saved
     },
     setDensity(density: DensityPreference): void {
       this.density = density
-      window.localStorage.setItem(allowedKeys.density, density)
       this.apply()
+      const saved = safeSetItem(allowedKeys.density, density)
+      this.storageDegraded = !saved
     },
     /**
      * 统一更新应用语言偏好并同步全系统。
-     * 持久化到 localStorage，并通过 apply() 联动更新 DOM lang 与 vue-i18n 实例。
+     * 先完整更新当前会话状态并应用至 DOM 与 i18n，再尝试持久化到 localStorage。
+     * 持久化失败不得中断界面同步或回滚已生效语言，但保留最小诊断状态。
      */
     setLocale(locale: SupportedLocale): void {
       this.locale = locale
-      window.localStorage.setItem(allowedKeys.locale, locale)
       this.apply()
+      const saved = safeSetItem(allowedKeys.locale, locale)
+      this.storageDegraded = !saved
     },
   },
 })

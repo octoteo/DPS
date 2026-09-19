@@ -1,6 +1,7 @@
 import type { ProblemDetails } from '@/contracts/common'
 import { ApplicationError } from '@/api/http-client'
 import { toSupportedLocale, type SupportedLocale } from '@/i18n/locale'
+import type { MessageKey } from '@/i18n/messages'
 
 export { toSupportedLocale, type SupportedLocale }
 
@@ -605,7 +606,7 @@ export type CommandErrorInfo =
  * 结构化查询异常与提示对象
  */
 export type QueryErrorInfo =
-  { key: string; params?: Record<string, unknown> } | { cause: unknown; fallbackKey?: string }
+  { key: MessageKey; params?: Record<string, unknown> } | { cause: unknown; fallbackKey?: MessageKey }
 
 /**
  * 格式化结构化命令错误信息（配合 computed 达成语言切换自适应）
