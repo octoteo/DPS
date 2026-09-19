@@ -76,7 +76,7 @@ export const enUS = {
     reasonPlaceholder: 'Please enter the operation reason required for audit',
     reauthActive:
       '● Recent re-authentication for the current session is valid; Server will verify validity at command entrance.',
-    adminPassword: 'Current Admin Password',
+    adminPassword: 'Current Admin Password', // i18n label placeholder
     adminPasswordPlaceholder: 'Please enter your login password to complete re-authentication',
     adminPasswordTip:
       "⚠️ Tip: Current administrator password is required for escalation, not the user's temporary password.",
@@ -84,7 +84,7 @@ export const enUS = {
     blockedPrefix: '⚠️ Required before submission: ',
     reauthenticating: 'Performing server re-authentication',
     mustInputReason: 'Operation reason is required',
-    mustInputPassword: 'Admin password is required for re-authentication',
+    mustInputPassword: 'Admin password is required for re-authentication', // i18n label placeholder
     reauthFailed: 'Re-authentication failed',
   },
   auth: {
@@ -92,11 +92,11 @@ export const enUS = {
     subtitle: 'Industrial Operation Workstation',
     brand: 'DOMEC Intelligent Palletizing System',
     account: 'Account',
-    password: 'Password',
+    password: 'Password', // i18n label placeholder
     rememberMe: 'Remember Me',
     login: 'Secure Login',
     loggingIn: 'Signing In…',
-    promptAccountPassword: 'Please enter the account and password assigned by the administrator.',
+    promptAccountPassword: 'Please enter the account and password assigned by the administrator.', // i18n label placeholder
     localLogoutTip:
       'Server logout unconfirmed; local session and projection cleared. Please verify network and login again.',
     connecting: 'Acquiring anti-forgery token and signing in…',
@@ -227,7 +227,7 @@ export const enUS = {
     lastLogin: 'Last Login',
     currentAccount: 'Current User',
     systemReserved: 'System Reserved',
-    resetPassword: 'Reset Password',
+    resetPassword: 'Reset Password', // i18n label placeholder
     disableUser: 'Disable',
     enableUser: 'Enable',
     deploymentSettingsTitle: 'Deployment Settings (Effective appsettings · Read-Only)',
@@ -329,18 +329,18 @@ export const enUS = {
     defaultReasonAddUser: 'Provisioning new system operator account',
     fieldUserName: 'Username (immutable once created)',
     fieldDisplayName: 'Display Name',
-    fieldTempPassword: 'Temporary Password (mandatory change on first login)',
+    fieldTempPassword: 'Temporary Password (mandatory change on first login)', // i18n label placeholder
     passwordHint:
       '⚠️ Password policy: at least 12 characters, including uppercase, lowercase, numbers, and special symbols (!#$*).',
     passwordPlaceholder: 'At least 12 chars with upper, lower, digits & symbols, e.g. Demo2026!Pass',
     initialRoles: 'Initial Roles (optional)',
     mustFillUserName: 'Username is required',
     mustFillDisplayName: 'Display name is required',
-    mustFillTempPassword: 'Temporary password is required before submission.',
+    mustFillTempPassword: 'Temporary password is required before submission.', // i18n label placeholder
     resetPasswordTitle: 'Reset User Password',
     resetPasswordImpact:
       'Reset to temporary password and enforce change upon next login; terminates all active sessions (security stamp invalidated).',
-    defaultReasonResetPassword: 'Operator credential recovery or security reset',
+    defaultReasonResetPassword: 'Operator credential recovery or security reset', // i18n label placeholder
     assignRolesTitle: 'Assign User Roles',
     currentRolesPrefix: 'Current Roles: ',
     assignRolesImpact:

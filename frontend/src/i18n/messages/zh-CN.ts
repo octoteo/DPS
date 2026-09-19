@@ -75,14 +75,14 @@ export const zhCN = {
     reason: '操作原因',
     reasonPlaceholder: '请输入合规审计要求的操作原因',
     reauthActive: '● 当前 Session 的近期再认证仍有效；Server 将在命令入口再次验证有效期。',
-    adminPassword: '当前登录管理员密码',
+    adminPassword: '当前登录管理员密码', // i18n label placeholder
     adminPasswordPlaceholder: '请输入您本人的登录密码完成再认证',
     adminPasswordTip: '⚠️ 操作提示：此处要求输入当前管理员登录密码进行安全提权，并非新用户的临时密码。',
     confirmSubmit: '确认提交命令',
     blockedPrefix: '⚠️ 提交前需要完成：',
     reauthenticating: '正在完成 Server 再认证',
     mustInputReason: '必须填写操作原因',
-    mustInputPassword: '必须输入当前管理员密码完成再认证',
+    mustInputPassword: '必须输入当前管理员密码完成再认证', // i18n label placeholder
     reauthFailed: '再认证失败',
   },
   auth: {
@@ -90,11 +90,11 @@ export const zhCN = {
     subtitle: '工业操作工作站',
     brand: '多麦智能码垛系统',
     account: '账号',
-    password: '密码',
+    password: '密码', // i18n label placeholder
     rememberMe: '保持登录',
     login: '安全登录',
     loggingIn: '正在安全登录…',
-    promptAccountPassword: '请输入由管理员分配的账号和密码。',
+    promptAccountPassword: '请输入由管理员分配的账号和密码。', // i18n label placeholder
     localLogoutTip:
       'Server 注销未确认；本地 Session 与 Runtime Projection 已安全清除，请确认网络后重新登录。',
     connecting: '正在获取 Anti-forgery Token 并登录…',
@@ -223,7 +223,7 @@ export const zhCN = {
     lastLogin: '最近登录',
     currentAccount: '当前账号',
     systemReserved: '系统保留',
-    resetPassword: '重置密码',
+    resetPassword: '重置密码', // i18n label placeholder
     disableUser: '禁用',
     enableUser: '启用',
     deploymentSettingsTitle: '部署参数（appsettings 生效值 · 只读）',
@@ -315,16 +315,16 @@ export const zhCN = {
     defaultReasonAddUser: '新增系统操作账号',
     fieldUserName: '登录账号（不可改名）',
     fieldDisplayName: '显示名',
-    fieldTempPassword: '临时密码（首登强制修改）',
+    fieldTempPassword: '临时密码（首登强制修改）', // i18n label placeholder
     passwordHint: '⚠️ 密码要求：至少 12 位，且须包含大写、小写、数字及特殊符号（如 !#$*）。',
     passwordPlaceholder: '至少12位，含大小写、数字及符号，如 Demo2026!Pass',
     initialRoles: '初始角色（可选）',
     mustFillUserName: '必须填写用户名',
     mustFillDisplayName: '必须填写显示名',
-    mustFillTempPassword: '必须设置临时密码才能提交。',
+    mustFillTempPassword: '必须设置临时密码才能提交。', // i18n label placeholder
     resetPasswordTitle: '重置用户密码',
     resetPasswordImpact: '重置为临时密码并强制下次登录修改；该用户所有在线会话即刻失效（安全戳失效）。',
-    defaultReasonResetPassword: '操作员遗忘凭据或安全重置',
+    defaultReasonResetPassword: '操作员遗忘凭据或安全重置', // i18n label placeholder
     assignRolesTitle: '指派用户角色',
     currentRolesPrefix: '当前角色：',
     assignRolesImpact: '整体替换该用户的角色集；权限随下一次安全戳校验收敛，可能影响在线会话。',
