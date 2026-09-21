@@ -132,6 +132,10 @@ function deviceQualityPart(device: DeviceHealth | null): string {
   return `${device.quality}/${device.freshness}`
 }
 
+const emit = defineEmits<{
+  (e: 'toggle-diagnostics'): void
+}>()
+
 function statusIcon(tone: StatusTone): string {
   const icons: Record<StatusTone, string> = {
     success: '●',
@@ -142,10 +146,16 @@ function statusIcon(tone: StatusTone): string {
   }
   return icons[tone]
 }
+
+const isBlocked = computed(() => operationalReady.value === false || serviceReady.value === false)
 </script>
 
 <template>
-  <footer class="runtime-rail" aria-label="DPS 持续运行状态">
+  <footer
+    class="runtime-rail"
+    :class="{ 'runtime-rail--blocked': isBlocked }"
+    aria-label="DPS 持续运行状态"
+  >
     <div class="runtime-rail__cell runtime-rail__cell--mode" :title="modeStateTitle">
       <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
@@ -160,8 +170,19 @@ function statusIcon(tone: StatusTone): string {
       </span>
     </div>
 
-    <div class="runtime-rail__cell runtime-rail__cell--readiness" :title="readinessTitle">
-      <span class="runtime-rail__label">{{ t('rail.readiness') }}</span>
+    <div
+      class="runtime-rail__cell runtime-rail__cell--readiness runtime-rail__cell--interactive"
+      :title="`${readinessTitle} · 点击查看底层运行证据与诊断`"
+      role="button"
+      tabindex="0"
+      @click="emit('toggle-diagnostics')"
+      @keydown.enter="emit('toggle-diagnostics')"
+      @keydown.space.prevent="emit('toggle-diagnostics')"
+    >
+      <span class="runtime-rail__label">
+        <span>{{ t('rail.readiness') }}</span>
+        <span class="runtime-rail__hint-icon" aria-hidden="true">⚙</span>
+      </span>
       <span class="runtime-rail__readiness">
         <strong :class="`runtime-state--${booleanTone(serviceReady)}`">
           <span aria-hidden="true">{{ statusIcon(booleanTone(serviceReady)) }}</span>
@@ -185,10 +206,18 @@ function statusIcon(tone: StatusTone): string {
     <div
       v-for="slot in deviceSlots"
       :key="slot.key"
-      class="runtime-rail__cell runtime-rail__cell--device"
-      :title="findDevice(slot)?.disabledReason ?? `${slot.label}: ${t('rail.notProvided')}`"
+      class="runtime-rail__cell runtime-rail__cell--device runtime-rail__cell--interactive"
+      :title="`${findDevice(slot)?.disabledReason ?? `${slot.label}: ${t('rail.notProvided')}`} · 点击查看设备诊断`"
+      role="button"
+      tabindex="0"
+      @click="emit('toggle-diagnostics')"
+      @keydown.enter="emit('toggle-diagnostics')"
+      @keydown.space.prevent="emit('toggle-diagnostics')"
     >
-      <span class="runtime-rail__label">{{ slot.label }}</span>
+      <span class="runtime-rail__label">
+        <span>{{ slot.label }}</span>
+        <span class="runtime-rail__hint-icon" aria-hidden="true">⚙</span>
+      </span>
       <span class="runtime-rail__facts">
         <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
           <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
@@ -201,8 +230,19 @@ function statusIcon(tone: StatusTone): string {
       </span>
     </div>
 
-    <div class="runtime-rail__cell runtime-rail__cell--comm">
-      <span class="runtime-rail__label">{{ t('rail.signalr') }}</span>
+    <div
+      class="runtime-rail__cell runtime-rail__cell--comm runtime-rail__cell--interactive"
+      :title="`${t('rail.signalr')}: ${formatRailClientState(clientState, currentLocale)} · 点击查看通信链路诊断`"
+      role="button"
+      tabindex="0"
+      @click="emit('toggle-diagnostics')"
+      @keydown.enter="emit('toggle-diagnostics')"
+      @keydown.space.prevent="emit('toggle-diagnostics')"
+    >
+      <span class="runtime-rail__label">
+        <span>{{ t('rail.signalr') }}</span>
+        <span class="runtime-rail__hint-icon" aria-hidden="true">⚙</span>
+      </span>
       <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
         <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>
         {{ formatRailClientState(clientState, currentLocale) }}
@@ -250,17 +290,18 @@ function statusIcon(tone: StatusTone): string {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-  min-height: 56px;
+  min-height: 48px;
   overflow: hidden;
-  color: #f5f1e8;
-  background:
-    linear-gradient(90deg, rgb(255 255 255 / 3%) 1px, transparent 1px),
-    linear-gradient(180deg, #2c3032, #1f2325);
-  background-size:
-    18px 100%,
-    auto;
-  border-top: 3px solid var(--dps-accent);
-  box-shadow: 0 -8px 24px rgb(0 0 0 / 12%);
+  color: var(--dps-text, #2b2620);
+  background: var(--dps-surface-2, #f7f4ec);
+  border-top: 1px solid var(--dps-border-strong, #cfc4b0);
+  box-shadow: 0 -2px 8px rgba(48, 38, 24, 0.06);
+  transition: border-color 0.25s, box-shadow 0.25s, background 0.2s;
+}
+
+.runtime-rail--blocked {
+  border-top: 2px solid var(--dps-danger, #c8000f);
+  box-shadow: 0 -2px 10px color-mix(in srgb, var(--dps-danger, #c8000f) 20%, transparent);
 }
 
 .runtime-rail__cell {
@@ -269,29 +310,49 @@ function statusIcon(tone: StatusTone): string {
   min-width: 0;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 6px 8px 5px;
-  border-right: 1px solid rgb(255 255 255 / 11%);
+  gap: 2px;
+  padding: 5px 8px 4px;
+  border-right: 1px solid var(--dps-border, #ded5c4);
   overflow: hidden;
   box-sizing: border-box;
+  transition: background 0.15s ease;
 }
 
-.runtime-rail__cell::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2px;
-  background: rgb(255 255 255 / 7%);
-  content: '';
+.runtime-rail__cell--interactive {
+  cursor: pointer;
+}
+
+.runtime-rail__cell--interactive:hover {
+  background: color-mix(in srgb, var(--dps-primary, #b8860b) 9%, var(--dps-surface, #fffdf8));
+}
+
+.runtime-rail__cell--interactive:focus-visible {
+  outline: 1px solid var(--dps-primary, #b8860b);
+  outline-offset: -1px;
 }
 
 .runtime-rail__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   overflow: hidden;
-  color: #aeb5b6;
-  font: 600 9px/1 var(--dps-font-display);
-  letter-spacing: 0.1em;
+  color: var(--dps-muted, #81796c);
+  font: 700 9px/1 var(--dps-font-display);
+  letter-spacing: 0.06em;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.runtime-rail__hint-icon {
+  font-size: 9px;
+  opacity: 0.45;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.runtime-rail__cell--interactive:hover .runtime-rail__hint-icon {
+  opacity: 1;
+  color: var(--dps-primary, #b8860b);
 }
 
 .runtime-rail__value,
@@ -299,20 +360,21 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail__readiness strong {
   overflow: hidden;
   font-size: 11px;
-  line-height: 1.2;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  color: var(--dps-text, #2b2620);
 }
 
 .runtime-rail__facts {
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .runtime-rail__readiness {
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .runtime-rail__readiness strong {
@@ -322,23 +384,23 @@ function statusIcon(tone: StatusTone): string {
 }
 
 .runtime-state--success {
-  color: #78d8a5;
+  color: var(--dps-success, #2f855a);
 }
 
 .runtime-state--warning {
-  color: #f2bc62;
+  color: var(--dps-warning, #dd6b20);
 }
 
 .runtime-state--danger {
-  color: #ff7a84;
+  color: var(--dps-danger, #c8000f);
 }
 
 .runtime-state--info {
-  color: #78bce9;
+  color: var(--dps-info, #3178b8);
 }
 
 .runtime-state--neutral {
-  color: #c0c4c4;
+  color: var(--dps-muted, #81796c);
 }
 
 .runtime-rail__cell--time {
@@ -347,11 +409,11 @@ function statusIcon(tone: StatusTone): string {
 
 .runtime-rail__subvalue {
   font-size: 10px;
-  color: #aeb5b6;
+  color: var(--dps-muted, #81796c);
 }
 
 .runtime-rail__subsep {
-  opacity: 0.5;
+  opacity: 0.6;
   margin-right: 2px;
 }
 
