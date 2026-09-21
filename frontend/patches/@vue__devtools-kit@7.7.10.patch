@@ -1,0 +1,62 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index d3383116645b3f29a14b4210f8421bf15009c221..9ba4c42a430e13dd157aecd7778b4ba2ff88239f 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -2351,18 +2351,15 @@ function addTimelineLayersStateToStorage(state) {
+   localStorage.setItem(TIMELINE_LAYERS_STATE_STORAGE_ID, JSON.stringify(state));
+ }
+ function getTimelineLayersStateFromStorage() {
+-  if (typeof window === "undefined" || !import_devtools_shared4.isBrowser || typeof localStorage === "undefined" || localStorage === null) {
+-    return {
+-      recordingState: false,
+-      mouseEventEnabled: false,
+-      keyboardEventEnabled: false,
+-      componentEventEnabled: false,
+-      performanceEventEnabled: false,
+-      selected: ""
+-    };
++  try {
++    if (!(typeof window === "undefined" || !import_devtools_shared4.isBrowser || typeof localStorage === "undefined" || localStorage === null)) {
++      const state = typeof localStorage.getItem !== "undefined" ? localStorage.getItem(TIMELINE_LAYERS_STATE_STORAGE_ID) : null;
++      if (state) return JSON.parse(state);
++    }
++  } catch {
++    // Optional devtools persistence must not prevent the application from starting.
+   }
+-  const state = typeof localStorage.getItem !== "undefined" ? localStorage.getItem(TIMELINE_LAYERS_STATE_STORAGE_ID) : null;
+-  return state ? JSON.parse(state) : {
++  return {
+     recordingState: false,
+     mouseEventEnabled: false,
+     keyboardEventEnabled: false,
+diff --git a/dist/index.js b/dist/index.js
+index 756e918b8642e42417313442a1d1f351f6449f19..c5369b03d3ae3d8ce79b712eeb1d63f088e8f67b 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2259,18 +2259,15 @@ function addTimelineLayersStateToStorage(state) {
+   localStorage.setItem(TIMELINE_LAYERS_STATE_STORAGE_ID, JSON.stringify(state));
+ }
+ function getTimelineLayersStateFromStorage() {
+-  if (typeof window === "undefined" || !isBrowser || typeof localStorage === "undefined" || localStorage === null) {
+-    return {
+-      recordingState: false,
+-      mouseEventEnabled: false,
+-      keyboardEventEnabled: false,
+-      componentEventEnabled: false,
+-      performanceEventEnabled: false,
+-      selected: ""
+-    };
++  try {
++    if (!(typeof window === "undefined" || !isBrowser || typeof localStorage === "undefined" || localStorage === null)) {
++      const state = typeof localStorage.getItem !== "undefined" ? localStorage.getItem(TIMELINE_LAYERS_STATE_STORAGE_ID) : null;
++      if (state) return JSON.parse(state);
++    }
++  } catch {
++    // Optional devtools persistence must not prevent the application from starting.
+   }
+-  const state = typeof localStorage.getItem !== "undefined" ? localStorage.getItem(TIMELINE_LAYERS_STATE_STORAGE_ID) : null;
+-  return state ? JSON.parse(state) : {
++  return {
+     recordingState: false,
+     mouseEventEnabled: false,
+     keyboardEventEnabled: false,

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { contractVersion, hmiReleaseId } from '@/build/release'
+import { useSafeI18n } from '@/i18n'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 
@@ -11,22 +12,19 @@ const props = defineProps<{ page: string }>()
 const router = useRouter()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
+const { t } = useSafeI18n()
 
-const titles: Record<string, string> = {
-  profile: '个人中心',
-  users: '用户管理',
-  roles: '角色管理',
-  permissions: '权限管理',
-  settings: '系统设置',
-  capabilities: '设备能力',
-  calibration: '标定',
-  backups: '备份与恢复',
-  upgrade: '系统升级',
-  recovery: 'Recovery',
-  'system-info': '系统管理概览',
-}
+const title = computed(() => {
+  if (props.page === 'system-info') return t('system.systemOverviewTitle')
+  if (props.page === 'users') return t('system.usersTitle')
+  if (props.page === 'permissions' || props.page === 'roles') return t('system.rolesTitle')
+  if (props.page === 'settings') return t('system.settingsTitle')
+  if (props.page === 'capabilities') return t('system.capabilitiesTitle')
+  if (props.page === 'profile') return t('system.profileTitle')
+  if (props.page === 'audit') return t('system.auditTitle')
+  return props.page
+})
 
-const title = computed(() => titles[props.page] ?? props.page)
 const disabledReason = computed(() => `${title.value} Command/Query Contract 尚未冻结。`)
 
 interface SystemModuleCard {
@@ -39,62 +37,62 @@ interface SystemModuleCard {
   tags: string[]
 }
 
-const systemModules: SystemModuleCard[] = [
+const systemModules = computed<SystemModuleCard[]>(() => [
   {
     id: 'users',
-    title: '用户管理',
+    title: t('system.usersTitle'),
     subtitle: 'User Management',
     icon: '👤',
-    description: '企业级操作员与管理员多层级账号生命周期管理，支持角色授权、首登强制改密及账号禁用。',
+    description: t('system.usersSubtitle'),
     route: '/system/users',
     tags: ['身份认证', 'RBAC', '安全审计'],
   },
   {
     id: 'permissions',
-    title: '角色与权限',
+    title: t('system.rolesTitle'),
     subtitle: 'Roles & Permissions',
     icon: '🛡️',
-    description: '工业现场操作权限矩阵配置，细粒度隔离生产只读、设备控制、参数写保护及故障处置权限。',
+    description: t('system.rolesSubtitle'),
     route: '/system/permissions',
     tags: ['权限矩阵', '角色维护', '最小权限'],
   },
   {
     id: 'settings',
-    title: '系统参数配置',
+    title: t('system.settingsTitle'),
     subtitle: 'System & Deployment Settings',
     icon: '⚙️',
-    description: '集中管理静态部署参数只读投影与运行时动态参数，支持乐观并发版本控制与单设备登录联动。',
+    description: t('system.settingsSubtitle'),
     route: '/system/settings',
     tags: ['参数热生效', '单设备互踢', '并发防护'],
   },
   {
     id: 'audit',
-    title: '操作与审计日志',
+    title: t('system.auditTitle'),
     subtitle: 'Command Audit Trail',
     icon: '📜',
-    description: '记录所有 Command 合约的调用人、时间戳、执行载荷与执行结果，确保工业操作全局可追溯。',
+    description: t('system.auditSubtitle'),
     route: '/audit',
     tags: ['全量审计', '时序对账', '不可篡改'],
   },
   {
     id: 'capabilities',
-    title: '设备能力画像',
+    title: t('system.capabilitiesTitle'),
     subtitle: 'Device Capabilities',
     icon: '⚡',
-    description: '查看与维护现场硬件设备的能力规范定义、I/O 点位配置及运行时通信连接状态。',
+    description: t('system.capabilitiesSubtitle'),
     route: '/system/capabilities',
     tags: ['PLC/硬件', '能力注册', '通信监测'],
   },
   {
     id: 'profile',
-    title: '个人安全中心',
+    title: t('system.profileTitle'),
     subtitle: 'User Profile & Security',
     icon: '🔑',
-    description: '查看当前操作员活跃会话与登录安全状态，支持自主修改登录密码与界面个性化首选项。',
+    description: t('system.profileSubtitle'),
     route: '/profile',
     tags: ['安全凭据', '自主改密', '会话信息'],
   },
-]
+])
 
 function navigateTo(route: string): void {
   void router.push(route)
@@ -106,11 +104,11 @@ function navigateTo(route: string): void {
     <header class="page-head">
       <div>
         <h1>{{ title }}</h1>
-        <p>基于企业级管理规范与工业高可靠架构的系统管理中枢</p>
+        <p>{{ t('system.systemOverviewSubtitle') }}</p>
       </div>
       <StatusTag
         :tone="runtime.bootstrap?.serviceReady ? 'success' : 'warning'"
-        :label="runtime.bootstrap?.serviceReady ? 'Runtime 在线' : '服务未就绪'"
+        :label="runtime.bootstrap?.serviceReady ? t('system.runtimeOnline') : t('system.serviceNotReady')"
       />
     </header>
 
@@ -127,24 +125,24 @@ function navigateTo(route: string): void {
       <!-- 顶部系统运行时指标卡片 -->
       <section class="card overview-banner">
         <div class="banner-stat">
-          <span class="stat-label">HMI 版本</span>
+          <span class="stat-label">HMI RELEASE</span>
           <span class="stat-value mono">{{ hmiReleaseId }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">Server 版本</span>
+          <span class="stat-label">SERVER RELEASE</span>
           <span class="stat-value mono">{{ runtime.bootstrap?.serverReleaseId ?? '连接中…' }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">API 契约版本</span>
+          <span class="stat-label">API CONTRACT</span>
           <span class="stat-value mono">{{ runtime.bootstrap?.apiContractVersion ?? contractVersion }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">操作员会话</span>
-          <span class="stat-value highlight">{{ session.user?.displayName ?? '未登录' }}</span>
+          <span class="stat-label">OPERATOR SESSION</span>
+          <span class="stat-value highlight">{{ session.user?.displayName ?? t('common.unlogged') }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">安全控制</span>
-          <span class="stat-value success">Command 强契约</span>
+          <span class="stat-label">SECURITY CONTROL</span>
+          <span class="stat-value success">Command Gate</span>
         </div>
       </section>
 
@@ -169,7 +167,7 @@ function navigateTo(route: string): void {
           </div>
           <div class="card-actions">
             <IndustrialButton size="small" tone="secondary" @click.stop="navigateTo(mod.route)">
-              进入管理 →
+              {{ t('common.details') }} →
             </IndustrialButton>
           </div>
         </article>
@@ -177,10 +175,9 @@ function navigateTo(route: string): void {
 
       <!-- 底部工业架构规范说明 -->
       <section class="card info-footer">
-        <h3>工业系统架构设计准则</h3>
+        <h3>工业系统架构设计准则 (DPS Architecture Invariants)</h3>
         <p class="arch-note">
-          DPS 系统模块借鉴 <code>Admin.NET</code> 通用权限架构理念，结合工业现场严苛的高可靠要求实现：
-          生产事实由 Server 强持有，写入必须经过 Single Writer 事务保护与 Command 审计，
+          DPS 生产事实由 Server 强持有，写入必须经过 Single Writer 事务保护与 Command 审计；
           配置与会话热生效联动，杜绝界面单点越权与脏写冲突。
         </p>
       </section>
@@ -236,7 +233,7 @@ function navigateTo(route: string): void {
 
 .modules-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 18px;
   margin-bottom: 20px;
 }
@@ -247,7 +244,10 @@ function navigateTo(route: string): void {
   justify-content: space-between;
   padding: 20px;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   background: var(--color-surface, #161b22);
   border: 1px solid var(--color-border, #30363d);
   border-radius: 6px;
@@ -298,10 +298,10 @@ function navigateTo(route: string): void {
 }
 
 .module-desc {
+  margin: 0 0 16px;
   font-size: 13px;
-  color: var(--color-text-secondary, #8b949e);
   line-height: 1.5;
-  margin: 0 0 14px;
+  color: var(--color-text-secondary, #8b949e);
   flex-grow: 1;
 }
 
@@ -313,12 +313,13 @@ function navigateTo(route: string): void {
 }
 
 .chip {
-  font-size: 11px;
   padding: 2px 8px;
-  background: var(--color-surface-raised, #21262d);
-  border: 1px solid var(--color-border-subtle, #30363d);
-  border-radius: 12px;
+  font-size: 11px;
+  font-family: var(--dps-font-mono, monospace);
   color: var(--color-text-secondary, #8b949e);
+  background: var(--color-surface-raised, #21262d);
+  border-radius: 12px;
+  border: 1px solid var(--color-border-subtle, #30363d);
 }
 
 .card-actions {
@@ -330,23 +331,26 @@ function navigateTo(route: string): void {
 
 .info-footer {
   padding: 16px 20px;
-  border-left: 3px solid var(--color-accent, #58a6ff);
+  background: var(--color-surface-raised, #1c2128);
+  border: 1px solid var(--color-border-subtle, #30363d);
 }
 
 .info-footer h3 {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--color-text-primary, #f0f6fc);
 }
 
 .arch-note {
   margin: 0;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--color-text-secondary, #8b949e);
-  line-height: 1.6;
 }
 
 .arch-note code {
   color: var(--color-accent, #58a6ff);
+  font-family: var(--dps-font-mono, monospace);
 }
 </style>

@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { toSupportedLocale, useSafeI18n, type SupportedLocale, type MessageKey } from '@/i18n'
 import type {
   BootstrapResponse,
   ClientRuntimeState,
   DeviceHealth,
   RuntimeSnapshot,
 } from '@/contracts/runtime'
+import {
+  formatOperatingMode,
+  formatOperatingState,
+  formatRailClientState,
+  formatRailOperatingMode,
+  formatRailOperatingState,
+} from '@/utils/formatters'
 
 type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
@@ -26,6 +34,17 @@ const props = defineProps<{
   hmiReleaseId: string
 }>()
 
+const { t: baseT } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(props.locale))
+
+function t(key: MessageKey, ...args: unknown[]): string {
+  try {
+    return baseT(key, args[0] ?? {}, { locale: currentLocale.value })
+  } catch {
+    return baseT(key, ...args)
+  }
+}
+
 const deviceSlots: DeviceSlot[] = [
   {
     key: 'plc',
@@ -40,28 +59,38 @@ const serviceReady = computed(() => props.bootstrap?.serviceReady ?? null)
 const operationalReady = computed(
   () => props.snapshot?.operationalReady ?? props.bootstrap?.operationalReady ?? null,
 )
+const modeStateTitle = computed(() => {
+  const modeFull = formatOperatingMode(props.snapshot?.operatingMode, currentLocale.value)
+  const stateFull = formatOperatingState(props.snapshot?.runtimeState, currentLocale.value)
+  return `${t('rail.modePrefix')}: ${modeFull} · ${t('rail.statePrefix')}: ${stateFull}`
+})
 const readinessTitle = computed(() => {
   const reasons =
     props.snapshot?.operationalDisabledReasons ?? props.bootstrap?.operationalDisabledReasons ?? []
-  return reasons.length > 0 ? reasons.join('；') : '没有 Server 报告的阻断原因'
+  return reasons.length > 0 ? reasons.join('；') : t('rail.noBlockedReason')
 })
 const serverReleaseId = computed(() => props.bootstrap?.serverReleaseId ?? 'Unknown')
 const releaseLabel = computed(() => `Server ${serverReleaseId.value}; HMI ${props.hmiReleaseId}`)
 const userLabel = computed(() => {
-  const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : 'No role'
+  const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : t('rail.noRole')
   return `${props.displayName} · ${roleLabel}`
 })
-const timeLabel = computed(() =>
-  props.now.toLocaleString(props.locale, {
-    hour12: false,
+const dateOnlyLabel = computed(() =>
+  props.now.toLocaleDateString(props.locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
+  }),
+)
+const timeOnlyLabel = computed(() =>
+  props.now.toLocaleTimeString(props.locale, {
+    hour12: false,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   }),
 )
+const timeLabel = computed(() => `${dateOnlyLabel.value} ${timeOnlyLabel.value}`)
 
 function findDevice(slot: DeviceSlot): DeviceHealth | null {
   return props.snapshot?.devices.find((device) => slot.match(device.deviceId.toUpperCase())) ?? null
@@ -93,9 +122,14 @@ function deviceTone(device: DeviceHealth | null): StatusTone {
   return 'success'
 }
 
-function deviceLabel(device: DeviceHealth | null): string {
-  if (!device) return 'Unknown · Unknown'
-  return `${device.runtimeState} · ${device.quality}/${device.freshness}`
+function deviceStatePart(device: DeviceHealth | null): string {
+  if (!device) return 'Unknown'
+  return device.runtimeState
+}
+
+function deviceQualityPart(device: DeviceHealth | null): string {
+  if (!device) return 'Unknown'
+  return `${device.quality}/${device.freshness}`
 }
 
 function statusIcon(tone: StatusTone): string {
@@ -112,25 +146,38 @@ function statusIcon(tone: StatusTone): string {
 
 <template>
   <footer class="runtime-rail" aria-label="DPS 持续运行状态">
-    <div class="runtime-rail__cell runtime-rail__cell--mode">
-      <span class="runtime-rail__label">MODE / STATE</span>
+    <div class="runtime-rail__cell runtime-rail__cell--mode" :title="modeStateTitle">
+      <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
-        <strong class="runtime-rail__value">Mode {{ snapshot?.operatingMode ?? 'Unknown' }}</strong>
-        <strong class="runtime-rail__value">State {{ snapshot?.runtimeState ?? 'Unknown' }}</strong>
+        <strong class="runtime-rail__value"
+          >{{ t('rail.modePrefix') }}
+          {{ formatRailOperatingMode(snapshot?.operatingMode, currentLocale) }}</strong
+        >
+        <strong class="runtime-rail__value"
+          >{{ t('rail.statePrefix') }}
+          {{ formatRailOperatingState(snapshot?.runtimeState, currentLocale) }}</strong
+        >
       </span>
     </div>
 
-    <div class="runtime-rail__cell" :title="readinessTitle">
-      <span class="runtime-rail__label">READINESS</span>
+    <div class="runtime-rail__cell runtime-rail__cell--readiness" :title="readinessTitle">
+      <span class="runtime-rail__label">{{ t('rail.readiness') }}</span>
       <span class="runtime-rail__readiness">
         <strong :class="`runtime-state--${booleanTone(serviceReady)}`">
           <span aria-hidden="true">{{ statusIcon(booleanTone(serviceReady)) }}</span>
-          Service {{ serviceReady === null ? 'Unknown' : serviceReady ? 'Ready' : 'Blocked' }}
+          {{ t('rail.service') }}
+          {{ serviceReady === null ? t('rail.unknown') : serviceReady ? t('rail.ready') : t('rail.blocked') }}
         </strong>
         <strong :class="`runtime-state--${booleanTone(operationalReady)}`">
           <span aria-hidden="true">{{ statusIcon(booleanTone(operationalReady)) }}</span>
-          Operational
-          {{ operationalReady === null ? 'Unknown' : operationalReady ? 'Ready' : 'Blocked' }}
+          {{ t('rail.operational') }}
+          {{
+            operationalReady === null
+              ? t('rail.unknown')
+              : operationalReady
+                ? t('rail.ready')
+                : t('rail.blocked')
+          }}
         </strong>
       </span>
     </div>
@@ -139,25 +186,31 @@ function statusIcon(tone: StatusTone): string {
       v-for="slot in deviceSlots"
       :key="slot.key"
       class="runtime-rail__cell runtime-rail__cell--device"
-      :title="findDevice(slot)?.disabledReason ?? `${slot.label} Contract 尚未提供状态`"
+      :title="findDevice(slot)?.disabledReason ?? `${slot.label}: ${t('rail.notProvided')}`"
     >
       <span class="runtime-rail__label">{{ slot.label }}</span>
-      <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
-        <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
-        {{ deviceLabel(findDevice(slot)) }}
-      </strong>
+      <span class="runtime-rail__facts">
+        <strong :class="`runtime-rail__value runtime-state--${deviceTone(findDevice(slot))}`">
+          <span aria-hidden="true">{{ statusIcon(deviceTone(findDevice(slot))) }}</span>
+          {{ deviceStatePart(findDevice(slot)) }}
+        </strong>
+        <strong class="runtime-rail__value mono runtime-rail__subvalue">
+          <span class="runtime-rail__subsep">{{ ' · ' }}</span
+          >{{ deviceQualityPart(findDevice(slot)) }}
+        </strong>
+      </span>
     </div>
 
-    <div class="runtime-rail__cell">
-      <span class="runtime-rail__label">SIGNALR</span>
+    <div class="runtime-rail__cell runtime-rail__cell--comm">
+      <span class="runtime-rail__label">{{ t('rail.signalr') }}</span>
       <strong :class="`runtime-rail__value runtime-state--${clientTone(clientState)}`">
         <span aria-hidden="true">{{ statusIcon(clientTone(clientState)) }}</span>
-        {{ clientState }}
+        {{ formatRailClientState(clientState, currentLocale) }}
       </strong>
     </div>
 
     <div class="runtime-rail__cell runtime-rail__cell--release" :title="releaseLabel">
-      <span class="runtime-rail__label">RELEASE</span>
+      <span class="runtime-rail__label">{{ t('rail.release') }}</span>
       <span class="runtime-rail__facts mono">
         <strong class="runtime-rail__value">S {{ serverReleaseId }}</strong>
         <strong class="runtime-rail__value">H {{ hmiReleaseId }}</strong>
@@ -165,16 +218,25 @@ function statusIcon(tone: StatusTone): string {
     </div>
 
     <div class="runtime-rail__cell runtime-rail__cell--operator" :title="userLabel">
-      <span class="runtime-rail__label">OPERATOR / ROLE</span>
+      <span class="runtime-rail__label">{{ t('rail.operatorRole') }}</span>
       <span class="runtime-rail__facts">
         <strong class="runtime-rail__value">{{ displayName }}</strong>
-        <strong class="runtime-rail__value">{{ roles.length > 0 ? roles.join(', ') : 'No role' }}</strong>
+        <strong class="runtime-rail__value">{{
+          roles.length > 0 ? roles.join(', ') : t('rail.noRole')
+        }}</strong>
       </span>
     </div>
 
-    <time class="runtime-rail__cell runtime-rail__cell--time" :datetime="now.toISOString()">
-      <span class="runtime-rail__label">LOCAL TIME</span>
-      <strong class="runtime-rail__value mono">{{ timeLabel }}</strong>
+    <time
+      class="runtime-rail__cell runtime-rail__cell--time"
+      :datetime="now.toISOString()"
+      :title="timeLabel"
+    >
+      <span class="runtime-rail__label">{{ t('rail.localTime') }}</span>
+      <span class="runtime-rail__facts mono">
+        <strong class="runtime-rail__value">{{ dateOnlyLabel }}</strong>
+        <strong class="runtime-rail__value">{{ timeOnlyLabel }}</strong>
+      </span>
     </time>
   </footer>
 </template>
@@ -183,10 +245,12 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail {
   display: grid;
   grid-template-columns:
-    minmax(126px, 0.85fr) minmax(164px, 1.15fr) repeat(3, minmax(112px, 0.9fr))
-    minmax(94px, 0.7fr) minmax(166px, 1.15fr) minmax(138px, 0.95fr) minmax(150px, 1fr);
-  min-width: 1180px;
-  min-height: 58px;
+    minmax(0, 1.1fr) minmax(0, 1.35fr) repeat(3, minmax(0, 0.9fr))
+    minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 56px;
   overflow: hidden;
   color: #f5f1e8;
   background:
@@ -205,9 +269,11 @@ function statusIcon(tone: StatusTone): string {
   min-width: 0;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 7px 10px 6px;
+  gap: 3px;
+  padding: 6px 8px 5px;
   border-right: 1px solid rgb(255 255 255 / 11%);
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .runtime-rail__cell::before {
@@ -222,9 +288,10 @@ function statusIcon(tone: StatusTone): string {
   overflow: hidden;
   color: #aeb5b6;
   font: 600 9px/1 var(--dps-font-display);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .runtime-rail__value,
@@ -235,6 +302,7 @@ function statusIcon(tone: StatusTone): string {
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .runtime-rail__facts {
@@ -250,7 +318,7 @@ function statusIcon(tone: StatusTone): string {
 .runtime-rail__readiness strong {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .runtime-state--success {
@@ -277,15 +345,50 @@ function statusIcon(tone: StatusTone): string {
   border-right: 0;
 }
 
-@media (width <= 1500px) {
+.runtime-rail__subvalue {
+  font-size: 10px;
+  color: #aeb5b6;
+}
+
+.runtime-rail__subsep {
+  opacity: 0.5;
+  margin-right: 2px;
+}
+
+/* 1024px ~ 1365px 工控机/触控平板防截断与流式收缩 */
+@media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(116px, 0.9fr) minmax(152px, 1.1fr) repeat(3, minmax(104px, 0.88fr))
-      minmax(88px, 0.68fr) minmax(140px, 1fr) minmax(120px, 0.85fr) minmax(134px, 0.95fr);
+      minmax(0, 0.85fr) minmax(0, 1.15fr) repeat(3, minmax(0, 0.85fr))
+      minmax(0, 0.98fr) minmax(0, 1.15fr) minmax(0, 0.92fr) minmax(0, 0.75fr);
+    width: 100%;
+    max-width: 100vw;
   }
 
   .runtime-rail__cell {
-    padding-inline: 7px;
+    padding: 4px 3px 3px;
+  }
+
+  .runtime-rail__label {
+    font-size: 8px;
+    letter-spacing: 0.01em;
+  }
+
+  .runtime-rail__value,
+  .runtime-rail__facts,
+  .runtime-rail__readiness strong {
+    font-size: 9px;
+    line-height: 1.15;
+  }
+
+  .runtime-rail__cell--release .runtime-rail__value {
+    font-size: 8.5px;
+    letter-spacing: -0.01em;
+  }
+
+  .runtime-rail__subvalue {
+    font-size: 8px;
+    letter-spacing: -0.02em;
   }
 }
 </style>

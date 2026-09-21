@@ -2,21 +2,36 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
+import {
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
+  formatCommandState,
+  toSupportedLocale,
+  type CommandErrorInfo,
+  type QueryErrorInfo,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const configs = ref<SystemConfigs | null>(null)
 const deployment = ref<DeploymentSettings | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const rawCommandError = ref<CommandErrorInfo | null>(null)
+const rawQueryError = ref<QueryErrorInfo | null>(null)
+const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
+const queryError = computed(() => formatQueryErrorInfo(rawQueryError.value, currentLocale.value, t))
+const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const createOpen = ref(false)
 const editTarget = ref<SystemConfig | null>(null)
@@ -42,40 +57,40 @@ let commandGeneration = 0
 const groupFilter = ref('')
 const searchFilter = ref('')
 
-const deploymentUnavailableReason = '部署参数查询需要 System.Read 权限；当前账号无法查看部署生效值。'
+const deploymentUnavailableReason = computed(() => t('system.deploymentUnavailableReason'))
 
 const deploymentSections = computed(() => {
   const settings = deployment.value
   if (!settings) return []
   return [
     {
-      title: '安全与会话',
+      title: t('system.groupSecurity'),
       fields: [
-        { label: '传输模式', value: settings.transportMode },
-        { label: '会话时长默认（分钟）', value: String(settings.sessionLifetimeMinutesDefault) },
+        { label: t('system.transportMode'), value: settings.transportMode },
+        { label: t('system.sessionLifetime'), value: String(settings.sessionLifetimeMinutesDefault) },
       ],
     },
     {
-      title: '运行时队列',
+      title: t('system.groupQueue'),
       fields: [
-        { label: '生产队列容量', value: String(settings.runtimeQueueCapacity) },
-        { label: '执行队列容量', value: String(settings.executionQueueCapacity) },
-        { label: 'Outbox 批大小', value: String(settings.outboxBatchSize) },
-        { label: 'Outbox 轮询间隔 ms', value: String(settings.outboxPollIntervalMilliseconds) },
+        { label: t('system.productionQueue'), value: String(settings.runtimeQueueCapacity) },
+        { label: t('system.executionQueue'), value: String(settings.executionQueueCapacity) },
+        { label: t('system.outboxBatchSize'), value: String(settings.outboxBatchSize) },
+        { label: t('system.outboxPollInterval'), value: String(settings.outboxPollIntervalMilliseconds) },
       ],
     },
     {
-      title: '设备通信',
+      title: t('system.groupComm'),
       fields: [
-        { label: '默认请求超时 ms', value: String(settings.communicationDefaultTimeoutMs) },
-        { label: '重连最小间隔 ms', value: String(settings.communicationReconnectMinMs) },
-        { label: '重连最大间隔 ms', value: String(settings.communicationReconnectMaxMs) },
+        { label: t('system.defaultTimeout'), value: String(settings.communicationDefaultTimeoutMs) },
+        { label: t('system.reconnectInterval'), value: String(settings.communicationReconnectMinMs) },
+        { label: t('system.reconnectMaxInterval'), value: String(settings.communicationReconnectMaxMs) },
       ],
     },
     {
-      title: '持久化与发布',
+      title: t('system.groupPersistence'),
       fields: [
-        { label: '数据库忙超时 s', value: String(settings.persistenceBusyTimeoutSeconds) },
+        { label: t('system.busyTimeout'), value: String(settings.persistenceBusyTimeoutSeconds) },
         { label: 'Server Release', value: settings.serverReleaseId },
         { label: 'HMI Release', value: settings.hmiReleaseId },
         { label: 'API Contract', value: settings.apiContractVersion },
@@ -83,7 +98,7 @@ const deploymentSections = computed(() => {
       ],
     },
     {
-      title: '现场工艺约束',
+      title: t('system.siteConstraints'),
       fields: settings.siteConstraints.map((constraint) => ({
         label: constraint.key,
         value: constraint.value,
@@ -118,9 +133,9 @@ async function loadConfigs(): Promise<void> {
     })
     if (generation !== requestGeneration) return
     configs.value = projection
-    error.value = null
+    rawQueryError.value = null
   } catch {
-    if (generation === requestGeneration) error.value = '系统参数查询失败，列表以最后投影为准'
+    if (generation === requestGeneration) rawQueryError.value = { key: 'system.queryFailedConfigs' }
   }
 }
 
@@ -139,24 +154,24 @@ function createDisabledReason(): string | null {
 
 // 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
 function createFormBlockedReason(): string | null {
-  if (!createForm.code.trim()) return '必须填写参数编码'
-  if (!createForm.name.trim()) return '必须填写参数名称'
+  if (!createForm.code.trim()) return t('system.mustFillCode')
+  if (!createForm.name.trim()) return t('system.mustFillName')
   return null
 }
 
 function editFormBlockedReason(): string | null {
-  if (!editForm.name.trim()) return '必须填写参数名称'
+  if (!editForm.name.trim()) return t('system.mustFillName')
   return null
 }
 
 function editDisabledReason(): string | null {
-  if (submitting.value) return '参数命令正在处理'
+  if (submitting.value) return t('system.configProcessing')
   return saveGate.value.disabledReason ?? null
 }
 
 function deleteDisabledReason(config: SystemConfig): string | null {
-  if (config.isSystem) return '内置参数不可删除，可清空其值'
-  if (submitting.value) return '参数命令正在处理'
+  if (config.isSystem) return t('system.builtinParamCannotDelete')
+  if (submitting.value) return t('system.configProcessing')
   return deleteGate.value.disabledReason ?? null
 }
 
@@ -218,14 +233,19 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  rawCommandError.value = null
   const generation = ++commandGeneration
+  const initialCommandId = crypto.randomUUID()
+  let trackingCommandId: string = initialCommandId
+  let sendAttempted = false
+  let accepted = false
   try {
     await services.auth.refreshAntiforgery()
+    sendAttempted = true
     const receipt = await services.commands.submit(
       commandType,
       {
-        commandId: crypto.randomUUID(),
+        commandId: initialCommandId,
         reason: options.reason,
         ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }),
         clientTimestamp: new Date().toISOString(),
@@ -233,17 +253,75 @@ async function runCommand(
       },
       { targetStateEvidence: true },
     )
-    command.value = await reconcile(receipt.commandId, generation)
-    if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+    accepted = true
+    trackingCommandId = receipt.commandId
+    command.value = {
+      commandId: receipt.commandId,
+      commandType,
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
     }
-    await loadConfigs()
+    const terminal = await reconcile(receipt.commandId, generation)
+    command.value = terminal
+    if (terminal.state !== 'Completed') {
+      rawCommandError.value = { kind: 'terminal', command: terminal }
+    }
+    // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
+    try {
+      await loadConfigs()
+    } catch (queryCause) {
+      rawQueryError.value = { cause: queryCause, fallbackKey: 'system.queryFailed' }
+    }
   } catch (cause) {
     if (generation === commandGeneration) {
-      error.value =
-        cause instanceof ApplicationError
-          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
-          : `${commandType} 失败`
+      // 区分：确定未发送 / 服务端明确拒绝 VS 请求已尝试发送、结果无法确认 (Unknown)
+      // 只有在尚未受理（!accepted）的前提下：
+      // - 确定未发送：本地校验未过、refreshAntiforgery 失败（sendAttempted 为 false）；
+      // - 明确拒绝：服务端返回确定性 4xx 错误（排除 408 请求超时）或前端门禁拦截；
+      // 一旦 accepted 为 true，任何后续查询异常（无论 4xx、5xx 还是断网）绝不能推翻写命令已受理的事实，必须判定为 Unknown！
+      const isDefinitiveRejection =
+        !accepted &&
+        (!sendAttempted ||
+          (cause instanceof ApplicationError &&
+            cause.problem.status >= 400 &&
+            cause.problem.status < 500 &&
+            cause.problem.status !== 408))
+
+      if (isDefinitiveRejection) {
+        // 确定未发送或服务端明确返回 4xx 拒绝受理
+        rawCommandError.value = { kind: 'exception', commandType, cause }
+      } else {
+        // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
+        // 或命令已获得受理但在后续对账查询中超时或网络中断。
+        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed 或未受理，必须显式保持 Unknown 终态并保留 commandId，警告不可重复提交并指引人工对账。
+        command.value = {
+          commandId: trackingCommandId,
+          commandType,
+          version: command.value?.commandId === trackingCommandId ? command.value.version : 1,
+          createdAt:
+            command.value?.commandId === trackingCommandId
+              ? command.value.createdAt
+              : new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          correlationId:
+            command.value?.commandId === trackingCommandId ? command.value.correlationId : trackingCommandId,
+          failureCode: null,
+          failureDetail: null,
+          state: 'Unknown',
+        }
+        const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
+        rawCommandError.value = {
+          kind: 'unknownOutcome',
+          commandType,
+          commandId: trackingCommandId,
+          reason: unknownReason,
+        }
+      }
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -266,9 +344,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   <div class="page settings-page">
     <header class="page-head">
       <div>
-        <h1>系统设置</h1>
+        <h1>{{ t('system.settingsTitle') }}</h1>
         <p class="page-sub">
-          系统参数在线可改（高风险命令：再认证 + 原因 + 版本证据）；部署参数由部署配置持有，只读展示。
+          {{ t('system.settingsSubtitle') }}
         </p>
       </div>
       <div class="page-actions">
@@ -277,92 +355,100 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :disabled-reason="createDisabledReason()"
           @click="createOpen = true"
         >
-          ＋ 新增参数
+          {{ t('system.addConfig') }}
         </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
     </header>
-    <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
+    <p v-if="error" class="inline-alert" role="alert">
+      {{ error }}
+      <template v-if="command?.commandId && !error.includes(command.commandId)">
+        · <span class="mono">{{ command.commandId }}</span>
+      </template>
+    </p>
     <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+      {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
+      <span class="mono">{{ command.commandId }}</span>
     </p>
 
     <section class="card">
       <div class="card__head">
-        系统参数（在线可改 · 共 {{ configs?.total ?? 0 }} 项）
+        {{ t('system.runtimeConfigsTitle', { count: configs?.total ?? 0 }) }}
         <div class="filter-row">
           <input
             v-model="groupFilter"
             class="filter-input"
-            placeholder="按分组过滤（如 security）"
+            :placeholder="t('system.filterByGroupPlaceholder')"
             @change="loadConfigs"
           />
           <input
             v-model="searchFilter"
             class="filter-input"
-            placeholder="按编码/名称搜索"
+            :placeholder="t('system.searchByCodeOrNamePlaceholder')"
             @change="loadConfigs"
           />
-          <IndustrialButton :busy="loading" @click="loadConfigs"> 查询 </IndustrialButton>
+          <IndustrialButton :busy="loading" @click="loadConfigs"> {{ t('system.query') }} </IndustrialButton>
         </div>
       </div>
-      <table class="config-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>编码</th>
-            <th>名称</th>
-            <th>当前值</th>
-            <th>分组</th>
-            <th>类型</th>
-            <th>版本</th>
-            <th>备注</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="config in configs?.items ?? []" :key="config.code">
-            <td class="mono">{{ config.code }}</td>
-            <td>{{ config.name }}</td>
-            <td class="mono">{{ config.value ?? '—' }}</td>
-            <td class="mono">{{ config.groupCode ?? '—' }}</td>
-            <td>
-              <StatusTag
-                :tone="config.isSystem ? 'info' : 'success'"
-                :label="config.isSystem ? '内置' : '自定义'"
-              />
-            </td>
-            <td class="mono">v{{ config.version }}</td>
-            <td class="remark-cell">{{ config.remark ?? '—' }}</td>
-            <td>
-              <div class="action-cell">
-                <IndustrialButton
-                  :busy="submitting && editTarget?.code === config.code"
-                  :disabled="Boolean(editDisabledReason())"
-                  :disabled-reason="editDisabledReason()"
-                  @click="openEdit(config)"
-                >
-                  编辑
-                </IndustrialButton>
-                <IndustrialButton
-                  variant="danger"
-                  :disabled="Boolean(deleteDisabledReason(config))"
-                  :disabled-reason="deleteDisabledReason(config)"
-                  @click="deleteTarget = config"
-                >
-                  删除
-                </IndustrialButton>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!configs || configs.items.length === 0">
-            <td colspan="8" class="empty-state">没有匹配的系统参数</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-responsive">
+        <table class="config-table" :aria-busy="loading">
+          <thead>
+            <tr>
+              <th>{{ t('common.code') }}</th>
+              <th>{{ t('common.name') }}</th>
+              <th>{{ t('system.colValue') }}</th>
+              <th>{{ t('system.colGroup') }}</th>
+              <th>{{ t('system.colType') }}</th>
+              <th>{{ t('common.version') }}</th>
+              <th>{{ t('system.colRemark') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="config in configs?.items ?? []" :key="config.code">
+              <td class="mono">{{ config.code }}</td>
+              <td>{{ config.name }}</td>
+              <td class="mono">{{ config.value ?? '—' }}</td>
+              <td class="mono">{{ config.groupCode ?? '—' }}</td>
+              <td>
+                <StatusTag
+                  :tone="config.isSystem ? 'info' : 'success'"
+                  :label="config.isSystem ? t('system.builtIn') : t('system.customRole')"
+                />
+              </td>
+              <td class="mono">v{{ config.version }}</td>
+              <td class="remark-cell">{{ config.remark ?? '—' }}</td>
+              <td>
+                <div class="action-cell">
+                  <IndustrialButton
+                    :busy="submitting && editTarget?.code === config.code"
+                    :disabled="Boolean(editDisabledReason())"
+                    :disabled-reason="editDisabledReason()"
+                    @click="openEdit(config)"
+                  >
+                    {{ t('common.edit') }}
+                  </IndustrialButton>
+                  <IndustrialButton
+                    variant="danger"
+                    :disabled="Boolean(deleteDisabledReason(config))"
+                    :disabled-reason="deleteDisabledReason(config)"
+                    @click="deleteTarget = config"
+                  >
+                    {{ t('common.delete') }}
+                  </IndustrialButton>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!configs || configs.items.length === 0">
+              <td colspan="8" class="empty-state">{{ t('system.noMatchingConfigs') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
-      <div class="card__head">部署参数（appsettings 生效值 · 只读）</div>
+      <div class="card__head">{{ t('system.deploymentSettingsTitle') }}</div>
       <p v-if="!deployment" class="empty-state">{{ deploymentUnavailableReason }}</p>
       <div v-else class="settings-grid">
         <section v-for="section in deploymentSections" :key="section.title" class="settings-card">
@@ -376,17 +462,16 @@ async function reconcile(commandId: string, generation: number): Promise<Command
         </section>
       </div>
       <p class="boundary-note">
-        部署参数（工艺基准/调度策略/通信与持久化事实）由部署配置文件持有，运行时不提供在线写入口；
-        修改走受控变更流程。系统参数（上表）在线修改经审计命令管道。
+        {{ t('system.deploymentBoundaryNote') }}
       </p>
     </section>
 
     <HighRiskConfirmDialog
       :open="createOpen"
-      title="新增系统参数"
-      :target="createForm.code || '新参数'"
-      current-state="创建后立即可被消费方读取；消费方对缺失/非法值回落部署默认"
-      impact="新增自定义参数（非内置）；编码创建后不可变，删除需再次执行高风险命令。"
+      :title="t('system.addConfigTitle')"
+      :target="createForm.code || t('system.newConfigTarget')"
+      :current-state="t('system.addConfigCurrentState')"
+      :impact="t('system.addConfigImpact')"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -394,41 +479,41 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>参数编码（点分标识，创建后不可变，如 hmi.report.pageSize）</span>
+        <span>{{ t('system.fieldCode') }}</span>
         <input v-model="createForm.code" maxlength="128" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数名称</span>
+        <span>{{ t('system.fieldName') }}</span>
         <input v-model="createForm.name" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数值（字符串存储，消费方按类型解析）</span>
+        <span>{{ t('system.fieldValue') }}</span>
         <input v-model="createForm.value" maxlength="512" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>分组编码（可选）</span>
+        <span>{{ t('system.fieldGroup') }}</span>
         <input v-model="createForm.groupCode" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>排序（可选，默认 100）</span>
+        <span>{{ t('system.fieldOrder') }}</span>
         <input v-model.number="createForm.orderNo" type="number" min="0" max="9999" />
       </label>
       <label class="dialog-field">
-        <span>备注（可选）</span>
+        <span>{{ t('system.fieldRemark') }}</span>
         <input v-model="createForm.remark" maxlength="256" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="editTarget !== null"
-      title="编辑系统参数"
+      :title="t('system.editConfigTitle')"
       :target="editTarget ? `${editTarget.code}（v${editTarget.version}）` : 'Unknown'"
       :current-state="
         editTarget
-          ? `${editTarget.name} = ${editTarget.value ?? '（空）'}${editTarget.isSystem ? ' · 内置参数（编码/分组保持不变）' : ''}`
+          ? `${editTarget.name} = ${editTarget.value ?? t('system.emptyValue')}${editTarget.isSystem ? ` · ${t('system.systemReserved')}` : ''}`
           : 'Unknown'
       "
-      impact="修改立即生效并写透消费缓存；expectedVersion 必须命中当前版本（乐观并发）。"
+      :impact="t('system.editConfigImpact')"
       :extra-blocked-reason="editFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -436,27 +521,29 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitEdit"
     >
       <label class="dialog-field">
-        <span>参数名称</span>
+        <span>{{ t('system.fieldName') }}</span>
         <input v-model="editForm.name" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>参数值（字符串存储，消费方按类型解析；留空表示清除）</span>
+        <span>{{ t('system.editFieldValueHint') }}</span>
         <input v-model="editForm.value" maxlength="512" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>备注（可选）</span>
+        <span>{{ t('system.fieldRemark') }}</span>
         <input v-model="editForm.remark" maxlength="256" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="deleteTarget !== null"
-      title="删除系统参数"
+      :title="t('system.deleteConfigTitle')"
       :target="deleteTarget ? `${deleteTarget.code}（v${deleteTarget.version}）` : 'Unknown'"
       :current-state="
-        deleteTarget ? `${deleteTarget.name} = ${deleteTarget.value ?? '（空）'} · 自定义参数` : 'Unknown'
+        deleteTarget
+          ? `${deleteTarget.name} = ${deleteTarget.value ?? t('system.emptyValue')} · ${t('system.customConfig')}`
+          : 'Unknown'
       "
-      impact="删除后消费方立即回落部署默认值（fail-closed）；不可撤销，需重建参数。"
+      :impact="t('system.deleteConfigImpact')"
       requires-reason
       requires-reauthentication
       @close="deleteTarget = null"
@@ -647,5 +734,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 </style>

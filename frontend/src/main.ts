@@ -25,6 +25,10 @@ async function bootstrapApplication(): Promise<void> {
 
   const session = useSessionStore(pinia)
   const runtime = useRuntimeStore(pinia)
+
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    ;(window as unknown as { __dps_runtime_store__?: typeof runtime }).__dps_runtime_store__ = runtime
+  }
   const requested = router.currentRoute.value.query.redirect
   const redirect = resolvePostAuthRedirect(requested)
   if (

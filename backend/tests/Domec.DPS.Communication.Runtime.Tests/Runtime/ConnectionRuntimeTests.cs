@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Communication.Runtime.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Domec.DPS.Communication.Runtime.Tests.Runtime;
 
@@ -57,7 +57,9 @@ public sealed class ConnectionRuntimeTests
     [Fact]
     public async Task FailedConnectionAttemptIsNotReplayedToANewAcquireDuringBackoff()
     {
-        var driver = new FakeProtocolDriver();
+        var connectGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = new FakeProtocolDriver { ConnectGate = connectGate.Task };
+        var clock = new BackoffTimeProvider();
         driver.QueueConnectFailures(1);
         await using var runtime = new ConnectionRuntime(
             "PLC-01.OPCUA",
@@ -69,19 +71,28 @@ public sealed class ConnectionRuntimeTests
                 ReconnectMaxMs = 200,
                 MaxConsecutiveReconnects = 3,
             },
-            TimeProvider.System,
+            clock,
             NullLogger.Instance);
 
+        // 先订阅首次连接结果，再释放驱动，避免故障通知早于首个 Acquire。
+        var firstAcquire = runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None).AsTask();
+        connectGate.SetResult();
         var firstFailure = await Assert.ThrowsAsync<DeviceIoException>(
-            () => runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None).AsTask());
+            () => firstAcquire.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal(DeviceIoFaultKind.ConnectionFailed, firstFailure.FaultKind);
 
-        var stopwatch = Stopwatch.StartNew();
-        await using var lease = await runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(200), await clock.TimerCreated.WaitAsync(TimeSpan.FromSeconds(5)));
+        var secondAcquire = runtime.AcquireAsync(TestKit.ConveyorId, CancellationToken.None).AsTask();
+        Assert.False(secondAcquire.IsCompleted);
+        Assert.Equal(1, driver.ConnectAttempts);
+        Assert.Equal(ConnectionRuntimeState.Reconnecting, runtime.State);
 
-        // 退避语义的核心是"第二次 Acquire 触发真实连接"（ConnectAttempts==2）；
-        // 计时断言只防 0 退化（立即重放），上限不设（CI 慢机会拉长）。
-        Assert.True(stopwatch.Elapsed >= TimeSpan.FromMilliseconds(10), $"backoff elapsed {stopwatch.Elapsed}");
+        // 精确推进退避边界，不依赖调用线程何时获得调度。
+        clock.Advance(TimeSpan.FromMilliseconds(199));
+        Assert.False(secondAcquire.IsCompleted);
+        Assert.Equal(1, driver.ConnectAttempts);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await using var lease = await secondAcquire.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, driver.ConnectAttempts);
         Assert.Equal(ConnectionRuntimeState.Operational, runtime.State);
     }
@@ -156,6 +167,21 @@ public sealed class ConnectionRuntimeTests
         var nextConnection = driver.Connections.Last();
         Assert.True(nextLease.CurrentEpoch > lease.CurrentEpoch);
         Assert.Empty(nextConnection.Writes);
+    }
+
+    private sealed class BackoffTimeProvider : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource<TimeSpan> _timerCreated =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<TimeSpan> TimerCreated => _timerCreated.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _timerCreated.TrySetResult(dueTime);
+            return timer;
+        }
     }
 
     private static async Task<ProtocolNotification> ReadOneAsync(

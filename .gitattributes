@@ -23,6 +23,7 @@
 *.config text eol=crlf
 *.sh text eol=lf
 *.py text eol=lf
+frontend/patches/*.patch text eol=lf
 
 reference/** -text -eol
 *.png -text

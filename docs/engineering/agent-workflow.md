@@ -31,16 +31,18 @@ flowchart LR
 
 ## 触发 Work Item
 
-满足任一条件即创建 `docs/work-items/<id>/spec.md`：Contract、Migration / Persistence、Security、Recovery、Release、高风险或明显跨层行为变更。
+满足任一条件即创建 `docs/work-items/<id>/spec.md`：Contract、Migration / Persistence、Security、Recovery、Release 的机制/行为变更，或高风险/明显跨层行为变更。仅修改拼写、格式、注释或说明性链接等不改变语义的维护，按轻量局部任务交付。
 
 简单、局部、可逆的修改可直接以清晰 commit 和风险匹配测试交付。
 
 ## 开始前校准
 
-1. 读取 `AGENTS.md`、文档地图和任务相关 canonical sources。
-2. 检查真实源码、Migration、Contract 与测试，区分目标事实和当前证据。
-3. 识别 Requirement ID、受影响边界、失败路径、TBC、non-goals 与验证门禁。
-4. 若 Work Item 与 canonical source 冲突，返回 `SPEC_CONFLICT`，不得自行选择更方便的语义。
+以下校准按任务实际受影响边界选择；已知事实源位置时无需遍历文档地图，不涉及的 Migration、Contract 或现场门禁无需展开检查。
+
+1. 读取 `AGENTS.md` 和任务相关 canonical sources；需要定位事实源时使用文档地图。
+2. 检查受影响的真实源码、Migration、Contract 与测试，区分目标事实和当前证据。
+3. 识别受影响范围内的 Requirement ID、失败路径、TBC、non-goals 与验证门禁。
+4. Work Item 不得覆盖 canonical source。若描述存在书写偏差，按 `AGENTS.md` 的事实优先级修正；仅当同级事实源相互矛盾时返回 `SPEC_CONFLICT` 并暂停受影响工作。需要新业务决策时列出待决策项，仅暂停依赖该决定的工作。
 
 ## 实施顺序
 
@@ -50,7 +52,7 @@ Contract / Invariant → Domain → Application → Persistence
 → Integration Test → Fault Injection
 ```
 
-只实施已确认差距，不因计划中存在某项就重建已有且已验证的能力。
+上述顺序为跨层特性的完整依赖拓扑。局部任务仅处理实际受影响层级，无需遍历无关层。只实施已确认差距，不因计划中存在某项就重建已有且已验证的能力。
 
 ## 外部副作用自审
 

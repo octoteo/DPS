@@ -502,12 +502,19 @@ html[data-theme='dark'] .nav-item.router-link-active {
   margin-right: 4px;
 }
 
+.short-text {
+  display: none;
+}
+.full-text {
+  display: inline;
+}
+
 @media (max-width: 1400px) {
   .shell {
     grid-template-columns: 170px 1fr;
   }
   .titlebar__name {
-    max-width: 260px;
+    max-width: 220px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -515,14 +522,77 @@ html[data-theme='dark'] .nav-item.router-link-active {
     grid-template-columns: repeat(4, 1fr);
   }
 }
+
+/* 1024px ~ 1365px 工控机/触控平板（含 1280 视口）防溢出与关键操作保护 */
+@media (max-width: 1365px) {
+  .short-text {
+    display: inline;
+  }
+  .full-text {
+    display: none;
+  }
+  .titlebar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .titlebar__brand {
+    gap: 6px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .titlebar__logo {
+    max-width: 75px;
+    height: 22px;
+  }
+  .titlebar__name {
+    max-width: 110px;
+    font-size: 11.5px;
+  }
+  .titlebar__version {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  .titlebar__controls {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .seg-pill {
+    height: 26px;
+  }
+  .seg-pill button {
+    padding: 0 5px;
+    font-size: 10px;
+  }
+  .led {
+    height: 24px;
+    padding: 0 5px;
+    font-size: 10px;
+    gap: 4px;
+  }
+  .user-chip-btn {
+    height: 26px;
+    padding: 0 6px;
+    max-width: 150px;
+  }
+  .user-chip-name {
+    max-width: 115px;
+  }
+  .user-chip-role {
+    display: none;
+  }
+  .tactile-btn {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 10.5px;
+    flex-shrink: 0;
+  }
+}
+
 @media (max-width: 1100px) {
   .shell {
     grid-template-columns: 138px 1fr;
   }
   .nav-item {
     padding: 0 7px;
-  }
-  .titlebar__logo {
-    width: 70px;
   }
 }

@@ -2,20 +2,35 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRole, SystemRoles } from '@/contracts/production'
+import {
+  formatCommandErrorInfo,
+  formatQueryErrorInfo,
+  formatCommandState,
+  toSupportedLocale,
+  type CommandErrorInfo,
+  type QueryErrorInfo,
+} from '@/utils/formatters'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
+const { t, locale } = useSafeI18n()
+const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const rawCommandError = ref<CommandErrorInfo | null>(null)
+const rawQueryError = ref<QueryErrorInfo | null>(null)
+const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
+const queryError = computed(() => formatQueryErrorInfo(rawQueryError.value, currentLocale.value, t))
+const error = computed(() => commandError.value ?? queryError.value)
 const command = ref<CommandStatus | null>(null)
 const createOpen = ref(false)
 const editTarget = ref<SystemRole | null>(null)
@@ -52,9 +67,9 @@ async function loadRoles(): Promise<void> {
     const projection = await services.query.systemRoles()
     if (generation !== requestGeneration) return
     roles.value = projection
-    error.value = null
+    rawQueryError.value = null
   } catch {
-    if (generation === requestGeneration) error.value = '角色投影查询失败，列表以最后投影为准'
+    if (generation === requestGeneration) rawQueryError.value = { key: 'system.queryFailedRoles' }
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
@@ -67,14 +82,14 @@ function createDisabledReason(): string | null {
 
 // 表单完整性在对话框内校验（确认按钮阻断），不得阻塞打开对话框的入口按钮。
 function createFormBlockedReason(): string | null {
-  if (!createForm.roleName.trim()) return '必须填写角色编码'
-  if (!createForm.displayName.trim()) return '必须填写显示名'
+  if (!createForm.roleName.trim()) return t('system.mustFillRoleName')
+  if (!createForm.displayName.trim()) return t('system.mustFillDisplayName')
   return null
 }
 
 function editDisabledReason(role: SystemRole): string | null {
-  if (role.isSystemRole) return '系统角色权限集冻结，不可修改'
-  if (submitting.value) return '授权保存命令正在处理'
+  if (role.isSystemRole) return t('system.systemRoleFrozen')
+  if (submitting.value) return t('system.roleProcessing')
   return saveGate.value.disabledReason ?? null
 }
 
@@ -114,14 +129,19 @@ async function runCommand(
   options: { reason: string; expectedVersion?: number },
 ): Promise<void> {
   submitting.value = true
-  error.value = null
+  rawCommandError.value = null
   const generation = ++commandGeneration
+  const initialCommandId = crypto.randomUUID()
+  let trackingCommandId: string = initialCommandId
+  let sendAttempted = false
+  let accepted = false
   try {
     await services.auth.refreshAntiforgery()
+    sendAttempted = true
     const receipt = await services.commands.submit(
       commandType,
       {
-        commandId: crypto.randomUUID(),
+        commandId: initialCommandId,
         reason: options.reason,
         ...(options.expectedVersion === undefined ? {} : { expectedVersion: options.expectedVersion }),
         clientTimestamp: new Date().toISOString(),
@@ -129,17 +149,75 @@ async function runCommand(
       },
       { targetStateEvidence: true },
     )
-    command.value = await reconcile(receipt.commandId, generation)
-    if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+    accepted = true
+    trackingCommandId = receipt.commandId
+    command.value = {
+      commandId: receipt.commandId,
+      commandType,
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
     }
-    await loadRoles()
+    const terminal = await reconcile(receipt.commandId, generation)
+    command.value = terminal
+    if (terminal.state !== 'Completed') {
+      rawCommandError.value = { kind: 'terminal', command: terminal }
+    }
+    // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
+    try {
+      await loadRoles()
+    } catch (queryCause) {
+      rawQueryError.value = { cause: queryCause, fallbackKey: 'system.queryFailed' }
+    }
   } catch (cause) {
     if (generation === commandGeneration) {
-      error.value =
-        cause instanceof ApplicationError
-          ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
-          : `${commandType} 失败`
+      // 区分：确定未发送 / 服务端明确拒绝 VS 请求已尝试发送、结果无法确认 (Unknown)
+      // 只有在尚未受理（!accepted）的前提下：
+      // - 确定未发送：本地校验未过、refreshAntiforgery 失败（sendAttempted 为 false）；
+      // - 明确拒绝：服务端返回确定性 4xx 错误（排除 408 请求超时）或前端门禁拦截；
+      // 一旦 accepted 为 true，任何后续查询异常（无论 4xx、5xx 还是断网）绝不能推翻写命令已受理的事实，必须判定为 Unknown！
+      const isDefinitiveRejection =
+        !accepted &&
+        (!sendAttempted ||
+          (cause instanceof ApplicationError &&
+            cause.problem.status >= 400 &&
+            cause.problem.status < 500 &&
+            cause.problem.status !== 408))
+
+      if (isDefinitiveRejection) {
+        // 确定未发送或服务端明确返回 4xx 拒绝受理
+        rawCommandError.value = { kind: 'exception', commandType, cause }
+      } else {
+        // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
+        // 或命令已获得受理但在后续对账查询中超时或网络中断。
+        // 遵循主 PRD 第 40 行与 SAD 架构不变量：此时不能判定为 Failed 或未受理，必须显式保持 Unknown 终态并保留 commandId，警告不可重复提交并指引人工对账。
+        command.value = {
+          commandId: trackingCommandId,
+          commandType,
+          version: command.value?.commandId === trackingCommandId ? command.value.version : 1,
+          createdAt:
+            command.value?.commandId === trackingCommandId
+              ? command.value.createdAt
+              : new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          correlationId:
+            command.value?.commandId === trackingCommandId ? command.value.correlationId : trackingCommandId,
+          failureCode: null,
+          failureDetail: null,
+          state: 'Unknown',
+        }
+        const unknownReason = accepted ? 'reconcile-timeout' : 'receipt-unconfirmed'
+        rawCommandError.value = {
+          kind: 'unknownOutcome',
+          commandType,
+          commandId: trackingCommandId,
+          reason: unknownReason,
+        }
+      }
     }
   } finally {
     if (generation === commandGeneration) submitting.value = false
@@ -162,8 +240,8 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   <div class="page roles-page">
     <header class="page-head">
       <div>
-        <h1>权限管理</h1>
-        <p class="page-sub">角色权限变更为高风险命令（再认证 + 原因 + 版本证据）；系统角色冻结不可修改。</p>
+        <h1>{{ t('system.rolesTitle') }}</h1>
+        <p class="page-sub">{{ t('system.rolesSubtitle') }}</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
@@ -171,72 +249,84 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :disabled-reason="createDisabledReason()"
           @click="createOpen = true"
         >
-          ＋ 新增角色
+          {{ t('system.addRole') }}
         </IndustrialButton>
         <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="runtime.clientState" />
       </div>
     </header>
-    <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
-    <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
-      {{ command.commandType }} 已完成 · <span class="mono">{{ command.commandId }}</span>
+    <p v-if="error" class="inline-alert" role="alert">
+      {{ error }}
+      <template v-if="command?.commandId && !error.includes(command.commandId)">
+        · <span class="mono">{{ command.commandId }}</span>
+      </template>
     </p>
-    <section class="card">
-      <div class="card__head">Role Projection</div>
-      <table class="role-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>角色编码</th>
-            <th>显示名</th>
-            <th>
-              权限声明（{{ roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0 }}）
-            </th>
-            <th>用户数</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="role in roles?.items ?? []" :key="role.roleId">
-            <td class="mono">{{ role.name }}</td>
-            <td>{{ role.displayName }}</td>
-            <td>
-              <div class="claim-badges">
-                <span v-for="permission in role.permissions" :key="permission" class="claim mono">{{
-                  permission
-                }}</span>
-                <span v-if="role.permissions.length === 0" class="muted">无权限声明</span>
-              </div>
-            </td>
-            <td class="mono">{{ role.userCount }}</td>
-            <td>
-              <StatusTag
-                :tone="role.isSystemRole ? 'info' : 'success'"
-                :label="role.isSystemRole ? '系统角色' : '自定义'"
-              />
-            </td>
-            <td>
-              <div class="action-cell">
-                <IndustrialButton
-                  variant="primary"
-                  :busy="submitting && editTarget?.roleId === role.roleId"
-                  :disabled="Boolean(editDisabledReason(role))"
-                  :disabled-reason="editDisabledReason(role)"
-                  @click="openEdit(role)"
-                >
-                  授权（v{{ role.rowVersion }}）
-                </IndustrialButton>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!roles || roles.items.length === 0">
-            <td colspan="6" class="empty-state">没有角色投影</td>
-          </tr>
-        </tbody>
-      </table>
+    <p v-else-if="command?.state === 'Completed'" class="inline-success" role="status">
+      {{ command.commandType }} {{ formatCommandState('Completed', currentLocale) }} ·
+      <span class="mono">{{ command.commandId }}</span>
+    </p>
+    <section class="card table-card">
+      <div class="card__head">{{ t('system.rolesTitle') }}</div>
+      <div class="table-responsive">
+        <table class="role-table" :aria-busy="loading">
+          <thead>
+            <tr>
+              <th>{{ t('system.colRoleCode') }}</th>
+              <th>{{ t('system.colDisplayName') }}</th>
+              <th>
+                {{ t('system.colClaims') }}（{{
+                  roles?.items.reduce((sum, role) => sum + role.permissions.length, 0) ?? 0
+                }}）
+              </th>
+              <th>{{ t('system.userCount') }}</th>
+              <th>{{ t('system.colStatus') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="role in roles?.items ?? []" :key="role.roleId">
+              <td class="mono">{{ role.name }}</td>
+              <td>{{ role.displayName }}</td>
+              <td>
+                <div class="claim-badges">
+                  <span v-for="permission in role.permissions" :key="permission" class="claim mono">{{
+                    permission
+                  }}</span>
+                  <span v-if="role.permissions.length === 0" class="muted">{{ t('system.noClaims') }}</span>
+                </div>
+              </td>
+              <td class="mono">{{ role.userCount }}</td>
+              <td>
+                <StatusTag
+                  :tone="role.isSystemRole ? 'info' : 'success'"
+                  :label="role.isSystemRole ? t('system.systemRole') : t('system.customRole')"
+                />
+              </td>
+              <td>
+                <div class="action-cell">
+                  <IndustrialButton
+                    variant="primary"
+                    :busy="submitting && editTarget?.roleId === role.roleId"
+                    :disabled="Boolean(editDisabledReason(role))"
+                    :disabled-reason="editDisabledReason(role)"
+                    @click="openEdit(role)"
+                  >
+                    {{ t('system.grantPermissions', { version: role.rowVersion }) }}
+                  </IndustrialButton>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!roles || roles.items.length === 0">
+              <td colspan="6" class="empty-state">{{ t('system.noRolesFound') }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
-      <div class="card__head">原子权限目录（{{ roles?.permissionCatalog?.length ?? 0 }}）</div>
+      <div class="card__head">
+        {{ t('system.permissionCatalogTitle') }}（{{ roles?.permissionCatalog?.length ?? 0 }}）
+      </div>
       <div class="catalog">
         <div v-for="group in permissionGroups" :key="group.domain" class="catalog-group">
           <b class="mono">{{ group.domain }}</b>
@@ -251,10 +341,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
     <HighRiskConfirmDialog
       :open="createOpen"
-      title="新增角色"
-      :target="createForm.roleName || '新角色'"
-      current-state="创建后无权限声明，需通过「授权」配置权限集"
-      impact="创建非系统自定义角色；角色名创建后不可改名，仅可通过受控流程停用。"
+      :title="t('system.addRoleTitle')"
+      :target="createForm.roleName || t('system.newRoleTarget')"
+      :current-state="t('system.addRoleCurrentState')"
+      :impact="t('system.addRoleImpact')"
       :extra-blocked-reason="createFormBlockedReason()"
       requires-reason
       requires-reauthentication
@@ -262,30 +352,32 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @confirm="submitCreate"
     >
       <label class="dialog-field">
-        <span>角色编码（不可改名）</span>
+        <span>{{ t('system.fieldRoleCode') }}</span>
         <input v-model="createForm.roleName" maxlength="64" autocomplete="off" />
       </label>
       <label class="dialog-field">
-        <span>显示名</span>
+        <span>{{ t('system.fieldDisplayName') }}</span>
         <input v-model="createForm.displayName" maxlength="64" autocomplete="off" />
       </label>
     </HighRiskConfirmDialog>
 
     <HighRiskConfirmDialog
       :open="editTarget !== null"
-      title="编辑角色权限"
+      :title="t('system.editRolePermissionsTitle')"
       :target="editTarget ? `${editTarget.name} / ${editTarget.displayName}` : 'Unknown'"
       :current-state="
-        editTarget ? `已声明 ${editTarget.permissions.length} 项 · v${editTarget.rowVersion}` : 'Unknown'
+        editTarget
+          ? `${t('system.declaredPermissions', { count: editTarget.permissions.length, version: editTarget.rowVersion })}`
+          : 'Unknown'
       "
-      impact="整体替换该角色的权限声明集；该角色全部用户的在线权限随安全戳校验收敛。"
+      :impact="t('system.editRolePermissionsImpact')"
       requires-reason
       requires-reauthentication
       @close="editTarget = null"
       @confirm="submitSave"
     >
       <fieldset class="dialog-field permission-matrix">
-        <legend>权限声明集（整体替换）</legend>
+        <legend>{{ t('system.permissionClaimsSet') }}</legend>
         <div v-for="group in permissionGroups" :key="group.domain" class="permission-domain">
           <b class="mono">{{ group.domain }}</b>
           <label v-for="permission in group.permissions" :key="permission" class="permission-option">
@@ -463,5 +555,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   gap: 8px;
   min-height: 28px;
   font-size: 11px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 </style>
