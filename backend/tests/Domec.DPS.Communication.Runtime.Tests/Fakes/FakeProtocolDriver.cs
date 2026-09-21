@@ -32,6 +32,8 @@ internal sealed class FakeProtocolDriver : IProtocolDriver
 
     public int ConnectAttempts { get; private set; }
 
+    public Task? ConnectGate { get; set; }
+
     /// <summary>注入建连失败脚本；指定 device 时仅影响该设备。</summary>
     public void QueueConnectFailures(int count, DeviceId? device = null)
     {
@@ -79,11 +81,16 @@ internal sealed class FakeProtocolDriver : IProtocolDriver
                 StringComparer.Ordinal));
     }
 
-    public ValueTask<IProtocolConnection> ConnectAsync(
+    public async ValueTask<IProtocolConnection> ConnectAsync(
         ProtocolConnectionOptions options,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        if (ConnectGate is { } gate)
+        {
+            await gate.WaitAsync(cancellationToken);
+        }
 
         ConnectAttempts++;
         if (_pendingContractErrors.TryDequeue(out var contractMessage))
@@ -113,7 +120,7 @@ internal sealed class FakeProtocolDriver : IProtocolDriver
 
         var connection = new FakeProtocolConnection(options.DeviceId, epoch);
         Connections.Add(connection);
-        return ValueTask.FromResult<IProtocolConnection>(connection);
+        return connection;
     }
 }
 

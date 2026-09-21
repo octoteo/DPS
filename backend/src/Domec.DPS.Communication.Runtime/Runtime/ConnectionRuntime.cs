@@ -354,7 +354,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 }
 
                 var delay = DeviceRuntime.ComputeBackoff(Math.Max(1, failureCount), _options);
-                await Task.Delay(delay, runToken).ConfigureAwait(false);
+                await Task.Delay(delay, _timeProvider, runToken).ConfigureAwait(false);
             }
             finally
             {

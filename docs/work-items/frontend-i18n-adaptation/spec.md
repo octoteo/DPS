@@ -116,6 +116,8 @@
 
 浏览器故障注入发现 Pinia 间接依赖 `@vue/devtools-kit@7.7.10` 在模块导入期读取 Timeline 本地偏好时未隔离 Storage getter 异常，早于应用启动导致白屏。通过 pnpm `patchedDependencies` 锁定最小补丁，同时修复 ESM 与 CommonJS 入口的该项可选状态读取；异常回退库原有默认状态，不替换浏览器 Storage，也不改变应用偏好的降级诊断。补丁与 hash 纳入锁文件，依赖升级时必须复核并在上游修复后移除；验收保留完整 getter 禁用注入，断言启动、切换、刷新和无未捕获页面异常。
 
+用户于 2026-09-21 明确扩展范围，允许修复 Full 中暴露的后端连接退避计时测试。原测试在首个连接故障返回后才开始真实计时，调度延迟可能消耗完 200ms 退避窗口，导致第二次 Acquire 合法取得连接却未满足“至少等待 10ms”的断言。`ConnectionRuntime` 的退避 Delay 改为使用已注入的 `TimeProvider`；生产仍使用 `TimeProvider.System`，不改变退避配置、重试次数或取消语义。测试使用 Microsoft 的 FakeTimeProvider，并等待定时器实际注册后再推进时间：199ms 时不得重连、不得重放旧故障或提前完成 Acquire，200ms 时必须真实建立第二次连接并进入 Operational。首次失败通过驱动 gate 在首个 Acquire 订阅后释放，避免引入新的调度竞争。测试依赖只加入测试项目并更新锁文件；正式验收继续使用完整 Full。
+
 1. 前端代码质量与规范检查：
    - `pnpm --dir frontend format:check`
    - `pnpm --dir frontend lint`
