@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@vue/devtools-kit@7.7.10':
+    hash: b053463b1825c628b143285c7e3001152a914690574b3080b6db72c398773a6d
+    path: patches/@vue__devtools-kit@7.7.10.patch
+
 importers:
 
   .:
@@ -2710,9 +2715,9 @@ snapshots:
 
   '@vue/devtools-api@7.7.10':
     dependencies:
-      '@vue/devtools-kit': 7.7.10
+      '@vue/devtools-kit': 7.7.10(patch_hash=b053463b1825c628b143285c7e3001152a914690574b3080b6db72c398773a6d)
 
-  '@vue/devtools-kit@7.7.10':
+  '@vue/devtools-kit@7.7.10(patch_hash=b053463b1825c628b143285c7e3001152a914690574b3080b6db72c398773a6d)':
     dependencies:
       '@vue/devtools-shared': 7.7.10
       birpc: 2.9.0

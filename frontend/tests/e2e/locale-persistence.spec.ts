@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test'
 
 test.describe('语言切换持久化端到端验证', () => {
   test('localStorage 属性访问被禁止时仍可启动、切换并在刷新后安全回退', async ({ page }) => {
+    const pageErrors: string[] = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
     await page.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', {
         configurable: true,
@@ -19,6 +21,7 @@ test.describe('语言切换持久化端到端验证', () => {
     await page.reload()
     await expect(page.getByRole('link', { name: '生产总览', exact: true })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+    expect(pageErrors).toEqual([])
   })
 
   test('通过 UI 切换语言在页面刷新后完整持久化并支持恢复', async ({ page }) => {
