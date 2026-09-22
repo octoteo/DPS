@@ -15,6 +15,7 @@ interface RuntimeState {
   boxFlowProjectionRevision: number
   recoveryProjectionRevision: number
   controlLeaseProjectionRevision: number
+  diagnosticsDrawerOpen: boolean
 }
 
 export const useRuntimeStore = defineStore('runtime', {
@@ -30,6 +31,7 @@ export const useRuntimeStore = defineStore('runtime', {
     boxFlowProjectionRevision: 0,
     recoveryProjectionRevision: 0,
     controlLeaseProjectionRevision: 0,
+    diagnosticsDrawerOpen: false,
   }),
   getters: {
     live: (state) => state.clientState === 'Live',
@@ -50,6 +52,9 @@ export const useRuntimeStore = defineStore('runtime', {
     },
   },
   actions: {
+    toggleDiagnosticsDrawer(force?: boolean): void {
+      this.diagnosticsDrawerOpen = typeof force === 'boolean' ? force : !this.diagnosticsDrawerOpen
+    },
     beginBootstrap(): void {
       this.clientState = 'Bootstrapping'
       this.bootstrap = null

@@ -348,6 +348,7 @@ async function lock(): Promise<void> {
       :now="clock"
       :locale="preferences.locale"
       :hmi-release-id="hmiReleaseId"
+      @toggle-diagnostics="runtime.toggleDiagnosticsDrawer()"
     />
   </main>
   <WorkstationLockOverlay v-if="session.locked" />

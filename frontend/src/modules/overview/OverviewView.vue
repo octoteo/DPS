@@ -29,7 +29,10 @@ const snapshot = computed(() => runtime.snapshot)
 const palletStations = ref<PalletStation[]>([])
 const activeBatch = ref<BatchSummary | null>(null)
 const liveFacts = ref<FactEvent[]>([])
-const diagnosticDrawerOpen = ref(false)
+const diagnosticDrawerOpen = computed({
+  get: () => runtime.diagnosticsDrawerOpen,
+  set: (val: boolean) => runtime.toggleDiagnosticsDrawer(val),
+})
 
 // 机械手仿真/实时状态
 const robotA = computed<RobotInfo>(() => {

@@ -89,4 +89,31 @@ describe('RuntimeStatusRail', () => {
     expect(plcCell?.text()).toContain('Unknown · Unknown')
     expect(plcCell?.text()).not.toContain('Connected')
   })
+
+  it('emits toggle-diagnostics when clicking interactive cells like readiness, device, or comm', async () => {
+    const wrapper = mount(RuntimeStatusRail, {
+      props: {
+        bootstrap: makeBootstrap(),
+        snapshot: makeSnapshot(),
+        clientState: 'Live',
+        displayName: 'Operator',
+        roles: ['Operator'],
+        now: new Date(timestamp),
+        locale: 'zh-CN',
+        hmiReleaseId: 'test-release',
+      },
+    })
+
+    const readinessCell = wrapper.find('.runtime-rail__cell--readiness')
+    await readinessCell.trigger('click')
+    expect(wrapper.emitted('toggle-diagnostics')).toHaveLength(1)
+
+    const commCell = wrapper.find('.runtime-rail__cell--comm')
+    await commCell.trigger('click')
+    expect(wrapper.emitted('toggle-diagnostics')).toHaveLength(2)
+
+    const deviceCell = wrapper.findAll('.runtime-rail__cell--device')[0]
+    await deviceCell?.trigger('click')
+    expect(wrapper.emitted('toggle-diagnostics')).toHaveLength(3)
+  })
 })
