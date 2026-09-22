@@ -29,7 +29,8 @@
       "PalletStationChanged",
       "BoxFlowChanged",
       "RecoveryCaseChanged",
-      "ControlLeaseChanged"
+      "ControlLeaseChanged",
+      "SystemDictUpdated"
     ],
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",

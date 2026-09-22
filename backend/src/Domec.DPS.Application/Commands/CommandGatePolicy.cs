@@ -34,6 +34,10 @@ public static class CommandTypes
     public const string RoleCreate = "Role.Create";
     public const string SystemConfigSave = "SystemConfig.Save";
     public const string SystemConfigDelete = "SystemConfig.Delete";
+    public const string DictTypeSave = "DictType.Save";
+    public const string DictTypeDelete = "DictType.Delete";
+    public const string DictDataSave = "DictData.Save";
+    public const string DictDataDelete = "DictData.Delete";
 }
 
 public enum CommandRiskLevel

@@ -421,3 +421,90 @@ export interface SystemConfigSavePayload {
 export interface SystemConfigDeletePayload {
   code: string
 }
+
+// ---- System dict contracts & payloads ----
+
+export interface DictTypeResponse {
+  code: string
+  name: string
+  isSystem: boolean
+  isClosed: boolean
+  orderNo: number
+  remark: string | null
+  typeInstanceId: string
+  version: number
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export interface DictTypesResponse {
+  items: DictTypeResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface DictDataResponse {
+  id: string
+  typeCode: string
+  typeInstanceId: string
+  label: string
+  value: string
+  isEnabled: boolean
+  isSystem: boolean
+  isCore: boolean
+  orderNo: number
+  remark: string | null
+  version: number
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export interface DictSnapshotResponse {
+  typeCode: string
+  typeInstanceId: string
+  typeVersion: number
+  items: DictDataResponse[]
+}
+
+export interface SystemDictUpdated {
+  typeCode: string
+  typeInstanceId: string
+  version: number
+  action: string
+  occurredAt: string
+}
+
+export interface DictTypeSavePayload {
+  code: string
+  name: string
+  isClosed: boolean
+  orderNo: number
+  remark: string | null
+  typeInstanceId?: string | null
+}
+
+export interface DictTypeDeletePayload {
+  code: string
+  typeInstanceId: string
+}
+
+export interface DictDataSavePayload {
+  id?: string | null
+  typeCode: string
+  typeInstanceId: string
+  label: string
+  value: string
+  isEnabled: boolean
+  orderNo: number
+  remark: string | null
+  cssClass?: string | null
+  listClass?: string | null
+}
+
+export interface DictDataDeletePayload {
+  id: string
+  typeCode: string
+  typeInstanceId: string
+  value?: string | null
+}

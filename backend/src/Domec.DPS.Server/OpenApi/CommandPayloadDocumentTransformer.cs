@@ -5,6 +5,7 @@ using Domec.DPS.Contracts.Capabilities;
 using Domec.DPS.Contracts.Materials;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
+using Domec.DPS.Contracts.System;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -67,6 +68,14 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(SystemConfigSavePayload), null, cancellationToken).ConfigureAwait(false);
         var systemConfigDeletePayload = await context.GetOrCreateSchemaAsync(
             typeof(SystemConfigDeletePayload), null, cancellationToken).ConfigureAwait(false);
+        var dictTypeSavePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DictTypeSavePayload), null, cancellationToken).ConfigureAwait(false);
+        var dictTypeDeletePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DictTypeDeletePayload), null, cancellationToken).ConfigureAwait(false);
+        var dictDataSavePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DictDataSavePayload), null, cancellationToken).ConfigureAwait(false);
+        var dictDataDeletePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DictDataDeletePayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
@@ -93,6 +102,10 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["RoleCreatePayload"] = roleCreatePayload;
         document.Components.Schemas["SystemConfigSavePayload"] = systemConfigSavePayload;
         document.Components.Schemas["SystemConfigDeletePayload"] = systemConfigDeletePayload;
+        document.Components.Schemas["DictTypeSavePayload"] = dictTypeSavePayload;
+        document.Components.Schemas["DictTypeDeletePayload"] = dictTypeDeletePayload;
+        document.Components.Schemas["DictDataSavePayload"] = dictDataSavePayload;
+        document.Components.Schemas["DictDataDeletePayload"] = dictDataDeletePayload;
         document.Extensions ??= new Dictionary<string, IOpenApiExtension>();
         document.Extensions["x-dps-command-payloads"] = new JsonNodeExtension(new JsonObject
         {
@@ -120,6 +133,10 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.RoleCreate] = "#/components/schemas/RoleCreatePayload",
             [CommandTypes.SystemConfigSave] = "#/components/schemas/SystemConfigSavePayload",
             [CommandTypes.SystemConfigDelete] = "#/components/schemas/SystemConfigDeletePayload",
+            [CommandTypes.DictTypeSave] = "#/components/schemas/DictTypeSavePayload",
+            [CommandTypes.DictTypeDelete] = "#/components/schemas/DictTypeDeletePayload",
+            [CommandTypes.DictDataSave] = "#/components/schemas/DictDataSavePayload",
+            [CommandTypes.DictDataDelete] = "#/components/schemas/DictDataDeletePayload",
         });
     }
 }

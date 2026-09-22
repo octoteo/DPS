@@ -30,6 +30,20 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows/{barcode}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/users", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/dict-types", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/dicts/{typeCode}/snapshot", out _));
+        Assert.Equal(
+            "#/components/schemas/DictTypeSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("DictType.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/DictTypeDeletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("DictType.Delete").GetString());
+        Assert.Equal(
+            "#/components/schemas/DictDataSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("DictData.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/DictDataDeletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("DictData.Delete").GetString());
         Assert.Equal(
             "#/components/schemas/CapabilitySaveDraftPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Capability.SaveDraft").GetString());

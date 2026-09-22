@@ -735,6 +735,57 @@ export const SystemConfigsSchema = z
   })
   .strict()
 
+export const DictTypeResponseSchema = z
+  .object({
+    code: nonEmptyText,
+    name: nonEmptyText,
+    isSystem: z.boolean(),
+    isClosed: z.boolean(),
+    orderNo: z.number().int(),
+    remark: z.string().nullable(),
+    typeInstanceId: nonEmptyText,
+    version: version,
+    updatedBy: z.string().nullable(),
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const DictTypesResponseSchema = z
+  .object({
+    items: z.array(DictTypeResponseSchema),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+    total: z.number().int().min(0),
+  })
+  .strict()
+
+export const DictDataResponseSchema = z
+  .object({
+    id: nonEmptyText,
+    typeCode: nonEmptyText,
+    typeInstanceId: nonEmptyText,
+    label: nonEmptyText,
+    value: nonEmptyText,
+    isEnabled: z.boolean(),
+    isSystem: z.boolean(),
+    isCore: z.boolean(),
+    orderNo: z.number().int(),
+    remark: z.string().nullable(),
+    version: version,
+    updatedBy: z.string().nullable(),
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const DictSnapshotResponseSchema = z
+  .object({
+    typeCode: nonEmptyText,
+    typeInstanceId: nonEmptyText,
+    typeVersion: version,
+    items: z.array(DictDataResponseSchema),
+  })
+  .strict()
+
 export const DeploymentSettingsSchema = z
   .object({
     transportMode: nonEmptyText,
@@ -1041,6 +1092,16 @@ const envelopeMetadata = {
   occurredAt: timestamp,
 }
 
+export const SystemDictUpdatedSchema = z
+  .object({
+    typeCode: nonEmptyText,
+    typeInstanceId: nonEmptyText,
+    version: version,
+    action: nonEmptyText,
+    occurredAt: timestamp,
+  })
+  .strict()
+
 export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelopeMetadata,
@@ -1076,6 +1137,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('ControlLeaseChanged'),
     data: ControlLeaseChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('SystemDictUpdated'),
+    data: SystemDictUpdatedSchema,
   }),
 ])
 

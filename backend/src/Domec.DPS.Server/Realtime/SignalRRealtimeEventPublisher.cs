@@ -4,6 +4,7 @@ using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Contracts.System;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Server.Hubs;
 using Microsoft.AspNetCore.SignalR;
@@ -34,6 +35,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             BoxFlowNotification boxFlow => BoxFlowEnvelope(boxFlow),
             RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
             ControlLeaseNotification controlLease => ControlLeaseEnvelope(controlLease),
+            SystemDictUpdatedNotification dict => DictEnvelope(dict),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -146,5 +148,18 @@ internal sealed class SignalRRealtimeEventPublisher(
                     notification.LeaseVersion ?? 0),
             notification.RemoteControlEnabled,
             controlLeaseOptions.Value.HeartbeatTimeoutSeconds,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<SystemDictUpdated> DictEnvelope(SystemDictUpdatedNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new SystemDictUpdated(
+            notification.TypeCode,
+            notification.TypeInstanceId,
+            notification.Version,
+            notification.Action,
             notification.OccurredAt));
 }

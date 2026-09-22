@@ -470,6 +470,35 @@
       ],
       "tbcIds": [],
       "status": "Implemented"
+    },
+    {
+      "id": "TRACE-SYSTEM-DICT",
+      "requirementIds": [
+        "DICT-001..005"
+      ],
+      "canonicalSources": [
+        "docs/product/prd.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Contracts/System/SystemContracts.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Dicts/SqlSugarDictStore.cs",
+        "backend/src/Domec.DPS.Server/DictCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Security/DictGateEvidenceProviders.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/DictEndpoints.cs",
+        "frontend/src/stores/dict.store.ts",
+        "frontend/src/components/DictSelect.vue",
+        "frontend/src/components/DictTag.vue",
+        "frontend/src/modules/system/DictsView.vue"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Server.IntegrationTests/DictCommandTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/OperationGateMatrixTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/CommandEventCatalogConsistencyTests.cs",
+        "frontend/tests/component/dicts-view.spec.ts",
+        "docs/work-items/system-dict-domain"
+      ],
+      "tbcIds": [],
+      "status": "Implemented"
     }
   ]
 }

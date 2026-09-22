@@ -134,3 +134,17 @@ public sealed record ControlLeaseNotification(
         OccurredAt,
         SnapshotVersion,
         StreamSequence);
+
+public sealed record SystemDictUpdatedNotification(
+    string TypeCode,
+    Guid TypeInstanceId,
+    long Version,
+    string Action,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "SystemDictUpdated",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);
+

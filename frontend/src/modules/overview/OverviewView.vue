@@ -31,7 +31,9 @@ const activeBatch = ref<BatchSummary | null>(null)
 const liveFacts = ref<FactEvent[]>([])
 const diagnosticDrawerOpen = computed({
   get: () => runtime.diagnosticsDrawerOpen,
-  set: (val: boolean) => runtime.toggleDiagnosticsDrawer(val),
+  set: (val: boolean) => {
+    runtime.toggleDiagnosticsDrawer(val)
+  },
 })
 
 // 机械手仿真/实时状态

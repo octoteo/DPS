@@ -49,6 +49,7 @@
     { "path": "/system/upgrade", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/system/recovery", "permission": "Recovery.Resolve", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/system/system-info", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
+    { "path": "/system/dicts", "permission": "System.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/forbidden", "permission": null, "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "IdentityFlow" }
   ],
   "queryPolicies": [
@@ -75,7 +76,9 @@
     { "queryType": "SystemRoles", "method": "GET", "path": "/api/v1/system/roles", "permission": "Role.Manage", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "SystemUsers", "method": "GET", "path": "/api/v1/system/users", "permission": "User.Manage", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "SystemConfigs", "method": "GET", "path": "/api/v1/system/configs", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
-    { "queryType": "DeploymentSettings", "method": "GET", "path": "/api/v1/system/deployment-settings", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
+    { "queryType": "DeploymentSettings", "method": "GET", "path": "/api/v1/system/deployment-settings", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "DictTypes", "method": "GET", "path": "/api/v1/system/dict-types", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
+    { "queryType": "DictSnapshot", "method": "GET", "path": "/api/v1/system/dicts/{typeCode}/snapshot", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
   ],
   "gateProfiles": {
     "StandardDiagnostic": { "riskLevel": "Standard", "requiresLiveProjection": true, "requiresRecentReauthentication": false, "requiresReason": false, "requiresExpectedVersion": false, "requiresServiceReady": true, "requiresOperationalReady": false, "requiresGoodFreshDeviceEvidence": false, "requiresTargetStateEvidence": false },
@@ -142,6 +145,10 @@
     { "commandType": "Role.Create", "permission": "Role.Manage", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
     { "commandType": "SystemConfig.Save", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
     { "commandType": "SystemConfig.Delete", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
+    { "commandType": "DictType.Save", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
+    { "commandType": "DictType.Delete", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": true, "requiresTargetStateEvidence": true } },
+    { "commandType": "DictData.Save", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": false, "requiresTargetStateEvidence": true } },
+    { "commandType": "DictData.Delete", "permission": "System.Configure", "implementation": "Active", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Unknown", "Manual", "Automatic"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"], "overrides": { "requiresExpectedVersion": true, "requiresTargetStateEvidence": true } },
     { "commandType": "System.UpdateSettings", "permission": "System.Configure", "implementation": "PlannedDisabled", "profile": "HighRiskAdmin", "allowedOperatingModes": ["Manual"], "allowedRuntimeStates": ["Ready", "Paused", "Maintenance"] }
   ],
   "activationRule": "A PlannedDisabled Query or Command may become Active only with matching Server implementation, frontend projection, Contract tests, direct API authorization tests, traceability update and ContractVersion compatibility review.",

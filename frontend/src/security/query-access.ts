@@ -55,6 +55,14 @@ export const QUERY_POLICIES = {
   SystemRoles: query('/api/v1/system/roles', PERMISSIONS.roleManage, 'Active', true, 'None'),
   SystemUsers: query('/api/v1/system/users', PERMISSIONS.userManage, 'Active', true, 'None'),
   SystemConfigs: query('/api/v1/system/configs', PERMISSIONS.systemRead, 'Active', true, 'Server'),
+  DictTypes: query('/api/v1/system/dict-types', PERMISSIONS.systemRead, 'Active', true, 'Server'),
+  DictSnapshot: query(
+    '/api/v1/system/dicts/{typeCode}/snapshot',
+    PERMISSIONS.systemRead,
+    'Active',
+    true,
+    'None',
+  ),
   DeploymentSettings: query(
     '/api/v1/system/deployment-settings',
     PERMISSIONS.systemRead,

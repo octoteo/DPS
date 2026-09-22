@@ -24,6 +24,8 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/system/users",
         "/api/v1/system/configs",
         "/api/v1/system/deployment-settings",
+        "/api/v1/system/dict-types",
+        "/api/v1/system/dicts/{typeCode}/snapshot",
         "/api/v1/devices",
         "/health/version",
     ];

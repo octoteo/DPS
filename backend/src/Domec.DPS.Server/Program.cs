@@ -103,6 +103,10 @@ builder.Services.AddSingleton<ICommandExecutor, UserAssignRolesCommandExecutor>(
 builder.Services.AddSingleton<ICommandExecutor, RoleCreateCommandExecutor>();
 builder.Services.AddSingleton<ICommandExecutor, SystemConfigSaveCommandExecutor>();
 builder.Services.AddSingleton<ICommandExecutor, SystemConfigDeleteCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, DictTypeSaveCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, DictTypeDeleteCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, DictDataSaveCommandExecutor>();
+builder.Services.AddSingleton<ICommandExecutor, DictDataDeleteCommandExecutor>();
 // 设备通信运行时 + 三协议 Driver（文档 #42）：IDeviceLedgerSource/Profile 解析/写审计 Sink
 // 由 AddDpsPersistence 提供持久化实现（后注册覆盖内存实现）。
 // DeviceRuntimeHost 为 HostedService：在 InitializeDatabasesAsync 完成后的 app.RunAsync() 启动阶段启动，
@@ -163,6 +167,10 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, UserAssignRolesGa
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RoleCreateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, SystemConfigSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, SystemConfigDeleteGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictTypeSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictTypeDeleteGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictDataSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictDataDeleteGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -292,6 +300,7 @@ app.MapRecipeEndpoints();
 app.MapProductionEndpoints();
 app.MapTraceSystemEndpoints();
 app.MapSystemConfigEndpoints();
+app.MapDictEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/dps", options =>
     {
