@@ -85,6 +85,7 @@ Simulator、软件集成、真实硬件和现场验收必须严格区分；无�
 - **Work Item 正式交付**：必须遵循 `final implementation commit → clean testedCommit → canonical verify → evidence.json → Evidence Commit` 双提交结构。
 - **Evidence Commit 纯粹性**：Evidence Commit **仅允许包含对应 Work Item 的 `evidence.json`**。严禁夹带任何源码、配置、测试或规范修改（`spec.md` 状态与内容必须在最终实现提交前确定）。验证后若发生任何非 Evidence 摘要变更，必须退回形成新的 implementation commit，并重新执行适用验证与生成 Evidence。
 - **轻量局部任务**：在任务分支上以语义清晰的单个 Commit 交付，通过适用层级验证即可，不强制生成 `evidence.json`。
+- **Commit Message 规范与中文化门禁**：提交信息遵循 Conventional Commits 格式（`<type>(<scope>): <中文描述>`）；描述部分**强制使用简体中文**，严禁纯英文提交；仓库通过 `.githooks/commit-msg` 实施物理拦截，自动过滤豁免 Merge/Revert 提交；正式 Evidence 提交规范为 `docs(<scope>): 记录 <work-item-id> 的验证证据`。
 
 Pull Request 默认采用 **fast-forward-only** 合并，保持 `testedCommit` 与 Evidence 对应的原始 Commit 身份。不得使用 Squash 或其他会破坏正式 Evidence 提交对应关系的合并方式。
 

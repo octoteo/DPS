@@ -23,6 +23,8 @@
 *.config text eol=crlf
 *.sh text eol=lf
 *.py text eol=lf
+.githooks/* text eol=lf
+.githooks/*.ps1 text eol=crlf
 frontend/patches/*.patch text eol=lf
 
 reference/** -text -eol
