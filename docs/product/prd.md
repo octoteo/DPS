@@ -533,6 +533,16 @@ stateDiagram-v2
 | `CFG-003` | CFG | P0 | 内置系统参数（如安全会话参数）由迁移种子预置，允许维护值与说明，但严格禁止在线删除（fail-closed 拒绝）。 | 尝试删除内置键返回 `SystemConfigIsProtected`。 |
 | `CFG-004` | CFG | P0 | 核心安全参数（会话时长、单设备登录）支持热消费生效；参数缺失或类型非法时自动回落部署默认值，单设备登录触发旧会话撤销与连接中断。 | 修改参数后新登录即时生效，旧会话被强制吊销。 |
 
+### 数据字典能力验收
+
+| Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
+|---|---|---|---|---|
+| `DICT-001` | DICT | P0 | 数据字典类型与数据项在线管理经 Command 管道（Single Writer），编码唯一且创建后不可变；写命令携带 TypeInstanceId 防范删除重建 ABA 危害。 | 增改删全链路经过受控命令，并发冲突与实例不匹配被拦截。 |
+| `DICT-002` | DICT | P0 | 字典类型支持封闭枚举标识（is_closed）；封闭类型（如 MaterialKind）禁止在管理端增删明细项。 | 尝试增删封闭字典明细返回 `DictTypeIsClosed`。 |
+| `DICT-003` | DICT | P0 | 内置字典数据项支持核心项标识（is_core）；核心项（如 FinishedGoods、piece 等）禁止停用。 | 尝试停用核心项返回 `CoreDictItemCannotBeDisabled`。 |
+| `DICT-004` | DICT | P0 | 计量单位明细物理删除前执行物料业务引用强校验；已被物料引用的单位禁止物理删除。 | 尝试删除被引用单位返回 `DictItemReferencedByMaterial`。 |
+| `DICT-005` | DICT | P0 | 快照读取提供读写缓存与原子世代水位防护，字典变更发布 Outbox 事件实时广播；前端提供请求世代隔离防滞后回填污染。 | 跨实例与乱序读请求被安全丢弃，不污染最新快照。 |
+
 ## Code/API Mapping
 
 | 中文业务概念 | Code / API | Contract |
@@ -542,6 +552,8 @@ stateDiagram-v2
 | 命令状态 | `CommandStatus` | HTTP Query 与 Realtime Event |
 | 系统参数配置 | `SystemConfig`、`SystemConfigRecord` | `SystemConfig.Save`、`SystemConfig.Delete` |
 | 部署参数投影 | `DeploymentSettingsResponse` | `GET /api/v1/system/deployment-settings` |
+| 数据字典管理 | `SysDictType`、`SysDictData` | `DictType.Save`、`DictType.Delete`、`DictData.Save`、`DictData.Delete` |
+| 数据字典快照 | `DictSnapshotResponse` | `GET /api/v1/system/dicts/{typeCode}/snapshot` |
 | 容器流程 | `ContainerFlow` (`BoxFlow`) | Domain / Runtime |
 | 容器编号 | `ContainerCode` (`Barcode`，现场 PLC 映射“箱号”) | Domain / Contract |
 | 机械手持物 | `HeldByRobot` (对应 PLC `机械手当前箱号`) | Domain / Realtime Projection |

@@ -35,11 +35,14 @@ import type {
   PalletStation,
   RecoveryCasePage,
   DeploymentSettings,
+  DictSnapshotResponse,
+  DictTypesResponse,
   SystemConfigs,
   SystemRoles,
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
+import { setDictQueryPort } from '@/stores/dict.store'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
 import { PERMISSIONS } from '@/security/permissions'
@@ -516,6 +519,88 @@ class SimulatorQuery implements QueryPort {
       },
     })
   }
+
+  dictTypes(): Promise<DictTypesResponse> {
+    return Promise.resolve({
+      items: [
+        {
+          code: 'UnitOfMeasure',
+          name: '计量单位',
+          isSystem: true,
+          isClosed: false,
+          orderNo: 10,
+          remark: '模拟器计量单位',
+          typeInstanceId: '00000000-0000-0000-0000-000000000010',
+          version: 1,
+          updatedBy: 'simulator',
+          updatedAt: timestamp,
+        },
+        {
+          code: 'MaterialKind',
+          name: '物料分类',
+          isSystem: true,
+          isClosed: true,
+          orderNo: 20,
+          remark: '模拟器物料分类',
+          typeInstanceId: '00000000-0000-0000-0000-000000000020',
+          version: 1,
+          updatedBy: 'simulator',
+          updatedAt: timestamp,
+        },
+      ],
+      page: 1,
+      pageSize: 50,
+      total: 2,
+    })
+  }
+
+  dictSnapshot(typeCode: string): Promise<DictSnapshotResponse> {
+    if (typeCode === 'UnitOfMeasure') {
+      return Promise.resolve({
+        typeCode: 'UnitOfMeasure',
+        typeInstanceId: '00000000-0000-0000-0000-000000000010',
+        typeVersion: 1,
+        items: [
+          {
+            id: '00000000-0000-0000-0000-000000000011',
+            typeCode: 'UnitOfMeasure',
+            typeInstanceId: '00000000-0000-0000-0000-000000000010',
+            label: '件/个',
+            value: 'piece',
+            isEnabled: true,
+            isSystem: true,
+            isCore: true,
+            orderNo: 1,
+            remark: '系统核心项',
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+          {
+            id: '00000000-0000-0000-0000-000000000012',
+            typeCode: 'UnitOfMeasure',
+            typeInstanceId: '00000000-0000-0000-0000-000000000010',
+            label: '千克',
+            value: 'kg',
+            isEnabled: true,
+            isSystem: false,
+            isCore: false,
+            orderNo: 2,
+            remark: null,
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+        ],
+      })
+    }
+    return Promise.resolve({
+      typeCode,
+      typeInstanceId: '00000000-0000-0000-0000-000000000000',
+      typeVersion: 1,
+      items: [],
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -715,6 +800,7 @@ export function createSimulatorServices(): AppServices {
   const state = new SimulatorState()
   const auth = new SimulatorAuth(state)
   const query = new SimulatorQuery(state)
+  setDictQueryPort(query)
   const commands = new SimulatorCommands(state)
   const realtime = new SimulatorRealtime(state)
   return { auth, query, commands, realtime, coordinator: new RealtimeCoordinator(query, realtime) }

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:system-dict-updated",
+  "title": "DPS SystemDictUpdated realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["serverEpoch", "snapshotVersion", "streamSeq", "occurredAt", "type", "data"],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "SystemDictUpdated" },
+    "data": { "$ref": "#/$defs/systemDictUpdated" }
+  },
+  "$defs": {
+    "systemDictUpdated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["typeCode", "typeInstanceId", "version", "action", "occurredAt"],
+      "properties": {
+        "typeCode": { "type": "string" },
+        "typeInstanceId": { "type": "string", "format": "uuid" },
+        "version": { "type": "integer", "minimum": 1 },
+        "action": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

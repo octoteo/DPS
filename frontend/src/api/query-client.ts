@@ -24,6 +24,8 @@ import type {
   SystemRoles,
   SystemUsers,
   TraceDetail,
+  DictTypesResponse,
+  DictSnapshotResponse,
 } from '@/contracts/production'
 import {
   BootstrapResponseSchema,
@@ -31,6 +33,8 @@ import {
   CapabilityOverviewSchema,
   CommandAuditItemSchema,
   DeploymentSettingsSchema,
+  DictTypesResponseSchema,
+  DictSnapshotResponseSchema,
   MaterialSchema,
   PagedResultSchema,
   RecipeSummarySchema,
@@ -55,6 +59,10 @@ import { assertQueryActive } from '@/security/query-access'
 export interface PageRequest {
   page?: number
   pageSize?: number
+}
+
+export interface DictTypePageRequest extends PageRequest {
+  search?: string
 }
 
 export interface MaterialPageRequest extends PageRequest {
@@ -108,6 +116,8 @@ export interface QueryPort {
   systemRoles(): Promise<SystemRoles>
   systemUsers(): Promise<SystemUsers>
   systemConfigs(request?: SystemConfigPageRequest): Promise<SystemConfigs>
+  dictTypes(request?: DictTypePageRequest): Promise<DictTypesResponse>
+  dictSnapshot(typeCode: string): Promise<DictSnapshotResponse>
   deploymentSettings(): Promise<DeploymentSettings>
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
@@ -242,6 +252,21 @@ export class QueryClient implements QueryPort {
     if (request.group?.trim()) params.set('group', request.group.trim())
     if (request.search?.trim()) params.set('search', request.search.trim())
     return await this.http.request(`/api/v1/system/configs?${params.toString()}`, SystemConfigsSchema)
+  }
+
+  async dictTypes(request: DictTypePageRequest = {}): Promise<DictTypesResponse> {
+    assertQueryActive('DictTypes')
+    const params = pageParams(request)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(`/api/v1/system/dict-types?${params.toString()}`, DictTypesResponseSchema)
+  }
+
+  async dictSnapshot(typeCode: string): Promise<DictSnapshotResponse> {
+    assertQueryActive('DictSnapshot')
+    return await this.http.request(
+      `/api/v1/system/dicts/${encodeURIComponent(typeCode)}/snapshot`,
+      DictSnapshotResponseSchema,
+    )
   }
 
   async deploymentSettings(): Promise<DeploymentSettings> {

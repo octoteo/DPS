@@ -121,6 +121,7 @@ public sealed class CommandEventCatalogConsistencyTests
             "BoxFlowChanged",
             "RecoveryCaseChanged",
             "ControlLeaseChanged",
+            "SystemDictUpdated",
         };
 
     [Fact]

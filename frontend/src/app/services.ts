@@ -8,6 +8,7 @@ import { SignalRClient } from '@/realtime/signalr-client'
 import { router } from '@/router'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
+import { useDictStore, setDictQueryPort } from '@/stores/dict.store'
 import { currentCommandGateContext } from '@/security/current-command-gate'
 
 export interface AppServices {
@@ -29,6 +30,7 @@ export async function createAppServices(): Promise<AppServices> {
     const currentPath = router.currentRoute.value.fullPath
     useSessionStore().expire()
     useRuntimeStore().resetForAnonymous()
+    useDictStore().invalidateAll()
     if (coordinator) void coordinator.stop()
     if (router.currentRoute.value.path !== '/login') {
       void router.replace({ path: '/login', query: { redirect: currentPath } })
@@ -37,6 +39,7 @@ export async function createAppServices(): Promise<AppServices> {
   const http = new SameOriginHttpClient(invalidateSession)
   const auth = new AuthClient(http)
   const query = new QueryClient(http)
+  setDictQueryPort(query)
   const commands = new CommandClient(http, currentCommandGateContext)
   const realtime = new SignalRClient()
   coordinator = new RealtimeCoordinator(query, realtime, undefined, invalidateSession)

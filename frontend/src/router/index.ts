@@ -137,7 +137,9 @@ const routes: RouteRecordRaw[] = [
                       ? () => import('@/modules/system/BackupsView.vue')
                       : page === 'upgrade'
                         ? () => import('@/modules/system/UpgradeView.vue')
-                        : () => import('@/modules/system/SystemPageView.vue'),
+                        : page === 'dicts'
+                          ? () => import('@/modules/system/DictsView.vue')
+                          : () => import('@/modules/system/SystemPageView.vue'),
       props: { page },
       meta: accessMeta(path, page, true),
     } satisfies RouteRecordRaw

@@ -16,64 +16,64 @@ const emit = defineEmits<{
 <template>
   <div v-if="open" class="diagnostic-backdrop" @click="emit('toggle')" />
   <details class="diagnostic-drawer" :open="open">
-      <summary class="diagnostic-summary" @click.prevent="emit('toggle')">
-        <span class="diagnostic-summary__title">
-          <span class="diagnostic-summary__icon">⚙</span>
-          <span>底层运行证据与设备健康诊断</span>
-        </span>
-        <span class="mono diagnostic-summary__meta">
-          <span>SnapshotVersion</span> v{{ snapshot?.snapshotVersion ?? '—' }} · Seq
-          {{ snapshot?.lastStreamSeq ?? '—' }}
-        </span>
-        <button
-          class="diagnostic-close-btn"
-          type="button"
-          aria-label="关闭诊断抽屉"
-          @click.stop="emit('toggle')"
-        >
-          ✕
-        </button>
-      </summary>
-      <div class="diagnostic-content">
-        <div class="diagnostic-grid">
-          <!-- 命令进度 -->
-          <article class="card">
-            <header class="card__head">当前活动命令生命周期</header>
-            <div class="card__body">
-              <CommandProgressPanel :commands="snapshot?.activeCommands ?? []" />
-            </div>
-          </article>
+    <summary class="diagnostic-summary" @click.prevent="emit('toggle')">
+      <span class="diagnostic-summary__title">
+        <span class="diagnostic-summary__icon">⚙</span>
+        <span>底层运行证据与设备健康诊断</span>
+      </span>
+      <span class="mono diagnostic-summary__meta">
+        <span>SnapshotVersion</span> v{{ snapshot?.snapshotVersion ?? '—' }} · Seq
+        {{ snapshot?.lastStreamSeq ?? '—' }}
+      </span>
+      <button
+        class="diagnostic-close-btn"
+        type="button"
+        aria-label="关闭诊断抽屉"
+        @click.stop="emit('toggle')"
+      >
+        ✕
+      </button>
+    </summary>
+    <div class="diagnostic-content">
+      <div class="diagnostic-grid">
+        <!-- 命令进度 -->
+        <article class="card">
+          <header class="card__head">当前活动命令生命周期</header>
+          <div class="card__body">
+            <CommandProgressPanel :commands="snapshot?.activeCommands ?? []" />
+          </div>
+        </article>
 
-          <!-- 逻辑设备通信健康 -->
-          <article class="card">
-            <header class="card__head">逻辑设备通信链路 (Logical Device Health)</header>
-            <div class="card__body device-badge-grid">
-              <ConnectionBadge
-                v-for="device in snapshot?.devices ?? []"
-                :key="device.deviceId"
-                :device="device"
-              />
-              <p v-if="!snapshot?.devices.length" class="muted-note">当前 Snapshot 尚无 Device Health 数据。</p>
-            </div>
-          </article>
+        <!-- 逻辑设备通信健康 -->
+        <article class="card">
+          <header class="card__head">逻辑设备通信链路 (Logical Device Health)</header>
+          <div class="card__body device-badge-grid">
+            <ConnectionBadge
+              v-for="device in snapshot?.devices ?? []"
+              :key="device.deviceId"
+              :device="device"
+            />
+            <p v-if="!snapshot?.devices.length" class="muted-note">当前 Snapshot 尚无 Device Health 数据。</p>
+          </div>
+        </article>
 
-          <!-- Runtime 状态门禁证据 -->
-          <article class="card">
-            <header class="card__head">Runtime Ready 证据快照</header>
-            <dl class="card__body runtime-evidence-list">
-              <dt>RuntimeState</dt>
-              <dd class="mono">{{ snapshot?.runtimeState ?? 'Unknown' }}</dd>
-              <dt>ServiceReady</dt>
-              <dd class="mono">{{ snapshot?.serviceReady ?? false }}</dd>
-              <dt>OperationalReady</dt>
-              <dd class="mono">{{ snapshot?.operationalReady ?? false }}</dd>
-              <dt>DisabledReasons</dt>
-              <dd class="mono">{{ snapshot?.operationalDisabledReasons.join('；') || '无阻断原因' }}</dd>
-            </dl>
-          </article>
-        </div>
+        <!-- Runtime 状态门禁证据 -->
+        <article class="card">
+          <header class="card__head">Runtime Ready 证据快照</header>
+          <dl class="card__body runtime-evidence-list">
+            <dt>RuntimeState</dt>
+            <dd class="mono">{{ snapshot?.runtimeState ?? 'Unknown' }}</dd>
+            <dt>ServiceReady</dt>
+            <dd class="mono">{{ snapshot?.serviceReady ?? false }}</dd>
+            <dt>OperationalReady</dt>
+            <dd class="mono">{{ snapshot?.operationalReady ?? false }}</dd>
+            <dt>DisabledReasons</dt>
+            <dd class="mono">{{ snapshot?.operationalDisabledReasons.join('；') || '无阻断原因' }}</dd>
+          </dl>
+        </article>
       </div>
-    </details>
+    </div>
+  </details>
 </template>
 
 <style scoped>
@@ -81,9 +81,9 @@ const emit = defineEmits<{
   position: fixed;
   inset: 0;
   z-index: 140;
-  background: rgba(30, 24, 18, 0.45);
+  background: rgb(30 24 18 / 45%);
   backdrop-filter: blur(1.5px);
-  animation: fadeIn 0.18s ease-out;
+  animation: fade-in 0.18s ease-out;
 }
 
 .diagnostic-drawer:not([open]) {
@@ -102,25 +102,27 @@ const emit = defineEmits<{
   border: 1px solid var(--dps-border-strong, #cfc4b0);
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
-  box-shadow: 0 -8px 32px rgba(48, 38, 24, 0.16);
-  animation: drawerSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 -8px 32px rgb(48 38 24 / 16%);
+  animation: drawer-slide-up 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes drawerSlideUp {
+@keyframes drawer-slide-up {
   from {
     opacity: 0;
     transform: translateY(24px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
 
-@keyframes fadeIn {
+@keyframes fade-in {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -177,7 +179,10 @@ const emit = defineEmits<{
   color: var(--dps-muted, #81796c);
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .diagnostic-close-btn:hover {

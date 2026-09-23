@@ -22,6 +22,7 @@ export const zhCN = {
     systemInfo: '系统概览',
     users: '用户管理',
     roles: '角色权限',
+    dicts: '数据字典',
     settings: '系统设置',
     audit: '审计日志',
     capabilities: '设备能力',

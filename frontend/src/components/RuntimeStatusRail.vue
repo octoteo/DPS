@@ -151,11 +151,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 </script>
 
 <template>
-  <footer
-    class="runtime-rail"
-    :class="{ 'runtime-rail--blocked': isBlocked }"
-    aria-label="DPS 持续运行状态"
-  >
+  <footer class="runtime-rail" :class="{ 'runtime-rail--blocked': isBlocked }" aria-label="DPS 持续运行状态">
     <div class="runtime-rail__cell runtime-rail__cell--mode" :title="modeStateTitle">
       <span class="runtime-rail__label">{{ t('rail.modeState') }}</span>
       <span class="runtime-rail__facts">
@@ -295,8 +291,11 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
   color: var(--dps-text, #2b2620);
   background: var(--dps-surface-2, #f7f4ec);
   border-top: 1px solid var(--dps-border-strong, #cfc4b0);
-  box-shadow: 0 -2px 8px rgba(48, 38, 24, 0.06);
-  transition: border-color 0.25s, box-shadow 0.25s, background 0.2s;
+  box-shadow: 0 -2px 8px rgb(48 38 24 / 6%);
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s,
+    background 0.2s;
 }
 
 .runtime-rail--blocked {
@@ -347,7 +346,9 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 .runtime-rail__hint-icon {
   font-size: 9px;
   opacity: 0.45;
-  transition: opacity 0.15s, color 0.15s;
+  transition:
+    opacity 0.15s,
+    color 0.15s;
 }
 
 .runtime-rail__cell--interactive:hover .runtime-rail__hint-icon {

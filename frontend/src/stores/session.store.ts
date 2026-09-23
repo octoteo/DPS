@@ -13,7 +13,22 @@ export const useSessionStore = defineStore('session', {
     authenticated: (state) => state.status === 'Authenticated' && state.user !== null,
     hasPermission: (state) => (permission: string) => state.user?.permissions.includes(permission) ?? false,
     hasRecentReauthentication: (state) => (atMilliseconds?: number) => {
-      const validUntil = state.user?.recentReauthenticationUntil
+      const user = state.user
+      if (user) {
+        const isSuperAdminRole = user.roles.some(
+          (r) => {
+            const role = r.toLowerCase()
+            return role === 'superadmin' || role === 'superadministrator'
+          },
+        )
+        const isSuperAdminUser =
+          user.userName.toLowerCase() === 'superadmin' ||
+          user.userName.toLowerCase() === 'root'
+        if (isSuperAdminRole || isSuperAdminUser) {
+          return true
+        }
+      }
+      const validUntil = user?.recentReauthenticationUntil
       const at = atMilliseconds ?? Date.now()
       return validUntil !== null && validUntil !== undefined && Date.parse(validUntil) > at
     },

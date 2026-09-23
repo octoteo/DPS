@@ -133,6 +133,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "BoxFlowChanged" => ToBoxFlowNotification(entity, occurredAt),
             "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
             "ControlLeaseChanged" => ToControlLeaseNotification(entity, occurredAt),
+            "SystemDictUpdated" => ToSystemDictUpdatedNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -394,6 +395,36 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string TargetId,
         string Status,
         string? Verdict);
+
+    private static SystemDictUpdatedNotification ToSystemDictUpdatedNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<SystemDictUpdatedOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (string.IsNullOrWhiteSpace(payload.TypeCode) ||
+            payload.TypeInstanceId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(payload.Action) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid SystemDictUpdated payload or cursor.");
+        }
+        return new SystemDictUpdatedNotification(
+            payload.TypeCode,
+            payload.TypeInstanceId,
+            payload.Version,
+            payload.Action,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
+    private sealed record SystemDictUpdatedOutboxPayload(
+        string TypeCode,
+        Guid TypeInstanceId,
+        long Version,
+        string Action);
 }
 
 /// <summary>ControlLeaseChanged outbox 载荷；LeaseId 为空表示 RemoteControlPolicy 变更。</summary>

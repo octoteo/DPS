@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
 import type { BootstrapResponse, ClientRuntimeState, RuntimeSnapshot } from '@/contracts/runtime'
 import type { ValidatedRealtimeEnvelope } from '@/contracts/schemas'
+import { useDictStore } from './dict.store'
 
 interface RuntimeState {
   clientState: ClientRuntimeState
@@ -93,9 +94,11 @@ export const useRuntimeStore = defineStore('runtime', {
       this.clientState = 'Bootstrapping'
       this.lastError = null
       this.resyncReason = null
+      useDictStore().invalidateAll()
     },
     markReconnecting(): void {
       this.clientState = 'Reconnecting'
+      useDictStore().invalidateAll()
     },
     markStale(reason: string): void {
       this.clientState = 'Stale'
@@ -106,6 +109,7 @@ export const useRuntimeStore = defineStore('runtime', {
       this.snapshot = null
       this.lastError = null
       this.resyncReason = reason
+      useDictStore().invalidateAll()
     },
     markResyncing(reason: string): void {
       this.clientState = 'Resyncing'
@@ -149,6 +153,8 @@ export const useRuntimeStore = defineStore('runtime', {
         this.recoveryProjectionRevision += 1
       } else if (envelope.type === 'ControlLeaseChanged') {
         this.controlLeaseProjectionRevision += 1
+      } else if (envelope.type === 'SystemDictUpdated') {
+        useDictStore().handleSystemDictUpdated(envelope.data)
       } else {
         this.palletProjectionRevision += 1
       }

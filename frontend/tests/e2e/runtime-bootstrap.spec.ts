@@ -13,6 +13,7 @@ test('登录后完成 Bootstrap 和 Snapshot 并进入生产总览', async ({ pa
 
   await expect(page).toHaveURL(/\/overview$/)
   await expect(page.getByRole('heading', { name: '生产总览' })).toBeVisible()
+  await page.locator('.runtime-rail__cell--readiness').click()
   await expect(page.getByText('SnapshotVersion', { exact: true })).toBeVisible()
   await expect(page.getByRole('alert').getByText('SIMULATOR_NOT_PRODUCTION', { exact: true })).toBeVisible()
 })

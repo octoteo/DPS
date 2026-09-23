@@ -2,6 +2,7 @@ using Domec.DPS.Application.Auditing;
 using Domec.DPS.Application.Capabilities;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Application.Dicts;
 using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
@@ -14,6 +15,7 @@ using Domec.DPS.Persistence.SqlSugar.Capabilities;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Alarms;
 using Domec.DPS.Persistence.SqlSugar.Devices;
+using Domec.DPS.Persistence.SqlSugar.Dicts;
 using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Domec.DPS.Persistence.SqlSugar.Production;
@@ -65,6 +67,8 @@ public static class DependencyInjection
         services.AddSingleton<SqlSugarSystemConfigStore>();
         services.AddSingleton<ISystemConfigStore>(static provider => provider.GetRequiredService<SqlSugarSystemConfigStore>());
         services.AddSingleton<ISystemConfigReader>(static provider => provider.GetRequiredService<SqlSugarSystemConfigStore>());
+        // 数据字典基础设施域：并发快照读写缓存与单事实源持久化。
+        services.AddSingleton<IDictStore, SqlSugarDictStore>();
         services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();

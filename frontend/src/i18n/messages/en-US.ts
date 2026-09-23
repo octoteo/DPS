@@ -22,6 +22,7 @@ export const enUS = {
     systemInfo: 'System Overview',
     users: 'User Management',
     roles: 'Roles & Permissions',
+    dicts: 'Data Dictionaries',
     settings: 'System Settings',
     audit: 'Audit Logs',
     capabilities: 'Capabilities',

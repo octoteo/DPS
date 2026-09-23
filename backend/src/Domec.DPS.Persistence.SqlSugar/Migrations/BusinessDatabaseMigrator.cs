@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0018";
+    public const string CurrentVersion = "0019";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -27,6 +27,17 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "code", "name", "value", "group_code", "is_system", "order_no",
                 "remark", "version", "updated_by", "updated_at",
+            ],
+            ["sys_dict_types"] =
+            [
+                "code", "name", "is_system", "is_closed", "order_no",
+                "remark", "type_instance_id", "version", "updated_by", "updated_at",
+            ],
+            ["sys_dict_data"] =
+            [
+                "id", "type_code", "label", "value", "is_enabled",
+                "is_system", "is_core", "order_no", "remark", "version",
+                "updated_by", "updated_at",
             ],
             ["command_records"] =
             [
@@ -217,6 +228,8 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_recovery_cases_target",
         "ix_recovery_cases_status_updated",
         "ix_control_leases_target_status",
+        "ux_sys_dict_data_type_value",
+        "ix_sys_dict_data_type_order",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -964,6 +977,69 @@ internal sealed class BusinessDatabaseMigrator(
                 ('security.login.singleDeviceEnabled', '单设备登录', 'false', 'security', 1, 20,
                  '开启后同一账号新登录将撤销其余活动会话并中断其连接。', 1, 'system:bootstrap',
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0019",
+            "Add system dictionary types and data with built-in seeds",
+            """
+            CREATE TABLE IF NOT EXISTS sys_dict_types (
+                code TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                is_system INTEGER NOT NULL CHECK (is_system IN (0, 1)),
+                is_closed INTEGER NOT NULL DEFAULT 0 CHECK (is_closed IN (0, 1)),
+                order_no INTEGER NOT NULL DEFAULT 100,
+                remark TEXT NULL,
+                type_instance_id TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                updated_by TEXT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sys_dict_data (
+                id TEXT NOT NULL PRIMARY KEY,
+                type_code TEXT NOT NULL,
+                label TEXT NOT NULL,
+                value TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL CHECK (is_enabled IN (0, 1)),
+                is_system INTEGER NOT NULL CHECK (is_system IN (0, 1)),
+                is_core INTEGER NOT NULL DEFAULT 0 CHECK (is_core IN (0, 1)),
+                order_no INTEGER NOT NULL DEFAULT 100,
+                remark TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                updated_by TEXT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(type_code) REFERENCES sys_dict_types(code) ON DELETE RESTRICT
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_sys_dict_data_type_value
+            ON sys_dict_data(type_code, value);
+
+            CREATE INDEX IF NOT EXISTS ix_sys_dict_data_type_order
+            ON sys_dict_data(type_code, order_no, value);
+
+            INSERT OR IGNORE INTO sys_dict_types
+                (code, name, is_system, is_closed, order_no, remark, type_instance_id, version, updated_by, updated_at)
+            VALUES
+                ('MaterialKind', '物料分类', 1, 1, 10, '物料领域分类（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000001', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('UnitOfMeasure', '计量单位', 1, 0, 20, '物料与生产计量单位',
+                 '01920000-0000-7000-8000-000000000002', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO sys_dict_data
+                (id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('01920000-0000-7000-8000-000000000011', 'MaterialKind', '成品物料', 'FinishedGoods', 1, 1, 1, 10,
+                 '参与装盘与下线扫码', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000012', 'MaterialKind', '包装物料', 'Packaging', 1, 1, 1, 20,
+                 '参与纸箱包材能力匹配', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000021', 'UnitOfMeasure', '件 / 个 (piece)', 'piece', 1, 1, 1, 10,
+                 '系统既有基线默认单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000022', 'UnitOfMeasure', '箱 (box)', 'box', 1, 1, 0, 20,
+                 '箱装单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000023', 'UnitOfMeasure', '托 (pallet)', 'pallet', 1, 1, 0, 30,
+                 '整托单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000024', 'UnitOfMeasure', '千克 (kg)', 'kg', 1, 1, 0, 40,
+                 '重量单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
     ];
 

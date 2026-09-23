@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 134
+// Schemas: 142
 
 export type paths = {
   '/api/v1/materials': {
@@ -470,6 +470,137 @@ export type paths = {
             [name: string]: unknown
           }
           content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/dict-types': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          keyword?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DictTypesResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/dicts/{typeCode}/snapshot': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          typeCode: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DictSnapshotResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails']
+          }
         }
       }
     }
@@ -2384,6 +2515,97 @@ export type components = {
       enabled: boolean
       criticality: string
     }
+    DictDataDeletePayload: {
+      /** Format: uuid */
+      id: string
+      typeCode: string
+      /** Format: uuid */
+      typeInstanceId: string
+      value?: null | string
+    }
+    DictDataResponse: {
+      /** Format: uuid */
+      id: string
+      typeCode: string
+      /** Format: uuid */
+      typeInstanceId: string
+      label: string
+      value: string
+      isEnabled: boolean
+      isSystem: boolean
+      isCore: boolean
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+      /** Format: int64 */
+      version: number | string
+      updatedBy: null | string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    DictDataSavePayload: {
+      /** Format: uuid */
+      id: null | string
+      typeCode: string
+      /** Format: uuid */
+      typeInstanceId: string
+      label: string
+      value: string
+      isEnabled: boolean
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+      cssClass?: null | string
+      listClass?: null | string
+    }
+    DictSnapshotResponse: {
+      typeCode: string
+      /** Format: uuid */
+      typeInstanceId: string
+      /** Format: int64 */
+      typeVersion: number | string
+      items: components['schemas']['DictDataResponse'][]
+    }
+    DictTypeDeletePayload: {
+      code: string
+      /** Format: uuid */
+      typeInstanceId: string
+    }
+    DictTypeResponse: {
+      code: string
+      name: string
+      isSystem: boolean
+      isClosed: boolean
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+      /** Format: uuid */
+      typeInstanceId: string
+      /** Format: int64 */
+      version: number | string
+      updatedBy: null | string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    DictTypeSavePayload: {
+      code: string
+      name: string
+      isClosed: boolean
+      /** Format: int32 */
+      orderNo: number | string
+      remark: null | string
+      /** Format: uuid */
+      typeInstanceId?: null | string
+    }
+    DictTypesResponse: {
+      items: components['schemas']['DictTypeResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
     /** @enum {unknown} */
     DimensionPolicy: 'NormalizedHorizontalSides' | 'AxisLocked'
     ExpandedBoxPlacementResponse: {
@@ -3610,6 +3832,83 @@ export type DeviceLedgerSavePayload = {
   timingProfile: unknown
   enabled: boolean
   criticality: string
+}
+
+export type DictDataDeletePayload = {
+  id: string
+  typeCode: string
+  typeInstanceId: string
+  value?: string | null
+}
+
+export type DictDataResponse = {
+  id: string
+  typeCode: string
+  typeInstanceId: string
+  label: string
+  value: string
+  isEnabled: boolean
+  isSystem: boolean
+  isCore: boolean
+  orderNo: number | string
+  remark: string | null
+  version: number | string
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export type DictDataSavePayload = {
+  id: string | null
+  typeCode: string
+  typeInstanceId: string
+  label: string
+  value: string
+  isEnabled: boolean
+  orderNo: number | string
+  remark: string | null
+  cssClass?: string | null
+  listClass?: string | null
+}
+
+export type DictSnapshotResponse = {
+  typeCode: string
+  typeInstanceId: string
+  typeVersion: number | string
+  items: DictDataResponse[]
+}
+
+export type DictTypeDeletePayload = {
+  code: string
+  typeInstanceId: string
+}
+
+export type DictTypeResponse = {
+  code: string
+  name: string
+  isSystem: boolean
+  isClosed: boolean
+  orderNo: number | string
+  remark: string | null
+  typeInstanceId: string
+  version: number | string
+  updatedBy: string | null
+  updatedAt: string
+}
+
+export type DictTypeSavePayload = {
+  code: string
+  name: string
+  isClosed: boolean
+  orderNo: number | string
+  remark: string | null
+  typeInstanceId?: string | null
+}
+
+export type DictTypesResponse = {
+  items: DictTypeResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
 }
 
 export type DimensionPolicy = 'NormalizedHorizontalSides' | 'AxisLocked'

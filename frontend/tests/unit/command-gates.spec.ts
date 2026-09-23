@@ -57,6 +57,10 @@ describe('Command gate catalog', () => {
       'Role.Create',
       'SystemConfig.Save',
       'SystemConfig.Delete',
+      'DictType.Save',
+      'DictType.Delete',
+      'DictData.Save',
+      'DictData.Delete',
     ])
     expect(evaluateCommandGate(COMMAND_POLICIES['System.Ping'], liveContext).allowed).toBe(true)
     expect(
