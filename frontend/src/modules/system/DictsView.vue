@@ -290,7 +290,7 @@ async function promptDeleteType(type: DictTypeResponse): Promise<void> {
   deleteConfirm.mode = 'type'
   deleteConfirm.title = '删除字典类型'
   deleteConfirm.target = `字典类型【${freshType.name} (${freshType.code})】`
-  deleteConfirm.currentState = `版本 v${String(effectiveVersion)}`
+  deleteConfirm.currentState = freshType.isClosed ? '封闭枚举类型' : '开放字典类型'
   deleteConfirm.impact = '将永久物理删除该字典类型及其包含的所有明细项，不可恢复'
   deleteConfirm.targetTypeCode = freshType.code
   deleteConfirm.targetTypeInstanceId = freshType.typeInstanceId
@@ -395,7 +395,7 @@ function promptDeleteData(item: DictDataResponse): void {
   deleteConfirm.mode = 'data'
   deleteConfirm.title = '删除字典项'
   deleteConfirm.target = `字典项【${item.label} (${item.value})】`
-  deleteConfirm.currentState = `版本 v${String(item.version)}`
+  deleteConfirm.currentState = item.isEnabled ? '当前处于启用状态' : '当前处于停用状态'
   deleteConfirm.impact = '将永久物理删除该字典明细项。若被业务引用，系统将拒绝执行'
   deleteConfirm.targetItemId = item.id
   deleteConfirm.targetItemVersion = item.version
@@ -643,7 +643,6 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
                   title="封闭枚举：禁止增删明细"
                   >封闭</span
                 >
-                <span class="dicts-type-card__version">v{{ type.version }}</span>
               </div>
             </div>
 
@@ -682,9 +681,6 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
                 <span class="dicts-detail-header__code">[{{ selectedType.code }}]</span>
                 <span v-if="selectedType.isClosed" class="dicts-pill dicts-pill--closed">封闭枚举</span>
                 <span v-if="selectedType.isSystem" class="dicts-pill dicts-pill--system">系统内置</span>
-                <span class="dicts-detail-header__version"
-                  >版本: {{ currentSnapshot?.typeVersion ?? selectedType.version }}</span
-                >
               </div>
               <p v-if="selectedType.remark" class="dicts-detail-header__desc">{{ selectedType.remark }}</p>
             </div>
@@ -1124,11 +1120,6 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   gap: 6px;
 }
 
-.dicts-type-card__version {
-  font-size: 10px;
-  color: var(--dps-muted);
-}
-
 .dicts-type-card__actions {
   display: flex;
   gap: 4px;
@@ -1195,12 +1186,6 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   font-family: var(--dps-font-mono, monospace);
   font-size: 13px;
   color: var(--dps-muted);
-}
-
-.dicts-detail-header__version {
-  font-size: 12px;
-  color: var(--dps-muted);
-  margin-left: auto;
 }
 
 .dicts-detail-header__desc {
