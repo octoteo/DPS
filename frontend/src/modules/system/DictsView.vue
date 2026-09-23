@@ -916,8 +916,8 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   height: 100%;
   gap: 16px;
   padding: 16px 24px;
-  background-color: var(--dps-surface-0, #0f131a);
-  color: var(--dps-text, #f3f4f6);
+  background-color: var(--dps-bg);
+  color: var(--dps-text);
   box-sizing: border-box;
 }
 
@@ -925,7 +925,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid var(--dps-border, #2d3748);
+  border-bottom: 1px solid var(--dps-border);
   padding-bottom: 12px;
 }
 
@@ -940,14 +940,15 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   font-weight: 700;
   margin: 0;
   letter-spacing: -0.02em;
+  color: var(--dps-text);
 }
 
 .dicts-header__badge {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  background-color: var(--dps-surface-2, #1f2937);
-  color: var(--dps-muted, #9ca3af);
+  background-color: var(--dps-surface-2);
+  color: var(--dps-muted);
 }
 
 .dicts-header__actions {
@@ -960,14 +961,14 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: 4px;
+  border-radius: var(--dps-radius, 4px);
   font-size: 13px;
 }
 
 .dicts-alert--error {
-  background-color: color-mix(in srgb, var(--dps-danger, #ef4444) 15%, transparent);
-  border: 1px solid var(--dps-danger, #ef4444);
-  color: var(--dps-danger, #ef4444);
+  background-color: color-mix(in srgb, var(--dps-danger) 15%, transparent);
+  border: 1px solid var(--dps-danger);
+  color: var(--dps-danger);
 }
 
 .dicts-body {
@@ -983,9 +984,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border: 1px solid var(--dps-border, #2d3748);
-  border-radius: 6px;
-  background-color: var(--dps-surface-1, #171c26);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 6px);
+  background-color: var(--dps-surface);
   padding: 12px;
   overflow: hidden;
 }
@@ -1006,21 +1007,21 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   justify-content: space-between;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid var(--dps-border, #2d3748);
-  border-radius: 4px;
-  background-color: var(--dps-surface-2, #1f2937);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  background-color: var(--dps-surface-2);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .dicts-type-card:hover {
-  border-color: var(--dps-primary, #3b82f6);
-  background-color: color-mix(in srgb, var(--dps-primary, #3b82f6) 10%, var(--dps-surface-2, #1f2937));
+  border-color: var(--dps-primary);
+  background-color: color-mix(in srgb, var(--dps-primary) 10%, var(--dps-surface-2));
 }
 
 .dicts-type-card--active {
-  border-color: var(--dps-primary, #3b82f6);
-  background-color: color-mix(in srgb, var(--dps-primary, #3b82f6) 20%, var(--dps-surface-2, #1f2937));
+  border-color: var(--dps-primary);
+  background-color: color-mix(in srgb, var(--dps-primary) 18%, var(--dps-surface-2));
 }
 
 .dicts-type-card__main {
@@ -1039,13 +1040,13 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dicts-type-card__name {
   font-size: 14px;
   font-weight: 600;
-  color: var(--dps-text, #f3f4f6);
+  color: var(--dps-text);
 }
 
 .dicts-type-card__code {
   font-size: 11px;
-  color: var(--dps-muted, #9ca3af);
-  font-family: monospace;
+  color: var(--dps-muted);
+  font-family: var(--dps-font-mono, monospace);
 }
 
 .dicts-type-card__meta {
@@ -1056,7 +1057,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 
 .dicts-type-card__version {
   font-size: 10px;
-  color: var(--dps-muted, #6b7280);
+  color: var(--dps-muted);
 }
 
 .dicts-type-card__actions {
@@ -1070,8 +1071,10 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   font-size: 12px;
   cursor: pointer;
   padding: 4px;
-  border-radius: 3px;
-  opacity: 0.7;
+  border-radius: var(--dps-radius, 3px);
+  color: var(--dps-muted);
+  opacity: 0.75;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
 .dicts-icon-btn:disabled {
@@ -1081,7 +1084,8 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 
 .dicts-icon-btn:hover:not(:disabled) {
   opacity: 1;
-  background-color: var(--dps-surface-3, #374151);
+  color: var(--dps-text);
+  background-color: var(--dps-surface-3);
 }
 
 /* 右侧看板 */
@@ -1090,9 +1094,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border: 1px solid var(--dps-border, #2d3748);
-  border-radius: 6px;
-  background-color: var(--dps-surface-1, #171c26);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 6px);
+  background-color: var(--dps-surface);
   padding: 16px;
   overflow: hidden;
 }
@@ -1101,7 +1105,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border-bottom: 1px solid var(--dps-border, #2d3748);
+  border-bottom: 1px solid var(--dps-border);
   padding-bottom: 12px;
 }
 
@@ -1115,24 +1119,25 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   margin: 0;
   font-size: 18px;
   font-weight: 700;
+  color: var(--dps-text);
 }
 
 .dicts-detail-header__code {
-  font-family: monospace;
+  font-family: var(--dps-font-mono, monospace);
   font-size: 13px;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
 }
 
 .dicts-detail-header__version {
   font-size: 12px;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
   margin-left: auto;
 }
 
 .dicts-detail-header__desc {
   margin: 0;
   font-size: 12px;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
 }
 
 .dicts-closed-warning {
@@ -1140,11 +1145,11 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  border-radius: 4px;
+  border-radius: var(--dps-radius, 4px);
   font-size: 12px;
-  background-color: color-mix(in srgb, var(--dps-warning, #f59e0b) 12%, transparent);
-  border: 1px solid var(--dps-warning, #f59e0b);
-  color: var(--dps-warning, #f59e0b);
+  background-color: color-mix(in srgb, var(--dps-warning) 12%, transparent);
+  border: 1px solid var(--dps-warning);
+  color: var(--dps-warning);
 }
 
 .dicts-detail-toolbar {
@@ -1167,9 +1172,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dicts-table-wrapper {
   flex: 1;
   overflow-y: auto;
-  border: 1px solid var(--dps-border, #2d3748);
-  border-radius: 4px;
-  background-color: var(--dps-surface-0, #0f131a);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  background-color: var(--dps-surface);
 }
 
 .dicts-table {
@@ -1182,33 +1187,33 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dicts-table th {
   position: sticky;
   top: 0;
-  background-color: var(--dps-surface-2, #1f2937);
+  background-color: var(--dps-surface-2);
   padding: 8px 12px;
-  border-bottom: 1px solid var(--dps-border, #2d3748);
+  border-bottom: 1px solid var(--dps-border);
   font-weight: 600;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
   z-index: 1;
 }
 
 .dicts-table td {
   padding: 8px 12px;
-  border-bottom: 1px solid var(--dps-border, #1f2937);
+  border-bottom: 1px solid var(--dps-border);
   vertical-align: middle;
 }
 
 .dicts-table tr:hover td {
-  background-color: color-mix(in srgb, var(--dps-primary, #3b82f6) 5%, transparent);
+  background-color: color-mix(in srgb, var(--dps-primary) 6%, transparent);
 }
 
 .dicts-table__empty {
   text-align: center;
-  color: var(--dps-muted, #6b7280);
+  color: var(--dps-muted);
   padding: 32px !important;
 }
 
 .dicts-table__order {
-  color: var(--dps-muted, #6b7280);
-  font-family: monospace;
+  color: var(--dps-muted);
+  font-family: var(--dps-font-mono, monospace);
 }
 
 .dicts-pill {
@@ -1221,21 +1226,21 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 }
 
 .dicts-pill--system {
-  background-color: color-mix(in srgb, var(--dps-info, #3b82f6) 15%, transparent);
-  color: var(--dps-info, #3b82f6);
-  border: 1px solid var(--dps-info, #3b82f6);
+  background-color: color-mix(in srgb, var(--dps-info) 15%, transparent);
+  color: var(--dps-info);
+  border: 1px solid var(--dps-info);
 }
 
 .dicts-pill--closed {
-  background-color: color-mix(in srgb, var(--dps-warning, #f59e0b) 15%, transparent);
-  color: var(--dps-warning, #f59e0b);
-  border: 1px solid var(--dps-warning, #f59e0b);
+  background-color: color-mix(in srgb, var(--dps-warning) 15%, transparent);
+  color: var(--dps-warning);
+  border: 1px solid var(--dps-warning);
 }
 
 .dicts-pill--core {
-  background-color: color-mix(in srgb, var(--dps-danger, #ef4444) 15%, transparent);
-  color: var(--dps-danger, #ef4444);
-  border: 1px solid var(--dps-danger, #ef4444);
+  background-color: color-mix(in srgb, var(--dps-danger) 15%, transparent);
+  color: var(--dps-danger);
+  border: 1px solid var(--dps-danger);
 }
 
 .dicts-status {
@@ -1244,11 +1249,11 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 }
 
 .dicts-status--enabled {
-  color: var(--dps-success, #10b981);
+  color: var(--dps-success);
 }
 
 .dicts-status--disabled {
-  color: var(--dps-muted, #6b7280);
+  color: var(--dps-muted);
 }
 
 .dicts-row-actions {
@@ -1261,14 +1266,14 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   background: none;
   border: none;
   padding: 2px 4px;
-  color: var(--dps-primary, #3b82f6);
+  color: var(--dps-primary);
   font-size: 12px;
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--dps-radius, 2px);
 }
 
 .dicts-link-btn:disabled {
-  color: var(--dps-muted, #4b5563);
+  color: var(--dps-muted);
   cursor: not-allowed;
   text-decoration: none;
 }
@@ -1278,11 +1283,11 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 }
 
 .dicts-link-btn--warning {
-  color: var(--dps-warning, #f59e0b);
+  color: var(--dps-warning);
 }
 
 .dicts-link-btn--danger {
-  color: var(--dps-danger, #ef4444);
+  color: var(--dps-danger);
 }
 
 .dicts-empty-selection {
@@ -1290,7 +1295,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: var(--dps-muted, #6b7280);
+  color: var(--dps-muted);
   font-size: 14px;
 }
 
@@ -1298,7 +1303,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dps-modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgb(0 0 0 / 70%);
+  background-color: rgb(0 0 0 / 60%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1308,10 +1313,10 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dps-modal {
   width: 480px;
   max-width: 90vw;
-  background-color: var(--dps-surface-1, #171c26);
-  border: 1px solid var(--dps-border, #374151);
-  border-radius: 8px;
-  box-shadow: 0 10px 25px rgb(0 0 0 / 50%);
+  background-color: var(--dps-surface);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: var(--dps-radius, 8px);
+  box-shadow: var(--dps-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1322,21 +1327,28 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   justify-content: space-between;
   align-items: center;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--dps-border, #2d3748);
+  border-bottom: 1px solid var(--dps-border);
 }
 
 .dps-modal__title {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
+  color: var(--dps-text);
 }
 
 .dps-modal__close {
   background: none;
   border: none;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
   font-size: 20px;
   cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
+
+.dps-modal__close:hover {
+  color: var(--dps-text);
 }
 
 .dps-modal__body {
@@ -1355,31 +1367,41 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
 .dps-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
 }
 
 .dps-label.required::after {
   content: ' *';
-  color: var(--dps-danger, #ef4444);
+  color: var(--dps-danger);
 }
 
 .dps-input,
 .dps-textarea {
   width: 100%;
   padding: 8px 10px;
-  background-color: var(--dps-surface-0, #0f131a);
-  border: 1px solid var(--dps-border, #374151);
-  border-radius: 4px;
-  color: var(--dps-text, #f3f4f6);
+  background-color: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  color: var(--dps-text);
   font-size: 13px;
   font-family: inherit;
   outline: none;
   box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .dps-input:focus,
 .dps-textarea:focus {
-  border-color: var(--dps-primary, #3b82f6);
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 25%, transparent);
+}
+
+.dps-input:disabled,
+.dps-textarea:disabled {
+  background-color: var(--dps-surface-3);
+  color: var(--dps-muted);
+  cursor: not-allowed;
+  opacity: 0.75;
 }
 
 .dps-input--sm {
@@ -1392,6 +1414,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  color: var(--dps-text);
   cursor: pointer;
   user-select: none;
 }
@@ -1401,6 +1424,6 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   justify-content: flex-end;
   gap: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--dps-border, #2d3748);
+  border-top: 1px solid var(--dps-border);
 }
 </style>

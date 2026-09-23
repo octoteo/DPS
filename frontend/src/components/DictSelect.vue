@@ -168,10 +168,10 @@ function handleChange(event: Event): void {
   width: 100%;
   min-height: 36px;
   padding: 6px 28px 6px 10px;
-  background-color: var(--dps-surface-1, #1e222b);
-  border: 1px solid var(--dps-border, #374151);
-  border-radius: 4px;
-  color: var(--dps-text, #f3f4f6);
+  background-color: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  color: var(--dps-text);
   font-size: 13px;
   font-family: inherit;
   outline: none;
@@ -179,19 +179,19 @@ function handleChange(event: Event): void {
     border-color 0.15s ease,
     box-shadow 0.15s ease;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2381796c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
 }
 
 .dict-select:focus {
-  border-color: var(--dps-primary, #3b82f6);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary, #3b82f6) 25%, transparent);
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 25%, transparent);
 }
 
 .dict-select:disabled {
-  background-color: var(--dps-surface-2, #111827);
-  color: var(--dps-muted, #6b7280);
+  background-color: var(--dps-surface-2);
+  color: var(--dps-muted);
   cursor: not-allowed;
   opacity: 0.75;
 }
@@ -200,7 +200,7 @@ function handleChange(event: Event): void {
   position: absolute;
   right: 28px;
   animation: dict-spin 1s linear infinite;
-  color: var(--dps-muted, #9ca3af);
+  color: var(--dps-muted);
   font-size: 14px;
   pointer-events: none;
 }
@@ -210,7 +210,7 @@ function handleChange(event: Event): void {
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: var(--dps-warning, #f59e0b);
+  color: var(--dps-warning);
 }
 
 .dict-select__alert-icon {
@@ -218,11 +218,11 @@ function handleChange(event: Event): void {
 }
 
 .dict-select-container--unknown .dict-select {
-  border-color: var(--dps-warning, #f59e0b);
+  border-color: var(--dps-warning);
 }
 
 .dict-option--disabled-selected {
-  color: var(--dps-warning, #f59e0b);
+  color: var(--dps-warning);
   font-style: italic;
 }
 

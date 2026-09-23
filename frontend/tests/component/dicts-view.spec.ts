@@ -6,6 +6,7 @@ import { appServicesKey as servicesKey } from '@/app/service-key'
 import DictsView from '@/modules/system/DictsView.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { useDictStore, setDictQueryPort } from '@/stores/dict.store'
@@ -140,19 +141,23 @@ function makeKindSnapshot(): DictSnapshotResponse {
   }
 }
 
-function servicesWith(query: Record<string, unknown>, commands: Record<string, unknown> = {}) {
+function servicesWith(
+  query: Record<string, unknown>,
+  commands: Record<string, unknown> = {},
+  submitMock = vi.fn().mockResolvedValue({
+    commandId: 'cmd-dict-1',
+    correlationId: 'corr-dict-1',
+    currentState: 'Accepted',
+    acceptedAt: timestamp,
+    version: 1,
+    duplicate: false,
+  }),
+) {
   return {
     query,
     auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
     commands: {
-      submit: vi.fn().mockResolvedValue({
-        commandId: 'cmd-dict-1',
-        correlationId: 'corr-dict-1',
-        currentState: 'Accepted',
-        acceptedAt: timestamp,
-        version: 1,
-        duplicate: false,
-      }),
+      submit: submitMock,
       get: vi.fn().mockResolvedValue({
         commandId: 'cmd-dict-1',
         commandType: 'DictType.Save',
@@ -423,5 +428,290 @@ describe('system dict domain components & store', () => {
     // 验证缓存已被刷新或标记更新
     await flushPromises()
     expect(store.snapshots['UnitOfMeasure']?.typeVersion).toBe(4)
+  })
+
+  it('DictsView supports creating, editing, and deleting dictionary types', async () => {
+    const customType: DictTypeResponse = {
+      code: 'DeviceVendor',
+      name: '设备厂商',
+      isClosed: false,
+      isSystem: false,
+      orderNo: 30,
+      typeInstanceId: 'inst-vendor-1',
+      remark: '自定义设备厂商',
+      version: 1,
+      updatedBy: 'admin',
+      updatedAt: timestamp,
+    }
+    const types = [makeDictType(), customType]
+    const mockQuery = {
+      dictTypes: vi.fn().mockResolvedValue({ items: types, page: 1, pageSize: 50, total: 2 }),
+      dictSnapshot: vi.fn().mockResolvedValue(makeUomSnapshot()),
+    }
+    setDictQueryPort(mockQuery as unknown as QueryPort)
+
+    const submitCommand = vi.fn().mockResolvedValue({
+      commandId: 'cmd-dict-1',
+      correlationId: 'corr-dict-1',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+      duplicate: false,
+    })
+    const mockServices = servicesWith(mockQuery, {}, submitCommand)
+    const wrapper = mount(DictsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [servicesKey as symbol]: mockServices,
+        },
+      },
+    })
+    await flushPromises()
+
+    // 1. 新增字典类型
+    const createTypeBtn = wrapper.findAll('button').find((b) => b.text().includes('新增字典类型'))
+    expect(createTypeBtn).toBeDefined()
+    await createTypeBtn?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.dps-modal__title').text()).toContain('新增字典类型')
+    const codeInput = wrapper.find('.dps-modal input[placeholder*="UnitOfMeasure"]')
+    const nameInput = wrapper.find('.dps-modal input[placeholder*="计量单位"]')
+    await codeInput.setValue('CustomStatus')
+    await nameInput.setValue('自定义状态')
+
+    await wrapper.find('.dps-modal form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictType.Save',
+      expect.objectContaining({
+        reason: '创建字典类型 [CustomStatus]',
+      }),
+      { targetStateEvidence: true },
+    )
+    expect(submitCommand.mock.calls[0]?.[1]).toMatchObject({
+      payload: {
+        code: 'CustomStatus',
+        name: '自定义状态',
+        isClosed: false,
+        typeInstanceId: null,
+      },
+    })
+
+    // 2. 编辑字典类型
+    const uomCard = wrapper.findAll('.dicts-type-card').find((c) => c.text().includes('计量单位'))
+    const editTypeBtn = uomCard?.findAll('button').find((b) => b.attributes('title') === '编辑类型')
+    expect(editTypeBtn).toBeDefined()
+    await editTypeBtn?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.dps-modal__title').text()).toContain('编辑字典类型')
+    const editNameInput = wrapper.find('.dps-modal input[placeholder*="计量单位"]')
+    await editNameInput.setValue('修改后计量单位')
+
+    await wrapper.find('.dps-modal form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictType.Save',
+      expect.objectContaining({
+        reason: '更新字典类型 [UnitOfMeasure]',
+        expectedVersion: 3,
+      }),
+      { targetStateEvidence: true },
+    )
+    expect(submitCommand.mock.calls[1]?.[1]).toMatchObject({
+      payload: {
+        code: 'UnitOfMeasure',
+        name: '修改后计量单位',
+        typeInstanceId: 'inst-uom-1',
+      },
+    })
+
+    // 3. 删除非系统内置字典类型
+    const vendorCard = wrapper.findAll('.dicts-type-card').find((c) => c.text().includes('设备厂商'))
+    const delTypeBtn = vendorCard?.findAll('button').find((b) => b.attributes('title') === '删除类型')
+    expect(delTypeBtn).toBeDefined()
+    await delTypeBtn?.trigger('click')
+    await flushPromises()
+
+    // 检查高危删除对话框打开，并确认
+    const confirmDialog = wrapper.findComponent(HighRiskConfirmDialog)
+    expect(confirmDialog.exists()).toBe(true)
+    expect(confirmDialog.props('open')).toBe(true)
+    expect(confirmDialog.props('title')).toContain('删除字典类型')
+
+    const confirmBtn = confirmDialog
+      .findAll('button')
+      .find((b) => b.text().includes('确认') || b.classes().some((c) => c.includes('danger')))
+    await confirmBtn?.trigger('click')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictType.Delete',
+      expect.objectContaining({
+        reason: '删除字典类型 [DeviceVendor]',
+        expectedVersion: 1,
+        payload: {
+          code: 'DeviceVendor',
+          typeInstanceId: 'inst-vendor-1',
+        },
+      }),
+      { targetStateEvidence: true },
+    )
+  })
+
+  it('DictsView supports creating, editing, toggling, and deleting dictionary items', async () => {
+    const types = [makeDictType()]
+    const mockQuery = {
+      dictTypes: vi.fn().mockResolvedValue({ items: types, page: 1, pageSize: 50, total: 1 }),
+      dictSnapshot: vi.fn().mockResolvedValue(makeUomSnapshot()),
+    }
+    setDictQueryPort(mockQuery as unknown as QueryPort)
+
+    const submitCommand = vi.fn().mockResolvedValue({
+      commandId: 'cmd-dict-1',
+      correlationId: 'corr-dict-1',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      version: 1,
+      duplicate: false,
+    })
+    const mockServices = servicesWith(mockQuery, {}, submitCommand)
+    const wrapper = mount(DictsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [servicesKey as symbol]: mockServices,
+        },
+      },
+    })
+    await flushPromises()
+
+    // 1. 新增字典数据项
+    const addDataBtn = wrapper.findAll('button').find((b) => b.text().includes('+ 新增数据项'))
+    expect(addDataBtn).toBeDefined()
+    await addDataBtn?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.dps-modal__title').text()).toContain('新增字典项')
+    const valInput = wrapper.find('.dps-modal input[placeholder*="kg 或 box"]')
+    const lblInput = wrapper.find('.dps-modal input[placeholder*="千克 或 箱"]')
+    await valInput.setValue('meter')
+    await lblInput.setValue('米')
+
+    await wrapper.find('.dps-modal form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictData.Save',
+      expect.objectContaining({
+        reason: '创建字典项 [UnitOfMeasure:meter]',
+      }),
+      { targetStateEvidence: true },
+    )
+    expect(submitCommand.mock.calls[0]?.[1]).toMatchObject({
+      payload: {
+        typeCode: 'UnitOfMeasure',
+        typeInstanceId: 'inst-uom-1',
+        value: 'meter',
+        label: '米',
+        id: null,
+      },
+    })
+
+    // 2. 编辑字典数据项 (kg)
+    const rows = wrapper.findAll('tbody tr')
+    const kgRow = rows.find((r) => r.text().includes('千克'))
+    expect(kgRow).toBeDefined()
+    const editItemBtn = kgRow?.findAll('button').find((b) => b.text().includes('编辑'))
+    expect(editItemBtn).toBeDefined()
+    await editItemBtn?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.dps-modal__title').text()).toContain('编辑字典项')
+    const editLblInput = wrapper.find('.dps-modal input[placeholder*="千克 或 箱"]')
+    await editLblInput.setValue('公斤')
+
+    await wrapper.find('.dps-modal form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictData.Save',
+      expect.objectContaining({
+        reason: '更新字典项 [UnitOfMeasure:kg]',
+        expectedVersion: 1,
+      }),
+      { targetStateEvidence: true },
+    )
+    expect(submitCommand.mock.calls[1]?.[1]).toMatchObject({
+      payload: {
+        id: 'data-uom-kg',
+        typeCode: 'UnitOfMeasure',
+        typeInstanceId: 'inst-uom-1',
+        value: 'kg',
+        label: '公斤',
+      },
+    })
+
+    // 3. 启用/停用字典数据项 (box 当前已停用，点击启用)
+    const boxRow = rows.find((r) => r.text().includes('箱'))
+    expect(boxRow).toBeDefined()
+    const toggleBtn = boxRow?.findAll('button').find((b) => b.text().includes('启用'))
+    expect(toggleBtn).toBeDefined()
+    await toggleBtn?.trigger('click')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictData.Save',
+      expect.objectContaining({
+        reason: '启用字典项 [box]',
+        expectedVersion: 2,
+      }),
+      { targetStateEvidence: true },
+    )
+    expect(submitCommand.mock.calls[2]?.[1]).toMatchObject({
+      payload: {
+        id: 'data-uom-box',
+        typeCode: 'UnitOfMeasure',
+        typeInstanceId: 'inst-uom-1',
+        value: 'box',
+        isEnabled: true,
+      },
+    })
+
+    // 4. 删除非核心字典数据项 (kg)
+    const delItemBtn = kgRow?.findAll('button').find((b) => b.text().includes('删除'))
+    expect(delItemBtn).toBeDefined()
+    await delItemBtn?.trigger('click')
+    await flushPromises()
+
+    const confirmDialog = wrapper.findComponent(HighRiskConfirmDialog)
+    expect(confirmDialog.exists()).toBe(true)
+    expect(confirmDialog.props('open')).toBe(true)
+    expect(confirmDialog.props('title')).toContain('删除字典项')
+
+    const confirmBtn = confirmDialog
+      .findAll('button')
+      .find((b) => b.text().includes('确认') || b.classes().some((c) => c.includes('danger')))
+    await confirmBtn?.trigger('click')
+    await flushPromises()
+
+    expect(submitCommand).toHaveBeenCalledWith(
+      'DictData.Delete',
+      expect.objectContaining({
+        reason: '删除字典项 [UnitOfMeasure:千克]',
+        expectedVersion: 1,
+        payload: {
+          id: 'data-uom-kg',
+          typeCode: 'UnitOfMeasure',
+          typeInstanceId: 'inst-uom-1',
+          value: 'kg',
+        },
+      }),
+      { targetStateEvidence: true },
+    )
   })
 })
