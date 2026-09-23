@@ -1,0 +1,43 @@
+#!/bin/sh
+# DPS Git Hook: commit-msg
+# 强制要求 Commit Message 包含简体中文描述，杜绝纯英文提交
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+COMMIT_MSG_FILE="$1"
+
+# 1. 优先使用 PowerShell 执行严格的 Unicode 中文正则检测（Windows / PowerShell 环境）
+if command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$SCRIPT_DIR/commit-msg.ps1" "$COMMIT_MSG_FILE"
+    exit $?
+elif command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -File "$SCRIPT_DIR/commit-msg.ps1" "$COMMIT_MSG_FILE"
+    exit $?
+fi
+
+# 2. 如果没有 PowerShell（如纯 Linux 环境），使用 Python 3 进行校验
+if command -v python3 >/dev/null 2>&1; then
+    python3 -c "
+import sys, re
+path = sys.argv[1]
+with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+    lines = [l.strip() for l in f if not l.strip().startswith('#') and l.strip()]
+if not lines:
+    sys.exit(0)
+subject = lines[0]
+if subject.startswith(('Merge ', 'Revert ', 'fixup!', 'squash!')):
+    sys.exit(0)
+full_text = '\n'.join(lines)
+if not re.search(r'[\u4e00-\u9fa5]', full_text):
+    sys.stderr.write('\n\033[31m================================================================================\033[0m\n')
+    sys.stderr.write('\033[31m[Git Hook 拒绝] 提交信息 (Commit Message) 必须包含简体中文描述！\033[0m\n')
+    sys.stderr.write('\033[31m================================================================================\033[0m\n')
+    sys.stderr.write(f'当前提交主题: {subject}\n\n')
+    sys.stderr.write('规范要求: 提交信息描述必须为简体中文，如: feat(dict): 增加系统字典管理与缓存支持\n')
+    sys.stderr.write('\033[31m================================================================================\033[0m\n\n')
+    sys.exit(1)
+" "$COMMIT_MSG_FILE"
+    exit $?
+fi
+
+# 3. 兜底允许通过（极简未知环境）
+exit 0

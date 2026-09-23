@@ -57,9 +57,10 @@ Push-Location $repositoryRoot
 try {
     Invoke-CheckedCommand 'dotnet' @('restore', 'backend/DPS.slnx', '--locked-mode')
     Invoke-CheckedCommand 'corepack' @("pnpm@$requiredPnpm", '--dir', $frontendRoot, 'install', '--frozen-lockfile')
+    Invoke-CheckedCommand 'git' @('config', 'core.hooksPath', '.githooks')
 }
 finally {
     Pop-Location
 }
 
-Write-Host 'Bootstrap complete: tool versions are valid and locked dependencies are restored.' -ForegroundColor Green
+Write-Host 'Bootstrap complete: tool versions are valid, dependencies restored, and git hooks configured.' -ForegroundColor Green
