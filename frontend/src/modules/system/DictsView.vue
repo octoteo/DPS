@@ -184,7 +184,13 @@ async function loadSnapshot(typeCode: string): Promise<void> {
   const gen = ++requestGeneration
   loadingSnapshot.value = true
   try {
-    await dictStore.loadSnapshot(typeCode, { force: true, port: services.query })
+    const snapshot = await dictStore.loadSnapshot(typeCode, { force: true, port: services.query })
+    if (snapshot && gen === requestGeneration) {
+      const typeItem = dictTypes.value.find((t) => t.code === typeCode)
+      if (typeItem && snapshot.typeVersion > typeItem.version) {
+        typeItem.version = snapshot.typeVersion
+      }
+    }
   } catch {
     if (gen === requestGeneration) {
       rawQueryError.value = { key: 'system.queryFailed' }
@@ -209,16 +215,29 @@ function openCreateType(): void {
   typeDialog.form.remark = ''
 }
 
-function openEditType(type: DictTypeResponse): void {
+async function openEditType(type: DictTypeResponse): Promise<void> {
+  try {
+    await loadTypes()
+  } catch {
+    // 静默降级使用现有
+  }
+  const freshType = dictTypes.value.find((t) => t.code === type.code) ?? type
+  const snapshot = dictStore.snapshots[type.code]
+  const effectiveVersion = Math.max(
+    type.version,
+    freshType.version,
+    snapshot?.typeVersion ?? 0,
+  )
+
   typeDialog.open = true
   typeDialog.isEdit = true
-  typeDialog.version = type.version
-  typeDialog.typeInstanceId = type.typeInstanceId
-  typeDialog.form.code = type.code
-  typeDialog.form.name = type.name
-  typeDialog.form.isClosed = type.isClosed
-  typeDialog.form.orderNo = type.orderNo
-  typeDialog.form.remark = type.remark ?? ''
+  typeDialog.version = effectiveVersion
+  typeDialog.typeInstanceId = freshType.typeInstanceId
+  typeDialog.form.code = freshType.code
+  typeDialog.form.name = freshType.name
+  typeDialog.form.isClosed = freshType.isClosed
+  typeDialog.form.orderNo = freshType.orderNo
+  typeDialog.form.remark = freshType.remark ?? ''
 }
 
 async function submitTypeForm(): Promise<void> {
@@ -251,17 +270,30 @@ async function submitTypeForm(): Promise<void> {
   )
 }
 
-function promptDeleteType(type: DictTypeResponse): void {
+async function promptDeleteType(type: DictTypeResponse): Promise<void> {
   if (type.isSystem) return
+  try {
+    await loadTypes()
+  } catch {
+    // 静默降级使用现有
+  }
+  const freshType = dictTypes.value.find((t) => t.code === type.code) ?? type
+  const snapshot = dictStore.snapshots[type.code]
+  const effectiveVersion = Math.max(
+    type.version,
+    freshType.version,
+    snapshot?.typeVersion ?? 0,
+  )
+
   deleteConfirm.mode = 'type'
   deleteConfirm.title = '删除字典类型'
-  deleteConfirm.target = `字典类型【${type.name} (${type.code})】`
-  deleteConfirm.currentState = `版本 v${String(type.version)}`
+  deleteConfirm.target = `字典类型【${freshType.name} (${freshType.code})】`
+  deleteConfirm.currentState = `版本 v${String(effectiveVersion)}`
   deleteConfirm.impact = '将永久物理删除该字典类型及其包含的所有明细项，不可恢复'
-  deleteConfirm.targetTypeCode = type.code
-  deleteConfirm.targetTypeInstanceId = type.typeInstanceId
-  deleteConfirm.targetTypeVersion = type.version
-  deleteConfirm.defaultReason = `删除字典类型 [${type.code}]`
+  deleteConfirm.targetTypeCode = freshType.code
+  deleteConfirm.targetTypeInstanceId = freshType.typeInstanceId
+  deleteConfirm.targetTypeVersion = effectiveVersion
+  deleteConfirm.defaultReason = `删除字典类型 [${freshType.code}]`
   deleteConfirm.open = true
 }
 
@@ -291,6 +323,13 @@ function openEditData(item: DictDataResponse): void {
   dataDialog.form.remark = item.remark ?? ''
 }
 
+async function refreshAfterDataChange(typeCode: string): Promise<void> {
+  await Promise.all([
+    loadSnapshot(typeCode),
+    loadTypes(),
+  ])
+}
+
 async function submitDataForm(): Promise<void> {
   if (!selectedType.value) return
   const isEdit = dataDialog.isEdit
@@ -316,7 +355,7 @@ async function submitDataForm(): Promise<void> {
       ...(isEdit ? { expectedVersion: dataDialog.version } : {}),
     },
     async () => {
-      await loadSnapshot(payload.typeCode)
+      await refreshAfterDataChange(payload.typeCode)
     },
   )
 }
@@ -344,7 +383,7 @@ async function toggleDataEnabled(item: DictDataResponse): Promise<void> {
       expectedVersion: item.version,
     },
     async () => {
-      if (selectedType.value) await loadSnapshot(selectedType.value.code)
+      if (selectedType.value) await refreshAfterDataChange(selectedType.value.code)
     },
   )
 }
@@ -403,7 +442,7 @@ async function handleConfirmDelete(confirmedReason?: string): Promise<void> {
         expectedVersion: deleteConfirm.targetItemVersion,
       },
       async () => {
-        await loadSnapshot(typeCode)
+        await refreshAfterDataChange(typeCode)
       },
     )
   }
@@ -456,6 +495,15 @@ async function runCommand(
     command.value = terminal
     if (terminal.state !== 'Completed') {
       rawCommandError.value = { kind: 'terminal', command: terminal }
+      if (
+        terminal.failureCode?.includes('VersionConflict') ||
+        terminal.failureDetail?.includes('version')
+      ) {
+        void loadTypes()
+        if (selectedTypeCode.value) {
+          void loadSnapshot(selectedTypeCode.value)
+        }
+      }
       return
     }
 
@@ -477,6 +525,16 @@ async function runCommand(
 
       if (isDefinitiveRejection) {
         rawCommandError.value = { kind: 'exception', commandType, cause }
+        if (
+          cause instanceof ApplicationError &&
+          (cause.problem.code.includes('VersionConflict') ||
+            cause.problem.detail.includes('version'))
+        ) {
+          void loadTypes()
+          if (selectedTypeCode.value) {
+            void loadSnapshot(selectedTypeCode.value)
+          }
+        }
       } else {
         command.value = {
           commandId: trackingCommandId,
