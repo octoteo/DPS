@@ -52,7 +52,8 @@ const typeDeleteGate = useCommandGate('DictType.Delete', { targetStateEvidence: 
 const dataSaveGate = useCommandGate('DictData.Save', { targetStateEvidence: true })
 const dataDeleteGate = useCommandGate('DictData.Delete', { targetStateEvidence: true })
 
-let requestGeneration = 0
+let typesGeneration = 0
+let snapshotGeneration = 0
 let commandGeneration = 0
 
 // 对话框状态
@@ -144,7 +145,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  requestGeneration += 1
+  typesGeneration += 1
+  snapshotGeneration += 1
   commandGeneration += 1
 })
 
@@ -167,36 +169,36 @@ async function initialize(): Promise<void> {
 }
 
 async function loadTypes(): Promise<void> {
-  const gen = ++requestGeneration
+  const gen = ++typesGeneration
   try {
     const res = await services.query.dictTypes()
-    if (gen !== requestGeneration) return
+    if (gen !== typesGeneration) return
     dictTypes.value = res.items
     rawQueryError.value = null
   } catch {
-    if (gen === requestGeneration) {
+    if (gen === typesGeneration) {
       rawQueryError.value = { key: 'system.queryFailed' }
     }
   }
 }
 
 async function loadSnapshot(typeCode: string): Promise<void> {
-  const gen = ++requestGeneration
+  const gen = ++snapshotGeneration
   loadingSnapshot.value = true
   try {
     const snapshot = await dictStore.loadSnapshot(typeCode, { force: true, port: services.query })
-    if (snapshot && gen === requestGeneration) {
+    if (snapshot && gen === snapshotGeneration) {
       const typeItem = dictTypes.value.find((t) => t.code === typeCode)
       if (typeItem && snapshot.typeVersion > typeItem.version) {
         typeItem.version = snapshot.typeVersion
       }
     }
   } catch {
-    if (gen === requestGeneration) {
+    if (gen === snapshotGeneration) {
       rawQueryError.value = { key: 'system.queryFailed' }
     }
   } finally {
-    if (gen === requestGeneration) {
+    if (gen === snapshotGeneration) {
       loadingSnapshot.value = false
     }
   }
@@ -738,86 +740,88 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
                 </tr>
               </thead>
               <tbody>
-                <tr v-if="loadingSnapshot">
+                <tr v-if="loadingSnapshot && filteredItems.length === 0">
                   <td colspan="7" class="dicts-table__empty">加载明细数据中…</td>
                 </tr>
                 <tr v-else-if="filteredItems.length === 0">
                   <td colspan="7" class="dicts-table__empty">暂无字典明细数据</td>
                 </tr>
-                <tr v-for="item in filteredItems" :key="item.id">
-                  <td class="dicts-table__order">{{ item.orderNo }}</td>
-                  <td class="dicts-table__code font-mono">{{ item.value }}</td>
-                  <td class="dicts-table__label font-medium">{{ item.label }}</td>
-                  <td>
-                    <DictTag :type-code="selectedType.code" :value="item.value" />
-                  </td>
-                  <td>
-                    <span
-                      v-if="item.isCore"
-                      class="dicts-pill dicts-pill--core"
-                      title="核心项：禁止停用和删除"
-                      >核心</span
-                    >
-                    <span v-else class="dicts-muted-text">-</span>
-                  </td>
-                  <td>
-                    <span
-                      class="dicts-status"
-                      :class="item.isEnabled ? 'dicts-status--enabled' : 'dicts-status--disabled'"
-                    >
-                      {{ item.isEnabled ? '已启用' : '已停用' }}
-                    </span>
-                  </td>
-                  <td style="text-align: right">
-                    <div class="dicts-row-actions">
-                      <button
-                        type="button"
-                        class="dicts-link-btn"
-                        :disabled="!dataSaveGate.allowed || submitting"
-                        @click="openEditData(item)"
+                <template v-else>
+                  <tr v-for="item in filteredItems" :key="item.id">
+                    <td class="dicts-table__order">{{ item.orderNo }}</td>
+                    <td class="dicts-table__code font-mono">{{ item.value }}</td>
+                    <td class="dicts-table__label font-medium">{{ item.label }}</td>
+                    <td>
+                      <DictTag :type-code="selectedType.code" :value="item.value" />
+                    </td>
+                    <td>
+                      <span
+                        v-if="item.isCore"
+                        class="dicts-pill dicts-pill--core"
+                        title="核心项：禁止停用和删除"
+                        >核心</span
                       >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        class="dicts-link-btn"
-                        :class="item.isEnabled ? 'dicts-link-btn--warning' : 'dicts-link-btn--success'"
-                        :title="
-                          item.isCore && item.isEnabled
-                            ? '系统核心项禁止停用'
-                            : item.isEnabled
-                              ? '停用此项'
-                              : '启用此项'
-                        "
-                        :disabled="
-                          Boolean((item.isCore && item.isEnabled) || !dataSaveGate.allowed || submitting)
-                        "
-                        @click="toggleDataEnabled(item)"
+                      <span v-else class="dicts-muted-text">-</span>
+                    </td>
+                    <td>
+                      <span
+                        class="dicts-status"
+                        :class="item.isEnabled ? 'dicts-status--enabled' : 'dicts-status--disabled'"
                       >
-                        {{ item.isEnabled ? '停用' : '启用' }}
-                      </button>
-                      <button
-                        type="button"
-                        class="dicts-link-btn dicts-link-btn--danger"
-                        :title="
-                          selectedType.isClosed
-                            ? '封闭枚举禁止删除明细'
-                            : item.isCore
-                              ? '核心项禁止删除'
-                              : '删除明细'
-                        "
-                        :disabled="
-                          Boolean(
-                            selectedType.isClosed || item.isCore || !dataDeleteGate.allowed || submitting,
-                          )
-                        "
-                        @click="promptDeleteData(item)"
-                      >
-                        删除
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                        {{ item.isEnabled ? '已启用' : '已停用' }}
+                      </span>
+                    </td>
+                    <td style="text-align: right">
+                      <div class="dicts-row-actions">
+                        <button
+                          type="button"
+                          class="dicts-link-btn"
+                          :disabled="!dataSaveGate.allowed || submitting"
+                          @click="openEditData(item)"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          class="dicts-link-btn"
+                          :class="item.isEnabled ? 'dicts-link-btn--warning' : 'dicts-link-btn--success'"
+                          :title="
+                            item.isCore && item.isEnabled
+                              ? '系统核心项禁止停用'
+                              : item.isEnabled
+                                ? '停用此项'
+                                : '启用此项'
+                          "
+                          :disabled="
+                            Boolean((item.isCore && item.isEnabled) || !dataSaveGate.allowed || submitting)
+                          "
+                          @click="toggleDataEnabled(item)"
+                        >
+                          {{ item.isEnabled ? '停用' : '启用' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="dicts-link-btn dicts-link-btn--danger"
+                          :title="
+                            selectedType.isClosed
+                              ? '封闭枚举禁止删除明细'
+                              : item.isCore
+                                ? '核心项禁止删除'
+                                : '删除明细'
+                          "
+                          :disabled="
+                            Boolean(
+                              selectedType.isClosed || item.isCore || !dataDeleteGate.allowed || submitting,
+                            )
+                          "
+                          @click="promptDeleteData(item)"
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>
