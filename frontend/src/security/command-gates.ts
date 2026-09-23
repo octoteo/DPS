@@ -462,7 +462,7 @@ const COMMAND_POLICY_DEFINITIONS = {
   ),
   'DictType.Save': command(
     PERMISSIONS.systemConfigure,
-    'High',
+    'Elevated',
     'Active',
     ALL_MODES,
     MANUAL_ENGINEERING_STATES,
@@ -470,6 +470,7 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresOperationalReady: false,
       requiresExpectedVersion: false,
       requiresTargetStateEvidence: true,
+      requiresReason: true,
     },
   ),
   'DictType.Delete': command(
@@ -486,7 +487,7 @@ const COMMAND_POLICY_DEFINITIONS = {
   ),
   'DictData.Save': command(
     PERMISSIONS.systemConfigure,
-    'High',
+    'Elevated',
     'Active',
     ALL_MODES,
     MANUAL_ENGINEERING_STATES,
@@ -494,6 +495,7 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresOperationalReady: false,
       requiresExpectedVersion: false,
       requiresTargetStateEvidence: true,
+      requiresReason: true,
     },
   ),
   'DictData.Delete': command(

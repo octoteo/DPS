@@ -11,6 +11,12 @@ internal sealed class RecentReauthenticationHandler(TimeProvider timeProvider)
         AuthorizationHandlerContext context,
         RecentReauthenticationRequirement requirement)
     {
+        if (DpsPolicies.IsSuperAdmin(context.User))
+        {
+            context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+
         var validUntil = DpsPolicies.ReadReauthentication(context.User);
         if (DpsPolicies.HasCompletedFirstPasswordChange(context.User) &&
             DpsPolicies.IsWorkstationUnlocked(context.User) &&

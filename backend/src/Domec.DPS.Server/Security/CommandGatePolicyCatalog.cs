@@ -379,8 +379,8 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
             [CommandTypes.DictTypeSave] = new(
                 CommandTypes.DictTypeSave,
                 Permissions.SystemConfigure,
-                CommandRiskLevel.High,
-                RequiresRecentReauthentication: true,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
                 RequiresReason: true,
                 RequiresExpectedVersion: false,
                 RequiresServiceReady: true,
@@ -405,8 +405,8 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
             [CommandTypes.DictDataSave] = new(
                 CommandTypes.DictDataSave,
                 Permissions.SystemConfigure,
-                CommandRiskLevel.High,
-                RequiresRecentReauthentication: true,
+                CommandRiskLevel.Elevated,
+                RequiresRecentReauthentication: false,
                 RequiresReason: true,
                 RequiresExpectedVersion: false,
                 RequiresServiceReady: true,

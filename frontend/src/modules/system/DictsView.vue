@@ -98,6 +98,7 @@ interface DeleteConfirmState {
   targetItemVersion: number
   targetItemLabel: string
   targetItemValue: string
+  defaultReason: string
 }
 
 const deleteConfirm = reactive<DeleteConfirmState>({
@@ -114,6 +115,7 @@ const deleteConfirm = reactive<DeleteConfirmState>({
   targetItemVersion: 1,
   targetItemLabel: '',
   targetItemValue: '',
+  defaultReason: '',
 })
 
 // 计算属性
@@ -259,6 +261,7 @@ function promptDeleteType(type: DictTypeResponse): void {
   deleteConfirm.targetTypeCode = type.code
   deleteConfirm.targetTypeInstanceId = type.typeInstanceId
   deleteConfirm.targetTypeVersion = type.version
+  deleteConfirm.defaultReason = `删除字典类型 [${type.code}]`
   deleteConfirm.open = true
 }
 
@@ -359,10 +362,11 @@ function promptDeleteData(item: DictDataResponse): void {
   deleteConfirm.targetItemValue = item.value
   deleteConfirm.targetTypeCode = selectedType.value?.code ?? ''
   deleteConfirm.targetTypeInstanceId = selectedType.value?.typeInstanceId ?? ''
+  deleteConfirm.defaultReason = `删除字典项 [${selectedType.value?.code ?? ''}:${item.label}]`
   deleteConfirm.open = true
 }
 
-async function handleConfirmDelete(): Promise<void> {
+async function handleConfirmDelete(confirmedReason?: string): Promise<void> {
   deleteConfirm.open = false
   if (deleteConfirm.mode === 'type') {
     const typeCode = deleteConfirm.targetTypeCode
@@ -373,7 +377,7 @@ async function handleConfirmDelete(): Promise<void> {
         typeInstanceId: deleteConfirm.targetTypeInstanceId,
       },
       {
-        reason: `删除字典类型 [${typeCode}]`,
+        reason: confirmedReason || `删除字典类型 [${typeCode}]`,
         expectedVersion: deleteConfirm.targetTypeVersion,
       },
       async () => {
@@ -395,7 +399,7 @@ async function handleConfirmDelete(): Promise<void> {
         value: deleteConfirm.targetItemValue,
       },
       {
-        reason: `删除字典项 [${typeCode}:${deleteConfirm.targetItemLabel}]`,
+        reason: confirmedReason || `删除字典项 [${typeCode}:${deleteConfirm.targetItemLabel}]`,
         expectedVersion: deleteConfirm.targetItemVersion,
       },
       async () => {
@@ -903,6 +907,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
       :target="deleteConfirm.target"
       :current-state="deleteConfirm.currentState"
       :impact="deleteConfirm.impact"
+      :default-reason="deleteConfirm.defaultReason"
+      requires-reason
+      requires-reauthentication
       @confirm="handleConfirmDelete"
       @close="deleteConfirm.open = false"
     />
