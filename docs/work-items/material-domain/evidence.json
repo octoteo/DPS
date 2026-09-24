@@ -1,0 +1,92 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "material-domain",
+    "testedCommit":  "2dac77901f4bfc66cef82336f9a4bb977125f94f",
+    "capturedAtUtc":  "2026-09-24T02:22:40.8621751Z",
+    "cleanWorktree":  true,
+    "profile":  "Full",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-backend.ps1 Full",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 2.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "documents",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-docs.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "contracts",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-contracts.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "architecture",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "migration",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "system",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-system.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "secrets",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-secrets.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    },
+                    {
+                        "lane":  "tbc-engineering",
+                        "status":  "PASS",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-tbc.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                    }
+                ]
+}
