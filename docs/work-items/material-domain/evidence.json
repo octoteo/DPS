@@ -2,8 +2,8 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "material-domain",
-    "testedCommit":  "2dac77901f4bfc66cef82336f9a4bb977125f94f",
-    "capturedAtUtc":  "2026-09-24T02:22:40.8621751Z",
+    "testedCommit":  "0379d882037d9542d885a3575f59806a2ee5c08b",
+    "capturedAtUtc":  "2026-09-24T03:44:41.0411005Z",
     "cleanWorktree":  true,
     "profile":  "Full",
     "overallStatus":  "PASS",
@@ -14,7 +14,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "backend",
@@ -22,15 +22,15 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-backend.ps1 Full",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "frontend",
                         "status":  "PASS",
-                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 2.1.0-candidate",
+                        "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 3.0.0-candidate",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "documents",
@@ -38,7 +38,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-docs.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "contracts",
@@ -46,7 +46,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-contracts.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "architecture",
@@ -54,7 +54,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "migration",
@@ -62,7 +62,7 @@
                         "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "system",
@@ -70,7 +70,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\verify-system.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "secrets",
@@ -78,7 +78,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-secrets.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     },
                     {
                         "lane":  "tbc-engineering",
@@ -86,7 +86,7 @@
                         "command":  "C:\\Users\\Administrator\\.paseo\\worktrees\\2w7l4zl7\\rural-flamingo\\eng\\check-tbc.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/material-domain-20260924T021419Z/verify.log"
+                        "logPath":  "artifacts/evidence/material-domain-20260924T033454Z/verify.log"
                     }
                 ]
 }
