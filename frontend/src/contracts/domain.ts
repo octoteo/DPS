@@ -5,9 +5,13 @@ export type MaterialKind = 'FinishedGoods' | 'Packaging'
 export interface Material extends VersionedEntity {
   code: string
   name: string
+  spec?: string | null | undefined
   kind: MaterialKind
   status: 'Active' | 'Inactive' | 'NeedsMapping'
   dimensionsMm: { length: number; width: number; height: number } | null
+  lengthMm?: number | null | undefined
+  widthMm?: number | null | undefined
+  heightMm?: number | null | undefined
   unitOfMeasure: string
   barcode: string | null
   gtin: string | null
@@ -30,6 +34,7 @@ export interface MaterialSavePayload {
   materialId: string | null
   code: string
   name: string
+  spec?: string | null | undefined
   kind: MaterialKind
   status: Material['status']
   lengthMm: number | null
@@ -41,6 +46,35 @@ export interface MaterialSavePayload {
   tareWeightKg: number | null
   enabledForPalletizing: boolean
   notes: string | null
+}
+
+export interface MaterialDeletePayload {
+  materialId: string
+}
+
+export interface MaterialRecipeUsage {
+  recipeVersionId: string
+  recipeId: string
+  recipeCode: string
+  recipeName: string
+  revision: number
+  lifecycle: string
+  version: number
+}
+
+export interface MaterialRecipeUsagePage {
+  items: MaterialRecipeUsage[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface MaterialDetail {
+  material: Material
+  recipeUsageCount: number
+  recentRecipeUsages: MaterialRecipeUsage[]
+  productionBatchCount: number
+  palletCycleCount: number
 }
 
 export type CapabilityScope = 'Mechanical' | 'Operational'

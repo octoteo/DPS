@@ -16,4 +16,5 @@ public sealed record MaterialSaveIntent(
     string? Gtin,
     decimal? TareWeightKg,
     bool EnabledForPalletizing,
-    string? Notes);
+    string? Notes,
+    string? Spec = null);

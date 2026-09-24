@@ -31,6 +31,12 @@ watch(
 )
 
 const packaging = computed(() => form.kind === 'Packaging')
+const isEditing = computed(() => Boolean(props.material))
+const isCodeImmutable = computed(() =>
+  Boolean(props.material && (props.material.status === 'Active' || props.material.status === 'Inactive')),
+)
+const canRollbackToDraft = computed(() => !props.material || props.material.status === 'NeedsMapping')
+
 const validation = computed(() => {
   if (!form.code.trim()) return '物料编码不能为空。'
   if (!form.name.trim()) return '物料名称不能为空。'
@@ -47,19 +53,20 @@ function submit(): void {
   if (validation.value || props.busy) return
   emit('save', {
     materialId: form.materialId,
-    code: form.code,
-    name: form.name,
+    code: form.code.trim(),
+    name: form.name.trim(),
+    spec: form.spec ? form.spec.trim() : null,
     kind: form.kind,
     status: form.status,
     lengthMm: form.lengthMm,
     widthMm: form.widthMm,
     heightMm: form.heightMm,
-    unitOfMeasure: form.unitOfMeasure,
-    barcode: form.barcode,
-    gtin: form.gtin,
-    tareWeightKg: form.tareWeightKg,
+    unitOfMeasure: form.unitOfMeasure.trim(),
+    barcode: form.barcode?.trim() || null,
+    gtin: form.gtin?.trim() || null,
+    tareWeightKg: form.kind === 'Packaging' ? form.tareWeightKg : null,
     enabledForPalletizing: form.enabledForPalletizing,
-    notes: form.notes,
+    notes: form.notes?.trim() || null,
   })
 }
 
@@ -68,8 +75,9 @@ function empty(): MaterialSavePayload {
     materialId: null,
     code: '',
     name: '',
+    spec: null,
     kind: 'FinishedGoods',
-    status: 'Active',
+    status: 'NeedsMapping',
     lengthMm: null,
     widthMm: null,
     heightMm: null,
@@ -87,11 +95,12 @@ function fromMaterial(material: Material): MaterialSavePayload {
     materialId: material.id,
     code: material.code,
     name: material.name,
+    spec: material.spec ?? null,
     kind: material.kind,
     status: material.status,
-    lengthMm: material.dimensionsMm?.length ?? null,
-    widthMm: material.dimensionsMm?.width ?? null,
-    heightMm: material.dimensionsMm?.height ?? null,
+    lengthMm: material.dimensionsMm?.length ?? material.lengthMm ?? null,
+    widthMm: material.dimensionsMm?.width ?? material.widthMm ?? null,
+    heightMm: material.dimensionsMm?.height ?? material.heightMm ?? null,
     unitOfMeasure: material.unitOfMeasure,
     barcode: material.barcode,
     gtin: material.gtin,
@@ -113,11 +122,23 @@ function fromMaterial(material: Material): MaterialSavePayload {
         <StatusTag tone="info" :label="material ? `Version ${String(material.version)}` : 'Create'" />
       </header>
       <div class="editor-body">
-        <label><span>物料编码</span><input v-model="form.code" maxlength="64" autocomplete="off" /></label>
+        <label
+          ><span>物料编码</span
+          ><input
+            v-model="form.code"
+            maxlength="64"
+            autocomplete="off"
+            :disabled="isCodeImmutable"
+            :title="isCodeImmutable ? '在役或停用物料编码不可修改' : undefined"
+        /></label>
         <label><span>物料名称</span><input v-model="form.name" maxlength="128" autocomplete="off" /></label>
         <label
+          ><span>规格型号</span
+          ><input v-model="form.spec" maxlength="128" autocomplete="off" placeholder="选填，如 500ml*24"
+        /></label>
+        <label
           ><span>业务类型</span
-          ><select v-model="form.kind">
+          ><select v-model="form.kind" :disabled="isEditing">
             <option value="FinishedGoods">FinishedGoods</option>
             <option value="Packaging">Packaging</option>
           </select></label
@@ -125,9 +146,9 @@ function fromMaterial(material: Material): MaterialSavePayload {
         <label
           ><span>状态</span
           ><select v-model="form.status">
+            <option v-if="canRollbackToDraft" value="NeedsMapping">NeedsMapping</option>
             <option value="Active">Active</option>
             <option value="Inactive">Inactive</option>
-            <option value="NeedsMapping">NeedsMapping</option>
           </select></label
         >
         <label><span>计量单位</span><input v-model="form.unitOfMeasure" maxlength="16" /></label>

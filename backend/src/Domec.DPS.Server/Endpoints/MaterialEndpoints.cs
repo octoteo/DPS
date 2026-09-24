@@ -18,6 +18,23 @@ internal static class MaterialEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.MaterialRead);
+
+        endpoints.MapGet("/api/v1/materials/{id:guid}", GetDetailAsync)
+            .WithTags("Materials")
+            .Produces<MaterialDetailResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.MaterialRead);
+
+        endpoints.MapGet("/api/v1/materials/{id:guid}/recipe-usages", GetRecipeUsagesAsync)
+            .WithTags("Materials")
+            .Produces<MaterialRecipeUsagePageResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.MaterialRead);
+
         return endpoints;
     }
 
@@ -48,6 +65,74 @@ internal static class MaterialEndpoints
             result.Page, result.PageSize, result.Total));
     }
 
+    private static async Task<IResult> GetDetailAsync(
+        Guid id,
+        IMaterialRepository repository,
+        ICapabilityRepository capabilityRepository,
+        CancellationToken cancellationToken)
+    {
+        var material = await repository.FindAsync(id, cancellationToken).ConfigureAwait(false);
+        if (material is null) return Results.NotFound();
+
+        var operational = await capabilityRepository.FindActiveAsync(
+            CapabilityScope.Operational,
+            cancellationToken).ConfigureAwait(false);
+        var materialResponse = Map(material, operational);
+
+        var recipeUsageCount = await repository.CountRecipeReferencesAsync(id, cancellationToken).ConfigureAwait(false);
+        var recentUsagesPage = await repository.ReadRecipeUsagesPageAsync(id, 1, 5, cancellationToken).ConfigureAwait(false);
+        var recentUsages = recentUsagesPage.Items.Select(x => new MaterialRecipeUsageResponse(
+            x.RecipeVersionId,
+            x.RecipeId,
+            x.RecipeCode,
+            x.RecipeName,
+            x.Revision,
+            x.Lifecycle,
+            x.Version)).ToArray();
+
+        var batchCount = await repository.CountBatchReferencesAsync(id, cancellationToken).ConfigureAwait(false);
+        var palletCycleCount = await repository.CountPalletCycleReferencesAsync(id, cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(new MaterialDetailResponse(
+            materialResponse,
+            recipeUsageCount,
+            recentUsages,
+            batchCount,
+            palletCycleCount));
+    }
+
+    private static async Task<IResult> GetRecipeUsagesAsync(
+        Guid id,
+        int? page,
+        int? pageSize,
+        IMaterialRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var material = await repository.FindAsync(id, cancellationToken).ConfigureAwait(false);
+        if (material is null) return Results.NotFound();
+
+        var requestedPage = Math.Max(1, page ?? 1);
+        var requestedPageSize = Math.Clamp(pageSize ?? 20, 1, 100);
+
+        var result = await repository.ReadRecipeUsagesPageAsync(
+            id, requestedPage, requestedPageSize, cancellationToken).ConfigureAwait(false);
+
+        var items = result.Items.Select(x => new MaterialRecipeUsageResponse(
+            x.RecipeVersionId,
+            x.RecipeId,
+            x.RecipeCode,
+            x.RecipeName,
+            x.Revision,
+            x.Lifecycle,
+            x.Version)).ToArray();
+
+        return Results.Ok(new MaterialRecipeUsagePageResponse(
+            items,
+            result.Page,
+            result.PageSize,
+            result.Total));
+    }
+
     private static T? ParseEnum<T>(string? value, string field, Dictionary<string, string[]> errors)
         where T : struct, Enum
     {
@@ -67,7 +152,11 @@ internal static class MaterialEndpoints
             material.LengthMm.Value, material.WidthMm!.Value, material.HeightMm!.Value),
         material.UnitOfMeasure, material.Barcode, material.Gtin, material.TareWeightKg,
         material.EnabledForPalletizing, Eligibility(material, operational), material.Notes,
-        material.CreatedAt, material.UpdatedAt);
+        material.CreatedAt, material.UpdatedAt,
+        material.Spec,
+        material.LengthMm,
+        material.WidthMm,
+        material.HeightMm);
 
     private static MaterialPalletizingEligibilityResponse Eligibility(
         DomainMaterial material,

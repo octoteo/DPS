@@ -68,8 +68,8 @@ export const useRuntimeStore = defineStore('runtime', {
       if (
         bootstrap.serverReleaseId !== __HMI_RELEASE_ID__ ||
         bootstrap.hmiReleaseId !== __HMI_RELEASE_ID__ ||
-        bootstrap.apiContractVersion !== __CONTRACT_VERSION__ ||
-        bootstrap.realtimeContractVersion !== __CONTRACT_VERSION__
+        bootstrap.apiContractVersion !== __API_CONTRACT_VERSION__ ||
+        bootstrap.realtimeContractVersion !== __REALTIME_CONTRACT_VERSION__
       ) {
         this.clientState = 'VersionMismatch'
         this.resyncReason = 'ReleaseId 或 ContractVersion 不兼容'

@@ -225,11 +225,7 @@ async function openEditType(type: DictTypeResponse): Promise<void> {
   }
   const freshType = dictTypes.value.find((t) => t.code === type.code) ?? type
   const snapshot = dictStore.snapshots[type.code]
-  const effectiveVersion = Math.max(
-    type.version,
-    freshType.version,
-    snapshot?.typeVersion ?? 0,
-  )
+  const effectiveVersion = Math.max(type.version, freshType.version, snapshot?.typeVersion ?? 0)
 
   typeDialog.open = true
   typeDialog.isEdit = true
@@ -281,11 +277,7 @@ async function promptDeleteType(type: DictTypeResponse): Promise<void> {
   }
   const freshType = dictTypes.value.find((t) => t.code === type.code) ?? type
   const snapshot = dictStore.snapshots[type.code]
-  const effectiveVersion = Math.max(
-    type.version,
-    freshType.version,
-    snapshot?.typeVersion ?? 0,
-  )
+  const effectiveVersion = Math.max(type.version, freshType.version, snapshot?.typeVersion ?? 0)
 
   deleteConfirm.mode = 'type'
   deleteConfirm.title = '删除字典类型'
@@ -326,10 +318,7 @@ function openEditData(item: DictDataResponse): void {
 }
 
 async function refreshAfterDataChange(typeCode: string): Promise<void> {
-  await Promise.all([
-    loadSnapshot(typeCode),
-    loadTypes(),
-  ])
+  await Promise.all([loadSnapshot(typeCode), loadTypes()])
 }
 
 async function submitDataForm(): Promise<void> {
@@ -497,10 +486,7 @@ async function runCommand(
     command.value = terminal
     if (terminal.state !== 'Completed') {
       rawCommandError.value = { kind: 'terminal', command: terminal }
-      if (
-        terminal.failureCode?.includes('VersionConflict') ||
-        terminal.failureDetail?.includes('version')
-      ) {
+      if (terminal.failureCode?.includes('VersionConflict') || terminal.failureDetail?.includes('version')) {
         void loadTypes()
         if (selectedTypeCode.value) {
           void loadSnapshot(selectedTypeCode.value)
@@ -529,8 +515,7 @@ async function runCommand(
         rawCommandError.value = { kind: 'exception', commandType, cause }
         if (
           cause instanceof ApplicationError &&
-          (cause.problem.code.includes('VersionConflict') ||
-            cause.problem.detail.includes('version'))
+          (cause.problem.code.includes('VersionConflict') || cause.problem.detail.includes('version'))
         ) {
           void loadTypes()
           if (selectedTypeCode.value) {
@@ -1134,7 +1119,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   border-radius: var(--dps-radius, 3px);
   color: var(--dps-muted);
   opacity: 0.75;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .dicts-icon-btn:disabled {
@@ -1441,7 +1428,9 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   font-family: inherit;
   outline: none;
   box-sizing: border-box;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .dps-input:focus,

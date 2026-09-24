@@ -103,6 +103,7 @@ public static class DependencyInjection
     public static IServiceCollection AddDpsMaterialRuntime(this IServiceCollection services)
     {
         services.AddSingleton<ICommandExecutor, MaterialSaveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, MaterialDeleteCommandExecutor>();
         return services;
     }
 

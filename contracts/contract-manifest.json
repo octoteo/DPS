@@ -13,7 +13,7 @@
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
-    "contractVersion": "2.1.0-candidate",
+    "contractVersion": "3.0.0-candidate",
     "generatedOpenApi": "generated/openapi.json"
   },
   "realtime": {

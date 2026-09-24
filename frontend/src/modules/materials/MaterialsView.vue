@@ -3,15 +3,19 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { Material, MaterialSavePayload } from '@/contracts/domain'
 import { useCommandGate } from '@/security/use-command-gate'
+import MaterialDetailDrawer from './MaterialDetailDrawer.vue'
 import MaterialEditorDialog from './MaterialEditorDialog.vue'
 
+type MaterialRow = Material & { actions?: unknown }
+
 const services = useServices()
-const rows = ref<Material[]>([])
+const rows = ref<MaterialRow[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 const page = ref(1)
@@ -20,12 +24,23 @@ const total = ref(0)
 const kind = ref<'' | Material['kind']>('')
 const status = ref<'' | Material['status']>('')
 const search = ref('')
+
 const editorOpen = ref(false)
 const selected = ref<Material | null>(null)
 const saving = ref(false)
 const saveError = ref<string | null>(null)
+
+const drawerOpen = ref(false)
+const detailMaterialId = ref<string | null>(null)
+
+const deleteDialogOpen = ref(false)
+const materialToDelete = ref<Material | null>(null)
+const deleting = ref(false)
+const deleteError = ref<string | null>(null)
+
 const command = ref<CommandStatus | null>(null)
 const saveGate = useCommandGate('Material.Save', { targetStateEvidence: true })
+const deleteGate = useCommandGate('Material.Delete', { targetStateEvidence: true })
 const importGate = useCommandGate('Material.Import')
 let requestGeneration = 0
 let reconcileGeneration = 0
@@ -33,15 +48,17 @@ let reconcileGeneration = 0
 const pageStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
 const pageEnd = computed(() => Math.min(total.value, page.value * pageSize))
 const hasNext = computed(() => page.value * pageSize < total.value)
-const columns: { key: Extract<keyof Material, string>; label: string }[] = [
+const columns: { key: Extract<keyof MaterialRow, string>; label: string }[] = [
   { key: 'code', label: '物料编码' },
   { key: 'name', label: '物料名称' },
+  { key: 'spec', label: '规格型号' },
   { key: 'kind', label: '类型' },
   { key: 'dimensionsMm', label: '包装尺寸 L×W×H' },
   { key: 'barcode', label: 'Barcode / GTIN' },
   { key: 'status', label: '状态' },
   { key: 'palletizingEligibility', label: '码垛资格' },
   { key: 'version', label: 'Version' },
+  { key: 'actions', label: '操作' },
 ]
 
 onMounted(() => void load())
@@ -91,6 +108,62 @@ function openEdit(material: Material): void {
   saveError.value = null
   command.value = null
   editorOpen.value = true
+}
+function openDetail(material: Material): void {
+  detailMaterialId.value = material.id
+  drawerOpen.value = true
+}
+function openDelete(material: Material): void {
+  materialToDelete.value = material
+  deleteError.value = null
+  deleteDialogOpen.value = true
+}
+
+async function confirmDelete(reason: string): Promise<void> {
+  if (!materialToDelete.value) return
+  deleting.value = true
+  deleteError.value = null
+  const target = materialToDelete.value
+  const generation = ++reconcileGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Material.Delete',
+      {
+        commandId: crypto.randomUUID(),
+        expectedVersion: target.version,
+        clientTimestamp: new Date().toISOString(),
+        reason,
+        payload: {
+          materialId: target.id,
+        },
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Material.Delete',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      deleteError.value = `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '删除失败。'}`
+      return
+    }
+    deleteDialogOpen.value = false
+    drawerOpen.value = false
+    await load()
+  } catch (cause) {
+    if (generation === reconcileGeneration) deleteError.value = message(cause, 'Material.Delete 失败')
+  } finally {
+    if (generation === reconcileGeneration) deleting.value = false
+  }
 }
 
 async function save(payload: MaterialSavePayload): Promise<void> {
@@ -201,7 +274,7 @@ function message(cause: unknown, fallback: string): string {
     </section>
     <article v-if="command" class="card command-state">
       <div>
-        <strong>Material.Save</strong
+        <strong>{{ command.commandType }}</strong
         ><small class="mono">{{ command.commandId }} · {{ command.correlationId }}</small>
       </div>
       <StatusTag
@@ -221,30 +294,57 @@ function message(cause: unknown, fallback: string): string {
       </header>
       <div v-if="loading" class="empty-state">正在读取 Server Material Projection…</div>
       <div v-else-if="error" class="empty-state" role="alert">{{ error }}</div>
-      <DataTable v-else :columns="columns" :rows="rows" row-key="id"
-        ><template #cell-code="{ row }"
-          ><button class="material-link" type="button" @click="openEdit(row)">
+      <DataTable v-else :columns="columns" :rows="rows" row-key="id">
+        <template #cell-code="{ row }">
+          <button class="material-link" type="button" @click="openDetail(row)">
             {{ row.code }}
-          </button></template
-        ><template #cell-dimensionsMm="{ row }">{{ dimensions(row) }}</template
-        ><template #cell-kind="{ row }"
-          ><StatusTag :tone="row.kind === 'Packaging' ? 'warning' : 'info'" :label="row.kind" /></template
-        ><template #cell-barcode="{ row }"
-          ><span class="mono">{{ row.barcode ?? row.gtin ?? '—' }}</span></template
-        ><template #cell-status="{ row }"
-          ><StatusTag
+          </button>
+        </template>
+        <template #cell-spec="{ row }">
+          <span>{{ row.spec || '—' }}</span>
+        </template>
+        <template #cell-dimensionsMm="{ row }">{{ dimensions(row) }}</template>
+        <template #cell-kind="{ row }">
+          <StatusTag :tone="row.kind === 'Packaging' ? 'warning' : 'info'" :label="row.kind" />
+        </template>
+        <template #cell-barcode="{ row }">
+          <span class="mono">{{ row.barcode ?? row.gtin ?? '—' }}</span>
+        </template>
+        <template #cell-status="{ row }">
+          <StatusTag
             :tone="row.status === 'Active' ? 'success' : row.status === 'NeedsMapping' ? 'danger' : 'neutral'"
-            :label="row.status" /></template
-        ><template #cell-palletizingEligibility="{ row }"
-          ><span :title="row.palletizingEligibility.disabledReason ?? undefined"
-            ><StatusTag
+            :label="row.status"
+          />
+        </template>
+        <template #cell-palletizingEligibility="{ row }">
+          <span :title="row.palletizingEligibility.disabledReason ?? undefined">
+            <StatusTag
               :tone="row.palletizingEligibility.eligible ? 'success' : 'danger'"
               :label="
                 row.palletizingEligibility.eligible
                   ? `Eligible · r${String(row.palletizingEligibility.capabilityRevision)}`
                   : (row.palletizingEligibility.code ?? 'Ineligible')
-              " /></span></template
-      ></DataTable>
+              "
+            />
+          </span>
+        </template>
+        <template #cell-actions="{ row }">
+          <div class="row-actions">
+            <IndustrialButton size="sm" @click="openDetail(row)">详情</IndustrialButton>
+            <IndustrialButton size="sm" @click="openEdit(row)">编辑</IndustrialButton>
+            <IndustrialButton
+              v-if="row.status === 'NeedsMapping'"
+              size="sm"
+              variant="danger"
+              :disabled="!deleteGate.allowed"
+              :disabled-reason="deleteGate.disabledReason"
+              @click="openDelete(row)"
+            >
+              删除
+            </IndustrialButton>
+          </div>
+        </template>
+      </DataTable>
       <footer class="pager">
         <span>{{ pageStart }}–{{ pageEnd }} / {{ total }}</span
         ><IndustrialButton :disabled="page <= 1" disabled-reason="已是第一页。" @click="movePage(-1)"
@@ -262,12 +362,42 @@ function message(cause: unknown, fallback: string): string {
       @close="editorOpen = false"
       @save="save"
     />
+    <MaterialDetailDrawer
+      :open="drawerOpen"
+      :material-id="detailMaterialId"
+      @close="drawerOpen = false"
+      @edit="
+        (m) => {
+          drawerOpen = false
+          openEdit(m)
+        }
+      "
+      @delete="(m) => openDelete(m)"
+    />
+    <HighRiskConfirmDialog
+      :open="deleteDialogOpen"
+      title="删除物料"
+      :target="materialToDelete?.code ?? ''"
+      :current-state="materialToDelete?.status ?? ''"
+      impact="物理删除该草稿态物料。该操作不可撤销。"
+      requires-reason
+      requires-reauthentication
+      default-reason="删除草稿物料"
+      @close="deleteDialogOpen = false"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
 <style scoped>
 .grow {
   flex: 1;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .material-toolbar {

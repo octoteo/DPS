@@ -81,6 +81,216 @@ public sealed class MaterialApiTests
         Assert.Equal("ActiveOperationalCapabilityRequired", await ProblemCodeAsync(capability));
     }
 
+    [Fact]
+    public async Task MaterialDetailAndRecipeUsagesEndpointsWorkCorrectly()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        const string editorName = "detail-tester";
+        const string editorPassword = "Detail-Tester-Passw0rd!";
+        await factory.SeedOperatorAsync(editorName, editorPassword, includeProductionRead: false,
+            includeSystemRead: false, includeMaterialRead: true, includeMaterialEdit: true);
+        using var client = Client(factory);
+        await LoginAsync(client, editorName, editorPassword);
+        await SetAntiforgeryAsync(client);
+
+        var createId = Guid.NewGuid();
+        var createPayload = new MaterialSavePayload(
+            null, "FG-DETAIL-01", "Detailed Product", MaterialKind.FinishedGoods,
+            MaterialStatus.NeedsMapping, null, null, null, "piece", null, null, null, false, "Notes", "Spec-500ml");
+        using var createResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(createId, null, createPayload));
+        Assert.Equal(HttpStatusCode.Accepted, createResp.StatusCode);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, createId)).State);
+
+        var page = await client.GetFromJsonAsync<MaterialPageResponse>("/api/v1/materials?search=FG-DETAIL-01");
+        var mat = Assert.Single(page!.Items);
+        Assert.Equal("Spec-500ml", mat.Spec);
+
+        var detail = await client.GetFromJsonAsync<MaterialDetailResponse>($"/api/v1/materials/{mat.Id}");
+        Assert.NotNull(detail);
+        Assert.Equal(mat.Id, detail.Material.Id);
+        Assert.Equal("Spec-500ml", detail.Material.Spec);
+        Assert.Equal(0, detail.RecipeUsageCount);
+        Assert.Equal(0, detail.ProductionBatchCount);
+        Assert.Equal(0, detail.PalletCycleCount);
+
+        var usages = await client.GetFromJsonAsync<MaterialRecipeUsagePageResponse>($"/api/v1/materials/{mat.Id}/recipe-usages?page=1&pageSize=10");
+        Assert.NotNull(usages);
+        Assert.Empty(usages.Items);
+        Assert.Equal(0, usages.Total);
+    }
+
+    [Fact]
+    public async Task MaterialSpecPresenceTrackingPreservesClearsAndUpdates()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        const string editorName = "spec-tester";
+        const string editorPassword = "Spec-Tester-Passw0rd!";
+        await factory.SeedOperatorAsync(editorName, editorPassword, includeProductionRead: false,
+            includeSystemRead: false, includeMaterialRead: true, includeMaterialEdit: true);
+        using var client = Client(factory);
+        await LoginAsync(client, editorName, editorPassword);
+        await SetAntiforgeryAsync(client);
+
+        // 1. Create with spec = "Initial Spec"
+        var createId = Guid.NewGuid();
+        var createPayload = new MaterialSavePayload(
+            null, "MAT-SPEC-01", "Material With Spec", MaterialKind.FinishedGoods,
+            MaterialStatus.NeedsMapping, null, null, null, "piece", null, null, null, false, null, "Initial Spec");
+        using var createResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(createId, null, createPayload));
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, createId)).State);
+
+        var page = await client.GetFromJsonAsync<MaterialPageResponse>("/api/v1/materials?search=MAT-SPEC-01");
+        var mat = Assert.Single(page!.Items);
+        Assert.Equal("Initial Spec", mat.Spec);
+
+        // 2. Update without "spec" property in JSON -> should preserve "Initial Spec"
+        var update1Id = Guid.NewGuid();
+        var jsonWithoutSpec = JsonSerializer.SerializeToElement(new
+        {
+            materialId = mat.Id,
+            code = mat.Code,
+            name = "Material Name Updated",
+            kind = "FinishedGoods",
+            status = "NeedsMapping",
+            unitOfMeasure = "piece",
+            enabledForPalletizing = false
+        });
+        var cmdWithoutSpec = new CommandRequest(update1Id, mat.Version, null, DateTimeOffset.UtcNow, jsonWithoutSpec);
+        using var update1Resp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", cmdWithoutSpec);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, update1Id)).State);
+
+        var mat1 = (await client.GetFromJsonAsync<MaterialDetailResponse>($"/api/v1/materials/{mat.Id}"))!.Material;
+        Assert.Equal("Initial Spec", mat1.Spec);
+        Assert.Equal("Material Name Updated", mat1.Name);
+
+        // 3. Update with "spec": null -> should clear spec
+        var update2Id = Guid.NewGuid();
+        var jsonWithNullSpec = JsonSerializer.SerializeToElement(new
+        {
+            materialId = mat.Id,
+            code = mat.Code,
+            name = "Material Name Updated",
+            spec = (string?)null,
+            kind = "FinishedGoods",
+            status = "NeedsMapping",
+            unitOfMeasure = "piece",
+            enabledForPalletizing = false
+        });
+        var cmdWithNullSpec = new CommandRequest(update2Id, mat1.Version, null, DateTimeOffset.UtcNow, jsonWithNullSpec);
+        using var update2Resp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", cmdWithNullSpec);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, update2Id)).State);
+
+        var mat2 = (await client.GetFromJsonAsync<MaterialDetailResponse>($"/api/v1/materials/{mat.Id}"))!.Material;
+        Assert.Null(mat2.Spec);
+
+        // 4. Update with "spec": "Updated Spec" -> should update spec
+        var update3Id = Guid.NewGuid();
+        var jsonWithNewSpec = JsonSerializer.SerializeToElement(new
+        {
+            materialId = mat.Id,
+            code = mat.Code,
+            name = "Material Name Updated",
+            spec = "Updated Spec",
+            kind = "FinishedGoods",
+            status = "NeedsMapping",
+            unitOfMeasure = "piece",
+            enabledForPalletizing = false
+        });
+        var cmdWithNewSpec = new CommandRequest(update3Id, mat2.Version, null, DateTimeOffset.UtcNow, jsonWithNewSpec);
+        using var update3Resp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", cmdWithNewSpec);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, update3Id)).State);
+
+        var mat3 = (await client.GetFromJsonAsync<MaterialDetailResponse>($"/api/v1/materials/{mat.Id}"))!.Material;
+        Assert.Equal("Updated Spec", mat3.Spec);
+    }
+
+    [Fact]
+    public async Task MaterialCodeImmutabilityAndInvalidStatusTransitionAreEnforced()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        const string editorName = "immutability-tester";
+        const string editorPassword = "Immutability-Tester-Passw0rd!";
+        await factory.SeedOperatorAsync(editorName, editorPassword, includeProductionRead: false,
+            includeSystemRead: false, includeMaterialRead: true, includeMaterialEdit: true);
+        using var client = Client(factory);
+        await LoginAsync(client, editorName, editorPassword);
+        await SetAntiforgeryAsync(client);
+
+        // Create Active material
+        var createId = Guid.NewGuid();
+        var createPayload = new MaterialSavePayload(
+            null, "FG-IMMUTABLE-01", "Immutable Code Test", MaterialKind.FinishedGoods,
+            MaterialStatus.Active, null, null, null, "piece", null, null, null, false, null, null);
+        using var createResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(createId, null, createPayload));
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, createId)).State);
+
+        var mat = (await client.GetFromJsonAsync<MaterialPageResponse>("/api/v1/materials?search=FG-IMMUTABLE-01"))!.Items.Single();
+
+        // 1. Attempt to change code of Active material -> MaterialCodeImmutable
+        var changeCodePayload = createPayload with { MaterialId = mat.Id, Code = "FG-IMMUTABLE-MODIFIED" };
+        using var changeCodeResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(Guid.NewGuid(), mat.Version, changeCodePayload));
+        Assert.Equal(HttpStatusCode.Conflict, changeCodeResp.StatusCode);
+        Assert.Equal("MaterialCodeImmutable", await ProblemCodeAsync(changeCodeResp));
+
+        // 2. Attempt to rollback Active material to NeedsMapping -> InvalidMaterialStatusTransition
+        var rollbackStatusPayload = createPayload with { MaterialId = mat.Id, Status = MaterialStatus.NeedsMapping };
+        using var rollbackResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(Guid.NewGuid(), mat.Version, rollbackStatusPayload));
+        Assert.Equal(HttpStatusCode.Conflict, rollbackResp.StatusCode);
+        Assert.Equal("InvalidMaterialStatusTransition", await ProblemCodeAsync(rollbackResp));
+    }
+
+    [Fact]
+    public async Task MaterialDeleteEnforcesDraftOnlyAndSucceedsWithCas()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        const string editorName = "delete-tester";
+        const string editorPassword = "Delete-Tester-Passw0rd!";
+        await factory.SeedOperatorAsync(editorName, editorPassword, includeProductionRead: false,
+            includeSystemRead: false, includeMaterialRead: true, includeMaterialEdit: true);
+        using var client = Client(factory);
+        await LoginAsync(client, editorName, editorPassword);
+        await SetAntiforgeryAsync(client);
+
+        // 1. Create Active material and attempt to delete -> rejected with OnlyDraftMaterialCanBeDeleted
+        var activeId = Guid.NewGuid();
+        var activePayload = new MaterialSavePayload(
+            null, "FG-ACTIVE-01", "Active Material", MaterialKind.FinishedGoods,
+            MaterialStatus.Active, null, null, null, "piece", null, null, null, false, null, null);
+        using var activeResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(activeId, null, activePayload));
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, activeId)).State);
+
+        var activeMat = (await client.GetFromJsonAsync<MaterialPageResponse>("/api/v1/materials?search=FG-ACTIVE-01"))!.Items.Single();
+
+        var deleteActiveCmd = new CommandRequest(
+            Guid.NewGuid(), activeMat.Version, "Trying to delete active", DateTimeOffset.UtcNow,
+            JsonSerializer.SerializeToElement(new MaterialDeletePayload(activeMat.Id)));
+        using var deleteActiveResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialDelete}", deleteActiveCmd);
+        Assert.Equal(HttpStatusCode.Conflict, deleteActiveResp.StatusCode);
+        Assert.Equal("OnlyDraftMaterialCanBeDeleted", await ProblemCodeAsync(deleteActiveResp));
+
+        // 2. Create Draft (NeedsMapping) material and delete -> should succeed
+        var draftId = Guid.NewGuid();
+        var draftPayload = new MaterialSavePayload(
+            null, "FG-DRAFT-DEL", "Draft To Delete", MaterialKind.FinishedGoods,
+            MaterialStatus.NeedsMapping, null, null, null, "piece", null, null, null, false, null, null);
+        using var draftResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialSave}", Request(draftId, null, draftPayload));
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, draftId)).State);
+
+        var draftMat = (await client.GetFromJsonAsync<MaterialPageResponse>("/api/v1/materials?search=FG-DRAFT-DEL"))!.Items.Single();
+
+        var deleteDraftId = Guid.NewGuid();
+        var deleteDraftCmd = new CommandRequest(
+            deleteDraftId, draftMat.Version, "Clean deletion of draft", DateTimeOffset.UtcNow,
+            JsonSerializer.SerializeToElement(new MaterialDeletePayload(draftMat.Id)));
+        using var deleteDraftResp = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.MaterialDelete}", deleteDraftCmd);
+        Assert.Equal(HttpStatusCode.Accepted, deleteDraftResp.StatusCode);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, deleteDraftId)).State);
+
+        // 3. Verify material is gone
+        var getGoneResp = await client.GetAsync($"/api/v1/materials/{draftMat.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, getGoneResp.StatusCode);
+    }
+
     private static MaterialSavePayload Packaging(Guid? id, string code) => new(
         id, code, "Carton", MaterialKind.Packaging, MaterialStatus.Active, 100, 200, 300,
         "box", "BARCODE-NOT-CODE", null, null, false, null);

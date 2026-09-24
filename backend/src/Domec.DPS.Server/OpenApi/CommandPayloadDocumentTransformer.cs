@@ -22,6 +22,10 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(MaterialSavePayload),
             parameterDescription: null,
             cancellationToken).ConfigureAwait(false);
+        var materialDeletePayload = await context.GetOrCreateSchemaAsync(
+            typeof(MaterialDeletePayload),
+            parameterDescription: null,
+            cancellationToken).ConfigureAwait(false);
         var capabilitySaveDraftPayload = await context.GetOrCreateSchemaAsync(
             typeof(CapabilitySaveDraftPayload), null, cancellationToken).ConfigureAwait(false);
         var capabilityActivatePayload = await context.GetOrCreateSchemaAsync(
@@ -79,6 +83,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
+        document.Components.Schemas["MaterialDeletePayload"] = materialDeletePayload;
         document.Components.Schemas["CapabilitySaveDraftPayload"] = capabilitySaveDraftPayload;
         document.Components.Schemas["CapabilityActivatePayload"] = capabilityActivatePayload;
         document.Components.Schemas["DeviceLedgerSavePayload"] = deviceLedgerSavePayload;
@@ -110,6 +115,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Extensions["x-dps-command-payloads"] = new JsonNodeExtension(new JsonObject
         {
             [CommandTypes.MaterialSave] = "#/components/schemas/MaterialSavePayload",
+            [CommandTypes.MaterialDelete] = "#/components/schemas/MaterialDeletePayload",
             [CommandTypes.CapabilitySaveDraft] = "#/components/schemas/CapabilitySaveDraftPayload",
             [CommandTypes.CapabilityActivate] = "#/components/schemas/CapabilityActivatePayload",
             [CommandTypes.DeviceLedgerSave] = "#/components/schemas/DeviceLedgerSavePayload",

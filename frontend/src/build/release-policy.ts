@@ -21,7 +21,7 @@ export function resolveReleasePolicy(environment: BuildEnvironment, packageVersi
   const explicitReleaseId = environment.DPS_RELEASE_ID?.trim()
   const explicitContractVersion = environment.DPS_CONTRACT_VERSION?.trim()
   const releaseId = explicitReleaseId || `${packageVersion}-dev`
-  const contractVersion = explicitContractVersion || '2.1.0-candidate'
+  const contractVersion = explicitContractVersion || '3.0.0-candidate'
   const allowDraftArtifact = environment.DPS_ALLOW_DRAFT_CONTRACT === 'true'
   const draftContract = /draft/i.test(contractVersion)
   const developmentRelease = developmentIdentity.test(releaseId)

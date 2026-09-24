@@ -110,6 +110,14 @@ const COMMAND_POLICY_DEFINITIONS = {
     MANUAL_ENGINEERING_STATES,
     { requiresExpectedVersion: false, requiresOperationalReady: false, requiresTargetStateEvidence: true },
   ),
+  'Material.Delete': command(
+    PERMISSIONS.materialEdit,
+    'Elevated',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresExpectedVersion: true, requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
   'Material.Import': command(
     PERMISSIONS.materialEdit,
     'Elevated',

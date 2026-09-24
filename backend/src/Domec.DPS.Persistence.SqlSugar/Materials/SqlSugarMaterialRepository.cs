@@ -67,6 +67,92 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
         return ValueTask.CompletedTask;
     }
 
+    public ValueTask<int> CountRecipeReferencesAsync(Guid materialId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = materialId.ToString("D");
+        var count = database.Queryable<RecipeVersionEntity>()
+            .Where(rv => rv.FinishedMaterialId == materialIdStr || rv.PackagingMaterialId == materialIdStr)
+            .Count();
+        return ValueTask.FromResult(count);
+    }
+
+    public ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = materialId.ToString("D");
+        var count = database.Ado.GetInt(
+            """
+            SELECT COUNT(*)
+            FROM batches
+            WHERE finished_material_id = @id
+               OR recipe_version_id IN (
+                   SELECT recipe_version_id FROM recipe_versions WHERE packaging_material_id = @id
+               );
+            """,
+            new { id = materialIdStr });
+        return ValueTask.FromResult(count);
+    }
+
+    public ValueTask<int> CountPalletCycleReferencesAsync(Guid materialId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = materialId.ToString("D");
+        var count = database.Ado.GetInt(
+            """
+            SELECT COUNT(*)
+            FROM pallet_cycles
+            WHERE finished_material_id = @id
+               OR recipe_version_id IN (
+                   SELECT recipe_version_id FROM recipe_versions WHERE packaging_material_id = @id
+               );
+            """,
+            new { id = materialIdStr });
+        return ValueTask.FromResult(count);
+    }
+
+    public ValueTask DeleteAsync(Guid id, long expectedVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = id.ToString("D");
+        var affected = database.Ado.ExecuteCommand(
+            "DELETE FROM materials WHERE material_id = @id AND version = @expectedVersion;",
+            new { id = materialIdStr, expectedVersion });
+        if (affected != 1)
+        {
+            throw new DomainRuleException("MaterialVersionConflict",
+                $"Material '{id}' no longer has expected version {expectedVersion}.");
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<MaterialRecipeUsagePage> ReadRecipeUsagesPageAsync(
+        Guid materialId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = materialId.ToString("D");
+        var queryable = database.Queryable<RecipeVersionEntity>()
+            .Where(rv => rv.FinishedMaterialId == materialIdStr || rv.PackagingMaterialId == materialIdStr);
+        var total = queryable.Count();
+        var entities = queryable
+            .OrderBy(rv => rv.Code, OrderByType.Asc)
+            .OrderBy(rv => rv.Revision, OrderByType.Desc)
+            .OrderBy(rv => rv.RecipeVersionId, OrderByType.Asc)
+            .ToPageList(page, pageSize);
+        var items = entities.Select(rv => new MaterialRecipeUsageItem(
+            Guid.Parse(rv.RecipeVersionId),
+            Guid.Parse(rv.RecipeId),
+            rv.Code,
+            rv.Name,
+            rv.Revision,
+            rv.Lifecycle,
+            rv.Version)).ToArray();
+        return ValueTask.FromResult(new MaterialRecipeUsagePage(items, page, pageSize, total));
+    }
+
     private void SaveCore(Material material, long? expectedVersion)
     {
         var entity = MaterialEntity.FromDomain(material);

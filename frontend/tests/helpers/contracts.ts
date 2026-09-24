@@ -4,8 +4,8 @@ export const timestamp = '2026-08-11T00:00:00.000Z'
 
 export function makeBootstrap(overrides: Partial<BootstrapResponse> = {}): BootstrapResponse {
   return {
-    apiContractVersion: __CONTRACT_VERSION__,
-    realtimeContractVersion: __CONTRACT_VERSION__,
+    apiContractVersion: __API_CONTRACT_VERSION__,
+    realtimeContractVersion: __REALTIME_CONTRACT_VERSION__,
     serverReleaseId: __HMI_RELEASE_ID__,
     hmiReleaseId: __HMI_RELEASE_ID__,
     schemaVersions: { dps: '1', identity: '1' },

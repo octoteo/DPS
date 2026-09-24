@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0019";
+    public const string CurrentVersion = "0020";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -55,6 +55,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "material_id", "code", "code_normalized", "name", "kind", "status",
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
+                "spec",
             ],
             ["packaging_capability_profiles"] =
             [
@@ -1040,6 +1041,12 @@ internal sealed class BusinessDatabaseMigrator(
                  '整托单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('01920000-0000-7000-8000-000000000024', 'UnitOfMeasure', '千克 (kg)', 'kg', 1, 1, 0, 40,
                  '重量单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0020",
+            "Add spec column to materials",
+            """
+            ALTER TABLE materials ADD COLUMN spec TEXT NULL;
             """),
     ];
 

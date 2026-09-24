@@ -15,15 +15,12 @@ export const useSessionStore = defineStore('session', {
     hasRecentReauthentication: (state) => (atMilliseconds?: number) => {
       const user = state.user
       if (user) {
-        const isSuperAdminRole = user.roles.some(
-          (r) => {
-            const role = r.toLowerCase()
-            return role === 'superadmin' || role === 'superadministrator'
-          },
-        )
+        const isSuperAdminRole = user.roles.some((r) => {
+          const role = r.toLowerCase()
+          return role === 'superadmin' || role === 'superadministrator'
+        })
         const isSuperAdminUser =
-          user.userName.toLowerCase() === 'superadmin' ||
-          user.userName.toLowerCase() === 'root'
+          user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
         if (isSuperAdminRole || isSuperAdminUser) {
           return true
         }

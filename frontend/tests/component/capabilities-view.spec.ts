@@ -27,8 +27,8 @@ describe('CapabilitiesView', () => {
     const runtime = useRuntimeStore()
     runtime.clientState = 'Live'
     runtime.bootstrap = {
-      apiContractVersion: __CONTRACT_VERSION__,
-      realtimeContractVersion: __CONTRACT_VERSION__,
+      apiContractVersion: __API_CONTRACT_VERSION__,
+      realtimeContractVersion: __REALTIME_CONTRACT_VERSION__,
       serverReleaseId: __HMI_RELEASE_ID__,
       hmiReleaseId: __HMI_RELEASE_ID__,
       schemaVersions: { dps: '0005', identity: 'identity' },

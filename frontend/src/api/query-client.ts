@@ -5,6 +5,8 @@ import type {
   AutoLayoutResponse,
   CapabilityOverview,
   Material,
+  MaterialDetail,
+  MaterialRecipeUsagePage,
   RecipeLifecycle,
   RecipeSummary,
   RecipeVersion,
@@ -36,6 +38,8 @@ import {
   DictTypesResponseSchema,
   DictSnapshotResponseSchema,
   MaterialSchema,
+  MaterialDetailSchema,
+  MaterialRecipeUsagePageSchema,
   PagedResultSchema,
   RecipeSummarySchema,
   RecipeVersionSchema,
@@ -101,6 +105,8 @@ export interface QueryPort {
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
   materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
+  materialDetail(id: string): Promise<MaterialDetail>
+  materialRecipeUsages(id: string, request?: PageRequest): Promise<MaterialRecipeUsagePage>
   recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
   recipe(recipeVersionId: string): Promise<RecipeVersion>
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
@@ -146,6 +152,20 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/materials?${params.toString()}`,
       PagedResultSchema(MaterialSchema),
+    )
+  }
+
+  async materialDetail(id: string): Promise<MaterialDetail> {
+    assertQueryActive('MaterialDetail')
+    return await this.http.request(`/api/v1/materials/${encodeURIComponent(id)}`, MaterialDetailSchema)
+  }
+
+  async materialRecipeUsages(id: string, request: PageRequest = {}): Promise<MaterialRecipeUsagePage> {
+    assertQueryActive('MaterialRecipeUsages')
+    const params = pageParams(request)
+    return await this.http.request(
+      `/api/v1/materials/${encodeURIComponent(id)}/recipe-usages?${params.toString()}`,
+      MaterialRecipeUsagePageSchema,
     )
   }
 

@@ -92,6 +92,108 @@
         }
       }
     },
+    "/api/v1/materials/{id}": {
+      "get": {
+        "tags": [
+          "Materials"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/materials/{id}/recipe-usages": {
+      "get": {
+        "tags": [
+          "Materials"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialRecipeUsagePageResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v1/system/capabilities": {
       "get": {
         "tags": [
@@ -4400,6 +4502,63 @@
           }
         }
       },
+      "MaterialDeletePayload": {
+        "required": [
+          "materialId"
+        ],
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MaterialDetailResponse": {
+        "required": [
+          "material",
+          "recipeUsageCount",
+          "recentRecipeUsages",
+          "productionBatchCount",
+          "palletCycleCount"
+        ],
+        "type": "object",
+        "properties": {
+          "material": {
+            "$ref": "#/components/schemas/MaterialResponse"
+          },
+          "recipeUsageCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recentRecipeUsages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialRecipeUsageResponse"
+            }
+          },
+          "productionBatchCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "palletCycleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "MaterialDimensionsResponse": {
         "required": [
           "length",
@@ -4534,6 +4693,94 @@
           }
         }
       },
+      "MaterialRecipeUsagePageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialRecipeUsageResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MaterialRecipeUsageResponse": {
+        "required": [
+          "recipeVersionId",
+          "recipeId",
+          "recipeCode",
+          "recipeName",
+          "revision",
+          "lifecycle",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "recipeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recipeCode": {
+            "type": "string"
+          },
+          "recipeName": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "MaterialResponse": {
         "required": [
           "id",
@@ -4632,6 +4879,39 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "spec": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "widthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "heightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -4772,6 +5052,12 @@
             "type": "boolean"
           },
           "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "spec": {
             "type": [
               "null",
               "string"
@@ -7303,6 +7589,7 @@
   ],
   "x-dps-command-payloads": {
     "Material.Save": "#/components/schemas/MaterialSavePayload",
+    "Material.Delete": "#/components/schemas/MaterialDeletePayload",
     "Capability.SaveDraft": "#/components/schemas/CapabilitySaveDraftPayload",
     "Capability.Activate": "#/components/schemas/CapabilityActivatePayload",
     "Device.LedgerSave": "#/components/schemas/DeviceLedgerSavePayload",

@@ -13,8 +13,8 @@ class RecordingHttp implements HttpPort {
     return Promise.resolve(
       schema.parse(
         this.response ?? {
-          apiContractVersion: __CONTRACT_VERSION__,
-          realtimeContractVersion: __CONTRACT_VERSION__,
+          apiContractVersion: __API_CONTRACT_VERSION__,
+          realtimeContractVersion: __REALTIME_CONTRACT_VERSION__,
           serverReleaseId: __HMI_RELEASE_ID__,
           hmiReleaseId: __HMI_RELEASE_ID__,
           schemaVersions: { dps: '1', identity: '1' },
@@ -191,6 +191,85 @@ describe('Query Client contract gates', () => {
       total: 201,
     })
     expect(http.paths).toEqual(['/api/v1/audit/commands?page=2&pageSize=200'])
+  })
+
+  it('requests MaterialDetail and MaterialRecipeUsages through canonical paths', async () => {
+    const detailHttp = new RecordingHttp({
+      material: {
+        id: '11111111-1111-1111-1111-111111111111',
+        version: 1,
+        code: 'MAT-01',
+        name: 'Material 01',
+        spec: '500ml',
+        kind: 'FinishedGoods',
+        status: 'NeedsMapping',
+        dimensionsMm: null,
+        lengthMm: null,
+        widthMm: null,
+        heightMm: null,
+        unitOfMeasure: 'piece',
+        barcode: null,
+        gtin: null,
+        tareWeightKg: null,
+        enabledForPalletizing: false,
+        palletizingEligibility: {
+          eligible: false,
+          code: 'MaterialPalletizingNotEnabled',
+          disabledReason: 'Material master data is not enabled for palletizing.',
+          capabilityProfileId: null,
+          capabilityRevision: null,
+          capabilityVersion: null,
+        },
+        notes: null,
+        createdAt: '2026-08-12T00:00:00.000Z',
+        updatedAt: '2026-08-12T00:01:00.000Z',
+      },
+      recipeUsageCount: 1,
+      recentRecipeUsages: [
+        {
+          recipeVersionId: '22222222-2222-2222-2222-222222222222',
+          recipeId: '33333333-3333-3333-3333-333333333333',
+          recipeCode: 'RCP-01',
+          recipeName: 'Recipe 01',
+          revision: 1,
+          lifecycle: 'Published',
+          version: 1,
+        },
+      ],
+      productionBatchCount: 0,
+      palletCycleCount: 0,
+    })
+    const detailClient = new QueryClient(detailHttp)
+    const detail = await detailClient.materialDetail('11111111-1111-1111-1111-111111111111')
+    expect(detail.material.spec).toBe('500ml')
+    expect(detail.recipeUsageCount).toBe(1)
+    expect(detailHttp.paths).toEqual(['/api/v1/materials/11111111-1111-1111-1111-111111111111'])
+
+    const usagesHttp = new RecordingHttp({
+      items: [
+        {
+          recipeVersionId: '22222222-2222-2222-2222-222222222222',
+          recipeId: '33333333-3333-3333-3333-333333333333',
+          recipeCode: 'RCP-01',
+          recipeName: 'Recipe 01',
+          revision: 1,
+          lifecycle: 'Published',
+          version: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    })
+    const usagesClient = new QueryClient(usagesHttp)
+    const page = await usagesClient.materialRecipeUsages('11111111-1111-1111-1111-111111111111', {
+      page: 1,
+      pageSize: 20,
+    })
+    expect(page.items).toHaveLength(1)
+    expect(usagesHttp.paths).toEqual([
+      '/api/v1/materials/11111111-1111-1111-1111-111111111111/recipe-usages?page=1&pageSize=20',
+    ])
   })
 
   it('requests the active Runtime Observability Contract', async () => {

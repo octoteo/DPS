@@ -144,6 +144,7 @@ builder.Services.AddSingleton<IRealtimeEventPublisher, SignalRRealtimeEventPubli
 builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialDeleteGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDraftGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerSaveGateEvidenceProvider>();

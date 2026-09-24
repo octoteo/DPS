@@ -21,6 +21,7 @@ internal sealed class MaterialEntity
     [SugarColumn(ColumnName = "tare_weight_kg", IsNullable = true)] public decimal? TareWeightKg { get; set; }
     [SugarColumn(ColumnName = "enabled_for_palletizing")] public int EnabledForPalletizing { get; set; }
     [SugarColumn(ColumnName = "notes", IsNullable = true)] public string? Notes { get; set; }
+    [SugarColumn(ColumnName = "spec", IsNullable = true)] public string? Spec { get; set; }
     [SugarColumn(ColumnName = "version")] public long Version { get; set; }
     [SugarColumn(ColumnName = "created_at")] public string CreatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
@@ -33,7 +34,7 @@ internal sealed class MaterialEntity
         LengthMm = material.LengthMm, WidthMm = material.WidthMm, HeightMm = material.HeightMm,
         UnitOfMeasure = material.UnitOfMeasure, Barcode = material.Barcode, Gtin = material.Gtin,
         TareWeightKg = material.TareWeightKg, EnabledForPalletizing = material.EnabledForPalletizing ? 1 : 0,
-        Notes = material.Notes, Version = material.Version,
+        Notes = material.Notes, Spec = material.Spec, Version = material.Version,
         CreatedAt = material.CreatedAt.ToString("O"), UpdatedAt = material.UpdatedAt.ToString("O"),
     };
 
@@ -42,5 +43,6 @@ internal sealed class MaterialEntity
         LengthMm, WidthMm, HeightMm, UnitOfMeasure, Barcode, Gtin, TareWeightKg,
         EnabledForPalletizing != 0, Notes, Version,
         DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));
+        DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture),
+        Spec);
 }

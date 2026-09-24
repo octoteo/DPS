@@ -37,6 +37,10 @@ export default defineConfig({
   define: {
     __HMI_RELEASE_ID__: JSON.stringify(releaseId),
     __CONTRACT_VERSION__: JSON.stringify(contractVersion),
+    __API_CONTRACT_VERSION__: JSON.stringify(contractVersion),
+    __REALTIME_CONTRACT_VERSION__: JSON.stringify(
+      process.env.DPS_REALTIME_CONTRACT_VERSION?.trim() || '2.1.0-candidate',
+    ),
   },
   build: {
     sourcemap: false,

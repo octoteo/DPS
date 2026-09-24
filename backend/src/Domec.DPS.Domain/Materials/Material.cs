@@ -22,6 +22,7 @@ public sealed class Material
     public Guid Id { get; private set; }
     public string Code { get; private set; } = string.Empty;
     public string Name { get; private set; } = string.Empty;
+    public string? Spec { get; private set; }
     public MaterialKind Kind { get; private set; }
     public MaterialStatus Status { get; private set; }
     public decimal? LengthMm { get; private set; }
@@ -53,12 +54,15 @@ public sealed class Material
         bool enabledForPalletizing,
         string? notes,
         DateTimeOffset now,
+        string? spec = null,
         bool capabilityValidated = false)
     {
         var material = new Material { Id = id, CreatedAt = now, Version = 1 };
         material.Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
             barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: false,
-            capabilityValidated);
+            spec: spec,
+            capabilityValidated: capabilityValidated,
+            isUpdate: false);
         return material;
     }
 
@@ -77,34 +81,59 @@ public sealed class Material
         bool enabledForPalletizing,
         string? notes,
         DateTimeOffset now,
+        string? spec = null,
         bool capabilityValidated = false)
     {
         Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
             barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: true,
-            capabilityValidated);
+            spec: spec,
+            capabilityValidated: capabilityValidated,
+            isUpdate: true);
     }
 
     public static Material Rehydrate(
         Guid id, string code, string name, MaterialKind kind, MaterialStatus status,
         decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
         string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
-        string? notes, long version, DateTimeOffset createdAt, DateTimeOffset updatedAt) => new()
+        string? notes, long version, DateTimeOffset createdAt, DateTimeOffset updatedAt,
+        string? spec = null) => new()
     {
         Id = id, Code = code, Name = name, Kind = kind, Status = status,
         LengthMm = lengthMm, WidthMm = widthMm, HeightMm = heightMm,
         UnitOfMeasure = unitOfMeasure, Barcode = barcode, Gtin = gtin,
         TareWeightKg = tareWeightKg, EnabledForPalletizing = enabledForPalletizing,
         Notes = notes, Version = version, CreatedAt = createdAt, UpdatedAt = updatedAt,
+        Spec = spec,
     };
 
     private void Apply(
         string code, string name, MaterialKind kind, MaterialStatus status,
         decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
         string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
-        string? notes, DateTimeOffset now, bool incrementVersion, bool capabilityValidated)
+        string? notes, DateTimeOffset now, bool incrementVersion,
+        string? spec, bool capabilityValidated, bool isUpdate)
     {
-        Code = Required(code, "MaterialCode", 64).ToUpperInvariant();
+        var normalizedCode = Required(code, "MaterialCode", 64).ToUpperInvariant();
+        if (isUpdate)
+        {
+            if ((Status == MaterialStatus.Active || Status == MaterialStatus.Inactive) &&
+                !string.Equals(Code, normalizedCode, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new DomainRuleException("MaterialCodeImmutable",
+                    "Material Code cannot be modified once Activated or Inactivated.");
+            }
+
+            if ((Status == MaterialStatus.Active || Status == MaterialStatus.Inactive) &&
+                status == MaterialStatus.NeedsMapping)
+            {
+                throw new DomainRuleException("InvalidMaterialStatusTransition",
+                    "Material cannot transition back to NeedsMapping from Active or Inactive.");
+            }
+        }
+
+        Code = normalizedCode;
         Name = Required(name, "MaterialName", 128);
+        Spec = Optional(spec, 128);
         UnitOfMeasure = Required(unitOfMeasure, "UnitOfMeasure", 16);
         Barcode = Optional(barcode, 128);
         Gtin = Optional(gtin, 32);
@@ -133,7 +162,7 @@ public sealed class Material
                 "Only Packaging Material can be enabled for palletizing.");
         }
 
-        if (enabledForPalletizing && !capabilityValidated)
+        if (status == MaterialStatus.Active && enabledForPalletizing && !capabilityValidated)
         {
             throw new DomainRuleException("PackagingCapabilityNotConfigured",
                 "EnabledForPalletizing requires Server validation against the Active Operational Capability.");

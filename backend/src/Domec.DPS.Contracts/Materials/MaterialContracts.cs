@@ -23,7 +23,11 @@ public sealed record MaterialResponse(
     MaterialDimensionsResponse? DimensionsMm, string UnitOfMeasure, string? Barcode, string? Gtin,
     decimal? TareWeightKg, bool EnabledForPalletizing,
     MaterialPalletizingEligibilityResponse PalletizingEligibility, string? Notes,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    string? Spec = null,
+    decimal? LengthMm = null,
+    decimal? WidthMm = null,
+    decimal? HeightMm = null);
 
 public sealed record MaterialPageResponse(
     IReadOnlyList<MaterialResponse> Items, int Page, int PageSize, int Total);
@@ -31,4 +35,29 @@ public sealed record MaterialPageResponse(
 public sealed record MaterialSavePayload(
     Guid? MaterialId, string Code, string Name, MaterialKind Kind, MaterialStatus Status,
     decimal? LengthMm, decimal? WidthMm, decimal? HeightMm, string UnitOfMeasure,
-    string? Barcode, string? Gtin, decimal? TareWeightKg, bool EnabledForPalletizing, string? Notes);
+    string? Barcode, string? Gtin, decimal? TareWeightKg, bool EnabledForPalletizing, string? Notes,
+    string? Spec = null);
+
+public sealed record MaterialDeletePayload(Guid MaterialId);
+
+public sealed record MaterialRecipeUsageResponse(
+    Guid RecipeVersionId,
+    Guid RecipeId,
+    string RecipeCode,
+    string RecipeName,
+    long Revision,
+    string Lifecycle,
+    long Version);
+
+public sealed record MaterialRecipeUsagePageResponse(
+    IReadOnlyList<MaterialRecipeUsageResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record MaterialDetailResponse(
+    MaterialResponse Material,
+    int RecipeUsageCount,
+    IReadOnlyList<MaterialRecipeUsageResponse> RecentRecipeUsages,
+    int ProductionBatchCount,
+    int PalletCycleCount);

@@ -20,6 +20,9 @@ public sealed class OpenApiArtifactTests
         using var document = JsonDocument.Parse(content);
         var root = document.RootElement;
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/capabilities", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}/recipe-usages", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/{recipeVersionId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/layout-candidates", out _));
@@ -80,6 +83,12 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/UserDisablePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("User.Disable").GetString());
+        Assert.Equal(
+            "#/components/schemas/MaterialSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Material.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/MaterialDeletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Material.Delete").GetString());
         Assert.False(
             root.GetProperty("x-dps-command-payloads").TryGetProperty("Inspection.ProcessSignal", out _),
             "Inspection.ProcessSignal is a system-internal command and must not be exposed via the HTTP contract.");

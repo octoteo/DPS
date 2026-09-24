@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 142
+// Schemas: 146
 
 export type paths = {
   '/api/v1/materials': {
@@ -59,6 +59,125 @@ export type paths = {
         }
         /** @description Forbidden */
         403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/materials/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['MaterialDetailResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/materials/{id}/recipe-usages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+        }
+        header?: never
+        path: {
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['MaterialRecipeUsagePageResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown
           }
@@ -2681,6 +2800,20 @@ export type components = {
       /** Format: date-time */
       sessionExpiresAt: null | string
     }
+    MaterialDeletePayload: {
+      /** Format: uuid */
+      materialId: string
+    }
+    MaterialDetailResponse: {
+      material: components['schemas']['MaterialResponse']
+      /** Format: int32 */
+      recipeUsageCount: number | string
+      recentRecipeUsages: components['schemas']['MaterialRecipeUsageResponse'][]
+      /** Format: int32 */
+      productionBatchCount: number | string
+      /** Format: int32 */
+      palletCycleCount: number | string
+    }
     MaterialDimensionsResponse: {
       /** Format: double */
       length: number | string
@@ -2711,6 +2844,28 @@ export type components = {
       /** Format: int64 */
       capabilityVersion: null | number | string
     }
+    MaterialRecipeUsagePageResponse: {
+      items: components['schemas']['MaterialRecipeUsageResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    MaterialRecipeUsageResponse: {
+      /** Format: uuid */
+      recipeVersionId: string
+      /** Format: uuid */
+      recipeId: string
+      recipeCode: string
+      recipeName: string
+      /** Format: int64 */
+      revision: number | string
+      lifecycle: string
+      /** Format: int64 */
+      version: number | string
+    }
     MaterialResponse: {
       /** Format: uuid */
       id: string
@@ -2733,6 +2888,13 @@ export type components = {
       createdAt: string
       /** Format: date-time */
       updatedAt: string
+      spec?: null | string
+      /** Format: double */
+      lengthMm?: null | number | string
+      /** Format: double */
+      widthMm?: null | number | string
+      /** Format: double */
+      heightMm?: null | number | string
     }
     MaterialRevisionSnapshotResponse: {
       /** Format: uuid */
@@ -2766,6 +2928,7 @@ export type components = {
       tareWeightKg: null | number | string
       enabledForPalletizing: boolean
       notes: null | string
+      spec?: null | string
     }
     /** @enum {unknown} */
     MaterialStatus: 'Active' | 'Inactive' | 'NeedsMapping'
@@ -3976,6 +4139,18 @@ export type LoginResponse = {
   sessionExpiresAt: string | null
 }
 
+export type MaterialDeletePayload = {
+  materialId: string
+}
+
+export type MaterialDetailResponse = {
+  material: MaterialResponse
+  recipeUsageCount: number | string
+  recentRecipeUsages: MaterialRecipeUsageResponse[]
+  productionBatchCount: number | string
+  palletCycleCount: number | string
+}
+
 export type MaterialDimensionsResponse = {
   length: number | string
   width: number | string
@@ -4000,6 +4175,23 @@ export type MaterialPalletizingEligibilityResponse = {
   capabilityVersion: number | string | null
 }
 
+export type MaterialRecipeUsagePageResponse = {
+  items: MaterialRecipeUsageResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type MaterialRecipeUsageResponse = {
+  recipeVersionId: string
+  recipeId: string
+  recipeCode: string
+  recipeName: string
+  revision: number | string
+  lifecycle: string
+  version: number | string
+}
+
 export type MaterialResponse = {
   id: string
   version: number | string
@@ -4017,6 +4209,10 @@ export type MaterialResponse = {
   notes: string | null
   createdAt: string
   updatedAt: string
+  spec?: string | null
+  lengthMm?: number | string | null
+  widthMm?: number | string | null
+  heightMm?: number | string | null
 }
 
 export type MaterialRevisionSnapshotResponse = {
@@ -4043,6 +4239,7 @@ export type MaterialSavePayload = {
   tareWeightKg: number | string | null
   enabledForPalletizing: boolean
   notes: string | null
+  spec?: string | null
 }
 
 export type MaterialStatus = 'Active' | 'Inactive' | 'NeedsMapping'

@@ -28,6 +28,7 @@ describe('Command gate catalog', () => {
     expect(active.map((policy) => policy.commandType)).toEqual([
       'System.Ping',
       'Material.Save',
+      'Material.Delete',
       'Capability.SaveDraft',
       'Recipe.SaveDraft',
       'Recipe.CreateRevision',

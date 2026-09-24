@@ -140,6 +140,41 @@ export const MaterialSchema = z
     notes: z.string().nullable(),
     createdAt: timestamp,
     updatedAt: timestamp,
+    spec: z.string().nullable().optional(),
+    lengthMm: z.number().positive().nullable().optional(),
+    widthMm: z.number().positive().nullable().optional(),
+    heightMm: z.number().positive().nullable().optional(),
+  })
+  .strict()
+
+export const MaterialRecipeUsageSchema = z
+  .object({
+    recipeVersionId: nonEmptyText,
+    recipeId: nonEmptyText,
+    recipeCode: nonEmptyText,
+    recipeName: nonEmptyText,
+    revision: version,
+    lifecycle: nonEmptyText,
+    version,
+  })
+  .strict()
+
+export const MaterialRecipeUsagePageSchema = z
+  .object({
+    items: z.array(MaterialRecipeUsageSchema),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export const MaterialDetailSchema = z
+  .object({
+    material: MaterialSchema,
+    recipeUsageCount: z.number().int().nonnegative(),
+    recentRecipeUsages: z.array(MaterialRecipeUsageSchema),
+    productionBatchCount: z.number().int().nonnegative(),
+    palletCycleCount: z.number().int().nonnegative(),
   })
   .strict()
 

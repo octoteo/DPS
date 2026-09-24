@@ -28,6 +28,7 @@ internal sealed class MaterialSaveCommandExecutor(
         {
             var payload = JsonSerializer.Deserialize<MaterialSaveIntent>(command.PayloadJson, JsonOptions)
                 ?? throw new DomainRuleException("InvalidMaterialPayload", "Material payload is required.");
+            var (specSpecified, specValue) = ParseSpec(command.PayloadJson);
             var now = timeProvider.GetUtcNow();
             var capabilityValidated = await ValidateCapabilityAsync(payload, cancellationToken).ConfigureAwait(false);
             DomainMaterial material;
@@ -39,7 +40,7 @@ internal sealed class MaterialSaveCommandExecutor(
                 material = DomainMaterial.Create(Guid.NewGuid(), payload.Code, payload.Name,
                     payload.Kind, payload.Status, payload.LengthMm, payload.WidthMm, payload.HeightMm,
                     payload.UnitOfMeasure, payload.Barcode, payload.Gtin, payload.TareWeightKg,
-                    payload.EnabledForPalletizing, payload.Notes, now, capabilityValidated);
+                    payload.EnabledForPalletizing, payload.Notes, now, spec: specValue, capabilityValidated: capabilityValidated);
             }
             else
             {
@@ -48,10 +49,11 @@ internal sealed class MaterialSaveCommandExecutor(
                         "expectedVersion is required when updating a Material.");
                 material = await repository.FindAsync(payload.MaterialId.Value, cancellationToken).ConfigureAwait(false)
                     ?? throw new DomainRuleException("MaterialNotFound", $"Material '{payload.MaterialId}' was not found.");
+                var finalSpec = specSpecified ? specValue : material.Spec;
                 material.Update(payload.Code, payload.Name, payload.Kind, payload.Status,
                     payload.LengthMm, payload.WidthMm, payload.HeightMm, payload.UnitOfMeasure,
                     payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
-                    payload.Notes, now, capabilityValidated);
+                    payload.Notes, now, spec: finalSpec, capabilityValidated: capabilityValidated);
             }
             IReadOnlyList<Domec.DPS.Application.Recipes.RecipeRevalidationWrite> recipeInvalidations =
                 payload.MaterialId is null
@@ -75,11 +77,28 @@ internal sealed class MaterialSaveCommandExecutor(
         }
     }
 
+    private static (bool Specified, string? Value) ParseSpec(string payloadJson)
+    {
+        using var doc = JsonDocument.Parse(payloadJson);
+        if (doc.RootElement.TryGetProperty("spec", out var prop) ||
+            doc.RootElement.TryGetProperty("Spec", out prop))
+        {
+            if (prop.ValueKind == JsonValueKind.Null) return (true, null);
+            if (prop.ValueKind == JsonValueKind.String)
+            {
+                var val = prop.GetString()?.Trim();
+                return (true, string.IsNullOrEmpty(val) ? null : val);
+            }
+            throw new DomainRuleException("InvalidSpec", "spec must be a string or null.");
+        }
+        return (false, null);
+    }
+
     private async ValueTask<bool> ValidateCapabilityAsync(
         MaterialSaveIntent payload,
         CancellationToken cancellationToken)
     {
-        if (!payload.EnabledForPalletizing) return false;
+        if (payload.Status != Domec.DPS.Domain.Materials.MaterialStatus.Active || !payload.EnabledForPalletizing) return false;
         if (payload.Kind != Domec.DPS.Domain.Materials.MaterialKind.Packaging ||
             payload.LengthMm is null || payload.WidthMm is null || payload.HeightMm is null)
             throw new DomainRuleException("PackagingMaterialRequiredForPalletizing",

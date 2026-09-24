@@ -22,6 +22,9 @@ import type {
   CapabilitySaveDraftPayload,
   AutoLayoutResponse,
   Material,
+  MaterialDetail,
+  MaterialDeletePayload,
+  MaterialRecipeUsagePage,
   MaterialSavePayload,
   RecipeSummary,
   RecipeVersion,
@@ -77,9 +80,13 @@ const materials: Material[] = [
     version: 1,
     code: 'SIM-FG-001',
     name: '模拟成品',
+    spec: '500ml*24',
     kind: 'FinishedGoods',
     status: 'Active',
     dimensionsMm: null,
+    lengthMm: null,
+    widthMm: null,
+    heightMm: null,
     unitOfMeasure: 'piece',
     barcode: null,
     gtin: null,
@@ -95,9 +102,13 @@ const materials: Material[] = [
     version: 1,
     code: 'SIM-PKG-001',
     name: '模拟包装',
+    spec: '瓦楞纸箱',
     kind: 'Packaging',
     status: 'Active',
     dimensionsMm: { length: 100, width: 100, height: 100 },
+    lengthMm: 100,
+    widthMm: 100,
+    heightMm: 100,
     unitOfMeasure: 'box',
     barcode: 'SIM-BARCODE-001',
     gtin: null,
@@ -292,8 +303,8 @@ class SimulatorQuery implements QueryPort {
 
   bootstrap(): Promise<BootstrapResponse> {
     return Promise.resolve({
-      apiContractVersion: __CONTRACT_VERSION__,
-      realtimeContractVersion: __CONTRACT_VERSION__,
+      apiContractVersion: __API_CONTRACT_VERSION__,
+      realtimeContractVersion: __REALTIME_CONTRACT_VERSION__,
       serverReleaseId: __HMI_RELEASE_ID__,
       hmiReleaseId: __HMI_RELEASE_ID__,
       schemaVersions: { dps: 'simulator', identity: 'simulator' },
@@ -347,6 +358,55 @@ class SimulatorQuery implements QueryPort {
       page,
       pageSize,
       total: filtered.length,
+    })
+  }
+
+  materialDetail(id: string): Promise<MaterialDetail> {
+    const material = materials.find((m) => m.id === id)
+    if (!material) return Promise.reject(new Error('MaterialNotFound'))
+    const usages = recipeVersions
+      .filter((rv) => rv.finishedMaterialId === id || rv.packagingMaterialId === id)
+      .map((rv) => ({
+        recipeVersionId: rv.id,
+        recipeId: rv.recipeId,
+        recipeCode: rv.code,
+        recipeName: rv.name,
+        revision: rv.revision,
+        lifecycle: rv.lifecycle,
+        version: rv.version,
+      }))
+    return Promise.resolve({
+      material: structuredClone(material),
+      recipeUsageCount: usages.length,
+      recentRecipeUsages: structuredClone(usages.slice(0, 5)),
+      productionBatchCount: 0,
+      palletCycleCount: 0,
+    })
+  }
+
+  materialRecipeUsages(
+    id: string,
+    request: { page?: number; pageSize?: number } = {},
+  ): Promise<MaterialRecipeUsagePage> {
+    const usages = recipeVersions
+      .filter((rv) => rv.finishedMaterialId === id || rv.packagingMaterialId === id)
+      .map((rv) => ({
+        recipeVersionId: rv.id,
+        recipeId: rv.recipeId,
+        recipeCode: rv.code,
+        recipeName: rv.name,
+        revision: rv.revision,
+        lifecycle: rv.lifecycle,
+        version: rv.version,
+      }))
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 20
+    const start = (page - 1) * pageSize
+    return Promise.resolve({
+      items: structuredClone(usages.slice(start, start + pageSize)),
+      page,
+      pageSize,
+      total: usages.length,
     })
   }
 
@@ -662,6 +722,8 @@ class SimulatorCommands implements CommandPort {
     window.setTimeout(() => {
       if (commandType === 'Material.Save')
         this.applyMaterial(request.payload as MaterialSavePayload, request.expectedVersion)
+      if (commandType === 'Material.Delete')
+        this.deleteMaterial(request.payload as MaterialDeletePayload, request.expectedVersion)
       if (commandType === 'Capability.SaveDraft')
         this.applyCapabilityDraft(
           request.payload as CapabilitySaveDraftPayload,
@@ -697,9 +759,13 @@ class SimulatorCommands implements CommandPort {
       version: (existing?.version ?? 0) + 1,
       code: payload.code.trim().toUpperCase(),
       name: payload.name.trim(),
+      spec: payload.spec !== undefined ? payload.spec : (existing?.spec ?? null),
       kind: payload.kind,
       status: payload.status,
       dimensionsMm: payload.kind === 'Packaging' ? packagingDimensions(payload) : null,
+      lengthMm: payload.lengthMm,
+      widthMm: payload.widthMm,
+      heightMm: payload.heightMm,
       unitOfMeasure: payload.unitOfMeasure.trim(),
       barcode: payload.barcode?.trim() || null,
       gtin: payload.gtin?.trim() || null,
@@ -712,6 +778,16 @@ class SimulatorCommands implements CommandPort {
     }
     if (existing) Object.assign(existing, model)
     else materials.push(model)
+  }
+
+  private deleteMaterial(payload: MaterialDeletePayload, expectedVersion: number | undefined): void {
+    const index = materials.findIndex((material) => material.id === payload.materialId)
+    if (index >= 0) {
+      const existing = materials[index]
+      if (!existing) return
+      if (expectedVersion !== undefined && existing.version !== expectedVersion) return
+      materials.splice(index, 1)
+    }
   }
 
   private applyCapabilityDraft(
