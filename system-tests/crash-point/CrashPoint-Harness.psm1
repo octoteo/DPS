@@ -121,7 +121,7 @@ function New-TestEnvironment {
         [int]$Port = 5043,
         [string]$ServerReleaseId = '0.1.0-test',
         [string]$HmiReleaseId = '0.1.0-test',
-        [string]$ApiContractVersion = '2.1.0-candidate',
+        [string]$ApiContractVersion = '3.0.0-candidate',
         [string]$RealtimeContractVersion = '2.1.0-candidate'
     )
 

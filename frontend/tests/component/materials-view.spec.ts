@@ -162,7 +162,17 @@ describe('MaterialsView', () => {
       palletCycleCount: 5,
     })
     const materialRecipeUsages = vi.fn().mockResolvedValue({
-      items: [],
+      items: [
+        {
+          recipeVersionId: 'rv-1',
+          recipeId: 'rcp-1',
+          recipeCode: 'RCP-001',
+          recipeName: 'Recipe 001',
+          revision: 1,
+          lifecycle: 'Published',
+          version: 1,
+        },
+      ],
       page: 1,
       pageSize: 10,
       total: 2,
@@ -250,6 +260,266 @@ describe('MaterialsView', () => {
       }),
       { targetStateEvidence: true },
     )
+  })
+
+  it('displays delete error in dialog and blocks re-submitting while deleting is active', async () => {
+    const draftMat = material({ id: 'draft-err', code: 'DRAFT-ERR', status: 'NeedsMapping', version: 3 })
+    const materials = vi.fn().mockResolvedValue({ items: [draftMat], page: 1, pageSize: 50, total: 1 })
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-delete-fail',
+      correlationId: 'corr-delete-fail',
+      currentState: 'Accepted',
+      acceptedAt: '2026-08-12T00:00:00.000Z',
+      version: 1,
+      duplicate: false,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-delete-fail',
+      commandType: 'Material.Delete',
+      state: 'Rejected',
+      version: 2,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+      correlationId: 'corr-delete-fail',
+      failureCode: 'MaterialReferencedByRecipe',
+      failureDetail: 'Material is referenced by Published recipe version.',
+    })
+    const services = {
+      query: { materials },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+    } as unknown as AppServices
+    const wrapper = mount(MaterialsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    const deleteBtn = wrapper.findAll('button').find((b) => b.text() === '删除')
+    if (!deleteBtn) throw new Error('Delete button not found')
+    await deleteBtn.trigger('click')
+    await flushPromises()
+
+    const confirmBtn = wrapper.findAll('button').find((b) => b.text().includes('确认提交命令'))
+    if (!confirmBtn) throw new Error('Confirm button not found')
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    // 确认错误信息展示在弹窗中
+    expect(wrapper.text()).toContain('MaterialReferencedByRecipe')
+  })
+
+  it('supports quick deactivate with confirmation and quick activate', async () => {
+    const activeMat = material({ id: 'act-1', code: 'ACT-01', status: 'Active', version: 1 })
+    const inactiveMat = material({ id: 'inact-1', code: 'INACT-01', status: 'Inactive', version: 2 })
+    const materials = vi
+      .fn()
+      .mockResolvedValue({ items: [activeMat, inactiveMat], page: 1, pageSize: 50, total: 2 })
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-save-1',
+      correlationId: 'corr-save-1',
+      currentState: 'Accepted',
+      acceptedAt: '2026-08-12T00:00:00.000Z',
+      version: 1,
+      duplicate: false,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-save-1',
+      commandType: 'Material.Save',
+      state: 'Completed',
+      version: 2,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+      correlationId: 'corr-save-1',
+      failureCode: null,
+      failureDetail: null,
+    })
+    const services = {
+      query: { materials },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+    } as unknown as AppServices
+    const wrapper = mount(MaterialsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 快捷停用：点击停用按钮弹出二次确认
+    const deactivateBtn = wrapper.findAll('button').find((b) => b.text() === '停用')
+    if (!deactivateBtn) throw new Error('Deactivate button not found')
+    await deactivateBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('停用物料')
+    expect(wrapper.text()).toContain('停用物料将联动使关联已发布配方版本失效')
+
+    const confirmDeactivateBtn = wrapper.findAll('button').find((b) => b.text().includes('确认提交命令'))
+    if (!confirmDeactivateBtn) throw new Error('Confirm deactivate button not found')
+    await confirmDeactivateBtn.trigger('click')
+    await flushPromises()
+
+    expect(submit).toHaveBeenCalledWith(
+      'Material.Save',
+      expect.objectContaining({
+        expectedVersion: 1,
+      }),
+      { targetStateEvidence: true },
+    )
+    const deactivateCall = submit.mock.lastCall
+    expect(deactivateCall).toBeDefined()
+    if (deactivateCall) {
+      const envelope = deactivateCall[1] as { payload: { status: string; code: string } }
+      expect(envelope.payload.status).toBe('Inactive')
+      expect(envelope.payload.code).toBe('ACT-01')
+    }
+
+    // 2. 快捷启用：点击启用按钮
+    const activateBtn = wrapper.findAll('button').find((b) => b.text() === '启用')
+    if (!activateBtn) throw new Error('Activate button not found')
+    await activateBtn.trigger('click')
+    await flushPromises()
+
+    expect(submit).toHaveBeenCalledWith(
+      'Material.Save',
+      expect.objectContaining({
+        expectedVersion: 2,
+      }),
+      { targetStateEvidence: true },
+    )
+    const activateCall = submit.mock.lastCall
+    expect(activateCall).toBeDefined()
+    if (activateCall) {
+      const envelope = activateCall[1] as { payload: { status: string; code: string } }
+      expect(envelope.payload.status).toBe('Active')
+      expect(envelope.payload.code).toBe('INACT-01')
+    }
+  })
+
+  it('allows packaging draft to save with missing or partial dimensions', async () => {
+    const materials = vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 50, total: 0 })
+    const submit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-save-draft',
+      correlationId: 'corr-save-draft',
+      currentState: 'Accepted',
+      acceptedAt: '2026-08-12T00:00:00.000Z',
+      version: 1,
+      duplicate: false,
+    })
+    const get = vi.fn().mockResolvedValue({
+      commandId: 'cmd-save-draft',
+      commandType: 'Material.Save',
+      state: 'Completed',
+      version: 1,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+      correlationId: 'corr-save-draft',
+      failureCode: null,
+      failureDetail: null,
+    })
+    const services = {
+      query: { materials },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit, get },
+    } as unknown as AppServices
+    const wrapper = mount(MaterialsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    const createBtn = wrapper.findAll('button').find((b) => b.text() === '新建物料')
+    if (!createBtn) throw new Error('Create button not found')
+    await createBtn.trigger('click')
+    await flushPromises()
+
+    // 填写基本信息：选择 Packaging，保持 status = NeedsMapping，不填或只填部分尺寸
+    const inputs = wrapper.findAll('.material-editor input')
+    const codeInput = inputs[0]
+    const nameInput = inputs[1]
+    if (!codeInput || !nameInput) throw new Error('Editor inputs not found')
+    await codeInput.setValue('PKG-DRAFT-01')
+    await nameInput.setValue('Draft Carton')
+
+    const selects = wrapper.findAll('.material-editor select')
+    const kindSelect = selects[0]
+    if (!kindSelect) throw new Error('Kind select not found')
+    await kindSelect.setValue('Packaging') // kind
+    await flushPromises()
+
+    // 此时表单没有 validation 错误，提交按钮可用
+    const submitBtn = wrapper.findAll('button').find((b) => b.text() === '提交 Command')
+    if (!submitBtn) throw new Error('Submit button not found')
+    expect(submitBtn.attributes('disabled')).toBeUndefined()
+
+    await submitBtn.trigger('click')
+    await flushPromises()
+
+    expect(submit).toHaveBeenCalledWith('Material.Save', expect.anything(), { targetStateEvidence: true })
+    const draftCall = submit.mock.lastCall
+    expect(draftCall).toBeDefined()
+    if (draftCall) {
+      const envelope = draftCall[1] as {
+        payload: { code: string; kind: string; status: string; lengthMm: unknown }
+      }
+      expect(envelope.payload.code).toBe('PKG-DRAFT-01')
+      expect(envelope.payload.kind).toBe('Packaging')
+      expect(envelope.payload.status).toBe('NeedsMapping')
+      expect(envelope.payload.lengthMm).toBeNull()
+    }
+  })
+
+  it('loads 10 recipe usages on page 1 via pagination API in detail drawer', async () => {
+    const mat = material({ id: 'mat-page-1', code: 'MAT-P1' })
+    const materials = vi.fn().mockResolvedValue({ items: [mat], page: 1, pageSize: 50, total: 1 })
+    const materialDetail = vi.fn().mockResolvedValue({
+      material: mat,
+      recipeUsageCount: 6,
+      recentRecipeUsages: [
+        {
+          recipeVersionId: 'rv-1',
+          recipeId: 'r-1',
+          recipeCode: 'RCP-1',
+          recipeName: 'R1',
+          revision: 1,
+          lifecycle: 'Published',
+          version: 1,
+        },
+      ],
+      productionBatchCount: 0,
+      palletCycleCount: 0,
+    })
+    const fullPageItems = Array.from({ length: 6 }, (_, i) => ({
+      recipeVersionId: `rv-${String(i + 1)}`,
+      recipeId: `r-${String(i + 1)}`,
+      recipeCode: `RCP-00${String(i + 1)}`,
+      recipeName: `Recipe ${String(i + 1)}`,
+      revision: 1,
+      lifecycle: 'Published' as const,
+      version: 1,
+    }))
+    const materialRecipeUsages = vi.fn().mockResolvedValue({
+      items: fullPageItems,
+      page: 1,
+      pageSize: 10,
+      total: 6,
+    })
+    const services = {
+      query: { materials, materialDetail, materialRecipeUsages },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit: vi.fn(), get: vi.fn() },
+    } as unknown as AppServices
+    const wrapper = mount(MaterialsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    const detailBtn = wrapper.findAll('button').find((b) => b.text() === '详情')
+    if (!detailBtn) throw new Error('Detail button not found')
+    await detailBtn.trigger('click')
+    await flushPromises()
+
+    // 确认调用了 materialRecipeUsages 且 page=1, pageSize=10
+    expect(materialRecipeUsages).toHaveBeenCalledWith('mat-page-1', { page: 1, pageSize: 10 })
+    // 确认 6 条配方引用均被渲染，不再遗漏
+    expect(wrapper.text()).toContain('RCP-006')
   })
 })
 

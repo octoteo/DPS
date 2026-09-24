@@ -25,7 +25,7 @@ canonical: false
 | 命令/查询 | 类型 | 权限 | 风险 | Reauth | ExpectedVersion | targetStateEvidence | 运行时状态 | 分页 |
 |---|---|---|---|---|---|---|---|---|
 | Material.Save | Command | Material.Edit | Normal | 否 | 更新时是 | 是 | Ready/Paused/Maintenance | N/A |
-| Material.Delete | Command | Material.Edit | High | 是 | 强制必填 | 是（NeedsMapping且无引用） | Ready/Paused/Maintenance | N/A |
+| Material.Delete | Command | Material.Edit | Elevated | 否 | 强制必填 | 是（NeedsMapping且无引用） | Ready/Paused/Maintenance | N/A |
 | MaterialDetail | Query | Material.Read | Low | 否 | 否 | 否 | 全部 | None |
 | MaterialRecipeUsages | Query | Material.Read | Low | 否 | 否 | 否 | 全部 | Server |
 

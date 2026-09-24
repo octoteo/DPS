@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
@@ -66,9 +66,19 @@ const deleteDisabledReason = computed(() => {
   return null
 })
 
+let detailGeneration = 0
+let recipeGeneration = 0
+
+onBeforeUnmount(() => {
+  detailGeneration += 1
+  recipeGeneration += 1
+})
+
 watch(
   () => [props.open, props.materialId] as const,
   ([open, id]) => {
+    detailGeneration += 1
+    recipeGeneration += 1
     if (!open || !id) {
       detail.value = null
       recipeUsages.value = []
@@ -82,36 +92,53 @@ watch(
 )
 
 async function loadDetail(id: string): Promise<void> {
+  const currentGen = ++detailGeneration
   loading.value = true
   error.value = null
   try {
     const res = await services.query.materialDetail(id)
+    if (currentGen !== detailGeneration || !props.open || props.materialId !== id) return
     detail.value = res
-    recipeUsages.value = res.recentRecipeUsages
     recipeTotal.value = res.recipeUsageCount
     recipePage.value = 1
+    // 真实加载完整第 1 页（10条数据），避免直接拿 5 条摘要造成遗漏
+    await loadRecipePage(1, id, currentGen)
   } catch (cause) {
+    if (currentGen !== detailGeneration || !props.open || props.materialId !== id) return
     error.value = message(cause, '物料详情加载失败')
   } finally {
-    loading.value = false
+    if (currentGen === detailGeneration) {
+      loading.value = false
+    }
   }
 }
 
-async function loadRecipePage(targetPage: number): Promise<void> {
-  if (!props.materialId) return
+async function loadRecipePage(
+  targetPage: number,
+  targetId: string | null = props.materialId,
+  parentGen: number = detailGeneration,
+): Promise<void> {
+  if (!targetId || !props.open) return
+  const currentGen = ++recipeGeneration
   recipeLoading.value = true
   try {
-    const res = await services.query.materialRecipeUsages(props.materialId, {
+    const res = await services.query.materialRecipeUsages(targetId, {
       page: targetPage,
       pageSize: recipePageSize,
     })
+    if (currentGen !== recipeGeneration || parentGen !== detailGeneration || props.materialId !== targetId)
+      return
     recipeUsages.value = res.items
     recipeTotal.value = res.total
     recipePage.value = res.page
   } catch (cause) {
+    if (currentGen !== recipeGeneration || parentGen !== detailGeneration || props.materialId !== targetId)
+      return
     error.value = message(cause, '配方引用加载失败')
   } finally {
-    recipeLoading.value = false
+    if (currentGen === recipeGeneration && parentGen === detailGeneration) {
+      recipeLoading.value = false
+    }
   }
 }
 

@@ -5,7 +5,7 @@ param(
     [ValidateSet('Build', 'Full', 'Release')]
     [string]$Profile = 'Build',
     [string]$ReleaseId = '0.1.0-engineering-build',
-    [string]$ContractVersion = '2.1.0-candidate',
+    [string]$ContractVersion = '3.0.0-candidate',
     [string[]]$CompatibleSourceReleaseIds = @(),
     [string]$SigningCertificateThumbprint,
     [string]$TimestampServer,

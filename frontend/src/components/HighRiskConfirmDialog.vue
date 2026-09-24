@@ -19,6 +19,8 @@ const props = defineProps<{
   defaultReason?: string
   /** 视图插槽表单的额外阻断原因（如必填字段未填）；为空表示不阻断。 */
   extraBlockedReason?: string | null
+  /** 外部命令执行或业务对账错误，用于在弹窗内直接反馈给用户 */
+  externalError?: string | null
 }>()
 const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
 const services = useServices()
@@ -36,6 +38,7 @@ const error = computed(() => {
   }
   return cause instanceof Error ? cause.message : t('dialog.reauthFailed')
 })
+const displayedError = computed(() => props.externalError || error.value)
 const reauthenticationClock = ref(Date.now())
 let clockTimer: number | null = null
 const needsPassword = computed(
@@ -137,7 +140,7 @@ async function confirm(): Promise<void> {
         />
         <small class="reauth-tip">{{ t('dialog.adminPasswordTip') }}</small>
       </label>
-      <p v-if="error" class="confirm-error" role="alert">{{ error }}</p>
+      <p v-if="displayedError" class="confirm-error" role="alert">{{ displayedError }}</p>
       <p v-else-if="blockedReason" class="blocked-tip" role="status">
         {{ t('dialog.blockedPrefix') }}{{ blockedReason }}
       </p>

@@ -141,9 +141,18 @@ public sealed class Material
 
         if (kind == MaterialKind.Packaging)
         {
-            RequirePositive(lengthMm, "LengthMm");
-            RequirePositive(widthMm, "WidthMm");
-            RequirePositive(heightMm, "HeightMm");
+            if (status != MaterialStatus.NeedsMapping)
+            {
+                RequirePositive(lengthMm, "LengthMm");
+                RequirePositive(widthMm, "WidthMm");
+                RequirePositive(heightMm, "HeightMm");
+            }
+            else
+            {
+                ValidateOptionalPositive(lengthMm, "LengthMm");
+                ValidateOptionalPositive(widthMm, "WidthMm");
+                ValidateOptionalPositive(heightMm, "HeightMm");
+            }
         }
         else if (lengthMm is not null || widthMm is not null || heightMm is not null || tareWeightKg is not null)
         {
@@ -199,6 +208,12 @@ public sealed class Material
     private static void RequirePositive(decimal? value, string field)
     {
         if (value is null or <= 0 || value > 100_000)
+            throw new DomainRuleException($"Invalid{field}", $"{field} must be within 0..100000 mm.");
+    }
+
+    private static void ValidateOptionalPositive(decimal? value, string field)
+    {
+        if (value is not null && (value <= 0 || value > 100_000))
             throw new DomainRuleException($"Invalid{field}", $"{field} must be within 0..100000 mm.");
     }
 }

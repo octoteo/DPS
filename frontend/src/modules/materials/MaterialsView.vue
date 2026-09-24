@@ -119,8 +119,140 @@ function openDelete(material: Material): void {
   deleteDialogOpen.value = true
 }
 
+const deactivateDialogOpen = ref(false)
+const materialToDeactivate = ref<Material | null>(null)
+const deactivating = ref(false)
+const deactivateError = ref<string | null>(null)
+
+function openDeactivate(material: Material): void {
+  materialToDeactivate.value = material
+  deactivateError.value = null
+  deactivateDialogOpen.value = true
+}
+
+async function confirmDeactivate(reason: string): Promise<void> {
+  if (!materialToDeactivate.value || deactivating.value) return
+  deactivating.value = true
+  deactivateError.value = null
+  const target = materialToDeactivate.value
+  const payload: MaterialSavePayload = {
+    materialId: target.id,
+    code: target.code,
+    name: target.name,
+    spec: target.spec ?? null,
+    kind: target.kind,
+    status: 'Inactive',
+    lengthMm: target.dimensionsMm?.length ?? target.lengthMm ?? null,
+    widthMm: target.dimensionsMm?.width ?? target.widthMm ?? null,
+    heightMm: target.dimensionsMm?.height ?? target.heightMm ?? null,
+    unitOfMeasure: target.unitOfMeasure,
+    barcode: target.barcode ?? null,
+    gtin: target.gtin ?? null,
+    tareWeightKg: target.tareWeightKg ?? null,
+    enabledForPalletizing: target.enabledForPalletizing,
+    notes: target.notes ?? null,
+  }
+  const generation = ++reconcileGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Material.Save',
+      {
+        commandId: crypto.randomUUID(),
+        expectedVersion: target.version,
+        clientTimestamp: new Date().toISOString(),
+        reason,
+        payload,
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Material.Save',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      deactivateError.value = `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '停用失败。'}`
+      return
+    }
+    deactivateDialogOpen.value = false
+    drawerOpen.value = false
+    await load()
+  } catch (cause) {
+    if (generation === reconcileGeneration) deactivateError.value = message(cause, '停用失败')
+  } finally {
+    if (generation === reconcileGeneration) deactivating.value = false
+  }
+}
+
+async function quickActivate(target: Material): Promise<void> {
+  if (saving.value) return
+  saving.value = true
+  error.value = null
+  const payload: MaterialSavePayload = {
+    materialId: target.id,
+    code: target.code,
+    name: target.name,
+    spec: target.spec ?? null,
+    kind: target.kind,
+    status: 'Active',
+    lengthMm: target.dimensionsMm?.length ?? target.lengthMm ?? null,
+    widthMm: target.dimensionsMm?.width ?? target.widthMm ?? null,
+    heightMm: target.dimensionsMm?.height ?? target.heightMm ?? null,
+    unitOfMeasure: target.unitOfMeasure,
+    barcode: target.barcode ?? null,
+    gtin: target.gtin ?? null,
+    tareWeightKg: target.tareWeightKg ?? null,
+    enabledForPalletizing: target.enabledForPalletizing,
+    notes: target.notes ?? null,
+  }
+  const generation = ++reconcileGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Material.Save',
+      {
+        commandId: crypto.randomUUID(),
+        expectedVersion: target.version,
+        clientTimestamp: new Date().toISOString(),
+        reason: '快捷启用物料',
+        payload,
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Material.Save',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      error.value = `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '启用失败。'}`
+      return
+    }
+    await load()
+  } catch (cause) {
+    if (generation === reconcileGeneration) error.value = message(cause, '启用失败')
+  } finally {
+    if (generation === reconcileGeneration) saving.value = false
+  }
+}
+
 async function confirmDelete(reason: string): Promise<void> {
-  if (!materialToDelete.value) return
+  if (!materialToDelete.value || deleting.value) return
   deleting.value = true
   deleteError.value = null
   const target = materialToDelete.value
@@ -259,7 +391,7 @@ function message(cause: unknown, fallback: string): string {
       <input
         v-model="search"
         maxlength="128"
-        placeholder="搜索编码或名称"
+        placeholder="搜索编码、名称或规格"
         @keyup.enter="applyFilters"
       /><select v-model="kind">
         <option value="">全部类型</option>
@@ -333,6 +465,26 @@ function message(cause: unknown, fallback: string): string {
             <IndustrialButton size="sm" @click="openDetail(row)">详情</IndustrialButton>
             <IndustrialButton size="sm" @click="openEdit(row)">编辑</IndustrialButton>
             <IndustrialButton
+              v-if="row.status === 'Active'"
+              size="sm"
+              variant="danger"
+              :disabled="!saveGate.allowed"
+              :disabled-reason="saveGate.disabledReason"
+              @click="openDeactivate(row)"
+            >
+              停用
+            </IndustrialButton>
+            <IndustrialButton
+              v-else-if="row.status === 'Inactive'"
+              size="sm"
+              variant="primary"
+              :disabled="!saveGate.allowed"
+              :disabled-reason="saveGate.disabledReason"
+              @click="quickActivate(row)"
+            >
+              启用
+            </IndustrialButton>
+            <IndustrialButton
               v-if="row.status === 'NeedsMapping'"
               size="sm"
               variant="danger"
@@ -381,10 +533,24 @@ function message(cause: unknown, fallback: string): string {
       :current-state="materialToDelete?.status ?? ''"
       impact="物理删除该草稿态物料。该操作不可撤销。"
       requires-reason
-      requires-reauthentication
       default-reason="删除草稿物料"
+      :external-error="deleteError"
+      :extra-blocked-reason="deleting ? '正在执行删除与对账...' : null"
       @close="deleteDialogOpen = false"
       @confirm="confirmDelete"
+    />
+    <HighRiskConfirmDialog
+      :open="deactivateDialogOpen"
+      title="停用物料"
+      :target="materialToDeactivate?.code ?? ''"
+      :current-state="materialToDeactivate?.status ?? ''"
+      impact="停用物料将联动使关联已发布配方版本失效（进入 NeedsRevalidation 状态）。"
+      requires-reason
+      default-reason="业务停用物料"
+      :external-error="deactivateError"
+      :extra-blocked-reason="deactivating ? '正在执行停用与对账...' : null"
+      @close="deactivateDialogOpen = false"
+      @confirm="confirmDeactivate"
     />
   </div>
 </template>

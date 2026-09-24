@@ -32,7 +32,7 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            source = source.Where(x => x.Code.Contains(search) || x.Name.Contains(search));
+            source = source.Where(x => x.Code.Contains(search) || x.Name.Contains(search) || (x.Spec != null && x.Spec.Contains(search)));
         }
         var total = source.Count();
         var items = source.OrderBy(x => x.CodeNormalized, OrderByType.Asc)

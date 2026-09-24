@@ -35,17 +35,24 @@ const isEditing = computed(() => Boolean(props.material))
 const isCodeImmutable = computed(() =>
   Boolean(props.material && (props.material.status === 'Active' || props.material.status === 'Inactive')),
 )
+const isDimensionsLocked = computed(() => Boolean(props.material && props.material.status === 'Inactive'))
 const canRollbackToDraft = computed(() => !props.material || props.material.status === 'NeedsMapping')
 
 const validation = computed(() => {
   if (!form.code.trim()) return '物料编码不能为空。'
   if (!form.name.trim()) return '物料名称不能为空。'
   if (!form.unitOfMeasure.trim()) return '计量单位不能为空。'
-  if (
-    packaging.value &&
-    [form.lengthMm, form.widthMm, form.heightMm].some((value) => value === null || value <= 0)
-  )
-    return 'Packaging 必须维护正数 Length / Width / Height。'
+  if (packaging.value) {
+    if (form.status !== 'NeedsMapping') {
+      if ([form.lengthMm, form.widthMm, form.heightMm].some((value) => value === null || value <= 0)) {
+        return '在役或停用 Packaging 必须维护完整正数 Length / Width / Height。'
+      }
+    } else {
+      if ([form.lengthMm, form.widthMm, form.heightMm].some((value) => value !== null && value <= 0)) {
+        return 'Packaging 尺寸若录入必须为正数。'
+      }
+    }
+  }
   return null
 })
 
@@ -157,22 +164,31 @@ function fromMaterial(material: Material): MaterialSavePayload {
           ><input v-model="form.barcode" maxlength="128" placeholder="不默认等于 MaterialCode"
         /></label>
         <label><span>GTIN</span><input v-model="form.gtin" maxlength="32" /></label>
-        <div class="full geometry" :class="{ disabled: !packaging }">
+        <div class="full geometry" :class="{ disabled: !packaging || isDimensionsLocked }">
           <span>Packaging Geometry · 唯一尺寸主数据源</span>
           <div>
             <NumericKeypadInput
               v-model="form.lengthMm"
               :min="0.001"
               :max="100000"
+              :disabled="!packaging || isDimensionsLocked"
               unit="L mm"
             /><NumericKeypadInput
               v-model="form.widthMm"
               :min="0.001"
               :max="100000"
+              :disabled="!packaging || isDimensionsLocked"
               unit="W mm"
-            /><NumericKeypadInput v-model="form.heightMm" :min="0.001" :max="100000" unit="H mm" />
+            /><NumericKeypadInput
+              v-model="form.heightMm"
+              :min="0.001"
+              :max="100000"
+              :disabled="!packaging || isDimensionsLocked"
+              unit="H mm"
+            />
           </div>
           <small v-if="!packaging">FinishedGoods 不允许维护包装尺寸。</small>
+          <small v-else-if="isDimensionsLocked">停用物料尺寸已锁定，重新启用为在役前不可修改尺寸。</small>
         </div>
         <label v-if="packaging"
           ><span>空包装自重</span

@@ -45,6 +45,15 @@ public sealed class SqlSugarMaterialRepositoryTests : IAsyncLifetime
         var page = await repository.ReadPageAsync(new MaterialQuery(1, 20, MaterialKind.Packaging, MaterialStatus.Inactive, "Carton"), CancellationToken.None);
         Assert.Single(page.Items);
         Assert.Equal(2, page.Items[0].Version);
+
+        var specMat = Material.Create(Guid.NewGuid(), "FG-SPEC-1", "Beverage", MaterialKind.FinishedGoods, MaterialStatus.Active,
+            null, null, null, "bottle", null, null, null, false, null, DateTimeOffset.UtcNow, spec: "500ml*24");
+        await repository.SaveAsync(specMat, null, CancellationToken.None);
+
+        var specPage = await repository.ReadPageAsync(new MaterialQuery(1, 20, null, null, "500ml"), CancellationToken.None);
+        Assert.Single(specPage.Items);
+        Assert.Equal("FG-SPEC-1", specPage.Items[0].Code);
+        Assert.Equal("500ml*24", specPage.Items[0].Spec);
     }
 
     private ServiceProvider CreateProvider()
