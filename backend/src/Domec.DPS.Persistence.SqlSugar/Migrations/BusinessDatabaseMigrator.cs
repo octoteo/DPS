@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0020";
+    public const string CurrentVersion = "0021";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
