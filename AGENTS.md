@@ -10,6 +10,7 @@
 6. Contract 变更必须保持 Schema、Contract Test、兼容策略与 `contracts/traceability.json` 一致。
 7. Production build 不得包含 Simulator、演示凭据、CDN、Service Worker 或现场秘密。
 8. LAN HTTP 是已登记偏离 `SEC-RISK-001`；不得将其描述为满足 Web Security P0。
+9. 前端所有业务功能与页面均不得向操作员暴露技术内部 Version（如实体乐观锁版本号、数据快照版本等），版本号仅保留在底座协议与通信中；页面文案强制使用规范简体中文，严禁夹带多余英文字段标签或状态代码。
 
 ## 2. 事实源与冲突处理
 
@@ -114,6 +115,8 @@ Production TBC 未关闭时，软件范围内的验证可以完成，但 Product
 流程、状态和时序优先使用 Mermaid 表达，但图示不能替代可测试 Contract，也不得隐藏超时、重试、幂等、异常分支或量化验收条件。
 
 详细文档格式遵循 `docs/engineering/document-style.md`。
+
+前端所有业务功能与界面一律不得向用户展示内部技术 Version（包括实体版本号、并发锁版本等，业务配方修订号 revision 除外）；界面文案应保持纯正简体中文，杜绝残留未翻译的英文标识与缩写。
 
 Root `AGENTS.md` 只保存所有 Agent 都必须长期遵守的全局规则。特定 Backend、Frontend、Contracts、Docs 的实现约束应放入对应 scoped instruction 或 canonical document，不在根文件重复复制机器已经强制的细节。
 

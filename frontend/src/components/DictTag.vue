@@ -59,6 +59,14 @@ const dictItem = computed(() => {
 
 const isMatched = computed(() => dictItem.value !== null && dictItem.value !== undefined)
 
+const STANDARD_FALLBACKS: Record<string, string> = {
+  Active: '在役',
+  NeedsMapping: '草稿',
+  Inactive: '已停用',
+  FinishedGoods: '成品物料',
+  Packaging: '包装物料',
+}
+
 const displayLabel = computed(() => {
   if (!hasValue(props.value)) {
     return '-'
@@ -66,24 +74,21 @@ const displayLabel = computed(() => {
   if (dictItem.value) {
     return dictItem.value.label
   }
-  return props.fallback ? props.fallback : props.value
+  if (props.fallback) return props.fallback
+  return STANDARD_FALLBACKS[props.value] ?? props.value
 })
 
 const tone = computed<'success' | 'warning' | 'danger' | 'info' | 'neutral'>(() => {
   if (!hasValue(props.value)) {
     return 'neutral'
   }
-  const item = dictItem.value
-  if (!item) {
-    // 未匹配到的未知值以警告色降级提示
-    return 'warning'
-  }
-  // 根据字典项特征或属性判断展示色调
-  if (item.isCore) return 'danger'
-  const val = item.value.toLowerCase()
-  if (['piece', 'finishedgoods', 'active', 'ok'].includes(val)) return 'success'
-  if (['box', 'packaging', 'warning'].includes(val)) return 'warning'
+  const val = props.value.toLowerCase()
+  if (['piece', 'finishedgoods', 'active', 'ok', 'published'].includes(val)) return 'success'
+  if (['box', 'packaging', 'warning', 'needsmapping', 'draft'].includes(val)) return 'warning'
   if (['kg', 'g', 'info', 'primary'].includes(val)) return 'info'
+  if (['inactive', 'archived'].includes(val)) return 'neutral'
+  if (dictItem.value?.isCore) return 'danger'
+  if (!dictItem.value) return 'warning'
   return 'neutral'
 })
 </script>

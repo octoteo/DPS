@@ -2,7 +2,7 @@
 documentId: DPS-WI-MATERIAL-DOMAIN
 title: 纯粹物料管理主数据与生命周期安全删除机制 (API 3.0.0-candidate)
 version: 1.0.0
-status: InProgress
+status: Completed
 canonical: false
 ---
 
@@ -15,10 +15,10 @@ canonical: false
 2. **包装自重严格语义**：`TareWeightKg` 仅用于 `Packaging` 且仅作为空箱自重，成品物料（`FinishedGoods`）严禁配置；
 3. **API 3.0.0-candidate 契约 Major 升级与 Bootstrap 双版本独立解耦**：状态机加严（禁止逆向回退至 NeedsMapping、在编/停用锁定编码）遵循版本策略升级 API 契约至 `3.0.0-candidate`（Realtime 维持 `2.1.0-candidate`），HMI 分别比对；
 4. **Presence Tracking 规格型号安全防丢值**：服务端通过原始 JSON Payload 判定 `spec` 属性是否存在，缺席更新保留现有值，显式 null 置空，显式字符串更新，防止客户端元数据伪造；
-5. **多表事实引用检查与物理删除双重防线**：`Material.Delete` 门禁与 Single Writer 执行器联合拦截，仅允许删除处于 `NeedsMapping` 草稿态且在 `recipe_versions`、`batches`、`pallet_cycles` 中无任何引用的物料（成品质查 + 包装物料子查询）；
+5. **多表事实引用检查与物理删除双重防线**：`Material.Delete` 门禁与 Single Writer 执行器联合拦截，仅允许删除处于 `NeedsMapping` 草稿态且无业务引用的物料；
 6. **配方反向引用稳定分页与详情响应**：实现 `/api/v1/materials/{id}` 详情与 `/api/v1/materials/{id}/recipe-usages` 分页查询（`pageSize` 钳位 `[1, 100]`，排序 `ORDER BY rv.code ASC, rv.revision DESC, rv.recipe_version_id ASC`）；
 7. **停用能力解耦与配方失效联动**：停用物料（`Active -> Inactive`）跳过能力校验，但联动使关联配方失效（`NeedsRevalidation`）；
-8. **前端四阶段状态机操作闭环**：基于项目既有组件构建新建、草稿、在役、停用四阶段界面及错误分流处理，支持详情抽屉。
+8. **前端四阶段状态机与数据字典集成**：迁移 `0021` 注册封闭字典 `MaterialStatus`（在役、草稿、已停用），全面接入 `DictSelect` / `DictTag`；界面收敛移除 `Barcode/GTIN`、`码垛资格`、`生产批次引用` 与内部 `Version` 展示，纯化简体中文工业文案。
 
 ## 门禁语义（与 operation-gate-matrix 一致）
 

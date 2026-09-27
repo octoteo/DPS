@@ -148,8 +148,9 @@ internal static class MaterialEndpoints
         material.Id, material.Version, material.Code, material.Name,
         Enum.Parse<MaterialKind>(material.Kind.ToString()),
         Enum.Parse<MaterialStatus>(material.Status.ToString()),
-        material.LengthMm is null ? null : new MaterialDimensionsResponse(
-            material.LengthMm.Value, material.WidthMm!.Value, material.HeightMm!.Value),
+        material.LengthMm is not null && material.WidthMm is not null && material.HeightMm is not null
+            ? new MaterialDimensionsResponse(material.LengthMm.Value, material.WidthMm.Value, material.HeightMm.Value)
+            : null,
         material.UnitOfMeasure, material.Barcode, material.Gtin, material.TareWeightKg,
         material.EnabledForPalletizing, Eligibility(material, operational), material.Notes,
         material.CreatedAt, material.UpdatedAt,

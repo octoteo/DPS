@@ -1,13 +1,14 @@
 import type { DataQuality, VersionedEntity } from './common'
 
 export type MaterialKind = 'FinishedGoods' | 'Packaging'
+export type MaterialStatus = 'Active' | 'Inactive' | 'NeedsMapping'
 
 export interface Material extends VersionedEntity {
   code: string
   name: string
   spec?: string | null | undefined
   kind: MaterialKind
-  status: 'Active' | 'Inactive' | 'NeedsMapping'
+  status: MaterialStatus
   dimensionsMm: { length: number; width: number; height: number } | null
   lengthMm?: number | null | undefined
   widthMm?: number | null | undefined

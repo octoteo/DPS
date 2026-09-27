@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
+import DictTag from '@/components/DictTag.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { Material, MaterialDetail, MaterialRecipeUsage } from '@/contracts/domain'
@@ -45,22 +46,16 @@ const canDelete = computed(() => {
   if (!material.value) return false
   if (material.value.status !== 'NeedsMapping') return false
   if (!detail.value) return false
-  return (
-    detail.value.recipeUsageCount === 0 &&
-    detail.value.productionBatchCount === 0 &&
-    detail.value.palletCycleCount === 0
-  )
+  return detail.value.recipeUsageCount === 0 && detail.value.palletCycleCount === 0
 })
 
 const deleteDisabledReason = computed(() => {
   if (!material.value) return '未加载物料。'
   if (!deleteGate.value.allowed) return deleteGate.value.disabledReason ?? '无删除权限。'
-  if (material.value.status !== 'NeedsMapping') return '仅草稿态 (NeedsMapping) 物料允许删除。'
+  if (material.value.status !== 'NeedsMapping') return '仅草稿态物料允许删除。'
   if (!detail.value) return '正在加载事实引用统计…'
   if (detail.value.recipeUsageCount > 0)
     return `存在 ${String(detail.value.recipeUsageCount)} 个配方引用，严禁删除。`
-  if (detail.value.productionBatchCount > 0)
-    return `存在 ${String(detail.value.productionBatchCount)} 个生产批次引用，严禁删除。`
   if (detail.value.palletCycleCount > 0)
     return `存在 ${String(detail.value.palletCycleCount)} 个托盘周期引用，严禁删除。`
   return null
@@ -144,7 +139,24 @@ async function loadRecipePage(
 
 function dimensionsText(m: Material): string {
   const d = m.dimensionsMm
-  return d ? `${String(d.length)} × ${String(d.width)} × ${String(d.height)} mm` : '—'
+  if (d) return `${String(d.length)} × ${String(d.width)} × ${String(d.height)} 毫米`
+  if (m.lengthMm !== null || m.widthMm !== null || m.heightMm !== null) {
+    const l = m.lengthMm !== null ? String(m.lengthMm) : '—'
+    const w = m.widthMm !== null ? String(m.widthMm) : '—'
+    const h = m.heightMm !== null ? String(m.heightMm) : '—'
+    return `${l} × ${w} × ${h} 毫米`
+  }
+  return '—'
+}
+
+function recipeLifecycleLabel(lifecycle: string): string {
+  const map: Record<string, string> = {
+    Published: '已发布',
+    Draft: '草稿',
+    Archived: '已归档',
+    NeedsRevalidation: '待重验',
+  }
+  return map[lifecycle] ?? lifecycle
 }
 
 function message(cause: unknown, fallback: string): string {
@@ -163,22 +175,8 @@ function message(cause: unknown, fallback: string): string {
           <small class="mono">{{ material?.code ?? materialId }}</small>
         </div>
         <div class="drawer-header-tags">
-          <StatusTag
-            v-if="material"
-            :tone="
-              material.status === 'Active'
-                ? 'success'
-                : material.status === 'NeedsMapping'
-                  ? 'danger'
-                  : 'neutral'
-            "
-            :label="material.status"
-          />
-          <StatusTag
-            v-if="material"
-            :tone="material.kind === 'Packaging' ? 'warning' : 'info'"
-            :label="material.kind"
-          />
+          <DictTag v-if="material" type-code="MaterialStatus" :value="material.status" />
+          <DictTag v-if="material" type-code="MaterialKind" :value="material.kind" />
           <button class="drawer-close-btn" type="button" aria-label="关闭" @click="emit('close')">×</button>
         </div>
       </header>
@@ -195,7 +193,9 @@ function message(cause: unknown, fallback: string): string {
             </div>
             <div class="info-item">
               <span class="info-label">计量单位</span>
-              <span class="info-value">{{ material.unitOfMeasure }}</span>
+              <span class="info-value">
+                <DictTag type-code="UnitOfMeasure" :value="material.unitOfMeasure" />
+              </span>
             </div>
             <div class="info-item">
               <span class="info-label">物理尺寸</span>
@@ -204,32 +204,8 @@ function message(cause: unknown, fallback: string): string {
             <div class="info-item">
               <span class="info-label">空包装自重</span>
               <span class="info-value">{{
-                material.tareWeightKg !== null ? `${material.tareWeightKg} kg` : '—'
+                material.tareWeightKg !== null ? `${material.tareWeightKg} 千克` : '—'
               }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">条码 (Barcode)</span>
-              <span class="info-value mono">{{ material.barcode || '—' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">GTIN</span>
-              <span class="info-value mono">{{ material.gtin || '—' }}</span>
-            </div>
-            <div class="info-item full">
-              <span class="info-label">码垛资格</span>
-              <span class="info-value">
-                <StatusTag
-                  :tone="material.palletizingEligibility.eligible ? 'success' : 'danger'"
-                  :label="
-                    material.palletizingEligibility.eligible
-                      ? 'Eligible'
-                      : (material.palletizingEligibility.code ?? 'Ineligible')
-                  "
-                />
-                <span v-if="material.palletizingEligibility.disabledReason" class="ineligibility-reason">
-                  {{ material.palletizingEligibility.disabledReason }}
-                </span>
-              </span>
             </div>
             <div v-if="material.notes" class="info-item full">
               <span class="info-label">备注</span>
@@ -239,15 +215,11 @@ function message(cause: unknown, fallback: string): string {
         </section>
 
         <section class="info-section">
-          <h3>多表事实引用检查</h3>
+          <h3>事实引用检查</h3>
           <div class="fact-counts-grid">
             <div class="fact-card" :class="{ 'has-refs': (detail?.recipeUsageCount ?? 0) > 0 }">
               <span class="fact-count">{{ detail?.recipeUsageCount ?? 0 }}</span>
               <span class="fact-title">配方引用</span>
-            </div>
-            <div class="fact-card" :class="{ 'has-refs': (detail?.productionBatchCount ?? 0) > 0 }">
-              <span class="fact-count">{{ detail?.productionBatchCount ?? 0 }}</span>
-              <span class="fact-title">生产批次引用</span>
             </div>
             <div class="fact-card" :class="{ 'has-refs': (detail?.palletCycleCount ?? 0) > 0 }">
               <span class="fact-count">{{ detail?.palletCycleCount ?? 0 }}</span>
@@ -271,7 +243,7 @@ function message(cause: unknown, fallback: string): string {
                       ? 'neutral'
                       : 'warning'
                 "
-                :label="row.lifecycle"
+                :label="recipeLifecycleLabel(row.lifecycle)"
               />
             </template>
           </DataTable>
@@ -444,15 +416,9 @@ function message(cause: unknown, fallback: string): string {
   font-size: 0.9rem;
 }
 
-.ineligibility-reason {
-  margin-left: 8px;
-  font-size: 0.8rem;
-  color: var(--dps-danger);
-}
-
 .fact-counts-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
 }
 

@@ -1048,6 +1048,28 @@ internal sealed class BusinessDatabaseMigrator(
             """
             ALTER TABLE materials ADD COLUMN spec TEXT NULL;
             """),
+        new(
+            "0021",
+            "Add MaterialStatus dictionary and update MaterialKind name",
+            """
+            UPDATE sys_dict_types SET name = '物料类型' WHERE code = 'MaterialKind';
+
+            INSERT OR IGNORE INTO sys_dict_types
+                (code, name, is_system, is_closed, order_no, remark, type_instance_id, version, updated_by, updated_at)
+            VALUES
+                ('MaterialStatus', '物料状态', 1, 1, 30, '物料生命周期状态（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000003', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO sys_dict_data
+                (id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('01920000-0000-7000-8000-000000000031', 'MaterialStatus', '在役', 'Active', 1, 1, 1, 10,
+                 '在役物料，可正常参与生产与配方', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000032', 'MaterialStatus', '草稿', 'NeedsMapping', 1, 1, 1, 20,
+                 '草稿/待配置物料，不可直接用于生产', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000033', 'MaterialStatus', '已停用', 'Inactive', 1, 1, 1, 30,
+                 '已停用物料，已发布配方失效', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
     ];
 
     public async Task MigrateAsync(CancellationToken cancellationToken)

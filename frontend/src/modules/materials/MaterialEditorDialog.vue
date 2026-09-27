@@ -1,12 +1,25 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
+import DictSelect from '@/components/DictSelect.vue'
+import DictTag from '@/components/DictTag.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import NumericKeypadInput from '@/components/NumericKeypadInput.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { Material, MaterialSavePayload } from '@/contracts/domain'
+import type { Material, MaterialSavePayload, MaterialStatus } from '@/contracts/domain'
 
-const props = defineProps<{ open: boolean; material: Material | null; busy: boolean; error: string | null }>()
-const emit = defineEmits<{ close: []; save: [payload: MaterialSavePayload] }>()
+const props = defineProps<{
+  open: boolean
+  material: Material | null
+  busy: boolean
+  error: string | null
+}>()
+
+const emit = defineEmits<{
+  close: []
+  save: [payload: MaterialSavePayload]
+  deactivate: [material: Material]
+}>()
+
 const form = reactive<MaterialSavePayload>(empty())
 
 watch(
@@ -32,39 +45,73 @@ watch(
 
 const packaging = computed(() => form.kind === 'Packaging')
 const isEditing = computed(() => Boolean(props.material))
+const stage = computed<'Create' | 'NeedsMapping' | 'Active' | 'Inactive'>(() => {
+  if (!props.material) return 'Create'
+  return props.material.status
+})
+
 const isCodeImmutable = computed(() =>
   Boolean(props.material && (props.material.status === 'Active' || props.material.status === 'Inactive')),
 )
 const isDimensionsLocked = computed(() => Boolean(props.material && props.material.status === 'Inactive'))
-const canRollbackToDraft = computed(() => !props.material || props.material.status === 'NeedsMapping')
 
-const validation = computed(() => {
+// 基础非空校验
+const baseValidation = computed(() => {
   if (!form.code.trim()) return '物料编码不能为空。'
   if (!form.name.trim()) return '物料名称不能为空。'
   if (!form.unitOfMeasure.trim()) return '计量单位不能为空。'
-  if (packaging.value) {
-    if (form.status !== 'NeedsMapping') {
-      if ([form.lengthMm, form.widthMm, form.heightMm].some((value) => value === null || value <= 0)) {
-        return '在役或停用 Packaging 必须维护完整正数 Length / Width / Height。'
-      }
-    } else {
-      if ([form.lengthMm, form.widthMm, form.heightMm].some((value) => value !== null && value <= 0)) {
-        return 'Packaging 尺寸若录入必须为正数。'
-      }
+  if (packaging.value && form.tareWeightKg !== null) {
+    if (form.tareWeightKg <= 0 || form.tareWeightKg > 100000) {
+      return '空包装自重必须为正数（0..100000 kg）。'
     }
   }
   return null
 })
 
-function submit(): void {
-  if (validation.value || props.busy) return
+// 草稿态校验：尺寸允许留空或部分录入，若录入必须为正数
+const draftValidation = computed(() => {
+  if (baseValidation.value) return baseValidation.value
+  if (packaging.value) {
+    if ([form.lengthMm, form.widthMm, form.heightMm].some((v) => v !== null && v <= 0)) {
+      return '包装尺寸若录入必须为正数。'
+    }
+  }
+  return null
+})
+
+// 在役/启用态校验：必须具备完整正数长宽高
+const activeValidation = computed(() => {
+  if (baseValidation.value) return baseValidation.value
+  if (packaging.value) {
+    if ([form.lengthMm, form.widthMm, form.heightMm].some((v) => v === null || v <= 0)) {
+      return '在役包装物料必须维护完整正数长宽高。'
+    }
+  }
+  return null
+})
+
+// 停用态保存校验
+const inactiveValidation = computed(() => {
+  return baseValidation.value
+})
+
+function submit(targetStatus: MaterialStatus): void {
+  if (props.busy) return
+  const validationError =
+    targetStatus === 'NeedsMapping'
+      ? draftValidation.value
+      : targetStatus === 'Active'
+        ? activeValidation.value
+        : inactiveValidation.value
+  if (validationError) return
+
   emit('save', {
     materialId: form.materialId,
     code: form.code.trim(),
     name: form.name.trim(),
     spec: form.spec ? form.spec.trim() : null,
     kind: form.kind,
-    status: form.status,
+    status: targetStatus,
     lengthMm: form.lengthMm,
     widthMm: form.widthMm,
     heightMm: form.heightMm,
@@ -123,107 +170,183 @@ function fromMaterial(material: Material): MaterialSavePayload {
     <section class="material-editor" role="dialog" aria-modal="true" aria-label="Material Editor">
       <header>
         <div>
-          <strong>{{ material ? '编辑物料' : '新建物料' }}</strong
-          ><small>Server Versioned Master Data</small>
+          <strong>{{
+            material
+              ? stage === 'Active'
+                ? '编辑物料 (在役)'
+                : stage === 'Inactive'
+                  ? '编辑物料 (已停用)'
+                  : '编辑物料 (草稿)'
+              : '新建物料'
+          }}</strong>
+          <small>主数据维护 · 四阶段生命周期受控</small>
         </div>
-        <StatusTag tone="info" :label="material ? `Version ${String(material.version)}` : 'Create'" />
+        <DictTag v-if="material" type-code="MaterialStatus" :value="material.status" />
+        <StatusTag v-else tone="info" label="新建草稿" />
       </header>
       <div class="editor-body">
-        <label
-          ><span>物料编码</span
-          ><input
+        <label>
+          <span>物料编码</span>
+          <input
             v-model="form.code"
             maxlength="64"
             autocomplete="off"
             :disabled="isCodeImmutable"
             :title="isCodeImmutable ? '在役或停用物料编码不可修改' : undefined"
-        /></label>
-        <label><span>物料名称</span><input v-model="form.name" maxlength="128" autocomplete="off" /></label>
-        <label
-          ><span>规格型号</span
-          ><input v-model="form.spec" maxlength="128" autocomplete="off" placeholder="选填，如 500ml*24"
-        /></label>
-        <label
-          ><span>业务类型</span
-          ><select v-model="form.kind" :disabled="isEditing">
-            <option value="FinishedGoods">FinishedGoods</option>
-            <option value="Packaging">Packaging</option>
-          </select></label
-        >
-        <label
-          ><span>状态</span
-          ><select v-model="form.status">
-            <option v-if="canRollbackToDraft" value="NeedsMapping">NeedsMapping</option>
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-          </select></label
-        >
-        <label><span>计量单位</span><input v-model="form.unitOfMeasure" maxlength="16" /></label>
-        <label
-          ><span>Barcode</span
-          ><input v-model="form.barcode" maxlength="128" placeholder="不默认等于 MaterialCode"
-        /></label>
-        <label><span>GTIN</span><input v-model="form.gtin" maxlength="32" /></label>
+          />
+        </label>
+        <label>
+          <span>物料名称</span>
+          <input v-model="form.name" maxlength="128" autocomplete="off" />
+        </label>
+        <label>
+          <span>规格型号</span>
+          <input v-model="form.spec" maxlength="128" autocomplete="off" placeholder="选填，如 500ml*24" />
+        </label>
+        <label>
+          <span>物料类型</span>
+          <DictSelect
+            v-model="form.kind"
+            type-code="MaterialKind"
+            :disabled="isEditing"
+            placeholder="请选择物料类型"
+          />
+        </label>
+        <label>
+          <span>计量单位</span>
+          <DictSelect v-model="form.unitOfMeasure" type-code="UnitOfMeasure" placeholder="请选择计量单位" />
+        </label>
         <div class="full geometry" :class="{ disabled: !packaging || isDimensionsLocked }">
-          <span>Packaging Geometry · 唯一尺寸主数据源</span>
+          <span>包装尺寸规格 · 唯一几何尺寸数据源</span>
           <div>
             <NumericKeypadInput
               v-model="form.lengthMm"
               :min="0.001"
               :max="100000"
               :disabled="!packaging || isDimensionsLocked"
-              unit="L mm"
+              unit="长 (mm)"
             /><NumericKeypadInput
               v-model="form.widthMm"
               :min="0.001"
               :max="100000"
               :disabled="!packaging || isDimensionsLocked"
-              unit="W mm"
+              unit="宽 (mm)"
             /><NumericKeypadInput
               v-model="form.heightMm"
               :min="0.001"
               :max="100000"
               :disabled="!packaging || isDimensionsLocked"
-              unit="H mm"
+              unit="高 (mm)"
             />
           </div>
-          <small v-if="!packaging">FinishedGoods 不允许维护包装尺寸。</small>
+          <small v-if="!packaging">成品物料不允许维护包装尺寸。</small>
           <small v-else-if="isDimensionsLocked">停用物料尺寸已锁定，重新启用为在役前不可修改尺寸。</small>
-        </div>
-        <label v-if="packaging"
-          ><span>空包装自重</span
-          ><NumericKeypadInput v-model="form.tareWeightKg" :min="0.001" :max="100000" unit="kg"
-        /></label>
-        <label class="full"
-          ><span>备注</span><textarea v-model="form.notes" maxlength="512" rows="3" />
-        </label>
-        <div v-if="material" class="full capability-block">
-          <StatusTag
-            :tone="material.palletizingEligibility.eligible ? 'success' : 'danger'"
-            :label="material.palletizingEligibility.eligible ? 'Eligible' : 'Ineligible'"
-          /><span>{{
-            material.palletizingEligibility.disabledReason ??
-            `Validated by Capability revision ${String(material.palletizingEligibility.capabilityRevision)}`
-          }}</span>
-        </div>
-        <div v-else class="full capability-block">
-          <StatusTag tone="neutral" label="Server Validation Required" /><span
-            >提交后由 Server 使用当前 Active Operational Profile 验证；HMI 不自行决定资格。</span
+          <small v-else-if="stage === 'NeedsMapping' || stage === 'Create'"
+            >草稿态允许留空或部分录入尺寸；发布启用前必须补齐完整正数长宽高。</small
           >
         </div>
-        <p v-if="validation" class="editor-error" role="alert">{{ validation }}</p>
-        <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
+        <label v-if="packaging">
+          <span>空包装自重</span>
+          <NumericKeypadInput v-model="form.tareWeightKg" :min="0.001" :max="100000" unit="千克 (kg)" />
+        </label>
+        <label class="full">
+          <span>备注</span>
+          <textarea v-model="form.notes" maxlength="512" rows="3" />
+        </label>
+
+        <p
+          v-if="draftValidation && (stage === 'Create' || stage === 'NeedsMapping')"
+          class="editor-error"
+          role="alert"
+        >
+          {{ draftValidation }}
+        </p>
+        <p v-else-if="activeValidation && stage === 'Active'" class="editor-error" role="alert">
+          {{ activeValidation }}
+        </p>
+        <p v-else-if="error" class="editor-error" role="alert">{{ error }}</p>
       </div>
       <footer>
-        <IndustrialButton @click="emit('close')">取消</IndustrialButton
-        ><IndustrialButton
-          variant="primary"
-          :busy="busy"
-          :disabled="Boolean(validation)"
-          :disabled-reason="validation"
-          @click="submit"
-          >提交 Command</IndustrialButton
-        >
+        <IndustrialButton @click="emit('close')">取消</IndustrialButton>
+
+        <!-- 1. 新建模式 -->
+        <template v-if="stage === 'Create'">
+          <IndustrialButton
+            :busy="busy"
+            :disabled="Boolean(draftValidation)"
+            :disabled-reason="draftValidation"
+            @click="submit('NeedsMapping')"
+          >
+            保存草稿
+          </IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            :busy="busy"
+            :disabled="Boolean(activeValidation)"
+            :disabled-reason="activeValidation"
+            @click="submit('Active')"
+          >
+            保存并启用
+          </IndustrialButton>
+        </template>
+
+        <!-- 2. 待配置/草稿模式 -->
+        <template v-else-if="stage === 'NeedsMapping'">
+          <IndustrialButton
+            :busy="busy"
+            :disabled="Boolean(draftValidation)"
+            :disabled-reason="draftValidation"
+            @click="submit('NeedsMapping')"
+          >
+            保存草稿
+          </IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            :busy="busy"
+            :disabled="Boolean(activeValidation)"
+            :disabled-reason="activeValidation"
+            @click="submit('Active')"
+          >
+            发布启用
+          </IndustrialButton>
+        </template>
+
+        <!-- 3. 在役模式 -->
+        <template v-else-if="stage === 'Active'">
+          <IndustrialButton variant="danger" :busy="busy" @click="emit('deactivate', props.material!)">
+            停用物料
+          </IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            :busy="busy"
+            :disabled="Boolean(activeValidation)"
+            :disabled-reason="activeValidation"
+            @click="submit('Active')"
+          >
+            保存修改
+          </IndustrialButton>
+        </template>
+
+        <!-- 4. 停用模式 -->
+        <template v-else-if="stage === 'Inactive'">
+          <IndustrialButton
+            :busy="busy"
+            :disabled="Boolean(inactiveValidation)"
+            :disabled-reason="inactiveValidation"
+            @click="submit('Inactive')"
+          >
+            保存修改
+          </IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            :busy="busy"
+            :disabled="Boolean(activeValidation)"
+            :disabled-reason="activeValidation"
+            @click="submit('Active')"
+          >
+            重新启用
+          </IndustrialButton>
+        </template>
       </footer>
     </section>
   </div>
@@ -312,15 +435,6 @@ textarea {
 .geometry.disabled {
   opacity: 0.55;
   pointer-events: none;
-}
-
-.capability-block {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border-left: 3px solid var(--dps-warning);
-  background: var(--dps-surface-2);
 }
 
 .editor-error {

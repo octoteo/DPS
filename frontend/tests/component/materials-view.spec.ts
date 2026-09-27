@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
 import MaterialsView from '@/modules/materials/MaterialsView.vue'
+import { useDictStore } from '@/stores/dict.store'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 
@@ -14,6 +15,120 @@ describe('MaterialsView', () => {
     vi.useFakeTimers()
     pinia = createPinia()
     setActivePinia(pinia)
+
+    const dictStore = useDictStore()
+    dictStore.snapshots['MaterialKind'] = {
+      typeCode: 'MaterialKind',
+      typeInstanceId: 'inst-kind-1',
+      typeVersion: 1,
+      items: [
+        {
+          id: 'data-kind-fg',
+          typeCode: 'MaterialKind',
+          typeInstanceId: 'inst-kind-1',
+          value: 'FinishedGoods',
+          label: '成品物料',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 1,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+        {
+          id: 'data-kind-pkg',
+          typeCode: 'MaterialKind',
+          typeInstanceId: 'inst-kind-1',
+          value: 'Packaging',
+          label: '包装物料',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 2,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+      ],
+    }
+    dictStore.snapshots['UnitOfMeasure'] = {
+      typeCode: 'UnitOfMeasure',
+      typeInstanceId: 'inst-uom-1',
+      typeVersion: 1,
+      items: [
+        {
+          id: 'data-uom-piece',
+          typeCode: 'UnitOfMeasure',
+          typeInstanceId: 'inst-uom-1',
+          value: 'piece',
+          label: '件/个',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 1,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+      ],
+    }
+    dictStore.snapshots['MaterialStatus'] = {
+      typeCode: 'MaterialStatus',
+      typeInstanceId: 'inst-status-1',
+      typeVersion: 1,
+      items: [
+        {
+          id: 'data-status-active',
+          typeCode: 'MaterialStatus',
+          typeInstanceId: 'inst-status-1',
+          value: 'Active',
+          label: '在役',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 1,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+        {
+          id: 'data-status-needsmapping',
+          typeCode: 'MaterialStatus',
+          typeInstanceId: 'inst-status-1',
+          value: 'NeedsMapping',
+          label: '草稿',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 2,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+        {
+          id: 'data-status-inactive',
+          typeCode: 'MaterialStatus',
+          typeInstanceId: 'inst-status-1',
+          value: 'Inactive',
+          label: '已停用',
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          orderNo: 3,
+          remark: null,
+          version: 1,
+          updatedBy: 'admin',
+          updatedAt: '2026-08-12T00:00:00.000Z',
+        },
+      ],
+    }
+
     useSessionStore().replaceUser({
       userId: 'user-1',
       userName: 'editor',
@@ -99,7 +214,7 @@ describe('MaterialsView', () => {
     if (!code || !name) throw new Error('Material editor inputs were not rendered.')
     await code.setValue('FG-01')
     await name.setValue('Finished Goods')
-    const submit = wrapper.findAll('button').find((button) => button.text().includes('提交 Command'))
+    const submit = wrapper.findAll('button').find((button) => button.text() === '保存草稿')
     if (!submit) throw new Error('Material submit button was not rendered.')
     await submit.trigger('click')
     await flushPromises()
@@ -196,7 +311,7 @@ describe('MaterialsView', () => {
     expect(materialDetail).toHaveBeenCalledWith('mat-detail-1')
     expect(wrapper.text()).toContain('250ml*12')
     expect(wrapper.text()).toContain('配方引用')
-    expect(wrapper.text()).toContain('生产批次引用')
+    expect(wrapper.text()).not.toContain('生产批次引用')
     expect(wrapper.text()).toContain('托盘周期引用')
     expect(wrapper.text()).toContain('RCP-001')
   })
@@ -445,7 +560,7 @@ describe('MaterialsView', () => {
     await flushPromises()
 
     // 此时表单没有 validation 错误，提交按钮可用
-    const submitBtn = wrapper.findAll('button').find((b) => b.text() === '提交 Command')
+    const submitBtn = wrapper.findAll('button').find((b) => b.text() === '保存草稿')
     if (!submitBtn) throw new Error('Submit button not found')
     expect(submitBtn.attributes('disabled')).toBeUndefined()
 
