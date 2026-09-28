@@ -23,6 +23,8 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}/recipe-usages", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallets", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallets/{id}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/{recipeVersionId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/layout-candidates", out _));
@@ -80,6 +82,12 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/PalletConfirmClearedPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.ConfirmCleared").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletDeletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.Delete").GetString());
         Assert.Equal(
             "#/components/schemas/UserDisablePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("User.Disable").GetString());

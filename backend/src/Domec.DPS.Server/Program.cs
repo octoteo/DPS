@@ -145,6 +145,8 @@ builder.Services.AddSingleton<ICommandGatePolicyCatalog, CommandGatePolicyCatalo
 builder.Services.AddScoped<ICommandTargetGateEvidenceCatalog, CommandTargetGateEvidenceCatalog>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, MaterialDeleteGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletDeleteGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDraftGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerSaveGateEvidenceProvider>();
@@ -295,6 +297,7 @@ app.MapCommandEndpoints();
 app.MapAuditEndpoints();
 app.MapObservabilityEndpoints();
 app.MapMaterialEndpoints();
+app.MapPalletEndpoints();
 app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();
 app.MapRecipeEndpoints();

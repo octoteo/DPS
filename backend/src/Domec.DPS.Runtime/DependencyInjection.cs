@@ -104,6 +104,8 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICommandExecutor, MaterialSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, MaterialDeleteCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletSaveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, PalletDeleteCommandExecutor>();
         return services;
     }
 

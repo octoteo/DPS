@@ -6,6 +6,7 @@ using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Materials;
+using Domec.DPS.Persistence.SqlSugar.Pallets;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Dicts;
@@ -183,6 +184,13 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
     {
         return await client.Queryable<MaterialEntity>()
             .CountAsync(material => material.UnitOfMeasure == value, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<int> CountPalletAreaReferencesAsync(string value, CancellationToken cancellationToken)
+    {
+        return await client.Queryable<PalletEntity>()
+            .CountAsync(pallet => pallet.Area == value, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -633,6 +641,17 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
             }
         }
 
+        if (string.Equals(typeCode, "PalletArea", StringComparison.OrdinalIgnoreCase))
+        {
+            var refCount = await CountPalletAreaReferencesAsync(existingData.Value, cancellationToken).ConfigureAwait(false);
+            if (refCount > 0)
+            {
+                throw new DomainRuleException(
+                    "DictItemReferencedByPallet",
+                    $"Cannot delete pallet area '{existingData.Value}' because it is referenced by {refCount} pallet(s).");
+            }
+        }
+
         var now = DateTimeOffset.UtcNow;
         var nowString = now.ToString("O");
         long newTypeVersion = type.Version + 1;
@@ -640,6 +659,17 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
 
         var tran = await client.Ado.UseTranAsync(async () =>
         {
+            if (string.Equals(typeCode, "PalletArea", StringComparison.OrdinalIgnoreCase))
+            {
+                var refCount = await CountPalletAreaReferencesAsync(existingData.Value, cancellationToken).ConfigureAwait(false);
+                if (refCount > 0)
+                {
+                    throw new DomainRuleException(
+                        "DictItemReferencedByPallet",
+                        $"Cannot delete pallet area '{existingData.Value}' because it is referenced by {refCount} pallet(s).");
+                }
+            }
+
             var affected = await client.Deleteable<SysDictDataEntity>()
                 .Where(item => item.Id == existingData.Id && item.Version == expectedVersion)
                 .ExecuteCommandAsync(cancellationToken)

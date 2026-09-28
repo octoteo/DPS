@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.13.0",
-  "updatedAt": "2026-09-12",
+  "traceabilityVersion": "1.14.0",
+  "updatedAt": "2026-09-28",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -92,11 +92,18 @@
       ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production",
+        "backend/src/Domec.DPS.Domain/Pallets",
         "backend/src/Domec.DPS.Application/Production",
+        "backend/src/Domec.DPS.Application/Pallets",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Pallets",
         "backend/src/Domec.DPS.Runtime/Commands/BatchPalletCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/PalletSaveCommandExecutor.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/PalletDeleteCommandExecutor.cs",
         "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/PalletEndpoints.cs",
         "backend/src/Domec.DPS.Contracts/Production",
+        "backend/src/Domec.DPS.Contracts/Pallets",
         "contracts/generated/realtime/batch-changed.schema.json",
         "contracts/generated/realtime/pallet-station-changed.schema.json",
         "frontend/src/modules/batches",
@@ -104,11 +111,15 @@
       ],
       "verificationEvidence": [
         "backend/tests/Domec.DPS.Domain.Tests/BatchPalletRuntimeTests.cs",
+        "backend/tests/Domec.DPS.Domain.Tests/PalletTests.cs",
         "backend/tests/Domec.DPS.Contract.Tests/ProductionContractTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarPalletRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/ProductionApiTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/PalletMasterDataApiTests.cs",
         "frontend/tests/component/production-views.spec.ts",
-        "docs/work-items/batch-pallet-runtime"
+        "docs/work-items/batch-pallet-runtime",
+        "docs/work-items/pallet-master-data"
       ],
       "tbcIds": [
         "SITE-006",

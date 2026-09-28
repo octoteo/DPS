@@ -1,492 +1,624 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import DataTable from '@/components/DataTable.vue'
+import DictSelect from '@/components/DictSelect.vue'
+import DictTag from '@/components/DictTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
-import type { RecipeSummary } from '@/contracts/domain'
-import type { BatchSummary, PalletStation } from '@/contracts/production'
+import type { Pallet, PalletSavePayload } from '@/contracts/domain'
 import { useCommandGate } from '@/security/use-command-gate'
-import { useRuntimeStore } from '@/stores/runtime.store'
+import { formatCommandState } from '@/utils/formatters'
+import PalletEditorDialog from './PalletEditorDialog.vue'
+
+type PalletRow = Pallet & { dimensionsDisplay?: unknown; actions?: unknown }
+
+const PALLET_ERROR_MESSAGES: Record<string, string> = {
+  DuplicatePalletCode: '托盘编码已存在，请更换编码。',
+  PalletCodeImmutable: '托盘编码创建后不可修改。',
+  PalletSpecificationIncomplete: '启用托盘前必须补齐完整的正数尺寸与最大载重。',
+  ActivePalletRequiresDimensionsAndMaxLoad: '启用托盘前必须补齐完整的正数尺寸与最大载重。',
+  InvalidPalletDimensions: '托盘长、宽、高尺寸必须同时为正数或同时留空。',
+  InvalidPalletLengthMm: '托盘长度必须在 100～5000 毫米之间。',
+  InvalidPalletWidthMm: '托盘宽度必须在 100～5000 毫米之间。',
+  InvalidPalletHeightMm: '托盘高度必须在 10～1000 毫米之间。',
+  InvalidPalletMaxLoad: '托盘最大载重必须为有效正数。',
+  InvalidPalletMaxLoadKg: '托盘最大载重必须在 1～10000 千克之间。',
+  InvalidPalletCode: '托盘编码格式不合法，仅允许字母、数字、下划线或连字符。',
+  InvalidPalletName: '托盘名称不能为空且长度不能超过 64 个字符。',
+  InvalidPalletArea: '所选托盘区域不存在或已停用，请重新选择有效区域。',
+  InvalidPalletStatus: '所选托盘状态无效。',
+  InvalidPalletPayload: '托盘资料参数不完整，请检查输入后重试。',
+  FieldTooLong: '备注内容长度不能超过 512 个字符。',
+  PalletCreateVersionNotAllowed: '新建托盘请求参数异常，请刷新页面后重试。',
+  ExpectedVersionRequired: '缺少数据并发校验信息，请刷新页面后重试。',
+  PalletVersionConflict: '该托盘资料已被其他操作员修改，请刷新列表后重试。',
+  PalletNotFound: '未找到目标托盘资料，可能已被删除。',
+  ActivePalletCannotBeDeleted: '启用状态的托盘不可直接删除，请先停用该托盘。',
+  PalletReferencedByProduction: '该托盘存在关联的生产工位或码垛记录，无法删除。',
+}
 
 const services = useServices()
-const runtime = useRuntimeStore()
-const stations = ref<PalletStation[]>([])
-const batches = ref<BatchSummary[]>([])
-const recipes = ref<RecipeSummary[]>([])
-const selectedId = ref('P01')
-const selectedRecipeVersionId = ref('')
+const rows = ref<PalletRow[]>([])
 const loading = ref(false)
-const submitting = ref(false)
 const error = ref<string | null>(null)
+const page = ref(1)
+const pageSize = 50
+const total = ref(0)
+const area = ref('')
+const status = ref<'' | Pallet['status']>('')
+const search = ref('')
+
+const editorOpen = ref(false)
+const selected = ref<Pallet | null>(null)
+const saving = ref(false)
+const saveError = ref<string | null>(null)
+
+const deleteDialogOpen = ref(false)
+const palletToDelete = ref<Pallet | null>(null)
+const deleting = ref(false)
+const deleteError = ref<string | null>(null)
+
 const command = ref<CommandStatus | null>(null)
-const clearConfirmOpen = ref(false)
-const startGate = useCommandGate('Pallet.StartCycle', { targetStateEvidence: true })
-const requestClearGate = useCommandGate('Pallet.RequestClear', { targetStateEvidence: true })
+const saveGate = useCommandGate('Pallet.Save', { targetStateEvidence: true })
+const deleteGate = useCommandGate('Pallet.Delete', { targetStateEvidence: true })
 let requestGeneration = 0
-let commandGeneration = 0
+let reconcileGeneration = 0
 
-const selected = computed(
-  () => stations.value.find((item) => item.palletStationId === selectedId.value) ?? null,
-)
-const activeBatch = computed(() => batches.value.find((item) => item.status === 'Active') ?? null)
-const eligibleRecipes = computed(() =>
-  recipes.value.filter(
-    (item) => item.lifecycle === 'Published' && item.productionEligibility.status === 'Eligible',
-  ),
-)
-const effectiveRecipeVersionId = computed(
-  () => activeBatch.value?.recipe.recipeVersionId ?? selectedRecipeVersionId.value,
-)
-const startDisabledReason = computed(() => {
-  if (!startGate.value.allowed) return startGate.value.disabledReason
-  if (selected.value?.state !== 'Empty') return '仅 Empty PalletStation 可启动新周期'
-  if (!effectiveRecipeVersionId.value)
-    return '必须存在 Active Batch 或选择 Published + Eligible RecipeVersion'
-  return null
-})
+const pageStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
+const pageEnd = computed(() => Math.min(total.value, page.value * pageSize))
+const hasNext = computed(() => page.value * pageSize < total.value)
 
-onMounted(() => void initialize())
+const columns: { key: Extract<keyof PalletRow, string>; label: string }[] = [
+  { key: 'code', label: '托盘编码' },
+  { key: 'name', label: '托盘名称' },
+  { key: 'area', label: '所属区域' },
+  { key: 'dimensionsDisplay', label: '托盘尺寸规格（长×宽×高）' },
+  { key: 'maxLoadKg', label: '最大载重' },
+  { key: 'status', label: '状态' },
+  { key: 'notes', label: '备注' },
+  { key: 'updatedAt', label: '更新时间' },
+  { key: 'actions', label: '操作' },
+]
+
+onMounted(() => void load())
 onBeforeUnmount(() => {
   requestGeneration += 1
-  commandGeneration += 1
+  reconcileGeneration += 1
 })
-watch(
-  () => runtime.palletProjectionRevision,
-  () => void loadStations(selectedId.value),
-)
-watch(
-  () => runtime.batchProjectionRevision,
-  () => void loadProductionInputs(),
-)
-watch(
-  () => runtime.recipeProjectionRevision,
-  () => void loadProductionInputs(),
-)
 
-async function initialize(): Promise<void> {
-  loading.value = true
-  try {
-    await Promise.all([loadStations(), loadProductionInputs()])
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadStations(preferredId = selectedId.value): Promise<void> {
+async function load(): Promise<void> {
   const generation = ++requestGeneration
-  try {
-    const projection = await services.query.palletStations()
-    if (generation !== requestGeneration) return
-    stations.value = projection
-    selectedId.value = projection.some((item) => item.palletStationId === preferredId)
-      ? preferredId
-      : (projection[0]?.palletStationId ?? '')
-  } catch (cause) {
-    if (generation === requestGeneration) error.value = message(cause, 'PalletStation Query 失败')
-  }
-}
-
-async function loadProductionInputs(): Promise<void> {
-  try {
-    const [batchPage, recipePage] = await Promise.all([
-      services.query.batches({ page: 1, pageSize: 20, status: 'Active' }),
-      services.query.recipes({ page: 1, pageSize: 200, lifecycle: 'Published' }),
-    ])
-    batches.value = batchPage.items
-    recipes.value = recipePage.items
-    if (!selectedRecipeVersionId.value) selectedRecipeVersionId.value = eligibleRecipes.value[0]?.id ?? ''
-  } catch (cause) {
-    error.value = message(cause, '生产输入 Query 失败')
-  }
-}
-
-async function startCycle(): Promise<void> {
-  const station = selected.value
-  if (!station || startDisabledReason.value) return
-  await submit(
-    'Pallet.StartCycle',
-    {
-      palletStationId: station.palletStationId,
-      recipeVersionId: effectiveRecipeVersionId.value,
-      batchId: activeBatch.value?.batchId ?? null,
-    },
-    station.stateVersion,
-  )
-}
-
-async function requestClear(reason: string): Promise<void> {
-  clearConfirmOpen.value = false
-  const station = selected.value
-  if (!station) return
-  await submit(
-    'Pallet.RequestClear',
-    { palletStationId: station.palletStationId },
-    station.stateVersion,
-    reason,
-  )
-}
-
-async function submit(
-  commandType: 'Pallet.StartCycle' | 'Pallet.RequestClear',
-  payload: unknown,
-  expectedVersion: number,
-  reason?: string,
-): Promise<void> {
-  submitting.value = true
+  loading.value = true
   error.value = null
-  const generation = ++commandGeneration
+  try {
+    const result = await services.query.pallets({
+      page: page.value,
+      pageSize,
+      ...(area.value ? { area: area.value } : {}),
+      ...(status.value ? { status: status.value } : {}),
+      ...(search.value.trim() ? { search: search.value.trim() } : {}),
+    })
+    if (generation !== requestGeneration) return
+    rows.value = result.items
+    total.value = result.total
+  } catch (cause) {
+    if (generation === requestGeneration) {
+      error.value = resolveChineseError(cause, '加载托盘资料失败，请稍后重试。')
+    }
+  } finally {
+    if (generation === requestGeneration) loading.value = false
+  }
+}
+
+function applyFilters(): void {
+  page.value = 1
+  void load()
+}
+
+function movePage(delta: number): void {
+  page.value += delta
+  void load()
+}
+
+function openCreate(): void {
+  selected.value = null
+  saveError.value = null
+  command.value = null
+  editorOpen.value = true
+}
+
+function openEdit(pallet: Pallet): void {
+  selected.value = pallet
+  saveError.value = null
+  command.value = null
+  editorOpen.value = true
+}
+
+function openDelete(pallet: Pallet): void {
+  palletToDelete.value = pallet
+  deleteError.value = null
+  deleteDialogOpen.value = true
+}
+
+function hasCompletePositiveSpec(pallet: Pallet): boolean {
+  return (
+    pallet.lengthMm !== null &&
+    pallet.lengthMm > 0 &&
+    pallet.widthMm !== null &&
+    pallet.widthMm > 0 &&
+    pallet.heightMm !== null &&
+    pallet.heightMm > 0 &&
+    pallet.maxLoadKg !== null &&
+    pallet.maxLoadKg > 0
+  )
+}
+
+async function toggleStatus(target: Pallet): Promise<void> {
+  if (saving.value) return
+  if (!saveGate.value.allowed) {
+    error.value = saveGate.value.disabledReason ?? '当前无权修改托盘资料。'
+    return
+  }
+  const targetStatus: Pallet['status'] = target.status === 'Active' ? 'Inactive' : 'Active'
+  if (targetStatus === 'Active' && !hasCompletePositiveSpec(target)) {
+    error.value = '启用托盘前必须补齐完整的正数尺寸与最大载重，请先点击“编辑”完善资料。'
+    return
+  }
+
+  saving.value = true
+  error.value = null
+  const payload: PalletSavePayload = {
+    palletId: target.id,
+    code: target.code,
+    name: target.name,
+    area: target.area,
+    lengthMm: target.lengthMm,
+    widthMm: target.widthMm,
+    heightMm: target.heightMm,
+    maxLoadKg: target.maxLoadKg,
+    status: targetStatus,
+    notes: target.notes,
+  }
+  const reason = targetStatus === 'Active' ? '启用托盘' : '停用托盘'
+  const generation = ++reconcileGeneration
   try {
     await services.auth.refreshAntiforgery()
     const receipt = await services.commands.submit(
-      commandType,
+      'Pallet.Save',
       {
         commandId: crypto.randomUUID(),
-        expectedVersion,
-        ...(reason ? { reason } : {}),
+        expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
+        reason,
         payload,
       },
       { targetStateEvidence: true },
     )
-    command.value = await reconcile(receipt.commandId, commandType, receipt, generation)
-    if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Pallet.Save',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      error.value = resolveTerminalError(
+        terminal,
+        targetStatus === 'Active' ? '启用托盘失败，请稍后重试。' : '停用托盘失败，请稍后重试。',
+      )
       return
     }
-    await Promise.all([loadStations(selectedId.value), loadProductionInputs()])
+    await load()
   } catch (cause) {
-    if (generation === commandGeneration) error.value = message(cause, `${commandType} 失败`)
+    if (generation === reconcileGeneration) {
+      error.value = resolveChineseError(
+        cause,
+        targetStatus === 'Active' ? '启用托盘失败，请稍后重试。' : '停用托盘失败，请稍后重试。',
+      )
+    }
   } finally {
-    if (generation === commandGeneration) submitting.value = false
+    if (generation === reconcileGeneration) saving.value = false
   }
 }
 
-async function reconcile(
-  commandId: string,
-  commandType: string,
-  receipt: {
-    currentState: CommandStatus['state']
-    version: number
-    acceptedAt: string
-    correlationId: string
-  },
-  generation: number,
-): Promise<CommandStatus> {
-  command.value = {
-    commandId,
-    commandType,
-    state: receipt.currentState,
-    version: receipt.version,
-    createdAt: receipt.acceptedAt,
-    updatedAt: receipt.acceptedAt,
-    correlationId: receipt.correlationId,
-    failureCode: null,
-    failureDetail: null,
+async function save(payload: PalletSavePayload, reason: string): Promise<void> {
+  if (!saveGate.value.allowed) {
+    saveError.value = saveGate.value.disabledReason ?? '当前无权保存托盘资料。'
+    return
   }
+  saving.value = true
+  saveError.value = null
+  command.value = null
+  const generation = ++reconcileGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Pallet.Save',
+      {
+        commandId: crypto.randomUUID(),
+        ...(selected.value ? { expectedVersion: selected.value.version } : {}),
+        clientTimestamp: new Date().toISOString(),
+        reason,
+        payload,
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Pallet.Save',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      saveError.value = resolveTerminalError(terminal, '保存托盘资料失败，请稍后重试。')
+      return
+    }
+    await load()
+    if (generation === reconcileGeneration) editorOpen.value = false
+  } catch (cause) {
+    if (generation === reconcileGeneration) {
+      saveError.value = resolveChineseError(cause, '保存托盘资料失败，请稍后重试。')
+    }
+  } finally {
+    if (generation === reconcileGeneration) saving.value = false
+  }
+}
+
+async function confirmDelete(reason: string): Promise<void> {
+  if (!palletToDelete.value || deleting.value) return
+  if (!deleteGate.value.allowed) {
+    deleteError.value = deleteGate.value.disabledReason ?? '当前无权删除托盘资料。'
+    return
+  }
+  deleting.value = true
+  deleteError.value = null
+  const target = palletToDelete.value
+  const generation = ++reconcileGeneration
+  try {
+    await services.auth.refreshAntiforgery()
+    const receipt = await services.commands.submit(
+      'Pallet.Delete',
+      {
+        commandId: crypto.randomUUID(),
+        expectedVersion: target.version,
+        clientTimestamp: new Date().toISOString(),
+        reason: reason || '删除托盘',
+        payload: {
+          palletId: target.id,
+        },
+      },
+      { targetStateEvidence: true },
+    )
+    command.value = {
+      commandId: receipt.commandId,
+      commandType: 'Pallet.Delete',
+      state: receipt.currentState,
+      version: receipt.version,
+      createdAt: receipt.acceptedAt,
+      updatedAt: receipt.acceptedAt,
+      correlationId: receipt.correlationId,
+      failureCode: null,
+      failureDetail: null,
+    }
+    const terminal = await reconcile(receipt.commandId, generation)
+    if (terminal.state !== 'Completed') {
+      deleteError.value = resolveTerminalError(terminal, '删除托盘资料失败，请稍后重试。')
+      return
+    }
+    deleteDialogOpen.value = false
+    await load()
+  } catch (cause) {
+    if (generation === reconcileGeneration) {
+      deleteError.value = resolveChineseError(cause, '删除托盘资料失败，请稍后重试。')
+    }
+  } finally {
+    if (generation === reconcileGeneration) deleting.value = false
+  }
+}
+
+async function reconcile(commandId: string, generation: number): Promise<CommandStatus> {
   for (let attempt = 0; attempt < 150; attempt += 1) {
-    if (generation !== commandGeneration) throw new Error('Command reconciliation cancelled.')
+    if (generation !== reconcileGeneration) throw new Error('命令对账已取消。')
     const current = await services.commands.get(commandId)
     command.value = current
     if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state))
       return current
     await new Promise((resolve) => window.setTimeout(resolve, 100))
   }
-  throw new Error('Command reconciliation timed out; outcome remains Unknown until Server reconciliation.')
+  throw new Error('命令对账超时，请刷新列表确认托盘最新状态。')
 }
 
-function tone(state: PalletStation['state']): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-  if (state === 'Active') return 'success'
-  if (state === 'Full') return 'info'
-  if (state === 'Clearing' || state === 'Reconciling') return 'warning'
-  if (state === 'Blocked') return 'danger'
-  return 'neutral'
+function formatDimensions(pallet: Pallet): string {
+  if (pallet.lengthMm !== null && pallet.widthMm !== null && pallet.heightMm !== null) {
+    return `${String(pallet.lengthMm)} × ${String(pallet.widthMm)} × ${String(pallet.heightMm)} 毫米`
+  }
+  return '待配置'
 }
 
-function progress(station: PalletStation): number {
-  const cycle = station.currentCycle
-  if (!cycle) return 0
-  return Math.min(100, Math.round((cycle.totalPlacedCount / cycle.recipe.totalBoxes) * 100))
+function formatMaxLoad(pallet: Pallet): string {
+  if (pallet.maxLoadKg !== null) {
+    return `${String(pallet.maxLoadKg)} 千克`
+  }
+  return '待配置'
 }
 
-function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApplicationError)
-    return `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
-  return cause instanceof Error ? cause.message : fallback
+function formatTimestamp(value: string): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function formatCommandTitle(commandType: string): string {
+  if (commandType === 'Pallet.Save') return '保存托盘资料'
+  if (commandType === 'Pallet.Delete') return '删除托盘资料'
+  return '托盘资料操作'
+}
+
+function resolveTerminalError(terminal: CommandStatus, fallback: string): string {
+  const mapped = terminal.failureCode ? PALLET_ERROR_MESSAGES[terminal.failureCode] : undefined
+  return mapped ?? fallback
+}
+
+function resolveChineseError(cause: unknown, fallback: string): string {
+  if (cause instanceof ApplicationError) {
+    const code = cause.problem.code
+    const mapped = code ? PALLET_ERROR_MESSAGES[code] : undefined
+    return mapped ?? fallback
+  }
+  if (cause instanceof Error) {
+    const mapped = PALLET_ERROR_MESSAGES[cause.message]
+    if (mapped) return mapped
+  }
+  return fallback
 }
 </script>
 
 <template>
-  <div class="page pallet-page">
+  <div class="page">
     <header class="page-head">
       <div>
-        <h1>运行托盘 / 托盘工位</h1>
-        <p>20 个固定工位仅显示 Server Projection；PalletCycle 冻结精确 RecipeVersion 与 Batch 绑定。</p>
+        <h1>托盘管理</h1>
+        <p>托盘基础资料维护 · 物理尺寸与载重主数据</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
           variant="primary"
-          :busy="submitting"
-          :disabled="Boolean(startDisabledReason)"
-          :disabled-reason="startDisabledReason"
-          @click="startCycle"
-          >启动 PalletCycle</IndustrialButton
+          :disabled="!saveGate.allowed"
+          :disabled-reason="saveGate.disabledReason"
+          @click="openCreate"
         >
-        <IndustrialButton
-          variant="danger"
-          :disabled="!['Active', 'Full'].includes(selected?.state ?? '') || !requestClearGate.allowed"
-          :disabled-reason="requestClearGate.disabledReason ?? '仅 Active/Full 工位可请求清托'"
-          @click="clearConfirmOpen = true"
-          >请求清托</IndustrialButton
-        >
+          新建托盘
+        </IndustrialButton>
       </div>
     </header>
 
-    <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
-    <p v-if="command" class="command-line" role="status">
-      {{ command.commandType }} · {{ command.state }} · <span class="mono">{{ command.commandId }}</span>
-    </p>
-
-    <section class="pallet-toolbar card">
-      <label
-        ><span>生产绑定</span
-        ><select v-model="selectedRecipeVersionId" :disabled="Boolean(activeBatch)">
-          <option value="">请选择 Published + Eligible RecipeVersion</option>
-          <option v-for="recipe in eligibleRecipes" :key="recipe.id" :value="recipe.id">
-            {{ recipe.code }} · r{{ recipe.revision }}
-          </option>
-        </select></label
-      >
-      <div>
-        <span>Active Batch</span>
-        <b>{{ activeBatch ? `${activeBatch.code} · ${activeBatch.recipe.recipeCode}` : '无（独立周期）' }}</b>
-      </div>
-      <div>
-        <span>Projection</span>
-        <b>{{ stations.length }} / 20 Stations</b>
-      </div>
+    <section class="pallet-toolbar" aria-label="托盘资料筛选">
+      <input v-model="search" maxlength="64" placeholder="搜索托盘编码或名称" @keyup.enter="applyFilters" />
+      <DictSelect v-model="area" type-code="PalletArea" placeholder="全部区域" clearable />
+      <DictSelect v-model="status" type-code="PalletStatus" placeholder="全部状态" clearable />
+      <IndustrialButton :busy="loading" @click="applyFilters">查询</IndustrialButton>
     </section>
 
-    <section class="station-grid" aria-label="Pallet Station 2D Projection" :aria-busy="loading">
-      <button
-        v-for="station in stations"
-        :key="station.palletStationId"
-        type="button"
-        class="station-card card"
-        :class="{ selected: station.palletStationId === selectedId }"
-        @click="selectedId = station.palletStationId"
-      >
-        <header>
-          <b>{{ station.palletStationId }}</b>
-          <StatusTag :tone="tone(station.state)" :label="station.state" />
-        </header>
-        <div class="pallet-symbol" :data-state="station.state" aria-hidden="true">
-          <span v-for="slot in 6" :key="slot" :class="{ filled: progress(station) >= slot * 16 }" />
-        </div>
-        <strong v-if="station.currentCycle">
-          {{ station.currentCycle.totalPlacedCount }} / {{ station.currentCycle.recipe.totalBoxes }}
-        </strong>
-        <strong v-else>空工位</strong>
-        <small v-if="station.currentCycle">
-          L{{ station.currentCycle.currentLayer }} · {{ station.currentCycle.recipe.recipeCode }}
-        </small>
-        <small v-else>StateVersion {{ station.stateVersion }}</small>
-      </button>
-    </section>
-
-    <article v-if="selected" class="card station-detail">
-      <div class="card__head">{{ selected.palletStationId }} 权威投影</div>
-      <dl>
-        <dt>State / Version</dt>
-        <dd>{{ selected.state }} / {{ selected.stateVersion }}</dd>
-        <dt>PalletCycle</dt>
-        <dd class="mono">{{ selected.currentCycle?.palletCycleId ?? '—' }}</dd>
-        <dt>Batch</dt>
-        <dd class="mono">{{ selected.currentCycle?.batchId ?? '—' }}</dd>
-        <dt>Recipe Snapshot</dt>
-        <dd>
-          {{
-            selected.currentCycle
-              ? `${selected.currentCycle.recipe.recipeCode} · r${selected.currentCycle.recipe.recipeRevision}`
-              : '—'
-          }}
-        </dd>
-        <dt>Content Hash</dt>
-        <dd class="mono">{{ selected.currentCycle?.recipe.contentHash ?? '—' }}</dd>
-        <dt>Cycle Version</dt>
-        <dd>{{ selected.currentCycle?.version ?? '—' }}</dd>
-        <dt>Blocked Reason</dt>
-        <dd>{{ selected.blockedReason ?? '—' }}</dd>
-      </dl>
-      <aside v-if="selected.state === 'Clearing'" class="confirmation-blocked">
-        <StatusTag tone="warning" label="Device Evidence Required" />
-        <p>
-          `Pallet.ConfirmCleared` 必须由后续 Good/Fresh 物理清托证据驱动；当前 HMI 不允许把操作员自报值伪装成
-          PLC 结果。
-        </p>
-        <IndustrialButton disabled disabled-reason="尚未接入 Good/Fresh Pallet-absence Projection"
-          >确认已清托</IndustrialButton
-        >
-      </aside>
+    <article v-if="command" class="card command-state">
+      <div>
+        <strong>{{ formatCommandTitle(command.commandType) }}</strong>
+        <small class="mono">指令标识：{{ command.commandId }}</small>
+      </div>
+      <StatusTag
+        :tone="
+          command.state === 'Completed'
+            ? 'success'
+            : ['Failed', 'Rejected', 'TimedOut', 'Unknown'].includes(command.state)
+              ? 'danger'
+              : 'warning'
+        "
+        :label="formatCommandState(command.state)"
+      />
     </article>
 
+    <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
+
+    <article class="card">
+      <header class="card__head">托盘基础资料</header>
+      <div v-if="loading" class="empty-state">正在加载托盘资料…</div>
+      <DataTable v-else :columns="columns" :rows="rows" row-key="id">
+        <template #cell-code="{ row }">
+          <span class="mono">{{ row.code }}</span>
+        </template>
+        <template #cell-area="{ row }">
+          <DictTag type-code="PalletArea" :value="row.area" />
+        </template>
+        <template #cell-dimensionsDisplay="{ row }">
+          <span :class="{ 'muted-spec': row.lengthMm === null }">
+            {{ formatDimensions(row) }}
+          </span>
+        </template>
+        <template #cell-maxLoadKg="{ row }">
+          <span :class="{ 'muted-spec': row.maxLoadKg === null }">
+            {{ formatMaxLoad(row) }}
+          </span>
+        </template>
+        <template #cell-status="{ row }">
+          <DictTag type-code="PalletStatus" :value="row.status" />
+        </template>
+        <template #cell-notes="{ row }">
+          <span>{{ row.notes || '—' }}</span>
+        </template>
+        <template #cell-updatedAt="{ row }">
+          <span class="mono">{{ formatTimestamp(row.updatedAt) }}</span>
+        </template>
+        <template #cell-actions="{ row }">
+          <div class="row-actions">
+            <IndustrialButton
+              size="sm"
+              :disabled="!saveGate.allowed"
+              :disabled-reason="saveGate.disabledReason"
+              @click="openEdit(row)"
+            >
+              编辑
+            </IndustrialButton>
+            <IndustrialButton
+              v-if="row.status === 'Active'"
+              size="sm"
+              variant="danger"
+              :busy="saving"
+              :disabled="!saveGate.allowed"
+              :disabled-reason="saveGate.disabledReason"
+              @click="toggleStatus(row)"
+            >
+              停用
+            </IndustrialButton>
+            <IndustrialButton
+              v-else
+              size="sm"
+              variant="primary"
+              :busy="saving"
+              :disabled="!saveGate.allowed"
+              :disabled-reason="saveGate.disabledReason"
+              @click="toggleStatus(row)"
+            >
+              启用
+            </IndustrialButton>
+            <IndustrialButton
+              size="sm"
+              variant="danger"
+              :disabled="!deleteGate.allowed || row.status === 'Active'"
+              :disabled-reason="
+                row.status === 'Active' ? '请先停用托盘后再删除。' : deleteGate.disabledReason
+              "
+              @click="openDelete(row)"
+            >
+              删除
+            </IndustrialButton>
+          </div>
+        </template>
+      </DataTable>
+
+      <footer class="pager">
+        <span>第 {{ pageStart }}–{{ pageEnd }} 条 / 共 {{ total }} 条</span>
+        <IndustrialButton :disabled="page <= 1" disabled-reason="已是第一页。" @click="movePage(-1)">
+          上一页
+        </IndustrialButton>
+        <IndustrialButton :disabled="!hasNext" disabled-reason="已是最后一页。" @click="movePage(1)">
+          下一页
+        </IndustrialButton>
+      </footer>
+    </article>
+
+    <PalletEditorDialog
+      :open="editorOpen"
+      :pallet="selected"
+      :busy="saving"
+      :error="saveError"
+      @close="editorOpen = false"
+      @save="save"
+    />
+
     <HighRiskConfirmDialog
-      :open="clearConfirmOpen"
-      title="请求清托"
-      :target="selected?.palletStationId ?? 'Unknown'"
-      :current-state="selected?.state ?? 'Unknown'"
-      impact="停止该托盘继续接收新箱并进入 Clearing；原 PalletCycle 与 Evidence 保留。"
-      requires-reason
-      requires-reauthentication
-      @close="clearConfirmOpen = false"
-      @confirm="requestClear"
+      :open="deleteDialogOpen"
+      title="删除托盘资料"
+      :target="palletToDelete ? `${palletToDelete.code}（${palletToDelete.name}）` : ''"
+      :current-state="palletToDelete?.status === 'Active' ? '启用' : '停用'"
+      impact="物理删除该停用状态的托盘基础资料记录，此操作不可撤销。"
+      :requires-reason="false"
+      default-reason="删除托盘"
+      :external-error="deleteError"
+      :extra-blocked-reason="deleting ? '正在执行删除与对账…' : null"
+      @close="deleteDialogOpen = false"
+      @confirm="confirmDelete"
     />
   </div>
 </template>
 
 <style scoped>
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .pallet-toolbar {
   display: grid;
-  grid-template-columns: minmax(320px, 1.4fr) 1fr 180px;
-  gap: 18px;
-  align-items: end;
-  padding: 12px;
+  grid-template-columns: minmax(220px, 1fr) 180px 180px auto;
+  gap: 8px;
   margin-bottom: 10px;
 }
 
-.pallet-toolbar label,
-.pallet-toolbar > div {
-  display: grid;
-  gap: 5px;
-}
-
-.pallet-toolbar span {
-  color: var(--dps-muted);
-  font-size: 11px;
-}
-
+.pallet-toolbar input,
 .pallet-toolbar select {
-  min-height: 38px;
-  padding: 7px 9px;
-  background: var(--dps-surface-2);
+  min-height: var(--dps-touch);
+  padding: 8px;
+  background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
 }
 
-.station-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(150px, 1fr));
-  gap: 9px;
-}
-
-.station-card {
-  display: grid;
-  gap: 8px;
-  min-height: 164px;
-  padding: 11px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.station-card.selected {
-  border-color: var(--dps-primary);
-  box-shadow: inset 0 0 0 1px var(--dps-primary);
-}
-
-.station-card header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.station-card strong,
-.station-card small {
-  display: block;
-}
-
-.station-card small {
+.muted-spec {
   color: var(--dps-muted);
-}
-
-.pallet-symbol {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  min-height: 62px;
-  padding: 7px;
-  border: 4px solid var(--dps-border-strong);
-  background: repeating-linear-gradient(
-    90deg,
-    transparent 0 30%,
-    color-mix(in srgb, var(--dps-border) 45%, transparent) 31% 34%
-  );
-}
-
-.pallet-symbol span {
-  border: 1px solid var(--dps-border);
-  background: var(--dps-surface-3);
-}
-
-.pallet-symbol span.filled {
-  background: color-mix(in srgb, var(--dps-primary) 60%, var(--dps-surface));
-  border-color: var(--dps-primary);
-}
-
-.station-detail {
-  margin-top: 10px;
-}
-
-.station-detail dl {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  gap: 8px 14px;
-  padding: 12px;
-  margin: 0;
-}
-
-.station-detail dt {
-  color: var(--dps-muted);
-}
-
-.station-detail dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.confirmation-blocked {
-  margin: 0 12px 12px;
-  padding: 11px;
-  border: 1px solid color-mix(in srgb, var(--dps-warning) 42%, var(--dps-border));
-  background: color-mix(in srgb, var(--dps-warning) 8%, transparent);
 }
 
 .inline-alert {
+  margin-bottom: 10px;
   padding: 9px 12px;
   color: var(--dps-danger);
   background: color-mix(in srgb, var(--dps-danger) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--dps-danger) 30%, var(--dps-border));
 }
 
-.command-line {
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--dps-border);
+}
+
+.pager span {
+  margin-right: auto;
+  color: var(--dps-muted);
+  font-family: var(--dps-font-mono);
+}
+
+.command-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--dps-warning);
+}
+
+.command-state strong,
+.command-state small {
+  display: block;
+}
+
+.command-state small {
+  margin-top: 3px;
   color: var(--dps-muted);
 }
 
-@media (width <= 1200px) {
-  .station-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-
-@media (width <= 900px) {
-  .station-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
+@media (width <= 1100px) {
   .pallet-toolbar {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 }
 </style>

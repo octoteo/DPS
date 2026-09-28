@@ -5,12 +5,13 @@ import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
 import BatchesView from '@/modules/batches/BatchesView.vue'
 import PalletsView from '@/modules/pallets/PalletsView.vue'
-import type { PalletStation } from '@/contracts/production'
+import type { Pallet } from '@/contracts/domain'
+import { useDictStore } from '@/stores/dict.store'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
 
-describe('Batch and Pallet production projections', () => {
+describe('Batch and Pallet views', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
@@ -42,6 +43,81 @@ describe('Batch and Pallet production projections', () => {
       operationalReady: false,
       operationalDisabledReasons: ['TODO_SITE_CONFIRMATION'],
     })
+    const dictStore = useDictStore()
+    dictStore.snapshots.PalletArea = {
+      typeCode: 'PalletArea',
+      typeInstanceId: 'dict-type-area',
+      typeVersion: 1,
+      items: [
+        {
+          id: 'area-a',
+          typeCode: 'PalletArea',
+          typeInstanceId: 'dict-type-area',
+          label: 'A区',
+          value: 'A',
+          orderNo: 10,
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          version: 1,
+          remark: null,
+          updatedBy: 'system',
+          updatedAt: timestamp,
+        },
+        {
+          id: 'area-b',
+          typeCode: 'PalletArea',
+          typeInstanceId: 'dict-type-area',
+          label: 'B区',
+          value: 'B',
+          orderNo: 20,
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          version: 1,
+          remark: null,
+          updatedBy: 'system',
+          updatedAt: timestamp,
+        },
+      ],
+    }
+    dictStore.snapshots.PalletStatus = {
+      typeCode: 'PalletStatus',
+      typeInstanceId: 'dict-type-status',
+      typeVersion: 1,
+      items: [
+        {
+          id: 'status-active',
+          typeCode: 'PalletStatus',
+          typeInstanceId: 'dict-type-status',
+          label: '启用',
+          value: 'Active',
+          orderNo: 10,
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          version: 1,
+          remark: null,
+          updatedBy: 'system',
+          updatedAt: timestamp,
+        },
+        {
+          id: 'status-inactive',
+          typeCode: 'PalletStatus',
+          typeInstanceId: 'dict-type-status',
+          label: '停用',
+          value: 'Inactive',
+          orderNo: 20,
+          isEnabled: true,
+          isSystem: true,
+          isCore: true,
+          version: 1,
+          remark: null,
+          updatedBy: 'system',
+          updatedAt: timestamp,
+        },
+      ],
+    }
   })
 
   it('renders the exact Batch recipe snapshot and eligibility boundary from Server queries', async () => {
@@ -60,24 +136,80 @@ describe('Batch and Pallet production projections', () => {
     expect(wrapper.find('option[value="recipe-version-1"]').exists()).toBe(true)
   })
 
-  it('renders all 20 PalletStation projections in 2D and keeps physical clear confirmation blocked', async () => {
-    const stations = Array.from({ length: 20 }, (_, index) => station(index + 1))
-    stations[0] = station(1, 'Clearing')
-    const services = servicesWith({
-      palletStations: vi.fn().mockResolvedValue(stations),
-      batches: vi.fn().mockResolvedValue({ items: [batch()], page: 1, pageSize: 20, total: 1 }),
-      recipes: vi.fn().mockResolvedValue({ items: [recipeSummary()], page: 1, pageSize: 200, total: 1 }),
+  it('renders 20 pallet master data records without exposing version and enforces Chinese error feedback', async () => {
+    const items = Array.from({ length: 20 }, (_, index) => palletItem(index + 1))
+    const submitMock = vi.fn().mockResolvedValue({
+      commandId: 'cmd-pallet-save-1',
+      commandType: 'Pallet.Save',
+      currentState: 'Accepted',
+      acceptedAt: timestamp,
+      correlationId: 'corr-1',
+      replayed: false,
+      version: 1,
     })
+    const getMock = vi.fn().mockResolvedValue({
+      commandId: 'cmd-pallet-save-1',
+      commandType: 'Pallet.Save',
+      state: 'Rejected',
+      version: 2,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      correlationId: 'corr-1',
+      failureCode: 'DuplicatePalletCode',
+      failureDetail: 'Pallet code already exists in database.',
+    })
+    const services: AppServices = {
+      query: {
+        pallets: vi.fn().mockResolvedValue({ items, page: 1, pageSize: 50, total: 20 }),
+      },
+      auth: {
+        refreshAntiforgery: vi.fn().mockResolvedValue(undefined),
+      },
+      commands: {
+        submit: submitMock,
+        get: getMock,
+      },
+      realtime: {},
+      coordinator: {},
+    } as unknown as AppServices
+
     const wrapper = mount(PalletsView, {
       global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
     })
     await flushPromises()
 
-    expect(wrapper.findAll('.station-card')).toHaveLength(20)
-    expect(wrapper.text()).toContain('P01 权威投影')
-    expect(wrapper.text()).toContain('Device Evidence Required')
-    const confirmButton = wrapper.findAll('button').find((button) => button.text().includes('确认已清托'))
-    expect(confirmButton?.attributes('disabled')).toBeDefined()
+    // 验证列表渲染 20 条初始记录且未暴露内部 version
+    expect(wrapper.text()).toContain('A01')
+    expect(wrapper.text()).toContain('B10')
+    expect(wrapper.text()).toContain('待配置')
+    expect(wrapper.text()).toContain('第 1–20 条 / 共 20 条')
+    expect(wrapper.text()).not.toContain('v4')
+
+    // 未补齐正数尺寸与载重的停用记录点击“启用”时拦截并提示中文
+    const enableButtons = wrapper.findAll('button').filter((button) => button.text().trim() === '启用')
+    expect(enableButtons.length).toBeGreaterThan(0)
+    await enableButtons[0]?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('启用托盘前必须补齐完整的正数尺寸与最大载重')
+
+    // 打开新建弹窗，提交后后端返回 Rejected(DuplicatePalletCode)，前端映射为纯正简体中文且不关闭弹窗、不暴露英文详情
+    const createButton = wrapper.findAll('button').find((button) => button.text().includes('新建托盘'))
+    await createButton?.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('[role="dialog"]')
+    expect(dialog.exists()).toBe(true)
+    await dialog.find('input[name="pallet-code"]').setValue('A01')
+    await dialog.find('input[name="pallet-name"]').setValue('重复编码测试托盘')
+    const saveButton = dialog.findAll('button').find((button) => button.text().includes('保存托盘资料'))
+    await saveButton?.trigger('click')
+    await flushPromises()
+
+    expect(submitMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('托盘编码已存在，请更换编码。')
+    expect(wrapper.text()).not.toContain('DuplicatePalletCode')
+    expect(wrapper.text()).not.toContain('Pallet code already exists in database.')
   })
 })
 
@@ -152,37 +284,24 @@ function recipeSummary() {
   }
 }
 
-function station(number: number, state: PalletStation['state'] = 'Empty'): PalletStation {
-  const id = `P${String(number).padStart(2, '0')}`
+function palletItem(number: number): Pallet {
+  const area = number <= 10 ? 'A' : 'B'
+  const index = number <= 10 ? number : number - 10
+  const seq = String(index).padStart(2, '0')
+  const code = `${area}${seq}`
   return {
-    palletStationId: id,
-    state,
-    stateVersion: state === 'Empty' ? 1 : 3,
-    currentCycle:
-      state === 'Empty'
-        ? null
-        : {
-            palletCycleId: `cycle-${id}`,
-            palletStationId: id,
-            batchId: 'batch-1',
-            recipeVersionId: 'recipe-version-1',
-            recipe: productionRecipe(),
-            status: state === 'Clearing' ? 'Clearing' : 'Active',
-            totalPlacedCount: 2,
-            currentLayer: 1,
-            currentLayerCount: 2,
-            placements: [],
-            startedBy: 'operator-1',
-            clearReason: state === 'Clearing' ? 'change pallet' : null,
-            clearedBy: state === 'Clearing' ? 'operator-1' : null,
-            clearDeviceResult: null,
-            version: 3,
-            startedAt: timestamp,
-            updatedAt: timestamp,
-            endedAt: null,
-            clearedAt: null,
-          },
-    blockedReason: null,
+    id: `00000000-0000-0000-0022-${String(number).padStart(12, '0')}`,
+    code,
+    name: `${area}区${seq}号托盘`,
+    area,
+    status: 'Inactive',
+    lengthMm: null,
+    widthMm: null,
+    heightMm: null,
+    dimensionsMm: null,
+    maxLoadKg: null,
+    notes: null,
+    version: 4,
     createdAt: timestamp,
     updatedAt: timestamp,
   }

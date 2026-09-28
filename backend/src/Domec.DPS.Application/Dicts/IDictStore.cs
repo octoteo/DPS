@@ -83,6 +83,11 @@ public interface IDictStore
         string value,
         CancellationToken cancellationToken);
 
+    /// <summary>统计指定区域值在托盘基础资料表中的引用次数（用于 PalletArea 删除时的强校验）。</summary>
+    Task<int> CountPalletAreaReferencesAsync(
+        string value,
+        CancellationToken cancellationToken);
+
     /// <summary>保存（新增或更新）字典类型，原子写入 outbox 事件并更新快照缓存。</summary>
     Task<DictTypeRecord> SaveTypeAsync(
         string typeCode,

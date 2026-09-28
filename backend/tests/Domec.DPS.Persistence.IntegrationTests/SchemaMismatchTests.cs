@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0021", exception.Message);
+        Assert.Contains("current is 0022", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0021 schema", exception.Message);
+        Assert.Contains("does not match the required 0022 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -154,6 +154,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_batches_single_active"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallet_cycles_station_started"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_sequence"));
+        Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallets_code_normalized"));
+        Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallets_area_status"));
         // 0015 撤销了 placement_id 在层间复用导致的唯一约束（码放身份以 global_sequence 为准）。
         Assert.Equal(0, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_placement"));
     }
@@ -167,8 +169,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
-        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0021"）。
-        const string currentVersion = "0021";
+        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0022"）。
+        const string currentVersion = "0022";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -191,8 +193,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0021）。
-            Assert.Equal(21, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0022）。
+            Assert.Equal(22, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -202,7 +204,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(21, rowCountAfterRemigrate);
+            Assert.Equal(22, rowCountAfterRemigrate);
         }
     }
 
