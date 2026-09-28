@@ -155,7 +155,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallet_cycles_station_started"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_sequence"));
         Assert.Equal(1, await CountIndexAsync(dbPath, "ux_pallets_code_normalized"));
-        Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallets_area_status"));
+        Assert.Equal(1, await CountIndexAsync(dbPath, "ix_pallets_area_status_code"));
         // 0015 撤销了 placement_id 在层间复用导致的唯一约束（码放身份以 global_sequence 为准）。
         Assert.Equal(0, await CountIndexAsync(dbPath, "ux_pallet_placements_cycle_placement"));
     }
