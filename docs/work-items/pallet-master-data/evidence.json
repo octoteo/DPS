@@ -1,0 +1,92 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "pallet-master-data",
+    "testedCommit":  "5099f4a71faa86a6cebe293eafe447c86e5be024",
+    "capturedAtUtc":  "2026-09-29T08:09:01.5946701Z",
+    "cleanWorktree":  true,
+    "profile":  "Full",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 3.0.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "documents",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "contracts",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "architecture",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "migration",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "system",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "secrets",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    },
+                    {
+                        "lane":  "tbc-engineering",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/pallet-master-data-20260929T080255Z/verify.log"
+                    }
+                ]
+}
