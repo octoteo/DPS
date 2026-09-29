@@ -192,17 +192,41 @@ function fromPallet(pallet: Pallet): PalletSavePayload {
         <div class="full geometry">
           <span>托盘尺寸规格（长 × 宽 × 高）</span>
           <div>
-            <NumericKeypadInput v-model="form.lengthMm" :min="100" :max="5000" unit="长 (毫米)" />
-            <NumericKeypadInput v-model="form.widthMm" :min="100" :max="5000" unit="宽 (毫米)" />
-            <NumericKeypadInput v-model="form.heightMm" :min="10" :max="1000" unit="高 (毫米)" />
+            <NumericKeypadInput
+              v-model="form.lengthMm"
+              :min="100"
+              :max="5000"
+              unit="长 (毫米)"
+              placeholder="100～5000"
+            />
+            <NumericKeypadInput
+              v-model="form.widthMm"
+              :min="100"
+              :max="5000"
+              unit="宽 (毫米)"
+              placeholder="100～5000"
+            />
+            <NumericKeypadInput
+              v-model="form.heightMm"
+              :min="10"
+              :max="1000"
+              unit="高 (毫米)"
+              placeholder="10～1000"
+            />
           </div>
           <small>停用状态下允许留空待现场补齐；启用状态下必须录入完整正数长、宽、高。</small>
         </div>
 
-        <label class="full">
+        <div class="field-block full">
           <span>最大载重</span>
-          <NumericKeypadInput v-model="form.maxLoadKg" :min="1" :max="10000" unit="千克 (kg)" />
-        </label>
+          <NumericKeypadInput
+            v-model="form.maxLoadKg"
+            :min="1"
+            :max="10000"
+            unit="千克 (kg)"
+            placeholder="1～10000"
+          />
+        </div>
 
         <label class="full">
           <span>备注</span>
@@ -284,7 +308,8 @@ header small {
   padding: 15px;
 }
 
-label {
+label,
+.field-block {
   display: grid;
   gap: 5px;
 }

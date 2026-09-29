@@ -201,11 +201,33 @@ describe('Batch and Pallet views', () => {
     expect(dialog.exists()).toBe(true)
     await dialog.find('input[name="pallet-code"]').setValue('A01')
     await dialog.find('input[name="pallet-name"]').setValue('重复编码测试托盘')
+    await dialog.find('input[aria-label="长 (毫米)"]').setValue('1200')
+    await dialog.find('input[aria-label="宽 (毫米)"]').setValue('1000')
+    await dialog.find('input[aria-label="高 (毫米)"]').setValue('150')
+    await dialog.find('input[aria-label="千克 (kg)"]').setValue('1500')
     const saveButton = dialog.findAll('button').find((button) => button.text().includes('保存托盘资料'))
     await saveButton?.trigger('click')
     await flushPromises()
 
     expect(submitMock).toHaveBeenCalledTimes(1)
+    const submittedEnvelope = submitMock.mock.calls[0]?.[1] as
+      | {
+          payload: {
+            code: string
+            lengthMm: number | null
+            widthMm: number | null
+            heightMm: number | null
+            maxLoadKg: number | null
+          }
+        }
+      | undefined
+    expect(submittedEnvelope?.payload).toMatchObject({
+      code: 'A01',
+      lengthMm: 1200,
+      widthMm: 1000,
+      heightMm: 150,
+      maxLoadKg: 1500,
+    })
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('托盘编码已存在，请更换编码。')
     expect(wrapper.text()).not.toContain('DuplicatePalletCode')
