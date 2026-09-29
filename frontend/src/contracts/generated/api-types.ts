@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 146
+// Schemas: 152
 
 export type paths = {
   '/api/v1/materials': {
@@ -160,6 +160,128 @@ export type paths = {
           }
           content: {
             'application/json': components['schemas']['MaterialRecipeUsagePageResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pallets': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          area?: string
+          status?: string
+          search?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pallets/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletResponse']
           }
         }
         /** @description Unauthorized */
@@ -3013,6 +3135,27 @@ export type components = {
     }
     /** @enum {unknown} */
     PalletCycleStatus: 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
+    PalletDeletePayload: {
+      /** Format: uuid */
+      palletId: string
+    }
+    PalletDimensionsResponse: {
+      /** Format: double */
+      length: number | string
+      /** Format: double */
+      width: number | string
+      /** Format: double */
+      height: number | string
+    }
+    PalletPageResponse: {
+      items: components['schemas']['PalletResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
     PalletPlacementResponse: {
       /** Format: int32 */
       globalSequence: number | string
@@ -3044,8 +3187,50 @@ export type components = {
     PalletRequestClearPayload: {
       palletStationId: string
     }
+    PalletResponse: {
+      /** Format: uuid */
+      id: string
+      /** Format: int64 */
+      version: number | string
+      code: string
+      name: string
+      area: string
+      status: components['schemas']['PalletStatus']
+      dimensionsMm: null | components['schemas']['PalletDimensionsResponse']
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      /** Format: double */
+      maxLoadKg: null | number | string
+      notes: null | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
     /** @enum {unknown} */
     PalletRoute: 'Upper' | 'Lower' | null
+    PalletSavePayload: {
+      /** Format: uuid */
+      palletId: null | string
+      code: string
+      name: string
+      area: string
+      /** @enum {unknown} */
+      status: 'Active' | 'Inactive'
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      /** Format: double */
+      maxLoadKg: null | number | string
+      notes: null | string
+    }
     PalletSpecificationSnapshotResponse: {
       version: string
       /** Format: double */
@@ -3081,6 +3266,8 @@ export type components = {
     }
     /** @enum {unknown} */
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
+    /** @enum {unknown} */
+    PalletStatus: 'Active' | 'Inactive'
     ProblemDetails: {
       type?: null | string
       title?: null | string
@@ -4311,6 +4498,23 @@ export type PalletCycleResponse = {
 
 export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
 
+export type PalletDeletePayload = {
+  palletId: string
+}
+
+export type PalletDimensionsResponse = {
+  length: number | string
+  width: number | string
+  height: number | string
+}
+
+export type PalletPageResponse = {
+  items: PalletResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
 export type PalletPlacementResponse = {
   globalSequence: number | string
   layerNumber: number | string
@@ -4334,7 +4538,37 @@ export type PalletRequestClearPayload = {
   palletStationId: string
 }
 
+export type PalletResponse = {
+  id: string
+  version: number | string
+  code: string
+  name: string
+  area: string
+  status: PalletStatus
+  dimensionsMm: null | PalletDimensionsResponse
+  lengthMm: number | string | null
+  widthMm: number | string | null
+  heightMm: number | string | null
+  maxLoadKg: number | string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type PalletRoute = 'Upper' | 'Lower' | null
+
+export type PalletSavePayload = {
+  palletId: string | null
+  code: string
+  name: string
+  area: string
+  status: 'Active' | 'Inactive'
+  lengthMm: number | string | null
+  widthMm: number | string | null
+  heightMm: number | string | null
+  maxLoadKg: number | string | null
+  notes: string | null
+}
 
 export type PalletSpecificationSnapshotResponse = {
   version: string
@@ -4365,6 +4599,8 @@ export type PalletStationResponse = {
 }
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
+
+export type PalletStatus = 'Active' | 'Inactive'
 
 export type ProblemDetails = {
   type?: string | null

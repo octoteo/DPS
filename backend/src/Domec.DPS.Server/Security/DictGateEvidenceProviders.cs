@@ -359,6 +359,17 @@ internal sealed class DictDataDeleteGateEvidenceProvider(IDictStore dictStore) :
             }
         }
 
+        if (string.Equals(payload.TypeCode, "PalletArea", StringComparison.OrdinalIgnoreCase))
+        {
+            var refCount = await dictStore.CountPalletAreaReferencesAsync(existingData.Value, cancellationToken).ConfigureAwait(false);
+            if (refCount > 0)
+            {
+                return Deny(
+                    "DictItemReferencedByPallet",
+                    $"Cannot delete pallet area '{existingData.Value}' because it is referenced by {refCount} pallet(s).");
+            }
+        }
+
         return CommandTargetGateEvidence.NotRequired;
     }
 

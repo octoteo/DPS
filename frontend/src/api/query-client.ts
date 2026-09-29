@@ -7,6 +7,8 @@ import type {
   Material,
   MaterialDetail,
   MaterialRecipeUsagePage,
+  Pallet,
+  PalletStatus,
   RecipeLifecycle,
   RecipeSummary,
   RecipeVersion,
@@ -41,6 +43,7 @@ import {
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
   PagedResultSchema,
+  PalletSchema,
   RecipeSummarySchema,
   RecipeVersionSchema,
   BatchSchema,
@@ -72,6 +75,12 @@ export interface DictTypePageRequest extends PageRequest {
 export interface MaterialPageRequest extends PageRequest {
   kind?: Material['kind']
   status?: Material['status']
+  search?: string
+}
+
+export interface PalletPageRequest extends PageRequest {
+  area?: string
+  status?: PalletStatus
   search?: string
 }
 
@@ -107,6 +116,8 @@ export interface QueryPort {
   materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
   materialDetail(id: string): Promise<MaterialDetail>
   materialRecipeUsages(id: string, request?: PageRequest): Promise<MaterialRecipeUsagePage>
+  pallets(request?: PalletPageRequest): Promise<PagedResult<Pallet>>
+  pallet(id: string): Promise<Pallet>
   recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
   recipe(recipeVersionId: string): Promise<RecipeVersion>
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
@@ -167,6 +178,20 @@ export class QueryClient implements QueryPort {
       `/api/v1/materials/${encodeURIComponent(id)}/recipe-usages?${params.toString()}`,
       MaterialRecipeUsagePageSchema,
     )
+  }
+
+  async pallets(request: PalletPageRequest = {}): Promise<PagedResult<Pallet>> {
+    assertQueryActive('PalletList')
+    const params = pageParams(request)
+    if (request.area?.trim()) params.set('area', request.area.trim())
+    if (request.status) params.set('status', request.status)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    return await this.http.request(`/api/v1/pallets?${params.toString()}`, PagedResultSchema(PalletSchema))
+  }
+
+  async pallet(id: string): Promise<Pallet> {
+    assertQueryActive('PalletDetail')
+    return await this.http.request(`/api/v1/pallets/${encodeURIComponent(id)}`, PalletSchema)
   }
 
   async recipes(request: RecipePageRequest = {}): Promise<PagedResult<RecipeSummary>> {

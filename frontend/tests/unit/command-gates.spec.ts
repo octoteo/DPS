@@ -36,6 +36,8 @@ describe('Command gate catalog', () => {
       'Batch.Create',
       'Batch.Start',
       'Batch.Complete',
+      'Pallet.Save',
+      'Pallet.Delete',
       'Pallet.StartCycle',
       'Pallet.RequestClear',
       'Pallet.ConfirmCleared',

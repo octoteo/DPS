@@ -78,6 +78,40 @@ export interface MaterialDetail {
   palletCycleCount: number
 }
 
+export type PalletStatus = 'Active' | 'Inactive'
+
+export interface Pallet extends VersionedEntity {
+  code: string
+  name: string
+  area: string
+  status: PalletStatus
+  dimensionsMm: { length: number; width: number; height: number } | null
+  lengthMm: number | null
+  widthMm: number | null
+  heightMm: number | null
+  maxLoadKg: number | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PalletSavePayload {
+  palletId: string | null
+  code: string
+  name: string
+  area: string
+  status: PalletStatus
+  lengthMm: number | null
+  widthMm: number | null
+  heightMm: number | null
+  maxLoadKg: number | null
+  notes: string | null
+}
+
+export interface PalletDeletePayload {
+  palletId: string
+}
+
 export type CapabilityScope = 'Mechanical' | 'Operational'
 export type DimensionPolicy = 'NormalizedHorizontalSides' | 'AxisLocked'
 export type CapabilityLifecycle = 'Draft' | 'Active' | 'Superseded'

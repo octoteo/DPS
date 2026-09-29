@@ -26,6 +26,10 @@ import type {
   MaterialDeletePayload,
   MaterialRecipeUsagePage,
   MaterialSavePayload,
+  Pallet,
+  PalletDeletePayload,
+  PalletSavePayload,
+  PalletStatus,
   RecipeSummary,
   RecipeVersion,
 } from '@/contracts/domain'
@@ -62,6 +66,7 @@ const permissions = [
   PERMISSIONS.recipeEdit,
   PERMISSIONS.recipePublish,
   PERMISSIONS.palletRead,
+  PERMISSIONS.palletChange,
   PERMISSIONS.batchRead,
   PERMISSIONS.deviceRead,
   PERMISSIONS.deviceDebug,
@@ -73,6 +78,29 @@ const permissions = [
   PERMISSIONS.systemConfigure,
   PERMISSIONS.capabilityActivate,
 ]
+
+const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
+  const isAreaA = index < 10
+  const area = isAreaA ? 'A' : 'B'
+  const seq = String((index % 10) + 1).padStart(2, '0')
+  const code = `${area}${seq}`
+  return {
+    id: `00000000-0000-0000-0000-0000000002${String(index + 1).padStart(2, '0')}`,
+    version: 1,
+    code,
+    name: `${area}区${seq}号托盘`,
+    area,
+    status: 'Inactive',
+    dimensionsMm: null,
+    lengthMm: null,
+    widthMm: null,
+    heightMm: null,
+    maxLoadKg: null,
+    notes: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }
+})
 
 const materials: Material[] = [
   {
@@ -410,6 +438,38 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
+  pallets(
+    request: {
+      page?: number
+      pageSize?: number
+      area?: string
+      status?: PalletStatus
+      search?: string
+    } = {},
+  ): Promise<PagedResult<Pallet>> {
+    const filtered = pallets.filter(
+      (item) =>
+        (!request.area || item.area === request.area.trim().toUpperCase()) &&
+        (!request.status || item.status === request.status) &&
+        (!request.search || `${item.code} ${item.name}`.toLowerCase().includes(request.search.toLowerCase())),
+    )
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 50
+    const start = (page - 1) * pageSize
+    return Promise.resolve({
+      items: structuredClone(filtered.slice(start, start + pageSize)),
+      page,
+      pageSize,
+      total: filtered.length,
+    })
+  }
+
+  pallet(id: string): Promise<Pallet> {
+    const found = pallets.find((item) => item.id === id)
+    if (!found) return Promise.reject(new Error('PalletNotFound'))
+    return Promise.resolve(structuredClone(found))
+  }
+
   recipes(): Promise<PagedResult<RecipeSummary>> {
     return Promise.resolve({ items: structuredClone(recipes), page: 1, pageSize: 50, total: recipes.length })
   }
@@ -607,10 +667,34 @@ class SimulatorQuery implements QueryPort {
           updatedBy: 'simulator',
           updatedAt: timestamp,
         },
+        {
+          code: 'PalletStatus',
+          name: '状态',
+          isSystem: true,
+          isClosed: true,
+          orderNo: 100,
+          remark: '模拟器托盘状态',
+          typeInstanceId: '00000000-0000-0000-0000-000000000100',
+          version: 1,
+          updatedBy: 'simulator',
+          updatedAt: timestamp,
+        },
+        {
+          code: 'PalletArea',
+          name: '托盘所属区域',
+          isSystem: true,
+          isClosed: false,
+          orderNo: 110,
+          remark: '模拟器托盘区域',
+          typeInstanceId: '00000000-0000-0000-0000-000000000110',
+          version: 1,
+          updatedBy: 'simulator',
+          updatedAt: timestamp,
+        },
       ],
       page: 1,
       pageSize: 50,
-      total: 2,
+      total: 4,
     })
   }
 
@@ -647,6 +731,84 @@ class SimulatorQuery implements QueryPort {
             isCore: false,
             orderNo: 2,
             remark: null,
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+        ],
+      })
+    }
+    if (typeCode === 'PalletStatus') {
+      return Promise.resolve({
+        typeCode: 'PalletStatus',
+        typeInstanceId: '00000000-0000-0000-0000-000000000100',
+        typeVersion: 1,
+        items: [
+          {
+            id: '00000000-0000-0000-0000-000000000101',
+            typeCode: 'PalletStatus',
+            typeInstanceId: '00000000-0000-0000-0000-000000000100',
+            label: '启用',
+            value: 'Active',
+            isEnabled: true,
+            isSystem: true,
+            isCore: true,
+            orderNo: 10,
+            remark: '已补齐规格并允许被业务选用',
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+          {
+            id: '00000000-0000-0000-0000-000000000102',
+            typeCode: 'PalletStatus',
+            typeInstanceId: '00000000-0000-0000-0000-000000000100',
+            label: '停用',
+            value: 'Inactive',
+            isEnabled: true,
+            isSystem: true,
+            isCore: true,
+            orderNo: 20,
+            remark: '停用或尚未完成规格确认',
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+        ],
+      })
+    }
+    if (typeCode === 'PalletArea') {
+      return Promise.resolve({
+        typeCode: 'PalletArea',
+        typeInstanceId: '00000000-0000-0000-0000-000000000110',
+        typeVersion: 1,
+        items: [
+          {
+            id: '00000000-0000-0000-0000-000000000111',
+            typeCode: 'PalletArea',
+            typeInstanceId: '00000000-0000-0000-0000-000000000110',
+            label: 'A区',
+            value: 'A',
+            isEnabled: true,
+            isSystem: true,
+            isCore: true,
+            orderNo: 10,
+            remark: 'A区（A01~A10）',
+            version: 1,
+            updatedBy: 'simulator',
+            updatedAt: timestamp,
+          },
+          {
+            id: '00000000-0000-0000-0000-000000000112',
+            typeCode: 'PalletArea',
+            typeInstanceId: '00000000-0000-0000-0000-000000000110',
+            label: 'B区',
+            value: 'B',
+            isEnabled: true,
+            isSystem: true,
+            isCore: true,
+            orderNo: 20,
+            remark: 'B区（B01~B10）',
             version: 1,
             updatedBy: 'simulator',
             updatedAt: timestamp,
@@ -724,6 +886,10 @@ class SimulatorCommands implements CommandPort {
         this.applyMaterial(request.payload as MaterialSavePayload, request.expectedVersion)
       if (commandType === 'Material.Delete')
         this.deleteMaterial(request.payload as MaterialDeletePayload, request.expectedVersion)
+      if (commandType === 'Pallet.Save')
+        this.applyPallet(request.payload as PalletSavePayload, request.expectedVersion)
+      if (commandType === 'Pallet.Delete')
+        this.deletePallet(request.payload as PalletDeletePayload, request.expectedVersion)
       if (commandType === 'Capability.SaveDraft')
         this.applyCapabilityDraft(
           request.payload as CapabilitySaveDraftPayload,
@@ -787,6 +953,43 @@ class SimulatorCommands implements CommandPort {
       if (!existing) return
       if (expectedVersion !== undefined && existing.version !== expectedVersion) return
       materials.splice(index, 1)
+    }
+  }
+
+  private applyPallet(payload: PalletSavePayload, expectedVersion: number | undefined): void {
+    const existing = payload.palletId ? pallets.find((item) => item.id === payload.palletId) : undefined
+    if (existing && existing.version !== expectedVersion) return
+    const dimensionsMm =
+      payload.lengthMm !== null && payload.widthMm !== null && payload.heightMm !== null
+        ? { length: payload.lengthMm, width: payload.widthMm, height: payload.heightMm }
+        : null
+    const model: Pallet = {
+      id: existing?.id ?? `00000000-0000-0000-0000-0000000002${String(pallets.length + 1).padStart(2, '0')}`,
+      version: (existing?.version ?? 0) + 1,
+      code: payload.code.trim().toUpperCase(),
+      name: payload.name.trim(),
+      area: payload.area.trim().toUpperCase(),
+      status: payload.status,
+      dimensionsMm,
+      lengthMm: payload.lengthMm,
+      widthMm: payload.widthMm,
+      heightMm: payload.heightMm,
+      maxLoadKg: payload.maxLoadKg,
+      notes: payload.notes?.trim() || null,
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    }
+    if (existing) Object.assign(existing, model)
+    else pallets.push(model)
+  }
+
+  private deletePallet(payload: PalletDeletePayload, expectedVersion: number | undefined): void {
+    const index = pallets.findIndex((item) => item.id === payload.palletId)
+    if (index >= 0) {
+      const existing = pallets[index]
+      if (!existing) return
+      if (expectedVersion !== undefined && existing.version !== expectedVersion) return
+      pallets.splice(index, 1)
     }
   }
 

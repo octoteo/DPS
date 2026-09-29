@@ -178,6 +178,31 @@ export const MaterialDetailSchema = z
   })
   .strict()
 
+export const PalletSchema = z
+  .object({
+    id: nonEmptyText,
+    version,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    area: nonEmptyText,
+    status: z.enum(['Active', 'Inactive']),
+    dimensionsMm: z
+      .object({
+        length: z.number().positive(),
+        width: z.number().positive(),
+        height: z.number().positive(),
+      })
+      .nullable(),
+    lengthMm: z.number().positive().nullable(),
+    widthMm: z.number().positive().nullable(),
+    heightMm: z.number().positive().nullable(),
+    maxLoadKg: z.number().positive().nullable(),
+    notes: z.string().nullable(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
+
 const CapabilityRangeSchema = z
   .object({ minimum: z.number().positive(), maximum: z.number().positive() })
   .strict()

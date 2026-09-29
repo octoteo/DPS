@@ -20,6 +20,8 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/audit/commands",
         "/api/v1/observability/runtime",
         "/api/v1/materials",
+        "/api/v1/pallets",
+        "/api/v1/pallets/{id}",
         "/api/v1/system/capabilities",
         "/api/v1/system/users",
         "/api/v1/system/configs",
@@ -70,6 +72,15 @@ public sealed class GeneratedOpenApiTests
         Assert.Equal(
             "#/components/schemas/MaterialSavePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Material.Save").GetString());
+        var palletPayload = schemas.GetProperty("PalletSavePayload").GetProperty("properties");
+        Assert.True(palletPayload.TryGetProperty("palletId", out _));
+        Assert.True(palletPayload.TryGetProperty("maxLoadKg", out _));
+        Assert.Equal(
+            "#/components/schemas/PalletSavePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/PalletDeletePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.Delete").GetString());
         var capabilityDraft = schemas.GetProperty("CapabilitySaveDraftPayload").GetProperty("properties");
         Assert.True(capabilityDraft.TryGetProperty("dimensionPolicy", out _));
         Assert.True(capabilityDraft.TryGetProperty("minLengthMm", out _));

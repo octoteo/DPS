@@ -188,6 +188,22 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: true,
   }),
+  'Pallet.Save': command(
+    PERMISSIONS.palletChange,
+    'Elevated',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresExpectedVersion: false, requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
+  'Pallet.Delete': command(
+    PERMISSIONS.palletChange,
+    'Elevated',
+    'Active',
+    ALL_MODES,
+    MANUAL_ENGINEERING_STATES,
+    { requiresExpectedVersion: true, requiresOperationalReady: false, requiresTargetStateEvidence: true },
+  ),
   'Pallet.StartCycle': command(
     PERMISSIONS.palletChange,
     'Elevated',

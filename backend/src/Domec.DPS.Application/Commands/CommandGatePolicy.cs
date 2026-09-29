@@ -15,6 +15,8 @@ public static class CommandTypes
     public const string BatchCreate = "Batch.Create";
     public const string BatchStart = "Batch.Start";
     public const string BatchComplete = "Batch.Complete";
+    public const string PalletSave = "Pallet.Save";
+    public const string PalletDelete = "Pallet.Delete";
     public const string PalletStartCycle = "Pallet.StartCycle";
     public const string PalletRequestClear = "Pallet.RequestClear";
     public const string PalletConfirmCleared = "Pallet.ConfirmCleared";

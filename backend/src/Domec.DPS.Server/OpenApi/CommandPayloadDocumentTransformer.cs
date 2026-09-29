@@ -3,6 +3,7 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Contracts.Capabilities;
 using Domec.DPS.Contracts.Materials;
+using Domec.DPS.Contracts.Pallets;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.System;
@@ -24,6 +25,14 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             cancellationToken).ConfigureAwait(false);
         var materialDeletePayload = await context.GetOrCreateSchemaAsync(
             typeof(MaterialDeletePayload),
+            parameterDescription: null,
+            cancellationToken).ConfigureAwait(false);
+        var palletSavePayload = await context.GetOrCreateSchemaAsync(
+            typeof(PalletSavePayload),
+            parameterDescription: null,
+            cancellationToken).ConfigureAwait(false);
+        var palletDeletePayload = await context.GetOrCreateSchemaAsync(
+            typeof(PalletDeletePayload),
             parameterDescription: null,
             cancellationToken).ConfigureAwait(false);
         var capabilitySaveDraftPayload = await context.GetOrCreateSchemaAsync(
@@ -84,6 +93,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
         document.Components.Schemas["MaterialDeletePayload"] = materialDeletePayload;
+        document.Components.Schemas["PalletSavePayload"] = palletSavePayload;
+        document.Components.Schemas["PalletDeletePayload"] = palletDeletePayload;
         document.Components.Schemas["CapabilitySaveDraftPayload"] = capabilitySaveDraftPayload;
         document.Components.Schemas["CapabilityActivatePayload"] = capabilityActivatePayload;
         document.Components.Schemas["DeviceLedgerSavePayload"] = deviceLedgerSavePayload;
@@ -116,6 +127,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         {
             [CommandTypes.MaterialSave] = "#/components/schemas/MaterialSavePayload",
             [CommandTypes.MaterialDelete] = "#/components/schemas/MaterialDeletePayload",
+            [CommandTypes.PalletSave] = "#/components/schemas/PalletSavePayload",
+            [CommandTypes.PalletDelete] = "#/components/schemas/PalletDeletePayload",
             [CommandTypes.CapabilitySaveDraft] = "#/components/schemas/CapabilitySaveDraftPayload",
             [CommandTypes.CapabilityActivate] = "#/components/schemas/CapabilityActivatePayload",
             [CommandTypes.DeviceLedgerSave] = "#/components/schemas/DeviceLedgerSavePayload",

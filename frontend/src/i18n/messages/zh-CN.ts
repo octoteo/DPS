@@ -6,7 +6,7 @@ export const zhCN = {
     overview: '生产总览',
     materials: '物料管理',
     recipes: '码垛配方',
-    pallets: '运行托盘',
+    pallets: '托盘管理',
     batches: '批次',
     devices: '设备与通信',
     alarms: '报警中心',

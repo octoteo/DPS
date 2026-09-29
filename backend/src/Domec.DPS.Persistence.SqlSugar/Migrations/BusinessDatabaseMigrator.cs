@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0021";
+    public const string CurrentVersion = "0022";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -56,6 +56,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
                 "spec",
+            ],
+            ["pallets"] =
+            [
+                "pallet_id", "code", "code_normalized", "name", "area",
+                "length_mm", "width_mm", "height_mm", "max_load_kg",
+                "status", "notes", "version", "created_at", "updated_at",
             ],
             ["packaging_capability_profiles"] =
             [
@@ -193,6 +199,8 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_outbox_events_epoch_pending",
         "ux_materials_code_normalized",
         "ix_materials_kind_status_code",
+        "ux_pallets_code_normalized",
+        "ix_pallets_area_status_code",
         "ux_capability_scope_revision",
         "ux_capability_active_scope",
         "ix_capability_scope_lifecycle_revision",
@@ -1069,6 +1077,88 @@ internal sealed class BusinessDatabaseMigrator(
                  '草稿/待配置物料，不可直接用于生产', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('01920000-0000-7000-8000-000000000033', 'MaterialStatus', '已停用', 'Inactive', 1, 1, 1, 30,
                  '已停用物料，已发布配方失效', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0022",
+            "Add pallets master data table, PalletStatus/PalletArea dictionaries and A01-A10/B01-B10 seeds",
+            """
+            CREATE TABLE IF NOT EXISTS pallets (
+                pallet_id TEXT NOT NULL PRIMARY KEY,
+                code TEXT NOT NULL,
+                code_normalized TEXT NOT NULL,
+                name TEXT NOT NULL,
+                area TEXT NOT NULL,
+                length_mm NUMERIC NULL,
+                width_mm NUMERIC NULL,
+                height_mm NUMERIC NULL,
+                max_load_kg NUMERIC NULL,
+                status TEXT NOT NULL CHECK (status IN ('Active', 'Inactive')),
+                notes TEXT NULL,
+                version INTEGER NOT NULL CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_pallets_code_normalized
+            ON pallets(code_normalized);
+
+            CREATE INDEX IF NOT EXISTS ix_pallets_area_status_code
+            ON pallets(area, status, code_normalized);
+
+            INSERT OR IGNORE INTO sys_dict_types
+                (code, name, is_system, is_closed, order_no, remark, type_instance_id, version, updated_by, updated_at)
+            VALUES
+                ('PalletStatus', '托盘状态', 1, 1, 40, '托盘基础资料状态（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000004', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('PalletArea', '托盘区域', 1, 0, 50, '托盘所属区域（可扩展字典，内置 A/B 区）',
+                 '01920000-0000-7000-8000-000000000005', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO sys_dict_data
+                (id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('01920000-0000-7000-8000-000000000041', 'PalletStatus', '启用', 'Active', 1, 1, 1, 10,
+                 '托盘基础资料已启用，可供配方与生产选择', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000042', 'PalletStatus', '停用', 'Inactive', 1, 1, 1, 20,
+                 '托盘基础资料已停用，需补齐长宽高与最大载重后方可启用', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000051', 'PalletArea', 'A区', 'A', 1, 1, 1, 10,
+                 'A区码垛位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000052', 'PalletArea', 'B区', 'B', 1, 1, 1, 20,
+                 'B区码垛位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            WITH RECURSIVE idx(n) AS (
+                SELECT 1
+                UNION ALL
+                SELECT n + 1 FROM idx WHERE n < 10
+            )
+            INSERT OR IGNORE INTO pallets
+                (pallet_id, code, code_normalized, name, area, length_mm, width_mm, height_mm, max_load_kg, status, notes, version, created_at, updated_at)
+            SELECT
+                printf('01920000-0000-7000-8000-0000000001%02d', n),
+                printf('A%02d', n),
+                printf('A%02d', n),
+                printf('A区%02d号托盘', n),
+                'A',
+                NULL, NULL, NULL, NULL,
+                'Inactive',
+                NULL,
+                1,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            FROM idx
+            UNION ALL
+            SELECT
+                printf('01920000-0000-7000-8000-0000000002%02d', n),
+                printf('B%02d', n),
+                printf('B%02d', n),
+                printf('B区%02d号托盘', n),
+                'B',
+                NULL, NULL, NULL, NULL,
+                'Inactive',
+                NULL,
+                1,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            FROM idx;
             """),
     ];
 

@@ -15,6 +15,9 @@ const generatedTypesPath = resolve(contractsDir, 'generated', 'api-types.ts')
 const TYPE_MAPPING = [
   { handWritten: 'Material', openApi: 'MaterialResponse', source: 'domain.ts' },
   { handWritten: 'MaterialSavePayload', openApi: 'MaterialSavePayload', source: 'domain.ts' },
+  { handWritten: 'Pallet', openApi: 'PalletResponse', source: 'domain.ts' },
+  { handWritten: 'PalletSavePayload', openApi: 'PalletSavePayload', source: 'domain.ts' },
+  { handWritten: 'PalletDeletePayload', openApi: 'PalletDeletePayload', source: 'domain.ts' },
   { handWritten: 'CapabilityProfile', openApi: 'CapabilityProfileResponse', source: 'domain.ts' },
   { handWritten: 'CapabilityOverview', openApi: 'CapabilityOverviewResponse', source: 'domain.ts' },
   { handWritten: 'RecipeSummary', openApi: 'RecipeVersionSummaryResponse', source: 'domain.ts' },

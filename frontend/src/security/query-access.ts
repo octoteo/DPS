@@ -34,6 +34,8 @@ export const QUERY_POLICIES = {
     true,
     'Server',
   ),
+  PalletList: query('/api/v1/pallets', PERMISSIONS.palletRead, 'Active', true, 'Server'),
+  PalletDetail: query('/api/v1/pallets/{id}', PERMISSIONS.palletRead, 'Active', true, 'None'),
   CapabilityOverview: query('/api/v1/system/capabilities', PERMISSIONS.systemRead, 'Active', true, 'None'),
   DeviceLedgerList: query('/api/v1/devices', PERMISSIONS.deviceRead, 'Active', true, 'Server'),
   RecipeList: query('/api/v1/recipes', PERMISSIONS.recipeRead, 'Active', true, 'Server'),

@@ -54,7 +54,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/pallets',
     component: () => import('@/modules/pallets/PalletsView.vue'),
-    meta: accessMeta('/pallets', '运行托盘'),
+    meta: accessMeta('/pallets', '托盘管理'),
   },
   {
     path: '/batches',
