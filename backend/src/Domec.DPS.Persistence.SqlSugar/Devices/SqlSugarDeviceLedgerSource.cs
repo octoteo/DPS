@@ -26,7 +26,7 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
     {
         cancellationToken.ThrowIfCancellationRequested();
         var rows = database.Queryable<DeviceLedgerEntity>()
-            .Where(row => row.Enabled && row.ActiveRevision != null)
+            .Where(row => row.ActiveRevision != null)
             .OrderBy(row => row.DeviceId, OrderByType.Asc)
             .ToList();
         if (rows.Count == 0)
@@ -52,7 +52,67 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
             }
 
             var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(snapshot.ContentJson, ProfileJsonOptions);
-            if (entry is not null)
+            if (entry is not null && entry.Enabled)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>(entries);
+    }
+
+    public ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadCandidateAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var rows = database.Queryable<DeviceLedgerEntity>()
+            .Where(row => row.ActiveRevision != null || row.DeviceId == identity.DeviceId)
+            .OrderBy(row => row.DeviceId, OrderByType.Asc)
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>([]);
+        }
+
+        var snapshots = database.Queryable<DeviceConfigAssetEntity>()
+            .Where(asset => asset.Kind == "Profile")
+            .ToList();
+        var snapshotByVersion = snapshots.ToDictionary(
+            asset => (asset.AssetKey, asset.Version),
+            asset => asset,
+            StringAndLongComparer.Instance);
+
+        var entries = new List<DeviceLedgerEntry>(rows.Count);
+        foreach (var row in rows)
+        {
+            long targetVersion;
+            if (string.Equals(row.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+            {
+                targetVersion = identity.CandidateRevision;
+            }
+            else if (row.ActiveRevision.HasValue)
+            {
+                targetVersion = row.ActiveRevision.Value;
+            }
+            else
+            {
+                continue;
+            }
+
+            var key = ($"{row.DeviceId}/profile", targetVersion);
+            if (!snapshotByVersion.TryGetValue(key, out var snapshot))
+            {
+                if (string.Equals(row.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"Candidate profile asset for device '{identity.DeviceId}' version {identity.CandidateRevision} was not found.");
+                }
+                continue;
+            }
+
+            var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(snapshot.ContentJson, ProfileJsonOptions);
+            if (entry is not null && entry.Enabled)
             {
                 entries.Add(entry);
             }

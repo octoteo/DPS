@@ -1,6 +1,6 @@
 import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
-import type { QueryPort } from '@/api/query-client'
+import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
 import type { AppServices } from '@/app/services'
 import type {
   AntiforgeryTokenResponse,
@@ -44,12 +44,17 @@ import type {
   DeploymentSettings,
   DictSnapshotResponse,
   DictTypesResponse,
+  DeviceLedgerItem,
+  DeviceLedgerPageResponse,
+  DeviceProfilesResponse,
+  DeviceDiagnosticsResponse,
   SystemConfigs,
   SystemRoles,
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
 import { setDictQueryPort } from '@/stores/dict.store'
+import { setDeviceHealthQueryPort } from '@/stores/device-health.store'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
 import { PERMISSIONS } from '@/security/permissions'
@@ -823,6 +828,224 @@ class SimulatorQuery implements QueryPort {
       items: [],
     })
   }
+
+  deviceLedger(request: DeviceLedgerPageRequest = {}): Promise<DeviceLedgerPageResponse> {
+    const allDevices: DeviceLedgerItem[] = [
+      {
+        deviceId: 'ROBOT-01',
+        name: '1号码垛机器人',
+        deviceType: 'Robot',
+        deviceProfile: 'GantryRobot.V1',
+        protocol: 'OpcUa',
+        connectionProfile:
+          '{"host":"192.168.1.10","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://192.168.1.10:4840/"}}',
+        bindingProfile:
+          '{"profileId":"GantryRobot.V1.OpcUa","protocol":"OpcUa","points":{"Status.Ready":{"kind":"Point","nodeId":"ns=2;s=Robot.Status.Ready"}},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Critical',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-robot-01',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+      {
+        deviceId: 'ROBOT-02',
+        name: '2号码垛机器人',
+        deviceType: 'Robot',
+        deviceProfile: 'GantryRobot.V1',
+        protocol: 'OpcUa',
+        connectionProfile:
+          '{"host":"192.168.1.11","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://192.168.1.11:4840/"}}',
+        bindingProfile:
+          '{"profileId":"GantryRobot.V1.OpcUa","protocol":"OpcUa","points":{"Status.Ready":{"kind":"Point","nodeId":"ns=2;s=Robot.Status.Ready"}},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Critical',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-robot-02',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+      {
+        deviceId: 'CONVEYOR-01',
+        name: '主进料输送线',
+        deviceType: 'Conveyor',
+        deviceProfile: 'Conveyor.V1',
+        protocol: 'OpcUa',
+        connectionProfile:
+          '{"host":"192.168.1.20","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://192.168.1.20:4840/"}}',
+        bindingProfile: '{"profileId":"Conveyor.V1.OpcUa","protocol":"OpcUa","points":{},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Normal',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-conveyor-01',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+      {
+        deviceId: 'CAMERA-01',
+        name: '1号条码相机',
+        deviceType: 'Camera',
+        deviceProfile: 'CodeReader.V1',
+        protocol: 'CustomTcp',
+        connectionProfile: '{"host":"192.168.1.30","port":3000}',
+        bindingProfile:
+          '{"profileId":"CodeReader.V1.Tcp","protocol":"CustomTcp","points":{},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Normal',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-camera-01',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+      {
+        deviceId: 'CAMERA-02',
+        name: '2号条码相机',
+        deviceType: 'Camera',
+        deviceProfile: 'CodeReader.V1',
+        protocol: 'CustomTcp',
+        connectionProfile: '{"host":"192.168.1.31","port":3000}',
+        bindingProfile:
+          '{"profileId":"CodeReader.V1.Tcp","protocol":"CustomTcp","points":{},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Normal',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-camera-02',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+      {
+        deviceId: 'SCALE-01',
+        name: '高精度检重秤',
+        deviceType: 'Scale',
+        deviceProfile: 'Scale.V1',
+        protocol: 'CustomTcp',
+        connectionProfile: '{"host":"192.168.1.40","port":4000}',
+        bindingProfile: '{"profileId":"Scale.V1.Tcp","protocol":"CustomTcp","points":{},"operations":{}}',
+        timingProfile: null,
+        enabled: true,
+        criticality: 'Normal',
+        revision: 1,
+        activeRevision: 1,
+        configurationSha256: 'sim-sha-scale-01',
+        activationPhase: 'None',
+        createdAtUtc: timestamp,
+        updatedAtUtc: timestamp,
+      },
+    ]
+
+    const filtered = allDevices.filter((d) => {
+      if (request.enabled !== undefined && d.enabled !== request.enabled) return false
+      if (request.search?.trim()) {
+        const keyword = request.search.trim().toLowerCase()
+        return d.deviceId.toLowerCase().includes(keyword) || d.name.toLowerCase().includes(keyword)
+      }
+      return true
+    })
+
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 50
+    const start = (page - 1) * pageSize
+    return Promise.resolve({
+      items: filtered.slice(start, start + pageSize),
+      page,
+      pageSize,
+      total: filtered.length,
+    })
+  }
+
+  deviceProfiles(): Promise<DeviceProfilesResponse> {
+    return Promise.resolve({
+      profiles: [
+        {
+          profileId: 'GantryRobot.V1',
+          displayName: '龙门/码垛机器人',
+          supportedProtocols: ['OpcUa'],
+          defaultConnectionProfileJson:
+            '{"host":"127.0.0.1","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://127.0.0.1:4840/"}}',
+          defaultBindingProfileJson:
+            '{"profileId":"GantryRobot.V1.OpcUa","protocol":"OpcUa","points":{"Status.Ready":{"kind":"Point","nodeId":"ns=2;s=Robot.Status.Ready"}},"operations":{}}',
+          defaultTimingProfileJson: null,
+        },
+        {
+          profileId: 'Conveyor.V1',
+          displayName: '输送线控制器',
+          supportedProtocols: ['OpcUa', 'ModbusTcp'],
+          defaultConnectionProfileJson:
+            '{"host":"127.0.0.1","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://127.0.0.1:4840/"}}',
+          defaultBindingProfileJson:
+            '{"profileId":"Conveyor.V1.OpcUa","protocol":"OpcUa","points":{},"operations":{}}',
+          defaultTimingProfileJson: null,
+        },
+        {
+          profileId: 'CodeReader.V1',
+          displayName: '工业条码相机',
+          supportedProtocols: ['CustomTcp', 'Tcp'],
+          defaultConnectionProfileJson: '{"host":"127.0.0.1","port":3000}',
+          defaultBindingProfileJson:
+            '{"profileId":"CodeReader.V1.Tcp","protocol":"CustomTcp","points":{},"operations":{}}',
+          defaultTimingProfileJson: null,
+        },
+        {
+          profileId: 'Scale.V1',
+          displayName: '在线称重机',
+          supportedProtocols: ['CustomTcp', 'Tcp', 'ModbusTcp'],
+          defaultConnectionProfileJson: '{"host":"127.0.0.1","port":4000}',
+          defaultBindingProfileJson:
+            '{"profileId":"Scale.V1.Tcp","protocol":"CustomTcp","points":{},"operations":{}}',
+          defaultTimingProfileJson: null,
+        },
+      ],
+    })
+  }
+
+  deviceDiagnostics(deviceId: string): Promise<DeviceDiagnosticsResponse> {
+    return Promise.resolve({
+      deviceId,
+      name: `设备 ${deviceId}`,
+      deviceType: 'Robot',
+      protocol: 'OpcUa',
+      activeRevision: 1,
+      configurationSha256: `sim-sha-${deviceId}`,
+      runtimeState: 'Ready',
+      quality: 'Good',
+      freshness: 'Fresh',
+      connected: true,
+      reconnectCount: 0,
+      consecutiveFailures: 0,
+      lastHeartbeatUtc: timestamp,
+      latencyMs: 12.5,
+      lastError: null,
+      isSuspended: false,
+      latestWriteAudits: [
+        {
+          auditId: 'audit-sim-1',
+          deviceId,
+          operationKind: 'WritePoint',
+          logicalKey: 'Speed',
+          valueSummary: '{"value": 1.25}',
+          resultTransportStatus: 'Success',
+          protocolStatus: 'Good',
+          requestedAtUtc: timestamp,
+          durationMs: 8,
+        },
+      ],
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -1080,6 +1303,7 @@ export function createSimulatorServices(): AppServices {
   const auth = new SimulatorAuth(state)
   const query = new SimulatorQuery(state)
   setDictQueryPort(query)
+  setDeviceHealthQueryPort(query)
   const commands = new SimulatorCommands(state)
   const realtime = new SimulatorRealtime(state)
   return { auth, query, commands, realtime, coordinator: new RealtimeCoordinator(query, realtime) }

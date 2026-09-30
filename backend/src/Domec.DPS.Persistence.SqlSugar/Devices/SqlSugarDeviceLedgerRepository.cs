@@ -1,15 +1,19 @@
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Domain.Common;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Devices;
 
 /// <summary>
-/// 设备台账仓储（迁移 0006，文档 #7/#44）：
+/// 设备台账仓储（迁移 0006/0023，文档 #7/#44）：
 /// - SaveDraft：新建（revision=1）或按 ExpectedVersion CAS 覆盖草稿（revision 递增）；
-/// - Activate：CAS 校验 → Revision N+1、ActiveRevision 同步、ConfigurationSha256 写入，
-///   同时把激活配置作为不可变资产落库（device_config_assets，文档 #45 激活快照）；
-/// - LoadActive：读 enabled 且行内容即激活内容（revision == active_revision）的行。
+/// - 四阶段确定性激活协议：
+///   1. StageCandidateAsync: Prepared 阶段与 staged_* 写入不可变资产表；
+///   2. CommitDecisionAsync: CommitDecided 阶段原子更新 active_revision 与 configuration_sha256；
+///   3. ConfirmCommitAsync: None 阶段清空 staged_*；
+///   4. AbortPreparedAsync: 决策前取消/失败清理 Prepared；
+/// - GetActiveRevisionAsync: 直接返回当前持久化的 ActiveRevision，不受草稿修改影响。
 /// </summary>
 internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) : IDeviceLedgerRepository
 {
@@ -25,6 +29,17 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
         if (!string.IsNullOrWhiteSpace(query.Protocol))
         {
             queryable = queryable.Where(entity => entity.Protocol == query.Protocol);
+        }
+
+        if (query.Enabled.HasValue)
+        {
+            queryable = queryable.Where(entity => entity.Enabled == query.Enabled.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Keyword))
+        {
+            var trimmed = query.Keyword.Trim();
+            queryable = queryable.Where(entity => entity.DeviceId.Contains(trimmed) || entity.Name.Contains(trimmed));
         }
 
         var total = queryable.Count();
@@ -69,33 +84,34 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask ActivateAsync(
-        string deviceId,
+    public ValueTask StageCandidateAsync(
+        CandidateActivationIdentity identity,
         long expectedVersion,
-        string configurationSha256,
-        IReadOnlyList<DeviceConfigAsset> activationAssets,
+        IReadOnlyList<DeviceConfigAsset> assets,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var result = database.Ado.UseTran(() =>
         {
-            var nextRevision = (int)(expectedVersion + 1);
-            var activatedAt = DateTimeOffset.UtcNow.ToString("O");
+            var now = DateTimeOffset.UtcNow.ToString("O");
             var updated = database.Updateable<DeviceLedgerEntity>()
                 .SetColumns(row => new DeviceLedgerEntity
                 {
-                    Revision = nextRevision,
-                    ActiveRevision = nextRevision,
-                    ConfigurationSha256 = configurationSha256,
-                    UpdatedAtUtc = activatedAt,
+                    Revision = identity.CandidateRevision,
+                    StagedRevision = identity.CandidateRevision,
+                    StagedSha256 = identity.ConfigurationSha256,
+                    StagedActivationId = identity.ActivationId,
+                    ActivationPhase = "Prepared",
+                    UpdatedAtUtc = now,
                 })
-                .Where(row => row.DeviceId == deviceId && row.Revision == expectedVersion)
+                .Where(row => row.DeviceId == identity.DeviceId
+                           && row.Revision == expectedVersion
+                           && (row.ActivationPhase == "None" || row.ActivationPhase == null || row.ActivationPhase == ""))
                 .ExecuteCommand();
             if (updated != 1)
-                throw VersionConflict(deviceId, expectedVersion);
+                throw VersionConflict(identity.DeviceId, expectedVersion);
 
-            var now = DateTimeOffset.UtcNow.ToString("O");
-            foreach (var asset in activationAssets)
+            foreach (var asset in assets)
             {
                 database.Insertable(new DeviceConfigAssetEntity
                 {
@@ -109,20 +125,176 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
                 }).ExecuteCommand();
             }
         });
+
         if (!result.IsSuccess)
         {
             throw result.ErrorException is DomainRuleException domainRule
                 ? domainRule
-                : result.ErrorException ?? new InvalidOperationException("Device ledger activation transaction failed.");
+                : result.ErrorException ?? new InvalidOperationException("Device ledger stage candidate transaction failed.");
         }
+
         return ValueTask.CompletedTask;
+    }
+
+    public ValueTask CommitDecisionAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var updated = database.Updateable<DeviceLedgerEntity>()
+            .SetColumns(row => new DeviceLedgerEntity
+            {
+                ActiveRevision = identity.CandidateRevision,
+                ConfigurationSha256 = identity.ConfigurationSha256,
+                ActivationPhase = "CommitDecided",
+                UpdatedAtUtc = now,
+            })
+            .Where(row => row.DeviceId == identity.DeviceId
+                       && row.StagedActivationId == identity.ActivationId
+                       && row.StagedRevision == identity.CandidateRevision
+                       && row.ActivationPhase == "Prepared")
+            .ExecuteCommand();
+
+        if (updated != 1)
+        {
+            throw new DomainRuleException("DeviceActivationPhaseConflict",
+                $"Device '{identity.DeviceId}' is not in Prepared phase with activation '{identity.ActivationId}'.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ConfirmCommitAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var updated = database.Updateable<DeviceLedgerEntity>()
+            .SetColumns(row => new DeviceLedgerEntity
+            {
+                StagedRevision = null,
+                StagedSha256 = null,
+                StagedActivationId = null,
+                ActivationPhase = "None",
+                UpdatedAtUtc = now,
+            })
+            .Where(row => row.DeviceId == identity.DeviceId
+                       && row.StagedActivationId == identity.ActivationId
+                       && row.ActivationPhase == "CommitDecided")
+            .ExecuteCommand();
+
+        if (updated != 1)
+        {
+            throw new DomainRuleException("DeviceActivationPhaseConflict",
+                $"Device '{identity.DeviceId}' is not in CommitDecided phase with activation '{identity.ActivationId}'.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask AbortPreparedAsync(
+        string deviceId,
+        string activationId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = database.Ado.UseTran(() =>
+        {
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            var ledger = database.Queryable<DeviceLedgerEntity>()
+                .First(row => row.DeviceId == deviceId
+                           && row.StagedActivationId == activationId
+                           && row.ActivationPhase == "Prepared");
+
+            if (ledger == null)
+            {
+                return;
+            }
+
+            var stagedRev = ledger.StagedRevision;
+
+            // 如果版本已自增且未成为 active_revision，恢复原版本
+            long revertedRevision = ledger.Revision;
+            if (stagedRev.HasValue && ledger.Revision == stagedRev.Value && ledger.ActiveRevision != stagedRev.Value)
+            {
+                revertedRevision = Math.Max(1, stagedRev.Value - 1);
+            }
+
+            database.Updateable<DeviceLedgerEntity>()
+                .SetColumns(row => new DeviceLedgerEntity
+                {
+                    Revision = (int)revertedRevision,
+                    StagedRevision = null,
+                    StagedSha256 = null,
+                    StagedActivationId = null,
+                    ActivationPhase = "None",
+                    UpdatedAtUtc = now,
+                })
+                .Where(row => row.DeviceId == deviceId
+                           && row.StagedActivationId == activationId
+                           && row.ActivationPhase == "Prepared")
+                .ExecuteCommand();
+
+            // 清理孤立的临时候选资产，防止唯一索引冲突与脏资产残留
+            if (stagedRev.HasValue && (ledger.ActiveRevision == null || ledger.ActiveRevision.Value != stagedRev.Value))
+            {
+                var keys = new[]
+                {
+                    $"{deviceId}/profile",
+                    $"{deviceId}/binding",
+                    $"{deviceId}/connection",
+                    $"{deviceId}/timing",
+                };
+
+                database.Deleteable<DeviceConfigAssetEntity>()
+                    .Where(a => a.Version == stagedRev.Value && keys.Contains(a.AssetKey))
+                    .ExecuteCommand();
+            }
+        });
+
+        if (!result.IsSuccess)
+        {
+            throw result.ErrorException ?? new InvalidOperationException("Failed to abort prepared candidate.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<IReadOnlyList<DeviceLedgerDraft>> GetPendingActivationsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var rows = database.Queryable<DeviceLedgerEntity>()
+            .Where(row => row.ActivationPhase != null && row.ActivationPhase != "None" && row.ActivationPhase != "")
+            .ToList();
+        return ValueTask.FromResult<IReadOnlyList<DeviceLedgerDraft>>(
+            rows.Select(row => row.ToDraft()).ToArray());
+    }
+
+    public async ValueTask ActivateAsync(
+        string deviceId,
+        long expectedVersion,
+        string configurationSha256,
+        IReadOnlyList<DeviceConfigAsset> activationAssets,
+        CancellationToken cancellationToken)
+    {
+        var identity = new CandidateActivationIdentity(
+            deviceId,
+            Guid.NewGuid().ToString("D"),
+            (int)(expectedVersion + 1),
+            configurationSha256);
+
+        await StageCandidateAsync(identity, expectedVersion, activationAssets, cancellationToken);
+        await CommitDecisionAsync(identity, cancellationToken);
+        await ConfirmCommitAsync(identity, cancellationToken);
     }
 
     public ValueTask<int?> GetActiveRevisionAsync(string deviceId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var entity = database.Queryable<DeviceLedgerEntity>()
-            .Where(row => row.DeviceId == deviceId && row.ActiveRevision == row.Revision)
+            .Where(row => row.DeviceId == deviceId)
             .First();
         return ValueTask.FromResult(entity?.ActiveRevision);
     }

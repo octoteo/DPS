@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0022";
+    public const string CurrentVersion = "0023";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -76,6 +76,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "device_id", "name", "device_type", "device_profile", "protocol",
                 "connection_profile", "binding_profile", "enabled", "criticality", "timing_profile",
                 "revision", "active_revision", "configuration_sha256", "created_at_utc", "updated_at_utc",
+                "staged_revision", "staged_sha256", "staged_activation_id", "activation_phase",
             ],
             ["device_config_assets"] =
             [
@@ -207,6 +208,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_device_ledger_device_type_protocol",
         "ux_device_config_assets_key_version",
         "ix_device_write_audit_device_requested",
+        "ix_device_write_audit_device_requested_id",
         "ix_device_write_audit_command",
         "ux_production_intents_command",
         "ux_device_outbox_intent",
@@ -1159,6 +1161,77 @@ internal sealed class BusinessDatabaseMigrator(
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             FROM idx;
+            """),
+        new(
+            "0023",
+            "Add device staged activation columns, audit index, 6 system dictionaries and 6 device drafts",
+            """
+            ALTER TABLE device_ledger ADD COLUMN staged_revision INTEGER NULL;
+            ALTER TABLE device_ledger ADD COLUMN staged_sha256 TEXT NULL;
+            ALTER TABLE device_ledger ADD COLUMN staged_activation_id TEXT NULL;
+            ALTER TABLE device_ledger ADD COLUMN activation_phase TEXT NOT NULL DEFAULT 'None';
+
+            CREATE INDEX IF NOT EXISTS ix_device_write_audit_device_requested_id
+            ON device_write_audit(device_id, requested_at_utc DESC, audit_id DESC);
+
+            INSERT OR IGNORE INTO sys_dict_types
+                (code, name, is_system, is_closed, order_no, remark, type_instance_id, version, updated_by, updated_at)
+            VALUES
+                ('DeviceType', '设备类型', 1, 0, 60, '设备分类（可扩展字典）',
+                 '01920000-0000-7000-8000-000000000006', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('DeviceProtocol', '通信协议', 1, 1, 70, '设备通信协议（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000007', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('DeviceCriticality', '关键等级', 1, 1, 80, '设备关键等级（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000008', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('DeviceEnabledStatus', '启用状态', 1, 1, 90, '设备启停状态（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-000000000009', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('DeviceRuntimeState', '运行状态', 1, 1, 100, '设备实时运行状态（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-00000000000a', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('DeviceDataQuality', '数据质量', 1, 1, 110, '设备数据质量（封闭字典，禁止扩充）',
+                 '01920000-0000-7000-8000-00000000000b', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO sys_dict_data
+                (id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('01920000-0000-7000-8000-000000000061', 'DeviceType', '码垛机器人', 'Robot', 1, 1, 1, 10, '码垛机器人', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000062', 'DeviceType', '输送线', 'Conveyor', 1, 1, 1, 20, '输送线', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000063', 'DeviceType', '二维码相机', 'BarcodeScanner', 1, 1, 1, 30, '二维码扫码相机', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000064', 'DeviceType', '称重机', 'Scale', 1, 1, 1, 40, '称重设备', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000065', 'DeviceType', 'PLC控制器', 'Plc', 1, 1, 1, 50, 'PLC及自动化控制器', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-000000000071', 'DeviceProtocol', 'OPC UA', 'OpcUa', 1, 1, 1, 10, 'OPC Unified Architecture 协议', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000072', 'DeviceProtocol', 'Modbus TCP', 'ModbusTcp', 1, 1, 1, 20, 'Modbus TCP 协议', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000073', 'DeviceProtocol', '自定义TCP', 'CustomTcp', 1, 1, 1, 30, '自定义专有 TCP 协议', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-000000000081', 'DeviceCriticality', '关键设备', 'Primary', 1, 1, 1, 10, '主要生产设备', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000082', 'DeviceCriticality', '辅助设备', 'Auxiliary', 1, 1, 1, 20, '辅助外围设备', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-000000000091', 'DeviceEnabledStatus', '启用', 'Enabled', 1, 1, 1, 10, '设备已启用', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000092', 'DeviceEnabledStatus', '停用', 'Disabled', 1, 1, 1, 20, '设备已停用', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-0000000000a1', 'DeviceRuntimeState', '就绪', 'Ready', 1, 1, 1, 10, '设备就绪', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a2', 'DeviceRuntimeState', '连接中', 'Connecting', 1, 1, 1, 20, '设备连接中', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a3', 'DeviceRuntimeState', '重连中', 'Reconnecting', 1, 1, 1, 30, '设备重连中', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a4', 'DeviceRuntimeState', '故障', 'Faulted', 1, 1, 1, 40, '设备故障', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a5', 'DeviceRuntimeState', '已停止', 'Stopped', 1, 1, 1, 50, '设备已停止', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a6', 'DeviceRuntimeState', '同步中', 'Synchronizing', 1, 1, 1, 60, '数据同步中', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000a7', 'DeviceRuntimeState', '降级运行', 'Degraded', 1, 1, 1, 70, '降级运行', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-0000000000b1', 'DeviceDataQuality', '良好', 'Good', 1, 1, 1, 10, '数据质量良好', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000b2', 'DeviceDataQuality', '不确定', 'Uncertain', 1, 1, 1, 20, '数据质量不确定', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000b3', 'DeviceDataQuality', '异常', 'Bad', 1, 1, 1, 30, '数据质量异常', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000b4', 'DeviceDataQuality', '陈旧', 'Stale', 1, 1, 1, 40, '数据已失鲜', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000b5', 'DeviceDataQuality', '未知', 'Unknown', 1, 1, 1, 50, '数据质量未知', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO device_ledger
+                (device_id, name, device_type, device_profile, protocol, connection_profile, binding_profile, enabled, criticality, timing_profile, revision, active_revision, configuration_sha256, staged_revision, staged_sha256, staged_activation_id, activation_phase, created_at_utc, updated_at_utc)
+            VALUES
+                ('ROBOT-01', '码垛机器人1号', 'Robot', 'Robot.V1', 'OpcUa', '{"host":"TODO_SITE_CONFIRMATION","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://TODO_SITE_CONFIRMATION:4840/"}}', '{}', 0, 'Primary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('ROBOT-02', '码垛机器人2号', 'Robot', 'Robot.V1', 'OpcUa', '{"host":"TODO_SITE_CONFIRMATION","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://TODO_SITE_CONFIRMATION:4840/"}}', '{}', 0, 'Primary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('CONVEYOR-01', '主输送线', 'Conveyor', 'Conveyor.V1', 'OpcUa', '{"host":"TODO_SITE_CONFIRMATION","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://TODO_SITE_CONFIRMATION:4840/"}}', '{}', 0, 'Primary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('CAM-01', '前置二维码相机', 'BarcodeScanner', 'Camera.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":2001}', '{}', 0, 'Auxiliary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('CAM-02', '后置二维码相机', 'BarcodeScanner', 'Camera.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":2002}', '{}', 0, 'Auxiliary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('SCALE-01', '动态称重机', 'Scale', 'Scale.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":3001}', '{}', 0, 'Auxiliary', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
     ];
 

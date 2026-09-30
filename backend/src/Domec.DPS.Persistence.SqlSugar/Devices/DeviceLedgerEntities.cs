@@ -20,6 +20,10 @@ internal sealed class DeviceLedgerEntity
     [SugarColumn(ColumnName = "revision")] public int Revision { get; set; }
     [SugarColumn(ColumnName = "active_revision", IsNullable = true)] public int? ActiveRevision { get; set; }
     [SugarColumn(ColumnName = "configuration_sha256", IsNullable = true)] public string? ConfigurationSha256 { get; set; }
+    [SugarColumn(ColumnName = "staged_revision", IsNullable = true)] public int? StagedRevision { get; set; }
+    [SugarColumn(ColumnName = "staged_sha256", IsNullable = true)] public string? StagedSha256 { get; set; }
+    [SugarColumn(ColumnName = "staged_activation_id", IsNullable = true)] public string? StagedActivationId { get; set; }
+    [SugarColumn(ColumnName = "activation_phase")] public string ActivationPhase { get; set; } = "None";
     [SugarColumn(ColumnName = "created_at_utc")] public string CreatedAtUtc { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at_utc")] public string UpdatedAtUtc { get; set; } = string.Empty;
 
@@ -38,6 +42,10 @@ internal sealed class DeviceLedgerEntity
         Revision = draft.Revision,
         ActiveRevision = draft.ActiveRevision,
         ConfigurationSha256 = draft.ConfigurationSha256,
+        StagedRevision = draft.StagedRevision,
+        StagedSha256 = draft.StagedSha256,
+        StagedActivationId = draft.StagedActivationId,
+        ActivationPhase = string.IsNullOrEmpty(draft.ActivationPhase) ? "None" : draft.ActivationPhase,
         CreatedAtUtc = draft.CreatedAtUtc.ToString("O"),
         UpdatedAtUtc = draft.UpdatedAtUtc.ToString("O"),
     };
@@ -57,7 +65,11 @@ internal sealed class DeviceLedgerEntity
         ActiveRevision,
         ConfigurationSha256,
         DateTimeOffset.Parse(CreatedAtUtc, System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeOffset.Parse(UpdatedAtUtc, System.Globalization.CultureInfo.InvariantCulture));
+        DateTimeOffset.Parse(UpdatedAtUtc, System.Globalization.CultureInfo.InvariantCulture),
+        StagedRevision,
+        StagedSha256,
+        StagedActivationId,
+        ActivationPhase);
 }
 
 /// <summary>版本化配置资产行（迁移 0006，文档 #44/#45）。</summary>

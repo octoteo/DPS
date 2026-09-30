@@ -30,6 +30,9 @@ import type {
   TraceDetail,
   DictTypesResponse,
   DictSnapshotResponse,
+  DeviceLedgerPageResponse,
+  DeviceProfilesResponse,
+  DeviceDiagnosticsResponse,
 } from '@/contracts/production'
 import {
   BootstrapResponseSchema,
@@ -39,6 +42,9 @@ import {
   DeploymentSettingsSchema,
   DictTypesResponseSchema,
   DictSnapshotResponseSchema,
+  DeviceLedgerPageResponseSchema,
+  DeviceProfilesResponseSchema,
+  DeviceDiagnosticsResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -70,6 +76,11 @@ export interface PageRequest {
 
 export interface DictTypePageRequest extends PageRequest {
   search?: string
+}
+
+export interface DeviceLedgerPageRequest extends PageRequest {
+  search?: string
+  enabled?: boolean
 }
 
 export interface MaterialPageRequest extends PageRequest {
@@ -139,6 +150,9 @@ export interface QueryPort {
   commandAudit(request?: PageRequest): Promise<PagedResult<CommandAuditItem>>
   runtimeObservability(): Promise<RuntimeObservability>
   capabilityOverview(): Promise<CapabilityOverview>
+  deviceLedger(request?: DeviceLedgerPageRequest): Promise<DeviceLedgerPageResponse>
+  deviceProfiles(): Promise<DeviceProfilesResponse>
+  deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
 }
 
 export class QueryClient implements QueryPort {
@@ -340,6 +354,30 @@ export class QueryClient implements QueryPort {
   async capabilityOverview(): Promise<CapabilityOverview> {
     assertQueryActive('CapabilityOverview')
     return await this.http.request('/api/v1/system/capabilities', CapabilityOverviewSchema)
+  }
+
+  async deviceLedger(request: DeviceLedgerPageRequest = {}): Promise<DeviceLedgerPageResponse> {
+    assertQueryActive('DeviceLedgerList')
+    const params = pageParams(request)
+    if (request.search?.trim()) params.set('search', request.search.trim())
+    if (request.enabled !== undefined) params.set('enabled', String(request.enabled))
+    return await this.http.request(`/api/v1/devices?${params.toString()}`, DeviceLedgerPageResponseSchema)
+  }
+
+  async deviceProfiles(): Promise<DeviceProfilesResponse> {
+    assertQueryActive('DeviceProfileCatalog')
+    return await this.http.request('/api/v1/devices/profiles', DeviceProfilesResponseSchema)
+  }
+
+  async deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    const params = new URLSearchParams()
+    if (limit !== undefined) params.set('limit', String(limit))
+    const query = params.toString() ? `?${params.toString()}` : ''
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/diagnostics${query}`,
+      DeviceDiagnosticsResponseSchema,
+    )
   }
 }
 

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Runtime.Bindings;
 using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Communication.Runtime.Graph;
@@ -16,7 +18,7 @@ namespace Domec.DPS.Communication.Runtime.Runtime;
 /// Device Runtime Host（文档 #42）：与 DPS.Server 生命周期绑定的后台服务。
 /// 启动时序：Load Ledger → 整图 Validate/Compile → Candidate Runtime Probe → 原子 Activate →
 /// 聚合 DeviceChange 流进 DeviceStateStore；停机时逆序有序 Stop 全部 Runtime。
-/// 台账激活（Revision N+1）通过 <see cref="IDeviceCatalogReloader"/> 触发在线重载；
+/// 台账激活（Revision N+1）通过 <see cref="IDeviceCatalogReloader"/> 触发四阶段确定性重载；
 /// 候选图失败时保留旧 Active Snapshot，成功时使用 ColdSwitch 完成整图替换（文档 #43）。
 /// 单设备故障隔离（文档 #54）：任何设备层故障不影响其他设备与宿主进程。
 /// </summary>
@@ -39,12 +41,17 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
     private readonly TimeSpan _startupReadyTimeout;
     private readonly Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink? _auditSink;
     private readonly PlcErrorMappingCatalog _errorMappingCatalog;
+    private readonly ConcurrentDictionary<string, byte> _suspendedDevices = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
     private readonly object _reloadSignalGate = new();
     private TaskCompletionSource _reloadSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _reloadCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _stagedCandidateGate = new();
+    private RuntimeCandidate? _stagedCandidate;
+    private CandidateActivationIdentity? _stagedIdentity;
     private volatile DeviceRuntime[] _activationOrder = [];
     private volatile ConnectionRuntime[] _activeConnections = [];
+    private volatile Task[] _activeConsumers = [];
     private int _candidateAttemptCount;
 
     public DeviceRuntimeHost(
@@ -81,6 +88,172 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
     internal int CandidateAttemptCount => Volatile.Read(ref _candidateAttemptCount);
 
+    /// <summary>对受影响设备建立切换门禁，暂停接收新操作。</summary>
+    public Task SuspendOperationsAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        _suspendedDevices.TryAdd(deviceId, 0);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>解除设备操作门禁。</summary>
+    public Task ResumeOperationsAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        _suspendedDevices.TryRemove(deviceId, out _);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>查询指定设备是否已被切换门禁挂起。</summary>
+    public bool IsOperationSuspended(string deviceId) => _suspendedDevices.ContainsKey(deviceId);
+
+    /// <summary>准备候选：读取候选资产快照，执行编译校验与沙箱探测，绝不发布到全局运行图。</summary>
+    public async Task<CatalogReloadResult> PrepareCandidateAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        await _reloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await PrepareCandidateCoreAsync(identity, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _reloadGate.Release();
+        }
+    }
+
+    private async Task<CatalogReloadResult> PrepareCandidateCoreAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        await CleanupStagedCandidateAsync(cancellationToken).ConfigureAwait(false);
+
+        var entries = await _ledgerSource.LoadCandidateAsync(identity, cancellationToken).ConfigureAwait(false);
+        var baseCatalog = _registry.CurrentCatalog ?? _catalog;
+        var rebuild = await baseCatalog.RebuildAsync(entries, cancellationToken).ConfigureAwait(false);
+
+        if (rebuild.FailedDevices.Count > 0)
+        {
+            foreach (var failure in rebuild.FailedDevices)
+            {
+                CommunicationRuntimeLog.CompileFailed(
+                    _logger, failure.DeviceId.Value, string.Join("；", failure.Errors));
+            }
+            return CatalogReloadResult.Failed(
+                identity,
+                "CandidateCompileFailed",
+                rebuild.FailedDevices.Select(f => f.DeviceId.Value).ToArray());
+        }
+
+        RuntimeActivation activation;
+        try
+        {
+            activation = CreateRuntimes(rebuild.Catalog, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            CommunicationRuntimeLog.HostFatal(_logger, ex);
+            return CatalogReloadResult.Failed(identity, $"CreateRuntimesFailed: {ex.Message}");
+        }
+
+        var readyCount = await WaitForRuntimesReadyAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
+        if (readyCount != activation.Runtimes.Length)
+        {
+            await StopRuntimesAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
+            await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
+            return CatalogReloadResult.Failed(identity, "CandidateRuntimeProbeTimeout");
+        }
+
+        var graph = ActiveRuntimeGraphSnapshot.Create(
+            rebuild.Catalog.Revision,
+            _options.RuntimeGraphContractVersion,
+            rebuild.Catalog.Devices.Values.Select(entry => new RuntimeGraphDevice(
+                entry.DeviceId,
+                entry.ConnectionId,
+                entry.Bindings.ProtocolId,
+                entry.Revision)),
+            _errorMappingCatalog,
+            _timeProvider.GetUtcNow());
+
+        lock (_stagedCandidateGate)
+        {
+            _stagedCandidate = new RuntimeCandidate(rebuild.Catalog, graph, activation.Runtimes, activation.Connections);
+            _stagedIdentity = identity;
+        }
+
+        return CatalogReloadResult.Success(identity);
+    }
+
+    /// <summary>持久化决策后发布运行图，确认实际运行图与持久化配置指纹一致并发布。</summary>
+    public async Task<CatalogReloadResult> ApplyAndPublishAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        await _reloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            RuntimeCandidate? candidate;
+            lock (_stagedCandidateGate)
+            {
+                if (_stagedCandidate == null || _stagedIdentity != identity)
+                {
+                    candidate = null;
+                }
+                else
+                {
+                    candidate = _stagedCandidate;
+                    _stagedCandidate = null;
+                    _stagedIdentity = null;
+                }
+            }
+
+            if (candidate is null)
+            {
+                // 恢复场景或重试：现场重新准备并探测（无重入锁）
+                var prepResult = await PrepareCandidateCoreAsync(identity, cancellationToken).ConfigureAwait(false);
+                if (!prepResult.Succeeded)
+                {
+                    return prepResult;
+                }
+
+                lock (_stagedCandidateGate)
+                {
+                    candidate = _stagedCandidate;
+                    _stagedCandidate = null;
+                    _stagedIdentity = null;
+                }
+            }
+
+            if (candidate is null)
+            {
+                return CatalogReloadResult.Failed(identity, "CandidateUnavailable");
+            }
+
+            await ExecuteColdSwitchAsync(candidate, cancellationToken).ConfigureAwait(false);
+            return CatalogReloadResult.Success(identity);
+        }
+        finally
+        {
+            _reloadGate.Release();
+        }
+    }
+
+    /// <summary>放弃候选沙箱资源并解除门禁。</summary>
+    public async Task AbortCandidateAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken)
+    {
+        await _reloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await CleanupStagedCandidateAsync(cancellationToken).ConfigureAwait(false);
+            await ResumeOperationsAsync(identity.DeviceId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _reloadGate.Release();
+        }
+    }
+
     /// <summary>
     /// 台账激活后的在线重载（文档 #43）：通知主循环停旧起新，并等待本轮重载完成。
     /// 并发调用按信号量串行化。
@@ -108,6 +281,8 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
     /// <summary>停机：逆序有序 Stop 全部 Runtime（Stopping→Stopped），再取消宿主循环（文档 #42）。</summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
+        await CleanupStagedCandidateAsync(cancellationToken).ConfigureAwait(false);
+
         var runtimes = Interlocked.Exchange(ref _activationOrder, []);
 
         // 逆序停止：后启动的先停，关键设备（启动序靠前）最后释放。
@@ -137,7 +312,6 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        Task[] activeConsumers = [];
         TaskCompletionSource? requestedReload = null;
         try
         {
@@ -146,7 +320,7 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
                 RuntimeCandidate? candidate = null;
                 try
                 {
-                    candidate = await PrepareCandidateAsync(stoppingToken).ConfigureAwait(false);
+                    candidate = await PrepareActiveCandidateAsync(stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -160,38 +334,7 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
                 if (candidate is not null)
                 {
-                    var oldRuntimes = _activationOrder;
-                    var oldConnections = _activeConnections;
-
-                    // ColdSwitch：候选已完成 Probe 后才收敛旧图；停止旧 consumer 后再发布新图，
-                    // 避免旧 Epoch 数据在新 Snapshot 激活后污染可重建 Projection。
-                    await StopRuntimesAsync(oldRuntimes, stoppingToken).ConfigureAwait(false);
-                    await StopConnectionsAsync(oldConnections).ConfigureAwait(false);
-                    if (activeConsumers.Length > 0)
-                    {
-                        try
-                        {
-                            await Task.WhenAll(activeConsumers).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                        {
-                            break;
-                        }
-                    }
-
-                    foreach (var runtime in oldRuntimes)
-                    {
-                        _store.ResetDevice(runtime.DeviceId);
-                    }
-
-                    _registry.Activate(
-                        candidate.Graph,
-                        candidate.Catalog,
-                        candidate.Runtimes,
-                        candidate.Connections);
-                    _activationOrder = candidate.Runtimes;
-                    _activeConnections = candidate.Connections.Values.ToArray();
-                    activeConsumers = candidate.Runtimes.Select(ConsumeChangesAsync).ToArray();
+                    await ExecuteColdSwitchAsync(candidate, stoppingToken).ConfigureAwait(false);
                 }
 
                 CompleteReloadAttempt(requestedReload);
@@ -236,7 +379,65 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         }
     }
 
-    private async Task<RuntimeCandidate?> PrepareCandidateAsync(CancellationToken stoppingToken)
+    private async Task CleanupStagedCandidateAsync(CancellationToken cancellationToken)
+    {
+        RuntimeCandidate? candidate;
+        lock (_stagedCandidateGate)
+        {
+            candidate = _stagedCandidate;
+            _stagedCandidate = null;
+            _stagedIdentity = null;
+        }
+
+        if (candidate is not null)
+        {
+            await StopRuntimesAsync(candidate.Runtimes, cancellationToken).ConfigureAwait(false);
+            await StopConnectionsAsync(candidate.Connections.Values.ToArray()).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ExecuteColdSwitchAsync(RuntimeCandidate candidate, CancellationToken cancellationToken)
+    {
+        var oldRuntimes = _activationOrder;
+        var oldConnections = _activeConnections;
+        var oldConsumers = _activeConsumers;
+
+        // ColdSwitch：候选已完成 Probe 后才收敛旧图；停止旧 consumer 后再发布新图，
+        // 避免旧 Epoch 数据在新 Snapshot 激活后污染可重建 Projection。
+        await StopRuntimesAsync(oldRuntimes, cancellationToken).ConfigureAwait(false);
+        await StopConnectionsAsync(oldConnections).ConfigureAwait(false);
+        if (oldConsumers.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(oldConsumers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                CommunicationRuntimeLog.HostFatal(_logger, exception);
+            }
+        }
+
+        foreach (var runtime in oldRuntimes)
+        {
+            _store.ResetDevice(runtime.DeviceId);
+        }
+
+        _registry.Activate(
+            candidate.Graph,
+            candidate.Catalog,
+            candidate.Runtimes,
+            candidate.Connections);
+        _activationOrder = candidate.Runtimes;
+        _activeConnections = candidate.Connections.Values.ToArray();
+        _activeConsumers = candidate.Runtimes.Select(ConsumeChangesAsync).ToArray();
+    }
+
+    private async Task<RuntimeCandidate?> PrepareActiveCandidateAsync(CancellationToken stoppingToken)
     {
         try
         {

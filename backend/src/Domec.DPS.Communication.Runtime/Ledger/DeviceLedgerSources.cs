@@ -1,4 +1,5 @@
 using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Devices;
 
 namespace Domec.DPS.Communication.Runtime.Ledger;
 
@@ -10,6 +11,15 @@ public interface IDeviceLedgerSource
 {
     /// <summary>加载当前激活（Enabled）的设备台账条目。</summary>
     ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadActiveAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 加载候选重载运行图所需的条目清单（四阶段激活协议）：
+    /// 目标设备读取本次 activationId 对应的候选资产快照；其余设备读取已提交的活动资产快照。
+    /// 必须校验 revision、指纹与候选身份。
+    /// </summary>
+    ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadCandidateAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>内存台账实现（测试/引导用；生产由 Persistence 提供持久化实现）。</summary>
@@ -23,6 +33,13 @@ public sealed class InMemoryDeviceLedgerSource : IDeviceLedgerSource
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadActiveAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>(
+            _entries.Where(entry => entry.Enabled).ToArray());
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<DeviceLedgerEntry>> LoadCandidateAsync(
+        CandidateActivationIdentity identity,
+        CancellationToken cancellationToken) =>
         ValueTask.FromResult<IReadOnlyList<DeviceLedgerEntry>>(
             _entries.Where(entry => entry.Enabled).ToArray());
 }

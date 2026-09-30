@@ -59,6 +59,79 @@ internal static class DeviceLedgerCommandHelpers
         return (binding, connection, timing, payload.BindingProfile.GetRawText(), payload.ConnectionProfile.GetRawText(), timingJson);
     }
 
+    /// <summary>
+    /// 校验生效连接地址（文档 spec §2.1）：
+    /// - Host 必须非空且 Port 在 1..65535；
+    /// - 若 requireSiteConfirmed 为 true（草稿启用态或激活时），Host 不得包含 TODO_SITE_CONFIRMATION；
+    /// - 若协议为 OpcUa 且包含 extraOptions.endpointUrl：
+    ///   校验其为合法 opc.tcp:// URI，且主机与端口与 Host/Port 必须强一致；
+    ///   若不一致且含占位符抛 DeviceEndpointNotConfigured，若数值冲突抛 ConnectionEndpointMismatch。
+    /// </summary>
+    public static void ValidateEffectiveEndpoint(
+        string protocol,
+        ConnectionProfileDescriptor connection,
+        bool requireSiteConfirmed)
+    {
+        if (string.IsNullOrWhiteSpace(connection.Host))
+        {
+            throw new DomainRuleException("InvalidConnectionProfile", "Connection profile must contain a valid Host.");
+        }
+
+        if (connection.Port is < 1 or > 65535)
+        {
+            throw new DomainRuleException("InvalidConnectionProfile", "Connection profile Port must be between 1 and 65535.");
+        }
+
+        if (requireSiteConfirmed && connection.Host.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainRuleException("DeviceEndpointNotConfigured",
+                $"Device host '{connection.Host}' contains placeholder 'TODO_SITE_CONFIRMATION'. Real address is required for enabled devices or activation.");
+        }
+
+        if (string.Equals(protocol, "OpcUa", StringComparison.OrdinalIgnoreCase) &&
+            connection.ExtraOptions is not null &&
+            connection.ExtraOptions.TryGetValue("endpointUrl", out var endpointUrlObj) &&
+            endpointUrlObj is not null)
+        {
+            var endpointUrl = endpointUrlObj.ToString();
+            if (!string.IsNullOrWhiteSpace(endpointUrl))
+            {
+                if (!Uri.TryCreate(endpointUrl, UriKind.Absolute, out var uri) ||
+                    !string.Equals(uri.Scheme, "opc.tcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new DomainRuleException("InvalidConnectionProfile",
+                        $"OPC UA endpointUrl '{endpointUrl}' is not a valid opc.tcp:// URI.");
+                }
+
+                if (requireSiteConfirmed && endpointUrl.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new DomainRuleException("DeviceEndpointNotConfigured",
+                        $"OPC UA endpointUrl '{endpointUrl}' contains placeholder 'TODO_SITE_CONFIRMATION'.");
+                }
+
+                var uriPort = uri.Port == -1 ? 4840 : uri.Port;
+                if (!string.Equals(uri.Host, connection.Host, StringComparison.OrdinalIgnoreCase) || uriPort != connection.Port)
+                {
+                    throw new DomainRuleException("ConnectionEndpointMismatch",
+                        $"OPC UA endpointUrl host/port ({uri.Host}:{uriPort}) does not match ConnectionProfile Host/Port ({connection.Host}:{connection.Port}).");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Modbus 生产激活阻断门禁（spec §2.1）：
+    /// 本阶段物理设备 ModbusTcp 在生产环境下统一阻断，错误码 SitePointTableNotConfirmed。
+    /// </summary>
+    public static void ValidateProductionModbusActivation(string protocol)
+    {
+        if (string.Equals(protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainRuleException("SitePointTableNotConfirmed",
+                "Modbus TCP devices cannot be activated in production without confirmed point table evidence (BLOCKED_TBC).");
+        }
+    }
+
     /// <summary>计算配置指纹（文档 #44/#45）：对 DeviceProfile/Protocol/Binding/Connection/Timing JSON 拼接取 SHA256。</summary>
     public static string ComputeConfigurationSha256(
         string deviceProfile,

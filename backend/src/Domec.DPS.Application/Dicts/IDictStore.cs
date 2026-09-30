@@ -88,6 +88,11 @@ public interface IDictStore
         string value,
         CancellationToken cancellationToken);
 
+    /// <summary>统计指定设备类型值在设备台账草稿与活动资产快照中的并集引用次数（用于 DeviceType 删除时的双重校验）。</summary>
+    Task<int> CountDeviceTypeReferencesAsync(
+        string value,
+        CancellationToken cancellationToken);
+
     /// <summary>保存（新增或更新）字典类型，原子写入 outbox 事件并更新快照缓存。</summary>
     Task<DictTypeRecord> SaveTypeAsync(
         string typeCode,

@@ -3,16 +3,18 @@ import { computed, onMounted, ref } from 'vue'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { RuntimeObservability } from '@/contracts/observability'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useDeviceHealthStore } from '@/stores/device-health.store'
 
 const services = useServices()
 const runtime = useRuntimeStore()
-const model = ref<RuntimeObservability | null>(null)
+const healthStore = useDeviceHealthStore()
+
 const loading = ref(false)
 const error = ref<string | null>(null)
 let requestGeneration = 0
 
+const model = computed(() => healthStore.summary)
 const realtimeTone = computed(() => (model.value?.realtimeDelivery.ready ? 'success' : 'danger'))
 const databaseTone = (writable: boolean): 'success' | 'danger' => (writable ? 'success' : 'danger')
 
@@ -23,12 +25,10 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const result = await services.query.runtimeObservability()
-    if (generation !== requestGeneration) return
-    model.value = result
+    await healthStore.poll(services.query)
   } catch (cause) {
     if (generation !== requestGeneration) return
-    error.value = cause instanceof Error ? cause.message : 'Runtime Observability 查询失败。'
+    error.value = cause instanceof Error ? cause.message : '运行时通信观测指标查询失败。'
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
@@ -41,9 +41,46 @@ function bytes(value: number): string {
 }
 
 function time(value: string | null): string {
-  if (!value) return 'Unknown'
+  if (!value) return '未知'
   const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString()
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN')
+}
+
+function formatRuntimeState(state: string | null | undefined): string {
+  if (!state) return '未知'
+  const map: Record<string, string> = {
+    Running: '运行中',
+    Idle: '空闲',
+    Maintenance: '维护中',
+    Faulted: '故障',
+    Paused: '暂停',
+    Starting: '启动中',
+    Stopping: '停止中',
+    Stopped: '已停止',
+  }
+  return map[state] ?? state
+}
+
+function formatOperatingMode(mode: string | null | undefined): string {
+  if (!mode) return '未知模式'
+  const map: Record<string, string> = {
+    Manual: '手动模式',
+    SemiAutomatic: '半自动模式',
+    Automatic: '全自动模式',
+    Maintenance: '维护模式',
+    Simulation: '仿真模式',
+  }
+  return map[mode] ?? mode
+}
+
+function formatClientState(state: string): string {
+  const map: Record<string, string> = {
+    Connected: '已连接',
+    Connecting: '连接中',
+    Reconnecting: '重连中',
+    Disconnected: '已断开',
+  }
+  return map[state] ?? state
 }
 </script>
 
@@ -51,116 +88,121 @@ function time(value: string | null): string {
   <div class="page">
     <header class="page-head">
       <div>
-        <h1>Runtime Observability</h1>
-        <p>区分 HMI Stream、Server Runtime、Realtime Delivery 与数据库写入能力。</p>
+        <h1>通信与运行态观测</h1>
+        <p>实时监控 HMI 数据流、服务器运行时状态、实时数据派发与数据库写入可用性。</p>
       </div>
       <div class="page-actions">
-        <StatusTag :tone="runtime.live ? 'success' : 'danger'" :label="`HMI ${runtime.clientState}`" />
+        <StatusTag
+          :tone="runtime.live ? 'success' : 'danger'"
+          :label="`实时数据流: ${formatClientState(runtime.clientState)}`"
+        />
+        <StatusTag v-if="healthStore.isStale" tone="warning" label="数据已失鲜" />
         <IndustrialButton :busy="loading" @click="load">刷新</IndustrialButton>
       </div>
     </header>
 
-    <article v-if="error && !model" class="card empty-state" role="alert">
+    <article v-if="(error || healthStore.error) && !model" class="card empty-state" role="alert">
       <div>
-        <StatusTag tone="danger" label="Query Failed" />
-        <p>{{ error }}</p>
+        <StatusTag tone="danger" label="查询失败" />
+        <p>{{ error || healthStore.error }}</p>
         <IndustrialButton @click="load">重试</IndustrialButton>
       </div>
     </article>
-    <article v-else-if="!model" class="card empty-state">正在读取 Server Observability Projection…</article>
+    <article v-else-if="!model" class="card empty-state">正在读取通信观测投影数据…</article>
 
     <template v-else>
       <section class="grid observability-kpis">
         <article class="card kpi">
-          <div class="kpi__label">Service Ready</div>
+          <div class="kpi__label">服务就绪</div>
           <div class="observability-status">
             <StatusTag
               :tone="model.serviceReady ? 'success' : 'danger'"
-              :label="String(model.serviceReady)"
+              :label="model.serviceReady ? '已就绪' : '未就绪'"
             />
           </div>
         </article>
         <article class="card kpi">
-          <div class="kpi__label">Operational Ready</div>
+          <div class="kpi__label">生产可用</div>
           <div class="observability-status">
             <StatusTag
               :tone="model.operationalReady ? 'success' : 'warning'"
-              :label="String(model.operationalReady)"
+              :label="model.operationalReady ? '可用' : '不可用'"
             />
           </div>
         </article>
         <article class="card kpi">
-          <div class="kpi__label">Runtime</div>
-          <div class="kpi__value observability-value">{{ model.runtimeState }}</div>
-          <span class="kpi__unit">{{ model.operatingMode }}</span>
+          <div class="kpi__label">运行状态</div>
+          <div class="kpi__value observability-value">{{ formatRuntimeState(model.runtimeState) }}</div>
+          <span class="kpi__unit">{{ formatOperatingMode(model.operatingMode) }}</span>
         </article>
         <article class="card kpi">
-          <div class="kpi__label">Working Set</div>
+          <div class="kpi__label">工作集内存</div>
           <div class="kpi__value observability-value">{{ bytes(model.process.workingSetBytes) }}</div>
-          <span class="kpi__unit">Managed {{ bytes(model.process.managedHeapBytes) }}</span>
+          <span class="kpi__unit">托管堆 {{ bytes(model.process.managedHeapBytes) }}</span>
         </article>
       </section>
 
       <section class="grid two-column observability-grid">
         <article class="card">
-          <header class="card__head">Runtime Cursor</header>
+          <header class="card__head">运行时游标</header>
           <dl class="projection-details">
-            <dt>ServerEpoch</dt>
+            <dt>代系 (Epoch)</dt>
             <dd class="mono">{{ model.serverEpoch }}</dd>
-            <dt>SnapshotVersion</dt>
-            <dd class="mono">{{ model.snapshotVersion }}</dd>
-            <dt>StreamSeq</dt>
+            <dt>流序号 (StreamSeq)</dt>
             <dd class="mono">{{ model.lastStreamSeq }}</dd>
-            <dt>GeneratedAt</dt>
+            <dt>快照生成时间</dt>
             <dd>{{ time(model.generatedAt) }}</dd>
-            <dt>HMI Resync Reason</dt>
+            <dt>重新同步原因</dt>
             <dd>{{ runtime.resyncReason ?? '—' }}</dd>
           </dl>
         </article>
 
         <article class="card">
-          <header class="card__head">Realtime Delivery</header>
+          <header class="card__head">实时数据派发</header>
           <dl class="projection-details">
-            <dt>状态</dt>
+            <dt>派发就绪</dt>
             <dd>
-              <StatusTag :tone="realtimeTone" :label="model.realtimeDelivery.ready ? 'Ready' : 'Not Ready'" />
+              <StatusTag
+                :tone="realtimeTone"
+                :label="model.realtimeDelivery.ready ? '正常派发' : '派发中断'"
+              />
             </dd>
-            <dt>Last Success</dt>
+            <dt>最后成功周期</dt>
             <dd>{{ time(model.realtimeDelivery.lastSuccessfulCycleAt) }}</dd>
-            <dt>Last Attempt</dt>
+            <dt>最后尝试时间</dt>
             <dd>{{ time(model.realtimeDelivery.lastAttemptAt) }}</dd>
-            <dt>Failures</dt>
+            <dt>连续失败次数</dt>
             <dd>{{ model.realtimeDelivery.consecutiveFailures }}</dd>
-            <dt>Last Batch</dt>
+            <dt>批次大小</dt>
             <dd>
-              {{ model.realtimeDelivery.lastBatchSize }}
-              <StatusTag v-if="model.realtimeDelivery.lastBatchSaturated" tone="warning" label="Saturated" />
+              {{ model.realtimeDelivery.lastBatchSize }} 条
+              <StatusTag v-if="model.realtimeDelivery.lastBatchSaturated" tone="warning" label="批次饱和" />
             </dd>
-            <dt>Disabled Reason</dt>
+            <dt>不可用原因</dt>
             <dd>{{ model.realtimeDelivery.disabledReason ?? '—' }}</dd>
           </dl>
         </article>
 
         <article class="card">
-          <header class="card__head">Database Readiness</header>
+          <header class="card__head">数据库就绪状态</header>
           <div class="database-list">
             <div class="database-row">
               <div>
-                <b>production.db</b><small>Schema {{ model.dpsDatabase.schemaVersion }}</small>
+                <b>production.db</b><small>表结构版本 {{ model.dpsDatabase.schemaVersion }}</small>
               </div>
               <StatusTag
                 :tone="databaseTone(model.dpsDatabase.writable)"
-                :label="model.dpsDatabase.writable ? 'Writable' : 'Unavailable'"
+                :label="model.dpsDatabase.writable ? '可写入' : '不可写入'"
               />
               <span>{{ model.dpsDatabase.disabledReason ?? '—' }}</span>
             </div>
             <div class="database-row">
               <div>
-                <b>identity.db</b><small>Schema {{ model.identityDatabase.schemaVersion }}</small>
+                <b>identity.db</b><small>表结构版本 {{ model.identityDatabase.schemaVersion }}</small>
               </div>
               <StatusTag
                 :tone="databaseTone(model.identityDatabase.writable)"
-                :label="model.identityDatabase.writable ? 'Writable' : 'Unavailable'"
+                :label="model.identityDatabase.writable ? '可写入' : '不可写入'"
               />
               <span>{{ model.identityDatabase.disabledReason ?? '—' }}</span>
             </div>
@@ -168,24 +210,24 @@ function time(value: string | null): string {
         </article>
 
         <article class="card">
-          <header class="card__head">Server Process</header>
+          <header class="card__head">服务端进程资源</header>
           <dl class="projection-details">
-            <dt>StartedAt</dt>
+            <dt>启动时间</dt>
             <dd>{{ time(model.process.startedAt) }}</dd>
-            <dt>Uptime</dt>
+            <dt>持续运行时间</dt>
             <dd class="mono">{{ model.process.uptime }}</dd>
-            <dt>WorkingSet</dt>
+            <dt>物理工作集</dt>
             <dd>{{ bytes(model.process.workingSetBytes) }}</dd>
-            <dt>ManagedHeap</dt>
+            <dt>托管堆大小</dt>
             <dd>{{ bytes(model.process.managedHeapBytes) }}</dd>
-            <dt>Threads</dt>
+            <dt>活动线程数</dt>
             <dd>{{ model.process.threadCount }}</dd>
           </dl>
         </article>
       </section>
 
       <article v-if="model.disabledReasons.length" class="card disabled-reasons">
-        <header class="card__head">Readiness Disabled Reasons</header>
+        <header class="card__head">不可用原因阻断清单</header>
         <ul>
           <li v-for="reason in model.disabledReasons" :key="reason">{{ reason }}</li>
         </ul>
@@ -220,60 +262,42 @@ function time(value: string | null): string {
   gap: 9px 12px;
 }
 
+.projection-details dt {
+  color: var(--dps-muted);
+}
+
 .projection-details dd {
-  min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .database-list {
-  display: grid;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .database-row {
-  display: grid;
-  grid-template-columns: minmax(130px, 1fr) auto minmax(150px, 1.4fr);
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  min-height: 64px;
-  padding: 10px 12px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--dps-border);
 }
 
-.database-row:last-child {
-  border-bottom: 0;
-}
-
 .database-row small {
-  display: block;
-  margin-top: 4px;
+  margin-left: 8px;
   color: var(--dps-muted);
 }
 
 .disabled-reasons {
-  margin-top: 10px;
-  border-left: 3px solid var(--dps-warning);
+  margin-top: 16px;
+  padding: 12px;
 }
 
 .disabled-reasons ul {
-  margin: 0;
-  padding: 10px 12px 10px 32px;
-}
-
-@media (width <= 1250px) {
-  .observability-kpis {
-    grid-template-columns: repeat(2, minmax(150px, 1fr));
-  }
-}
-
-@media (width <= 760px) {
-  .observability-kpis {
-    grid-template-columns: 1fr;
-  }
-
-  .projection-details,
-  .database-row {
-    grid-template-columns: 1fr;
-  }
+  margin: 8px 0 0 16px;
+  padding: 0;
 }
 </style>

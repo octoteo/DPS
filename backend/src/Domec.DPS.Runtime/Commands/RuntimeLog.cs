@@ -88,4 +88,19 @@ internal static partial class RuntimeLog
         string kind,
         long seq,
         Exception exception);
+
+    [LoggerMessage(1016, LogLevel.Warning, "Detected {pendingCount} pending device activation transactions; starting recovery state machine")]
+    public static partial void DeviceActivationRecoveryDetected(ILogger logger, int pendingCount);
+
+    [LoggerMessage(1017, LogLevel.Information, "Device '{deviceId}' is in Prepared phase: aborted candidate and recovered previous configuration (revision {revision})")]
+    public static partial void DeviceActivationRecoveredPrevious(ILogger logger, string deviceId, int? revision);
+
+    [LoggerMessage(1018, LogLevel.Warning, "Device '{deviceId}' is in CommitDecided phase: recovering candidate revision {revision}")]
+    public static partial void DeviceActivationRecoveringCandidate(ILogger logger, string deviceId, int revision);
+
+    [LoggerMessage(1019, LogLevel.Information, "Device '{deviceId}' recovered candidate and published new runtime graph successfully")]
+    public static partial void DeviceActivationRecoveredCandidate(ILogger logger, string deviceId);
+
+    [LoggerMessage(1020, LogLevel.Critical, "Device '{deviceId}' failed to recover candidate in CommitDecided phase: {reason}; operation gate remains suspended (fail-closed)")]
+    public static partial void DeviceActivationRecoveryCandidateFailed(ILogger logger, string deviceId, string? reason);
 }

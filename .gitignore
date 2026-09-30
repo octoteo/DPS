@@ -49,6 +49,7 @@ logs/
 appsettings.Local.json
 appsettings.Production.local.json
 appsettings.*.local.json
+*.local.json
 secrets.json
 
 # Local inputs and IDE files

@@ -8,7 +8,7 @@ namespace Domec.DPS.Server.Security;
 
 /// <summary>
 /// Device.LedgerSave 目标证据（Target State Interlock 预检）：
-/// payload 合法、设备存在性/版本语义满足（新建/更新的 ExpectedVersion 规则）才放行。
+/// payload 合法、设备存在性/版本语义满足、启用态真实地址与终结点一致性检查。
 /// </summary>
 internal sealed class DeviceLedgerSaveGateEvidenceProvider(
     IDeviceLedgerRepository repository) : ICommandTargetGateEvidenceProvider
@@ -33,6 +33,52 @@ internal sealed class DeviceLedgerSaveGateEvidenceProvider(
 
         if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId))
             return Deny("DeviceIdRequired", "deviceId must not be empty.");
+
+        if (payload.Enabled)
+        {
+            try
+            {
+                var conn = payload.ConnectionProfile.Deserialize<Domec.DPS.Communication.Abstractions.Bindings.ConnectionProfileDescriptor>(JsonOptions);
+                if (conn is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(conn.Host))
+                        return Deny("InvalidConnectionProfile", "Connection profile must contain a host.");
+                    if (conn.Host.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                        return Deny("DeviceEndpointNotConfigured", $"Device host '{conn.Host}' contains placeholder 'TODO_SITE_CONFIRMATION'. Real address is required for enabled devices.");
+                    if (string.Equals(payload.Protocol, "OpcUa", StringComparison.OrdinalIgnoreCase) &&
+                        conn.ExtraOptions is not null &&
+                        conn.ExtraOptions.TryGetValue("endpointUrl", out var endpointUrlObj) &&
+                        endpointUrlObj is not null)
+                    {
+                        var endpointUrl = endpointUrlObj.ToString();
+                        if (!string.IsNullOrWhiteSpace(endpointUrl))
+                        {
+                            if (!Uri.TryCreate(endpointUrl, UriKind.Absolute, out var uri) ||
+                                !string.Equals(uri.Scheme, "opc.tcp", StringComparison.OrdinalIgnoreCase))
+                            {
+                                return Deny("InvalidConnectionProfile", $"OPC UA endpointUrl '{endpointUrl}' is not a valid opc.tcp:// URI.");
+                            }
+
+                            if (payload.Enabled && endpointUrl.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                            {
+                                return Deny("DeviceEndpointNotConfigured", $"OPC UA endpointUrl '{endpointUrl}' contains placeholder 'TODO_SITE_CONFIRMATION'. Real address is required for enabled devices.");
+                            }
+
+                            var uriPort = uri.Port == -1 ? 4840 : uri.Port;
+                            if (!string.Equals(uri.Host, conn.Host, StringComparison.OrdinalIgnoreCase) || uriPort != conn.Port)
+                            {
+                                return Deny("ConnectionEndpointMismatch", $"OPC UA endpointUrl ({uri.Host}:{uriPort}) does not match Host/Port ({conn.Host}:{conn.Port}).");
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return Deny("InvalidDeviceProfilePayload", ex.Message);
+            }
+        }
+
         var existing = await repository.FindAsync(payload.DeviceId, cancellationToken).ConfigureAwait(false);
         if (existing is null)
         {
@@ -57,8 +103,8 @@ internal sealed class DeviceLedgerSaveGateEvidenceProvider(
 }
 
 /// <summary>
-/// Device.LedgerActivate 目标证据：设备存在、ExpectedVersion 匹配、BindingProfile 可解析且
-/// BindingCompiler 干跑编译通过（文档 #44 激活前校验；Executor 写入前再次验证）。
+/// Device.LedgerActivate 目标证据：设备存在、ExpectedVersion 匹配、阶段空闲、现场确认门禁、
+/// 真实端点校验、BindingProfile 可解析且 BindingCompiler 干跑编译通过。
 /// </summary>
 internal sealed class DeviceLedgerActivateGateEvidenceProvider(
     IDeviceLedgerRepository repository,
@@ -93,6 +139,56 @@ internal sealed class DeviceLedgerActivateGateEvidenceProvider(
         if (draft.Revision != request.ExpectedVersion.Value)
             return Deny("DeviceVersionConflict",
                 $"Expected version {request.ExpectedVersion.Value}, but current revision is {draft.Revision}.");
+
+        if (!string.Equals(draft.ActivationPhase, "None", StringComparison.OrdinalIgnoreCase))
+            return Deny("DeviceActivationInProgress",
+                $"Device '{draft.DeviceId}' is currently in activation phase '{draft.ActivationPhase}'.");
+
+        if (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+            return Deny("SitePointTableNotConfirmed",
+                "Modbus TCP devices cannot be activated in production without confirmed point table evidence (BLOCKED_TBC).");
+
+        try
+        {
+            var conn = JsonSerializer.Deserialize<Domec.DPS.Communication.Abstractions.Bindings.ConnectionProfileDescriptor>(draft.ConnectionProfileJson, JsonOptions);
+            if (conn is not null)
+            {
+                if (string.IsNullOrWhiteSpace(conn.Host))
+                    return Deny("InvalidConnectionProfile", "Connection profile must contain a host.");
+                if (conn.Host.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                    return Deny("DeviceEndpointNotConfigured", $"Device host '{conn.Host}' contains placeholder 'TODO_SITE_CONFIRMATION'. Real address is required for activation.");
+                if (string.Equals(draft.Protocol, "OpcUa", StringComparison.OrdinalIgnoreCase) &&
+                    conn.ExtraOptions is not null &&
+                    conn.ExtraOptions.TryGetValue("endpointUrl", out var endpointUrlObj) &&
+                    endpointUrlObj is not null)
+                {
+                    var endpointUrl = endpointUrlObj.ToString();
+                    if (!string.IsNullOrWhiteSpace(endpointUrl))
+                    {
+                        if (!Uri.TryCreate(endpointUrl, UriKind.Absolute, out var uri) ||
+                            !string.Equals(uri.Scheme, "opc.tcp", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return Deny("InvalidConnectionProfile", $"OPC UA endpointUrl '{endpointUrl}' is not a valid opc.tcp:// URI.");
+                        }
+
+                        if (endpointUrl.Contains("TODO_SITE_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return Deny("DeviceEndpointNotConfigured", $"OPC UA endpointUrl '{endpointUrl}' contains placeholder 'TODO_SITE_CONFIRMATION'. Real address is required for activation.");
+                        }
+
+                        var uriPort = uri.Port == -1 ? 4840 : uri.Port;
+                        if (!string.Equals(uri.Host, conn.Host, StringComparison.OrdinalIgnoreCase) || uriPort != conn.Port)
+                        {
+                            return Deny("ConnectionEndpointMismatch", $"OPC UA endpointUrl ({uri.Host}:{uriPort}) does not match Host/Port ({conn.Host}:{conn.Port}).");
+                        }
+                    }
+                }
+            }
+        }
+        catch (JsonException ex)
+        {
+            return Deny("InvalidDeviceProfilePayload", ex.Message);
+        }
 
         Domec.DPS.Communication.Abstractions.Bindings.BindingProfile? binding;
         try

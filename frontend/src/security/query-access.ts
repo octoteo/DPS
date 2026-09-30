@@ -80,6 +80,14 @@ export const QUERY_POLICIES = {
     true,
     'None',
   ),
+  DeviceProfileCatalog: query('/api/v1/devices/profiles', PERMISSIONS.deviceRead, 'Active', true, 'None'),
+  DeviceDiagnostics: query(
+    '/api/v1/devices/{deviceId}/diagnostics',
+    PERMISSIONS.deviceDebug,
+    'Active',
+    true,
+    'None',
+  ),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

@@ -99,6 +99,8 @@ internal static partial class PlatformEndpoints
         IIdentityDatabaseMigrator identityMigrator,
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
         IAlarmStore alarmStore,
+        [Microsoft.AspNetCore.Mvc.FromServices] Domec.DPS.Communication.Runtime.Ledger.IDeviceRuntimeHealthReader? healthReader,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
@@ -122,6 +124,11 @@ internal static partial class PlatformEndpoints
         var runtimeState = Enum.TryParse<RuntimeState>(projection.RuntimeState, out var parsedRuntimeState)
             ? parsedRuntimeState
             : RuntimeState.Unknown;
+
+        var deviceHealthList = healthReader?.CaptureSnapshot().Devices
+            .Select(d => DeviceHealthAndFreshnessEvaluator.Evaluate(d, timeProvider))
+            .ToArray() ?? [];
+
         return Results.Ok(new RuntimeSnapshotResponse(
             projection.ServerEpoch,
             projection.SnapshotVersion,
@@ -132,7 +139,7 @@ internal static partial class PlatformEndpoints
             serviceReady,
             serviceReady && projection.OperationalReady,
             disabledReasons,
-            [],
+            deviceHealthList,
             projection.ActiveCommandCount,
             projection.ActiveCommandsTruncated,
             projection.ActiveCommands.Select(command => new CommandProjectionResponse(

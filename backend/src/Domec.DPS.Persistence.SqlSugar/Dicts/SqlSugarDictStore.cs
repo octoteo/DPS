@@ -7,6 +7,8 @@ using Domec.DPS.Domain.Common;
 using Domec.DPS.Persistence.SqlSugar.Commands;
 using Domec.DPS.Persistence.SqlSugar.Materials;
 using Domec.DPS.Persistence.SqlSugar.Pallets;
+using Domec.DPS.Persistence.SqlSugar.Devices;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Dicts;
@@ -192,6 +194,56 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
         return await client.Queryable<PalletEntity>()
             .CountAsync(pallet => pallet.Area == value, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<int> CountDeviceTypeReferencesAsync(string value, CancellationToken cancellationToken)
+    {
+        var draftDevices = await client.Queryable<DeviceLedgerEntity>()
+            .Where(device => device.DeviceType == value)
+            .Select(device => device.DeviceId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var referencingDeviceIds = new HashSet<string>(draftDevices, StringComparer.OrdinalIgnoreCase);
+
+        var activeRows = await client.Queryable<DeviceLedgerEntity>()
+            .Where(device => device.ActiveRevision != null)
+            .Select(device => new { device.DeviceId, device.ActiveRevision })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (activeRows.Count > 0)
+        {
+            var activeKeys = activeRows
+                .Select(r => ($"{r.DeviceId}/profile", (long)r.ActiveRevision!.Value))
+                .ToHashSet();
+
+            var profileAssets = await client.Queryable<DeviceConfigAssetEntity>()
+                .Where(asset => asset.Kind == "Profile")
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var asset in profileAssets)
+            {
+                if (activeKeys.Contains((asset.AssetKey, asset.Version)))
+                {
+                    try
+                    {
+                        var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(asset.ContentJson, SerializerOptions);
+                        if (entry is not null && string.Equals(entry.DeviceType, value, StringComparison.OrdinalIgnoreCase))
+                        {
+                            referencingDeviceIds.Add(entry.DeviceId.Value);
+                        }
+                    }
+                    catch
+                    {
+                        referencingDeviceIds.Add($"corrupted_asset_{asset.AssetId}");
+                    }
+                }
+            }
+        }
+
+        return referencingDeviceIds.Count;
     }
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -652,6 +704,17 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
             }
         }
 
+        if (string.Equals(typeCode, "DeviceType", StringComparison.OrdinalIgnoreCase))
+        {
+            var refCount = await CountDeviceTypeReferencesAsync(existingData.Value, cancellationToken).ConfigureAwait(false);
+            if (refCount > 0)
+            {
+                throw new DomainRuleException(
+                    "DictItemReferencedByDevice",
+                    $"Cannot delete device type '{existingData.Value}' because it is referenced by {refCount} device(s).");
+            }
+        }
+
         var now = DateTimeOffset.UtcNow;
         var nowString = now.ToString("O");
         long newTypeVersion = type.Version + 1;
@@ -667,6 +730,17 @@ internal sealed class SqlSugarDictStore(ISqlSugarClient client) : IDictStore
                     throw new DomainRuleException(
                         "DictItemReferencedByPallet",
                         $"Cannot delete pallet area '{existingData.Value}' because it is referenced by {refCount} pallet(s).");
+                }
+            }
+
+            if (string.Equals(typeCode, "DeviceType", StringComparison.OrdinalIgnoreCase))
+            {
+                var refCount = await CountDeviceTypeReferencesAsync(existingData.Value, cancellationToken).ConfigureAwait(false);
+                if (refCount > 0)
+                {
+                    throw new DomainRuleException(
+                        "DictItemReferencedByDevice",
+                        $"Cannot delete device type '{existingData.Value}' because it is referenced by {refCount} device(s).");
                 }
             }
 

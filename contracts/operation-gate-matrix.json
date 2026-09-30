@@ -82,7 +82,9 @@
     { "queryType": "SystemConfigs", "method": "GET", "path": "/api/v1/system/configs", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "DeploymentSettings", "method": "GET", "path": "/api/v1/system/deployment-settings", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "DictTypes", "method": "GET", "path": "/api/v1/system/dict-types", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
-    { "queryType": "DictSnapshot", "method": "GET", "path": "/api/v1/system/dicts/{typeCode}/snapshot", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
+    { "queryType": "DictSnapshot", "method": "GET", "path": "/api/v1/system/dicts/{typeCode}/snapshot", "permission": "System.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "DeviceProfileCatalog", "method": "GET", "path": "/api/v1/devices/profiles", "permission": "Device.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
+    { "queryType": "DeviceDiagnostics", "method": "GET", "path": "/api/v1/devices/{deviceId}/diagnostics", "permission": "Device.Debug", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" }
   ],
   "gateProfiles": {
     "StandardDiagnostic": { "riskLevel": "Standard", "requiresLiveProjection": true, "requiresRecentReauthentication": false, "requiresReason": false, "requiresExpectedVersion": false, "requiresServiceReady": true, "requiresOperationalReady": false, "requiresGoodFreshDeviceEvidence": false, "requiresTargetStateEvidence": false },

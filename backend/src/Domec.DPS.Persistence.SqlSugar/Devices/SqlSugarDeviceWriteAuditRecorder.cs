@@ -1,3 +1,4 @@
+using System.Globalization;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Auditing;
 using Domec.DPS.Communication.Runtime.Auditing;
@@ -6,12 +7,12 @@ using SqlSugar;
 namespace Domec.DPS.Persistence.SqlSugar.Devices;
 
 /// <summary>
-/// 设备写操作审计记录器（迁移 0006，文档 #47）：由 DeviceRuntime 队列消费路径经
-/// IDeviceWriteAuditSink 调用，写入 device_write_audit 表；仅记录值摘要与结果状态，
-/// 不含密码/证书私钥等敏感凭证。
+/// 设备写操作审计记录器与读取器（迁移 0006/0023，文档 #47）：
+/// - AppendAsync: 由 DeviceRuntime 队列写入 device_write_audit 表；
+/// - ReadLatestByDeviceAsync: 按设备过滤、限额 50 条、双列稳定排序（requested_at_utc DESC, audit_id DESC）。
 /// </summary>
 internal sealed class SqlSugarDeviceWriteAuditRecorder(ISqlSugarClient database)
-    : IDeviceWriteAuditRecorder, IDeviceWriteAuditSink
+    : IDeviceWriteAuditRecorder, IDeviceWriteAuditSink, IDeviceWriteAuditReader
 {
     public ValueTask AppendAsync(DeviceWriteAuditEntry entry, CancellationToken cancellationToken)
     {
@@ -39,4 +40,41 @@ internal sealed class SqlSugarDeviceWriteAuditRecorder(ISqlSugarClient database)
     /// <inheritdoc cref="IDeviceWriteAuditSink.RecordAsync" />
     public ValueTask RecordAsync(DeviceWriteAuditEntry entry, CancellationToken cancellationToken) =>
         AppendAsync(entry, cancellationToken);
+
+    public async ValueTask<IReadOnlyList<DeviceWriteAuditRecord>> ReadLatestByDeviceAsync(
+        string deviceId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        var safeLimit = Math.Min(limit, 50);
+        var entities = await database.Queryable<DeviceWriteAuditEntity>()
+            .Where(item => item.DeviceId == deviceId)
+            .OrderBy(item => item.RequestedAtUtc, OrderByType.Desc)
+            .OrderBy(item => item.AuditId, OrderByType.Desc)
+            .Take(safeLimit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entities.Select(entity => new DeviceWriteAuditRecord(
+            entity.AuditId,
+            entity.DeviceId,
+            entity.LogicalKey,
+            entity.OperationKind,
+            entity.ValueSummary,
+            entity.Protocol,
+            entity.CorrelationId,
+            entity.CommandId,
+            entity.User,
+            DateTimeOffset.Parse(entity.RequestedAtUtc, CultureInfo.InvariantCulture),
+            DateTimeOffset.Parse(entity.CompletedAtUtc, CultureInfo.InvariantCulture),
+            entity.DurationMs,
+            entity.ResultTransportStatus,
+            entity.ProtocolStatus)).ToArray();
+    }
 }

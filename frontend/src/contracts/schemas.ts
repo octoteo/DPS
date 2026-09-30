@@ -1206,3 +1206,74 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
 ])
 
 export type ValidatedRealtimeEnvelope = z.infer<typeof RealtimeEnvelopeSchema>
+
+export const DeviceLedgerItemSchema = z.object({
+  deviceId: nonEmptyText,
+  name: nonEmptyText,
+  deviceType: nonEmptyText,
+  deviceProfile: nonEmptyText,
+  protocol: nonEmptyText,
+  connectionProfile: z.string(),
+  bindingProfile: z.string(),
+  timingProfile: z.string().nullable(),
+  enabled: z.boolean(),
+  criticality: z.enum(['Normal', 'Critical']),
+  revision: z.number().int(),
+  activeRevision: z.number().int().nullable(),
+  configurationSha256: z.string().nullable(),
+  activationPhase: z.string(),
+  createdAtUtc: timestamp,
+  updatedAtUtc: timestamp,
+})
+
+export const DeviceLedgerPageResponseSchema = z.object({
+  items: z.array(DeviceLedgerItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+})
+
+export const DeviceProfileTemplateSchema = z.object({
+  profileId: nonEmptyText,
+  displayName: nonEmptyText,
+  supportedProtocols: z.array(z.string()),
+  defaultConnectionProfileJson: z.string(),
+  defaultBindingProfileJson: z.string(),
+  defaultTimingProfileJson: z.string().nullable(),
+})
+
+export const DeviceProfilesResponseSchema = z.object({
+  profiles: z.array(DeviceProfileTemplateSchema),
+})
+
+export const DeviceWriteAuditItemSchema = z.object({
+  auditId: nonEmptyText,
+  deviceId: nonEmptyText,
+  operationKind: nonEmptyText,
+  logicalKey: nonEmptyText,
+  valueSummary: z.string(),
+  resultTransportStatus: nonEmptyText,
+  protocolStatus: z.string().nullable(),
+  requestedAtUtc: timestamp,
+  durationMs: z.number(),
+})
+
+export const DeviceDiagnosticsResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  name: nonEmptyText,
+  deviceType: nonEmptyText,
+  protocol: nonEmptyText,
+  activeRevision: z.number().int().nullable(),
+  configurationSha256: z.string().nullable(),
+  runtimeState: nonEmptyText,
+  quality: nonEmptyText,
+  freshness: nonEmptyText,
+  connected: z.boolean(),
+  reconnectCount: z.number().int(),
+  consecutiveFailures: z.number().int(),
+  lastHeartbeatUtc: timestamp.nullable(),
+  latencyMs: z.number(),
+  lastError: z.string().nullable(),
+  isSuspended: z.boolean(),
+  latestWriteAudits: z.array(DeviceWriteAuditItemSchema),
+})

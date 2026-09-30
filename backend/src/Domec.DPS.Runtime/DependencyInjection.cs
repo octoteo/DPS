@@ -120,6 +120,7 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICommandExecutor, DeviceLedgerSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceLedgerActivateCommandExecutor>();
+        services.AddHostedService<DeviceActivationRecoveryService>();
         return services;
     }
 

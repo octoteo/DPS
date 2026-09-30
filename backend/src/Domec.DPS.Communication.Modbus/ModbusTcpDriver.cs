@@ -86,6 +86,11 @@ public sealed class ModbusTcpDriver(ILogger<ModbusTcpDriver> logger) : IProtocol
                 errors.Add(
                     $"[类型不兼容] 操作 {key} 常量字值序列（{values.Count} 字）与写序列（{entry.WriteSequence.Count} 寄存器）长度不一致");
             }
+            else if (operationDefinitions[key].RequestType == typeof(Unit) && entry.WriteValues is not { Count: > 0 })
+            {
+                errors.Add(
+                    $"[类型不兼容] 操作 {key} 输入类型为 Unit 时必须提供常量写值序列（WriteValues）");
+            }
         }
 
         if (errors.Count > 0)

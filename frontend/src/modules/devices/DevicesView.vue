@@ -1,60 +1,438 @@
 <script setup lang="ts">
-import ConnectionBadge from '@/components/ConnectionBadge.vue'
+import { computed, onMounted, ref } from 'vue'
+import { ApplicationError } from '@/api/http-client'
+import type { DeviceLedgerPageRequest } from '@/api/query-client'
+import { useServices } from '@/app/use-services'
+import DataTable from '@/components/DataTable.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
+import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import DeviceEditorDialog from './DeviceEditorDialog.vue'
+
+const DEVICE_ERROR_MESSAGES: Record<string, string> = {
+  DeviceIdRequired: '设备编号不能为空。',
+  DeviceNameRequired: '设备名称不能为空。',
+  DeviceTypeRequired: '请选择有效的设备分类。',
+  InvalidDeviceType: '所选设备分类不存在或已被停用。',
+  DeviceProfileRequired: '请选择设备描述模板。',
+  DeviceProtocolRequired: '通信协议不能为空。',
+  InvalidDeviceProtocol: '不支持的通信协议。',
+  InvalidConnectionProfile: '通信连接配置格式错误。',
+  DeviceEndpointNotConfigured: '连接地址未配置或使用了现场占位地址，启用前必须配置真实有效地址。',
+  EndpointProtocolMismatch: 'OPC UA 终结点协议头必须为 opc.tcp://。',
+  OpcUaEndpointHostMismatch: 'OPC UA 终结点主机与配置的主机 IP/域名不一致。',
+  OpcUaEndpointPortMismatch: 'OPC UA 终结点端口与配置的端口号不一致。',
+  SitePointTableNotConfirmed: '现场点表未签署确认，生产环境 Modbus 通信激活已被系统自动阻断。',
+  DeviceActivationInProgress: '该设备当前正处于激活生效处理流程中，请勿重复提交。',
+  DeviceBindingCompilationFailed: '底层通信绑定校验失败，请核查点位与操作映射配置。',
+  DeviceVersionConflict: '设备台账已被其他操作员修改，请刷新列表后重试。',
+  ExpectedVersionRequired: '缺少并发校验版本信息，请刷新重试。',
+  DeviceCreateVersionNotAllowed: '新建设备时无需传递预期版本。',
+  DictItemReferencedByDevice: '存在关联该设备分类的设备台账，禁止删除字典项。',
+  DeviceNotFound: '未找到指定的目标设备。',
+}
+
+type DeviceRow = DeviceLedgerItem & {
+  typeDisplay?: unknown
+  qualityDisplay?: unknown
+  activationDisplay?: unknown
+  actions?: unknown
+}
+
+const services = useServices()
 const runtime = useRuntimeStore()
+
+const rows = ref<DeviceRow[]>([])
+const profiles = ref<DeviceProfileTemplate[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+const page = ref(1)
+const pageSize = 50
+const total = ref(0)
+const search = ref('')
+const enabledFilter = ref<'' | 'true' | 'false'>('')
+
+const editorOpen = ref(false)
+const selectedDevice = ref<DeviceLedgerItem | null>(null)
+const saving = ref(false)
+const saveError = ref<string | null>(null)
+
+const activateDialogOpen = ref(false)
+const deviceToActivate = ref<DeviceLedgerItem | null>(null)
+const activating = ref(false)
+const activateError = ref<string | null>(null)
+
+let requestGeneration = 0
+
+const pageStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
+const pageEnd = computed(() => Math.min(total.value, page.value * pageSize))
+const hasNext = computed(() => page.value * pageSize < total.value)
+
+// 全局统计卡片指标（独立于单页分页，防止指标失真）
+const globalMetrics = ref({
+  enabledCount: 0,
+  activeCount: 0,
+  draftCount: 0,
+})
+
+const enabledCount = computed(() =>
+  total.value <= pageSize ? rows.value.filter((d) => d.enabled).length : globalMetrics.value.enabledCount,
+)
+const activeCount = computed(() =>
+  total.value <= pageSize
+    ? rows.value.filter((d) => d.activeRevision !== null).length
+    : globalMetrics.value.activeCount,
+)
+const draftCount = computed(() =>
+  total.value <= pageSize
+    ? rows.value.filter((d) => d.activeRevision === null || d.activeRevision !== d.revision).length
+    : globalMetrics.value.draftCount,
+)
+
+const columns: { key: Extract<keyof DeviceRow, string>; label: string }[] = [
+  { key: 'deviceId', label: '设备编号' },
+  { key: 'name', label: '设备名称' },
+  { key: 'typeDisplay', label: '分类' },
+  { key: 'protocol', label: '通信协议' },
+  { key: 'enabled', label: '启用状态' },
+  { key: 'criticality', label: '关键度' },
+  { key: 'qualityDisplay', label: '运行质量' },
+  { key: 'activationDisplay', label: '配置生效状态' },
+  { key: 'actions', label: '操作' },
+]
+
+onMounted(async () => {
+  await loadProfiles()
+  await load()
+})
+
+async function loadProfiles(): Promise<void> {
+  try {
+    const res = await services.query.deviceProfiles()
+    profiles.value = res.profiles
+  } catch {
+    // 忽略预加载错误
+  }
+}
+
+async function load(): Promise<void> {
+  const generation = ++requestGeneration
+  loading.value = true
+  error.value = null
+  try {
+    const queryParams: DeviceLedgerPageRequest = {
+      page: page.value,
+      pageSize,
+      search: search.value,
+    }
+    if (enabledFilter.value === 'true') {
+      queryParams.enabled = true
+    } else if (enabledFilter.value === 'false') {
+      queryParams.enabled = false
+    }
+    const result = await services.query.deviceLedger(queryParams)
+    if (generation !== requestGeneration) return
+    rows.value = result.items
+    total.value = result.total
+    if (result.total > pageSize) {
+      void refreshMetrics()
+    }
+  } catch (cause) {
+    if (generation !== requestGeneration) return
+    error.value = localizeError(cause)
+  } finally {
+    if (generation === requestGeneration) loading.value = false
+  }
+}
+
+async function refreshMetrics(): Promise<void> {
+  try {
+    const all = await services.query.deviceLedger({ page: 1, pageSize: 500 })
+    globalMetrics.value = {
+      enabledCount: all.items.filter((d) => d.enabled).length,
+      activeCount: all.items.filter((d) => d.activeRevision !== null).length,
+      draftCount: all.items.filter((d) => d.activeRevision === null || d.activeRevision !== d.revision)
+        .length,
+    }
+  } catch {
+    // 忽略异常，降级为当前页
+  }
+}
+
+function handleSearch(): void {
+  page.value = 1
+  void load()
+}
+
+function handlePrevPage(): void {
+  if (page.value > 1) {
+    page.value -= 1
+    void load()
+  }
+}
+
+function handleNextPage(): void {
+  if (hasNext.value) {
+    page.value += 1
+    void load()
+  }
+}
+
+function openCreate(): void {
+  selectedDevice.value = null
+  saveError.value = null
+  editorOpen.value = true
+}
+
+function openEdit(device: DeviceLedgerItem): void {
+  selectedDevice.value = device
+  saveError.value = null
+  editorOpen.value = true
+}
+
+async function handleSaveDraft(data: { payload: DeviceLedgerSavePayload; reason: string }): Promise<void> {
+  saving.value = true
+  saveError.value = null
+  try {
+    const commandId = crypto.randomUUID()
+    const requestPayload = {
+      commandId,
+      payload: data.payload,
+      reason: data.reason,
+      clientTimestamp: new Date().toISOString(),
+      ...(selectedDevice.value ? { expectedVersion: selectedDevice.value.revision } : {}),
+    }
+
+    await services.commands.submit('Device.LedgerSave', requestPayload, { targetStateEvidence: true })
+
+    editorOpen.value = false
+    await load()
+  } catch (cause) {
+    saveError.value = localizeError(cause)
+  } finally {
+    saving.value = false
+  }
+}
+
+function openActivate(device: DeviceLedgerItem): void {
+  deviceToActivate.value = device
+  activateError.value = null
+  activateDialogOpen.value = true
+}
+
+async function handleConfirmActivate(reasonText: string): Promise<void> {
+  if (!deviceToActivate.value) return
+  activating.value = true
+  activateError.value = null
+  try {
+    const commandId = crypto.randomUUID()
+    await services.commands.submit(
+      'Device.LedgerActivate',
+      {
+        commandId,
+        payload: { deviceId: deviceToActivate.value.deviceId },
+        reason: reasonText || `激活设备 ${deviceToActivate.value.deviceId} 新配置`,
+        expectedVersion: deviceToActivate.value.revision,
+        clientTimestamp: new Date().toISOString(),
+      },
+      { targetStateEvidence: true },
+    )
+    activateDialogOpen.value = false
+    await load()
+  } catch (cause) {
+    activateError.value = localizeError(cause)
+  } finally {
+    activating.value = false
+  }
+}
+
+function localizeError(cause: unknown): string {
+  if (cause instanceof ApplicationError) {
+    const code = cause.problem.code
+    if (code && DEVICE_ERROR_MESSAGES[code]) {
+      return DEVICE_ERROR_MESSAGES[code]
+    }
+    return cause.problem.detail || cause.problem.title || '操作执行失败。'
+  }
+  if (cause instanceof Error) {
+    return cause.message
+  }
+  return '发生未知异常，请重试。'
+}
+
+function formatDeviceType(type: string): string {
+  const map: Record<string, string> = {
+    Robot: '码垛机器人',
+    Conveyor: '输送线',
+    Camera: '条码相机',
+    Scale: '称重机',
+    Plc: 'PLC控制器',
+  }
+  return map[type] ?? type
+}
+
+function getRuntimeDevice(deviceId: string) {
+  return runtime.snapshot?.devices.find((d) => d.deviceId === deviceId) ?? null
+}
 </script>
 
 <template>
   <div class="page">
     <header class="page-head">
       <div>
-        <h1>设备与通信</h1>
-        <p>Logical Device · Connection + Quality + Freshness · 协议与设备类型正交</p>
+        <h1>设备台账与通信管理</h1>
+        <p>统一管理现场设备主数据、通信协议与配置草稿，提供受控确定性激活与通信状态看板。</p>
       </div>
       <div class="page-actions">
-        <RouterLink class="page-link" to="/diagnostics"> 工程诊断 </RouterLink
-        ><RouterLink class="page-link" to="/observability"> 通信观测 </RouterLink>
+        <RouterLink class="page-link" to="/diagnostics">设备诊断</RouterLink>
+        <RouterLink class="page-link" to="/observability">通信观测</RouterLink>
+        <IndustrialButton tone="primary" @click="openCreate">新建设备</IndustrialButton>
       </div>
     </header>
-    <section class="device-grid">
-      <article
-        v-for="device in runtime.snapshot?.devices ?? []"
-        :key="device.deviceId"
-        class="card device-card"
-      >
-        <header>
-          <div class="device-icon">
-            {{ device.deviceId.slice(0, 2).toUpperCase() }}
-          </div>
-          <div>
-            <h2>{{ device.deviceId }}</h2>
-            <span class="mono">Epoch {{ device.connectionEpoch }}</span>
-          </div>
-          <ConnectionBadge :device="device" />
-        </header>
-        <dl>
-          <dt>Logical Profile</dt>
-          <dd>Unconfigured</dd>
-          <dt>RuntimeState</dt>
-          <dd>{{ device.runtimeState }}</dd>
-          <dt>Quality</dt>
-          <dd>
-            <StatusTag :tone="device.quality === 'Good' ? 'success' : 'danger'" :label="device.quality" />
-          </dd>
-          <dt>Freshness</dt>
-          <dd class="mono">{{ device.freshness }}</dd>
-          <dt>SourceTimestamp</dt>
-          <dd class="mono">
-            {{ device.sourceTimestamp ?? '—' }}
-          </dd>
-          <dt>Version</dt>
-          <dd>{{ device.version }}</dd>
-          <dt>DisabledReason</dt>
-          <dd>{{ device.disabledReason ?? '—' }}</dd>
-        </dl>
+
+    <!-- 顶部核心指标 -->
+    <section class="grid kpis-bar">
+      <article class="card kpi">
+        <div class="kpi__label">设备总数</div>
+        <div class="kpi__value">{{ total }}</div>
+        <span class="kpi__unit">台</span>
+      </article>
+      <article class="card kpi">
+        <div class="kpi__label">已启用通信</div>
+        <div class="kpi__value">{{ enabledCount }}</div>
+        <span class="kpi__unit">台启用</span>
+      </article>
+      <article class="card kpi">
+        <div class="kpi__label">配置已生效</div>
+        <div class="kpi__value">{{ activeCount }}</div>
+        <span class="kpi__unit">台运行</span>
+      </article>
+      <article class="card kpi">
+        <div class="kpi__label">存在待生效草稿</div>
+        <div class="kpi__value">{{ draftCount }}</div>
+        <span class="kpi__unit">项变更</span>
       </article>
     </section>
+
+    <!-- 检索与工具栏 -->
+    <section class="card filter-bar">
+      <div class="filter-controls">
+        <input
+          v-model="search"
+          class="dps-input search-input"
+          placeholder="搜索设备编号或名称…"
+          @keyup.enter="handleSearch"
+        />
+        <select v-model="enabledFilter" class="dps-select" @change="handleSearch">
+          <option value="">全部启用状态</option>
+          <option value="true">仅启用</option>
+          <option value="false">仅停用</option>
+        </select>
+        <IndustrialButton :busy="loading" @click="handleSearch">查询</IndustrialButton>
+      </div>
+      <div class="pagination-info">
+        <span>显示 {{ pageStart }} - {{ pageEnd }} / 共 {{ total }} 台</span>
+        <IndustrialButton :disabled="page <= 1" @click="handlePrevPage">上一页</IndustrialButton>
+        <IndustrialButton :disabled="!hasNext" @click="handleNextPage">下一页</IndustrialButton>
+      </div>
+    </section>
+
+    <article v-if="error" class="card empty-state" role="alert">
+      <div>
+        <StatusTag tone="danger" label="查询失败" />
+        <p>{{ error }}</p>
+        <IndustrialButton @click="load">重试</IndustrialButton>
+      </div>
+    </article>
+
+    <article v-else-if="loading && rows.length === 0" class="card empty-state">正在读取设备台账数据…</article>
+
+    <article v-else-if="rows.length === 0" class="card empty-state">未查询到匹配的设备台账记录。</article>
+
+    <section v-else class="card table-card">
+      <DataTable :columns="columns" :rows="rows" row-key="deviceId">
+        <template #cell-typeDisplay="{ row }">
+          <span>{{ formatDeviceType(row.deviceType) }}</span>
+        </template>
+
+        <template #cell-enabled="{ row }">
+          <StatusTag :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? '已启用' : '已停用'" />
+        </template>
+
+        <template #cell-criticality="{ row }">
+          <StatusTag
+            :tone="row.criticality === 'Critical' ? 'danger' : 'neutral'"
+            :label="row.criticality === 'Critical' ? '核心关键' : '普通设备'"
+          />
+        </template>
+
+        <template #cell-qualityDisplay="{ row }">
+          <span v-if="!row.enabled" class="text-muted">已停用</span>
+          <template v-else>
+            <span v-if="getRuntimeDevice(row.deviceId)">
+              <StatusTag
+                :tone="getRuntimeDevice(row.deviceId)?.quality === 'Good' ? 'success' : 'danger'"
+                :label="getRuntimeDevice(row.deviceId)?.quality === 'Good' ? '通信良好' : '通信异常'"
+              />
+            </span>
+            <span v-else class="text-muted">未启动</span>
+          </template>
+        </template>
+
+        <template #cell-activationDisplay="{ row }">
+          <StatusTag
+            v-if="row.activationPhase && row.activationPhase !== 'None'"
+            tone="warning"
+            label="激活处理中"
+          />
+          <StatusTag v-else-if="row.activeRevision === null" tone="warning" label="草稿未激活" />
+          <StatusTag v-else-if="row.activeRevision !== row.revision" tone="info" label="有新草稿待生效" />
+          <StatusTag v-else tone="success" label="已生效运行" />
+        </template>
+
+        <template #cell-actions="{ row }">
+          <div class="row-actions">
+            <IndustrialButton @click="openEdit(row)">编辑草稿</IndustrialButton>
+            <IndustrialButton
+              v-if="row.activeRevision !== row.revision || row.activeRevision === null"
+              tone="primary"
+              @click="openActivate(row)"
+            >
+              生效激活
+            </IndustrialButton>
+          </div>
+        </template>
+      </DataTable>
+    </section>
+
+    <!-- 设备编辑弹窗 -->
+    <DeviceEditorDialog
+      :open="editorOpen"
+      :device="selectedDevice"
+      :profiles="profiles"
+      :saving="saving"
+      :error="saveError"
+      @close="editorOpen = false"
+      @save="handleSaveDraft"
+    />
+
+    <!-- 高风险激活确认弹窗 -->
+    <HighRiskConfirmDialog
+      v-if="activateDialogOpen && deviceToActivate"
+      :open="activateDialogOpen"
+      title="确认激活设备配置"
+      :target="`设备 [${deviceToActivate.deviceId}] ${deviceToActivate.name}`"
+      current-state="当前配置待切换"
+      impact="激活新配置将建立新的通信通道并重新发布运行图。切换期间相关业务将短暂挂起，若为生产 Modbus 且未签署点表将被阻断。"
+      :requires-reason="true"
+      default-reason="激活设备新配置"
+      :requires-reauthentication="true"
+      :external-error="activateError"
+      @close="activateDialogOpen = false"
+      @confirm="handleConfirmActivate"
+    />
   </div>
 </template>
 
@@ -63,82 +441,73 @@ const runtime = useRuntimeStore()
   min-height: 36px;
   display: inline-flex;
   align-items: center;
-  padding: 0 11px;
+  padding: 0 12px;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);
   border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
 }
 
-.device-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+.page-link:hover {
+  background: var(--dps-surface-2);
+}
+
+.kpis-bar {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 12px;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.filter-controls {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 
-.device-card {
-  overflow: hidden;
+.search-input {
+  width: 240px;
 }
 
-.device-card header {
-  display: grid;
-  grid-template-columns: 42px 1fr auto;
-  gap: 9px;
-  align-items: center;
-  padding: 11px;
-  background: var(--dps-surface-2);
-  border-bottom: 1px solid var(--dps-border);
-}
-
-.device-icon {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  background: var(--dps-surface-inverse);
-  color: var(--dps-surface);
+.dps-input,
+.dps-select {
+  height: 34px;
+  padding: 0 10px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border-strong);
   border-radius: 4px;
-  font: 700 11px var(--dps-font-mono);
+  color: inherit;
+  font: inherit;
 }
 
-.device-card h2 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.device-card header span {
-  color: var(--dps-muted);
-  font-size: 9px;
-}
-
-.device-card dl {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  margin: 0;
-  padding: 8px 11px;
-}
-
-.device-card dt,
-.device-card dd {
-  min-height: 34px;
-  margin: 0;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--dps-border);
-}
-
-.device-card dt {
+.pagination-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
   color: var(--dps-muted);
 }
 
-.device-card dd {
-  text-align: right;
+.table-card {
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-@media (width <= 1250px) {
-  .device-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.text-muted {
+  color: var(--dps-muted);
+  font-size: 12px;
 }
 </style>

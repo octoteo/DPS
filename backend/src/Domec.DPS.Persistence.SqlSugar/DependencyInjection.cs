@@ -84,6 +84,11 @@ public static class DependencyInjection
         services.AddSingleton<IRecoveryRepository, SqlSugarRecoveryRepository>();
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
+        services.AddSingleton<IDeviceWriteAuditReader>(static provider =>
+            provider.GetRequiredService<IDeviceWriteAuditRecorder>() is SqlSugarDeviceWriteAuditRecorder recorder
+                ? recorder
+                : throw new InvalidOperationException(
+                    "IDeviceWriteAuditRecorder must be implemented by SqlSugarDeviceWriteAuditRecorder."));
         // 设备台账来源与 Profile 解析（覆盖 Communication.Runtime 注册的内存实现）。
         services.AddSingleton<IDeviceLedgerSource, SqlSugarDeviceLedgerSource>();
         services.AddSingleton<ICommunicationProfileSource, SqlSugarCommunicationProfileSource>();

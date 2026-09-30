@@ -508,3 +508,93 @@ export interface DictDataDeletePayload {
   typeInstanceId: string
   value?: string | null
 }
+
+export type DeviceLedgerCriticality = 'Normal' | 'Critical'
+
+export interface DeviceLedgerItem {
+  deviceId: string
+  name: string
+  deviceType: string
+  deviceProfile: string
+  protocol: string
+  connectionProfile: string
+  bindingProfile: string
+  timingProfile: string | null
+  enabled: boolean
+  criticality: DeviceLedgerCriticality
+  revision: number
+  activeRevision: number | null
+  configurationSha256: string | null
+  activationPhase: string
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
+export interface DeviceLedgerPageResponse {
+  items: DeviceLedgerItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface DeviceProfileTemplate {
+  profileId: string
+  displayName: string
+  supportedProtocols: string[]
+  defaultConnectionProfileJson: string
+  defaultBindingProfileJson: string
+  defaultTimingProfileJson: string | null
+}
+
+export interface DeviceProfilesResponse {
+  profiles: DeviceProfileTemplate[]
+}
+
+export interface DeviceWriteAuditItem {
+  auditId: string
+  deviceId: string
+  operationKind: string
+  logicalKey: string
+  valueSummary: string
+  resultTransportStatus: string
+  protocolStatus: string | null
+  requestedAtUtc: string
+  durationMs: number
+}
+
+export interface DeviceDiagnosticsResponse {
+  deviceId: string
+  name: string
+  deviceType: string
+  protocol: string
+  activeRevision: number | null
+  configurationSha256: string | null
+  runtimeState: string
+  quality: string
+  freshness: string
+  connected: boolean
+  reconnectCount: number
+  consecutiveFailures: number
+  lastHeartbeatUtc: string | null
+  latencyMs: number
+  lastError: string | null
+  isSuspended: boolean
+  latestWriteAudits: DeviceWriteAuditItem[]
+}
+
+export interface DeviceLedgerSavePayload {
+  deviceId: string
+  name: string
+  deviceType: string
+  deviceProfile: string
+  protocol: string
+  connectionProfile: Record<string, unknown>
+  bindingProfile: Record<string, unknown>
+  timingProfile?: Record<string, unknown> | null
+  enabled: boolean
+  criticality: DeviceLedgerCriticality
+}
+
+export interface DeviceLedgerActivatePayload {
+  deviceId: string
+}

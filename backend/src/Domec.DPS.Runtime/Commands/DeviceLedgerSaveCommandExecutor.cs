@@ -4,17 +4,29 @@ using Domec.DPS.Application.Devices;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 
+using Domec.DPS.Application.Dicts;
+
 namespace Domec.DPS.Runtime.Commands;
 
 /// <summary>
-/// Device.LedgerSave 执行器（文档 #7/#44）：草稿保存，ExpectedVersion CAS on revision。
-/// 新建（expectedVersion 为 null，Revision=1）或更新（expectedVersion 必须等于当前 revision，
-/// 保存产生 Revision+1 的新草稿；已激活设备编辑草稿不影响激活快照，运行定义不变）。
+/// Device.LedgerSave 执行器（文档 #7/#44 / spec §2.1）：草稿保存，ExpectedVersion CAS on revision。
+/// 增加生效连接端点强校验（启用态拦截占位符并校验 OPC UA 终结点一致性）与系统字典有效性校验。
 /// </summary>
 internal sealed class DeviceLedgerSaveCommandExecutor(
     IDeviceLedgerRepository repository,
+    IDictStore dictStore,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
 {
+    private static readonly HashSet<string> ValidDeviceTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Robot", "Conveyor", "Camera", "BarcodeScanner", "Scale", "Plc", "Other"
+    };
+
+    private static readonly HashSet<string> ValidProtocols = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OpcUa", "Tcp", "CustomTcp", "ModbusTcp"
+    };
+
     public string CommandType => CommandTypes.DeviceLedgerSave;
 
     public async ValueTask<CommandExecutionResult> ExecuteAsync(
@@ -26,7 +38,16 @@ internal sealed class DeviceLedgerSaveCommandExecutor(
             var payload = JsonSerializer.Deserialize<DeviceLedgerSaveIntent>(command.PayloadJson, DeviceLedgerCommandHelpers.JsonOptions)
                 ?? throw new DomainRuleException("InvalidDeviceLedgerPayload", "Device ledger payload is required.");
             ValidatePayload(payload);
+
+            var dictType = await dictStore.FindDataByValueAsync("DeviceType", payload.DeviceType, cancellationToken).ConfigureAwait(false);
+            if (dictType is not null && !dictType.IsEnabled)
+            {
+                throw new DomainRuleException("InvalidDeviceType", $"Device type '{payload.DeviceType}' is disabled in dictionary.");
+            }
+
             var profiles = DeviceLedgerCommandHelpers.ParseProfiles(payload);
+            DeviceLedgerCommandHelpers.ValidateEffectiveEndpoint(payload.Protocol, profiles.Connection, payload.Enabled);
+
             var now = timeProvider.GetUtcNow();
             var existing = await repository.FindAsync(payload.DeviceId, cancellationToken).ConfigureAwait(false);
 
@@ -88,10 +109,14 @@ internal sealed class DeviceLedgerSaveCommandExecutor(
             throw new DomainRuleException("DeviceNameRequired", "name must not be empty.");
         if (string.IsNullOrWhiteSpace(payload.DeviceType))
             throw new DomainRuleException("DeviceTypeRequired", "deviceType must not be empty.");
+        if (!ValidDeviceTypes.Contains(payload.DeviceType))
+            throw new DomainRuleException("InvalidDeviceType", $"deviceType '{payload.DeviceType}' is not a recognized device type dictionary entry.");
         if (string.IsNullOrWhiteSpace(payload.DeviceProfile))
             throw new DomainRuleException("DeviceProfileRequired", "deviceProfile must not be empty.");
         if (string.IsNullOrWhiteSpace(payload.Protocol))
             throw new DomainRuleException("DeviceProtocolRequired", "protocol must not be empty.");
+        if (!ValidProtocols.Contains(payload.Protocol))
+            throw new DomainRuleException("InvalidDeviceProtocol", $"protocol '{payload.Protocol}' is not a recognized communication protocol dictionary entry.");
     }
 
     private static string NormalizeCriticality(string criticality) =>
