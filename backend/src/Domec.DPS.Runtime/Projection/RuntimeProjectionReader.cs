@@ -82,7 +82,7 @@ internal sealed class RuntimeProjectionReader(
             options.RuntimeState,
             ServiceReady: true,
             options.OperationalReady,
-            options.OperationalDisabledReasons ?? disabledReasons,
+            options.OperationalDisabledReasons ?? (options.OperationalReady ? [] : disabledReasons),
             active.TotalCount,
             active.Truncated,
             active.Commands.Select(command => new RuntimeCommandProjection(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, getCurrentInstance } from 'vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { PERMISSIONS } from '@/security/permissions'
@@ -18,13 +18,28 @@ interface BannerModel {
   assertive: boolean
 }
 
+function sanitizeEvidence(evidence: string): string {
+  if (!evidence) return ''
+  return evidence
+    .replace(
+      /TODO_SITE_CONFIRMATION:\s*PLC\/device ICD and safety interlocks are not frozen\./g,
+      '现场待确认：PLC/设备接口协议与安全联锁尚未冻结',
+    )
+    .replace(
+      /TODO_SITE_CONFIRMATION:\s*Production geometry and routing values are unconfigured\./g,
+      '现场待确认：生产物理几何与路由参数尚未配置',
+    )
+    .replace(/TODO_SITE_CONFIRMATION:\s*/g, '现场待确认：')
+}
+
 const runtime = useRuntimeStore()
 const session = useSessionStore()
+const instance = getCurrentInstance()
 
 const model = computed<BannerModel | null>(() => {
   const disabledReasons =
     runtime.snapshot?.operationalDisabledReasons ?? runtime.bootstrap?.operationalDisabledReasons ?? []
-  const evidence = disabledReasons.join('；')
+  const evidence = sanitizeEvidence(disabledReasons.join('；'))
   const runtimeState = runtime.snapshot?.runtimeState ?? runtime.bootstrap?.runtimeState
 
   if (runtime.clientState === 'VersionMismatch') {
@@ -98,13 +113,28 @@ const model = computed<BannerModel | null>(() => {
   }
 
   if (runtime.bootstrap?.operationalReady === false || runtime.snapshot?.operationalReady === false) {
+    const proxy = instance?.proxy as { $route?: { path: string } } | null
+    const currentPath = proxy?.$route?.path ?? ''
+    const isMaintenanceOrConfigRoute =
+      currentPath.startsWith('/devices') ||
+      currentPath.startsWith('/materials') ||
+      currentPath.startsWith('/recipes') ||
+      currentPath.startsWith('/system') ||
+      currentPath.startsWith('/dicts') ||
+      currentPath.startsWith('/audit') ||
+      currentPath.startsWith('/profile')
+
+    if (isMaintenanceOrConfigRoute) {
+      return null
+    }
+
     return {
       priority: 50,
       tone: 'blocked',
       icon: '▲',
       signal: 'OPERATIONAL BLOCK · OR-001',
-      title: 'OperationalReady=false，仅允许诊断与恢复',
-      detail: evidence || 'Server 尚未提供可恢复生产运行的完整证据。',
+      title: '生产条件未就绪，仅允许诊断与恢复',
+      detail: evidence || '服务端尚未提供可恢复生产运行的完整证据。',
       actionLabel: session.hasPermission(PERMISSIONS.recoveryResolve) ? '打开恢复证据' : null,
       actionTo: session.hasPermission(PERMISSIONS.recoveryResolve) ? '/system/recovery' : null,
       assertive: true,
