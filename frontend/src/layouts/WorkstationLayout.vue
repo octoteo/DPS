@@ -88,7 +88,6 @@ const primaryNav = computed<NavigationItem[]>(() => [
   { to: '/materials', icon: 'materials', label: t('nav.materials') },
   { to: '/recipes', icon: 'recipes', label: t('nav.recipes') },
   { to: '/pallets', icon: 'pallets', label: t('nav.pallets') },
-  { to: '/batches', icon: 'batches', label: t('nav.batches') },
   { to: '/devices', icon: 'devices', label: t('nav.devices') },
   {
     to: '/alarms',
