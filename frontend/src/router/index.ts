@@ -74,7 +74,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/devices',
     component: () => import('@/modules/devices/DevicesView.vue'),
-    meta: accessMeta('/devices', '设备与通信'),
+    meta: accessMeta('/devices', '设备管理'),
   },
   {
     path: '/manual',
