@@ -39,14 +39,14 @@ public sealed class DeviceLedgerApiTests
         using var client = Client(factory);
         await LoginAsync(client, UserName, Password);
 
-        var empty = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
-        Assert.NotNull(empty);
-        Assert.Equal(0, empty.Total);
+        var seeded = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
+        Assert.NotNull(seeded);
+        Assert.Equal(6, seeded.Total);
 
         await SetAntiforgeryAsync(client);
         using (var missingReason = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(Guid.NewGuid(), null, null, SavePayload())))
+            Request(Guid.NewGuid(), null, null, SavePayload("CONVEYOR-TEST-01"))))
         {
             Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
             Assert.Equal("CommandReasonRequired", await ProblemCodeAsync(missingReason));
@@ -55,21 +55,23 @@ public sealed class DeviceLedgerApiTests
         var saveId = Guid.NewGuid();
         using (var saved = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(saveId, null, "add test conveyor", SavePayload())))
+            Request(saveId, null, "add test conveyor", SavePayload("CONVEYOR-TEST-01"))))
         {
             Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
         }
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, saveId)).State);
 
         var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
-        var item = Assert.Single(page!.Items);
-        Assert.Equal("CONVEYOR-01", item.DeviceId);
+        Assert.NotNull(page);
+        Assert.Equal(7, page.Total);
+        var item = Assert.Single(page.Items, d => d.DeviceId == "CONVEYOR-TEST-01");
+        Assert.Equal("CONVEYOR-TEST-01", item.DeviceId);
         Assert.Equal(1, item.Revision);
         Assert.Null(item.ActiveRevision);
 
         using (var versionConflict = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(Guid.NewGuid(), 999, "stale update", SavePayload())))
+            Request(Guid.NewGuid(), 999, "stale update", SavePayload("CONVEYOR-TEST-01"))))
         {
             Assert.Equal(HttpStatusCode.Conflict, versionConflict.StatusCode);
             Assert.Equal("DeviceVersionConflict", await ProblemCodeAsync(versionConflict));
@@ -84,7 +86,7 @@ public sealed class DeviceLedgerApiTests
         await SetAntiforgeryAsync(reader);
         using (var forbidden = await reader.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(Guid.NewGuid(), null, "unauthorized save", SavePayload())))
+            Request(Guid.NewGuid(), null, "unauthorized save", SavePayload("CONVEYOR-TEST-01"))))
         {
             Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
             Assert.Equal("PermissionDenied", await ProblemCodeAsync(forbidden));
@@ -104,7 +106,7 @@ public sealed class DeviceLedgerApiTests
         var validId = Guid.NewGuid();
         using (var saved = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(validId, null, "valid conveyor draft", SavePayload("CONVEYOR-01"))))
+            Request(validId, null, "valid conveyor draft", SavePayload("CONVEYOR-TEST-01"))))
         {
             Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
         }
@@ -113,7 +115,7 @@ public sealed class DeviceLedgerApiTests
         var invalidId = Guid.NewGuid();
         using (var saved = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(invalidId, null, "invalid conveyor draft", SavePayload("CONVEYOR-02", removeSpeedPoint: true))))
+            Request(invalidId, null, "invalid conveyor draft", SavePayload("CONVEYOR-TEST-02", removeSpeedPoint: true))))
         {
             Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
         }
@@ -122,7 +124,7 @@ public sealed class DeviceLedgerApiTests
         // 激活要求 Recent Reauthentication（High 风险）。
         using (var noReauth = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerActivate}",
-            Request(Guid.NewGuid(), 1, "activate invalid binding", new { deviceId = "CONVEYOR-02" })))
+            Request(Guid.NewGuid(), 1, "activate invalid binding", new { deviceId = "CONVEYOR-TEST-02" })))
         {
             Assert.Equal(HttpStatusCode.Forbidden, noReauth.StatusCode);
             Assert.Equal("RecentReauthenticationRequired", await ProblemCodeAsync(noReauth));
@@ -139,14 +141,14 @@ public sealed class DeviceLedgerApiTests
         // 非法 Binding：Gate 干跑编译拒绝（409），不激活。
         using (var invalidActivate = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerActivate}",
-            Request(Guid.NewGuid(), 1, "activate invalid binding", new { deviceId = "CONVEYOR-02" })))
+            Request(Guid.NewGuid(), 1, "activate invalid binding", new { deviceId = "CONVEYOR-TEST-02" })))
         {
             Assert.Equal(HttpStatusCode.Conflict, invalidActivate.StatusCode);
             Assert.Equal("DeviceBindingCompilationFailed", await ProblemCodeAsync(invalidActivate));
         }
 
         var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
-        var invalidDevice = page!.Items.Single(item => item.DeviceId == "CONVEYOR-02");
+        var invalidDevice = page!.Items.Single(item => item.DeviceId == "CONVEYOR-TEST-02");
         Assert.Null(invalidDevice.ActiveRevision);
         Assert.Null(invalidDevice.ConfigurationSha256);
 
@@ -154,7 +156,7 @@ public sealed class DeviceLedgerApiTests
         var validActivateId = Guid.NewGuid();
         using (var validActivate = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerActivate}",
-            Request(validActivateId, 1, "activate conveyor", new { deviceId = "CONVEYOR-01" })))
+            Request(validActivateId, 1, "activate conveyor", new { deviceId = "CONVEYOR-TEST-01" })))
         {
             Assert.Equal(HttpStatusCode.Accepted, validActivate.StatusCode);
         }
@@ -163,11 +165,11 @@ public sealed class DeviceLedgerApiTests
             (await WaitForTerminalAsync(client, validActivateId, timeoutSeconds: 60)).State);
 
         page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
-        var activated = page!.Items.Single(item => item.DeviceId == "CONVEYOR-01");
+        var activated = page!.Items.Single(item => item.DeviceId == "CONVEYOR-TEST-01");
         Assert.Equal(2, activated.Revision);
         Assert.Equal(2, activated.ActiveRevision);
         Assert.False(string.IsNullOrWhiteSpace(activated.ConfigurationSha256));
-        invalidDevice = page.Items.Single(item => item.DeviceId == "CONVEYOR-02");
+        invalidDevice = page.Items.Single(item => item.DeviceId == "CONVEYOR-TEST-02");
         Assert.Null(invalidDevice.ActiveRevision);
     }
 

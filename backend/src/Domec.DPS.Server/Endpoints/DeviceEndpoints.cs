@@ -47,6 +47,7 @@ internal static class DeviceEndpoints
         int? pageSize,
         string? deviceType,
         string? protocol,
+        string? search,
         string? keyword,
         bool? enabled,
         IDeviceLedgerRepository repository,
@@ -54,16 +55,17 @@ internal static class DeviceEndpoints
     {
         var requestedPage = page ?? 1;
         var requestedPageSize = pageSize ?? 50;
+        var effectiveKeyword = !string.IsNullOrWhiteSpace(search) ? search : keyword;
         var errors = new Dictionary<string, string[]>();
         if (requestedPage < 1) errors["page"] = ["page must be greater than or equal to 1."];
         if (requestedPageSize is < 1 or > 200) errors["pageSize"] = ["pageSize must be between 1 and 200."];
         if (deviceType?.Length > 128) errors["deviceType"] = ["deviceType must not exceed 128 characters."];
         if (protocol?.Length > 64) errors["protocol"] = ["protocol must not exceed 64 characters."];
-        if (keyword?.Length > 128) errors["keyword"] = ["keyword must not exceed 128 characters."];
+        if (effectiveKeyword?.Length > 128) errors["search"] = ["search must not exceed 128 characters."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         var result = await repository.ReadPageAsync(
-            new DeviceLedgerQuery(requestedPage, requestedPageSize, deviceType, protocol, keyword, enabled),
+            new DeviceLedgerQuery(requestedPage, requestedPageSize, deviceType, protocol, effectiveKeyword, enabled),
             cancellationToken).ConfigureAwait(false);
         return Results.Ok(new DeviceLedgerPageResponse(
             result.Items.Select(Map).ToArray(),
