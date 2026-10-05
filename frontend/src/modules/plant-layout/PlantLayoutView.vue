@@ -245,9 +245,9 @@ watch(layoutMode, async (next) => {
 
 watch(
   () => preferences.theme,
-  () => {
-    if (layoutMode.value === '3d') {
-      init3DScene()
+  (theme) => {
+    if (layoutMode.value === '3d' && scene3d) {
+      scene3d.setTheme(theme === 'dark' ? 'dark' : 'light')
     }
   },
 )
@@ -563,6 +563,7 @@ function navigateTo(path: string) {
                 tabindex="0"
                 @click="selectStation(st)"
                 @keydown.enter="selectStation(st)"
+                @keydown.space.prevent="selectStation(st)"
               >
                 <rect
                   class="station-rect"

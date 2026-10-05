@@ -188,6 +188,11 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     expect(detailPanel.text()).toContain('第 2 层')
     expect(detailPanel.text()).toContain('标准饮料箱配方')
 
+    // 验证空格键交互触发 (无障碍键盘支持)
+    const p02Node = wrapper.findAll('.pallet-station-node')[1]
+    await p02Node?.trigger('keydown', { key: ' ' })
+    expect(detailPanel.text()).toContain('托盘工位 P02')
+
     // 严格检查规则第 9 条：不得向操作员暴露 stateVersion (101) 等内部版本号
     expect(detailPanel.text()).not.toContain('101')
     expect(detailPanel.text()).not.toContain('RecipeVersion')

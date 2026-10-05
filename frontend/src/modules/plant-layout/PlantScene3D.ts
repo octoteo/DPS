@@ -46,6 +46,7 @@ export class PlantScene3D {
   private interactiveObjects: THREE.Mesh[] = []
   private objectMap = new Map<string, { mesh: THREE.Mesh; payload: SelectedObjectPayload }>()
   private stationBoxGroups = new Map<string, THREE.Group>()
+  private sharedBoxGeo = new THREE.BoxGeometry(cadScale(15), 0.42, cadScale(24))
 
   private animFrameId: number | null = null
   private isDestroyed = false
@@ -486,19 +487,20 @@ export class PlantScene3D {
       const boxGroup = this.stationBoxGroups.get(id)
       if (!boxGroup) continue
 
-      // 清理旧纸箱 Mesh
+      // 清理旧纸箱 Mesh（复用共享几何体与材质，仅移除场景节点即可）
       while (boxGroup.children.length > 0) {
-        const child = boxGroup.children[0] as THREE.Mesh
-        boxGroup.remove(child)
-        child.geometry.dispose()
+        const child = boxGroup.children[0]
+        if (child) {
+          boxGroup.remove(child)
+        }
       }
 
       // 更新托盘底座材质颜色
       const stationItem = this.objectMap.get(`STATION-${id}`)
       if (stationItem) {
-        const isStacking = st.state === 'Stacking' || st.state === '码垛中' || st.state === 'Active'
-        const isFull = st.state === 'Full' || st.state === '满托待取'
-        const isFault = st.state === 'Faulted' || st.state === '故障' || st.state === 'Blocked'
+        const isStacking = st.state === 'Active'
+        const isFull = st.state === 'Full'
+        const isFault = st.state === 'Blocked'
 
         if (isFault) {
           stationItem.mesh.material = M.red
@@ -519,18 +521,17 @@ export class PlantScene3D {
         }
       }
 
-      // 动态生成纸箱堆叠效果 (最多展示 3 层，每层 6 箱)
+      // 动态生成纸箱堆叠效果 (最多展示 3 层，每层 6 箱，复用共享几何体)
       if (st.placedCount > 0) {
-        const layers = Math.min(st.layer || 1, 3)
+        const layers = Math.min(st.layer ?? 1, 3)
         const boxesPerLayer = Math.min(
           6,
           Math.max(1, Math.ceil(st.placedCount / Math.max(1, layers))),
         )
-        const boxGeo = new THREE.BoxGeometry(cadScale(15), 0.42, cadScale(24))
 
         for (let l = 0; l < layers; l++) {
           for (let b = 0; b < boxesPerLayer; b++) {
-            const boxMesh = new THREE.Mesh(boxGeo, M.carton)
+            const boxMesh = new THREE.Mesh(this.sharedBoxGeo, M.carton)
             const offX = ((b % 3) - 1) * cadScale(18)
             const offZ = (Math.floor(b / 3) - 0.5) * cadScale(28)
             const posY = l * 0.44 + 0.21
@@ -540,6 +541,16 @@ export class PlantScene3D {
         }
       }
     }
+  }
+
+  /**
+   * 轻量响应深浅色工业主题切换，无需全量销毁重建 3D 渲染器
+   */
+  public setTheme(theme: 'dark' | 'light'): void {
+    this.theme = theme
+    const bgColor = theme === 'dark' ? 0x25292c : 0xe7e3db
+    this.scene.background = new THREE.Color(bgColor)
+    this.materials.floor.color.setHex(theme === 'dark' ? 0x333739 : 0xd9d5cd)
   }
 
   /**
@@ -699,8 +710,10 @@ export class PlantScene3D {
     // 释放场景内存
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        const geom = obj.geometry as THREE.BufferGeometry
-        geom.dispose()
+        if (obj.geometry !== this.sharedBoxGeo) {
+          const geom = obj.geometry as THREE.BufferGeometry
+          geom.dispose()
+        }
         const mat = obj.material as THREE.Material | THREE.Material[]
         if (Array.isArray(mat)) {
           for (const m of mat) {
@@ -711,6 +724,7 @@ export class PlantScene3D {
         }
       }
     })
+    this.sharedBoxGeo.dispose()
     this.renderer.dispose()
   }
 }
