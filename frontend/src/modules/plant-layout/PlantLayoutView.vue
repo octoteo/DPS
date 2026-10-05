@@ -456,21 +456,43 @@ function navigateTo(path: string) {
               <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
               <path class="gantry-frame" d="M725 132 V372 M966 132 V372 M1521 132 V372" />
 
-              <!-- 前处理 U 型输送线金属边框 -->
-              <rect class="conveyor-shell" x="118" y="130" width="154" height="45" rx="2" />
-              <rect class="conveyor-inner" x="121" y="134" width="148" height="37" />
+              <!-- 前处理 U 型输送线金属闭环框架 (彻底消除断裂，实现 100% 拐弯闭环) -->
+              <!-- 1. 左侧垂直进料与检测段 (y=97 到 y=532) -->
+              <rect class="conveyor-shell" x="271" y="97" width="48" height="435" rx="2" />
+              <rect class="conveyor-inner" x="275" y="100" width="40" height="428" opacity="0.95" />
+              <rect class="conveyor-shell" x="267" y="528" width="56" height="4" rx="1" />
+              <path d="M295 373 V528" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
 
-              <rect class="conveyor-shell" x="271" y="126" width="47" height="250" rx="2" />
-              <rect class="conveyor-inner" x="276" y="130" width="37" height="242" opacity="0.9" />
+              <!-- 2. NG 回收横向分支 (从主线 x=271 向左延伸到 x=118) -->
+              <rect class="conveyor-shell" x="118" y="130" width="155" height="45" rx="2" />
+              <rect class="conveyor-inner" x="121" y="134" width="150" height="37" />
 
-              <rect class="conveyor-shell" x="271" y="369" width="47" height="163" rx="2" />
-              <path d="M294 373 V528" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
+              <!-- 3. 左上角 90° 闭环圆弧转弯模块 (X: 271~319, Y: 49~97) -->
+              <path class="conveyor-shell" d="M 271 97 A 48 48 0 0 1 319 49 H 322 V 97 H 271 Z" />
+              <path class="conveyor-inner" d="M 275 97 A 44 44 0 0 1 319 53 V 97 H 275 Z" />
+              <!-- 扇形转弯导向滚筒轴线 -->
+              <line x1="319" y1="97" x2="274" y2="85" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="319" y1="97" x2="280" y2="70" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="319" y1="97" x2="291" y2="58" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="319" y1="97" x2="305" y2="51" stroke="#d8dcdd" stroke-width="2" />
 
-              <rect class="conveyor-shell" x="324" y="49" width="349" height="48" rx="2" />
-              <rect class="conveyor-inner" x="329" y="54" width="339" height="38" />
+              <!-- 4. 顶部水平打包输送段 (x=319 到 x=625) -->
+              <rect class="conveyor-shell" x="319" y="49" width="308" height="48" />
+              <rect class="conveyor-inner" x="319" y="53" width="308" height="40" />
 
-              <rect class="conveyor-shell" x="624" y="82" width="48" height="199" rx="2" />
-              <path d="M648 86 V277" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
+              <!-- 5. 右上角 90° 闭环圆弧转弯模块 (X: 625~673, Y: 49~97) -->
+              <path class="conveyor-shell" d="M 625 49 A 48 48 0 0 1 673 97 V 100 H 625 V 49 Z" />
+              <path class="conveyor-inner" d="M 625 53 A 44 44 0 0 1 669 97 H 625 V 53 Z" />
+              <!-- 扇形转弯导向滚筒轴线 -->
+              <line x1="625" y1="97" x2="639" y2="51" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="625" y1="97" x2="653" y2="58" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="625" y1="97" x2="664" y2="70" stroke="#d8dcdd" stroke-width="2" />
+              <line x1="625" y1="97" x2="670" y2="85" stroke="#d8dcdd" stroke-width="2" />
+
+              <!-- 6. 右侧垂直下行段 (y=97 到 y=281，无缝对接 S2 扫码与提升机) -->
+              <rect class="conveyor-shell" x="625" y="97" width="48" height="184" rx="2" />
+              <rect class="conveyor-inner" x="629" y="97" width="40" height="180" />
+              <path d="M649 97 V277" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
 
               <!-- 中央双层主输送线 -->
               <rect class="conveyor-shell" x="724" y="236" width="1005" height="48" rx="1" />
@@ -491,10 +513,15 @@ function navigateTo(path: string) {
               />
             </g>
 
-            <!-- 3. 物流流向指示层 -->
+            <!-- 3. 物流流向指示层 (与闭环输送线同心闭合) -->
             <g class="flow-layer">
               <path class="flow-line-ng" d="M270 153 H132" marker-end="url(#arrowRed)" />
-              <path class="flow-line-normal" d="M294 524 V362 V248 V132 Q294 66 360 66 H647 V225" marker-end="url(#arrowGreen)" opacity="0.75" />
+              <path
+                class="flow-line-normal"
+                d="M 295 528 V 97 Q 295 73 319 73 H 625 Q 649 73 649 97 V 230"
+                marker-end="url(#arrowGreen)"
+                opacity="0.8"
+              />
               <path class="flow-line-upper" d="M722 248 H1705" marker-end="url(#arrowBlue)" />
               <path class="flow-line-lower" d="M722 272 H1705" marker-end="url(#arrowGold)" />
             </g>
