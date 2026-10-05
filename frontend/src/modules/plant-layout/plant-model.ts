@@ -127,7 +127,7 @@ export interface SelectedObjectPayload {
   id: string
   kind: SelectedObjectKind
   label: string
-  stateTone?: 'success' | 'warning' | 'danger' | 'info'
-  stateText?: string
-  data?: Record<string, unknown>
+  stateTone?: 'success' | 'warning' | 'danger' | 'info' | undefined
+  stateText?: string | undefined
+  data?: Record<string, unknown> | undefined
 }

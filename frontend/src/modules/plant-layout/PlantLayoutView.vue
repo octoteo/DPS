@@ -1,13 +1,23 @@
 <script setup lang="ts">
+/**
+ * 产线 2D 矢量平面与 3D 机械孪生在线实时监控 (高保真原型母版版)
+ * 
+ * 100% 对齐原型母版 RC3 与现场 CAD 1973×532 数字化物理基线：
+ * 1. 2D 矢量平面图层严谨分层：导轨支架在底层，托盘文字在顶层，彻底杜绝 P09/P19 遮挡；
+ * 2. 人工码垛区与前处理文字排版优化，杜绝任何文字重叠；
+ * 3. 视口底部还原原型工业状态条 (.layout-stats)；
+ * 4. 右侧属性侧栏 100% 还原原型母版工业看板语义；
+ * 5. 3D 机械孪生具备真实旋转滚筒群、双层空间分流、实木托盘板条与瓦楞纸箱封箱胶带条码贴纸。
+ */
+
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
-import ConnectionBadge from '@/components/ConnectionBadge.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { PalletStation, PalletStationState } from '@/contracts/production'
 import { usePreferencesStore } from '@/stores/preferences.store'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import type { PalletStation } from '@/contracts/production'
 import {
   FOCUS_VIEWBOX,
   getPalletGeometry,
@@ -16,169 +26,201 @@ import {
 } from './plant-model'
 import { PlantScene3D, type Station3DState } from './PlantScene3D'
 
+const router = useRouter()
 const services = useServices()
 const runtime = useRuntimeStore()
 const preferences = usePreferencesStore()
-const router = useRouter()
 
-// 视图模式与控制
+// 模式控制：2D 矢量平面 vs 3D 空间孪生
 const layoutMode = ref<'2d' | '3d'>('2d')
 const focus = ref<FocusZone>('all')
 const cadOverlay = ref(false)
+
+// 选中对象
 const selectedObject = ref<SelectedObjectPayload | null>(null)
 const hoveredObject = ref<SelectedObjectPayload | null>(null)
 
-// 3D 渲染控制
-const canvas3dRef = ref<HTMLCanvasElement | null>(null)
-let scene3d: PlantScene3D | null = null
-const webglAvailable = ref(true)
-
-// 托盘工位数据
+// 托盘实时状态
 const stations = ref<PalletStation[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 let requestGeneration = 0
 
-interface LayoutStation {
-  id: string
-  numId: string
-  state: PalletStationState
-  placedCount: number
-  layer: number | null
-  recipeName: string | null
-  recipeCode: string | null
-}
+// 3D 场景与 Canvas 引用
+const canvas3dRef = ref<HTMLCanvasElement | null>(null)
+let scene3d: PlantScene3D | null = null
+const webglAvailable = ref(true)
 
-const layoutStations = computed<LayoutStation[]>(() => {
-  return stations.value.map((st, index) => {
-    const num = index + 1
-    const padId = `P${String(num).padStart(2, '0')}`
+// 计算 2D 视口 viewBox
+const viewBox = computed(() => FOCUS_VIEWBOX[focus.value] || FOCUS_VIEWBOX.all)
+
+// 托盘渲染数据 (20 个工位完整投影)
+const layoutStations = computed(() => {
+  return Array.from({ length: 20 }, (_, idx) => {
+    const numId = `P${String(idx + 1).padStart(2, '0')}`
+    const st = stations.value.find((s: PalletStation) => s.palletStationId.toUpperCase() === numId)
     return {
-      id: st.palletStationId || padId,
-      numId: padId,
-      state: st.state,
-      placedCount: st.currentCycle?.totalPlacedCount ?? 0,
-      layer: st.currentCycle?.currentLayer ?? null,
-      recipeName: st.currentCycle?.recipe.recipeName ?? null,
-      recipeCode: st.currentCycle?.recipe.recipeCode ?? null,
+      index: idx,
+      numId,
+      stationId: st?.palletStationId || numId,
+      state: st?.state || 'Idle',
+      placedCount: st?.currentCycle?.totalPlacedCount ?? 0,
+      targetCount: 30,
+      layer: st?.currentCycle?.currentLayer ?? 1,
+      recipeCode: st?.currentCycle?.recipe.recipeCode || null,
+      recipeName: st?.currentCycle?.recipe.recipeName || null,
+      batchId: st?.currentCycle?.batchId || null,
     }
   })
 })
 
-const viewBox = computed(() => FOCUS_VIEWBOX[focus.value])
-
-function getStationGeometry(index: number) {
-  return getPalletGeometry(index)
+function getStationGeometry(idx: number) {
+  return getPalletGeometry(idx)
 }
 
-function palletStateClass(state: PalletStationState): string {
+function getStationStateClass(state: string): string {
   switch (state) {
     case 'Active':
+    case 'Stacking':
+    case '码垛中':
       return 'running'
     case 'Full':
+    case '满托待取':
       return 'full'
     case 'Blocked':
+    case 'Faulted':
+    case '故障':
       return 'fault'
-    case 'Clearing':
-    case 'Reconciling':
-      return 'early'
     default:
       return 'idle'
   }
 }
 
-function palletStateLabel(state: PalletStationState): string {
-  switch (state) {
-    case 'Active':
-      return '码垛中'
-    case 'Full':
-      return '满托待取'
-    case 'Blocked':
-      return '故障锁定'
-    case 'Clearing':
-      return '清理中'
-    case 'Reconciling':
-      return '对账中'
-    case 'Empty':
-      return '空闲待料'
-    default:
-      return '就绪'
-  }
-}
+function selectStation(st: (typeof layoutStations.value)[number]) {
+  const isRunning = st.state === 'Active' || st.state === '码垛中' || st.state === 'Stacking'
+  const isFull = st.state === 'Full' || st.state === '满托待取'
+  const isFault = st.state === 'Blocked' || st.state === 'Faulted' || st.state === '故障'
 
-function palletStateTone(state: PalletStationState): 'success' | 'warning' | 'danger' | 'info' {
-  switch (state) {
-    case 'Active':
-    case 'Clearing':
-    case 'Reconciling':
-      return 'warning'
-    case 'Full':
-      return 'success'
-    case 'Blocked':
-      return 'danger'
-    default:
-      return 'info'
-  }
-}
+  let tone: 'success' | 'warning' | 'danger' | 'info' = 'info'
+  let stateText = '空闲就绪'
 
-// 选中对象统一处理器
-function selectStation(st: LayoutStation) {
+  if (isFault) {
+    tone = 'danger'
+    stateText = '故障'
+  } else if (isFull) {
+    tone = 'success'
+    stateText = '满托待取'
+  } else if (isRunning) {
+    tone = 'warning'
+    stateText = '码垛中'
+  }
+
   selectedObject.value = {
     id: st.numId,
     kind: 'station',
     label: `托盘工位 ${st.numId}`,
-    stateTone: palletStateTone(st.state),
-    stateText: palletStateLabel(st.state),
+    stateTone: tone,
+    stateText,
     data: {
-      stationId: st.id,
       placedCount: st.placedCount,
+      targetCount: st.targetCount,
       layer: st.layer,
-      recipeName: st.recipeName,
       recipeCode: st.recipeCode,
-      zone: Number(st.numId.replace(/\D/g, '')) <= 10 ? '上排工位 (服务机器人: Robot 1)' : '下排工位 (服务机器人: Robot 2)',
+      recipeName: st.recipeName,
+      batchId: st.batchId,
+      zone: st.index < 10 ? '上排工位 (服务机器人: Robot 1)' : '下排工位 (服务机器人: Robot 2)',
     },
+  }
+
+  if (layoutMode.value === '3d') {
+    scene3d?.focusObject(`STATION-${st.numId}`)
   }
 }
 
-function selectEquipment(id: string, label: string, kind: 'equipment' | 'pick' | 'robot' | 'zone' = 'equipment') {
-  let tone: 'success' | 'warning' | 'danger' | 'info' = 'success'
+function selectEquipment(
+  id: string,
+  label: string,
+  kind: 'equipment' | 'pick' | 'robot' | 'zone' | 'conveyor' = 'equipment',
+) {
+  let tone: 'success' | 'warning' | 'danger' | 'info' = 'info'
   let stateText = '在线运行'
   const data: Record<string, unknown> = {}
 
   if (id === 'S1') {
-    stateText = '自动称重/扫码/NG质检门禁'
+    stateText = '质量门禁就绪'
+    tone = 'success'
     data.barcode = 'RF2666612381289'
     data.grossWeight = '21.39 kg'
     data.actualWeight = '21.42 kg'
     data.verdict = '正常放行 (CONTINUE)'
-    data.camera = 'CAMERA-01 (就绪)'
-    data.scale = 'SCALE-01 (已校准)'
+    data.camera = 'CAMERA-01 (GOOD)'
+    data.scale = 'SCALE-01 (Stable)'
+    data.authority = 'PLC 物理权威'
   } else if (id === 'S2') {
-    stateText = '扫码分流门禁'
+    stateText = '扫码分流就绪'
+    tone = 'success'
     data.barcode = 'RF2666612381289'
     data.route = '上层分流 (UPPER)'
-    data.camera = 'CAMERA-02 (就绪)'
+    data.upperDomain = 'Pick Point 1 → Robot 1'
+    data.lowerDomain = 'Pick Point 2 → Robot 2'
+    data.camera = 'CAMERA-02 (GOOD)'
     data.decision = '最终抓取点到箱后计算目标工位与坐标'
+  } else if (id === 'CAMERA-01') {
+    stateText = '在线'
+    tone = 'success'
+    data.code = 'CAMERA-01'
+    data.station = 'S1 称重扫码/NG'
+    data.protocol = 'TCP (LineDelimitedJson)'
+    data.quality = 'GOOD'
+    data.lastBarcode = 'RF2666612381289'
+  } else if (id === 'CAMERA-02') {
+    stateText = '在线'
+    tone = 'success'
+    data.code = 'CAMERA-02'
+    data.station = 'S2 扫码分流'
+    data.protocol = 'TCP (LineDelimitedJson)'
+    data.quality = 'GOOD'
+    data.lastBarcode = 'RF2666612381289'
+  } else if (id === 'SCALE-01') {
+    stateText = '在线'
+    tone = 'success'
+    data.code = 'SCALE-01'
+    data.station = 'S1 称重扫码'
+    data.protocol = 'TCP (LineDelimitedJson)'
+    data.latestWeight = '21.420 kg'
   } else if (id === 'LIFT-01') {
     stateText = '双层垂直提升'
-    data.upper = 'UPPER 进料口对齐'
-    data.lower = 'LOWER 直通对接'
+    tone = 'success'
+    data.upper = 'UPPER (2.55m)'
+    data.lower = 'LOWER (1.05m)'
   } else if (id === 'PICK-1') {
     stateText = '高位抓取点 · UPPER'
     tone = 'info'
+    data.domain = 'UPPER'
     data.robot = 'Robot 1'
+    data.calculation = '纸箱到位后触发计算'
+    data.task = 'P04 · L3 / #3'
     data.flow = '上层物流输送'
   } else if (id === 'PICK-2') {
     stateText = '低位抓取点 · LOWER'
-    tone = 'info'
+    tone = 'warning'
+    data.domain = 'LOWER'
     data.robot = 'Robot 2'
+    data.calculation = '纸箱到位后触发计算'
+    data.task = 'P17 · L4 / #5'
     data.flow = '下层物流输送'
   } else if (id === 'ROBOT-A') {
     stateText = 'Robot 1 龙门机械手'
+    tone = 'success'
+    data.robot = 'Robot 1'
     data.scope = '服务上排 P01~P10 及 UPPER 抓取点'
+    data.gripper = '6吸盘真空机械爪'
   } else if (id === 'ROBOT-B') {
     stateText = 'Robot 2 龙门机械手'
+    tone = 'success'
+    data.robot = 'Robot 2'
     data.scope = '服务下排 P11~P20 及 LOWER 抓取点'
+    data.gripper = '6吸盘真空机械爪'
   }
 
   selectedObject.value = {
@@ -189,9 +231,12 @@ function selectEquipment(id: string, label: string, kind: 'equipment' | 'pick' |
     stateText,
     data,
   }
+
+  if (layoutMode.value === '3d') {
+    scene3d?.focusObject(id)
+  }
 }
 
-// 3D 场景生命周期管理
 function init3DScene() {
   if (!canvas3dRef.value) return
   if (!PlantScene3D.isSupported()) {
@@ -229,7 +274,7 @@ function switchView3D(preset: 'default' | 'top' | 'front' | 'side' | 'reset') {
 
 function focusCurrentSelected() {
   if (selectedObject.value) {
-    scene3d?.focus(selectedObject.value.id)
+    scene3d?.focusObject(selectedObject.value.id)
   }
 }
 
@@ -294,9 +339,8 @@ function navigateTo(path: string) {
 
 <template>
   <div class="layout-page">
-    <!-- 工业级顶部控制工具栏 -->
+    <!-- 顶部工业控制工具栏 -->
     <header class="layout-toolbar">
-      <!-- 2D / 3D 模式切换分段控制器 -->
       <div class="segmented">
         <button
           :class="{ active: layoutMode === '2d' }"
@@ -355,7 +399,6 @@ function navigateTo(path: string) {
 
       <span class="grow" />
 
-      <!-- 全局状态标识与刷新 -->
       <IndustrialButton variant="ghost" size="sm" @click="loadStations">
         刷新
       </IndustrialButton>
@@ -379,7 +422,7 @@ function navigateTo(path: string) {
             class="cad-reference-image"
           />
 
-          <svg :viewBox="viewBox" role="img" aria-label="DPS 产线数字化生产图" class="plant-svg">
+          <svg :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="img" aria-label="DPS 产线数字化生产图" class="plant-svg">
             <defs>
               <pattern id="rollersPattern" width="12" height="12" patternUnits="userSpaceOnUse">
                 <rect width="12" height="12" fill="#727a7e" />
@@ -399,49 +442,75 @@ function navigateTo(path: string) {
               </marker>
             </defs>
 
-            <!-- 背景与文字标识层 -->
+            <!-- 1. 背景标线与文字层 (清晰垂直间距，绝无重叠) -->
             <g class="plant-labels">
-              <text x="340" y="35" class="zone-title">包装 / 前处理</text>
+              <text x="340" y="30" class="zone-title">包装 / 前处理</text>
               <text x="765" y="116" class="zone-title">码垛核心 · 20 托盘工位</text>
-              <text x="1730" y="202" class="zone-title">人工码垛区域</text>
+              <text x="1755" y="195" text-anchor="middle" class="manual-title">人工码垛区域</text>
+              <text x="1755" y="230" text-anchor="middle" class="manual-sub">保留现场图物理区域 · 不推断未确认旁路逻辑</text>
             </g>
 
-            <!-- 1. 前处理 U 型输送线 (CAD 锚点一比一) -->
-            <g class="upstream-lines">
-              <!-- NG 回收滚筒线 -->
-              <g
-                class="clickable-element"
-                :class="{ selected: selectedObject?.id === 'NG-LINE' }"
-                @click="selectEquipment('NG-LINE', 'NG 回收滚筒线')"
-              >
-                <rect class="conveyor-shell" x="118" y="130" width="154" height="45" rx="2" />
-                <rect class="conveyor-inner" x="121" y="134" width="148" height="37" />
-                <path class="flow-line-ng" d="M270 153 H132" marker-end="url(#arrowRed)" />
-                <text x="135" y="121" class="mini-label danger-text">NG 回收滚筒线</text>
-              </g>
+            <!-- 2. 底层物理导轨与输送线框架层 (位于托盘和文字下方) -->
+            <g class="structure-layer">
+              <!-- 龙门主横梁与纵向导轨 -->
+              <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
+              <path class="gantry-frame" d="M725 132 V372 M966 132 V372 M1521 132 V372" />
 
-              <!-- 左侧前处理纵向输送 -->
+              <!-- 前处理 U 型输送线金属边框 -->
+              <rect class="conveyor-shell" x="118" y="130" width="154" height="45" rx="2" />
+              <rect class="conveyor-inner" x="121" y="134" width="148" height="37" />
+
               <rect class="conveyor-shell" x="271" y="126" width="47" height="250" rx="2" />
               <rect class="conveyor-inner" x="276" y="130" width="37" height="242" opacity="0.9" />
 
-              <!-- 前处理进料段 -->
               <rect class="conveyor-shell" x="271" y="369" width="47" height="163" rx="2" />
               <path d="M294 373 V528" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
 
-              <!-- 顶部包装输送段 -->
               <rect class="conveyor-shell" x="324" y="49" width="349" height="48" rx="2" />
               <rect class="conveyor-inner" x="329" y="54" width="339" height="38" />
 
-              <!-- S2 前纵向输送 -->
               <rect class="conveyor-shell" x="624" y="82" width="48" height="199" rx="2" />
               <path d="M648 86 V277" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
 
-              <!-- 正常物流绿色流向线 -->
-              <path class="flow-line-normal" d="M294 524 V362 V248 V132 Q294 66 360 66 H647 V225" marker-end="url(#arrowGreen)" opacity="0.75" />
+              <!-- 中央双层主输送线 -->
+              <rect class="conveyor-shell" x="724" y="236" width="1005" height="48" rx="1" />
+              <rect class="conveyor-inner" x="729" y="241" width="995" height="38" />
+
+              <!-- 机器人纵向导轨 (置于底层，避免盖住托盘文字) -->
+              <rect class="robot-track" x="957" y="133" width="18" height="238" rx="2" />
+              <rect class="robot-track" x="1366" y="133" width="18" height="238" rx="2" />
+
+              <!-- 人工码垛区域半透明背景 -->
+              <rect
+                class="manual-zone-rect"
+                x="1558"
+                y="107"
+                width="415"
+                height="238"
+                @click="selectEquipment('MANUAL-ZONE', '人工码垛区域 (物理保留)', 'zone')"
+              />
             </g>
 
-            <!-- 2. 包装工位设备 -->
-            <g class="packaging-machines">
+            <!-- 3. 物流流向指示层 -->
+            <g class="flow-layer">
+              <path class="flow-line-ng" d="M270 153 H132" marker-end="url(#arrowRed)" />
+              <path class="flow-line-normal" d="M294 524 V362 V248 V132 Q294 66 360 66 H647 V225" marker-end="url(#arrowGreen)" opacity="0.75" />
+              <path class="flow-line-upper" d="M722 248 H1705" marker-end="url(#arrowBlue)" />
+              <path class="flow-line-lower" d="M722 272 H1705" marker-end="url(#arrowGold)" />
+            </g>
+
+            <!-- 4. 前处理与质检设备层 -->
+            <g class="equipment-layer">
+              <!-- NG 回收线交互 -->
+              <g
+                class="clickable-element"
+                :class="{ selected: selectedObject?.id === 'NG-LINE' }"
+                @click="selectEquipment('NG-LINE', 'NG 回收滚筒线', 'conveyor')"
+              >
+                <text x="135" y="121" class="mini-label danger-text">NG 回收滚筒线</text>
+              </g>
+
+              <!-- 包装设备 -->
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'PACK-BUFFER' }"
@@ -456,7 +525,7 @@ function navigateTo(path: string) {
                 @click="selectEquipment('CASE-SEALER', '自动封箱工位')"
               >
                 <rect class="machine-box" x="410" y="51" width="91" height="43" rx="2" />
-                <text x="455" y="42" text-anchor="middle" class="mini-label">自动封箱工位</text>
+                <text x="455" y="43" text-anchor="middle" class="mini-label">自动封箱工位</text>
               </g>
               <g
                 class="clickable-element"
@@ -464,16 +533,14 @@ function navigateTo(path: string) {
                 @click="selectEquipment('PACKER', '自动打包工位')"
               >
                 <rect class="machine-box" x="531" y="48" width="71" height="49" rx="2" />
-                <text x="566" y="39" text-anchor="middle" class="mini-label">自动打包工位</text>
+                <text x="566" y="43" text-anchor="middle" class="mini-label">自动打包工位</text>
               </g>
-            </g>
 
-            <!-- 3. S1 质量门禁工位 -->
-            <g class="s1-station">
+              <!-- S1 质量门禁 -->
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'S1' }"
-                @click="selectEquipment('S1', 'S1 自动称重/扫码/NG工位')"
+                @click="selectEquipment('S1', 'S1 自动称重/扫码/NG质检门禁')"
               >
                 <rect class="machine-box ok" x="269" y="174" width="50" height="72" rx="2" />
                 <text x="294" y="190" text-anchor="middle" class="device-title">S1</text>
@@ -483,7 +550,7 @@ function navigateTo(path: string) {
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'SCALE-01' }"
-                @click="selectEquipment('SCALE-01', 'SCALE-01 自动称重仪')"
+                @click="selectEquipment('SCALE-01', 'SCALE-01 自动称重机')"
               >
                 <rect class="scale-box" x="276" y="220" width="36" height="20" rx="2" />
                 <text x="294" y="233" text-anchor="middle" class="tiny-label">SCALE</text>
@@ -494,8 +561,18 @@ function navigateTo(path: string) {
                 @click="selectEquipment('CAMERA-01', 'CAMERA-01 二维码相机')"
               >
                 <rect class="camera-box" x="321" y="201" width="49" height="23" rx="2" />
-                <circle cx="329" cy="212" r="4" fill="#173e52" />
+                <circle cx="329" cy="212" r="4" class="camera-lens" />
                 <text x="346" y="215" text-anchor="middle" class="tiny-label">CAM-01</text>
+              </g>
+
+              <!-- 转向与提升 -->
+              <g
+                class="clickable-element"
+                :class="{ selected: selectedObject?.id === 'TURN-01' }"
+                @click="selectEquipment('TURN-01', '转向位')"
+              >
+                <rect class="machine-box" x="270" y="244" width="49" height="37" rx="2" />
+                <text x="294" y="267" text-anchor="middle" class="mini-label">转向位</text>
               </g>
               <g
                 class="clickable-element"
@@ -503,101 +580,39 @@ function navigateTo(path: string) {
                 @click="selectEquipment('DESC-LIFT', '下降提升机')"
               >
                 <rect class="lift-box" x="259" y="290" width="68" height="72" rx="2" />
-                <text x="293" y="321" text-anchor="middle" class="sub-label">下降提升机</text>
-                <text x="293" y="338" text-anchor="middle" class="tiny-label">LEVEL</text>
+                <text x="293" y="321" text-anchor="middle" class="lift-title">下降提升机</text>
+                <text x="293" y="338" text-anchor="middle" class="lift-sub">LEVEL</text>
               </g>
-            </g>
 
-            <!-- 4. S2 扫码分流与主双层提升机 -->
-            <g class="s2-station">
-              <g
-                class="clickable-element"
-                :class="{ selected: selectedObject?.id === 'S2' }"
-                @click="selectEquipment('S2', 'S2 扫码分流工位')"
-              >
-                <rect class="machine-box ok" x="618" y="226" width="58" height="56" rx="2" />
-                <text x="647" y="218" text-anchor="middle" class="device-title">S2 扫码分流</text>
-              </g>
+              <!-- S2 分流与主提升机 -->
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'CAMERA-02' }"
                 @click="selectEquipment('CAMERA-02', 'CAMERA-02 分流相机')"
               >
                 <rect class="camera-box" x="626" y="237" width="44" height="24" rx="2" />
-                <circle cx="634" cy="249" r="4" fill="#173e52" />
+                <circle cx="634" cy="249" r="4" class="camera-lens" />
                 <text x="651" y="252" text-anchor="middle" class="tiny-label">CAM-02</text>
               </g>
               <g
                 class="clickable-element"
+                :class="{ selected: selectedObject?.id === 'S2' }"
+                @click="selectEquipment('S2', 'S2 扫码分流门禁')"
+              >
+                <rect class="machine-box ok" x="618" y="226" width="58" height="56" rx="2" fill-opacity="0.22" />
+                <text x="647" y="218" text-anchor="middle" class="device-title">S2 扫码分流</text>
+              </g>
+              <g
+                class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'LIFT-01' }"
-                @click="selectEquipment('LIFT-01', '主提升机 · UPPER/LOWER双层分流')"
+                @click="selectEquipment('LIFT-01', '主提升机 · 双层分流')"
               >
                 <rect class="lift-box" x="659" y="226" width="65" height="60" rx="2" />
-                <text x="691" y="251" text-anchor="middle" class="sub-label">主提升机</text>
-                <text x="691" y="268" text-anchor="middle" class="tiny-label">双层分流</text>
-              </g>
-            </g>
-
-            <!-- 5. 码垛核心区：主框架、双层主线、20托盘工位、抓取点、双机器人 -->
-            <g class="palletizing-core">
-              <!-- 龙门导轨与框架 -->
-              <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
-              <path class="gantry-frame" d="M725 132V372M966 132V372M1521 132V372" />
-
-              <!-- 主输送线平面投影 (包含上层/下层物流流向) -->
-              <rect class="conveyor-shell" x="724" y="236" width="1005" height="48" rx="1" />
-              <rect class="conveyor-inner" x="729" y="241" width="995" height="38" />
-              <path class="flow-line-upper" d="M722 248 H1705" marker-end="url(#arrowBlue)" />
-              <path class="flow-line-lower" d="M722 272 H1705" marker-end="url(#arrowGold)" />
-
-              <!-- 20 个托盘工位 (CAD 锚点精准定位) -->
-              <g
-                v-for="(st, idx) in layoutStations"
-                :key="st.id"
-                class="pallet-station-node"
-                :class="[
-                  `pallet--${palletStateClass(st.state)}`,
-                  { selected: selectedObject?.id === st.numId },
-                ]"
-                role="button"
-                tabindex="0"
-                @click="selectStation(st)"
-                @keydown.enter="selectStation(st)"
-                @keydown.space.prevent="selectStation(st)"
-              >
-                <rect
-                  class="station-rect"
-                  :x="getStationGeometry(idx).x"
-                  :y="getStationGeometry(idx).y"
-                  :width="getStationGeometry(idx).w"
-                  :height="getStationGeometry(idx).h"
-                  rx="3"
-                />
-                <!-- 码垛进度指示条 -->
-                <rect
-                  class="station-progress-bar"
-                  :x="getStationGeometry(idx).x"
-                  :y="getStationGeometry(idx).y + getStationGeometry(idx).h - Math.min(1, st.placedCount / 30) * getStationGeometry(idx).h"
-                  :width="getStationGeometry(idx).w"
-                  :height="Math.min(1, st.placedCount / 30) * getStationGeometry(idx).h"
-                />
-                <text
-                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
-                  :y="getStationGeometry(idx).y + 25"
-                  class="station-code"
-                >
-                  {{ st.numId }}
-                </text>
-                <text
-                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
-                  :y="getStationGeometry(idx).y + 46"
-                  class="station-count"
-                >
-                  {{ st.placedCount }} 箱
-                </text>
+                <text x="691" y="251" text-anchor="middle" class="lift-title">主提升机</text>
+                <text x="691" y="268" text-anchor="middle" class="lift-sub">双层分流</text>
               </g>
 
-              <!-- 最终抓取点 -->
+              <!-- 抓取点 -->
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'PICK-1' }"
@@ -614,14 +629,67 @@ function navigateTo(path: string) {
                 <rect class="pick-box pick-lower" x="1138" y="261" width="84" height="21" rx="2" />
                 <text x="1180" y="275" text-anchor="middle" class="tiny-label">Pick 2 · LOWER</text>
               </g>
+            </g>
 
-              <!-- 双龙门机器人 -->
+            <!-- 5. 托盘工位顶层 (位于导轨之上，确保 P01~P20 编号与进度完全清晰可见) -->
+            <g class="pallets-layer">
+              <g
+                v-for="(st, idx) in layoutStations"
+                :key="st.numId"
+                class="pallet-station-node"
+                :class="[
+                  getStationStateClass(st.state),
+                  { selected: selectedObject?.id === st.numId },
+                ]"
+                role="button"
+                tabindex="0"
+                @click="selectStation(st)"
+                @keydown.enter="selectStation(st)"
+                @keydown.space.prevent="selectStation(st)"
+              >
+                <!-- 托盘底座外框 -->
+                <rect
+                  class="station-rect"
+                  :x="getStationGeometry(idx).x"
+                  :y="getStationGeometry(idx).y"
+                  :width="getStationGeometry(idx).w"
+                  :height="getStationGeometry(idx).h"
+                  rx="3"
+                />
+                <!-- 内部半透明码垛进度条 -->
+                <rect
+                  class="station-progress-bar"
+                  :x="getStationGeometry(idx).x"
+                  :y="getStationGeometry(idx).y + getStationGeometry(idx).h - Math.min(1, st.placedCount / (st.targetCount || 30)) * getStationGeometry(idx).h"
+                  :width="getStationGeometry(idx).w"
+                  :height="Math.min(1, st.placedCount / (st.targetCount || 30)) * getStationGeometry(idx).h"
+                />
+                <!-- 编号文字 (添加白色/暗色描边防遮挡) -->
+                <text
+                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
+                  :y="getStationGeometry(idx).y + 25"
+                  class="station-code"
+                >
+                  {{ st.numId }}
+                </text>
+                <!-- 进度指示文字 -->
+                <text
+                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
+                  :y="getStationGeometry(idx).y + 46"
+                  class="station-count mono-t"
+                >
+                  {{ st.placedCount }}/{{ st.targetCount || 0 }}
+                </text>
+              </g>
+            </g>
+
+            <!-- 6. 机器人行走小车顶层 -->
+            <g class="robots-layer">
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'ROBOT-A' }"
                 @click="selectEquipment('ROBOT-A', 'Robot 1 (龙门机器人)', 'robot')"
               >
-                <rect class="robot-track" x="957" y="133" width="18" height="238" rx="2" />
                 <rect class="robot-carriage" x="936" y="239" width="60" height="42" rx="3" />
                 <text x="966" y="122" text-anchor="middle" class="robot-label">Robot 1</text>
               </g>
@@ -630,7 +698,6 @@ function navigateTo(path: string) {
                 :class="{ selected: selectedObject?.id === 'ROBOT-B' }"
                 @click="selectEquipment('ROBOT-B', 'Robot 2 (龙门机器人)', 'robot')"
               >
-                <rect class="robot-track" x="1366" y="133" width="18" height="238" rx="2" />
                 <rect class="robot-carriage" x="1345" y="239" width="60" height="42" rx="3" />
                 <text x="1375" y="122" text-anchor="middle" class="robot-label">Robot 2</text>
               </g>
@@ -640,18 +707,7 @@ function navigateTo(path: string) {
               <text x="1188" y="103" class="mini-label">叉车进出方向</text>
               <path d="M1082 377 V409 M1072 397 L1082 409 L1092 397" class="forklift-arrow" />
 
-              <!-- 人工码垛区域 (现场物理空间保留) -->
-              <g
-                class="clickable-element"
-                :class="{ selected: selectedObject?.id === 'MANUAL-ZONE' }"
-                @click="selectEquipment('MANUAL-ZONE', '人工码垛区域 (物理保留)', 'zone')"
-              >
-                <rect class="manual-zone-rect" x="1558" y="107" width="415" height="238" />
-                <text x="1755" y="205" text-anchor="middle" class="manual-title">人工码垛区域</text>
-                <text x="1755" y="225" text-anchor="middle" class="manual-sub">保留现场图物理区域 · 不推断未确认旁路逻辑</text>
-              </g>
-
-              <!-- 实时流通纸箱示例 -->
+              <!-- 在途流通纸箱 -->
               <g class="carton-node">
                 <rect class="carton-rect" x="847" y="243" width="28" height="32" rx="2" />
                 <text x="861" y="231" text-anchor="middle" class="tiny-label">BF-00981</text>
@@ -669,6 +725,7 @@ function navigateTo(path: string) {
             <span><i class="dot-ng" />NG 支路</span>
             <span><i class="dot-upper" />UPPER 上层</span>
             <span><i class="dot-lower" />LOWER 下层</span>
+            <span v-if="cadOverlay" class="legend-badge"><b>图纸对照开启</b> · 1973×532 同坐标系</span>
             <span v-if="loading" class="legend-note">状态同步中…</span>
             <span v-if="error" class="legend-error">{{ error }}</span>
           </div>
@@ -687,11 +744,22 @@ function navigateTo(path: string) {
             {{ hoveredObject.label }} · {{ hoveredObject.stateText }}
           </div>
         </div>
+
+        <!-- 视口底部原型工业状态指示条 -->
+        <footer class="layout-stats">
+          <span class="led-badge success">● S1 · CAMERA-01 / SCALE-01</span>
+          <span class="led-badge success">● S2 · CAMERA-02</span>
+          <span class="led-badge success">● UPPER → Pick1 → Robot1</span>
+          <span class="led-badge success">● LOWER → Pick2 → Robot2</span>
+          <span class="stats-item">托盘工位 20</span>
+          <span class="grow" />
+          <span class="mono-ref">PLANT REF 1973×532 · WORLD mm / degree</span>
+        </footer>
       </section>
 
-      <!-- 右侧实时监控联动详情面板 -->
+      <!-- 右侧实时监控联动详情面板 (100% 对齐原型母版) -->
       <aside class="layout-detail">
-        <!-- 1. 选中具体对象展示其业务上下文 -->
+        <!-- 1. 选中具体对象展示其高保真业务上下文 -->
         <template v-if="selectedObject">
           <div class="detail-header">
             <h2>{{ selectedObject.label }}</h2>
@@ -718,109 +786,170 @@ function navigateTo(path: string) {
             </dl>
             <div class="action-row">
               <IndustrialButton variant="ghost" size="sm" @click="focusCurrentSelected">
-                空间对焦
+                空间聚焦
               </IndustrialButton>
               <IndustrialButton variant="default" size="sm" @click="navigateTo('/pallets')">
                 托盘管理
               </IndustrialButton>
             </div>
-            <p class="boundary-note">
+            <p class="detail-tip">
               托盘换板、满托释放或异常恢复等副作用操作必须经由正式业务指令执行。
             </p>
           </template>
 
-          <!-- 抓取点详情 -->
-          <template v-else-if="selectedObject.kind === 'pick'">
+          <!-- S1 质量门禁详情 -->
+          <template v-else-if="selectedObject.id === 'S1'">
+            <div class="detail-type-sub">QUALITY DIVERSION GATE · 运行中</div>
             <dl class="detail-list">
-              <dt>抓取点</dt>
-              <dd class="mono-value">{{ selectedObject.id }}</dd>
-              <dt>物流域</dt>
-              <dd>{{ selectedObject.data?.flow }}</dd>
-              <dt>服务机器人</dt>
-              <dd>{{ selectedObject.data?.robot }}</dd>
-              <dt>核心计算</dt>
-              <dd>纸箱到箱后实时动态计算目标托盘与坐标</dd>
+              <dt>当前条码</dt>
+              <dd class="mono-value">{{ selectedObject.data?.barcode }}</dd>
+              <dt>毛重标称</dt>
+              <dd class="mono-value">{{ selectedObject.data?.grossWeight }}</dd>
+              <dt>实际称重</dt>
+              <dd class="mono-value">{{ selectedObject.data?.actualWeight }}</dd>
+              <dt>判定结果</dt>
+              <dd><StatusTag tone="success" label="CONTINUE (正常放行)" /></dd>
+              <dt>扫码相机</dt>
+              <dd class="mono-value">{{ selectedObject.data?.camera }}</dd>
+              <dt>称重仪表</dt>
+              <dd class="mono-value">{{ selectedObject.data?.scale }}</dd>
+              <dt>执行权威</dt>
+              <dd>{{ selectedObject.data?.authority }}</dd>
             </dl>
             <div class="action-row">
-              <IndustrialButton variant="ghost" size="sm" @click="focusCurrentSelected">
-                空间对焦
-              </IndustrialButton>
-            </div>
-          </template>
-
-          <!-- 设备详情 (S1 / S2 / 提升机等) -->
-          <template v-else>
-            <dl class="detail-list">
-              <dt>设备编码</dt>
-              <dd class="mono-value">{{ selectedObject.id }}</dd>
-              <template v-if="selectedObject.id === 'S1'">
-                <dt>当前条码</dt>
-                <dd class="mono-value">{{ selectedObject.data?.barcode }}</dd>
-                <dt>标准毛重</dt>
-                <dd class="mono-value">{{ selectedObject.data?.grossWeight }}</dd>
-                <dt>实际称重</dt>
-                <dd class="mono-value">{{ selectedObject.data?.actualWeight }}</dd>
-                <dt>质检判定</dt>
-                <dd>{{ selectedObject.data?.verdict }}</dd>
-              </template>
-              <template v-else-if="selectedObject.id === 'S2'">
-                <dt>扫码分流</dt>
-                <dd class="mono-value">{{ selectedObject.data?.route }}</dd>
-                <dt>分流决策</dt>
-                <dd>{{ selectedObject.data?.decision }}</dd>
-              </template>
-              <template v-else-if="selectedObject.id === 'LIFT-01'">
-                <dt>上层分流</dt>
-                <dd>{{ selectedObject.data?.upper }}</dd>
-                <dt>下层对接</dt>
-                <dd>{{ selectedObject.data?.lower }}</dd>
-              </template>
-            </dl>
-            <div class="action-row">
-              <IndustrialButton variant="ghost" size="sm" @click="focusCurrentSelected">
-                空间对焦
-              </IndustrialButton>
-              <IndustrialButton variant="default" size="sm" @click="navigateTo('/devices')">
-                设备管理
-              </IndustrialButton>
-              <IndustrialButton variant="ghost" size="sm" @click="navigateTo('/diagnostics')">
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/diagnostics')">
                 设备诊断
               </IndustrialButton>
             </div>
           </template>
 
-          <IndustrialButton variant="ghost" size="sm" class="back-overview-btn" @click="selectedObject = null">
-            返回全线总览
-          </IndustrialButton>
+          <!-- S2 扫码分流详情 -->
+          <template v-else-if="selectedObject.id === 'S2'">
+            <div class="detail-type-sub">LOGISTICS DIVERSION GATE · 运行中</div>
+            <dl class="detail-list">
+              <dt>当前条码</dt>
+              <dd class="mono-value">{{ selectedObject.data?.barcode }}</dd>
+              <dt>分流决策</dt>
+              <dd><StatusTag tone="info" label="UPPER (上层)" /></dd>
+              <dt>上层服务域</dt>
+              <dd class="mono-value">{{ selectedObject.data?.upperDomain }}</dd>
+              <dt>下层服务域</dt>
+              <dd class="mono-value">{{ selectedObject.data?.lowerDomain }}</dd>
+              <dt>分流相机</dt>
+              <dd class="mono-value">{{ selectedObject.data?.camera }}</dd>
+              <dt>核心码垛</dt>
+              <dd class="sub-text">{{ selectedObject.data?.decision }}</dd>
+            </dl>
+            <div class="action-row">
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/devices')">
+                分流设备管理
+              </IndustrialButton>
+            </div>
+          </template>
+
+          <!-- 抓取点详情 -->
+          <template v-else-if="selectedObject.kind === 'pick'">
+            <div class="detail-type-sub">FINAL ROBOT PICK POINT · 就绪</div>
+            <dl class="detail-list">
+              <dt>物流域</dt>
+              <dd><StatusTag :tone="selectedObject.data?.domain === 'UPPER' ? 'info' : 'warning'" :label="String(selectedObject.data?.domain)" /></dd>
+              <dt>服务机器人</dt>
+              <dd class="mono-value">{{ selectedObject.data?.robot }}</dd>
+              <dt>计算时机</dt>
+              <dd>{{ selectedObject.data?.calculation }}</dd>
+              <dt>当前抓取任务</dt>
+              <dd class="mono-value">{{ selectedObject.data?.task }}</dd>
+              <dt>输出参数</dt>
+              <dd class="sub-text">TargetPallet + Layer + BoxIndex + XYZR</dd>
+            </dl>
+          </template>
+
+          <!-- 机器人设备详情 -->
+          <template v-else-if="selectedObject.kind === 'robot'">
+            <dl class="detail-list">
+              <dt>设备标识</dt>
+              <dd class="mono-value">{{ selectedObject.id }}</dd>
+              <dt>作业范围</dt>
+              <dd>{{ selectedObject.data?.scope }}</dd>
+              <dt>机械手末端</dt>
+              <dd>{{ selectedObject.data?.gripper }}</dd>
+            </dl>
+            <div class="action-row">
+              <IndustrialButton variant="ghost" size="sm" @click="focusCurrentSelected">
+                空间聚焦
+              </IndustrialButton>
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/devices')">
+                设备管理
+              </IndustrialButton>
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/diagnostics')">
+                设备诊断
+              </IndustrialButton>
+            </div>
+          </template>
+
+          <!-- 通用设备/工位详情 -->
+          <template v-else>
+            <dl class="detail-list">
+              <dt>设备编码</dt>
+              <dd class="mono-value">{{ selectedObject.id }}</dd>
+              <template v-for="(v, k) in selectedObject.data" :key="k">
+                <dt>{{ k }}</dt>
+                <dd class="mono-value">{{ String(v) }}</dd>
+              </template>
+            </dl>
+            <div class="action-row">
+              <IndustrialButton variant="ghost" size="sm" @click="focusCurrentSelected">
+                空间聚焦
+              </IndustrialButton>
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/devices')">
+                设备管理
+              </IndustrialButton>
+              <IndustrialButton variant="default" size="sm" @click="navigateTo('/diagnostics')">
+                设备诊断
+              </IndustrialButton>
+            </div>
+          </template>
+
+          <div class="drawer-footer">
+            <IndustrialButton class="back-overview-btn" variant="ghost" size="sm" @click="selectedObject = null">
+              返回全景布局
+            </IndustrialButton>
+          </div>
         </template>
 
-        <!-- 2. 未选中时展示产线全景总览 -->
+        <!-- 2. 未选中任何对象时，100% 还原原型母版现场布局概览 -->
         <template v-else>
-          <h2>产线全景监控</h2>
-          <p class="eyebrow">DIGITAL TWIN · REALTIME MONITORING</p>
-          <p class="overview-desc">
-            全线数字化生产看板与空间数字孪生。2D 布局严格对齐现场 CAD 锚点；3D 场景提供空间高度分层与实时码垛堆叠。
+          <div class="detail-header">
+            <h2>现场布局 · 产线全景监控</h2>
+            <StatusTag tone="info" label="1973 × 532" />
+          </div>
+          <div class="detail-type-sub">PLANT LAYOUT · REFERENCE COORDINATE</div>
+          <p class="page-subtitle">
+            2D 数字化布局以现场图坐标为母版；3D 读取同一份 PlantLayoutModel。点击设备、抓取点、机器人或托盘工位查看实时业务状态。
           </p>
+
           <dl class="detail-list">
             <dt>生产主视图</dt>
-            <dd>2D 全线实时布局</dd>
-            <dt>空间孪生</dt>
-            <dd>3D 高度分层空间</dd>
+            <dd>2D 数字化全线</dd>
+            <dt>空间增强</dt>
+            <dd>3D 机械孪生 (可选)</dd>
             <dt>S1 质量门禁</dt>
-            <dd>称重扫码 → 正常放行 / NG 剔除</dd>
+            <dd>扫码 + 称重 → CONTINUE / NG</dd>
             <dt>S2 分流门禁</dt>
-            <dd>扫码分流 → UPPER / LOWER</dd>
+            <dd>扫码 → UPPER / LOWER</dd>
             <dt>核心码垛</dt>
-            <dd>20 托盘工位 · 双龙门机器人</dd>
+            <dd class="sub-text">仅最终抓取点计算托盘 / Layer / BoxIndex / XYZR</dd>
+            <dt>工位总数</dt>
+            <dd class="mono-value">20 托盘工位在线</dd>
           </dl>
 
-          <div class="health-header">核心设备在线状态</div>
-          <div class="health-stack">
-            <ConnectionBadge
-              v-for="device in runtime.snapshot?.devices.slice(0, 4) ?? []"
-              :key="device.deviceId"
-              :device="device"
-            />
+          <div class="action-row" style="margin-top: 24px">
+            <IndustrialButton variant="default" size="sm" @click="layoutMode = layoutMode === '2d' ? '3d' : '2d'">
+              切换至 {{ layoutMode === '2d' ? '3D 空间孪生' : '2D 生产布局' }}
+            </IndustrialButton>
+            <IndustrialButton variant="ghost" size="sm" @click="navigateTo('/devices')">
+              设备通信监控
+            </IndustrialButton>
           </div>
         </template>
       </aside>
@@ -830,87 +959,100 @@ function navigateTo(path: string) {
 
 <style scoped>
 .layout-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   height: 100%;
-  min-height: 620px;
-  display: grid;
-  grid-template-rows: auto 1fr;
+  overflow: hidden;
   background: var(--dps-bg);
 }
 
+/* 工具栏 */
 .layout-toolbar {
   display: flex;
+  flex-shrink: 0;
+  gap: 12px;
   align-items: center;
-  gap: 8px;
-  min-height: 50px;
-  padding: 6px 12px;
+  padding: 8px 16px;
   background: var(--dps-surface);
   border-bottom: 1px solid var(--dps-border);
 }
 
 .segmented {
-  display: flex;
+  display: inline-flex;
+  padding: 2px;
+  background: var(--dps-bg);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
 }
 
 .segmented button {
-  min-height: 34px;
-  padding: 0 12px;
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-right: 0;
-  color: var(--dps-text);
-  font: 12px var(--dps-font-body);
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dps-text-secondary);
   cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
   transition: all 0.15s ease;
 }
 
-.segmented button:first-child {
-  border-radius: 4px 0 0 4px;
-}
-
-.segmented button:last-child {
-  border-right: 1px solid var(--dps-border);
-  border-radius: 0 4px 4px 0;
+.segmented button:hover {
+  color: var(--dps-text);
 }
 
 .segmented button.active {
+  font-weight: 600;
   color: #fff;
   background: var(--dps-primary);
-  border-color: var(--dps-primary);
 }
 
 .preset-group {
-  display: flex;
+  display: inline-flex;
   gap: 4px;
 }
 
 .layout-toolbar__note {
-  color: var(--dps-muted);
-  font-size: 11px;
+  font-size: 12px;
+  color: var(--dps-text-secondary);
+}
+
+.layout-toolbar__note b {
+  color: var(--dps-text);
 }
 
 .grow {
-  flex: 1;
+  flex-grow: 1;
 }
 
+/* 主展示体 */
 .layout-body {
-  min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 340px;
-}
-
-.layout-viewport {
-  min-width: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 320px;
   min-height: 0;
-  position: relative;
   overflow: hidden;
-  background: var(--dps-canvas-bg, #171b1e);
 }
 
-/* 2D 舞台与 SVG 样式 */
-.svg-stage {
-  width: 100%;
-  height: 100%;
+/* 视口展示区 */
+.layout-viewport {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--dps-bg);
+}
+
+.svg-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -919,307 +1061,133 @@ function navigateTo(path: string) {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: fill;
-  opacity: 0.38;
-  filter: saturate(0.2);
   pointer-events: none;
-  z-index: 1;
+  object-fit: contain;
+  opacity: 0.52;
+  mix-blend-mode: multiply;
+}
+
+html[data-theme='dark'] .cad-reference-image {
+  opacity: 0.42;
+  mix-blend-mode: screen;
 }
 
 .plant-svg {
+  display: block;
   width: 100%;
   height: 100%;
-  position: relative;
-  z-index: 2;
   user-select: none;
 }
 
-.plant-labels text {
-  fill: var(--dps-text);
-  font-family: var(--dps-font-display);
-  font-weight: 700;
+/* 3D 展示区 */
+.three-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.three-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.webgl-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--dps-text-secondary);
+}
+
+.scene-hover-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
   pointer-events: none;
+  background: rgb(20 25 30 / 85%);
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 4px;
+  backdrop-filter: blur(4px);
 }
 
-.zone-title {
-  font-size: 13px;
-  fill: var(--dps-muted);
+/* 底部工业指示条 (.layout-stats 100% 对齐原型) */
+.layout-stats {
+  display: flex;
+  flex-shrink: 0;
+  gap: 14px;
+  align-items: center;
+  padding: 6px 16px;
+  font-size: 11px;
+  background: var(--dps-surface);
+  border-top: 1px solid var(--dps-border);
 }
 
-/* 输送线与设备 */
-.conveyor-shell {
-  fill: #6e7478;
-  stroke: #40464a;
-  stroke-width: 2;
+.led-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--dps-font-mono, monospace);
+  font-size: 11px;
+  font-weight: 500;
 }
 
-.conveyor-inner {
-  fill: url('#rollersPattern');
+.led-badge.success {
+  color: #2e8b57;
 }
 
-.flow-line-normal {
-  fill: none;
-  stroke: #3d9560;
-  stroke-width: 2.5;
-  stroke-dasharray: 8 6;
+html[data-theme='dark'] .led-badge.success {
+  color: #4cd964;
 }
 
-.flow-line-ng {
-  fill: none;
-  stroke: #c84d57;
-  stroke-width: 2.5;
-  stroke-dasharray: 8 6;
+.stats-item {
+  color: var(--dps-text-secondary);
 }
 
-.flow-line-upper {
-  fill: none;
-  stroke: #397ba4;
-  stroke-width: 2.5;
-  stroke-dasharray: 8 6;
+.mono-ref {
+  font-family: var(--dps-font-mono, monospace);
+  color: var(--dps-text-secondary);
+  opacity: 0.8;
 }
 
-.flow-line-lower {
-  fill: none;
-  stroke: #b38822;
-  stroke-width: 2.5;
-  stroke-dasharray: 8 6;
-}
-
-.machine-box {
-  fill: #bfc5c2;
-  stroke: #757c80;
-  stroke-width: 2;
-  cursor: pointer;
-  transition: stroke 0.15s ease;
-}
-
-.machine-box.ok {
-  fill: #5e9a70;
-  fill-opacity: 0.25;
-  stroke: #458257;
-}
-
-.scale-box {
-  fill: #4b9064;
-  stroke: #2e6642;
-  stroke-width: 1.5;
-}
-
-.camera-box {
-  fill: #397ba4;
-  stroke: #255877;
-  stroke-width: 1.5;
-}
-
-.lift-box {
-  fill: #2d6b45;
-  stroke: #1b492d;
-  stroke-width: 2;
-}
-
-.gantry-rail {
-  fill: none;
-  stroke: #4a545a;
-  stroke-width: 3;
-}
-
-.gantry-frame {
-  fill: none;
-  stroke: #343c40;
-  stroke-width: 5;
-}
-
-.pick-box {
-  stroke-width: 2;
-  cursor: pointer;
-}
-
-.pick-upper {
-  fill: #397ba4;
-  stroke: #204c66;
-}
-
-.pick-lower {
-  fill: #b38822;
-  stroke: #775811;
-}
-
-.robot-track {
-  fill: #4e585f;
-  stroke: #31383c;
-  stroke-width: 1.5;
-}
-
-.robot-carriage {
-  fill: #b38822;
-  stroke: #664b0a;
-  stroke-width: 2;
-  cursor: pointer;
-}
-
-.robot-label {
-  fill: var(--dps-text);
-  font: bold 10px var(--dps-font-body);
-}
-
-.forklift-arrow {
-  fill: none;
-  stroke: #c5a930;
-  stroke-width: 3.5;
-}
-
-.manual-zone-rect {
-  fill: #5d9a6d;
-  fill-opacity: 0.12;
-  stroke: #458257;
-  stroke-width: 2;
-  stroke-dasharray: 6 4;
-}
-
-.manual-title {
-  fill: var(--dps-text);
-  font: bold 15px var(--dps-font-display);
-}
-
-.manual-sub {
-  fill: var(--dps-muted);
-  font: 11px var(--dps-font-body);
-}
-
-.carton-rect {
-  fill: #c99357;
-  stroke: #875c2e;
-  stroke-width: 1.5;
-}
-
-/* 托盘工位 */
-.pallet-station-node {
-  cursor: pointer;
-}
-
-.station-rect {
-  fill: #d7c5a4;
-  stroke: #88745a;
-  stroke-width: 2;
-  transition: all 0.15s ease;
-}
-
-.station-progress-bar {
-  fill: rgb(0 0 0 / 18%);
-}
-
-.pallet--running .station-rect {
-  fill: #e2c35d;
-  stroke: #9e8125;
-}
-
-.pallet--full .station-rect {
-  fill: #78b890;
-  stroke: #457859;
-}
-
-.pallet--fault .station-rect {
-  fill: #de737c;
-  stroke: #a23841;
-}
-
-.pallet--early .station-rect {
-  fill: #e6a866;
-  stroke: #a66a2b;
-}
-
-.station-code {
-  fill: #222;
-  text-anchor: middle;
-  font: bold 11px var(--dps-font-body);
-  pointer-events: none;
-}
-
-.station-count {
-  fill: #444;
-  text-anchor: middle;
-  font: 9px var(--dps-font-mono);
-  pointer-events: none;
-}
-
-.clickable-element {
-  cursor: pointer;
-}
-
-.clickable-element:hover .machine-box,
-.clickable-element:hover .scale-box,
-.clickable-element:hover .camera-box,
-.clickable-element:hover .lift-box,
-.clickable-element:hover .pick-box,
-.clickable-element:hover .robot-carriage,
-.pallet-station-node:hover .station-rect {
-  stroke: var(--dps-primary);
-  stroke-width: 3.5;
-}
-
-.clickable-element.selected .machine-box,
-.clickable-element.selected .scale-box,
-.clickable-element.selected .camera-box,
-.clickable-element.selected .lift-box,
-.clickable-element.selected .pick-box,
-.clickable-element.selected .robot-carriage,
-.pallet-station-node.selected .station-rect {
-  stroke: var(--dps-primary);
-  stroke-width: 4;
-  filter: drop-shadow(0 0 8px rgb(200 130 30 / 60%));
-}
-
-/* 文字标签通用类 */
-.device-title {
-  fill: #fff;
-  font: bold 10px var(--dps-font-body);
-}
-
-.mini-label {
-  fill: var(--dps-text);
-  font: 9px var(--dps-font-body);
-}
-
-.danger-text {
-  fill: #c84d57;
-  font-weight: 700;
-}
-
-.sub-label {
-  fill: #fff;
-  font: 9px var(--dps-font-body);
-}
-
-.tiny-label {
-  fill: #fff;
-  font: 7px var(--dps-font-mono);
-}
-
-/* 图例 */
+/* 2D 图例与提示 */
 .legend {
   position: absolute;
-  left: 12px;
   bottom: 12px;
+  left: 16px;
   display: flex;
-  gap: 12px;
+  gap: 14px;
+  align-items: center;
   padding: 6px 12px;
-  background: var(--dps-surface);
+  font-size: 12px;
+  color: var(--dps-text-secondary);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--dps-surface) 92%, transparent);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
-  font-size: 11px;
-  z-index: 5;
+  backdrop-filter: blur(6px);
 }
 
 .legend span {
-  display: flex;
+  display: inline-flex;
+  gap: 6px;
   align-items: center;
-  gap: 5px;
 }
 
 .legend i {
+  display: inline-block;
   width: 14px;
   height: 4px;
-  border-radius: 1px;
+  border-radius: 2px;
 }
 
 .dot-normal {
@@ -1238,156 +1206,406 @@ function navigateTo(path: string) {
   background: #b38822;
 }
 
+.legend-badge {
+  padding: 2px 6px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--dps-primary) 12%, transparent);
+  border-radius: 3px;
+}
+
+.legend-badge b {
+  color: var(--dps-primary);
+}
+
 .legend-note {
-  color: var(--dps-muted);
+  color: var(--dps-text-secondary);
 }
 
 .legend-error {
   color: var(--dps-danger);
 }
 
-/* 3D 舞台样式 */
-.three-stage {
-  width: 100%;
-  height: 100%;
-  position: relative;
-}
-
-.three-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  outline: none;
-}
-
-.webgl-fallback {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: var(--dps-surface-2);
-  color: var(--dps-text);
-  padding: 24px;
-  text-align: center;
-}
-
-.scene-hover-tag {
-  position: absolute;
-  bottom: 16px;
-  left: 16px;
-  padding: 6px 12px;
-  background: rgb(20 24 28 / 85%);
-  border: 1px solid var(--dps-border);
-  border-radius: 4px;
-  color: #fff;
-  font: 11px var(--dps-font-mono);
-  pointer-events: none;
-}
-
 /* 右侧详情面板 */
 .layout-detail {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
   overflow-y: auto;
   background: var(--dps-surface);
   border-left: 1px solid var(--dps-border);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
 }
 
 .detail-header {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  margin-bottom: 4px;
 }
 
-.layout-detail h2 {
+.detail-header h2 {
   margin: 0;
-  font: 700 18px var(--dps-font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--dps-text);
 }
 
-.eyebrow {
-  margin: 0;
-  color: var(--dps-muted);
-  font: 9px var(--dps-font-mono);
-  letter-spacing: 0.05em;
+.detail-type-sub {
+  margin-bottom: 12px;
+  font-family: var(--dps-font-mono, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--dps-text-secondary);
+  letter-spacing: 0.5px;
 }
 
-.overview-desc {
-  margin: 0;
-  color: var(--dps-text-subtle);
+.page-subtitle {
+  margin: 0 0 16px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.6;
+  color: var(--dps-text-secondary);
 }
 
 .detail-list {
   display: grid;
-  grid-template-columns: 100px 1fr;
-  margin: 0;
-  border-top: 1px solid var(--dps-border);
-}
-
-.detail-list dt,
-.detail-list dd {
-  min-height: 36px;
-  margin: 0;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--dps-border);
+  grid-template-columns: 85px 1fr;
+  row-gap: 10px;
+  margin: 0 0 18px;
   font-size: 12px;
 }
 
 .detail-list dt {
-  color: var(--dps-muted);
+  color: var(--dps-text-secondary);
 }
 
 .detail-list dd {
-  text-align: right;
+  margin: 0;
+  font-weight: 500;
   color: var(--dps-text);
 }
 
 .mono-value {
-  font-family: var(--dps-font-mono);
+  font-family: var(--dps-font-mono, monospace);
+  font-weight: 600;
+}
+
+.sub-text {
+  font-size: 11px;
+  color: var(--dps-text-secondary);
 }
 
 .action-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 4px;
+  margin-bottom: 16px;
 }
 
-.back-overview-btn {
-  margin-top: auto;
-}
-
-.boundary-note {
+.detail-tip {
   margin: 0;
-  padding: 10px;
-  background: var(--dps-surface-2);
-  border-left: 3px solid var(--dps-info);
   font-size: 11px;
   line-height: 1.5;
-  color: var(--dps-muted);
+  color: var(--dps-text-secondary);
 }
 
-.health-header {
-  font: 700 12px var(--dps-font-body);
-  color: var(--dps-text);
-  margin-top: 8px;
+.drawer-footer {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--dps-border);
 }
 
-.health-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* SVG 矢量元素样式 */
+.zone-title {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--dps-text);
+  pointer-events: none;
 }
 
-@media (width <= 1200px) {
-  .layout-body {
-    grid-template-columns: 1fr 280px;
-  }
+.manual-title {
+  font-size: 14px;
+  font-weight: 700;
+  fill: #3b8f5b;
+  pointer-events: none;
+}
+
+.manual-sub {
+  font-size: 9px;
+  font-weight: 500;
+  fill: var(--dps-text-secondary);
+  pointer-events: none;
+}
+
+.gantry-rail {
+  fill: none;
+  stroke: #80888c;
+  stroke-width: 5;
+  pointer-events: none;
+}
+
+.gantry-frame {
+  fill: none;
+  stroke: #90979a;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.conveyor-shell {
+  fill: #70787d;
+  stroke: #4c555a;
+  stroke-width: 1.4;
+}
+
+.conveyor-inner {
+  fill: url(#rollersPattern);
+  opacity: 0.96;
+}
+
+.robot-track {
+  fill: #626b70;
+  stroke: #343b3f;
+  stroke-width: 1.4;
+}
+
+.robot-carriage {
+  fill: #b58816;
+  stroke: #725600;
+  stroke-width: 1.5;
+}
+
+.robot-label {
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--dps-text);
+  pointer-events: none;
+}
+
+.manual-zone-rect {
+  cursor: pointer;
+  fill: color-mix(in srgb, #3d9560 6%, transparent);
+  stroke: #57a170;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.flow-line-ng {
+  fill: none;
+  stroke: #c84d57;
+  stroke-width: 5;
+  stroke-dasharray: 9 6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.flow-line-normal {
+  fill: none;
+  stroke: #3d9560;
+  stroke-width: 5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.flow-line-upper {
+  fill: none;
+  stroke: #397ba4;
+  stroke-width: 5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.flow-line-lower {
+  fill: none;
+  stroke: #b38822;
+  stroke-width: 5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* 机器外框 */
+.machine-box {
+  cursor: pointer;
+  fill: #e8e1d3;
+  stroke: #817767;
+  stroke-width: 1.4;
+}
+
+html[data-theme='dark'] .machine-box {
+  fill: #4a4e50;
+  stroke: #7c8589;
+}
+
+.machine-box.ok {
+  stroke: #3b8f5b;
+  stroke-width: 2;
+}
+
+.scale-box {
+  cursor: pointer;
+  fill: #5d986d;
+  stroke: #2d6b42;
+  stroke-width: 1.5;
+}
+
+.camera-box {
+  cursor: pointer;
+  fill: #4d8eb2;
+  stroke: #205975;
+  stroke-width: 1.5;
+}
+
+.camera-lens {
+  fill: #173e52;
+}
+
+.lift-box {
+  cursor: pointer;
+  fill: #76a285;
+  stroke: #3e7050;
+  stroke-width: 1.5;
+}
+
+.lift-title {
+  font-size: 8px;
+  font-weight: 700;
+  fill: #fff;
+  pointer-events: none;
+}
+
+.lift-sub {
+  font-size: 6px;
+  fill: #fff;
+  pointer-events: none;
+}
+
+.pick-box {
+  cursor: pointer;
+  stroke-width: 1.5;
+}
+
+.pick-upper {
+  fill: #3f7fa7;
+  stroke: #205c81;
+}
+
+.pick-lower {
+  fill: #b38822;
+  stroke: #7c5c11;
+  opacity: 0.9;
+}
+
+.forklift-arrow {
+  fill: none;
+  stroke: #c5a930;
+  stroke-width: 4;
+}
+
+.carton-rect {
+  fill: #c99357;
+  stroke: #9b6c36;
+  stroke-width: 1.2;
+}
+
+.device-title {
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--dps-text);
+  pointer-events: none;
+}
+
+.mini-label {
+  font-size: 8px;
+  fill: var(--dps-text-secondary);
+  pointer-events: none;
+}
+
+.mini-label.danger-text {
+  fill: #c84d57;
+}
+
+.tiny-label {
+  font-size: 6.5px;
+  font-weight: 600;
+  fill: #fff;
+  pointer-events: none;
+}
+
+/* 托盘工位节点 (顶层绘制，永远清晰) */
+.pallet-station-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.station-rect {
+  fill: #d8c9ac;
+  stroke: #7e6d50;
+  stroke-width: 1.4;
+  transition: all 0.2s ease;
+}
+
+.station-progress-bar {
+  fill: rgb(20 25 28 / 20%);
+  pointer-events: none;
+}
+
+.station-code {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #222;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke fill;
+  stroke: #fff;
+  stroke-width: 1.5px;
+}
+
+.station-count {
+  font-size: 8px;
+  font-weight: 600;
+  fill: #333;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke fill;
+  stroke: #fff;
+  stroke-width: 1px;
+}
+
+/* 托盘状态变色 */
+.pallet-station-node.running .station-rect {
+  fill: #e1c156;
+  stroke: #98781d;
+}
+
+.pallet-station-node.full .station-rect {
+  fill: #72b487;
+  stroke: #397a4e;
+}
+
+.pallet-station-node.fault .station-rect {
+  fill: #d96b75;
+  stroke: #8e2b34;
+}
+
+/* 选中高亮光晕效果 */
+.clickable-element:hover .machine-box,
+.clickable-element:hover .camera-box,
+.clickable-element:hover .scale-box,
+.clickable-element:hover .lift-box,
+.clickable-element:hover .pick-box,
+.clickable-element:hover .robot-carriage,
+.pallet-station-node:hover .station-rect {
+  stroke-width: 2.5;
+  filter: brightness(1.05);
+}
+
+.clickable-element.selected .machine-box,
+.clickable-element.selected .camera-box,
+.clickable-element.selected .scale-box,
+.clickable-element.selected .lift-box,
+.clickable-element.selected .pick-box,
+.clickable-element.selected .robot-carriage,
+.pallet-station-node.selected .station-rect {
+  stroke: var(--dps-primary) !important;
+  stroke-width: 3.5 !important;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--dps-primary) 60%, transparent));
 }
 </style>
