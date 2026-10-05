@@ -30,7 +30,9 @@ const sbom = {
 
 await mkdir('artifacts', { recursive: true })
 await writeFile('artifacts/sbom.cdx.json', `${JSON.stringify(sbom, null, 2)}\n`)
-execFileSync('pnpm', ['licenses', 'list', '--json'], {
+const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
+execFileSync(pnpmCmd, ['licenses', 'list', '--json'], {
+  shell: process.platform === 'win32',
   stdio: [
     'ignore',
     await import('node:fs').then((m) => m.openSync('artifacts/licenses.json', 'w')),
