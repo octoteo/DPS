@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
 import type { PalletStation, PalletCycle } from '@/contracts/production'
+import type { Pallet } from '@/contracts/domain'
 import PlantLayoutView from '@/modules/plant-layout/PlantLayoutView.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
@@ -14,6 +15,31 @@ vi.mock('vue-router', () => ({
     push: mockPush,
   }),
 }))
+
+function createMockPallets(count = 20): Pallet[] {
+  const result: Pallet[] = []
+  for (let i = 1; i <= count; i++) {
+    const isA = i <= 10
+    const code = isA ? `A${String(i).padStart(2, '0')}` : `B${String(i - 10).padStart(2, '0')}`
+    result.push({
+      id: `pal-${String(i)}`,
+      version: 1,
+      code,
+      name: `${code}号标准托盘`,
+      area: isA ? 'A区' : 'B区',
+      status: 'Active',
+      dimensionsMm: { length: 1200, width: 1000, height: 150 },
+      lengthMm: 1200,
+      widthMm: 1000,
+      heightMm: 150,
+      maxLoadKg: 1500,
+      notes: null,
+      createdAt: '2026-10-05T00:00:00Z',
+      updatedAt: '2026-10-05T08:00:00Z',
+    })
+  }
+  return result
+}
 
 function createMockStations(): PalletStation[] {
   const result: PalletStation[] = []
@@ -64,6 +90,7 @@ function createMockStations(): PalletStation[] {
 describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
   let pinia: ReturnType<typeof createPinia>
   let mockPalletStationsQuery: ReturnType<typeof vi.fn>
+  let mockPalletsQuery: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     pinia = createPinia()
@@ -74,9 +101,15 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     runtime.snapshot = makeSnapshot()
 
     mockPalletStationsQuery = vi.fn().mockResolvedValue(createMockStations())
+    mockPalletsQuery = vi.fn().mockResolvedValue({
+      items: createMockPallets(20),
+      page: 1,
+      pageSize: 100,
+      total: 20,
+    })
   })
 
-  function createWrapper() {
+  function createWrapper(serviceOverrides: Partial<AppServices['query']> = {}) {
     return mount(PlantLayoutView, {
       global: {
         plugins: [pinia],
@@ -84,6 +117,8 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
           [appServicesKey as symbol]: {
             query: {
               palletStations: mockPalletStationsQuery,
+              pallets: mockPalletsQuery,
+              ...serviceOverrides,
             },
           } as unknown as AppServices,
         },
@@ -233,4 +268,132 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
 
     expect(wrapper.find('svg.plant-svg').exists()).toBe(true)
   })
+
+  it('6. 解决问题 1: 新增托盘 A11 / A_01 严禁推算串用 P11 运行态，未分配时明确呈现为未分配工位', async () => {
+    // 构造包含 A11 的主数据：A11 属于新增托盘，未绑定任何物理工位
+    const customPallets = createMockPallets(10) // A01..A10
+    customPallets.push({
+      id: 'pal-a11',
+      version: 1,
+      code: 'A11',
+      name: '机动测试托盘A11',
+      area: 'A区',
+      status: 'Active',
+      dimensionsMm: { length: 1200, width: 1000, height: 150 },
+      lengthMm: 1200,
+      widthMm: 1000,
+      heightMm: 150,
+      maxLoadKg: 1500,
+      notes: null,
+      createdAt: '2026-10-05T00:00:00Z',
+      updatedAt: '2026-10-05T08:00:00Z',
+    })
+
+    mockPalletsQuery.mockResolvedValueOnce({
+      items: customPallets,
+      page: 1,
+      pageSize: 100,
+      total: 11,
+    })
+
+    const wrapper = createWrapper()
+    await flushPromises()
+
+    // 查找 A11 节点
+    const palletNodes = wrapper.findAll('.pallet-station-node')
+    expect(palletNodes.length).toBe(11)
+
+    const a11Node = palletNodes[10]
+    expect(a11Node?.text()).toContain('A11')
+
+    // 点击 A11 查看右侧详情面板
+    await a11Node?.trigger('click')
+    const detailPanel = wrapper.find('.layout-detail')
+
+    // 严禁串用 P11 的配方或码垛计数
+    expect(detailPanel.text()).toContain('未分配工位')
+    expect(detailPanel.text()).toContain('0 箱')
+    expect(detailPanel.text()).not.toContain('托盘工位 P11')
+    expect(detailPanel.text()).not.toContain('标准饮料箱配方')
+  })
+
+  it('7. 解决问题 2: 工位查询失败时保留现有快照并呈现明确告警，绝不伪造空闲数据', async () => {
+    const errorQuery = vi.fn().mockRejectedValue(new Error('网络超时或数据库断开'))
+    const wrapper = createWrapper({ palletStations: errorQuery })
+    await flushPromises()
+
+    // 验证错误提示真实渲染
+    const alertBox = wrapper.find('.legend-error')
+    expect(alertBox.exists()).toBe(true)
+    expect(alertBox.text()).toContain('工位实时状态查询失败，界面保留当前运行快照')
+
+    // 绝不虚构 20 个空闲就绪数据，保留合法空或既有投影
+    expect(wrapper.text()).not.toContain('自动填充 20 个模拟托盘')
+  })
+
+  it('8. 解决问题 7: 托盘主数据超过 100 条时自动循环分页获取，避免静默遗漏', async () => {
+    // 模拟总数 105 条，需要两次分页获取
+    const firstPageItems = createMockPallets(100)
+    const secondPageItems: Pallet[] = [
+      {
+        id: 'pal-101',
+        version: 1,
+        code: 'C01',
+        name: '扩展托盘C01',
+        area: 'C区',
+        status: 'Active',
+        dimensionsMm: null,
+        lengthMm: null,
+        widthMm: null,
+        heightMm: null,
+        maxLoadKg: null,
+        notes: null,
+        createdAt: '2026-10-05T00:00:00Z',
+        updatedAt: '2026-10-05T08:00:00Z',
+      },
+    ]
+
+    mockPalletsQuery
+      .mockResolvedValueOnce({
+        items: firstPageItems,
+        page: 1,
+        pageSize: 100,
+        total: 101,
+      })
+      .mockResolvedValueOnce({
+        items: secondPageItems,
+        page: 2,
+        pageSize: 100,
+        total: 101,
+      })
+
+    const wrapper = createWrapper()
+    await flushPromises()
+
+    // 验证发起了 2 次分页调用
+    expect(mockPalletsQuery).toHaveBeenCalledTimes(2)
+    expect(mockPalletsQuery).toHaveBeenNthCalledWith(1, { page: 1, pageSize: 100 })
+    expect(mockPalletsQuery).toHaveBeenNthCalledWith(2, { page: 2, pageSize: 100 })
+
+    // 验证第 101 个托盘 C01 成功加载并渲染
+    const c01Node = wrapper.findAll('.pallet-station-node').find((node) => node.text().includes('C01'))
+    expect(c01Node).toBeDefined()
+  })
+
+  it('9. 解决问题 3: 托盘详情面板完整包含规格、最大载重、工位与区域字段', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+
+    // 点击 A01 托盘
+    const a01Node = wrapper.findAll('.pallet-station-node')[0]
+    await a01Node?.trigger('click')
+
+    const detailPanel = wrapper.find('.layout-detail')
+    // 验证面板要求的所有字段全部就绪
+    expect(detailPanel.text()).toContain('1200 × 1000 × 150 mm') // dimensions
+    expect(detailPanel.text()).toContain('1500 kg') // maxLoad
+    expect(detailPanel.text()).toContain('P01') // stationId
+    expect(detailPanel.text()).toContain('A区') // zone
+  })
 })
+

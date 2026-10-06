@@ -87,8 +87,8 @@ export interface DynamicPalletItem {
   maxLoadKg: number | null // 最大载重 kg
   notes: string | null // 备注信息
   // 生产运行态数据
-  stationId: string // 关联工位 ID
-  state: string // 运行状态 (Empty, Active, Full, Blocked 等)
+  stationId: string | null // 关联物理工位 ID (如 P01..P20，未绑定为 null)
+  state: string // 运行状态 (Empty, Active, Full, Blocked, Unconfigured 等)
   placedCount: number // 当前已码放箱数
   targetCount: number // 目标箱数
   layer: number // 当前层数
@@ -101,15 +101,83 @@ export interface DynamicPalletItem {
 }
 
 /**
+ * 格式化托盘详情面板数据 (供 2D 与 3D 统一消费，杜绝字段不一致)
+ */
+export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObjectPayload {
+  const isRunning = item.state === 'Active' || item.state === '码垛中' || item.state === 'Stacking'
+  const isFull = item.state === 'Full' || item.state === '满托待取'
+  const isFault = item.state === 'Blocked' || item.state === 'Faulted' || item.state === '故障'
+
+  let tone: 'success' | 'warning' | 'danger' | 'info' = 'info'
+  let stateText = '空闲就绪'
+
+  if (isFault) {
+    tone = 'danger'
+    stateText = '故障'
+  } else if (isFull) {
+    tone = 'success'
+    stateText = '满托待取'
+  } else if (isRunning) {
+    tone = 'warning'
+    stateText = '码垛中'
+  } else if (!item.stationId || item.state === 'Offline' || item.state === 'Unconfigured') {
+    stateText = '未分配工位'
+  }
+
+  const dimensions =
+    item.lengthMm && item.widthMm && item.heightMm
+      ? `${String(item.lengthMm)} × ${String(item.widthMm)} × ${String(item.heightMm)} mm`
+      : '未配置规格'
+  const maxLoad = item.maxLoadKg ? `${String(item.maxLoadKg)} kg` : '未配置载重'
+
+  const zone =
+    item.area.includes('A') || item.code.startsWith('A')
+      ? 'A区 (上排 / 服务机器人: Robot 1)'
+      : item.area.includes('B') || item.code.startsWith('B')
+      ? 'B区 (下排 / 服务机器人: Robot 2)'
+      : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
+
+  const stationLabel = item.stationId
+    ? `托盘工位 ${item.stationId}${item.name ? ` (${item.name})` : ` (${item.code})`}`
+    : `${item.name || item.code} (未分配工位)`
+
+  return {
+    id: item.code,
+    kind: 'station',
+    label: stationLabel,
+    stateTone: tone,
+    stateText,
+    data: {
+      code: item.code,
+      stationId: item.stationId || '未分配工位',
+      name: item.name,
+      area: item.area,
+      status: item.status,
+      dimensions,
+      maxLoad,
+      placedCount: item.placedCount,
+      targetCount: item.targetCount,
+      layer: item.layer,
+      recipeCode: item.recipeCode,
+      recipeName: item.recipeName,
+      batchId: item.batchId,
+      zone,
+    },
+  }
+}
+
+/**
  * 计算动态托盘在 2D CAD 与 3D 物理空间中的自适应排布坐标
  * @param code 托盘编码 (如 A01, B02, C01 等)
  * @param area 所属区域 (A / B / 人工 / 其他)
- * @param index 区域内序号或全局索引 (0-based)
+ * @param index 区域内序号 (0-based)
+ * @param globalExtensionIndex 全局扩展区序号，用于彻底杜绝多个不同扩展区首项重叠 (0-based)
  */
 export function calculatePalletSpatialLayout(
   code: string,
   area: string,
   index: number,
+  globalExtensionIndex = 0,
 ): { geom2d: RectBounds; world3d: { x: number; y: number; z: number } } {
   const normArea = (area || '').toUpperCase().trim()
   const normCode = (code || '').toUpperCase().trim()
@@ -119,14 +187,14 @@ export function calculatePalletSpatialLayout(
   const isAreaA =
     normArea === 'A' ||
     normArea === 'A区' ||
-    normCode.startsWith('A') ||
+    (normCode.startsWith('A') && !normCode.startsWith('A_')) ||
     (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) <= 10)
 
   // 判断是否属于 B区 (下排 / Robot 2 服务域)
   const isAreaB =
     normArea === 'B' ||
     normArea === 'B区' ||
-    normCode.startsWith('B') ||
+    (normCode.startsWith('B') && !normCode.startsWith('B_')) ||
     (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) > 10)
 
   if (isAreaA) {
@@ -153,14 +221,14 @@ export function calculatePalletSpatialLayout(
     }
   }
 
-  // 属于其他扩展区域 (如预留的人工码垛区、C区扩展区)
-  // 2D 放置在人工码垛区域 (x = 1558, y = 107) 内按网格排布
-  const extCol = index % 4
-  const extRow = Math.floor(index / 4)
+  // 属于其他扩展区域 (如预留的人工码垛区、C区、D区扩展区)
+  // 采用全局扩展序号排布，彻底消除不同区域首个托盘重叠穿模
+  const extCol = globalExtensionIndex % 4
+  const extRow = Math.floor(globalExtensionIndex / 4)
   const x2d = 1570 + extCol * 95
   const y2d = 120 + extRow * 90
   // 3D 放置在右翼扩展通道 (x = 11.8)
-  const z3d = -16 + index * 4.2
+  const z3d = -16 + globalExtensionIndex * 4.2
   return {
     geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
     world3d: { x: 11.8, y: 0.05, z: z3d },

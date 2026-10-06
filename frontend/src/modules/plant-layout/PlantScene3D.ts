@@ -51,6 +51,7 @@ export interface DynamicPallet3D {
   recipeName?: string | null | undefined
   batchId?: string | null | undefined
   worldPosition?: [number, number, number] | undefined
+  detailPayload?: SelectedObjectPayload | undefined
 }
 
 interface PalletNodeEntry {
@@ -647,20 +648,30 @@ export class PlantScene3D {
       activeIds.add(id)
 
       let entry = this.palletNodeMap.get(id)
+      let pos: [number, number, number] = p.worldPosition || [0, 0.05, 0]
+      if (!p.worldPosition) {
+        const normArea = (p.area || '').toUpperCase().trim()
+        const normCode = (p.code || id).toUpperCase().trim()
+        const isLeft = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
+        const col = i % 10
+        const x = isLeft ? -6.4 : 6.4
+        const z = -18 + col * 4
+        pos = [x, 0.05, z]
+      }
+
+      const dimensions =
+        p.lengthMm && p.widthMm && p.heightMm
+          ? `${String(p.lengthMm)} × ${String(p.widthMm)} × ${String(p.heightMm)} mm`
+          : '未配置规格'
+      const maxLoad = p.maxLoadKg ? `${String(p.maxLoadKg)} kg` : '未配置载重'
+      const stationId = (p.detailPayload?.data?.stationId as string) || p.code
+      const zone = (p.detailPayload?.data?.zone as string) || (p.area ? `${p.area}区` : '未分配')
+
       if (!entry) {
-        // 动态新增托盘：计算空间位置
-        let pos: [number, number, number] = p.worldPosition || [0, 0.05, 0]
-        if (!p.worldPosition) {
-          const normArea = (p.area || '').toUpperCase().trim()
-          const normCode = (p.code || id).toUpperCase().trim()
-          const isLeft = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
-          const col = isLeft ? (i % 10) : (i % 10)
-          const x = isLeft ? -6.4 : 6.4
-          const z = -18 + col * 4
-          pos = [x, 0.05, z]
-        }
-        entry = this.createPalletNode(id, p.name || `托盘 ${p.code}`, pos, {
+        // 动态新增托盘节点
+        entry = this.createPalletNode(id, p.detailPayload?.label || p.name || `托盘 ${p.code}`, pos, {
           code: p.code,
+          stationId,
           name: p.name,
           area: p.area,
           lengthMm: p.lengthMm,
@@ -668,46 +679,86 @@ export class PlantScene3D {
           heightMm: p.heightMm,
           maxLoadKg: p.maxLoadKg,
           status: p.status,
+          dimensions,
+          maxLoad,
+          zone,
+          placedCount: p.placedCount,
+          targetCount: p.targetCount ?? 30,
+          layer: p.layer,
+          recipeCode: p.recipeCode,
+          recipeName: p.recipeName,
+          batchId: p.batchId,
         })
+      } else {
+        // 已有托盘节点：同步更新物理空间位置，防止列表排序或增删导致位置错位
+        const [x, y, z] = pos
+        entry.stationMesh.position.set(x, y, z)
+        for (let sIdx = 0; sIdx < entry.slats.length; sIdx++) {
+          const zz = sIdx === 0 ? -1.15 : sIdx === 1 ? 0 : 1.15
+          entry.slats[sIdx]?.position.set(x, 0.25, z + zz)
+        }
+        for (let bIdx = 0; bIdx < entry.bases.length; bIdx++) {
+          const xx = bIdx === 0 ? -1.15 : bIdx === 1 ? 0 : 1.15
+          entry.bases[bIdx]?.position.set(x + xx, 0.1, z)
+        }
+        entry.boxGroup.position.set(x, 0, z)
       }
 
-      // 更新状态颜色
+      // 更新状态颜色与详情载荷
       const isRunning = p.state === 'Active' || p.state === '码垛中' || p.state === 'Stacking'
       const isFull = p.state === 'Full' || p.state === '满托待取'
       const isFault = p.state === 'Blocked' || p.state === 'Faulted' || p.state === '故障'
 
       const item = this.objectMap.get(`STATION-${id}`)
       if (item) {
+        let tone: 'success' | 'warning' | 'danger' | 'info' = 'info'
+        let stateText = '空闲就绪'
         if (isFault) {
           item.mesh.material = M.red
-          item.payload.stateTone = 'danger'
-          item.payload.stateText = '故障'
+          tone = 'danger'
+          stateText = '故障'
         } else if (isFull) {
           item.mesh.material = M.green
-          item.payload.stateTone = 'success'
-          item.payload.stateText = '满托待取'
+          tone = 'success'
+          stateText = '满托待取'
         } else if (isRunning) {
           item.mesh.material = M.gold
-          item.payload.stateTone = 'warning'
-          item.payload.stateText = '码垛中'
+          tone = 'warning'
+          stateText = '码垛中'
         } else {
           item.mesh.material = M.wood
-          item.payload.stateTone = 'info'
-          item.payload.stateText = '空闲就绪'
+          tone = 'info'
+          stateText = p.detailPayload?.stateText || '空闲就绪'
         }
-        item.payload.data = {
-          ...item.payload.data,
-          placedCount: p.placedCount,
-          targetCount: p.targetCount,
-          layer: p.layer,
-          recipeCode: p.recipeCode,
-          recipeName: p.recipeName,
-          batchId: p.batchId,
-          lengthMm: p.lengthMm,
-          widthMm: p.widthMm,
-          heightMm: p.heightMm,
-          maxLoadKg: p.maxLoadKg,
-          status: p.status,
+
+        if (p.detailPayload) {
+          // 直接采用 2D/3D 共享统一格式化载荷，彻底解决字段缺失问题
+          item.payload = {
+            ...p.detailPayload,
+            stateTone: tone,
+            stateText,
+          }
+        } else {
+          item.payload.label = p.name ? `${p.name} (${p.code})` : `托盘 ${p.code}`
+          item.payload.stateTone = tone
+          item.payload.stateText = stateText
+          item.payload.data = {
+            ...item.payload.data,
+            code: p.code,
+            stationId,
+            name: p.name,
+            area: p.area,
+            status: p.status,
+            dimensions,
+            maxLoad,
+            zone,
+            placedCount: p.placedCount,
+            targetCount: p.targetCount ?? 30,
+            layer: p.layer,
+            recipeCode: p.recipeCode,
+            recipeName: p.recipeName,
+            batchId: p.batchId,
+          }
         }
       }
 

@@ -22,6 +22,7 @@ import type { PalletStation } from '@/contracts/production'
 import {
   FOCUS_VIEWBOX,
   calculatePalletSpatialLayout,
+  formatPalletDetailPayload,
   type DynamicPalletItem,
   type FocusZone,
   type SelectedObjectPayload,
@@ -62,7 +63,7 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
   const pList = masterPallets.value
   const sList = stations.value
 
-  // 若基础资料有数据，以基础资料为主驱动
+  // 1. 若基础资料有数据，以基础资料为主驱动
   if (pList.length > 0) {
     // 排序：A区在前、B区其次、其他在后，同区按编码排序
     const sorted = [...pList].sort((a, b) => {
@@ -73,29 +74,39 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
     })
 
     const areaCounter: Record<string, number> = {}
+    let globalExtensionIndex = 0
 
     return sorted.map((p) => {
       const normArea = (p.area || '').toUpperCase().trim() || 'A'
       const idxInArea = areaCounter[normArea] ?? 0
       areaCounter[normArea] = idxInArea + 1
 
-      // 尝试匹配运行态工位 (匹配 code，或者映射 A01->P01, B01->P11)
-      const pCodeUpper = p.code.toUpperCase()
-      let st = sList.find((s) => s.palletStationId.toUpperCase() === pCodeUpper)
+      // 精确工位映射：严禁随意正则剥离数字推算，彻底消除运行态串用 [P1]
+      const pCodeUpper = p.code.toUpperCase().trim()
+      let st: PalletStation | undefined
+
+      // A. 首先尝试严格匹配工位标识 (palletStationId === code)
+      st = sList.find((s) => s.palletStationId.toUpperCase() === pCodeUpper)
+
+      // B. 仅对系统预置的标准 A01~A10 / B01~B10 进行物理工位映射 (P01~P20)
       if (!st) {
-        let fallbackNum = 0
-        if (pCodeUpper.startsWith('A')) {
-          fallbackNum = Number(pCodeUpper.replace(/\D/g, '')) || 0
-        } else if (pCodeUpper.startsWith('B')) {
-          fallbackNum = (Number(pCodeUpper.replace(/\D/g, '')) || 0) + 10
-        }
-        if (fallbackNum > 0) {
-          const fallbackId = `P${String(fallbackNum).padStart(2, '0')}`
-          st = sList.find((s) => s.palletStationId.toUpperCase() === fallbackId)
+        const matchA = /^A(0[1-9]|10)$/.exec(pCodeUpper)
+        const matchB = /^B(0[1-9]|10)$/.exec(pCodeUpper)
+        if (matchA && matchA[1]) {
+          const num = Number(matchA[1])
+          const stationId = `P${String(num).padStart(2, '0')}`
+          st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
+        } else if (matchB && matchB[1]) {
+          const num = Number(matchB[1]) + 10
+          const stationId = `P${String(num).padStart(2, '0')}`
+          st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
         }
       }
 
-      const spatial = calculatePalletSpatialLayout(p.code, p.area, idxInArea)
+      // 计算空间位置：若非 A/B 区则使用全局扩展索引，防止多区域首项重叠 [P2]
+      const isFixedArea = normArea === 'A' || normArea === 'A区' || normArea === 'B' || normArea === 'B区'
+      const extIdx = isFixedArea ? 0 : globalExtensionIndex++
+      const spatial = calculatePalletSpatialLayout(p.code, p.area, idxInArea, extIdx)
 
       return {
         id: p.code,
@@ -108,8 +119,8 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
         heightMm: p.heightMm,
         maxLoadKg: p.maxLoadKg,
         notes: p.notes,
-        stationId: st?.palletStationId || p.code,
-        state: st?.state || 'Idle',
+        stationId: st ? st.palletStationId : null,
+        state: st ? st.state : 'Unconfigured',
         placedCount: st?.currentCycle?.totalPlacedCount ?? 0,
         targetCount: 30,
         layer: st?.currentCycle?.currentLayer ?? 1,
@@ -122,37 +133,39 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
     })
   }
 
-  // 容错降级：若基础资料尚未拉取，按标准 20 托盘基线生成
-  return Array.from({ length: 20 }, (_, idx) => {
-    const isA = idx < 10
-    const code = isA ? `A${String(idx + 1).padStart(2, '0')}` : `B${String(idx - 9).padStart(2, '0')}`
-    const stationId = `P${String(idx + 1).padStart(2, '0')}`
-    const st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
-    const spatial = calculatePalletSpatialLayout(code, isA ? 'A' : 'B', idx % 10)
+  // 2. 基础资料为空但有实时工位数据：真实呈现工位投影，严禁捏造虚假尺寸和载重 [P1]
+  if (sList.length > 0) {
+    return sList.map((st, idx) => {
+      const isTop = idx < 10
+      const code = st.palletStationId
+      const spatial = calculatePalletSpatialLayout(code, isTop ? 'A' : 'B', idx % 10, 0)
+      return {
+        id: code,
+        code,
+        name: `物理工位 ${code}`,
+        area: isTop ? 'A区' : 'B区',
+        status: 'Unconfigured',
+        lengthMm: null,
+        widthMm: null,
+        heightMm: null,
+        maxLoadKg: null,
+        notes: null,
+        stationId: st.palletStationId,
+        state: st.state,
+        placedCount: st.currentCycle?.totalPlacedCount ?? 0,
+        targetCount: 30,
+        layer: st.currentCycle?.currentLayer ?? 1,
+        recipeCode: st.currentCycle?.recipe.recipeCode || null,
+        recipeName: st.currentCycle?.recipe.recipeName || null,
+        batchId: st.currentCycle?.batchId || null,
+        geom2d: spatial.geom2d,
+        world3d: spatial.world3d,
+      }
+    })
+  }
 
-    return {
-      id: code,
-      code,
-      name: isA ? `A区${String(idx + 1).padStart(2, '0')}号托盘` : `B区${String(idx - 9).padStart(2, '0')}号托盘`,
-      area: isA ? 'A区' : 'B区',
-      status: 'Active',
-      lengthMm: 1200,
-      widthMm: 1000,
-      heightMm: 150,
-      maxLoadKg: 1000,
-      notes: null,
-      stationId,
-      state: st?.state || 'Idle',
-      placedCount: st?.currentCycle?.totalPlacedCount ?? 0,
-      targetCount: 30,
-      layer: st?.currentCycle?.currentLayer ?? 1,
-      recipeCode: st?.currentCycle?.recipe.recipeCode || null,
-      recipeName: st?.currentCycle?.recipe.recipeName || null,
-      batchId: st?.currentCycle?.batchId || null,
-      geom2d: spatial.geom2d,
-      world3d: spatial.world3d,
-    }
-  })
+  // 3. 基础资料与工位数据均为空：返回空列表，真实反映系统未配置 [P1]
+  return []
 })
 
 function getStationStateClass(state: string): string {
@@ -174,56 +187,7 @@ function getStationStateClass(state: string): string {
 }
 
 function selectStation(st: DynamicPalletItem) {
-  const isRunning = st.state === 'Active' || st.state === '码垛中' || st.state === 'Stacking'
-  const isFull = st.state === 'Full' || st.state === '满托待取'
-  const isFault = st.state === 'Blocked' || st.state === 'Faulted' || st.state === '故障'
-
-  let tone: 'success' | 'warning' | 'danger' | 'info' = 'info'
-  let stateText = '空闲就绪'
-
-  if (isFault) {
-    tone = 'danger'
-    stateText = '故障'
-  } else if (isFull) {
-    tone = 'success'
-    stateText = '满托待取'
-  } else if (isRunning) {
-    tone = 'warning'
-    stateText = '码垛中'
-  }
-
-  selectedObject.value = {
-    id: st.code,
-    kind: 'station',
-    label: `托盘工位 ${st.stationId}${st.name ? ` (${st.name})` : ` (${st.code})`}`,
-    stateTone: tone,
-    stateText,
-    data: {
-      code: st.code,
-      stationId: st.stationId,
-      name: st.name,
-      area: st.area,
-      status: st.status,
-      dimensions:
-        st.lengthMm && st.widthMm && st.heightMm
-          ? `${String(st.lengthMm)} × ${String(st.widthMm)} × ${String(st.heightMm)} mm`
-          : '未配置规格',
-      maxLoad: st.maxLoadKg ? `${String(st.maxLoadKg)} kg` : '未配置载重',
-      placedCount: st.placedCount,
-      targetCount: st.targetCount,
-      layer: st.layer,
-      recipeCode: st.recipeCode,
-      recipeName: st.recipeName,
-      batchId: st.batchId,
-      zone:
-        st.area.includes('A') || st.code.startsWith('A')
-          ? 'A区 (上排 / 服务机器人: Robot 1)'
-          : st.area.includes('B') || st.code.startsWith('B')
-          ? 'B区 (下排 / 服务机器人: Robot 2)'
-          : `${st.area} 扩展区`,
-    },
-  }
-
+  selectedObject.value = formatPalletDetailPayload(st)
   if (layoutMode.value === '3d') {
     scene3d?.focusObject(`STATION-${st.code}`)
   }
@@ -369,6 +333,7 @@ function sync3DStations() {
     recipeName: st.recipeName,
     batchId: st.batchId,
     worldPosition: [st.world3d.x, st.world3d.y, st.world3d.z],
+    detailPayload: formatPalletDetailPayload(st),
   }))
   scene3d.updatePallets(palletPayloads)
 }
@@ -407,11 +372,33 @@ watch(
   () => void loadStations(),
 )
 
+// 监听活动命令终态：当托盘保存或删除成功时自动刷新布局，形成实时闭环 [P2]
+watch(
+  () => runtime.snapshot?.activeCommands,
+  (cmds) => {
+    const palletCmd = cmds?.find(
+      (c) =>
+        (c.commandType === 'Pallet.Save' || c.commandType === 'Pallet.Delete') &&
+        (c.state === 'Completed' || c.state === 'Failed' || c.state === 'Rejected'),
+    )
+    if (palletCmd) {
+      void loadStations()
+    }
+  },
+  { deep: true },
+)
+
+function handleWindowFocus() {
+  void loadStations()
+}
+
 onMounted(() => {
+  window.addEventListener('focus', handleWindowFocus)
   void loadStations()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', handleWindowFocus)
   requestGeneration += 1
   scene3d?.destroy()
   scene3d = null
@@ -420,30 +407,46 @@ onBeforeUnmount(() => {
 async function loadStations(): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
-  try {
-    const palletsPromise =
-      typeof services.query.pallets === 'function'
-        ? services.query.pallets({ pageSize: 100 }).catch(() => ({ items: [], total: 0 }))
-        : Promise.resolve({ items: [], total: 0 })
-    const stationsPromise =
-      typeof services.query.palletStations === 'function'
-        ? services.query.palletStations().catch(() => [])
-        : Promise.resolve([])
+  const loadErrors: string[] = []
 
-    const [palletResult, projection] = await Promise.all([palletsPromise, stationsPromise])
-    if (generation !== requestGeneration) return
-    masterPallets.value = palletResult.items
-    stations.value = projection
-    error.value = null
+  // 1. 分页获取全部托盘主数据 (解决问题 7: 超过 100 条静默遗漏)
+  if (typeof services.query.pallets === 'function') {
+    try {
+      let allPallets: Pallet[] = []
+      let page = 1
+      const pageSize = 100
+      while (page <= 10) {
+        const res = await services.query.pallets({ page, pageSize })
+        allPallets = allPallets.concat(res.items)
+        if (!res.total || allPallets.length >= res.total || res.items.length === 0) {
+          break
+        }
+        page += 1
+      }
+      if (generation === requestGeneration) {
+        masterPallets.value = allPallets
+      }
+    } catch {
+      loadErrors.push('托盘主数据查询失败，界面保留当前主数据快照')
+    }
+  }
+
+  // 2. 获取产线工位实时运行态 (解决问题 2: 失败不丢弃有效快照)
+  if (typeof services.query.palletStations === 'function') {
+    try {
+      const projection = await services.query.palletStations()
+      if (generation === requestGeneration) {
+        stations.value = projection
+      }
+    } catch {
+      loadErrors.push('工位实时状态查询失败，界面保留当前运行快照')
+    }
+  }
+
+  if (generation === requestGeneration) {
+    loading.value = false
+    error.value = loadErrors.length > 0 ? loadErrors.join('；') : null
     sync3DStations()
-  } catch {
-    if (generation === requestGeneration) {
-      error.value = '托盘数据查询失败，界面保留当前最新状态'
-    }
-  } finally {
-    if (generation === requestGeneration) {
-      loading.value = false
-    }
   }
 }
 
@@ -869,7 +872,7 @@ function navigateTo(path: string) {
             <span><i class="dot-lower" />LOWER 下层</span>
             <span v-if="cadOverlay" class="legend-badge"><b>图纸对照开启</b> · 1973×532 同坐标系</span>
             <span v-if="loading" class="legend-note">状态同步中…</span>
-            <span v-if="error" class="legend-error">{{ error }}</span>
+            <span v-if="error" class="legend-error" role="alert">{{ error }}</span>
           </div>
         </div>
 
