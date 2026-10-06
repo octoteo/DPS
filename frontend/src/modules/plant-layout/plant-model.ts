@@ -41,9 +41,8 @@ export const PLANT_CAD_CONFIG = {
   mainCell: {
     frame: { x: 725, y: 130, w: 796, h: 243 },
     conveyor: { x: 724, y: 236, w: 1005, h: 48 },
-    pick: { x: 1098, y: 240, w: 46, h: 34 },
-    pick1: { x: 1098, y: 240, w: 46, h: 34 },
-    pick2: { x: 1098, y: 240, w: 46, h: 34 },
+    pick1: { x: 758, y: 240, w: 52, h: 36 },
+    pick2: { x: 1130, y: 240, w: 52, h: 36 },
     manual: { x: 1558, y: 107, w: 415, h: 238 },
   },
   pallet: {
@@ -133,9 +132,9 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
 
   const zone =
     item.area.includes('A') || item.code.startsWith('A')
-      ? 'A区 (上排 / 服务机器人: Robot 1)'
+      ? 'A区 (上排 / 服务机器人: Robot 1 · 1号机械手负责二层)'
       : item.area.includes('B') || item.code.startsWith('B')
-      ? 'B区 (下排 / 服务机器人: Robot 2)'
+      ? 'B区 (下排 / 服务机器人: Robot 2 · 2号机械手负责一层)'
       : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
 
   const stationLabel =

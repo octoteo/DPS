@@ -400,5 +400,61 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     expect(detailPanel.text()).not.toContain('物理工位')
     expect(detailPanel.text()).not.toContain('托盘工位 P')
   })
+
+  it('10. 验证双抓取点重构：第1列抓取点1对应二层与1号机，第6列抓取点2对应一层与2号机', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+
+    // 验证 2D SVG 中存在两个独立的抓取点
+    const pick1 = wrapper.find('.pick-box.pick-upper')
+    const pick2 = wrapper.find('.pick-box.pick-lower')
+    expect(pick1.exists()).toBe(true)
+    expect(pick2.exists()).toBe(true)
+
+    // 验证抓取点 1 在第 1 列 (x=758)，抓取点 2 在第 6 列 (x=1130)
+    expect(pick1.attributes('x')).toBe('758')
+    expect(pick2.attributes('x')).toBe('1130')
+
+    // 点击抓取点 1，验证右侧面板呈现二层、1号机械手与 A 区全部托盘
+    await pick1.trigger('click')
+    const detailPanel = wrapper.find('.layout-detail')
+    expect(detailPanel.text()).toContain('抓取点 1')
+    expect(detailPanel.text()).toContain('二层')
+    expect(detailPanel.text()).toContain('码垛机械手 1 号')
+    expect(detailPanel.text()).toContain('A 区全部托盘 (A01~A10)')
+
+    // 点击抓取点 2，验证右侧面板呈现在一层、2号机械手与 B 区全部托盘
+    await pick2.trigger('click')
+    expect(detailPanel.text()).toContain('抓取点 2')
+    expect(detailPanel.text()).toContain('一层')
+    expect(detailPanel.text()).toContain('码垛机械手 2 号')
+    expect(detailPanel.text()).toContain('B 区全部托盘 (B01~B10)')
+  })
+
+  it('11. 验证双码垛机械手职责：1号机负责二层与A区，2号机负责一层与B区', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+
+    // 点击 1号机械手
+    const robotA = wrapper.findAll('.clickable-element').find((el) => el.text().includes('1号机械手'))
+    expect(robotA).toBeDefined()
+    await robotA?.trigger('click')
+
+    const detailPanel = wrapper.find('.layout-detail')
+    expect(detailPanel.text()).toContain('码垛机械手 1 号')
+    expect(detailPanel.text()).toContain('负责二层')
+    expect(detailPanel.text()).toContain('服务 A 区全部托盘')
+    expect(detailPanel.text()).toContain('抓取点 1')
+
+    // 点击 2号机械手
+    const robotB = wrapper.findAll('.clickable-element').find((el) => el.text().includes('2号机械手'))
+    expect(robotB).toBeDefined()
+    await robotB?.trigger('click')
+
+    expect(detailPanel.text()).toContain('码垛机械手 2 号')
+    expect(detailPanel.text()).toContain('负责一层')
+    expect(detailPanel.text()).toContain('服务 B 区全部托盘')
+    expect(detailPanel.text()).toContain('抓取点 2')
+  })
 })
 

@@ -451,43 +451,123 @@ export class PlantScene3D {
         code,
         name: `托盘 ${code}`,
         col,
-        side: isLeft ? 'A区 (服务机器人: Robot 1)' : 'B区 (服务机器人: Robot 2)',
+        side: isLeft ? 'A区 (服务机器人: Robot 1 · 1号机械手负责二层)' : 'B区 (服务机器人: Robot 2 · 2号机械手负责一层)',
       })
     }
 
-    // 8. 机械手取料位 (严格定位于托盘 5 与 6 之间中央中轴，Z = 0)
+    // 8. 机械手取料位：抓取点 1 (第 1 列 · 二层) 与 抓取点 2 (第 6 列 · 一层)
     const pickConfigs = [
-      { id: 'PICK-1', z: 0, label: '机械手取料位（上层输送线）' },
+      {
+        id: 'PICK-1',
+        z: -18,
+        y: 1.35,
+        label: '抓取点 1 (第 1 列 · 二层)',
+        mat: M.blue,
+        boxY: 1.88,
+        tapeY: 2.375,
+        payload: {
+          id: 'PICK-1',
+          code: 'PICK-1',
+          label: '抓取点 1 (二层物流 · 1号机械手)',
+          stateTone: 'info' as const,
+          stateText: '二层取料工位 · 就绪',
+          data: {
+            code: 'PICK-1',
+            level: '二层 (高位物流)',
+            robot: '码垛机械手 1 号 (负责二层)',
+            scope: 'A 区全部托盘 (A01~A10)',
+            position: '第 1 列输送线 (A01/B01 轴线)',
+            calculation: '二层纸箱到位后触发1号机械手抓取计算',
+            task: '托盘 A02 · 第 2 层 / 箱号 5',
+            flow: '二层物流 → 1号机械手抓取码放',
+          },
+        },
+      },
+      {
+        id: 'PICK-2',
+        z: 2,
+        y: 1.05,
+        label: '抓取点 2 (第 6 列 · 一层)',
+        mat: M.gold,
+        boxY: 1.58,
+        tapeY: 2.075,
+        payload: {
+          id: 'PICK-2',
+          code: 'PICK-2',
+          label: '抓取点 2 (一层物流 · 2号机械手)',
+          stateTone: 'warning' as const,
+          stateText: '一层取料工位 · 就绪',
+          data: {
+            code: 'PICK-2',
+            level: '一层 (低位物流)',
+            robot: '码垛机械手 2 号 (负责一层)',
+            scope: 'B 区全部托盘 (B01~B10)',
+            position: '第 6 列输送线 (A06/B06 轴线)',
+            calculation: '一层纸箱到位后触发2号机械手抓取计算',
+            task: '托盘 B03 · 第 1 层 / 箱号 8',
+            flow: '一层物流 → 2号机械手抓取码放',
+          },
+        },
+      },
     ]
+
     pickConfigs.forEach((pc) => {
-      this.addBox(pc.id, 'pick', [0, 1.12, pc.z], [3.25, 0.28, 2.35], M.blue, {
-        id: pc.id,
-        label: pc.label,
-        stateTone: 'success',
-        stateText: '就绪',
-      })
+      this.addBox(pc.id, 'pick', [0, pc.y, pc.z], [3.25, 0.28, 2.35], pc.mat, pc.payload)
+
       const pickBox = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.98, 1.42), M.carton)
-      pickBox.position.set(0, 1.65, pc.z)
+      pickBox.position.set(0, pc.boxY, pc.z)
       this.scene.add(pickBox)
 
       const pickTape = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.018, 1.44), M.cartonTop)
-      pickTape.position.set(0, 2.145, pc.z)
+      pickTape.position.set(0, pc.tapeY, pc.z)
       this.scene.add(pickTape)
     })
 
-    // 9. 双龙门码垛机械手 (亮黄大横梁、电机、小车、精磨立柱、抓手、6 吸盘)
+    // 9. 双龙门码垛机械手 (1号机负责二层/A区，2号机负责一层/B区)
     const robots = [
-      { id: 'ROBOT-A', label: 'Robot 1 (龙门码垛机械手)', z: -8, idx: 0 },
-      { id: 'ROBOT-B', label: 'Robot 2 (龙门码垛机械手)', z: 8, idx: 1 },
+      {
+        id: 'ROBOT-A',
+        label: '码垛机械手 1 号 (负责二层 · A区)',
+        z: -10,
+        idx: 0,
+        payload: {
+          id: 'ROBOT-A',
+          label: '码垛机械手 1 号 (负责二层 · A区)',
+          stateTone: 'info' as const,
+          stateText: '负责二层 · 运行就绪',
+          data: {
+            robot: '码垛机械手 1 号',
+            duty: '负责二层',
+            scope: '服务 A 区全部托盘 (A01~A10)',
+            pickPoint: '抓取点 1 (第 1 列 · 二层)',
+            gripper: '6吸盘真空机械爪',
+          },
+        },
+      },
+      {
+        id: 'ROBOT-B',
+        label: '码垛机械手 2 号 (负责一层 · B区)',
+        z: 8,
+        idx: 1,
+        payload: {
+          id: 'ROBOT-B',
+          label: '码垛机械手 2 号 (负责一层 · B区)',
+          stateTone: 'warning' as const,
+          stateText: '负责一层 · 运行就绪',
+          data: {
+            robot: '码垛机械手 2 号',
+            duty: '负责一层',
+            scope: '服务 B 区全部托盘 (B01~B10)',
+            pickPoint: '抓取点 2 (第 6 列 · 一层)',
+            gripper: '6吸盘真空机械爪',
+          },
+        },
+      },
     ]
+
     robots.forEach((r) => {
       // 跨度 20.1m 黄色行进横梁
-      const beam = this.addBox(r.id, 'robot', [0, 8.15, r.z], [20.1, 0.62, 0.82], M.gold, {
-        id: r.id,
-        label: r.label,
-        stateTone: 'success',
-        stateText: '运行就绪',
-      })
+      const beam = this.addBox(r.id, 'robot', [0, 8.15, r.z], [20.1, 0.62, 0.82], M.gold, r.payload)
 
       // 两端驱动电机
       const motorL = this.addBox(`STRUCTURE-MOTOR-L-${r.id}`, 'zone', [-8.8, 8.38, r.z], [0.85, 0.55, 0.85], M.dark)
@@ -1029,15 +1109,15 @@ export class PlantScene3D {
 
       const t = performance.now() / 1000
 
-      // 1. 双龙门机器人机械臂动态往复运动 (完全对齐 V2.6 运动学逻辑)
+      // 1. 双龙门机器人机械臂动态往复运动 (1号机负责二层/A区，2号机负责一层/B区)
       for (const rn of this.robotNodes) {
         const isRobotA = rn.idx === 0
         const z = isRobotA
-          ? -8 + Math.sin(t * 0.23) * 5
-          : 8 + Math.sin(t * 0.26) * 6
+          ? -10 + Math.sin(t * 0.22) * 6
+          : 6 + Math.sin(t * 0.25) * 6
         const x = isRobotA
-          ? Math.sin(t * 0.36 + 1) * 5.4
-          : Math.sin(t * 0.43) * 5.6
+          ? -3.0 + Math.sin(t * 0.35) * 2.8 // 覆盖 A 区 (-5.8 ~ -0.2)
+          : 3.0 + Math.sin(t * 0.40) * 2.8  // 覆盖 B 区 (+0.2 ~ +5.8)
         const mastY = 5.45 + Math.sin(t * 1.5 + rn.idx) * 0.28
         const gripY = mastY - 2.4
 

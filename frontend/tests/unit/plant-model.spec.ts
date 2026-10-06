@@ -91,7 +91,7 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     expect(data.code).toBe('A01')
     expect(data.dimensions).toBe('1200 × 1000 × 150 mm')
     expect(data.maxLoad).toBe('1500 kg')
-    expect(data.zone).toContain('A区 (上排 / 服务机器人: Robot 1)')
+    expect(data.zone).toContain('A区 (上排 / 服务机器人: Robot 1 · 1号机械手负责二层)')
     expect(data.placedCount).toBe(16)
     expect(data.targetCount).toBe(24)
     expect(data.layer).toBe(2)
