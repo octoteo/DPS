@@ -17,14 +17,16 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { usePreferencesStore } from '@/stores/preferences.store'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import type { Pallet } from '@/contracts/domain'
 import type { PalletStation } from '@/contracts/production'
 import {
   FOCUS_VIEWBOX,
-  getPalletGeometry,
+  calculatePalletSpatialLayout,
+  type DynamicPalletItem,
   type FocusZone,
   type SelectedObjectPayload,
 } from './plant-model'
-import { PlantScene3D, type Station3DState } from './PlantScene3D'
+import { PlantScene3D, type DynamicPallet3D } from './PlantScene3D'
 
 const router = useRouter()
 const services = useServices()
@@ -40,7 +42,8 @@ const cadOverlay = ref(false)
 const selectedObject = ref<SelectedObjectPayload | null>(null)
 const hoveredObject = ref<SelectedObjectPayload | null>(null)
 
-// 托盘实时状态
+// 基础资料主数据与实时工位投影
+const masterPallets = ref<Pallet[]>([])
 const stations = ref<PalletStation[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -54,15 +57,91 @@ const webglAvailable = ref(true)
 // 计算 2D 视口 viewBox
 const viewBox = computed(() => FOCUS_VIEWBOX[focus.value] || FOCUS_VIEWBOX.all)
 
-// 托盘渲染数据 (20 个工位完整投影)
-const layoutStations = computed(() => {
+// 动态托盘综合数据：优先融合基础资料主数据与实时工位投影
+const layoutStations = computed<DynamicPalletItem[]>(() => {
+  const pList = masterPallets.value
+  const sList = stations.value
+
+  // 若基础资料有数据，以基础资料为主驱动
+  if (pList.length > 0) {
+    // 排序：A区在前、B区其次、其他在后，同区按编码排序
+    const sorted = [...pList].sort((a, b) => {
+      const areaA = (a.area || '').toUpperCase()
+      const areaB = (b.area || '').toUpperCase()
+      if (areaA !== areaB) return areaA.localeCompare(areaB)
+      return a.code.localeCompare(b.code)
+    })
+
+    const areaCounter: Record<string, number> = {}
+
+    return sorted.map((p) => {
+      const normArea = (p.area || '').toUpperCase().trim() || 'A'
+      const idxInArea = areaCounter[normArea] ?? 0
+      areaCounter[normArea] = idxInArea + 1
+
+      // 尝试匹配运行态工位 (匹配 code，或者映射 A01->P01, B01->P11)
+      const pCodeUpper = p.code.toUpperCase()
+      let st = sList.find((s) => s.palletStationId.toUpperCase() === pCodeUpper)
+      if (!st) {
+        let fallbackNum = 0
+        if (pCodeUpper.startsWith('A')) {
+          fallbackNum = Number(pCodeUpper.replace(/\D/g, '')) || 0
+        } else if (pCodeUpper.startsWith('B')) {
+          fallbackNum = (Number(pCodeUpper.replace(/\D/g, '')) || 0) + 10
+        }
+        if (fallbackNum > 0) {
+          const fallbackId = `P${String(fallbackNum).padStart(2, '0')}`
+          st = sList.find((s) => s.palletStationId.toUpperCase() === fallbackId)
+        }
+      }
+
+      const spatial = calculatePalletSpatialLayout(p.code, p.area, idxInArea)
+
+      return {
+        id: p.code,
+        code: p.code,
+        name: p.name,
+        area: p.area,
+        status: p.status,
+        lengthMm: p.lengthMm,
+        widthMm: p.widthMm,
+        heightMm: p.heightMm,
+        maxLoadKg: p.maxLoadKg,
+        notes: p.notes,
+        stationId: st?.palletStationId || p.code,
+        state: st?.state || 'Idle',
+        placedCount: st?.currentCycle?.totalPlacedCount ?? 0,
+        targetCount: 30,
+        layer: st?.currentCycle?.currentLayer ?? 1,
+        recipeCode: st?.currentCycle?.recipe.recipeCode || null,
+        recipeName: st?.currentCycle?.recipe.recipeName || null,
+        batchId: st?.currentCycle?.batchId || null,
+        geom2d: spatial.geom2d,
+        world3d: spatial.world3d,
+      }
+    })
+  }
+
+  // 容错降级：若基础资料尚未拉取，按标准 20 托盘基线生成
   return Array.from({ length: 20 }, (_, idx) => {
-    const numId = `P${String(idx + 1).padStart(2, '0')}`
-    const st = stations.value.find((s: PalletStation) => s.palletStationId.toUpperCase() === numId)
+    const isA = idx < 10
+    const code = isA ? `A${String(idx + 1).padStart(2, '0')}` : `B${String(idx - 9).padStart(2, '0')}`
+    const stationId = `P${String(idx + 1).padStart(2, '0')}`
+    const st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
+    const spatial = calculatePalletSpatialLayout(code, isA ? 'A' : 'B', idx % 10)
+
     return {
-      index: idx,
-      numId,
-      stationId: st?.palletStationId || numId,
+      id: code,
+      code,
+      name: isA ? `A区${String(idx + 1).padStart(2, '0')}号托盘` : `B区${String(idx - 9).padStart(2, '0')}号托盘`,
+      area: isA ? 'A区' : 'B区',
+      status: 'Active',
+      lengthMm: 1200,
+      widthMm: 1000,
+      heightMm: 150,
+      maxLoadKg: 1000,
+      notes: null,
+      stationId,
       state: st?.state || 'Idle',
       placedCount: st?.currentCycle?.totalPlacedCount ?? 0,
       targetCount: 30,
@@ -70,13 +149,11 @@ const layoutStations = computed(() => {
       recipeCode: st?.currentCycle?.recipe.recipeCode || null,
       recipeName: st?.currentCycle?.recipe.recipeName || null,
       batchId: st?.currentCycle?.batchId || null,
+      geom2d: spatial.geom2d,
+      world3d: spatial.world3d,
     }
   })
 })
-
-function getStationGeometry(idx: number) {
-  return getPalletGeometry(idx)
-}
 
 function getStationStateClass(state: string): string {
   switch (state) {
@@ -96,7 +173,7 @@ function getStationStateClass(state: string): string {
   }
 }
 
-function selectStation(st: (typeof layoutStations.value)[number]) {
+function selectStation(st: DynamicPalletItem) {
   const isRunning = st.state === 'Active' || st.state === '码垛中' || st.state === 'Stacking'
   const isFull = st.state === 'Full' || st.state === '满托待取'
   const isFault = st.state === 'Blocked' || st.state === 'Faulted' || st.state === '故障'
@@ -116,24 +193,39 @@ function selectStation(st: (typeof layoutStations.value)[number]) {
   }
 
   selectedObject.value = {
-    id: st.numId,
+    id: st.code,
     kind: 'station',
-    label: `托盘工位 ${st.numId}`,
+    label: `托盘工位 ${st.stationId}${st.name ? ` (${st.name})` : ` (${st.code})`}`,
     stateTone: tone,
     stateText,
     data: {
+      code: st.code,
+      stationId: st.stationId,
+      name: st.name,
+      area: st.area,
+      status: st.status,
+      dimensions:
+        st.lengthMm && st.widthMm && st.heightMm
+          ? `${String(st.lengthMm)} × ${String(st.widthMm)} × ${String(st.heightMm)} mm`
+          : '未配置规格',
+      maxLoad: st.maxLoadKg ? `${String(st.maxLoadKg)} kg` : '未配置载重',
       placedCount: st.placedCount,
       targetCount: st.targetCount,
       layer: st.layer,
       recipeCode: st.recipeCode,
       recipeName: st.recipeName,
       batchId: st.batchId,
-      zone: st.index < 10 ? '上排工位 (服务机器人: Robot 1)' : '下排工位 (服务机器人: Robot 2)',
+      zone:
+        st.area.includes('A') || st.code.startsWith('A')
+          ? 'A区 (上排 / 服务机器人: Robot 1)'
+          : st.area.includes('B') || st.code.startsWith('B')
+          ? 'B区 (下排 / 服务机器人: Robot 2)'
+          : `${st.area} 扩展区`,
     },
   }
 
   if (layoutMode.value === '3d') {
-    scene3d?.focusObject(`STATION-${st.numId}`)
+    scene3d?.focusObject(`STATION-${st.code}`)
   }
 }
 
@@ -259,13 +351,26 @@ function init3DScene() {
 
 function sync3DStations() {
   if (!scene3d) return
-  const stationPayloads: Station3DState[] = layoutStations.value.map((st) => ({
-    id: st.numId,
+  const palletPayloads: DynamicPallet3D[] = layoutStations.value.map((st) => ({
+    id: st.code,
+    code: st.code,
+    name: st.name,
+    area: st.area,
+    lengthMm: st.lengthMm,
+    widthMm: st.widthMm,
+    heightMm: st.heightMm,
+    maxLoadKg: st.maxLoadKg,
+    status: st.status,
     state: st.state,
     placedCount: st.placedCount,
     layer: st.layer,
+    targetCount: st.targetCount,
+    recipeCode: st.recipeCode,
+    recipeName: st.recipeName,
+    batchId: st.batchId,
+    worldPosition: [st.world3d.x, st.world3d.y, st.world3d.z],
   }))
-  scene3d.updateStations(stationPayloads)
+  scene3d.updatePallets(palletPayloads)
 }
 
 function switchView3D(preset: 'default' | 'top' | 'front' | 'side' | 'reset') {
@@ -316,14 +421,24 @@ async function loadStations(): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
   try {
-    const projection = await services.query.palletStations()
+    const palletsPromise =
+      typeof services.query.pallets === 'function'
+        ? services.query.pallets({ pageSize: 100 }).catch(() => ({ items: [], total: 0 }))
+        : Promise.resolve({ items: [], total: 0 })
+    const stationsPromise =
+      typeof services.query.palletStations === 'function'
+        ? services.query.palletStations().catch(() => [])
+        : Promise.resolve([])
+
+    const [palletResult, projection] = await Promise.all([palletsPromise, stationsPromise])
     if (generation !== requestGeneration) return
+    masterPallets.value = palletResult.items
     stations.value = projection
     error.value = null
     sync3DStations()
   } catch {
     if (generation === requestGeneration) {
-      error.value = '托盘工位投影查询失败，界面保留当前最新状态'
+      error.value = '托盘数据查询失败，界面保留当前最新状态'
     }
   } finally {
     if (generation === requestGeneration) {
@@ -661,12 +776,12 @@ function navigateTo(path: string) {
             <!-- 5. 托盘工位顶层 (位于导轨之上，确保 P01~P20 编号与进度完全清晰可见) -->
             <g class="pallets-layer">
               <g
-                v-for="(st, idx) in layoutStations"
-                :key="st.numId"
+                v-for="st in layoutStations"
+                :key="st.code"
                 class="pallet-station-node"
                 :class="[
                   getStationStateClass(st.state),
-                  { selected: selectedObject?.id === st.numId },
+                  { selected: selectedObject?.id === st.code },
                 ]"
                 role="button"
                 tabindex="0"
@@ -677,35 +792,35 @@ function navigateTo(path: string) {
                 <!-- 托盘底座外框 -->
                 <rect
                   class="station-rect"
-                  :x="getStationGeometry(idx).x"
-                  :y="getStationGeometry(idx).y"
-                  :width="getStationGeometry(idx).w"
-                  :height="getStationGeometry(idx).h"
+                  :x="st.geom2d.x"
+                  :y="st.geom2d.y"
+                  :width="st.geom2d.w"
+                  :height="st.geom2d.h"
                   rx="3"
                 />
                 <!-- 内部半透明码垛进度条 -->
                 <rect
                   class="station-progress-bar"
-                  :x="getStationGeometry(idx).x"
-                  :y="getStationGeometry(idx).y + getStationGeometry(idx).h - Math.min(1, st.placedCount / (st.targetCount || 30)) * getStationGeometry(idx).h"
-                  :width="getStationGeometry(idx).w"
-                  :height="Math.min(1, st.placedCount / (st.targetCount || 30)) * getStationGeometry(idx).h"
+                  :x="st.geom2d.x"
+                  :y="st.geom2d.y + st.geom2d.h - Math.min(1, st.placedCount / (st.targetCount || 30)) * st.geom2d.h"
+                  :width="st.geom2d.w"
+                  :height="Math.min(1, st.placedCount / (st.targetCount || 30)) * st.geom2d.h"
                 />
-                <!-- 编号文字 (添加白色/暗色描边防遮挡) -->
+                <!-- 真实托盘编号文字 (添加白色/暗色描边防遮挡) -->
                 <text
-                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
-                  :y="getStationGeometry(idx).y + 25"
+                  :x="st.geom2d.x + st.geom2d.w / 2"
+                  :y="st.geom2d.y + 25"
                   class="station-code"
                 >
-                  {{ st.numId }}
+                  {{ st.code }}
                 </text>
                 <!-- 进度指示文字 -->
                 <text
-                  :x="getStationGeometry(idx).x + getStationGeometry(idx).w / 2"
-                  :y="getStationGeometry(idx).y + 46"
+                  :x="st.geom2d.x + st.geom2d.w / 2"
+                  :y="st.geom2d.y + 46"
                   class="station-count mono-t"
                 >
-                  {{ st.placedCount }}/{{ st.targetCount || 0 }}
+                  {{ st.placedCount }}/{{ st.targetCount || 30 }}
                 </text>
               </g>
             </g>
@@ -778,9 +893,9 @@ function navigateTo(path: string) {
           <span class="led-badge success">● S2 · CAMERA-02</span>
           <span class="led-badge success">● UPPER → Pick1 → Robot1</span>
           <span class="led-badge success">● LOWER → Pick2 → Robot2</span>
-          <span class="stats-item">托盘工位 20</span>
+          <span class="stats-item">托盘工位 {{ layoutStations.length }}</span>
           <span class="grow" />
-          <span class="mono-ref">PLANT REF 1973×532 · WORLD mm / degree</span>
+          <span class="mono-ref">物理基准 1973×532 · 空间单位 毫米 / 角度</span>
         </footer>
       </section>
 
@@ -793,10 +908,29 @@ function navigateTo(path: string) {
             <StatusTag :tone="selectedObject.stateTone ?? 'info'" :label="selectedObject.stateText || '正常'" />
           </div>
 
-          <!-- 托盘工位详情 -->
+          <!-- 托盘工位详情 (聚合基础资料主数据与生产运行态) -->
           <template v-if="selectedObject.kind === 'station'">
             <dl class="detail-list">
-              <dt>当前状态</dt>
+              <dt>托盘编码</dt>
+              <dd class="mono-value">{{ selectedObject.data?.code }}</dd>
+              <dt>物理工位</dt>
+              <dd class="mono-value">托盘工位 {{ selectedObject.data?.stationId }}</dd>
+              <dt>托盘名称</dt>
+              <dd>{{ selectedObject.data?.name || '—' }}</dd>
+              <dt>所属区域</dt>
+              <dd>{{ selectedObject.data?.area || '—' }}</dd>
+              <dt>规格尺寸</dt>
+              <dd class="mono-value">{{ selectedObject.data?.dimensions }}</dd>
+              <dt>额定载重</dt>
+              <dd class="mono-value">{{ selectedObject.data?.maxLoad }}</dd>
+              <dt>资料状态</dt>
+              <dd>
+                <StatusTag
+                  :tone="selectedObject.data?.status === 'Active' ? 'success' : 'neutral'"
+                  :label="selectedObject.data?.status === 'Active' ? '启用中' : '已停用'"
+                />
+              </dd>
+              <dt>运行状态</dt>
               <dd>
                 <StatusTag :tone="selectedObject.stateTone ?? 'info'" :label="selectedObject.stateText || '就绪'" />
               </dd>
@@ -808,6 +942,8 @@ function navigateTo(path: string) {
               <dd class="mono-value">
                 {{ selectedObject.data?.recipeName || selectedObject.data?.recipeCode || '未绑定' }}
               </dd>
+              <dt>生产批次</dt>
+              <dd class="mono-value">{{ selectedObject.data?.batchId || '未分配' }}</dd>
               <dt>作业区域</dt>
               <dd>{{ selectedObject.data?.zone }}</dd>
             </dl>

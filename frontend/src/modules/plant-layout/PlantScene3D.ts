@@ -30,6 +30,37 @@ export interface Station3DState {
   layer: number | null
 }
 
+/**
+ * 3D 动态托盘实体接口 (支持基础资料尺寸与空间坐标)
+ */
+export interface DynamicPallet3D {
+  id: string
+  code: string
+  name?: string | undefined
+  area?: string | undefined
+  lengthMm?: number | null | undefined
+  widthMm?: number | null | undefined
+  heightMm?: number | null | undefined
+  maxLoadKg?: number | null | undefined
+  status?: string | undefined
+  state: string
+  placedCount: number
+  targetCount?: number | undefined
+  layer: number | null
+  recipeCode?: string | null | undefined
+  recipeName?: string | null | undefined
+  batchId?: string | null | undefined
+  worldPosition?: [number, number, number] | undefined
+}
+
+interface PalletNodeEntry {
+  id: string
+  stationMesh: THREE.Mesh
+  slats: THREE.Mesh[]
+  bases: THREE.Mesh[]
+  boxGroup: THREE.Group
+}
+
 interface MeshUserData {
   id: string
   kind: SelectedObjectKind
@@ -75,6 +106,7 @@ export class PlantScene3D {
   private interactiveObjects: THREE.Mesh[] = []
   private objectMap = new Map<string, { mesh: THREE.Mesh; payload: SelectedObjectPayload }>()
   private stationBoxGroups = new Map<string, THREE.Group>()
+  private palletNodeMap = new Map<string, PalletNodeEntry>()
   private rollers: THREE.Mesh[] = []
 
   // 复用几何体单例
@@ -406,7 +438,7 @@ export class PlantScene3D {
       this.addBox(`STRUCTURE-END-BEAM-${String(z)}`, 'zone', [0, 8.65, z], [21.3, 0.52, 0.62], M.paint)
     }
 
-    // 7. 20 个托盘工位阵列 (严格对称：左侧 P01~P10 在 x = -6.4；右侧 P11~P20 在 x = +6.4)
+    // 7. 初始 20 个标准托盘工位阵列 (严格对称：左侧 P01~P10 在 x = -6.4；右侧 P11~P20 在 x = +6.4)
     for (let i = 0; i < 20; i++) {
       const numId = `P${String(i + 1).padStart(2, '0')}`
       const isLeft = i < 10
@@ -414,36 +446,10 @@ export class PlantScene3D {
       const x = isLeft ? -6.4 : 6.4
       const z = -18 + (col - 1) * 4
 
-      // 工位发光底板
-      this.addBox(`STATION-${numId}`, 'station', [x, 0.05, z], [3.45, 0.10, 3.55], M.wood, {
-        id: numId,
-        label: `托盘工位 ${numId}`,
-        stateTone: 'info',
-        stateText: '空闲就绪',
-        data: {
-          col,
-          side: isLeft ? '左侧工位 (服务机器人: Robot 1)' : '右侧工位 (服务机器人: Robot 2)',
-        },
+      this.createPalletNode(numId, `托盘工位 ${numId}`, [x, 0.05, z], {
+        col,
+        side: isLeft ? '左侧工位 (服务机器人: Robot 1)' : '右侧工位 (服务机器人: Robot 2)',
       })
-
-      // 实木板条 (PALLET-SLAT)
-      for (const zz of [-1.15, 0, 1.15]) {
-        const slat = new THREE.Mesh(this.sharedSlatGeo, M.wood)
-        slat.position.set(x, 0.25, z + zz)
-        this.scene.add(slat)
-      }
-      // 托盘底座垫块 (PALLET-BASE)
-      for (const xx of [-1.15, 0, 1.15]) {
-        const base = new THREE.Mesh(this.sharedBaseGeo, M.wood)
-        base.position.set(x + xx, 0.10, z)
-        this.scene.add(base)
-      }
-
-      // 料箱堆叠独立节点组
-      const boxGroup = new THREE.Group()
-      boxGroup.position.set(x, 0, z)
-      this.scene.add(boxGroup)
-      this.stationBoxGroups.set(numId, boxGroup)
     }
 
     // 8. 两个专用抓取位 (位于 z = -4 与 z = 4)
@@ -546,49 +552,178 @@ export class PlantScene3D {
   }
 
   /**
-   * 动态工位状态与纸箱堆叠更新 (受前端实时数据驱动)
+   * 动态创建单个托盘 3D 节点组 (包含发光基座、实木面板条、垫块与料箱堆叠组)
    */
-  public updateStations(stations: Station3DState[]): void {
+  public createPalletNode(
+    id: string,
+    label: string,
+    position: [number, number, number],
+    data?: Record<string, unknown>,
+  ): PalletNodeEntry {
     const M = this.materials
-    for (const st of stations) {
-      const item = this.objectMap.get(`STATION-${st.id}`)
-      const boxGroup = this.stationBoxGroups.get(st.id)
-      if (!item || !boxGroup) continue
+    const [x, y, z] = position
+    const meshKey = `STATION-${id}`
 
+    // 1. 发光底板
+    const stationMesh = this.addBox(meshKey, 'station', [x, y, z], [3.45, 0.1, 3.55], M.wood, {
+      id,
+      label,
+      stateTone: 'info',
+      stateText: '空闲就绪',
+      data: data ?? {},
+    })
+
+    // 2. 实木板条 (PALLET-SLAT)
+    const slats: THREE.Mesh[] = []
+    for (const zz of [-1.15, 0, 1.15]) {
+      const slat = new THREE.Mesh(this.sharedSlatGeo, M.wood)
+      slat.position.set(x, 0.25, z + zz)
+      this.scene.add(slat)
+      slats.push(slat)
+    }
+
+    // 3. 托盘底座垫块 (PALLET-BASE)
+    const bases: THREE.Mesh[] = []
+    for (const xx of [-1.15, 0, 1.15]) {
+      const base = new THREE.Mesh(this.sharedBaseGeo, M.wood)
+      base.position.set(x + xx, 0.1, z)
+      this.scene.add(base)
+      bases.push(base)
+    }
+
+    // 4. 料箱堆叠独立节点组
+    const boxGroup = new THREE.Group()
+    boxGroup.position.set(x, 0, z)
+    this.scene.add(boxGroup)
+    this.stationBoxGroups.set(id, boxGroup)
+
+    const entry: PalletNodeEntry = {
+      id,
+      stationMesh,
+      slats,
+      bases,
+      boxGroup,
+    }
+    this.palletNodeMap.set(id, entry)
+    return entry
+  }
+
+  /**
+   * 动态销毁并清理单个托盘节点
+   */
+  public removePalletNode(id: string): void {
+    const entry = this.palletNodeMap.get(id)
+    if (!entry) return
+    const meshKey = `STATION-${id}`
+
+    this.scene.remove(entry.stationMesh)
+    for (const s of entry.slats) this.scene.remove(s)
+    for (const b of entry.bases) this.scene.remove(b)
+    while (entry.boxGroup.children.length > 0) {
+      const c = entry.boxGroup.children[0]
+      if (!c) break
+      entry.boxGroup.remove(c)
+    }
+    this.scene.remove(entry.boxGroup)
+
+    const idx = this.interactiveObjects.indexOf(entry.stationMesh)
+    if (idx !== -1) this.interactiveObjects.splice(idx, 1)
+    this.objectMap.delete(meshKey)
+    this.stationBoxGroups.delete(id)
+    this.palletNodeMap.delete(id)
+  }
+
+  /**
+   * 动态托盘全生命周期同步 (受基础资料主数据与实时生产运行态双重驱动)
+   */
+  public updatePallets(pallets: DynamicPallet3D[]): void {
+    const M = this.materials
+    const activeIds = new Set<string>()
+
+    for (let i = 0; i < pallets.length; i++) {
+      const p = pallets[i]
+      if (!p) continue
+      const id = p.id || p.code
+      activeIds.add(id)
+
+      let entry = this.palletNodeMap.get(id)
+      if (!entry) {
+        // 动态新增托盘：计算空间位置
+        let pos: [number, number, number] = p.worldPosition || [0, 0.05, 0]
+        if (!p.worldPosition) {
+          const normArea = (p.area || '').toUpperCase().trim()
+          const normCode = (p.code || id).toUpperCase().trim()
+          const isLeft = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
+          const col = isLeft ? (i % 10) : (i % 10)
+          const x = isLeft ? -6.4 : 6.4
+          const z = -18 + col * 4
+          pos = [x, 0.05, z]
+        }
+        entry = this.createPalletNode(id, p.name || `托盘 ${p.code}`, pos, {
+          code: p.code,
+          name: p.name,
+          area: p.area,
+          lengthMm: p.lengthMm,
+          widthMm: p.widthMm,
+          heightMm: p.heightMm,
+          maxLoadKg: p.maxLoadKg,
+          status: p.status,
+        })
+      }
+
+      // 更新状态颜色
+      const isRunning = p.state === 'Active' || p.state === '码垛中' || p.state === 'Stacking'
+      const isFull = p.state === 'Full' || p.state === '满托待取'
+      const isFault = p.state === 'Blocked' || p.state === 'Faulted' || p.state === '故障'
+
+      const item = this.objectMap.get(`STATION-${id}`)
+      if (item) {
+        if (isFault) {
+          item.mesh.material = M.red
+          item.payload.stateTone = 'danger'
+          item.payload.stateText = '故障'
+        } else if (isFull) {
+          item.mesh.material = M.green
+          item.payload.stateTone = 'success'
+          item.payload.stateText = '满托待取'
+        } else if (isRunning) {
+          item.mesh.material = M.gold
+          item.payload.stateTone = 'warning'
+          item.payload.stateText = '码垛中'
+        } else {
+          item.mesh.material = M.wood
+          item.payload.stateTone = 'info'
+          item.payload.stateText = '空闲就绪'
+        }
+        item.payload.data = {
+          ...item.payload.data,
+          placedCount: p.placedCount,
+          targetCount: p.targetCount,
+          layer: p.layer,
+          recipeCode: p.recipeCode,
+          recipeName: p.recipeName,
+          batchId: p.batchId,
+          lengthMm: p.lengthMm,
+          widthMm: p.widthMm,
+          heightMm: p.heightMm,
+          maxLoadKg: p.maxLoadKg,
+          status: p.status,
+        }
+      }
+
+      // 更新立体纸箱堆叠
+      const boxGroup = entry.boxGroup
       while (boxGroup.children.length > 0) {
         const child = boxGroup.children[0]
         if (!child) break
         boxGroup.remove(child)
       }
 
-      const isRunning = st.state === 'Active' || st.state === '码垛中' || st.state === 'Stacking'
-      const isFull = st.state === 'Full' || st.state === '满托待取'
-      const isFault = st.state === 'Blocked' || st.state === 'Faulted' || st.state === '故障'
-
-      if (isFault) {
-        item.mesh.material = M.red
-        item.payload.stateTone = 'danger'
-        item.payload.stateText = '故障'
-      } else if (isFull) {
-        item.mesh.material = M.green
-        item.payload.stateTone = 'success'
-        item.payload.stateText = '满托待取'
-      } else if (isRunning) {
-        item.mesh.material = M.gold
-        item.payload.stateTone = 'warning'
-        item.payload.stateText = '码垛中'
-      } else {
-        item.mesh.material = M.wood
-        item.payload.stateTone = 'info'
-        item.payload.stateText = '空闲就绪'
-      }
-
-      // 生成立体堆叠纸箱 (根据 placedCount 与 layer 动态渲染)
-      if (st.placedCount > 0) {
-        const layers = Math.min(Math.max(1, st.layer ?? 1), 4)
+      if (p.placedCount > 0) {
+        const layers = Math.min(Math.max(1, p.layer ?? 1), 4)
         const boxesPerLayer = Math.min(
           6,
-          Math.max(1, Math.ceil(st.placedCount / Math.max(1, layers))),
+          Math.max(1, Math.ceil(p.placedCount / Math.max(1, layers))),
         )
 
         for (let l = 0; l < layers; l++) {
@@ -597,17 +732,14 @@ export class PlantScene3D {
             const bz = (Math.floor(b / 3) - 0.5) * 1.28
             const by = 0.72 + l * 0.76
 
-            // 纸箱本体
             const boxMesh = new THREE.Mesh(this.sharedBoxGeo, isFault ? M.red : M.carton)
             boxMesh.position.set(bx, by, bz)
             boxGroup.add(boxMesh)
 
-            // 顶部封箱胶带
             const tapeMesh = new THREE.Mesh(this.sharedTapeGeo, M.cartonTop)
             tapeMesh.position.set(bx, by + 0.355, bz)
             boxGroup.add(tapeMesh)
 
-            // 侧面条码贴纸
             if (b % 3 === 2) {
               const labelMesh = new THREE.Mesh(this.sharedLabelGeo, M.label)
               labelMesh.position.set(bx + 0.43, by, bz)
@@ -617,6 +749,27 @@ export class PlantScene3D {
         }
       }
     }
+
+    // 清理已从数据源中移除的托盘
+    for (const existingId of Array.from(this.palletNodeMap.keys())) {
+      if (!activeIds.has(existingId)) {
+        this.removePalletNode(existingId)
+      }
+    }
+  }
+
+  /**
+   * 动态工位状态与纸箱堆叠更新 (兼容旧工位接口)
+   */
+  public updateStations(stations: Station3DState[]): void {
+    const pallets: DynamicPallet3D[] = stations.map((st) => ({
+      id: st.id,
+      code: st.id,
+      state: st.state,
+      placedCount: st.placedCount,
+      layer: st.layer,
+    }))
+    this.updatePallets(pallets)
   }
 
   /**
@@ -903,6 +1056,7 @@ export class PlantScene3D {
     this.interactiveObjects = []
     this.objectMap.clear()
     this.stationBoxGroups.clear()
+    this.palletNodeMap.clear()
     this.rollers = []
     this.robotNodes = []
     this.flowCartons = []

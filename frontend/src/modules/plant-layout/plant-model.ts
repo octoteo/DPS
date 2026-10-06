@@ -73,8 +73,103 @@ export const FOCUS_VIEWBOX: Record<FocusZone, string> = {
 }
 
 /**
- * 计算托盘在 1973×532 CAD 坐标系下的精确几何矩形
- * @param index 0..19 (P01..P20)
+ * 动态托盘综合业务实体 (聚合基础主数据与实时生产运行态)
+ */
+export interface DynamicPalletItem {
+  id: string // 统一标识符 (如 A01, B01, P01 等)
+  code: string // 基础资料托盘编码
+  name: string // 托盘名称
+  area: string // 所属区域 (如 A区, B区, 人工码垛区)
+  status: string // 基础资料主数据状态 (如 Active / Inactive)
+  lengthMm: number | null // 物理长度 mm
+  widthMm: number | null // 物理宽度 mm
+  heightMm: number | null // 物理高度 mm
+  maxLoadKg: number | null // 最大载重 kg
+  notes: string | null // 备注信息
+  // 生产运行态数据
+  stationId: string // 关联工位 ID
+  state: string // 运行状态 (Empty, Active, Full, Blocked 等)
+  placedCount: number // 当前已码放箱数
+  targetCount: number // 目标箱数
+  layer: number // 当前层数
+  recipeCode: string | null // 绑定配方编码
+  recipeName: string | null // 绑定配方名称
+  batchId: string | null // 关联在制批次号
+  // 空间几何映射
+  geom2d: RectBounds
+  world3d: { x: number; y: number; z: number }
+}
+
+/**
+ * 计算动态托盘在 2D CAD 与 3D 物理空间中的自适应排布坐标
+ * @param code 托盘编码 (如 A01, B02, C01 等)
+ * @param area 所属区域 (A / B / 人工 / 其他)
+ * @param index 区域内序号或全局索引 (0-based)
+ */
+export function calculatePalletSpatialLayout(
+  code: string,
+  area: string,
+  index: number,
+): { geom2d: RectBounds; world3d: { x: number; y: number; z: number } } {
+  const normArea = (area || '').toUpperCase().trim()
+  const normCode = (code || '').toUpperCase().trim()
+  const cfg = PLANT_CAD_CONFIG.pallet
+
+  // 判断是否属于 A区 (上排 / Robot 1 服务域)
+  const isAreaA =
+    normArea === 'A' ||
+    normArea === 'A区' ||
+    normCode.startsWith('A') ||
+    (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) <= 10)
+
+  // 判断是否属于 B区 (下排 / Robot 2 服务域)
+  const isAreaB =
+    normArea === 'B' ||
+    normArea === 'B区' ||
+    normCode.startsWith('B') ||
+    (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) > 10)
+
+  if (isAreaA) {
+    const col = index
+    const x2d = col < 10 ? cfg.startX + col * cfg.pitchX : cfg.startX + 9 * cfg.pitchX + (col - 9) * 80
+    const y2d = cfg.topY
+    // 3D: 左侧上排 (x = -6.4), Z 轴根据索引分布 (标准 10 工位跨度 -18 ~ 18)
+    const z3d = -18 + Math.min(col, 9) * 4 + (col >= 10 ? (col - 9) * 4.2 : 0)
+    return {
+      geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
+      world3d: { x: -6.4, y: 0.05, z: z3d },
+    }
+  }
+
+  if (isAreaB) {
+    const col = index
+    const x2d = col < 10 ? cfg.startX + col * cfg.pitchX : cfg.startX + 9 * cfg.pitchX + (col - 9) * 80
+    const y2d = cfg.bottomY
+    // 3D: 右侧下排 (x = +6.4), Z 轴根据索引分布
+    const z3d = -18 + Math.min(col, 9) * 4 + (col >= 10 ? (col - 9) * 4.2 : 0)
+    return {
+      geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
+      world3d: { x: 6.4, y: 0.05, z: z3d },
+    }
+  }
+
+  // 属于其他扩展区域 (如预留的人工码垛区、C区扩展区)
+  // 2D 放置在人工码垛区域 (x = 1558, y = 107) 内按网格排布
+  const extCol = index % 4
+  const extRow = Math.floor(index / 4)
+  const x2d = 1570 + extCol * 95
+  const y2d = 120 + extRow * 90
+  // 3D 放置在右翼扩展通道 (x = 11.8)
+  const z3d = -16 + index * 4.2
+  return {
+    geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
+    world3d: { x: 11.8, y: 0.05, z: z3d },
+  }
+}
+
+/**
+ * 计算托盘在 1973×532 CAD 坐标系下的精确几何矩形 (兼容旧接口)
+ * @param indexOrId 0..19 (P01..P20) 或编码字符串
  */
 export function getPalletGeometry(indexOrId: number | string): RectBounds {
   let num = 1
@@ -82,16 +177,16 @@ export function getPalletGeometry(indexOrId: number | string): RectBounds {
     num = indexOrId + 1
   } else {
     const parsed = Number(indexOrId.replace(/\D/g, ''))
-    if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 20) {
+    if (!Number.isNaN(parsed) && parsed >= 1) {
       num = parsed
     }
   }
-  const top = num <= 10
+  const isTop = num <= 10
   const col = (num - 1) % 10
   const cfg = PLANT_CAD_CONFIG.pallet
   return {
     x: cfg.startX + col * cfg.pitchX,
-    y: top ? cfg.topY : cfg.bottomY,
+    y: isTop ? cfg.topY : cfg.bottomY,
     w: cfg.w,
     h: cfg.h,
   }
