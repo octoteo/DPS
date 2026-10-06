@@ -218,7 +218,9 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     await p01Node?.trigger('click')
 
     const detailPanel = wrapper.find('.layout-detail')
-    expect(detailPanel.text()).toContain('托盘工位 P01')
+    expect(detailPanel.text()).toContain('托盘 A01')
+    expect(detailPanel.text()).not.toContain('托盘工位 P01')
+    expect(detailPanel.text()).not.toContain('物理工位')
     expect(detailPanel.text()).toContain('12 箱')
     expect(detailPanel.text()).toContain('第 2 层')
     expect(detailPanel.text()).toContain('标准饮料箱配方')
@@ -226,7 +228,8 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     // 验证空格键交互触发 (无障碍键盘支持)
     const p02Node = wrapper.findAll('.pallet-station-node')[1]
     await p02Node?.trigger('keydown', { key: ' ' })
-    expect(detailPanel.text()).toContain('托盘工位 P02')
+    expect(detailPanel.text()).toContain('托盘 A02')
+    expect(detailPanel.text()).not.toContain('托盘工位 P02')
 
     // 严格检查规则第 9 条：不得向操作员暴露 stateVersion (101) 等内部版本号
     expect(detailPanel.text()).not.toContain('101')
@@ -380,7 +383,7 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     expect(c01Node).toBeDefined()
   })
 
-  it('9. 解决问题 3: 托盘详情面板完整包含规格、最大载重、工位与区域字段', async () => {
+  it('9. 解决问题 3: 托盘详情面板完整包含规格、最大载重与区域字段，且统一直接使用托盘编码', async () => {
     const wrapper = createWrapper()
     await flushPromises()
 
@@ -389,11 +392,13 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     await a01Node?.trigger('click')
 
     const detailPanel = wrapper.find('.layout-detail')
-    // 验证面板要求的所有字段全部就绪
+    // 验证面板要求的所有字段全部就绪，且不暴露内部物理工位
     expect(detailPanel.text()).toContain('1200 × 1000 × 150 mm') // dimensions
     expect(detailPanel.text()).toContain('1500 kg') // maxLoad
-    expect(detailPanel.text()).toContain('P01') // stationId
+    expect(detailPanel.text()).toContain('A01') // code
     expect(detailPanel.text()).toContain('A区') // zone
+    expect(detailPanel.text()).not.toContain('物理工位')
+    expect(detailPanel.text()).not.toContain('托盘工位 P')
   })
 })
 

@@ -137,12 +137,14 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
   if (sList.length > 0) {
     return sList.map((st, idx) => {
       const isTop = idx < 10
-      const code = st.palletStationId
+      const num = Number(st.palletStationId.replace(/\D/g, '')) || idx + 1
+      const code =
+        num <= 10 ? `A${String(num).padStart(2, '0')}` : `B${String(num - 10).padStart(2, '0')}`
       const spatial = calculatePalletSpatialLayout(code, isTop ? 'A' : 'B', idx % 10, 0)
       return {
         id: code,
         code,
-        name: `物理工位 ${code}`,
+        name: `托盘 ${code}`,
         area: isTop ? 'A区' : 'B区',
         status: 'Unconfigured',
         lengthMm: null,
@@ -563,7 +565,7 @@ function navigateTo(path: string) {
             <!-- 1. 背景标线与文字层 (清晰垂直间距，绝无重叠) -->
             <g class="plant-labels">
               <text x="340" y="30" class="zone-title">包装 / 前处理</text>
-              <text x="765" y="116" class="zone-title">码垛核心 · 20 托盘工位</text>
+              <text x="765" y="116" class="zone-title">码垛核心 · 托盘区</text>
               <text x="1755" y="195" text-anchor="middle" class="manual-title">人工码垛区域</text>
               <text x="1755" y="230" text-anchor="middle" class="manual-sub">保留现场图物理区域 · 不推断未确认旁路逻辑</text>
             </g>
@@ -896,7 +898,7 @@ function navigateTo(path: string) {
           <span class="led-badge success">● S2 · CAMERA-02</span>
           <span class="led-badge success">● UPPER → Pick1 → Robot1</span>
           <span class="led-badge success">● LOWER → Pick2 → Robot2</span>
-          <span class="stats-item">托盘工位 {{ layoutStations.length }}</span>
+          <span class="stats-item">托盘总数 {{ layoutStations.length }}</span>
           <span class="grow" />
           <span class="mono-ref">物理基准 1973×532 · 空间单位 毫米 / 角度</span>
         </footer>
@@ -916,8 +918,6 @@ function navigateTo(path: string) {
             <dl class="detail-list">
               <dt>托盘编码</dt>
               <dd class="mono-value">{{ selectedObject.data?.code }}</dd>
-              <dt>物理工位</dt>
-              <dd class="mono-value">托盘工位 {{ selectedObject.data?.stationId }}</dd>
               <dt>托盘名称</dt>
               <dd>{{ selectedObject.data?.name || '—' }}</dd>
               <dt>所属区域</dt>
@@ -1091,7 +1091,7 @@ function navigateTo(path: string) {
           </div>
           <div class="detail-type-sub">PLANT LAYOUT · REFERENCE COORDINATE</div>
           <p class="page-subtitle">
-            2D 数字化布局以现场图坐标为母版；3D 读取同一份 PlantLayoutModel。点击设备、抓取点、机器人或托盘工位查看实时业务状态。
+            2D 数字化布局以现场图坐标为母版；3D 读取同一份 PlantLayoutModel。点击设备、抓取点、机器人或托盘查看实时业务状态。
           </p>
 
           <dl class="detail-list">
@@ -1106,7 +1106,7 @@ function navigateTo(path: string) {
             <dt>核心码垛</dt>
             <dd class="sub-text">仅最终抓取点计算托盘 / Layer / BoxIndex / XYZR</dd>
             <dt>工位总数</dt>
-            <dd class="mono-value">20 托盘工位在线</dd>
+            <dd class="mono-value">20 托盘在线</dd>
           </dl>
 
           <div class="action-row" style="margin-top: 24px">

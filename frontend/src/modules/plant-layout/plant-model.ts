@@ -137,9 +137,10 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
       ? 'B区 (下排 / 服务机器人: Robot 2)'
       : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
 
-  const stationLabel = item.stationId
-    ? `托盘工位 ${item.stationId}${item.name ? ` (${item.name})` : ` (${item.code})`}`
-    : `${item.name || item.code} (未分配工位)`
+  const stationLabel =
+    item.name && item.name !== item.code
+      ? `托盘 ${item.code} (${item.name})`
+      : `托盘 ${item.code}`
 
   return {
     id: item.code,

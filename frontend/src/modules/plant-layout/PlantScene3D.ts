@@ -439,17 +439,19 @@ export class PlantScene3D {
       this.addBox(`STRUCTURE-END-BEAM-${String(z)}`, 'zone', [0, 8.65, z], [21.3, 0.52, 0.62], M.paint)
     }
 
-    // 7. 初始 20 个标准托盘工位阵列 (严格对称：左侧 P01~P10 在 x = -6.4；右侧 P11~P20 在 x = +6.4)
+    // 7. 初始 20 个标准托盘阵列 (严格对称：左侧 A01~A10 在 x = -6.4；右侧 B01~B10 在 x = +6.4)
     for (let i = 0; i < 20; i++) {
-      const numId = `P${String(i + 1).padStart(2, '0')}`
       const isLeft = i < 10
       const col = (i % 10) + 1
       const x = isLeft ? -6.4 : 6.4
       const z = -18 + (col - 1) * 4
+      const code = isLeft ? `A${String(col).padStart(2, '0')}` : `B${String(col).padStart(2, '0')}`
 
-      this.createPalletNode(numId, `托盘工位 ${numId}`, [x, 0.05, z], {
+      this.createPalletNode(code, `托盘 ${code}`, [x, 0.05, z], {
+        code,
+        name: `托盘 ${code}`,
         col,
-        side: isLeft ? '左侧工位 (服务机器人: Robot 1)' : '右侧工位 (服务机器人: Robot 2)',
+        side: isLeft ? 'A区 (服务机器人: Robot 1)' : 'B区 (服务机器人: Robot 2)',
       })
     }
 

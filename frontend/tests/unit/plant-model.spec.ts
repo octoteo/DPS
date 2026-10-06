@@ -82,13 +82,13 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     // 检查面板要求的关键字段全部就绪
     expect(payload.id).toBe('A01')
     expect(payload.kind).toBe('station')
-    expect(payload.label).toContain('托盘工位 P01 (1号标准托盘)')
+    expect(payload.label).toBe('托盘 A01 (1号标准托盘)')
+    expect(payload.label).not.toContain('托盘工位')
     expect(payload.stateTone).toBe('warning') // 码垛中为 warning
     expect(payload.stateText).toBe('码垛中')
 
     const data = payload.data as Record<string, unknown>
     expect(data.code).toBe('A01')
-    expect(data.stationId).toBe('P01')
     expect(data.dimensions).toBe('1200 × 1000 × 150 mm')
     expect(data.maxLoad).toBe('1500 kg')
     expect(data.zone).toContain('A区 (上排 / 服务机器人: Robot 1)')
@@ -129,10 +129,9 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     }
 
     const payload = formatPalletDetailPayload(unassignedItem)
-    expect(payload.label).toContain('新增机动托盘 (未分配工位)')
+    expect(payload.label).toBe('托盘 A11 (新增机动托盘)')
     expect(payload.stateText).toBe('未分配工位')
     const data = payload.data as Record<string, unknown>
-    expect(data.stationId).toBe('未分配工位')
     expect(data.dimensions).toBe('未配置规格')
     expect(data.maxLoad).toBe('未配置载重')
     expect(data.placedCount).toBe(0)
