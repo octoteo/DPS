@@ -218,18 +218,18 @@ function selectEquipment(
     stateText = '扫码分流就绪'
     tone = 'success'
     data.barcode = 'RF2666612381289'
-    data.route = '上层分流 (UPPER)'
-    data.upperDomain = 'Pick Point 1 → Robot 1'
-    data.lowerDomain = 'Pick Point 2 → Robot 2'
-    data.camera = 'CAMERA-02 (GOOD)'
-    data.decision = '最终抓取点到箱后计算目标工位与坐标'
+    data.route = '分流提升机 (双层分流)'
+    data.upperDomain = '上层输送线 → 机械手取料位'
+    data.lowerDomain = '底层输送线 → 直通人工码垛区'
+    data.camera = 'CAMERA-02 (正常)'
+    data.decision = '扫码识别后分配上层机械手抓取或底层人工码垛'
   } else if (id === 'CAMERA-01') {
     stateText = '在线'
     tone = 'success'
     data.code = 'CAMERA-01'
     data.station = 'S1 称重扫码/NG'
     data.protocol = 'TCP (LineDelimitedJson)'
-    data.quality = 'GOOD'
+    data.quality = '正常'
     data.lastBarcode = 'RF2666612381289'
   } else if (id === 'CAMERA-02') {
     stateText = '在线'
@@ -237,7 +237,7 @@ function selectEquipment(
     data.code = 'CAMERA-02'
     data.station = 'S2 扫码分流'
     data.protocol = 'TCP (LineDelimitedJson)'
-    data.quality = 'GOOD'
+    data.quality = '正常'
     data.lastBarcode = 'RF2666612381289'
   } else if (id === 'SCALE-01') {
     stateText = '在线'
@@ -247,38 +247,44 @@ function selectEquipment(
     data.protocol = 'TCP (LineDelimitedJson)'
     data.latestWeight = '21.420 kg'
   } else if (id === 'LIFT-01') {
-    stateText = '双层垂直提升'
+    stateText = '双层分流运行中'
     tone = 'success'
-    data.upper = 'UPPER (2.55m)'
-    data.lower = 'LOWER (1.05m)'
-  } else if (id === 'PICK-1') {
-    stateText = '高位抓取点 · UPPER'
+    data.name = '提升机 (双层分流)'
+    data.upper = '上层供机械手抓取 (高位)'
+    data.lower = '下层流向人工码垛区 (低位)'
+  } else if (id === 'PICK-1' || id === 'PICK-2') {
+    stateText = '机械手取料位（上层输送线）'
     tone = 'info'
-    data.domain = 'UPPER'
-    data.robot = 'Robot 1'
-    data.calculation = '纸箱到位后触发计算'
-    data.task = 'P04 · L3 / #3'
-    data.flow = '上层物流输送'
-  } else if (id === 'PICK-2') {
-    stateText = '低位抓取点 · LOWER'
-    tone = 'warning'
-    data.domain = 'LOWER'
-    data.robot = 'Robot 2'
-    data.calculation = '纸箱到位后触发计算'
-    data.task = 'P17 · L4 / #5'
-    data.flow = '下层物流输送'
+    data.domain = '上层物流输送'
+    data.robot = '码垛机械手 (Robot 1 / Robot 2)'
+    data.position = '托盘 5 与 6 之间 (CAD 标定工位)'
+    data.calculation = '纸箱到位后触发机械手抓取'
+    data.task = '托盘 A04 · 第 3 层 / 箱号 3'
+    data.flow = '上层供机械手抓取，取料后清空'
   } else if (id === 'ROBOT-A') {
-    stateText = 'Robot 1 龙门机械手'
+    stateText = 'Robot 1 码垛机械手'
     tone = 'success'
     data.robot = 'Robot 1'
-    data.scope = '服务上排 P01~P10 及 UPPER 抓取点'
+    data.scope = '服务 1~5 列托盘 (A01~A05 / B01~B05)'
     data.gripper = '6吸盘真空机械爪'
   } else if (id === 'ROBOT-B') {
-    stateText = 'Robot 2 龙门机械手'
+    stateText = 'Robot 2 码垛机械手'
     tone = 'success'
     data.robot = 'Robot 2'
-    data.scope = '服务下排 P11~P20 及 LOWER 抓取点'
+    data.scope = '服务 6~10 列托盘 (A06~A10 / B06~B10)'
     data.gripper = '6吸盘真空机械爪'
+  } else if (id === 'PACKER') {
+    stateText = '自动捆扎带工位'
+    tone = 'success'
+    data.station = '捆扎带打包工序'
+    data.status = '就绪运行'
+  } else if (id === 'MANUAL-ZONE') {
+    stateText = '人工码垛区域'
+    tone = 'info'
+    data.area = '人工码垛区'
+    data.infeed = '底层输送线直达'
+    data.mode = '人工辅助码垛'
+    data.status = '正常作业'
   }
 
   selectedObject.value = {
@@ -567,14 +573,14 @@ function navigateTo(path: string) {
               <text x="340" y="30" class="zone-title">包装 / 前处理</text>
               <text x="765" y="116" class="zone-title">码垛核心 · 托盘区</text>
               <text x="1755" y="195" text-anchor="middle" class="manual-title">人工码垛区域</text>
-              <text x="1755" y="230" text-anchor="middle" class="manual-sub">保留现场图物理区域 · 不推断未确认旁路逻辑</text>
+              <text x="1755" y="222" text-anchor="middle" class="manual-sub">底层输送线终点 · 人工码垛卸料工位</text>
             </g>
 
             <!-- 2. 底层物理导轨与输送线框架层 (位于托盘和文字下方) -->
             <g class="structure-layer">
               <!-- 龙门主横梁与纵向导轨 -->
               <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
-              <path class="gantry-frame" d="M725 132 V372 M966 132 V372 M1521 132 V372" />
+              <path class="gantry-frame" d="M725 132 V372 M966 132 V372 M1339 132 V372 M1521 132 V372" />
 
               <!-- 前处理 U 型输送线金属闭环框架 (彻底消除断裂，实现 100% 拐弯闭环) -->
               <!-- 1. 左侧垂直进料与检测段 (y=97 到 y=532) -->
@@ -614,13 +620,13 @@ function navigateTo(path: string) {
               <rect class="conveyor-inner" x="629" y="97" width="40" height="180" />
               <path d="M649 97 V277" stroke="#d8dcdd" stroke-width="2" stroke-dasharray="8 7" />
 
-              <!-- 中央双层主输送线 -->
+              <!-- 中央双层主输送线框架 -->
               <rect class="conveyor-shell" x="724" y="236" width="1005" height="48" rx="1" />
               <rect class="conveyor-inner" x="729" y="241" width="995" height="38" />
 
-              <!-- 机器人纵向导轨 (置于底层，避免盖住托盘文字) -->
+              <!-- 机器人纵向导轨 (置于底层，严格对称服务 1~5 列与 6~10 列) -->
               <rect class="robot-track" x="957" y="133" width="18" height="238" rx="2" />
-              <rect class="robot-track" x="1366" y="133" width="18" height="238" rx="2" />
+              <rect class="robot-track" x="1330" y="133" width="18" height="238" rx="2" />
 
               <!-- 人工码垛区域半透明背景 -->
               <rect
@@ -629,21 +635,23 @@ function navigateTo(path: string) {
                 y="107"
                 width="415"
                 height="238"
-                @click="selectEquipment('MANUAL-ZONE', '人工码垛区域 (物理保留)', 'zone')"
+                @click="selectEquipment('MANUAL-ZONE', '人工码垛区域 (底层输送线直达)', 'zone')"
               />
             </g>
 
-            <!-- 3. 物流流向指示层 (与闭环输送线同心闭合) -->
+            <!-- 3. 物流流向指示层 (上层输送至机械手取料位终止，底层输送贯通至人工码垛区) -->
             <g class="flow-layer">
               <path class="flow-line-ng" d="M270 153 H132" marker-end="url(#arrowRed)" />
               <path
                 class="flow-line-normal"
-                d="M 295 528 V 97 Q 295 73 319 73 H 625 Q 649 73 649 97 V 230"
+                d="M 295 528 V 97 Q 295 73 319 73 H 625 Q 649 73 649 97 V 215"
                 marker-end="url(#arrowGreen)"
                 opacity="0.8"
               />
-              <path class="flow-line-upper" d="M722 248 H1705" marker-end="url(#arrowBlue)" />
-              <path class="flow-line-lower" d="M722 272 H1705" marker-end="url(#arrowGold)" />
+              <!-- 上层物流线：自提升机到托盘 5~6 取料位终止 -->
+              <path class="flow-line-upper" d="M722 250 H1098" marker-end="url(#arrowBlue)" />
+              <!-- 底层物流线：贯通码垛区直达人工码垛卸料位 -->
+              <path class="flow-line-lower" d="M722 270 H1715" marker-end="url(#arrowGold)" />
             </g>
 
             <!-- 4. 前处理与质检设备层 -->
@@ -677,10 +685,10 @@ function navigateTo(path: string) {
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'PACKER' }"
-                @click="selectEquipment('PACKER', '自动打包工位')"
+                @click="selectEquipment('PACKER', '自动捆扎带工位')"
               >
                 <rect class="machine-box" x="531" y="48" width="71" height="49" rx="2" />
-                <text x="566" y="43" text-anchor="middle" class="mini-label">自动打包工位</text>
+                <text x="566" y="43" text-anchor="middle" class="mini-label">自动捆扎带工位</text>
               </g>
 
               <!-- S1 质量门禁 -->
@@ -731,50 +739,43 @@ function navigateTo(path: string) {
                 <text x="293" y="338" text-anchor="middle" class="lift-sub">LEVEL</text>
               </g>
 
-              <!-- S2 分流与主提升机 -->
+              <!-- S2 分流与双层分流提升机 (清晰错开排布，杜绝重叠) -->
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'CAMERA-02' }"
                 @click="selectEquipment('CAMERA-02', 'CAMERA-02 分流相机')"
               >
-                <rect class="camera-box" x="626" y="237" width="44" height="24" rx="2" />
-                <circle cx="634" cy="249" r="4" class="camera-lens" />
-                <text x="651" y="252" text-anchor="middle" class="tiny-label">CAM-02</text>
+                <rect class="camera-box" x="631" y="226" width="36" height="22" rx="2" />
+                <circle cx="638" cy="237" r="4" class="camera-lens" />
+                <text x="653" y="240" text-anchor="middle" class="tiny-label">CAM-02</text>
               </g>
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'S2' }"
                 @click="selectEquipment('S2', 'S2 扫码分流门禁')"
               >
-                <rect class="machine-box ok" x="618" y="226" width="58" height="56" rx="2" fill-opacity="0.22" />
-                <text x="647" y="218" text-anchor="middle" class="device-title">S2 扫码分流</text>
+                <rect class="machine-box ok" x="625" y="215" width="48" height="48" rx="2" fill-opacity="0.22" />
+                <text x="649" y="208" text-anchor="middle" class="device-title">S2 扫码分流</text>
               </g>
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'LIFT-01' }"
-                @click="selectEquipment('LIFT-01', '主提升机 · 双层分流')"
+                @click="selectEquipment('LIFT-01', '分流提升机 (双层分流)')"
               >
-                <rect class="lift-box" x="659" y="226" width="65" height="60" rx="2" />
-                <text x="691" y="251" text-anchor="middle" class="lift-title">主提升机</text>
-                <text x="691" y="268" text-anchor="middle" class="lift-sub">双层分流</text>
+                <rect class="lift-box" x="673" y="226" width="52" height="60" rx="2" />
+                <text x="699" y="251" text-anchor="middle" class="lift-title">分流提升机</text>
+                <text x="699" y="268" text-anchor="middle" class="lift-sub">双层分流</text>
               </g>
 
-              <!-- 抓取点 -->
+              <!-- 机械手取料位 (严格定位于托盘 5 与 6 之间，A05/A06 横向分界中轴) -->
               <g
                 class="clickable-element"
-                :class="{ selected: selectedObject?.id === 'PICK-1' }"
-                @click="selectEquipment('PICK-1', 'Pick Point 1 · UPPER 抓取点', 'pick')"
+                :class="{ selected: selectedObject?.id === 'PICK-1' || selectedObject?.id === 'PICK-MAIN' }"
+                @click="selectEquipment('PICK-1', '机械手取料位（上层输送线）', 'pick')"
               >
-                <rect class="pick-box pick-upper" x="1138" y="237" width="84" height="21" rx="2" />
-                <text x="1180" y="251" text-anchor="middle" class="tiny-label">Pick 1 · UPPER</text>
-              </g>
-              <g
-                class="clickable-element"
-                :class="{ selected: selectedObject?.id === 'PICK-2' }"
-                @click="selectEquipment('PICK-2', 'Pick Point 2 · LOWER 抓取点', 'pick')"
-              >
-                <rect class="pick-box pick-lower" x="1138" y="261" width="84" height="21" rx="2" />
-                <text x="1180" y="275" text-anchor="middle" class="tiny-label">Pick 2 · LOWER</text>
+                <rect class="pick-box pick-main" x="1098" y="240" width="46" height="34" rx="2" />
+                <path d="M1109 244 h24 M1115 244 v5 M1127 244 v5" stroke="#337099" stroke-width="1.6" fill="none" />
+                <text x="1121" y="265" text-anchor="middle" class="tiny-label">取料位</text>
               </g>
             </g>
 
@@ -830,12 +831,12 @@ function navigateTo(path: string) {
               </g>
             </g>
 
-            <!-- 6. 机器人行走小车顶层 -->
+            <!-- 6. 机器人行走小车顶层与物流构件 -->
             <g class="robots-layer">
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'ROBOT-A' }"
-                @click="selectEquipment('ROBOT-A', 'Robot 1 (龙门机器人)', 'robot')"
+                @click="selectEquipment('ROBOT-A', 'Robot 1 (龙门码垛机械手)', 'robot')"
               >
                 <rect class="robot-carriage" x="936" y="239" width="60" height="42" rx="3" />
                 <text x="966" y="122" text-anchor="middle" class="robot-label">Robot 1</text>
@@ -843,35 +844,67 @@ function navigateTo(path: string) {
               <g
                 class="clickable-element"
                 :class="{ selected: selectedObject?.id === 'ROBOT-B' }"
-                @click="selectEquipment('ROBOT-B', 'Robot 2 (龙门机器人)', 'robot')"
+                @click="selectEquipment('ROBOT-B', 'Robot 2 (龙门码垛机械手)', 'robot')"
               >
-                <rect class="robot-carriage" x="1345" y="239" width="60" height="42" rx="3" />
-                <text x="1375" y="122" text-anchor="middle" class="robot-label">Robot 2</text>
+                <rect class="robot-carriage" x="1309" y="239" width="60" height="42" rx="3" />
+                <text x="1339" y="122" text-anchor="middle" class="robot-label">Robot 2</text>
               </g>
 
-              <!-- 叉车进出方向标线 -->
-              <path d="M1168 126 V95 M1158 106 L1168 95 L1178 106" class="forklift-arrow" />
-              <text x="1188" y="103" class="mini-label">叉车进出方向</text>
-              <path d="M1082 377 V409 M1072 397 L1082 409 L1092 397" class="forklift-arrow" />
+              <!-- 叉车进出方向标线与图符 (严格对齐托盘 5 与 6 之间中轴线 x=1119) -->
+              <!-- 上方通道 (A05 与 A06 之间) -->
+              <path d="M1119 126 V88 M1109 100 L1119 88 L1129 100" class="forklift-arrow" />
+              <text x="1119" y="78" text-anchor="middle" class="mini-label forklift-text">叉车进出方向</text>
 
-              <!-- 在途流通纸箱 -->
-              <g class="carton-node">
-                <rect class="carton-rect" x="847" y="243" width="28" height="32" rx="2" />
-                <text x="861" y="231" text-anchor="middle" class="tiny-label">BF-00981</text>
+              <!-- 下方通道 (B05 与 B06 之间) 与叉车线框图符 -->
+              <path d="M1119 377 V415 M1109 403 L1119 415 L1129 403" class="forklift-arrow" />
+              <text x="1119" y="445" text-anchor="middle" class="mini-label forklift-text">叉车进出方向</text>
+              <!-- 工业叉车俯视轮廓图符 (CAD 参考图标准图元) -->
+              <g class="forklift-icon" transform="translate(1103, 452)">
+                <rect x="0" y="0" width="32" height="42" rx="3" fill="#2d3732" stroke="#48b870" stroke-width="1.4" />
+                <!-- 驾驶座与护顶架 -->
+                <rect x="6" y="10" width="20" height="18" rx="2" fill="#1e2421" stroke="#3aa65c" stroke-width="1" />
+                <!-- 前端货叉门架 -->
+                <path d="M4 0 V-12 M28 0 V-12 M10 -12 H22" stroke="#48b870" stroke-width="1.8" fill="none" />
+                <!-- 轮毂示意 -->
+                <rect x="-3" y="6" width="4" height="10" rx="1" fill="#1a1e1b" />
+                <rect x="31" y="6" width="4" height="10" rx="1" fill="#1a1e1b" />
+                <rect x="-3" y="26" width="4" height="10" rx="1" fill="#1a1e1b" />
+                <rect x="31" y="26" width="4" height="10" rx="1" fill="#1a1e1b" />
               </g>
+
+              <!-- 在途流通纸箱 (与 CAD 图纸在途工件位置严格对齐) -->
+              <!-- 1. 入口缓存位 (托盘 1~2 之间) -->
               <g class="carton-node">
-                <rect class="carton-rect" x="1268" y="243" width="28" height="32" rx="2" />
-                <text x="1282" y="231" text-anchor="middle" class="tiny-label">BF-00977</text>
+                <rect class="carton-rect" x="790" y="244" width="28" height="32" rx="2" />
+                <text x="804" y="233" text-anchor="middle" class="tiny-label">BF-00981</text>
+              </g>
+              <!-- 2. 取料前等待位 (托盘 4~5 之间) -->
+              <g class="carton-node">
+                <rect class="carton-rect" x="1030" y="244" width="28" height="32" rx="2" />
+                <text x="1044" y="233" text-anchor="middle" class="tiny-label">BF-00977</text>
+              </g>
+              <!-- 3. 底层人工码垛终点卸料箱 -->
+              <g class="carton-node">
+                <rect class="carton-rect" x="1715" y="244" width="28" height="32" rx="2" />
+                <text x="1729" y="233" text-anchor="middle" class="tiny-label">BF-00952</text>
+              </g>
+
+              <!-- 人工码垛区工位图符 (操作员与卸料滚筒) -->
+              <g class="manual-station-symbol" transform="translate(1760, 240)">
+                <!-- 操作员俯视简图 -->
+                <circle cx="16" cy="18" r="7" fill="#3aa65c" stroke="#245c38" stroke-width="1.4" />
+                <path d="M5 28 C5 22, 27 22, 27 28" fill="#3aa65c" stroke="#245c38" stroke-width="1.4" />
+                <text x="16" y="44" text-anchor="middle" class="mini-label">人工工位</text>
               </g>
             </g>
           </svg>
 
-          <!-- 2D 图例与状态 -->
+          <!-- 2D 图例与状态 (纯正规范简体中文) -->
           <div class="legend">
-            <span><i class="dot-normal" />正常物流</span>
-            <span><i class="dot-ng" />NG 支路</span>
-            <span><i class="dot-upper" />UPPER 上层</span>
-            <span><i class="dot-lower" />LOWER 下层</span>
+            <span><i class="dot-normal" />前处理物流</span>
+            <span><i class="dot-ng" />NG 剔除支路</span>
+            <span><i class="dot-upper" />上层供机械手</span>
+            <span><i class="dot-lower" />底层直通人工区</span>
             <span v-if="cadOverlay" class="legend-badge"><b>图纸对照开启</b> · 1973×532 同坐标系</span>
             <span v-if="loading" class="legend-note">状态同步中…</span>
             <span v-if="error" class="legend-error" role="alert">{{ error }}</span>
@@ -892,12 +925,12 @@ function navigateTo(path: string) {
           </div>
         </div>
 
-        <!-- 视口底部原型工业状态指示条 -->
+        <!-- 视口底部工业状态指示条 (纯正规范简体中文) -->
         <footer class="layout-stats">
-          <span class="led-badge success">● S1 · CAMERA-01 / SCALE-01</span>
-          <span class="led-badge success">● S2 · CAMERA-02</span>
-          <span class="led-badge success">● UPPER → Pick1 → Robot1</span>
-          <span class="led-badge success">● LOWER → Pick2 → Robot2</span>
+          <span class="led-badge success">● S1 · 称重扫码质检门禁</span>
+          <span class="led-badge success">● S2 · 扫码分流提升机</span>
+          <span class="led-badge success">● 上层物流 → 机械手取料位</span>
+          <span class="led-badge success">● 底层物流 → 人工码垛区</span>
           <span class="stats-item">托盘总数 {{ layoutStations.length }}</span>
           <span class="grow" />
           <span class="mono-ref">物理基准 1973×532 · 空间单位 毫米 / 角度</span>
@@ -965,7 +998,7 @@ function navigateTo(path: string) {
 
           <!-- S1 质量门禁详情 -->
           <template v-else-if="selectedObject.id === 'S1'">
-            <div class="detail-type-sub">QUALITY DIVERSION GATE · 运行中</div>
+            <div class="detail-type-sub">质量检测门禁工位 · 运行中</div>
             <dl class="detail-list">
               <dt>当前条码</dt>
               <dd class="mono-value">{{ selectedObject.data?.barcode }}</dd>
@@ -974,7 +1007,7 @@ function navigateTo(path: string) {
               <dt>实际称重</dt>
               <dd class="mono-value">{{ selectedObject.data?.actualWeight }}</dd>
               <dt>判定结果</dt>
-              <dd><StatusTag tone="success" label="CONTINUE (正常放行)" /></dd>
+              <dd><StatusTag tone="success" label="正常放行" /></dd>
               <dt>扫码相机</dt>
               <dd class="mono-value">{{ selectedObject.data?.camera }}</dd>
               <dt>称重仪表</dt>
@@ -991,12 +1024,12 @@ function navigateTo(path: string) {
 
           <!-- S2 扫码分流详情 -->
           <template v-else-if="selectedObject.id === 'S2'">
-            <div class="detail-type-sub">LOGISTICS DIVERSION GATE · 运行中</div>
+            <div class="detail-type-sub">物流分流提升工位 · 运行中</div>
             <dl class="detail-list">
               <dt>当前条码</dt>
               <dd class="mono-value">{{ selectedObject.data?.barcode }}</dd>
               <dt>分流决策</dt>
-              <dd><StatusTag tone="info" label="UPPER (上层)" /></dd>
+              <dd><StatusTag tone="info" label="上层分流" /></dd>
               <dt>上层服务域</dt>
               <dd class="mono-value">{{ selectedObject.data?.upperDomain }}</dd>
               <dt>下层服务域</dt>
@@ -1015,10 +1048,10 @@ function navigateTo(path: string) {
 
           <!-- 抓取点详情 -->
           <template v-else-if="selectedObject.kind === 'pick'">
-            <div class="detail-type-sub">FINAL ROBOT PICK POINT · 就绪</div>
+            <div class="detail-type-sub">机械手末端取料工位 · 就绪</div>
             <dl class="detail-list">
               <dt>物流域</dt>
-              <dd><StatusTag :tone="selectedObject.data?.domain === 'UPPER' ? 'info' : 'warning'" :label="String(selectedObject.data?.domain)" /></dd>
+              <dd><StatusTag tone="info" label="上层物流输送" /></dd>
               <dt>服务机器人</dt>
               <dd class="mono-value">{{ selectedObject.data?.robot }}</dd>
               <dt>计算时机</dt>
@@ -1026,7 +1059,7 @@ function navigateTo(path: string) {
               <dt>当前抓取任务</dt>
               <dd class="mono-value">{{ selectedObject.data?.task }}</dd>
               <dt>输出参数</dt>
-              <dd class="sub-text">TargetPallet + Layer + BoxIndex + XYZR</dd>
+              <dd class="sub-text">目标托盘 + 目标层数 + 箱号序号 + 机械手空间位姿</dd>
             </dl>
           </template>
 
@@ -1089,7 +1122,7 @@ function navigateTo(path: string) {
             <h2>现场布局 · 产线全景监控</h2>
             <StatusTag tone="info" label="1973 × 532" />
           </div>
-          <div class="detail-type-sub">PLANT LAYOUT · REFERENCE COORDINATE</div>
+          <div class="detail-type-sub">数字化物理基准 · 产线联动看板</div>
           <p class="page-subtitle">
             2D 数字化布局以现场图坐标为母版；3D 读取同一份 PlantLayoutModel。点击设备、抓取点、机器人或托盘查看实时业务状态。
           </p>
@@ -1100,11 +1133,11 @@ function navigateTo(path: string) {
             <dt>空间增强</dt>
             <dd>3D 机械孪生 (可选)</dd>
             <dt>S1 质量门禁</dt>
-            <dd>扫码 + 称重 → CONTINUE / NG</dd>
+            <dd>称重扫码 → 放行 / 剔除</dd>
             <dt>S2 分流门禁</dt>
-            <dd>扫码 → UPPER / LOWER</dd>
+            <dd>扫码分流 → 上层机械手 / 底层人工区</dd>
             <dt>核心码垛</dt>
-            <dd class="sub-text">仅最终抓取点计算托盘 / Layer / BoxIndex / XYZR</dd>
+            <dd class="sub-text">纸箱到位后实时解算目标托盘与空间位姿</dd>
             <dt>工位总数</dt>
             <dd class="mono-value">20 托盘在线</dd>
           </dl>
@@ -1648,6 +1681,12 @@ html[data-theme='dark'] .machine-box {
   stroke-width: 1.5;
 }
 
+.pick-main {
+  fill: #3f7fa7;
+  stroke: #1d5b82;
+  stroke-width: 1.8;
+}
+
 .pick-upper {
   fill: #3f7fa7;
   stroke: #205c81;
@@ -1662,7 +1701,14 @@ html[data-theme='dark'] .machine-box {
 .forklift-arrow {
   fill: none;
   stroke: #c5a930;
-  stroke-width: 4;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.forklift-text {
+  font-weight: 700;
+  fill: #9a7d18;
 }
 
 .carton-rect {

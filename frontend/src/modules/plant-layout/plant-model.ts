@@ -34,15 +34,16 @@ export const PLANT_CAD_CONFIG = {
     camera01: { x: 321, y: 201, w: 49, h: 23 },
   },
   diversion: {
-    s2: { x: 618, y: 226, w: 58, h: 56 },
-    camera02: { x: 626, y: 237, w: 44, h: 24 },
-    mainLift: { x: 659, y: 226, w: 65, h: 60 },
+    s2: { x: 625, y: 215, w: 48, h: 48 },
+    camera02: { x: 631, y: 226, w: 36, h: 22 },
+    mainLift: { x: 673, y: 226, w: 52, h: 60 },
   },
   mainCell: {
     frame: { x: 725, y: 130, w: 796, h: 243 },
     conveyor: { x: 724, y: 236, w: 1005, h: 48 },
-    pick1: { x: 1138, y: 237, w: 84, h: 21 },
-    pick2: { x: 1138, y: 261, w: 84, h: 21 },
+    pick: { x: 1098, y: 240, w: 46, h: 34 },
+    pick1: { x: 1098, y: 240, w: 46, h: 34 },
+    pick2: { x: 1098, y: 240, w: 46, h: 34 },
     manual: { x: 1558, y: 107, w: 415, h: 238 },
   },
   pallet: {
@@ -56,7 +57,7 @@ export const PLANT_CAD_CONFIG = {
   },
   robots: [
     { id: 'ROBOT-A', index: 0, x: 966, label: 'Robot 1' },
-    { id: 'ROBOT-B', index: 1, x: 1375, label: 'Robot 2' },
+    { id: 'ROBOT-B', index: 1, x: 1339, label: 'Robot 2' },
   ],
 } as const
 

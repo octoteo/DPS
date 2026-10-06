@@ -455,16 +455,15 @@ export class PlantScene3D {
       })
     }
 
-    // 8. 两个专用抓取位 (位于 z = -4 与 z = 4)
+    // 8. 机械手取料位 (严格定位于托盘 5 与 6 之间中央中轴，Z = 0)
     const pickConfigs = [
-      { id: 'PICK-1', z: -4, label: '抓取位 1 · 第 1 列 (Robot 1 服务)' },
-      { id: 'PICK-2', z: 4, label: '抓取位 2 · 第 6 列 (Robot 2 服务)' },
+      { id: 'PICK-1', z: 0, label: '机械手取料位（上层输送线）' },
     ]
     pickConfigs.forEach((pc) => {
       this.addBox(pc.id, 'pick', [0, 1.12, pc.z], [3.25, 0.28, 2.35], M.blue, {
         id: pc.id,
         label: pc.label,
-        stateTone: 'info',
+        stateTone: 'success',
         stateText: '就绪',
       })
       const pickBox = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.98, 1.42), M.carton)
@@ -476,10 +475,10 @@ export class PlantScene3D {
       this.scene.add(pickTape)
     })
 
-    // 9. 双龙门机器人机械臂 (亮黄大横梁、电机、小车、精磨立柱、抓手、6 吸盘)
+    // 9. 双龙门码垛机械手 (亮黄大横梁、电机、小车、精磨立柱、抓手、6 吸盘)
     const robots = [
-      { id: 'ROBOT-A', label: 'Robot 1 (龙门机器人)', z: -8, idx: 0 },
-      { id: 'ROBOT-B', label: 'Robot 2 (龙门机器人)', z: 8, idx: 1 },
+      { id: 'ROBOT-A', label: 'Robot 1 (龙门码垛机械手)', z: -8, idx: 0 },
+      { id: 'ROBOT-B', label: 'Robot 2 (龙门码垛机械手)', z: 8, idx: 1 },
     ]
     robots.forEach((r) => {
       // 跨度 20.1m 黄色行进横梁
