@@ -188,15 +188,15 @@ function onStationClick(id: string): void {
       <!-- 背景基座 -->
       <rect width="1200" height="500" fill="var(--dps-canvas-bg)" rx="4" />
 
-      <!-- A区与B区服务域底层色块 (A区为醒目红框，覆盖第 1~5 列上下两排托盘 A01~A10) -->
-      <rect class="zone-a" x="78" y="38" width="500" height="425" rx="6" />
-      <text x="88" y="56" class="zone-badge-a" font-size="11" font-weight="700" fill="#d9534f">
+      <!-- A区与B区服务域底层色块 (A区为醒目红框，彻底完整包裹第 1~5 列上下两排全部 10 个托盘 A01~A10、抓取点 1 及 1号机械手服务域) -->
+      <rect class="zone-a" x="68" y="36" width="524" height="430" rx="6" />
+      <text x="78" y="56" class="zone-badge-a" font-size="11" font-weight="700" fill="#d9534f">
         A 区码垛核心 · 红框范围 (1号机 · 二层 · A01~A10)
       </text>
 
-      <!-- B区服务域底层色块 (覆盖第 6~10 列上下两排托盘 B01~B10) -->
-      <rect class="zone-b" x="588" y="38" width="530" height="425" rx="6" />
-      <text x="598" y="56" class="zone-badge-b" font-size="11" font-weight="700" fill="#3b82f6">
+      <!-- B区服务域底层色块 (覆盖第 6~10 列上下两排托盘 B01~B10、抓取点 2 及 2号机械手服务域) -->
+      <rect class="zone-b" x="596" y="36" width="538" height="430" rx="6" />
+      <text x="606" y="56" class="zone-badge-b" font-size="11" font-weight="700" fill="#3b82f6">
         B 区码垛核心 (2号机 · 一层 · B01~B10)
       </text>
 
