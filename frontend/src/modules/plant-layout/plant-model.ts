@@ -132,9 +132,9 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
 
   const zone =
     item.area.includes('A') || item.code.startsWith('A')
-      ? 'A区 (上排 / 服务机器人: Robot 1 · 1号机械手负责二层)'
+      ? 'A区 (第1~5列 · 1号机械手负责二层)'
       : item.area.includes('B') || item.code.startsWith('B')
-      ? 'B区 (下排 / 服务机器人: Robot 2 · 2号机械手负责一层)'
+      ? 'B区 (第6~10列 · 2号机械手负责一层)'
       : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
 
   const stationLabel =
@@ -169,7 +169,16 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
 
 /**
  * 计算动态托盘在 2D CAD 与 3D 物理空间中的自适应排布坐标
- * @param code 托盘编码 (如 A01, B02, C01 等)
+ * 
+ * 物理与工艺不变量：
+ * - A 区 (由 1 号机械手负责，服务二层物流，红框内第 1~5 列上下两排共 10 个工位)：
+ *   - 上排 (第 1~5 列)：A01, A02, A03, A04, A05 (CAD P01~P05)
+ *   - 下排 (第 1~5 列)：A06, A07, A08, A09, A10 (CAD P11~P15)
+ * - B 区 (由 2 号机械手负责，服务一层物流，第 6~10 列上下两排共 10 个工位)：
+ *   - 上排 (第 6~10 列)：B01, B02, B03, B04, B05 (CAD P06~P10)
+ *   - 下排 (第 6~10 列)：B06, B07, B08, B09, B10 (CAD P16~P20)
+ * 
+ * @param code 托盘编码 (如 A01, A06, B01, B06, C01 等)
  * @param area 所属区域 (A / B / 人工 / 其他)
  * @param index 区域内序号 (0-based)
  * @param globalExtensionIndex 全局扩展区序号，用于彻底杜绝多个不同扩展区首项重叠 (0-based)
@@ -184,45 +193,77 @@ export function calculatePalletSpatialLayout(
   const normCode = (code || '').toUpperCase().trim()
   const cfg = PLANT_CAD_CONFIG.pallet
 
-  // 判断是否属于 A区 (上排 / Robot 1 服务域)
+  // 判断是否属于 A区 (1 号机械手服务域 · 红框内第 1~5 列)
+  let pNum: number | null = null
+  if (normCode.startsWith('P')) {
+    const parsed = Number(normCode.replace(/\D/g, ''))
+    if (!Number.isNaN(parsed) && parsed >= 1) pNum = parsed
+  }
+
   const isAreaA =
     normArea === 'A' ||
     normArea === 'A区' ||
     (normCode.startsWith('A') && !normCode.startsWith('A_')) ||
-    (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) <= 10)
+    (pNum !== null && ((pNum >= 1 && pNum <= 5) || (pNum >= 11 && pNum <= 15)))
 
-  // 判断是否属于 B区 (下排 / Robot 2 服务域)
+  // 判断是否属于 B区 (2 号机械手服务域 · 第 6~10 列)
   const isAreaB =
     normArea === 'B' ||
     normArea === 'B区' ||
     (normCode.startsWith('B') && !normCode.startsWith('B_')) ||
-    (normCode.startsWith('P') && (Number(normCode.replace(/\D/g, '')) || 0) > 10)
+    (pNum !== null && ((pNum >= 6 && pNum <= 10) || (pNum >= 16 && pNum <= 20)))
 
   if (isAreaA) {
-    const col = index
-    const x2d = col < 10 ? cfg.startX + col * cfg.pitchX : cfg.startX + 9 * cfg.pitchX + (col - 9) * 80
-    const y2d = cfg.topY
-    // 3D: 左侧上排 (x = -6.4), Z 轴根据索引分布 (标准 10 工位跨度 -18 ~ 18)
-    const z3d = -18 + Math.min(col, 9) * 4 + (col >= 10 ? (col - 9) * 4.2 : 0)
-    return {
-      geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
-      world3d: { x: -6.4, y: 0.05, z: z3d },
+    let num = index + 1
+    if (normCode.startsWith('A') && !normCode.startsWith('A_')) {
+      const parsed = Number(normCode.replace(/\D/g, ''))
+      if (!Number.isNaN(parsed) && parsed >= 1) num = parsed
+    } else if (pNum !== null) {
+      if (pNum >= 1 && pNum <= 5) num = pNum
+      else if (pNum >= 11 && pNum <= 15) num = pNum - 5 // P11 -> 6, P15 -> 10
+    }
+
+    if (num <= 10) {
+      const isTop = num <= 5
+      const col = isTop ? num - 1 : num - 6 // 0..4 (第 1~5 列)
+      const x2d = cfg.startX + col * cfg.pitchX
+      const y2d = isTop ? cfg.topY : cfg.bottomY
+      // 3D 坐标：上排 x = -6.4, 下排 x = +6.4; Z 轴在 [-18, -2] (1 号机械手行程区间)
+      const x3d = isTop ? -6.4 : 6.4
+      const z3d = -18 + col * 4
+      return {
+        geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
+        world3d: { x: x3d, y: 0.05, z: z3d },
+      }
     }
   }
 
   if (isAreaB) {
-    const col = index
-    const x2d = col < 10 ? cfg.startX + col * cfg.pitchX : cfg.startX + 9 * cfg.pitchX + (col - 9) * 80
-    const y2d = cfg.bottomY
-    // 3D: 右侧下排 (x = +6.4), Z 轴根据索引分布
-    const z3d = -18 + Math.min(col, 9) * 4 + (col >= 10 ? (col - 9) * 4.2 : 0)
-    return {
-      geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
-      world3d: { x: 6.4, y: 0.05, z: z3d },
+    let num = index + 1
+    if (normCode.startsWith('B') && !normCode.startsWith('B_')) {
+      const parsed = Number(normCode.replace(/\D/g, ''))
+      if (!Number.isNaN(parsed) && parsed >= 1) num = parsed
+    } else if (pNum !== null) {
+      if (pNum >= 6 && pNum <= 10) num = pNum - 5 // P06 -> 1, P10 -> 5
+      else if (pNum >= 16 && pNum <= 20) num = pNum - 10 // P16 -> 6, P20 -> 10
+    }
+
+    if (num <= 10) {
+      const isTop = num <= 5
+      const col = isTop ? num - 1 + 5 : num - 6 + 5 // 5..9 (第 6~10 列)
+      const x2d = cfg.startX + col * cfg.pitchX
+      const y2d = isTop ? cfg.topY : cfg.bottomY
+      // 3D 坐标：上排 x = -6.4, 下排 x = +6.4; Z 轴在 [2, 18] (2 号机械手行程区间)
+      const x3d = isTop ? -6.4 : 6.4
+      const z3d = -18 + col * 4
+      return {
+        geom2d: { x: x2d, y: y2d, w: cfg.w, h: cfg.h },
+        world3d: { x: x3d, y: 0.05, z: z3d },
+      }
     }
   }
 
-  // 属于其他扩展区域 (如预留的人工码垛区、C区、D区扩展区)
+  // 属于其他扩展区域 (如预留的人工码垛区、C区、D区扩展区，或超过10个的标准托盘如 A11)
   // 采用全局扩展序号排布，彻底消除不同区域首个托盘重叠穿模
   const extCol = globalExtensionIndex % 4
   const extRow = Math.floor(globalExtensionIndex / 4)

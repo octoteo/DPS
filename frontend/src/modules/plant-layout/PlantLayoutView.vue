@@ -89,16 +89,20 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
       st = sList.find((s) => s.palletStationId.toUpperCase() === pCodeUpper)
 
       // B. 仅对系统预置的标准 A01~A10 / B01~B10 进行物理工位映射 (P01~P20)
+      // A区(1号机/二层/红框内): A01~A05 -> P01~P05, A06~A10 -> P11~P15
+      // B区(2号机/一层/右侧):   B01~B05 -> P06~P10, B06~B10 -> P16~P20
       if (!st) {
         const matchA = /^A(0[1-9]|10)$/.exec(pCodeUpper)
         const matchB = /^B(0[1-9]|10)$/.exec(pCodeUpper)
         if (matchA && matchA[1]) {
           const num = Number(matchA[1])
-          const stationId = `P${String(num).padStart(2, '0')}`
+          const stationNum = num <= 5 ? num : num + 5
+          const stationId = `P${String(stationNum).padStart(2, '0')}`
           st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
         } else if (matchB && matchB[1]) {
-          const num = Number(matchB[1]) + 10
-          const stationId = `P${String(num).padStart(2, '0')}`
+          const num = Number(matchB[1])
+          const stationNum = num <= 5 ? num + 5 : num + 10
+          const stationId = `P${String(stationNum).padStart(2, '0')}`
           st = sList.find((s) => s.palletStationId.toUpperCase() === stationId)
         }
       }
@@ -136,16 +140,28 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
   // 2. 基础资料为空但有实时工位数据：真实呈现工位投影，严禁捏造虚假尺寸和载重 [P1]
   if (sList.length > 0) {
     return sList.map((st, idx) => {
-      const isTop = idx < 10
       const num = Number(st.palletStationId.replace(/\D/g, '')) || idx + 1
-      const code =
-        num <= 10 ? `A${String(num).padStart(2, '0')}` : `B${String(num - 10).padStart(2, '0')}`
-      const spatial = calculatePalletSpatialLayout(code, isTop ? 'A' : 'B', idx % 10, 0)
+      let code = st.palletStationId
+      let area = 'A区'
+      if (num >= 1 && num <= 5) {
+        code = `A${String(num).padStart(2, '0')}`
+        area = 'A区'
+      } else if (num >= 6 && num <= 10) {
+        code = `B${String(num - 5).padStart(2, '0')}`
+        area = 'B区'
+      } else if (num >= 11 && num <= 15) {
+        code = `A${String(num - 5).padStart(2, '0')}`
+        area = 'A区'
+      } else if (num >= 16 && num <= 20) {
+        code = `B${String(num - 10).padStart(2, '0')}`
+        area = 'B区'
+      }
+      const spatial = calculatePalletSpatialLayout(code, area, idx % 10, 0)
       return {
         id: code,
         code,
         name: `托盘 ${code}`,
-        area: isTop ? 'A区' : 'B区',
+        area,
         status: 'Unconfigured',
         lengthMm: null,
         widthMm: null,
@@ -588,13 +604,33 @@ function navigateTo(path: string) {
             <!-- 1. 背景标线与文字层 (清晰垂直间距，绝无重叠) -->
             <g class="plant-labels">
               <text x="340" y="30" class="zone-title">包装 / 前处理</text>
-              <text x="765" y="116" class="zone-title">码垛核心 · 托盘区</text>
+              <text x="746" y="120" class="zone-badge-a">A 区码垛核心 · 红框范围 (1号机·二层·A01~A10)</text>
+              <text x="1126" y="120" class="zone-badge-b">B 区码垛核心 (2号机·一层·B01~B10)</text>
               <text x="1755" y="195" text-anchor="middle" class="manual-title">人工码垛区域</text>
               <text x="1755" y="222" text-anchor="middle" class="manual-sub">底层输送线终点 · 人工码垛卸料工位</text>
             </g>
 
             <!-- 2. 底层物理导轨与输送线框架层 (位于托盘和文字下方) -->
             <g class="structure-layer">
+              <!-- A 区码垛核心红框 (用户明确要求：严格框定第 1~5 列上下两排托盘 A01~A10，1号机/二层服务域) -->
+              <rect
+                class="zone-frame-a"
+                x="742"
+                y="136"
+                width="376"
+                height="232"
+                rx="4"
+              />
+              <!-- B 区码垛核心外框 (严格框定第 6~10 列上下两排托盘 B01~B10，2号机/一层服务域) -->
+              <rect
+                class="zone-frame-b"
+                x="1122"
+                y="136"
+                width="376"
+                height="232"
+                rx="4"
+              />
+
               <!-- 龙门主横梁与纵向导轨 -->
               <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
               <path class="gantry-frame" d="M725 132 V372 M966 132 V372 M1339 132 V372 M1521 132 V372" />
@@ -869,7 +905,7 @@ function navigateTo(path: string) {
                 @click="selectEquipment('ROBOT-A', '码垛机械手 1 号 (负责二层 · A区)', 'robot')"
               >
                 <rect class="robot-carriage" x="936" y="239" width="60" height="42" rx="3" />
-                <text x="966" y="122" text-anchor="middle" class="robot-label">1号机械手 · 二层(A区)</text>
+                <text x="966" y="264" text-anchor="middle" class="robot-label">1号机械手</text>
               </g>
               <g
                 class="clickable-element"
@@ -877,7 +913,7 @@ function navigateTo(path: string) {
                 @click="selectEquipment('ROBOT-B', '码垛机械手 2 号 (负责一层 · B区)', 'robot')"
               >
                 <rect class="robot-carriage" x="1309" y="239" width="60" height="42" rx="3" />
-                <text x="1339" y="122" text-anchor="middle" class="robot-label">2号机械手 · 一层(B区)</text>
+                <text x="1339" y="264" text-anchor="middle" class="robot-label">2号机械手</text>
               </g>
 
               <!-- 叉车进出方向标线与图符 (严格对齐托盘 5 与 6 之间中轴线 x=1119) -->
@@ -1576,6 +1612,35 @@ html[data-theme='dark'] .led-badge.success {
   pointer-events: none;
 }
 
+.zone-frame-a {
+  fill: rgb(217 83 79 / 5%);
+  stroke: #d9534f;
+  stroke-width: 2.2;
+  pointer-events: none;
+}
+
+.zone-frame-b {
+  fill: rgb(74 144 226 / 4%);
+  stroke: #4a90e2;
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+.zone-badge-a {
+  font-size: 11px;
+  font-weight: 700;
+  fill: #d9534f;
+  pointer-events: none;
+}
+
+.zone-badge-b {
+  font-size: 11px;
+  font-weight: 700;
+  fill: #4a90e2;
+  pointer-events: none;
+}
+
 .manual-title {
   font-size: 14px;
   font-weight: 700;
@@ -1631,9 +1696,10 @@ html[data-theme='dark'] .led-badge.success {
 
 .robot-label {
   cursor: pointer;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
-  fill: var(--dps-text);
+  fill: #fff;
+  pointer-events: none;
 }
 
 .manual-zone-rect {

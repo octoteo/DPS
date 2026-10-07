@@ -134,24 +134,36 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     expect(svg.exists()).toBe(true)
     expect(svg.attributes('viewBox')).toBe('0 0 1973 532')
 
+    // 验证 A 区红框与 B 区外框均被成功渲染
+    expect(wrapper.find('.zone-frame-a').exists()).toBe(true)
+    expect(wrapper.find('.zone-frame-b').exists()).toBe(true)
+    const zoneFrameA = wrapper.find('.zone-frame-a')
+    expect(zoneFrameA.attributes('x')).toBe('742')
+    expect(zoneFrameA.attributes('width')).toBe('376')
+
     // 验证 20 个托盘工位节点被完整渲染
     const palletNodes = wrapper.findAll('.pallet-station-node')
     expect(palletNodes.length).toBe(20)
 
-    // 验证 P01 与 P11 坐标符合 CAD 锚点规范
-    const p01Rect = palletNodes[0]?.find('.station-rect')
-    expect(p01Rect?.attributes('x')).toBe('754')
-    expect(p01Rect?.attributes('y')).toBe('151')
-    expect(p01Rect?.attributes('width')).toBe('60')
-    expect(p01Rect?.attributes('height')).toBe('72')
+    // 验证 A01 (第1列上排) 与 A06 (第1列下排) 严格位于红框内符合 CAD 锚点规范
+    const a01Rect = palletNodes[0]?.find('.station-rect')
+    expect(a01Rect?.attributes('x')).toBe('754')
+    expect(a01Rect?.attributes('y')).toBe('151')
+    expect(a01Rect?.attributes('width')).toBe('60')
+    expect(a01Rect?.attributes('height')).toBe('72')
 
-    const p11Rect = palletNodes[10]?.find('.station-rect')
-    expect(p11Rect?.attributes('x')).toBe('754')
-    expect(p11Rect?.attributes('y')).toBe('288')
+    const a06Rect = palletNodes[5]?.find('.station-rect')
+    expect(a06Rect?.attributes('x')).toBe('754')
+    expect(a06Rect?.attributes('y')).toBe('288')
 
-    // 验证 P02 间距 (754 + 74.5 = 828.5)
-    const p02Rect = palletNodes[1]?.find('.station-rect')
-    expect(p02Rect?.attributes('x')).toBe('828.5')
+    // 验证 A02 间距 (754 + 74.5 = 828.5)
+    const a02Rect = palletNodes[1]?.find('.station-rect')
+    expect(a02Rect?.attributes('x')).toBe('828.5')
+
+    // 验证 B01 (第6列上排) 坐标位于右侧 (754 + 5 * 74.5 = 1126.5)
+    const b01Rect = palletNodes[10]?.find('.station-rect')
+    expect(b01Rect?.attributes('x')).toBe('1126.5')
+    expect(b01Rect?.attributes('y')).toBe('151')
   })
 
   it('2. 支持 2D 视口平滑聚焦切换 (全线 / S1 / S2 / 码垛核心)', async () => {

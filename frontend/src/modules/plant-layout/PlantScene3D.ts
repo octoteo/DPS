@@ -439,19 +439,26 @@ export class PlantScene3D {
       this.addBox(`STRUCTURE-END-BEAM-${String(z)}`, 'zone', [0, 8.65, z], [21.3, 0.52, 0.62], M.paint)
     }
 
-    // 7. 初始 20 个标准托盘阵列 (严格对称：左侧 A01~A10 在 x = -6.4；右侧 B01~B10 在 x = +6.4)
+    // 7. 初始 20 个标准托盘阵列
+    // A 区 (红框内第 1~5 列上下两排共 10 个工位): 上排 A01~A05 (x=-6.4, z=-18~-2)，下排 A06~A10 (x=+6.4, z=-18~-2)
+    // B 区 (右侧第 6~10 列上下两排共 10 个工位): 上排 B01~B05 (x=-6.4, z=+2~+18)，下排 B06~B10 (x=+6.4, z=+2~+18)
     for (let i = 0; i < 20; i++) {
-      const isLeft = i < 10
-      const col = (i % 10) + 1
-      const x = isLeft ? -6.4 : 6.4
-      const z = -18 + (col - 1) * 4
-      const code = isLeft ? `A${String(col).padStart(2, '0')}` : `B${String(col).padStart(2, '0')}`
+      const isAreaA = i < 10
+      const subIdx = isAreaA ? i : i - 10 // 0..9
+      const isTop = subIdx < 5
+      const colInArea = isTop ? subIdx : subIdx - 5 // 0..4
+      const globalCol = isAreaA ? colInArea : colInArea + 5 // 0..9
+
+      const x = isTop ? -6.4 : 6.4
+      const z = -18 + globalCol * 4
+      const numStr = String(subIdx + 1).padStart(2, '0')
+      const code = isAreaA ? `A${numStr}` : `B${numStr}`
 
       this.createPalletNode(code, `托盘 ${code}`, [x, 0.05, z], {
         code,
         name: `托盘 ${code}`,
-        col,
-        side: isLeft ? 'A区 (服务机器人: Robot 1 · 1号机械手负责二层)' : 'B区 (服务机器人: Robot 2 · 2号机械手负责一层)',
+        col: globalCol + 1,
+        side: isAreaA ? 'A区 (1号机械手负责二层 · 第1~5列)' : 'B区 (2号机械手负责一层 · 第6~10列)',
       })
     }
 
@@ -733,10 +740,13 @@ export class PlantScene3D {
       if (!p.worldPosition) {
         const normArea = (p.area || '').toUpperCase().trim()
         const normCode = (p.code || id).toUpperCase().trim()
-        const isLeft = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
-        const col = i % 10
-        const x = isLeft ? -6.4 : 6.4
-        const z = -18 + col * 4
+        const isAreaA = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
+        const subIdx = isAreaA ? i % 10 : (i % 10)
+        const isTop = subIdx < 5
+        const colInArea = isTop ? subIdx : subIdx - 5
+        const globalCol = isAreaA ? colInArea : colInArea + 5
+        const x = isTop ? -6.4 : 6.4
+        const z = -18 + globalCol * 4
         pos = [x, 0.05, z]
       }
 

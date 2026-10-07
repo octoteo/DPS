@@ -34,18 +34,30 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     expect(palletC01.world3d.z).not.toBe(palletD01.world3d.z)
   })
 
-  it('2. 解决问题 1: 标准工位与非标准工位编码区分，非标准/未分配编码不伪造进入标准上排', () => {
-    // 标准 A01: 属于 A 区标准第 0 列 (x = 754, y = 151)
+  it('2. 解决问题 1: 标准工位与非标准工位编码区分，A区(1~5列上下两排)与B区(6~10列上下两排)精准定位', () => {
+    // 标准 A01: 属于 A 区标准第 1 列上排 (x = 754, y = 151)
     const a01 = calculatePalletSpatialLayout('A01', 'A区', 0, 0)
     expect(a01.geom2d.x).toBe(PLANT_CAD_CONFIG.pallet.startX)
     expect(a01.geom2d.y).toBe(PLANT_CAD_CONFIG.pallet.topY)
     expect(a01.world3d.x).toBe(-6.4)
 
-    // 标准 B01: 属于 B 区标准第 0 列 (x = 754, y = 288)
+    // 标准 A06: 属于 A 区标准第 1 列下排 (x = 754, y = 288)
+    const a06 = calculatePalletSpatialLayout('A06', 'A区', 5, 0)
+    expect(a06.geom2d.x).toBe(PLANT_CAD_CONFIG.pallet.startX)
+    expect(a06.geom2d.y).toBe(PLANT_CAD_CONFIG.pallet.bottomY)
+    expect(a06.world3d.x).toBe(6.4)
+
+    // 标准 B01: 属于 B 区标准第 6 列上排 (x = 754 + 5 * 74.5 = 1126.5, y = 151)
     const b01 = calculatePalletSpatialLayout('B01', 'B区', 0, 0)
-    expect(b01.geom2d.x).toBe(PLANT_CAD_CONFIG.pallet.startX)
-    expect(b01.geom2d.y).toBe(PLANT_CAD_CONFIG.pallet.bottomY)
-    expect(b01.world3d.x).toBe(6.4)
+    expect(b01.geom2d.x).toBe(PLANT_CAD_CONFIG.pallet.startX + 5 * PLANT_CAD_CONFIG.pallet.pitchX)
+    expect(b01.geom2d.y).toBe(PLANT_CAD_CONFIG.pallet.topY)
+    expect(b01.world3d.x).toBe(-6.4)
+
+    // 标准 B06: 属于 B 区标准第 6 列下排 (x = 1126.5, y = 288)
+    const b06 = calculatePalletSpatialLayout('B06', 'B区', 5, 0)
+    expect(b06.geom2d.x).toBe(PLANT_CAD_CONFIG.pallet.startX + 5 * PLANT_CAD_CONFIG.pallet.pitchX)
+    expect(b06.geom2d.y).toBe(PLANT_CAD_CONFIG.pallet.bottomY)
+    expect(b06.world3d.x).toBe(6.4)
 
     // 非标准前缀如 A_01，不被判定为标准 A区前缀，而是作为扩展区域独立排布
     const aUnderScore = calculatePalletSpatialLayout('A_01', '', 0, 0)
@@ -91,7 +103,7 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     expect(data.code).toBe('A01')
     expect(data.dimensions).toBe('1200 × 1000 × 150 mm')
     expect(data.maxLoad).toBe('1500 kg')
-    expect(data.zone).toContain('A区 (上排 / 服务机器人: Robot 1 · 1号机械手负责二层)')
+    expect(data.zone).toContain('A区 (第1~5列 · 1号机械手负责二层)')
     expect(data.placedCount).toBe(16)
     expect(data.targetCount).toBe(24)
     expect(data.layer).toBe(2)
