@@ -1,0 +1,85 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Domec.DPS.Simulation.Configuration;
+using Domec.DPS.Simulation.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Domec.DPS.Simulation.Tests;
+
+public sealed class SimulationHttpServerTests
+{
+    private static int FindFreePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    [Fact]
+    public async Task HttpServer_支持Status查询_故障注入_动态设值与恢复()
+    {
+        var samplePath = Path.Combine(AppContext.BaseDirectory, "simulation.sample.json");
+        if (!File.Exists(samplePath))
+        {
+            samplePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Domec.DPS.Simulation/simulation.sample.json"));
+        }
+
+        var config = SimulationConfiguration.Load(samplePath);
+        var logger = NullLogger.Instance;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var host = await SimulationHost.StartAsync(config, logger, cts.Token);
+
+        var port = FindFreePort();
+        await using var httpServer = new SimulationHttpServer(host, port, logger);
+        await httpServer.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. GET /api/sim/status
+        var statusResponse = await client.GetAsync("/api/sim/status", cts.Token);
+        Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+        var statusJson = await statusResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cts.Token);
+        Assert.True(statusJson.GetProperty("isReady").GetBoolean());
+        var devices = statusJson.GetProperty("devices");
+        Assert.True(devices.GetArrayLength() >= 6, "至少应包含 6 台基线虚拟设备");
+
+        // 2. POST /api/sim/fault (注入 ROBOT-01 bad 故障)
+        var faultPost = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "ROBOT-01", kind = "bad" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, faultPost.StatusCode);
+
+        // 验证状态中已记录该故障
+        var statusAfterFault = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var robot01 = statusAfterFault.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        var faults = robot01.GetProperty("injectedFaults").EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.Contains("bad", faults);
+
+        // 3. POST /api/sim/set (动态自适应设置新点位)
+        var setPost = await client.PostAsJsonAsync(
+            "/api/sim/set",
+            new { deviceId = "ROBOT-01", path = "LaserSensor.Distance", value = "18.5" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, setPost.StatusCode);
+
+        // 4. POST /api/sim/resume (清除故障)
+        var resumePost = await client.PostAsJsonAsync(
+            "/api/sim/resume",
+            new { deviceId = "ROBOT-01" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, resumePost.StatusCode);
+
+        var statusAfterResume = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var robot01Resumed = statusAfterResume.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        Assert.Empty(robot01Resumed.GetProperty("injectedFaults").EnumerateArray());
+    }
+}

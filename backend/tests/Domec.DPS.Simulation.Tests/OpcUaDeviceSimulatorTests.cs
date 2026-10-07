@@ -82,4 +82,27 @@ public sealed class OpcUaDeviceSimulatorTests
         Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode("Status.Ready").Code);
         Assert.Equal(pkiRoot, simulator.PkiRoot);
     }
+
+    [Fact]
+    public async Task 自适应未知点位_动态创建并维护值与状态()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+        const string unknownPoint = "LaserSensor.Distance";
+
+        // 原本不存在的点位，通过 EnsureVariable 或 SetVariable 动态注入
+        simulator.EnsureVariable(unknownPoint, 10.0d);
+        Assert.Equal(10.0d, simulator.GetVariableValue(unknownPoint));
+        Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode(unknownPoint).Code);
+
+        // 再次通过 SetVariable 修改该新点位
+        simulator.SetVariable(unknownPoint, 25.5d);
+        Assert.Equal(25.5d, simulator.GetVariableValue(unknownPoint));
+
+        // 直接 SetVariable 一个完全未初始化的新点位
+        const string anotherPoint = "Camera.Confidence";
+        simulator.SetVariable(anotherPoint, 98.6f);
+        Assert.Equal(98.6f, simulator.GetVariableValue(anotherPoint));
+        Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode(anotherPoint).Code);
+    }
 }
+

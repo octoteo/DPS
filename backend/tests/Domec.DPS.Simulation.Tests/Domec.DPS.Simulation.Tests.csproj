@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\src\Domec.DPS.Simulation\Domec.DPS.Simulation.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\src\Domec.DPS.Simulation\simulation.sample.json" Link="simulation.sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

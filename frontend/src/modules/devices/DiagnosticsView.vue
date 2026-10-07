@@ -14,6 +14,15 @@ import type {
 const route = typeof useRoute === 'function' ? useRoute() : undefined
 const router = typeof useRouter === 'function' ? useRouter() : undefined
 const services = useServices()
+const isDev = import.meta.env.DEV
+
+function triggerSimDock(): void {
+  window.dispatchEvent(
+    new CustomEvent('dps:open-sim-dock', {
+      detail: { deviceId: selectedDeviceId.value },
+    }),
+  )
+}
 
 const devices = ref<DeviceLedgerItem[]>([])
 const selectedDeviceId = ref<string>('')
@@ -415,6 +424,14 @@ function formatProtocol(protocol: string | null | undefined): string {
               </div>
               <div class="overview-actions">
                 <span v-if="polling" class="polling-indicator">更新中…</span>
+                <IndustrialButton
+                  v-if="isDev"
+                  tone="neutral"
+                  title="打开设备仿真遥控台并聚焦此设备"
+                  @click="triggerSimDock"
+                >
+                  ⚡ 仿真遥控
+                </IndustrialButton>
                 <IndustrialButton tone="primary" :busy="probing" @click="runProbe">
                   物理链路探测
                 </IndustrialButton>

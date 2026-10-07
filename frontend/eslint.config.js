@@ -37,7 +37,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/api/**/*.ts', 'src/realtime/**/*.ts'],
+    files: ['src/api/**/*.ts', 'src/realtime/**/*.ts', 'src/components/dev/**/*.vue'],
     rules: { 'no-restricted-globals': 'off' },
   },
 )

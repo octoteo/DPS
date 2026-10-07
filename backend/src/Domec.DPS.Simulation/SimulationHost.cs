@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Simulation.Configuration;
@@ -8,15 +9,26 @@ using Microsoft.Extensions.Logging;
 
 namespace Domec.DPS.Simulation;
 
+public sealed record SimulatedDeviceStatusDto(
+    string Id,
+    string Type,
+    string Endpoint,
+    int Port,
+    IReadOnlyList<string> InjectedFaults);
+
+public sealed record SimulationStatusResponseDto(
+    bool IsReady,
+    int DeviceCount,
+    IReadOnlyList<SimulatedDeviceStatusDto> Devices);
+
 /// <summary>已启动的虚拟设备条目（统一寻址：控制台命令按 Id 解析）。</summary>
 internal sealed record SimulatedDevice(string Id, SimulatedDeviceType Type, object Simulator);
 
 /// <summary>
 /// 模拟器宿主（Task 12.1）：按 simulation.json 启动三类虚拟设备，
-/// 提供控制台命令（stdin）运行时控制——set 点位值 / inject fault / resume / restart / status / quit。
-/// 不引入 ASP.NET：轻量宿主，日志走标准 ILogger 控制台。
+/// 提供控制台命令（stdin）与 HTTP API 运行时控制——set 点位值 / inject fault / resume / restart / status / quit。
 /// </summary>
-internal sealed class SimulationHost : IAsyncDisposable
+public sealed class SimulationHost : IAsyncDisposable
 {
     private static readonly string[] KnownFaultKinds =
     [
@@ -27,6 +39,7 @@ internal sealed class SimulationHost : IAsyncDisposable
     private readonly SimulationConfiguration _configuration;
     private readonly ILogger _logger;
     private readonly List<SimulatedDevice> _devices = [];
+    private readonly ConcurrentDictionary<string, HashSet<string>> _activeFaults = new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
 
     private SimulationHost(SimulationConfiguration configuration, ILogger logger)
@@ -218,6 +231,29 @@ internal sealed class SimulationHost : IAsyncDisposable
         }
     }
 
+    public SimulationStatusResponseDto GetStatusDto()
+    {
+        var list = new List<SimulatedDeviceStatusDto>(_devices.Count);
+        foreach (var device in _devices)
+        {
+            var (endpoint, port) = device.Simulator switch
+            {
+                ModbusSlaveSimulator modbus => ($"modbustcp://{modbus.Host}:{modbus.Port} (unitId={modbus.UnitId})", modbus.Port),
+                CustomTcpDeviceSimulator tcp => ($"tcp://127.0.0.1:{tcp.Port}", tcp.Port),
+                OpcUaDeviceSimulator opcua => (opcua.EndpointUrl, opcua.Port),
+                _ => (device.Type.ToString(), 0),
+            };
+
+            var faults = _activeFaults.TryGetValue(device.Id, out var set)
+                ? set.ToArray()
+                : [];
+
+            list.Add(new SimulatedDeviceStatusDto(device.Id, device.Type.ToString(), endpoint, port, faults));
+        }
+
+        return new SimulationStatusResponseDto(IsReady: true, _devices.Count, list);
+    }
+
     // ---- set 命令 -----------------------------------------------------------
 
     private void ExecuteSet(string[] parts)
@@ -228,16 +264,28 @@ internal sealed class SimulationHost : IAsyncDisposable
             return;
         }
 
-        var device = ResolveDevice(parts[1]);
-        if (device is null)
-        {
-            Console.WriteLine($"未找到设备：{parts[1]}");
-            return;
-        }
-
         var separator = parts[2].IndexOf('=', StringComparison.Ordinal);
         var path = parts[2][..separator];
         var rawValue = parts[2][(separator + 1)..];
+        if (TrySetValue(parts[1], path, rawValue, out var message))
+        {
+            Console.WriteLine(message);
+        }
+        else
+        {
+            Console.WriteLine($"设置失败：{message}");
+        }
+    }
+
+    public bool TrySetValue(string deviceId, string path, string rawValue, out string message)
+    {
+        var device = ResolveDevice(deviceId);
+        if (device is null)
+        {
+            message = $"未找到设备：{deviceId}";
+            return false;
+        }
+
         try
         {
             switch (device.Simulator)
@@ -253,12 +301,14 @@ internal sealed class SimulationHost : IAsyncDisposable
                     break;
             }
 
-            Console.WriteLine($"已设置 {device.Id} {path}={rawValue}");
+            message = $"已设置 {device.Id} {path}={rawValue}";
+            return true;
         }
         catch (Exception exception) when (
-            exception is FormatException or ArgumentOutOfRangeException or KeyNotFoundException or OverflowException)
+            exception is FormatException or ArgumentOutOfRangeException or OverflowException)
         {
-            Console.WriteLine($"设置失败：{exception.Message}");
+            message = exception.Message;
+            return false;
         }
     }
 
@@ -293,16 +343,17 @@ internal sealed class SimulationHost : IAsyncDisposable
 
     private static void SetOpcUaValue(OpcUaDeviceSimulator simulator, string path, string rawValue)
     {
-        var current = simulator.GetVariableValue(path) ?? throw new KeyNotFoundException($"模拟地址空间不存在变量 {path}");
+        var current = simulator.GetVariableValue(path);
         object converted = current switch
         {
+            null => ParseScalarText(rawValue),
             bool => bool.Parse(rawValue),
             uint => uint.Parse(rawValue, CultureInfo.InvariantCulture),
             int => int.Parse(rawValue, CultureInfo.InvariantCulture),
             double => double.Parse(rawValue, CultureInfo.InvariantCulture),
             float => float.Parse(rawValue, CultureInfo.InvariantCulture),
             string => rawValue,
-            _ => throw new ArgumentOutOfRangeException(nameof(path), current.GetType(), $"变量 {path} 的类型暂不支持控制台 set"),
+            _ => ParseScalarText(rawValue),
         };
         simulator.SetVariable(path, converted);
     }
@@ -346,28 +397,49 @@ internal sealed class SimulationHost : IAsyncDisposable
             kindSpec = knownKind;
         }
 
-        var devices = ResolveDevices(deviceSpec);
-        if (devices.Count == 0)
-        {
-            Console.WriteLine($"未找到设备：{deviceSpec}");
-            return;
-        }
-
         var separator = kindSpec.IndexOf('=');
         var kind = (separator < 0 ? kindSpec : kindSpec[..separator]).ToLowerInvariant();
         var parameter = separator < 0 ? null : kindSpec[(separator + 1)..];
+        if (TryInjectFault(deviceSpec, kind, parameter, out var message))
+        {
+            Console.WriteLine(message);
+        }
+        else
+        {
+            Console.WriteLine($"注入失败：{message}");
+        }
+    }
+
+    public bool TryInjectFault(string deviceSpec, string kind, string? parameter, out string message)
+    {
+        var devices = ResolveDevices(deviceSpec);
+        if (devices.Count == 0)
+        {
+            message = $"未找到设备：{deviceSpec}";
+            return false;
+        }
+
+        var successCount = 0;
         foreach (var device in devices)
         {
             try
             {
                 InjectFault(device, kind, parameter);
-                Console.WriteLine($"已注入故障 {device.Id} kind={kind}");
+                var faultDesc = parameter is not null ? $"{kind}={parameter}" : kind;
+                _activeFaults.AddOrUpdate(
+                    device.Id,
+                    _ => [faultDesc],
+                    (_, current) => { lock (current) { current.Add(faultDesc); } return current; });
+                successCount++;
             }
             catch (Exception exception) when (exception is FormatException or NotSupportedException)
             {
-                Console.WriteLine($"注入失败（{device.Id} {kind}）：{exception.Message}");
+                SimulationLog.FaultInjectionFailed(_logger, device.Id, kind, exception.Message);
             }
         }
+
+        message = successCount > 0 ? $"已成功向 {successCount} 台设备注入故障 {kind}" : $"设备不支持故障 {kind}";
+        return successCount > 0;
     }
 
     private static void InjectFault(SimulatedDevice device, string kind, string? parameter)
@@ -458,11 +530,24 @@ internal sealed class SimulationHost : IAsyncDisposable
             return;
         }
 
-        var devices = parts.Length == 2 ? ResolveDevices(parts[1]) : _devices;
+        var deviceSpec = parts.Length == 2 ? parts[1] : null;
+        if (TryResumeFault(deviceSpec, out var message))
+        {
+            Console.WriteLine(message);
+        }
+        else
+        {
+            Console.WriteLine($"恢复失败：{message}");
+        }
+    }
+
+    public bool TryResumeFault(string? deviceSpec, out string message)
+    {
+        var devices = string.IsNullOrWhiteSpace(deviceSpec) ? _devices : ResolveDevices(deviceSpec);
         if (devices.Count == 0)
         {
-            Console.WriteLine($"未找到设备：{parts[1]}");
-            return;
+            message = $"未找到设备：{deviceSpec}";
+            return false;
         }
 
         foreach (var device in devices)
@@ -481,8 +566,11 @@ internal sealed class SimulationHost : IAsyncDisposable
                     break;
             }
 
-            Console.WriteLine($"已恢复 {device.Id}");
+            _activeFaults.TryRemove(device.Id, out _);
         }
+
+        message = $"已恢复 {devices.Count} 台设备正常状态";
+        return true;
     }
 
     private void ExecuteRestart(string[] parts)
@@ -493,32 +581,40 @@ internal sealed class SimulationHost : IAsyncDisposable
             return;
         }
 
-        var device = ResolveDevice(parts[1]);
+        var (success, message) = RestartDeviceAsync(parts[1]).GetAwaiter().GetResult();
+        if (success)
+        {
+            Console.WriteLine(message);
+        }
+        else
+        {
+            Console.WriteLine($"重启失败：{message}");
+        }
+    }
+
+    public async Task<(bool Success, string Message)> RestartDeviceAsync(string deviceId)
+    {
+        var device = ResolveDevice(deviceId);
         if (device is null)
         {
-            Console.WriteLine($"未找到设备：{parts[1]}");
-            return;
+            return (false, $"未找到设备：{deviceId}");
         }
 
         if (device.Simulator is not OpcUaDeviceSimulator opcua)
         {
-            Console.WriteLine($"restart 当前仅支持 OpcUa 设备：{device.Id}");
-            return;
+            return (false, $"restart 当前仅支持 OpcUa 设备：{device.Id}");
         }
 
-        _ = RunRestartAsync(opcua);
-    }
-
-    private async Task RunRestartAsync(OpcUaDeviceSimulator opcua)
-    {
         try
         {
             await opcua.RestartAsync().ConfigureAwait(false);
-            Console.WriteLine($"已重启 {opcua.DeviceId} endpoint={opcua.EndpointUrl}");
+            _activeFaults.TryRemove(device.Id, out _);
+            return (true, $"已重启 {opcua.DeviceId} endpoint={opcua.EndpointUrl}");
         }
         catch (Exception exception)
         {
             SimulationLog.OpcUaRestartFailed(_logger, exception, opcua.DeviceId);
+            return (false, $"重启失败：{exception.Message}");
         }
     }
 

@@ -135,6 +135,10 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     public void SetVariable(string identifier, object value) =>
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).SetVariable(identifier, value);
 
+    /// <summary>确保变量存在：未预置时自动即时挂载到地址空间（自适应支持未知点位）。</summary>
+    public void EnsureVariable(string identifier, object? defaultValue = null) =>
+        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).EnsureVariable(identifier, defaultValue);
+
     /// <summary>质量注入：后续 SetVariable 与握手剧本均以注入的 StatusCode 通知（Good 清除）。</summary>
     public void InjectQuality(string identifier, OpcUaQualityMode mode) =>
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQuality(identifier, mode);
@@ -615,6 +619,8 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
     public ushort Index => NamespaceIndex;
 
+    private BaseObjectState? _deviceObject;
+
     /// <summary>读取变量当前值。</summary>
     public object? GetVariableValue(string identifier)
     {
@@ -633,14 +639,14 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式）。</summary>
+    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式；不存在则自动自适应创建）。</summary>
     public void SetVariable(string identifier, object value)
     {
         lock (Lock)
         {
             if (!_variables.TryGetValue(identifier, out var variable))
             {
-                throw new KeyNotFoundException($"模拟地址空间不存在变量 {identifier}");
+                variable = EnsureVariable(identifier, value, ResolveBuiltInType(value));
             }
 
             variable.Value = value;
@@ -649,6 +655,80 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             variable.ClearChangeMasks(SystemContext, includeChildren: false);
         }
     }
+
+    /// <summary>
+    /// 确保变量存在：未预置时自动即时挂载到地址空间（自适应支持未知点位）。
+    /// </summary>
+    public BaseDataVariableState EnsureVariable(
+        string identifier,
+        object? defaultValue = null,
+        BuiltInType dataType = BuiltInType.Variant)
+    {
+        lock (Lock)
+        {
+            if (_variables.TryGetValue(identifier, out var existing))
+            {
+                return existing;
+            }
+
+            if (_deviceObject is null)
+            {
+                throw new InvalidOperationException("地址空间尚未创建");
+            }
+
+            var actualType = dataType != BuiltInType.Variant ? dataType : ResolveBuiltInType(defaultValue);
+            var definition = new SimulatedOpcUaVariable(identifier, actualType, defaultValue, Writable: true);
+            CreateVariable(_deviceObject, definition);
+            if (_variables.TryGetValue(identifier, out var created))
+            {
+                AddPredefinedNode(SystemContext, created);
+                return created;
+            }
+
+            throw new InvalidOperationException($"动态挂载点位 {identifier} 失败");
+        }
+    }
+
+    protected override NodeHandle? GetManagerHandle(
+        ServerSystemContext context,
+        NodeId nodeId,
+        IDictionary<NodeId, NodeState> cache)
+    {
+        lock (Lock)
+        {
+            if (nodeId is not null &&
+                nodeId.NamespaceIndex == NamespaceIndex &&
+                nodeId.Identifier is string identifier &&
+                !_variables.ContainsKey(identifier) &&
+                !string.Equals(identifier, DeviceObjectIdentifier, StringComparison.Ordinal) &&
+                !string.Equals(identifier, ResetMethodIdentifier, StringComparison.Ordinal) &&
+                _deviceObject is not null)
+            {
+                EnsureVariable(identifier, defaultValue: null);
+            }
+        }
+
+        return base.GetManagerHandle(context, nodeId, cache);
+    }
+
+    private static BuiltInType ResolveBuiltInType(object? value) =>
+        value switch
+        {
+            bool => BuiltInType.Boolean,
+            byte => BuiltInType.Byte,
+            sbyte => BuiltInType.SByte,
+            short => BuiltInType.Int16,
+            ushort => BuiltInType.UInt16,
+            int => BuiltInType.Int32,
+            uint => BuiltInType.UInt32,
+            long => BuiltInType.Int64,
+            ulong => BuiltInType.UInt64,
+            float => BuiltInType.Float,
+            double => BuiltInType.Double,
+            string => BuiltInType.String,
+            DateTime => BuiltInType.DateTime,
+            _ => BuiltInType.Variant,
+        };
 
     /// <summary>质量注入（单变量）：立即以注入的 StatusCode 触发一次通知；Good 清除。</summary>
     public void InjectQuality(string identifier, OpcUaQualityMode mode)
@@ -703,6 +783,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 DisplayName = new LocalizedText(_owner.DeviceId),
                 EventNotifier = EventNotifiers.None,
             };
+            _deviceObject = device;
 
             foreach (var definition in ResolveVariables())
             {
