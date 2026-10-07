@@ -1,6 +1,6 @@
 /**
  * 产线 3D 空间数字孪生实时监控引擎 (100% 严格参考原型 V2.6 机械建模版)
- * 
+ *
  * 完全参考 DPS V2.6 工业级机械孪生建模与空间比例：
  * 1. 场景尺寸：30m × 50m 环氧地坪，两侧 2.1m 宽绿色安全人行通道标线；
  * 2. 中央主输送线：宽 2.9m，长 46m，暗色外框 + 黑色皮带 + 45 根高光圆柱不锈钢旋转滚筒群 + 支撑支腿与横向拉撑；
@@ -233,7 +233,7 @@ export class PlantScene3D {
       }),
       steel: new THREE.MeshStandardMaterial({
         color: 0x9da8ad,
-        roughness: 0.30,
+        roughness: 0.3,
         metalness: 0.78,
       }),
       dark: new THREE.MeshStandardMaterial({
@@ -291,7 +291,7 @@ export class PlantScene3D {
       blue: new THREE.MeshStandardMaterial({
         color: 0x3e7ea7,
         roughness: 0.38,
-        metalness: 0.20,
+        metalness: 0.2,
       }),
       green: new THREE.MeshStandardMaterial({
         color: 0x2f855a,
@@ -343,7 +343,12 @@ export class PlantScene3D {
     this.scene.add(mesh)
     this.objectMap.set(id, { mesh, payload: fullPayload })
 
-    if (kind !== 'zone' && !id.startsWith('FENCE') && !id.startsWith('STRUCTURE') && !id.startsWith('ROLLER')) {
+    if (
+      kind !== 'zone' &&
+      !id.startsWith('FENCE') &&
+      !id.startsWith('STRUCTURE') &&
+      !id.startsWith('ROLLER')
+    ) {
       this.interactiveObjects.push(mesh)
     }
 
@@ -381,7 +386,9 @@ export class PlantScene3D {
 
     // 1. 环氧树脂地坪与两侧安全通道 (30m × 50m)
     this.addBox('GROUND', 'zone', [0, -0.15, 0], [30, 0.3, 50], M.floor, { label: '环氧地坪' })
-    this.addBox('AISLE-L', 'zone', [-13.3, 0.01, 0], [2.1, 0.035, 48], M.aisle, { label: '安全人行通道 · 左' })
+    this.addBox('AISLE-L', 'zone', [-13.3, 0.01, 0], [2.1, 0.035, 48], M.aisle, {
+      label: '安全人行通道 · 左',
+    })
     this.addBox('AISLE-R', 'zone', [13.3, 0.01, 0], [2.1, 0.035, 48], M.aisle, { label: '安全人行通道 · 右' })
 
     // 2. 中央主输送线金属框架与输送带 (长 46m)
@@ -404,7 +411,13 @@ export class PlantScene3D {
     // 4. 输送线立腿支架与横撑 (每隔 3.3m 一对支撑支架)
     for (let z = -21; z <= 21; z += 3.3) {
       for (const x of [-1.2, 1.2]) {
-        this.addBox(`STRUCTURE-CV-LEG-${x.toFixed(1)}-${z.toFixed(1)}`, 'zone', [x, 0.16, z], [0.16, 0.95, 0.16], M.dark)
+        this.addBox(
+          `STRUCTURE-CV-LEG-${x.toFixed(1)}-${z.toFixed(1)}`,
+          'zone',
+          [x, 0.16, z],
+          [0.16, 0.95, 0.16],
+          M.dark,
+        )
       }
       this.addBox(`STRUCTURE-CV-CROSS-${z.toFixed(1)}`, 'zone', [0, 0.28, z], [2.65, 0.14, 0.18], M.dark)
     }
@@ -431,8 +444,20 @@ export class PlantScene3D {
     for (const x of [-10.4, 10.4]) {
       this.addBox(`STRUCTURE-RAIL-${String(x)}`, 'zone', [x, 8.55, 0], [0.48, 0.55, 46], M.dark)
       for (const z of [-22, -11, 0, 11, 22]) {
-        this.addBox(`STRUCTURE-COL-${String(x)}-${String(z)}`, 'zone', [x, 4.2, z], [0.58, 8.4, 0.58], M.paint)
-        this.addBox(`STRUCTURE-FOOT-${String(x)}-${String(z)}`, 'zone', [x, 0.08, z], [1.0, 0.16, 1.0], M.dark)
+        this.addBox(
+          `STRUCTURE-COL-${String(x)}-${String(z)}`,
+          'zone',
+          [x, 4.2, z],
+          [0.58, 8.4, 0.58],
+          M.paint,
+        )
+        this.addBox(
+          `STRUCTURE-FOOT-${String(x)}-${String(z)}`,
+          'zone',
+          [x, 0.08, z],
+          [1.0, 0.16, 1.0],
+          M.dark,
+        )
       }
     }
     for (const z of [-22, 22]) {
@@ -577,8 +602,20 @@ export class PlantScene3D {
       const beam = this.addBox(r.id, 'robot', [0, 8.15, r.z], [20.1, 0.62, 0.82], M.gold, r.payload)
 
       // 两端驱动电机
-      const motorL = this.addBox(`STRUCTURE-MOTOR-L-${r.id}`, 'zone', [-8.8, 8.38, r.z], [0.85, 0.55, 0.85], M.dark)
-      const motorR = this.addBox(`STRUCTURE-MOTOR-R-${r.id}`, 'zone', [8.8, 8.38, r.z], [0.85, 0.55, 0.85], M.dark)
+      const motorL = this.addBox(
+        `STRUCTURE-MOTOR-L-${r.id}`,
+        'zone',
+        [-8.8, 8.38, r.z],
+        [0.85, 0.55, 0.85],
+        M.dark,
+      )
+      const motorR = this.addBox(
+        `STRUCTURE-MOTOR-R-${r.id}`,
+        'zone',
+        [8.8, 8.38, r.z],
+        [0.85, 0.55, 0.85],
+        M.dark,
+      )
 
       // 行走小车
       const car = this.addBox(`STRUCTURE-CAR-${r.id}`, 'zone', [0, 7.82, r.z], [2.1, 0.72, 1.25], M.dark)
@@ -621,7 +658,13 @@ export class PlantScene3D {
     // 10. 四周金属安全防护栅栏 (两侧 x = -11.8 与 11.8)
     for (const x of [-11.8, 11.8]) {
       for (let z = -20; z <= 20; z += 4) {
-        this.addBox(`STRUCTURE-FENCE-${String(x)}-${String(z)}`, 'zone', [x, 1.1, z], [0.08, 2.2, 3.7], M.fence)
+        this.addBox(
+          `STRUCTURE-FENCE-${String(x)}-${String(z)}`,
+          'zone',
+          [x, 1.1, z],
+          [0.08, 2.2, 3.7],
+          M.fence,
+        )
       }
     }
 
@@ -741,7 +784,7 @@ export class PlantScene3D {
         const normArea = (p.area || '').toUpperCase().trim()
         const normCode = (p.code || id).toUpperCase().trim()
         const isAreaA = normArea === 'A' || normArea === 'A区' || normCode.startsWith('A') || i < 10
-        const subIdx = isAreaA ? i % 10 : (i % 10)
+        const subIdx = isAreaA ? i % 10 : i % 10
         const isTop = subIdx < 5
         const colInArea = isTop ? subIdx : subIdx - 5
         const globalCol = isAreaA ? colInArea : colInArea + 5
@@ -863,10 +906,7 @@ export class PlantScene3D {
 
       if (p.placedCount > 0) {
         const layers = Math.min(Math.max(1, p.layer ?? 1), 4)
-        const boxesPerLayer = Math.min(
-          6,
-          Math.max(1, Math.ceil(p.placedCount / Math.max(1, layers))),
-        )
+        const boxesPerLayer = Math.min(6, Math.max(1, Math.ceil(p.placedCount / Math.max(1, layers))))
 
         for (let l = 0; l < layers; l++) {
           for (let b = 0; b < boxesPerLayer; b++) {
@@ -1122,12 +1162,10 @@ export class PlantScene3D {
       // 1. 双龙门机器人机械臂动态往复运动 (1号机负责二层/A区，2号机负责一层/B区)
       for (const rn of this.robotNodes) {
         const isRobotA = rn.idx === 0
-        const z = isRobotA
-          ? -10 + Math.sin(t * 0.22) * 6
-          : 6 + Math.sin(t * 0.25) * 6
+        const z = isRobotA ? -10 + Math.sin(t * 0.22) * 6 : 6 + Math.sin(t * 0.25) * 6
         const x = isRobotA
           ? -3.0 + Math.sin(t * 0.35) * 2.8 // 覆盖 A 区 (-5.8 ~ -0.2)
-          : 3.0 + Math.sin(t * 0.40) * 2.8  // 覆盖 B 区 (+0.2 ~ +5.8)
+          : 3.0 + Math.sin(t * 0.4) * 2.8 // 覆盖 B 区 (+0.2 ~ +5.8)
         const mastY = 5.45 + Math.sin(t * 1.5 + rn.idx) * 0.28
         const gripY = mastY - 2.4
 

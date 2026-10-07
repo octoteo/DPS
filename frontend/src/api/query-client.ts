@@ -81,6 +81,8 @@ export interface DictTypePageRequest extends PageRequest {
 export interface DeviceLedgerPageRequest extends PageRequest {
   search?: string
   enabled?: boolean
+  deviceType?: string
+  protocol?: string
 }
 
 export interface MaterialPageRequest extends PageRequest {
@@ -361,6 +363,8 @@ export class QueryClient implements QueryPort {
     const params = pageParams(request)
     if (request.search?.trim()) params.set('search', request.search.trim())
     if (request.enabled !== undefined) params.set('enabled', String(request.enabled))
+    if (request.deviceType?.trim()) params.set('deviceType', request.deviceType.trim())
+    if (request.protocol?.trim()) params.set('protocol', request.protocol.trim())
     return await this.http.request(`/api/v1/devices?${params.toString()}`, DeviceLedgerPageResponseSchema)
   }
 

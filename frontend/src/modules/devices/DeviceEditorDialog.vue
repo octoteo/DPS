@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
 
 const props = defineProps<{
@@ -16,6 +17,10 @@ const emit = defineEmits<{
   (e: 'save', payload: { payload: DeviceLedgerSavePayload; reason: string }): void
 }>()
 
+// Tab 状态
+const activeTab = ref<'connection' | 'binding' | 'timing'>('connection')
+
+// Tab 1: 基础连接与通信
 const deviceId = ref('')
 const name = ref('')
 const deviceType = ref('Robot')
@@ -32,6 +37,15 @@ const reason = ref('更新设备通信与参数配置')
 const extraConnectionOptions = ref<Record<string, unknown>>({})
 const rawBindingJson = ref<string>('{}')
 const rawTimingJson = ref<string | null>(null)
+
+// Tab 2: 点位与操作映射可视化与 JSON 切换
+const bindingMode = ref<'visual' | 'json'>('visual')
+const visualPoints = ref<Array<{ key: string; address: string; dataType: string; accessMode: string }>>([])
+
+// Tab 3: 采集与时序参数
+const publishIntervalMs = ref(100)
+const samplingIntervalMs = ref(50)
+const queueSize = ref(10)
 
 const validationError = ref<string | null>(null)
 
@@ -61,11 +75,42 @@ function formatProtocolName(p: string): string {
   }
 }
 
+function safeString(val: unknown, fallback = '—'): string {
+  if (typeof val === 'string') return val
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val)
+  return fallback
+}
+
+function parseBindingToVisual(jsonStr: string): void {
+  try {
+    const obj = JSON.parse(jsonStr) as Record<string, unknown>
+    const pts = (obj.points && typeof obj.points === 'object' ? obj.points : {}) as Record<
+      string,
+      Record<string, unknown>
+    >
+    visualPoints.value = Object.entries(pts).map(([k, v]) => {
+      const node = v.nodeId ?? v.address ?? v.sourceKey
+      const dType = v.dataType ?? v.type
+      const mode = v.accessMode ?? v.AccessMode
+      return {
+        key: k,
+        address: safeString(node),
+        dataType: safeString(dType, 'UInt16'),
+        accessMode: safeString(mode, 'ReadWrite'),
+      }
+    })
+  } catch {
+    visualPoints.value = []
+  }
+}
+
 watch(
   () => props.open,
   (newOpen) => {
     if (!newOpen) return
     validationError.value = null
+    activeTab.value = 'connection'
+    bindingMode.value = 'visual'
 
     if (props.device) {
       deviceId.value = props.device.deviceId
@@ -118,13 +163,39 @@ watch(
         extraConnectionOptions.value = {}
       }
 
-      rawBindingJson.value = props.device.bindingProfile
+      rawBindingJson.value =
+        typeof props.device.bindingProfile === 'string'
+          ? props.device.bindingProfile
+          : JSON.stringify(props.device.bindingProfile, null, 2)
+      parseBindingToVisual(rawBindingJson.value)
+
       rawTimingJson.value = props.device.timingProfile
+        ? typeof props.device.timingProfile === 'string'
+          ? props.device.timingProfile
+          : JSON.stringify(props.device.timingProfile, null, 2)
+        : null
+
+      if (rawTimingJson.value) {
+        try {
+          const tObj = JSON.parse(rawTimingJson.value) as Record<string, number>
+          publishIntervalMs.value = Number(tObj.publishIntervalMs ?? tObj.PublishIntervalMs) || 100
+          samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
+          queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
+        } catch {
+          publishIntervalMs.value = 100
+          samplingIntervalMs.value = 50
+          queueSize.value = 10
+        }
+      } else {
+        publishIntervalMs.value = 100
+        samplingIntervalMs.value = 50
+        queueSize.value = 10
+      }
     } else {
       deviceId.value = ''
       name.value = ''
       deviceType.value = 'Robot'
-      deviceProfile.value = props.profiles[0]?.profileId ?? 'GantryRobot.V1'
+      deviceProfile.value = props.profiles[0]?.profileId ?? 'Robot.Palletizer.V1'
       protocol.value = props.profiles[0]?.supportedProtocols[0] ?? 'OpcUa'
       host.value = '127.0.0.1'
       port.value = 4840
@@ -134,7 +205,11 @@ watch(
       reason.value = '录入新设备台账与通信参数'
       extraConnectionOptions.value = {}
       rawBindingJson.value = props.profiles[0]?.defaultBindingProfileJson ?? '{}'
-      rawTimingJson.value = null
+      parseBindingToVisual(rawBindingJson.value)
+      rawTimingJson.value = props.profiles[0]?.defaultTimingProfileJson ?? null
+      publishIntervalMs.value = 100
+      samplingIntervalMs.value = 50
+      queueSize.value = 10
     }
   },
   { immediate: true },
@@ -167,7 +242,18 @@ function onProfileChange(): void {
     // 忽略模板解析异常
   }
   rawBindingJson.value = prof.defaultBindingProfileJson
+  parseBindingToVisual(rawBindingJson.value)
   rawTimingJson.value = prof.defaultTimingProfileJson
+  if (rawTimingJson.value) {
+    try {
+      const tObj = JSON.parse(rawTimingJson.value) as Record<string, number>
+      publishIntervalMs.value = Number(tObj.publishIntervalMs ?? tObj.PublishIntervalMs) || 100
+      samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
+      queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
+    } catch {
+      // 忽略
+    }
+  }
 }
 
 // 地址与终结点同步建议
@@ -187,34 +273,42 @@ function handleSave(): void {
 
   if (!trimmedId) {
     validationError.value = '设备编号不能为空。'
+    activeTab.value = 'connection'
     return
   }
   if (!/^[a-zA-Z0-9_-]+$/.test(trimmedId)) {
     validationError.value = '设备编号仅允许字母、数字、下划线及连字符。'
+    activeTab.value = 'connection'
     return
   }
   if (!trimmedName) {
     validationError.value = '设备名称不能为空。'
+    activeTab.value = 'connection'
     return
   }
   if (!deviceType.value) {
     validationError.value = '请选择设备分类。'
+    activeTab.value = 'connection'
     return
   }
   if (!deviceProfile.value) {
     validationError.value = '请选择设备描述模板。'
+    activeTab.value = 'connection'
     return
   }
   if (!trimmedHost) {
     validationError.value = '主机地址不能为空。'
+    activeTab.value = 'connection'
     return
   }
   if (enabled.value && trimmedHost.toUpperCase() === 'TODO_SITE_CONFIRMATION') {
     validationError.value = '已启用的设备禁止填写占位主机地址（TODO_SITE_CONFIRMATION）。'
+    activeTab.value = 'connection'
     return
   }
   if (port.value < 1 || port.value > 65535) {
     validationError.value = '端口号必须在 1～65535 之间。'
+    activeTab.value = 'connection'
     return
   }
 
@@ -224,20 +318,24 @@ function handleSave(): void {
       const uri = new URL(endpointUrl.value)
       if (uri.hostname.toLowerCase() !== trimmedHost.toLowerCase()) {
         validationError.value = `终结点主机（${uri.hostname}）与配置主机（${trimmedHost}）不一致。`
+        activeTab.value = 'connection'
         return
       }
       if (uri.port && Number(uri.port) !== port.value) {
         validationError.value = `终结点端口（${uri.port}）与配置端口（${String(port.value)}）不一致。`
+        activeTab.value = 'connection'
         return
       }
     } catch {
       validationError.value = 'OPC UA 终结点 URL 格式不合法。'
+      activeTab.value = 'connection'
       return
     }
   }
 
   if (!trimmedReason) {
     validationError.value = '请填写本次设备配置变更原因。'
+    activeTab.value = 'connection'
     return
   }
 
@@ -260,16 +358,14 @@ function handleSave(): void {
     bindingObj = JSON.parse(rawBindingJson.value) as Record<string, unknown>
   } catch {
     validationError.value = '底层绑定配置文件（Binding Profile）格式错误，非有效 JSON。'
+    activeTab.value = 'binding'
     return
   }
 
-  let timingObj: Record<string, unknown> | null = null
-  if (rawTimingJson.value) {
-    try {
-      timingObj = JSON.parse(rawTimingJson.value) as Record<string, unknown>
-    } catch {
-      // 忽略
-    }
+  const timingObj: Record<string, unknown> = {
+    publishIntervalMs: publishIntervalMs.value,
+    samplingIntervalMs: samplingIntervalMs.value,
+    queueSize: queueSize.value,
   }
 
   const payload: DeviceLedgerSavePayload = {
@@ -297,12 +393,41 @@ function handleSave(): void {
         <button class="dialog-close" type="button" @click="$emit('close')">×</button>
       </header>
 
+      <!-- 三分区导航 Tab -->
+      <nav class="dialog-tabs">
+        <button
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'connection' }"
+          @click="activeTab = 'connection'"
+        >
+          1. 基础连接与通信
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'binding' }"
+          @click="activeTab = 'binding'"
+        >
+          2. 点位映射与操作 (Binding)
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'timing' }"
+          @click="activeTab = 'timing'"
+        >
+          3. 采集时序与队列 (Timing)
+        </button>
+      </nav>
+
       <div class="dialog-body">
         <article v-if="validationError || error" class="card form-error" role="alert">
           {{ validationError || error }}
         </article>
 
-        <section class="form-grid">
+        <!-- Tab 1: 基础连接与通信配置 -->
+        <section v-show="activeTab === 'connection'" class="form-grid">
           <div class="form-item">
             <label for="deviceId">设备编号 <span class="required">*</span></label>
             <input
@@ -421,6 +546,114 @@ function handleSave(): void {
             />
           </div>
         </section>
+
+        <!-- Tab 2: 点位与操作映射 (Binding Profile) -->
+        <section v-show="activeTab === 'binding'" class="tab-panel">
+          <div class="sub-bar">
+            <span>点位物理映射配置</span>
+            <div class="mode-switch">
+              <button
+                type="button"
+                class="mode-btn"
+                :class="{ active: bindingMode === 'visual' }"
+                @click="bindingMode = 'visual'"
+              >
+                结构化列表
+              </button>
+              <button
+                type="button"
+                class="mode-btn"
+                :class="{ active: bindingMode === 'json' }"
+                @click="bindingMode = 'json'"
+              >
+                专家级 JSON
+              </button>
+            </div>
+          </div>
+
+          <div v-if="bindingMode === 'visual'" class="points-visual-list">
+            <div v-if="visualPoints.length === 0" class="empty-hint">
+              当前模板尚未解析到点位配置，可切换至专家级 JSON 模式进行自定义配置。
+            </div>
+            <table v-else class="visual-table">
+              <thead>
+                <tr>
+                  <th>点位标识</th>
+                  <th>物理地址 / NodeId</th>
+                  <th>数据类型</th>
+                  <th>访问模式</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="pt in visualPoints" :key="pt.key">
+                  <td class="mono font-bold">{{ pt.key }}</td>
+                  <td class="mono">{{ pt.address }}</td>
+                  <td>{{ pt.dataType }}</td>
+                  <td>
+                    <StatusTag
+                      :tone="pt.accessMode === 'ReadOnly' ? 'neutral' : 'info'"
+                      :label="pt.accessMode === 'ReadOnly' ? '只读' : '读写'"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-else class="json-editor-wrap">
+            <textarea
+              v-model="rawBindingJson"
+              class="dps-textarea mono"
+              rows="12"
+              placeholder='{ "points": {}, "operations": {} }'
+            />
+            <small class="form-tip">保存时将自动校验 JSON 语法与 Profile 编译规则。</small>
+          </div>
+        </section>
+
+        <!-- Tab 3: 采集时序与队列 (Timing Profile) -->
+        <section v-show="activeTab === 'timing'" class="tab-panel">
+          <div class="timing-grid">
+            <div class="form-item">
+              <label for="publishInterval">数据发布周期 (毫秒)</label>
+              <input
+                id="publishInterval"
+                v-model.number="publishIntervalMs"
+                type="number"
+                class="dps-input"
+                min="10"
+                max="60000"
+              />
+              <small class="form-tip">设备运行时向 DPS 派发最新值的时间间隔。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="samplingInterval">数据采样周期 (毫秒)</label>
+              <input
+                id="samplingInterval"
+                v-model.number="samplingIntervalMs"
+                type="number"
+                class="dps-input"
+                min="5"
+                max="10000"
+              />
+              <small class="form-tip">底层驱动从物理硬件读取点位状态的扫描周期。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="queueSizeInput">通知队列深度 (项数)</label>
+              <input
+                id="queueSizeInput"
+                v-model.number="queueSize"
+                type="number"
+                class="dps-input"
+                min="1"
+                max="1000"
+              />
+              <small class="form-tip">通道通知缓存容量，防止突发流量丢失。</small>
+            </div>
+          </div>
+        </section>
       </div>
 
       <footer class="dialog-footer">
@@ -445,21 +678,21 @@ function handleSave(): void {
 }
 
 .dialog-container {
-  width: min(720px, 94vw);
+  width: min(760px, 94vw);
   max-height: 90vh;
   display: flex;
   flex-direction: column;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);
   border-radius: 6px;
-  overflow: hidden;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 45%);
 }
 
 .dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 18px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--dps-border);
   background: var(--dps-surface-2);
 }
@@ -467,34 +700,65 @@ function handleSave(): void {
 .dialog-header h2 {
   margin: 0;
   font-size: 16px;
+  font-weight: 600;
 }
 
 .dialog-close {
   background: transparent;
   border: none;
-  font-size: 20px;
-  cursor: pointer;
+  font-size: 22px;
   color: var(--dps-muted);
+  cursor: pointer;
+}
+
+.dialog-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--dps-border);
+  background: var(--dps-surface-2);
+}
+
+.tab-btn {
+  padding: 10px 16px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--dps-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tab-btn:hover {
+  color: var(--dps-text);
+}
+
+.tab-btn.active {
+  color: var(--dps-accent);
+  border-bottom-color: var(--dps-accent);
+  background: var(--dps-surface);
 }
 
 .dialog-body {
-  padding: 18px;
+  flex: 1;
   overflow-y: auto;
+  padding: 16px 20px;
 }
 
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--dps-border);
-  background: var(--dps-surface-2);
+.form-error {
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  background: rgb(239 68 68 / 10%);
+  color: var(--dps-danger);
+  border: 1px solid rgb(239 68 68 / 25%);
+  border-radius: 4px;
+  font-size: 13px;
 }
 
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 16px;
 }
 
 .form-item {
@@ -504,7 +768,7 @@ function handleSave(): void {
 }
 
 .form-item--full {
-  grid-column: 1 / -1;
+  grid-column: span 2;
 }
 
 .required {
@@ -512,7 +776,8 @@ function handleSave(): void {
 }
 
 .dps-input,
-.dps-select {
+.dps-select,
+.dps-textarea {
   height: 34px;
   padding: 0 10px;
   background: var(--dps-surface);
@@ -520,30 +785,36 @@ function handleSave(): void {
   border-radius: 4px;
   color: inherit;
   font: inherit;
+  box-sizing: border-box;
 }
 
-.dps-input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.dps-textarea {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .connection-fieldset {
-  margin: 4px 0;
-  padding: 12px;
-  border: 1px dashed var(--dps-border-strong);
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--dps-border);
   border-radius: 4px;
+  background: var(--dps-surface-2);
 }
 
 .connection-fieldset legend {
   padding: 0 6px;
   font-size: 13px;
-  font-weight: bold;
+  font-weight: 600;
+  color: var(--dps-muted);
 }
 
 .connection-grid {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
 }
 
 .endpoint-input-row {
@@ -551,38 +822,126 @@ function handleSave(): void {
   gap: 8px;
 }
 
-.endpoint-input-row .dps-input {
+.endpoint-input-row input {
   flex: 1;
 }
 
 .form-tip {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--dps-muted);
+}
+
+.warning-banner {
+  padding: 8px 12px;
+  background: rgb(234 179 8 / 10%);
+  color: var(--dps-warning);
+  border: 1px solid rgb(234 179 8 / 25%);
+  border-radius: 4px;
+  font-size: 12px;
 }
 
 .checkbox-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 24px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Tab 2 样式 */
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sub-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--dps-border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mode-switch {
+  display: flex;
+  background: var(--dps-surface-2);
+  border-radius: 4px;
+  padding: 2px;
+  gap: 4px;
+}
+
+.mode-btn {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 3px;
+  font-size: 12px;
+  color: var(--dps-muted);
   cursor: pointer;
 }
 
-.form-error {
-  margin-bottom: 14px;
-  padding: 8px 12px;
-  background: rgb(239 68 68 / 10%);
-  border-left: 3px solid var(--dps-danger);
-  color: var(--dps-danger);
+.mode-btn.active {
+  background: var(--dps-surface);
+  color: var(--dps-text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+.visual-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 13px;
 }
 
-.warning-banner {
-  padding: 8px 12px;
-  background: rgb(245 158 11 / 12%);
-  border-left: 3px solid #f59e0b;
-  color: #b45309;
+.visual-table th,
+.visual-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dps-border);
+  text-align: left;
+}
+
+.visual-table th {
+  background: var(--dps-surface-2);
+  color: var(--dps-muted);
+}
+
+.empty-hint {
+  padding: 24px;
+  text-align: center;
+  color: var(--dps-muted);
   font-size: 13px;
-  border-radius: 2px;
+}
+
+.json-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.timing-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.mono {
+  font-family: var(--dps-font-mono, monospace);
+}
+
+.font-bold {
+  font-weight: 600;
+}
+
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--dps-border);
+  background: var(--dps-surface-2);
 }
 </style>

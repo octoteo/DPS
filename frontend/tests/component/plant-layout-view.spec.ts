@@ -469,4 +469,3 @@ describe('PlantLayoutView (产线 2D/3D 在线监控重构规范)', () => {
     expect(detailPanel.text()).toContain('抓取点 2')
   })
 })
-

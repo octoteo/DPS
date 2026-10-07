@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import type { DeviceLedgerPageRequest } from '@/api/query-client'
 import { useServices } from '@/app/use-services'
@@ -9,6 +10,8 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useDeviceHealthStore } from '@/stores/device-health.store'
+import DeviceDetailDrawer from './DeviceDetailDrawer.vue'
 import DeviceEditorDialog from './DeviceEditorDialog.vue'
 
 const DEVICE_ERROR_MESSAGES: Record<string, string> = {
@@ -41,8 +44,11 @@ type DeviceRow = DeviceLedgerItem & {
   actions?: unknown
 }
 
+const route = typeof useRoute === 'function' ? useRoute() : undefined
+const router = typeof useRouter === 'function' ? useRouter() : undefined
 const services = useServices()
 const runtime = useRuntimeStore()
+const healthStore = useDeviceHealthStore()
 
 const rows = ref<DeviceRow[]>([])
 const profiles = ref<DeviceProfileTemplate[]>([])
@@ -53,11 +59,17 @@ const pageSize = 50
 const total = ref(0)
 const search = ref('')
 const enabledFilter = ref<'' | 'true' | 'false'>('')
+const deviceTypeFilter = ref('')
+const protocolFilter = ref('')
+const activationFilter = ref<'' | 'active' | 'pendingDraft' | 'unactivated' | 'activating'>('')
 
 const editorOpen = ref(false)
 const selectedDevice = ref<DeviceLedgerItem | null>(null)
 const saving = ref(false)
 const saveError = ref<string | null>(null)
+
+const detailDrawerOpen = ref(false)
+const selectedDetailDevice = ref<DeviceLedgerItem | null>(null)
 
 const activateDialogOpen = ref(false)
 const deviceToActivate = ref<DeviceLedgerItem | null>(null)
@@ -104,8 +116,12 @@ const columns: { key: Extract<keyof DeviceRow, string>; label: string }[] = [
 ]
 
 onMounted(async () => {
+  if (typeof route?.query.search === 'string' && route.query.search) {
+    search.value = route.query.search
+  }
   await loadProfiles()
   await load()
+  void healthStore.poll(services.query).catch(() => {})
 })
 
 async function loadProfiles(): Promise<void> {
@@ -132,9 +148,33 @@ async function load(): Promise<void> {
     } else if (enabledFilter.value === 'false') {
       queryParams.enabled = false
     }
+    if (deviceTypeFilter.value) {
+      queryParams.deviceType = deviceTypeFilter.value
+    }
+    if (protocolFilter.value) {
+      queryParams.protocol = protocolFilter.value
+    }
+
     const result = await services.query.deviceLedger(queryParams)
     if (generation !== requestGeneration) return
-    rows.value = result.items
+
+    let items = result.items
+    if (activationFilter.value === 'active') {
+      items = items.filter(
+        (d) =>
+          d.activeRevision !== null &&
+          d.activeRevision === d.revision &&
+          (!d.activationPhase || d.activationPhase === 'None'),
+      )
+    } else if (activationFilter.value === 'pendingDraft') {
+      items = items.filter((d) => d.activeRevision !== null && d.activeRevision !== d.revision)
+    } else if (activationFilter.value === 'unactivated') {
+      items = items.filter((d) => d.activeRevision === null)
+    } else if (activationFilter.value === 'activating') {
+      items = items.filter((d) => Boolean(d.activationPhase && d.activationPhase !== 'None'))
+    }
+
+    rows.value = items
     total.value = result.total
     if (result.total > pageSize) {
       void refreshMetrics()
@@ -273,6 +313,17 @@ function formatDeviceType(type: string): string {
   return map[type] ?? type
 }
 
+function openDetail(device: DeviceLedgerItem): void {
+  selectedDetailDevice.value = device
+  detailDrawerOpen.value = true
+}
+
+function navigateToDiagnostics(deviceId: string): void {
+  if (router) {
+    void router.push({ path: '/diagnostics', query: { deviceId } })
+  }
+}
+
 function getRuntimeDevice(deviceId: string) {
   return runtime.snapshot?.devices.find((d) => d.deviceId === deviceId) ?? null
 }
@@ -325,6 +376,28 @@ function getRuntimeDevice(deviceId: string) {
           placeholder="搜索设备编号或名称…"
           @keyup.enter="handleSearch"
         />
+        <select v-model="deviceTypeFilter" class="dps-select" @change="handleSearch">
+          <option value="">全部设备分类</option>
+          <option value="Robot">码垛机器人</option>
+          <option value="Conveyor">输送线系统</option>
+          <option value="Camera">工业条码相机</option>
+          <option value="BarcodeScanner">条码扫码器</option>
+          <option value="Scale">在线称重机</option>
+          <option value="Plc">PLC控制器</option>
+        </select>
+        <select v-model="protocolFilter" class="dps-select" @change="handleSearch">
+          <option value="">全部通信协议</option>
+          <option value="OpcUa">OPC UA 工业协议</option>
+          <option value="CustomTcp">自定义 TCP 协议</option>
+          <option value="ModbusTcp">Modbus TCP 协议</option>
+        </select>
+        <select v-model="activationFilter" class="dps-select" @change="handleSearch">
+          <option value="">全部配置状态</option>
+          <option value="active">已生效运行</option>
+          <option value="pendingDraft">包含新草稿待生效</option>
+          <option value="unactivated">草稿未激活</option>
+          <option value="activating">激活处理中</option>
+        </select>
         <select v-model="enabledFilter" class="dps-select" @change="handleSearch">
           <option value="">全部启用状态</option>
           <option value="true">仅启用</option>
@@ -394,6 +467,8 @@ function getRuntimeDevice(deviceId: string) {
 
         <template #cell-actions="{ row }">
           <div class="row-actions">
+            <IndustrialButton @click="openDetail(row)">查看配置</IndustrialButton>
+            <IndustrialButton @click="navigateToDiagnostics(row.deviceId)">工程诊断</IndustrialButton>
             <IndustrialButton @click="openEdit(row)">编辑草稿</IndustrialButton>
             <IndustrialButton
               v-if="row.activeRevision !== row.revision || row.activeRevision === null"
@@ -406,6 +481,17 @@ function getRuntimeDevice(deviceId: string) {
         </template>
       </DataTable>
     </section>
+
+    <!-- 设备配置详情抽屉 -->
+    <DeviceDetailDrawer
+      :open="detailDrawerOpen"
+      :device="selectedDetailDevice"
+      :profiles="profiles"
+      @close="detailDrawerOpen = false"
+      @edit="openEdit"
+      @activate="openActivate"
+      @diagnose="navigateToDiagnostics"
+    />
 
     <!-- 设备编辑弹窗 -->
     <DeviceEditorDialog

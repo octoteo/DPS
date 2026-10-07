@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 产线 2D 矢量平面与 3D 机械孪生在线实时监控 (高保真原型母版版)
- * 
+ *
  * 100% 对齐原型母版 RC3 与现场 CAD 1973×532 数字化物理基线：
  * 1. 2D 矢量平面图层严谨分层：导轨支架在底层，托盘文字在顶层，彻底杜绝 P09/P19 遮挡；
  * 2. 人工码垛区与前处理文字排版优化，杜绝任何文字重叠；
@@ -491,7 +491,30 @@ async function loadStations(): Promise<void> {
   }
 }
 
+function resolveTargetDeviceId(obj: SelectedObjectPayload | null): string {
+  if (!obj) return ''
+  const id = obj.id.toUpperCase()
+  if (id.includes('ROBOT-A') || id.includes('ROBOT-1')) return 'ROBOT-01'
+  if (id.includes('ROBOT-B') || id.includes('ROBOT-2')) return 'ROBOT-02'
+  if (id.includes('CAM-01') || id.includes('CAMERA-01') || id === 'S1') return 'CAM-01'
+  if (id.includes('CAM-02') || id.includes('CAMERA-02') || id === 'S2') return 'CAM-02'
+  if (id.includes('SCALE') || id === 'SCALE-01') return 'SCALE-01'
+  if (id.includes('CONVEYOR') || id.includes('LINE')) return 'CONVEYOR-01'
+  return obj.id
+}
+
 function navigateTo(path: string) {
+  const devId = resolveTargetDeviceId(selectedObject.value)
+  if (devId) {
+    if (path === '/diagnostics') {
+      void router.push({ path: '/diagnostics', query: { deviceId: devId } })
+      return
+    }
+    if (path === '/devices') {
+      void router.push({ path: '/devices', query: { search: devId } })
+      return
+    }
+  }
   void router.push(path)
 }
 </script>
@@ -501,18 +524,10 @@ function navigateTo(path: string) {
     <!-- 顶部工业控制工具栏 -->
     <header class="layout-toolbar">
       <div class="segmented">
-        <button
-          :class="{ active: layoutMode === '2d' }"
-          type="button"
-          @click="layoutMode = '2d'"
-        >
+        <button :class="{ active: layoutMode === '2d' }" type="button" @click="layoutMode = '2d'">
           2D 生产布局
         </button>
-        <button
-          :class="{ active: layoutMode === '3d' }"
-          type="button"
-          @click="layoutMode = '3d'"
-        >
+        <button :class="{ active: layoutMode === '3d' }" type="button" @click="layoutMode = '3d'">
           3D 空间
         </button>
       </div>
@@ -535,10 +550,7 @@ function navigateTo(path: string) {
             {{ item.label }}
           </button>
         </div>
-        <IndustrialButton
-          :variant="cadOverlay ? 'primary' : 'ghost'"
-          @click="cadOverlay = !cadOverlay"
-        >
+        <IndustrialButton :variant="cadOverlay ? 'primary' : 'ghost'" @click="cadOverlay = !cadOverlay">
           {{ cadOverlay ? '已开启图纸对照' : '图纸对照' }}
         </IndustrialButton>
         <span class="layout-toolbar__note"><b>1973×532</b> 现场数字化 CAD 物理基线</span>
@@ -547,7 +559,9 @@ function navigateTo(path: string) {
       <!-- 3D 专属控制项：空间视角切换与复位 -->
       <template v-else>
         <div class="preset-group">
-          <IndustrialButton variant="ghost" size="sm" @click="switchView3D('default')">生产视角</IndustrialButton>
+          <IndustrialButton variant="ghost" size="sm" @click="switchView3D('default')"
+            >生产视角</IndustrialButton
+          >
           <IndustrialButton variant="ghost" size="sm" @click="switchView3D('top')">顶视</IndustrialButton>
           <IndustrialButton variant="ghost" size="sm" @click="switchView3D('front')">前视</IndustrialButton>
           <IndustrialButton variant="ghost" size="sm" @click="switchView3D('side')">侧视</IndustrialButton>
@@ -558,9 +572,7 @@ function navigateTo(path: string) {
 
       <span class="grow" />
 
-      <IndustrialButton variant="ghost" size="sm" @click="loadStations">
-        刷新
-      </IndustrialButton>
+      <IndustrialButton variant="ghost" size="sm" @click="loadStations"> 刷新 </IndustrialButton>
       <StatusTag
         :tone="runtime.live ? 'success' : 'danger'"
         :label="runtime.live ? '服务连接正常' : '已离线'"
@@ -581,7 +593,13 @@ function navigateTo(path: string) {
             class="cad-reference-image"
           />
 
-          <svg :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="img" aria-label="DPS 产线数字化生产图" class="plant-svg">
+          <svg
+            :viewBox="viewBox"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="DPS 产线数字化生产图"
+            class="plant-svg"
+          >
             <defs>
               <pattern id="rollersPattern" width="12" height="12" patternUnits="userSpaceOnUse">
                 <rect width="12" height="12" fill="#727a7e" />
@@ -607,29 +625,17 @@ function navigateTo(path: string) {
               <text x="746" y="120" class="zone-badge-a">A 区码垛核心 · 红框范围 (1号机·二层·A01~A10)</text>
               <text x="1126" y="120" class="zone-badge-b">B 区码垛核心 (2号机·一层·B01~B10)</text>
               <text x="1755" y="195" text-anchor="middle" class="manual-title">人工码垛区域</text>
-              <text x="1755" y="222" text-anchor="middle" class="manual-sub">底层输送线终点 · 人工码垛卸料工位</text>
+              <text x="1755" y="222" text-anchor="middle" class="manual-sub">
+                底层输送线终点 · 人工码垛卸料工位
+              </text>
             </g>
 
             <!-- 2. 底层物理导轨与输送线框架层 (位于托盘和文字下方) -->
             <g class="structure-layer">
               <!-- A 区码垛核心红框 (用户明确要求：严格框定第 1~5 列上下两排托盘 A01~A10，1号机/二层服务域) -->
-              <rect
-                class="zone-frame-a"
-                x="742"
-                y="136"
-                width="376"
-                height="232"
-                rx="4"
-              />
+              <rect class="zone-frame-a" x="742" y="136" width="376" height="232" rx="4" />
               <!-- B 区码垛核心外框 (严格框定第 6~10 列上下两排托盘 B01~B10，2号机/一层服务域) -->
-              <rect
-                class="zone-frame-b"
-                x="1122"
-                y="136"
-                width="376"
-                height="232"
-                rx="4"
-              />
+              <rect class="zone-frame-b" x="1122" y="136" width="376" height="232" rx="4" />
 
               <!-- 龙门主横梁与纵向导轨 -->
               <path class="gantry-rail" d="M725 132 H1521 M725 372 H1521" />
@@ -807,7 +813,15 @@ function navigateTo(path: string) {
                 :class="{ selected: selectedObject?.id === 'S2' }"
                 @click="selectEquipment('S2', 'S2 扫码分流门禁')"
               >
-                <rect class="machine-box ok" x="625" y="215" width="48" height="48" rx="2" fill-opacity="0.22" />
+                <rect
+                  class="machine-box ok"
+                  x="625"
+                  y="215"
+                  width="48"
+                  height="48"
+                  rx="2"
+                  fill-opacity="0.22"
+                />
                 <text x="649" y="208" text-anchor="middle" class="device-title">S2 扫码分流</text>
               </g>
               <g
@@ -839,7 +853,12 @@ function navigateTo(path: string) {
                 @click="selectEquipment('PICK-2', '抓取点 2 (一层物流 · 2号机械手)', 'pick')"
               >
                 <rect class="pick-box pick-lower" x="1130" y="240" width="52" height="36" rx="3" />
-                <path d="M1142 244 h28 M1148 244 v5 M1164 244 v5" stroke="#fff" stroke-width="1.6" fill="none" />
+                <path
+                  d="M1142 244 h28 M1148 244 v5 M1164 244 v5"
+                  stroke="#fff"
+                  stroke-width="1.6"
+                  fill="none"
+                />
                 <text x="1156" y="260" text-anchor="middle" class="pick-text-main">抓取点 2</text>
                 <text x="1156" y="271" text-anchor="middle" class="pick-text-sub">一层 · B区</text>
               </g>
@@ -851,10 +870,7 @@ function navigateTo(path: string) {
                 v-for="st in layoutStations"
                 :key="st.code"
                 class="pallet-station-node"
-                :class="[
-                  getStationStateClass(st.state),
-                  { selected: selectedObject?.id === st.code },
-                ]"
+                :class="[getStationStateClass(st.state), { selected: selectedObject?.id === st.code }]"
                 role="button"
                 tabindex="0"
                 @click="selectStation(st)"
@@ -874,24 +890,20 @@ function navigateTo(path: string) {
                 <rect
                   class="station-progress-bar"
                   :x="st.geom2d.x"
-                  :y="st.geom2d.y + st.geom2d.h - Math.min(1, st.placedCount / (st.targetCount || 30)) * st.geom2d.h"
+                  :y="
+                    st.geom2d.y +
+                    st.geom2d.h -
+                    Math.min(1, st.placedCount / (st.targetCount || 30)) * st.geom2d.h
+                  "
                   :width="st.geom2d.w"
                   :height="Math.min(1, st.placedCount / (st.targetCount || 30)) * st.geom2d.h"
                 />
                 <!-- 真实托盘编号文字 (添加白色/暗色描边防遮挡) -->
-                <text
-                  :x="st.geom2d.x + st.geom2d.w / 2"
-                  :y="st.geom2d.y + 25"
-                  class="station-code"
-                >
+                <text :x="st.geom2d.x + st.geom2d.w / 2" :y="st.geom2d.y + 25" class="station-code">
                   {{ st.code }}
                 </text>
                 <!-- 进度指示文字 -->
-                <text
-                  :x="st.geom2d.x + st.geom2d.w / 2"
-                  :y="st.geom2d.y + 46"
-                  class="station-count mono-t"
-                >
+                <text :x="st.geom2d.x + st.geom2d.w / 2" :y="st.geom2d.y + 46" class="station-count mono-t">
                   {{ st.placedCount }}/{{ st.targetCount || 30 }}
                 </text>
               </g>
@@ -926,9 +938,27 @@ function navigateTo(path: string) {
               <text x="1119" y="445" text-anchor="middle" class="mini-label forklift-text">叉车进出方向</text>
               <!-- 工业叉车俯视轮廓图符 (CAD 参考图标准图元) -->
               <g class="forklift-icon" transform="translate(1103, 452)">
-                <rect x="0" y="0" width="32" height="42" rx="3" fill="#2d3732" stroke="#48b870" stroke-width="1.4" />
+                <rect
+                  x="0"
+                  y="0"
+                  width="32"
+                  height="42"
+                  rx="3"
+                  fill="#2d3732"
+                  stroke="#48b870"
+                  stroke-width="1.4"
+                />
                 <!-- 驾驶座与护顶架 -->
-                <rect x="6" y="10" width="20" height="18" rx="2" fill="#1e2421" stroke="#3aa65c" stroke-width="1" />
+                <rect
+                  x="6"
+                  y="10"
+                  width="20"
+                  height="18"
+                  rx="2"
+                  fill="#1e2421"
+                  stroke="#3aa65c"
+                  stroke-width="1"
+                />
                 <!-- 前端货叉门架 -->
                 <path d="M4 0 V-12 M28 0 V-12 M10 -12 H22" stroke="#48b870" stroke-width="1.8" fill="none" />
                 <!-- 轮毂示意 -->
@@ -983,7 +1013,9 @@ function navigateTo(path: string) {
           <div v-else class="webgl-fallback">
             <h3>3D 硬件加速不可用</h3>
             <p>当前运行环境未检测到 WebGL 渲染支持或 GPU 硬件加速已禁用。</p>
-            <IndustrialButton variant="primary" @click="layoutMode = '2d'">返回 2D 数字化生产布局</IndustrialButton>
+            <IndustrialButton variant="primary" @click="layoutMode = '2d'"
+              >返回 2D 数字化生产布局</IndustrialButton
+            >
           </div>
           <!-- 3D 悬浮状态提示条 -->
           <div v-if="hoveredObject" class="scene-hover-tag">
@@ -1009,7 +1041,10 @@ function navigateTo(path: string) {
         <template v-if="selectedObject">
           <div class="detail-header">
             <h2>{{ selectedObject.label }}</h2>
-            <StatusTag :tone="selectedObject.stateTone ?? 'info'" :label="selectedObject.stateText || '正常'" />
+            <StatusTag
+              :tone="selectedObject.stateTone ?? 'info'"
+              :label="selectedObject.stateText || '正常'"
+            />
           </div>
 
           <!-- 托盘工位详情 (聚合基础资料主数据与生产运行态) -->
@@ -1034,12 +1069,17 @@ function navigateTo(path: string) {
               </dd>
               <dt>运行状态</dt>
               <dd>
-                <StatusTag :tone="selectedObject.stateTone ?? 'info'" :label="selectedObject.stateText || '就绪'" />
+                <StatusTag
+                  :tone="selectedObject.stateTone ?? 'info'"
+                  :label="selectedObject.stateText || '就绪'"
+                />
               </dd>
               <dt>已码放纸箱</dt>
               <dd class="mono-value">{{ selectedObject.data?.placedCount ?? 0 }} 箱</dd>
               <dt>当前层数</dt>
-              <dd class="mono-value">{{ selectedObject.data?.layer ? `第 ${selectedObject.data.layer} 层` : '—' }}</dd>
+              <dd class="mono-value">
+                {{ selectedObject.data?.layer ? `第 ${selectedObject.data.layer} 层` : '—' }}
+              </dd>
               <dt>绑定配方</dt>
               <dd class="mono-value">
                 {{ selectedObject.data?.recipeName || selectedObject.data?.recipeCode || '未绑定' }}
@@ -1057,9 +1097,7 @@ function navigateTo(path: string) {
                 托盘管理
               </IndustrialButton>
             </div>
-            <p class="detail-tip">
-              托盘换板、满托释放或异常恢复等副作用操作必须经由正式业务指令执行。
-            </p>
+            <p class="detail-tip">托盘换板、满托释放或异常恢复等副作用操作必须经由正式业务指令执行。</p>
           </template>
 
           <!-- S1 质量门禁详情 -->
@@ -1122,7 +1160,12 @@ function navigateTo(path: string) {
               <dd>
                 <StatusTag
                   :tone="selectedObject.id === 'PICK-1' ? 'info' : 'warning'"
-                  :label="String(selectedObject.data?.level || (selectedObject.id === 'PICK-1' ? '二层 (高位物流)' : '一层 (低位物流)'))"
+                  :label="
+                    String(
+                      selectedObject.data?.level ||
+                        (selectedObject.id === 'PICK-1' ? '二层 (高位物流)' : '一层 (低位物流)'),
+                    )
+                  "
                 />
               </dd>
               <dt>服务机械手</dt>
@@ -1199,7 +1242,12 @@ function navigateTo(path: string) {
           </template>
 
           <div class="drawer-footer">
-            <IndustrialButton class="back-overview-btn" variant="ghost" size="sm" @click="selectedObject = null">
+            <IndustrialButton
+              class="back-overview-btn"
+              variant="ghost"
+              size="sm"
+              @click="selectedObject = null"
+            >
               返回全景布局
             </IndustrialButton>
           </div>
@@ -1213,7 +1261,8 @@ function navigateTo(path: string) {
           </div>
           <div class="detail-type-sub">数字化物理基准 · 产线联动看板</div>
           <p class="page-subtitle">
-            2D 数字化布局以现场图坐标为母版；3D 读取同一份 PlantLayoutModel。点击设备、抓取点、机器人或托盘查看实时业务状态。
+            2D 数字化布局以现场图坐标为母版；3D 读取同一份
+            PlantLayoutModel。点击设备、抓取点、机器人或托盘查看实时业务状态。
           </p>
 
           <dl class="detail-list">
@@ -1234,7 +1283,11 @@ function navigateTo(path: string) {
           </dl>
 
           <div class="action-row" style="margin-top: 24px">
-            <IndustrialButton variant="default" size="sm" @click="layoutMode = layoutMode === '2d' ? '3d' : '2d'">
+            <IndustrialButton
+              variant="default"
+              size="sm"
+              @click="layoutMode = layoutMode === '2d' ? '3d' : '2d'"
+            >
               切换至 {{ layoutMode === '2d' ? '3D 空间孪生' : '2D 生产布局' }}
             </IndustrialButton>
             <IndustrialButton variant="ghost" size="sm" @click="navigateTo('/devices')">
@@ -1676,7 +1729,7 @@ html[data-theme='dark'] .led-badge.success {
 }
 
 .conveyor-inner {
-  fill: url(#rollersPattern);
+  fill: url('#rollersPattern');
   opacity: 0.96;
 }
 
@@ -1831,7 +1884,7 @@ html[data-theme='dark'] .machine-box {
 .pick-text-sub {
   font-size: 6px;
   font-weight: 500;
-  fill: rgba(255, 255, 255, 0.92);
+  fill: rgb(255 255 255 / 92%);
   pointer-events: none;
 }
 

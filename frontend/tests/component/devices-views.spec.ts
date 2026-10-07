@@ -181,6 +181,52 @@ describe('Devices Views', () => {
     expect(text).toContain('Speed')
     expect(text).toContain('WritePoint')
     expect(text).toContain('最近写操作与控制审计记录')
+    expect(text).toContain('物理链路探测')
+    expect(text).toContain('逻辑点位通信监控与现场调试')
     expect(text).not.toContain('activeRevision: 2')
+  })
+
+  it('DevicesView provides detail drawer and diagnostic navigation actions', async () => {
+    const pinia = createPinia()
+    const deviceLedger = vi.fn().mockResolvedValue({
+      items: mockDevices,
+      page: 1,
+      pageSize: 50,
+      total: 2,
+    })
+    const deviceProfiles = vi.fn().mockResolvedValue(mockProfiles)
+
+    const wrapper = mount(DevicesView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: { deviceLedger, deviceProfiles },
+            commands: { submit: vi.fn() },
+          } as unknown as AppServices,
+        },
+        stubs: {
+          RouterLink: true,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('查看配置')
+    expect(text).toContain('工程诊断')
+    expect(text).toContain('编辑草稿')
+
+    // 点击第一行的「查看配置」
+    const viewButtons = wrapper.findAll('button').filter((b) => b.text() === '查看配置')
+    expect(viewButtons.length).toBeGreaterThan(0)
+    await viewButtons[0]?.trigger('click')
+    await flushPromises()
+
+    // 抽屉展开并渲染设备配置详情
+    expect(wrapper.text()).toContain('设备配置详情')
+    expect(wrapper.text()).toContain('基础台账主数据')
+    expect(wrapper.text()).toContain('物理通信连接参数')
   })
 })
