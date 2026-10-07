@@ -139,7 +139,7 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
   })
 
   it('renders all 5 core operational KPI cards and 4-stage flow strip with proper units', async () => {
-    const s0 = mockStation('L01', 'Active', 24)
+    const s0 = mockStation('A01', 'Active', 24)
     if (!s0.currentCycle) throw new Error('Expected currentCycle to be present')
     const stations = [s0, mockStation('R07', 'Full', 48)]
     const services = servicesWith({
@@ -196,11 +196,11 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
     expect(stageStrip.text()).toContain('S1 · 质量分流')
     expect(stageStrip.text()).toContain('S2 · 物流分流')
     expect(stageStrip.text()).toContain('最终抓取点')
-    expect(stageStrip.text()).toContain('机器人执行')
+    expect(stageStrip.text()).toContain('机械手执行')
   })
 
-  it('renders MiniConveyorLine with 20 stations and dual robot gantries', async () => {
-    const stations = [mockStation('L01', 'Active', 12), mockStation('L08', 'Full', 48)]
+  it('renders MiniConveyorLine with 20 stations and dual robot arms', async () => {
+    const stations = [mockStation('A01', 'Active', 12), mockStation('A05', 'Full', 48)]
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue(stations),
       batches: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 }),
@@ -223,10 +223,10 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
 
     // Check SVG elements
     const svgText = miniLine.text()
-    expect(svgText).toContain('L01')
-    expect(svgText).toContain('R10')
-    expect(svgText).toContain('1号龙门')
-    expect(svgText).toContain('2号龙门')
+    expect(svgText).toContain('A01')
+    expect(svgText).toContain('B10')
+    expect(svgText).toContain('1号机械手')
+    expect(svgText).toContain('2号机械手')
     expect(svgText).toContain('抓取点 1')
     expect(svgText).toContain('抓取点 2')
   })

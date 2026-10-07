@@ -44,10 +44,10 @@ const robotA = computed<RobotInfo>(() => {
   const isFault = dev?.runtimeState === 'Faulted' || dev?.runtimeState === 'Error'
   return {
     id: 'A',
-    name: '1号龙门 (Robot 1)',
+    name: '1号机械手 (负责二层 · A区)',
     state: isFault ? 'fault' : runtime.bootstrap?.operationalReady ? 'running' : 'idle',
     col: 3,
-    task: isFault ? '伺服告警待复位' : runtime.bootstrap?.operationalReady ? '码放执行中' : '就绪待机',
+    task: isFault ? '伺服告警待复位' : runtime.bootstrap?.operationalReady ? '二层码放执行中' : '就绪待机',
   }
 })
 
@@ -58,10 +58,10 @@ const robotB = computed<RobotInfo>(() => {
   const isFault = dev?.runtimeState === 'Faulted' || dev?.runtimeState === 'Error'
   return {
     id: 'B',
-    name: '2号龙门 (Robot 2)',
+    name: '2号机械手 (负责一层 · B区)',
     state: isFault ? 'fault' : runtime.bootstrap?.operationalReady ? 'running' : 'idle',
     col: 8,
-    task: isFault ? '伺服告警待复位' : runtime.bootstrap?.operationalReady ? '连续码垛作业' : '就绪待机',
+    task: isFault ? '伺服告警待复位' : runtime.bootstrap?.operationalReady ? '一层连续码垛' : '就绪待机',
   }
 })
 
@@ -90,19 +90,19 @@ const stageList = computed<StageItem[]>(() => {
       key: 'pick',
       title: '最终抓取点',
       code: isReady ? 'READY' : 'WAIT',
-      detail: isReady ? '1# / 2# 抓取位光电在位 · 目标工位锁定' : '抓取缓冲区待命',
+      detail: isReady ? '抓取点 1(二层·A区) / 抓取点 2(一层·B区) · 就绪' : '抓取缓冲区待命',
       statusClass: isReady ? 'ok' : '',
     },
     {
       key: 'robot',
-      title: '机器人执行',
+      title: '机械手执行',
       code: robotAFault || robotBFault ? 'FAULT' : isReady ? 'RUNNING' : 'IDLE',
       detail:
         robotAFault || robotBFault
           ? '伺服报警或安全门联锁触发 · 需复位'
           : isReady
-            ? '1# / 2# 龙门同步协同连续码放'
-            : '龙门机械手待机停靠原点',
+            ? '1号机负责二层(A区) · 2号机负责一层(B区) 同步码放'
+            : '码垛机械手待机停靠原点',
       statusClass: robotAFault || robotBFault ? 'danger' : isReady ? 'active' : '',
     },
   ]
@@ -155,7 +155,7 @@ const kpiCards = computed<KpiCardItem[]>(() => [
     label: '运行托盘',
     value: String(activePalletsCount.value),
     unit: '个',
-    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 工位`,
+    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 托盘`,
     alert: false,
   },
   {
@@ -225,15 +225,15 @@ function initMockEvents(): void {
     {
       id: 'F-1',
       time: formatTime(12),
-      title: '工位码放完成确认',
-      detail: '2号龙门完成托盘 R07 第 2 层 #19 纸箱码放',
+      title: '托盘码放完成确认',
+      detail: '2号机械手完成托盘 B02 第 2 层 #19 纸箱码放',
       level: 'success',
     },
     {
       id: 'F-2',
       time: formatTime(28),
       title: '抓取点任务分配',
-      detail: '抓取点 2 → 2号龙门 → 目标工位 R07',
+      detail: '抓取点 2 → 2号机械手 → 目标托盘 B02',
       level: 'info',
     },
     {
@@ -247,14 +247,14 @@ function initMockEvents(): void {
       id: 'F-4',
       time: formatTime(72),
       title: '产线来箱请求就绪',
-      detail: 'S1主线上游光电触发 · 目标分配抓取点 1',
+      detail: 'S1主线上游光电触发 · 目标分配抓取点 1 (二层物流)',
       level: 'info',
     },
     {
       id: 'F-5',
       time: formatTime(110),
       title: '托盘满垛通知',
-      detail: '托盘 L08 达到标称 48/48 箱 · 等待叉车取走',
+      detail: '托盘 A05 达到标称 48/48 箱 · 等待叉车取走',
       level: 'warning',
     },
   ]
@@ -283,7 +283,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>生产总览看板</h1>
-        <p>车间级生产态势、核心运营 KPI 与双龙门码垛线实时流向投影</p>
+        <p>车间级生产态势、核心运营 KPI 与双机械手码垛产线实时流向投影</p>
       </div>
       <div class="page-actions">
         <StatusTag
@@ -310,7 +310,7 @@ onMounted(() => {
         <!-- 微缩动态产线 -->
         <article class="card conveyor-card">
           <header class="card__head">
-            <span class="card__title">双龙门码垛产线实时动态视图</span>
+            <span class="card__title">双机械手码垛产线实时动态视图</span>
             <span class="head-grow"></span>
             <span class="led success live">输送带 18.5 m/min</span>
             <RouterLink class="head-link" to="/layout">展开大图 ↗</RouterLink>

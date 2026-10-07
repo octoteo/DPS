@@ -71,29 +71,60 @@ onBeforeUnmount(() => {
 })
 
 // 归一化 20 个托盘工位状态数据
+// 物理与工艺不变量：
+// A 区 (1号机械手服务域 · 红框内第 1~5 列上下两排)：上排 A01~A05，下排 A06~A10
+// B 区 (2号机械手服务域 · 第 6~10 列上下两排)：上排 B01~B05，下排 B06~B10
 const normalizedStations = computed(() => {
   const map = new Map<string, PalletStation>()
   for (const s of props.stations) {
-    map.set(s.palletStationId, s)
+    map.set(s.palletStationId.toUpperCase(), s)
+  }
+
+  function getStationFor(code: string, pNum: number, legacyId: string): PalletStation | undefined {
+    return (
+      map.get(code.toUpperCase()) ??
+      map.get(`P${String(pNum).padStart(2, '0')}`) ??
+      map.get(legacyId.toUpperCase())
+    )
   }
 
   const list = []
-  // Top: L01 ~ L10
-  for (let i = 1; i <= 10; i++) {
-    const id = `L${String(i).padStart(2, '0')}`
-    const st = map.get(id)
-    list.push(formatStation(id, 'L', i, topY, st))
+
+  // 1. A 区上排 (第 1~5 列，A01~A05，对应 CAD P01~P05，legacy L01~L05)
+  for (let col = 1; col <= 5; col++) {
+    const code = `A${String(col).padStart(2, '0')}`
+    const st = getStationFor(code, col, `L${String(col).padStart(2, '0')}`)
+    list.push(formatStation(code, 'A区', col, topY, st))
   }
-  // Bottom: R01 ~ R10
-  for (let i = 1; i <= 10; i++) {
-    const id = `R${String(i).padStart(2, '0')}`
-    const st = map.get(id)
-    list.push(formatStation(id, 'R', i, bottomY, st))
+
+  // 2. B 区上排 (第 6~10 列，B01~B05，对应 CAD P06~P10，legacy L06~L10)
+  for (let col = 6; col <= 10; col++) {
+    const subIdx = col - 5
+    const code = `B${String(subIdx).padStart(2, '0')}`
+    const st = getStationFor(code, col, `L${String(col).padStart(2, '0')}`)
+    list.push(formatStation(code, 'B区', col, topY, st))
   }
+
+  // 3. A 区下排 (第 1~5 列，A06~A10，对应 CAD P11~P15，legacy R01~R05)
+  for (let col = 1; col <= 5; col++) {
+    const subIdx = col + 5
+    const code = `A${String(subIdx).padStart(2, '0')}`
+    const st = getStationFor(code, col + 10, `R${String(col).padStart(2, '0')}`)
+    list.push(formatStation(code, 'A区', col, bottomY, st))
+  }
+
+  // 4. B 区下排 (第 6~10 列，B06~B10，对应 CAD P16~P20，legacy R06~R10)
+  for (let col = 6; col <= 10; col++) {
+    const subIdx = col // 6..10
+    const code = `B${String(subIdx).padStart(2, '0')}`
+    const st = getStationFor(code, col + 10, `R${String(col).padStart(2, '0')}`)
+    list.push(formatStation(code, 'B区', col, bottomY, st))
+  }
+
   return list
 })
 
-function formatStation(id: string, side: 'L' | 'R', col: number, y: number, st: PalletStation | undefined) {
+function formatStation(id: string, area: string, col: number, y: number, st: PalletStation | undefined) {
   const x = startX + (col - 1) * step
   const rawState = st?.state ?? 'Empty'
   const done = st?.currentCycle?.totalPlacedCount ?? 0
@@ -115,7 +146,7 @@ function formatStation(id: string, side: 'L' | 'R', col: number, y: number, st: 
 
   return {
     id,
-    side,
+    area,
     col,
     x,
     y,
@@ -152,14 +183,22 @@ function onStationClick(id: string): void {
       viewBox="0 0 1200 500"
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label="DPS 双龙门智能码垛实时微缩产线"
+      aria-label="DPS 双机械手智能码垛实时微缩产线"
     >
       <!-- 背景基座 -->
       <rect width="1200" height="500" fill="var(--dps-canvas-bg)" rx="4" />
 
-      <!-- A区与B区服务域底层色块 -->
-      <rect class="zone-a" x="78" y="38" width="510" height="425" rx="6" />
+      <!-- A区与B区服务域底层色块 (A区为醒目红框，覆盖第 1~5 列上下两排托盘 A01~A10) -->
+      <rect class="zone-a" x="78" y="38" width="500" height="425" rx="6" />
+      <text x="88" y="56" class="zone-badge-a" font-size="11" font-weight="700" fill="#d9534f">
+        A 区码垛核心 · 红框范围 (1号机 · 二层 · A01~A10)
+      </text>
+
+      <!-- B区服务域底层色块 (覆盖第 6~10 列上下两排托盘 B01~B10) -->
       <rect class="zone-b" x="588" y="38" width="530" height="425" rx="6" />
+      <text x="598" y="56" class="zone-badge-b" font-size="11" font-weight="700" fill="#3b82f6">
+        B 区码垛核心 (2号机 · 一层 · B01~B10)
+      </text>
 
       <!-- 10 列导轨中心参考虚线 -->
       <g class="rail-guides">
@@ -167,7 +206,7 @@ function onStationClick(id: string): void {
           <line
             class="grid-line"
             :x1="colCenterX(c)"
-            y1="45"
+            y1="64"
             :x2="colCenterX(c)"
             y2="455"
             stroke-dasharray="3 5"
@@ -212,27 +251,74 @@ function onStationClick(id: string): void {
         </text>
       </g>
 
-      <!-- 抓取点 1 (第 1 列上部) 与 抓取点 2 (第 6 列上部) -->
+      <!-- 抓取点 1 (第 1 列 · 二层物流) 与 抓取点 2 (第 6 列 · 一层物流) -->
       <g class="pick-stations">
         <!-- 抓取点 1 -->
         <g :transform="`translate(${colCenterX(1) - 43}, 208)`">
           <rect class="pick" width="86" height="84" rx="5" />
-          <text x="43" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
+          <text x="43" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
             抓取点 1
           </text>
-          <text x="43" y="58" text-anchor="middle" font-size="10" fill="#e0f2fe">第 1 列</text>
+          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#bae6fd">二层 · A区</text>
+          <text x="43" y="68" text-anchor="middle" font-size="9" fill="#e0f2fe">第 1 列</text>
         </g>
         <!-- 抓取点 2 -->
         <g :transform="`translate(${colCenterX(6) - 43}, 208)`">
           <rect class="pick" width="86" height="84" rx="5" />
-          <text x="43" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
+          <text x="43" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
             抓取点 2
           </text>
-          <text x="43" y="58" text-anchor="middle" font-size="10" fill="#e0f2fe">第 6 列</text>
+          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#fef08a">一层 · B区</text>
+          <text x="43" y="68" text-anchor="middle" font-size="9" fill="#fef9c3">第 6 列</text>
         </g>
       </g>
 
-      <!-- 20 个托盘工位矩阵 (上排 L01~L10，下排 R01~R10) -->
+      <!-- 机械手导轨与中央滑座机构 (1号机负责二层A区，2号机负责一层B区；置于托盘底层导轨层，绝不遮挡托盘编码与状态) -->
+      <!-- 1号机械手 (服务列 1~5 · 二层 · A区) -->
+      <g
+        class="gantry-robot robot-a"
+        :transform="`translate(${robotAX}, 0)`"
+        @click="router?.push('/manual')"
+      >
+        <rect
+          :class="['gantry', props.robotA.state === 'fault' ? 'fault' : '']"
+          x="-16"
+          y="43"
+          width="32"
+          height="414"
+          rx="5"
+          opacity="0.32"
+        />
+        <rect class="carriage" x="-30" y="209" width="60" height="82" rx="5" />
+        <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
+          {{ props.robotA.name }}
+        </text>
+        <circle v-if="props.robotA.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
+      </g>
+
+      <!-- 2号机械手 (服务列 6~10 · 一层 · B区) -->
+      <g
+        class="gantry-robot robot-b"
+        :transform="`translate(${robotBX}, 0)`"
+        @click="router?.push('/manual')"
+      >
+        <rect
+          :class="['gantry', props.robotB.state === 'fault' ? 'fault' : '']"
+          x="-16"
+          y="43"
+          width="32"
+          height="414"
+          rx="5"
+          opacity="0.32"
+        />
+        <rect class="carriage" x="-30" y="209" width="60" height="82" rx="5" />
+        <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
+          {{ props.robotB.name }}
+        </text>
+        <circle v-if="props.robotB.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
+      </g>
+
+      <!-- 20 个托盘工位矩阵 (置于顶层，确保 A01~A10 与 B01~B10 全部 20 个托盘清晰可读可点击) -->
       <g class="stations-group">
         <g
           v-for="st in normalizedStations"
@@ -289,54 +375,12 @@ function onStationClick(id: string): void {
         </g>
       </g>
 
-      <!-- 1号龙门机械手 (服务列 1~5) -->
-      <g
-        class="gantry-robot robot-a"
-        :transform="`translate(${robotAX}, 0)`"
-        @click="router?.push('/manual')"
-      >
-        <rect
-          :class="['gantry', props.robotA.state === 'fault' ? 'fault' : '']"
-          x="-16"
-          y="43"
-          width="32"
-          height="414"
-          rx="5"
-        />
-        <rect class="carriage" x="-30" y="209" width="60" height="82" rx="5" />
-        <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
-          {{ props.robotA.name }}
-        </text>
-        <circle v-if="props.robotA.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
-      </g>
-
-      <!-- 2号龙门机械手 (服务列 6~10) -->
-      <g
-        class="gantry-robot robot-b"
-        :transform="`translate(${robotBX}, 0)`"
-        @click="router?.push('/manual')"
-      >
-        <rect
-          :class="['gantry', props.robotB.state === 'fault' ? 'fault' : '']"
-          x="-16"
-          y="43"
-          width="32"
-          height="414"
-          rx="5"
-        />
-        <rect class="carriage" x="-30" y="209" width="60" height="82" rx="5" />
-        <text x="0" y="201" text-anchor="middle" font-size="12" font-weight="800">
-          {{ props.robotB.name }}
-        </text>
-        <circle v-if="props.robotB.state === 'fault'" class="alarm-ring" cx="0" cy="250" r="42" />
-      </g>
-
       <!-- 底部服务域说明 -->
-      <text x="330" y="485" text-anchor="middle" font-size="11" fill="var(--dps-info)">
-        1号龙门 · Robot 1 服务域 (列 1–5)
+      <text x="330" y="485" text-anchor="middle" font-size="11" font-weight="600" fill="#d9534f">
+        1号机械手 · 二层 (A区 · A01~A10 · 列 1–5)
       </text>
-      <text x="850" y="485" text-anchor="middle" font-size="11" fill="var(--dps-primary)">
-        2号龙门 · Robot 2 服务域 (列 6–10)
+      <text x="810" y="485" text-anchor="middle" font-size="11" font-weight="600" fill="#3b82f6">
+        2号机械手 · 一层 (B区 · B01~B10 · 列 6–10)
       </text>
     </svg>
 
@@ -385,5 +429,20 @@ function onStationClick(id: string): void {
 
 .gantry-robot:hover .carriage {
   filter: brightness(1.15);
+}
+
+.plant-legend {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  left: auto;
+  display: flex;
+  gap: 10px;
+  background: var(--dps-surface, #ffffff);
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--dps-border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-size: 11px;
 }
 </style>

@@ -392,10 +392,15 @@ html[data-theme='dark'] .nav-item.router-link-active {
   stroke-width: 1;
 }
 .plant-svg .zone-a {
-  fill: color-mix(in srgb, var(--dps-info) 7%, transparent);
+  fill: rgb(217 83 79 / 5%);
+  stroke: #d9534f;
+  stroke-width: 2.2;
 }
 .plant-svg .zone-b {
-  fill: color-mix(in srgb, var(--dps-primary) 8%, transparent);
+  fill: rgb(59 130 246 / 4%);
+  stroke: #3b82f6;
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
 }
 .plant-svg .conveyor {
   fill: #6e7478;
