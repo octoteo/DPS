@@ -64,5 +64,5 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 1. 隔离探针测试脚本全部断言通过，无任何类型推导错误、离线穿透、延迟失效或 CORS 逃逸。
 2. `backend/tests/Domec.DPS.Simulation.Tests` 全部单测与真实 OPC UA 客户端集成测试通过（19 passed）。
 3. `Run-DeviceSimulationSmoke.ps1` 在独立随机端口下端到端执行通过（6 台虚拟设备多协议探针 + HTTP 控制 API 全项 PASS）。
-4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Build`，含前后端全量编译、生产包构建与未授权产物扫描），生成完整 evidence。
+4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Full`，含前后端全量编译、生产包构建、单元测试、集成测试、E2E 与系统测试全套闭环），生成完整 evidence。
 
