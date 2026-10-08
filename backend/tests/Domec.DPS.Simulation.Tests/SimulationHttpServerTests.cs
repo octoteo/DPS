@@ -28,6 +28,9 @@ public sealed class SimulationHttpServerTests
         }
 
         var config = SimulationConfiguration.Load(samplePath);
+        // 动态分配所有虚拟设备端口，避免并发测试或历史端口 TIME_WAIT 导致绑定冲突
+        var dynamicDevices = config.Devices.Select(d => d with { Port = FindFreePort() }).ToList();
+        config = config with { Devices = dynamicDevices };
         var logger = NullLogger.Instance;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
