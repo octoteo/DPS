@@ -132,6 +132,12 @@ public sealed class SimulationHttpServer : IAsyncDisposable
 
     private async Task HandleGetAsync(string path, HttpListenerResponse response)
     {
+        if (path == "/" || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteHtmlResponseAsync(response, IndexHtml).ConfigureAwait(false);
+            return;
+        }
+
         if (path.Equals("/api/sim/status", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("/health", StringComparison.OrdinalIgnoreCase))
         {
@@ -141,6 +147,16 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         }
 
         response.StatusCode = (int)HttpStatusCode.NotFound;
+        response.Close();
+    }
+
+    private static async Task WriteHtmlResponseAsync(HttpListenerResponse response, string html)
+    {
+        response.StatusCode = (int)HttpStatusCode.OK;
+        response.ContentType = "text/html; charset=utf-8";
+        var bytes = Encoding.UTF8.GetBytes(html);
+        response.ContentLength64 = bytes.Length;
+        await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
         response.Close();
     }
 
@@ -263,4 +279,192 @@ public sealed class SimulationHttpServer : IAsyncDisposable
     public sealed record ResumeRequestPayload(string? DeviceId);
     public sealed record SetRequestPayload(string DeviceId, string Path, string? Value);
     public sealed record RestartRequestPayload(string DeviceId);
+
+    private const string IndexHtml = """
+        <!DOCTYPE html>
+        <html lang="zh-CN">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Domec DPS - 设备模拟器独立控制台</title>
+        <style>
+          :root {
+            --bg: #14171a;
+            --card: #1f2328;
+            --border: #30363d;
+            --text: #f0f6fc;
+            --muted: #8b949e;
+            --primary: #388bfd;
+            --success: #238636;
+            --danger: #da3633;
+            --warning: #d29922;
+          }
+          body {
+            margin: 0;
+            padding: 24px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+          }
+          header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 16px;
+            margin-bottom: 20px;
+          }
+          h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+          .tip-bar {
+            background: #1c2738;
+            border: 1px solid #388bfd;
+            padding: 12px 18px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 14px;
+          }
+          .tip-bar a {
+            color: #58a6ff;
+            font-weight: bold;
+            text-decoration: none;
+          }
+          .tip-bar a:hover { text-decoration: underline; }
+          .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 16px;
+          }
+          .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+          }
+          .card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+          }
+          .card-title { font-weight: bold; font-size: 16px; }
+          .badge {
+            font-size: 12px;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: 500;
+          }
+          .badge-ok { background: #238636; color: #fff; }
+          .badge-warn { background: #9e6a03; color: #fff; }
+          .badge-err { background: #da3633; color: #fff; }
+          .proto-meta { font-family: monospace; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+          .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+          button {
+            background: #21262d;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.15s ease;
+          }
+          button:hover { background: #30363d; border-color: #8b949e; }
+          button.primary { background: #238636; border-color: #2ea043; color: #fff; }
+          button.primary:hover { background: #2ea043; }
+          button.danger { background: #da3633; border-color: #f85149; color: #fff; }
+          button.danger:hover { background: #b62324; }
+          .msg-toast {
+            margin-top: 14px;
+            font-size: 13px;
+            color: #58a6ff;
+            min-height: 20px;
+          }
+        </style>
+        </head>
+        <body>
+        <header>
+          <div>
+            <h1>⚡ Domec DPS 设备模拟器独立控制台</h1>
+            <span style="color:var(--muted);font-size:13px;">轻量 HTTP 控制通道 · 端口 15000</span>
+          </div>
+          <button onclick="loadStatus()">🔄 刷新状态</button>
+        </header>
+
+        <div class="tip-bar">
+          <span>💡 提示：DPS 完整生产业务界面运行在前端开发端口</span>
+          <a href="http://127.0.0.1:4173" target="_blank">👉 前往 DPS 工作站界面 (http://127.0.0.1:4173)</a>
+        </div>
+
+        <div id="grid" class="grid">正在连接并加载设备状态...</div>
+
+        <div id="toast" class="msg-toast"></div>
+
+        <script>
+        async function loadStatus() {
+          try {
+            const res = await fetch('/api/sim/status');
+            const data = await res.json();
+            renderDevices(data.devices || []);
+          } catch(e) {
+            document.getElementById('grid').innerHTML = '<div style="color:var(--danger)">无法连接到模拟器状态服务：' + e.message + '</div>';
+          }
+        }
+
+        function renderDevices(devices) {
+          const container = document.getElementById('grid');
+          if(!devices.length) {
+            container.innerHTML = '<div>无活动虚拟设备</div>';
+            return;
+          }
+          container.innerHTML = devices.map(d => {
+            const isFault = d.injectedFaults && d.injectedFaults.length > 0;
+            const badge = isFault 
+              ? '<span class="badge badge-err">故障 (' + d.injectedFaults.join(',') + ')</span>'
+              : (d.running ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-warn">已停机</span>');
+            return `
+              <div class="card">
+                <div class="card-head">
+                  <span class="card-title">${d.id}</span>
+                  ${badge}
+                </div>
+                <div class="proto-meta">${d.type} · 端口 ${d.port}</div>
+                <div class="actions">
+                  <button onclick="postAct('/api/sim/fault', {deviceId:'${d.id}', kind:'bad'})">⚡ 坏质量</button>
+                  <button onclick="postAct('/api/sim/fault', {deviceId:'${d.id}', kind:'delay', parameter:'2000'})">⏱ 延迟2s</button>
+                  <button class="danger" onclick="postAct('/api/sim/fault', {deviceId:'${d.id}', kind:'stop'})">🛑 停机</button>
+                  <button class="primary" onclick="postAct('/api/sim/resume', {deviceId:'${d.id}'})">✔ 恢复</button>
+                  <button onclick="postAct('/api/sim/restart', {deviceId:'${d.id}'})">🔄 重启</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        async function postAct(url, payload) {
+          const toast = document.getElementById('toast');
+          toast.innerText = '正在执行指令...';
+          try {
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify(payload)
+            });
+            if(!res.ok) throw new Error('HTTP ' + res.status);
+            toast.innerText = '操作成功完成！';
+            setTimeout(() => { toast.innerText = ''; }, 3000);
+            await loadStatus();
+          } catch(e) {
+            toast.innerText = '操作失败: ' + e.message;
+          }
+        }
+
+        loadStatus();
+        setInterval(loadStatus, 3000);
+        </script>
+        </body>
+        </html>
+        """;
 }

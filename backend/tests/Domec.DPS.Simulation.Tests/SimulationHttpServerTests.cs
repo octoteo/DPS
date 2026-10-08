@@ -39,6 +39,13 @@ public sealed class SimulationHttpServerTests
 
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
 
+        // 0. GET / 返回控制台 HTML
+        var rootResponse = await client.GetAsync("/", cts.Token);
+        Assert.Equal(HttpStatusCode.OK, rootResponse.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", rootResponse.Content.Headers.ContentType?.ToString());
+        var htmlContent = await rootResponse.Content.ReadAsStringAsync(cts.Token);
+        Assert.Contains("Domec DPS", htmlContent);
+
         // 1. GET /api/sim/status
         var statusResponse = await client.GetAsync("/api/sim/status", cts.Token);
         Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
