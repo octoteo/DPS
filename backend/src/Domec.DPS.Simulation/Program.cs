@@ -45,6 +45,15 @@ internal static class Program
             }).SetMinimumLevel(LogLevel.Information));
         var logger = loggerFactory.CreateLogger("Domec.DPS.Simulation");
 
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            WriteLog("FatalAppDomain", e.ExceptionObject?.ToString() ?? "Unknown unhandled exception");
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            WriteLog("FatalUnobservedTask", e.Exception?.ToString() ?? "Unknown unobserved task exception");
+        };
+
         try
         {
             var stopwatch = Stopwatch.StartNew();

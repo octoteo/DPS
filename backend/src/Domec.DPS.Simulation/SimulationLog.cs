@@ -103,7 +103,7 @@ internal static partial class SimulationLog
 
     // ---- 宿主（5050~5055） -------------------------------------------------
 
-    [LoggerMessage(5050, LogLevel.Information, "设备模拟宿主就绪：{count} 台虚拟设备（输入 help 查看控制台命令）")]
+    [LoggerMessage(5050, LogLevel.Information, "设备模拟宿主就绪：{count} 台虚拟设备在线运行。")]
     public static partial void HostReady(ILogger logger, int count);
 
     [LoggerMessage(5051, LogLevel.Error, "OpcUa 模拟器重启失败 device={deviceId}")]

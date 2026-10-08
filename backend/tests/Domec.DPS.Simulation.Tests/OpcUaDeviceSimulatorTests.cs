@@ -12,12 +12,24 @@ public sealed class OpcUaDeviceSimulatorTests
 {
     private static async Task<Session> CreateClientSessionAsync(OpcUaDeviceSimulator simulator)
     {
-        var endpointConfig = EndpointConfiguration.Create();
-        var endpoint = new ConfiguredEndpoint(null, new EndpointDescription(simulator.EndpointUrl)
+        var discoveryClient = await DiscoveryClient.CreateAsync(
+            new Uri(simulator.EndpointUrl),
+            telemetry: null!,
+            DiagnosticsMasks.None,
+            CancellationToken.None).ConfigureAwait(false);
+        EndpointDescriptionCollection endpoints;
+        try
         {
-            SecurityMode = MessageSecurityMode.None,
-            SecurityPolicyUri = SecurityPolicies.None,
-        }, endpointConfig);
+            endpoints = await discoveryClient.GetEndpointsAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            discoveryClient.Dispose();
+        }
+
+        var selected = endpoints.First(e => e.SecurityMode == MessageSecurityMode.None);
+        var endpointConfig = EndpointConfiguration.Create();
+        var configuredEndpoint = new ConfiguredEndpoint(null, selected, endpointConfig);
 
         var config = new ApplicationConfiguration
         {
@@ -34,7 +46,7 @@ public sealed class OpcUaDeviceSimulatorTests
         };
 
 #pragma warning disable CS0618
-        return await Session.Create(config, endpoint, false, "TestClientSession", 10000, null, null).ConfigureAwait(false);
+        return await Session.Create(config, configuredEndpoint, false, "TestClientSession", 10000, new UserIdentity(), null).ConfigureAwait(false);
 #pragma warning restore CS0618
     }
     private static OpcUaDeviceSimulatorOptions Options(int executionDelayMs = 100) => new()
@@ -237,8 +249,9 @@ public sealed class OpcUaDeviceSimulatorTests
         Assert.Equal(string.Empty, (string)readBarcode.Value);
 
         // 2. 首次读取未声明、未配置的点位：必须返回 BadNodeIdUnknown，绝不隐式生成错误节点
-        var readUnconfigured = await session.ReadValueAsync(new NodeId("Unconfigured.Point", ns));
-        Assert.Equal(StatusCodes.BadNodeIdUnknown, readUnconfigured.StatusCode);
+        var ex = await Assert.ThrowsAsync<ServiceResultException>(
+            () => session.ReadValueAsync(new NodeId("Unconfigured.Point", ns)));
+        Assert.Equal(StatusCodes.BadNodeIdUnknown, ex.StatusCode);
 
         // 3. 真实客户端写入新值并回读验证
         var writeNodes = new WriteValueCollection

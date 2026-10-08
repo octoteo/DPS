@@ -2,7 +2,7 @@
 documentId: DPS-WI-SIMULATION-ONLINE-MANAGEMENT
 title: 虚拟设备在线管理、安全控制与仿真保真度加固
 version: 1.0.0
-status: InProgress
+status: Implemented
 canonical: false
 ---
 
