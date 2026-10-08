@@ -1,7 +1,7 @@
 ---
 documentId: DPS-WI-SIMULATION-ONLINE-MANAGEMENT
 title: 虚拟设备在线管理、安全控制与仿真保真度加固
-version: 1.0.0
+version: 1.1.0
 status: Implemented
 canonical: false
 ---
@@ -47,6 +47,22 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 1. `Program.cs` 无论是否重定向 stdin 均支持命令读取；接收 `quit` 或输入结束时正常优雅停机（ExitCode=0）。
 2. Smoke 测试断言进程正常退出（ExitCode == 0），非正常退出或强杀判为失败。
 
+### 2.7 [v1.1.0] 设值/质量注入与重启并发安全（P1 修复）
+1. `OpcUaDeviceSimulator` 新增门控设值入口 `TrySetVariableAsync`：在 `_controlGate` 内原子完成点位存在性检查、类型换算与写入，与停止/重启/延迟注入串行化，消除重启窗口期的竞态。
+2. 质量注入（`InjectQuality` / `InjectQualityForAll`）模拟器包装器纳入同一控制门；未启动时抛出 `InvalidOperationException`，由 HTTP 层转为 400，不再产生 500。
+3. 恢复（resume）与故障注入按设备粒度 try/catch 白名单（`InvalidOperationException` 等），单设备失败不阻断其余设备，也不误写故障标签。
+4. 剧本内部仍直接写已声明点位（不经控制门），由剧本 CTS 取消与排空机制保证与重启的顺序性。
+
+### 2.8 [v1.1.0] 新点位严格类型契约（P1 修复）
+1. 移除 `SimulationNodeManager.SetVariable` 对未知点位的自动创建：未声明点位写入一律抛出 `InvalidOperationException`，服务端地址空间不再按请求内容自动推断建点。
+2. 新点位仅能通过显式类型声明创建：HTTP `set` 请求必须携带可解析的 `dataType`（`BuiltInType` 名称，大小写不敏感）；`Variant` 或缺失视为无效，返回 400 与明确错误信息。
+3. 已声明点位按节点类型强校验（`FormatException` 同样转为 400），与既有条码保真行为一致。
+4. 前端移除“自动推断”选项：设值前必须显式选择点位数据类型，新点位按所选类型挂载。
+
+### 2.9 [v1.1.0] 一次性 TCP 故障状态语义（P2 修复）
+1. 一次性 TCP 故障（`garbage` / `duplicate` / `split` / `sticky` / `noreply`）注入后不写入持久故障标签集合 `_activeFaults`。
+2. 状态查询在查询时刻合并模拟器当前已武装（已注入未消费）的一次性故障 kind，呈现“待触发”工况；消费或清除后自然消失。
+
 ## 3. 非目标 (Non-Goals)
 - 本 Work Item 不改变 `Domec.DPS.Domain` 的任何业务逻辑。
 - 本 Work Item 不将模拟器代码打包入生产环境镜像（符合 AGENTS.md 规则 7）。
@@ -56,4 +72,5 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 2. 单元与集成测试全部通过，覆盖三协议停止与恢复、连续和并发重启、类型与条码保真、非法请求无副作用、恢复失败提示、故障参数替换和正常退出。
 3. `Run-DeviceSimulationSmoke.ps1` 在独立随机端口下端到端执行通过且验证退出码为 0。
 4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Full`），生成完整 evidence。
+5. [v1.1.0] 设值与并发重启循环无 500 / 无未声明点位误建；新点位无 `dataType` 或非法 `dataType`（含 `Variant`）返回 400；已声明点位不带 `dataType` 设值成功；停机态设值返回 400“模拟器尚未启动”；一次性故障注入后状态查询呈现待触发、消费后消失。
 

@@ -152,12 +152,67 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).EnsureVariable(identifier, defaultValue, dataType);
 
     /// <summary>质量注入：后续 SetVariable 与握手剧本均以注入的 StatusCode 通知（Good 清除）。</summary>
-    public void InjectQuality(string identifier, OpcUaQualityMode mode) =>
-        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQuality(identifier, mode);
+    public void InjectQuality(string identifier, OpcUaQualityMode mode)
+    {
+        _controlGate.Wait();
+        try
+        {
+            (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQuality(identifier, mode);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
 
     /// <summary>质量注入（全部变量）。</summary>
-    public void InjectQualityForAll(OpcUaQualityMode mode) =>
-        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+    public void InjectQualityForAll(OpcUaQualityMode mode)
+    {
+        _controlGate.Wait();
+        try
+        {
+            (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 控制台/HTTP 在线设值（原子于重启）：在控制门内完成点位存在性检查、类型换算与写入。
+    /// 已声明点位按节点类型强校验；新点位必须携带可解析的明确数据类型，否则拒绝。
+    /// </summary>
+    public async Task<(bool Success, string Message)> TrySetVariableAsync(string path, string rawValue, string? explicitDataType)
+    {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            var manager = NodeManager ?? throw new InvalidOperationException("模拟器尚未启动");
+
+            if (manager.ContainsVariable(path))
+            {
+                // 已声明点位：走节点类型强校验（FormatException 传播为调用方可识别的失败）。
+                manager.SetVariable(path, rawValue);
+                return (true, string.Empty);
+            }
+
+            if (string.IsNullOrWhiteSpace(explicitDataType) ||
+                !Enum.TryParse(explicitDataType, ignoreCase: true, out BuiltInType declaredType) ||
+                declaredType == BuiltInType.Variant)
+            {
+                return (false, $"新点位 {path} 须指定明确有效的数据类型（如 Int32/Double/Boolean/String）");
+            }
+
+            var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
+            manager.EnsureVariable(path, converted, declaredType);
+            return (true, string.Empty);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
 
     /// <summary>注入执行延迟毫秒：增加握手与剧本步骤等待的实际时长。</summary>
     public void InjectDelay(TimeSpan delay)
@@ -731,7 +786,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         {
             if (!_variables.TryGetValue(identifier, out var variable))
             {
-                variable = EnsureVariable(identifier, value, ResolveBuiltInType(value));
+                throw new InvalidOperationException($"点位 {identifier} 未声明，拒绝自动推断创建；请通过配置声明或携带明确 dataType 创建");
             }
 
             var targetType = ResolveNodeBuiltInType(variable);
@@ -741,6 +796,15 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             variable.StatusCode = ResolveStatusCode(identifier);
             variable.Timestamp = DateTime.UtcNow;
             variable.ClearChangeMasks(SystemContext, includeChildren: false);
+        }
+    }
+
+    /// <summary>点位是否已在地址空间声明（在线设值路由用）。</summary>
+    public bool ContainsVariable(string identifier)
+    {
+        lock (Lock)
+        {
+            return _variables.ContainsKey(identifier);
         }
     }
 

@@ -258,6 +258,44 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         SimulationLog.CustomTcpResumed(_logger, DeviceId);
     }
 
+    /// <summary>
+    /// 读取当前已注入且尚未被请求消费的一次性故障 kind 列表（garbage/duplicate/split/sticky/noreply）。
+    /// 供状态查询在查询时刻合并展示"待触发"工况；一次性故障不写入持久标签。
+    /// </summary>
+    public IReadOnlyList<string> GetArmedOneShotFaults()
+    {
+        var armed = new List<string>(capacity: 5);
+        if (_garbageNextReply)
+        {
+            armed.Add("garbage");
+        }
+
+        if (_duplicateNextReply)
+        {
+            armed.Add("duplicate");
+        }
+
+        if (_stickyPushNextReply)
+        {
+            armed.Add("sticky");
+        }
+
+        lock (_faultGate)
+        {
+            if (_splitFrameDelay is not null)
+            {
+                armed.Add("split");
+            }
+        }
+
+        if (Volatile.Read(ref _noReplyCount) > 0)
+        {
+            armed.Add("noreply");
+        }
+
+        return armed;
+    }
+
     // ---- 设备剧本 -----------------------------------------------------------
 
     private void ApplyPresetDefaults()

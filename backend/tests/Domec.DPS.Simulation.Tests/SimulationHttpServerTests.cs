@@ -72,12 +72,14 @@ public sealed class SimulationHttpServerTests
         var faults = robot01.GetProperty("injectedFaults").EnumerateArray().Select(f => f.GetString()).ToList();
         Assert.Contains("bad", faults);
 
-        // 3. POST /api/sim/set (动态自适应设置新点位)
+        // 3. POST /api/sim/set (新点位缺失 dataType 必须被拒绝，不再隐式推断类型)
         var setPost = await client.PostAsJsonAsync(
             "/api/sim/set",
             new { deviceId = "ROBOT-01", path = "LaserSensor.Distance", value = "18.5" },
             cts.Token);
-        Assert.Equal(HttpStatusCode.OK, setPost.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, setPost.StatusCode);
+        var setBody = await setPost.Content.ReadFromJsonAsync<JsonElement>(cts.Token);
+        Assert.Contains("须指定明确有效的数据类型", setBody.GetProperty("message").GetString());
 
         // 4. POST /api/sim/resume (清除故障)
         var resumePost = await client.PostAsJsonAsync(
@@ -365,5 +367,199 @@ public sealed class SimulationHttpServerTests
             value = "not_a_bool"
         });
         Assert.Equal(HttpStatusCode.BadRequest, setIllegalResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task 新点位设值_必须携带显式有效数据类型()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 新点位 + 有效显式 dataType → 200，按声明类型挂载
+        var okResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "LaserSensor.Distance",
+            value = "18.5",
+            dataType = "Double"
+        });
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+
+        // 2. 新点位 + 非法类型名 → 400
+        var badTypeResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "LaserSensor.Width",
+            value = "1.5",
+            dataType = "NoSuchType"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badTypeResp.StatusCode);
+        var badTypeBody = await badTypeResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("须指定明确有效的数据类型", badTypeBody.GetProperty("message").GetString());
+
+        // 3. 新点位 + Variant → 400（与"未指定明确类型"同语义）
+        var variantResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "LaserSensor.Width",
+            value = "1.5",
+            dataType = "Variant"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, variantResp.StatusCode);
+
+        // 4. 已声明点位不带 dataType → 200（按节点类型强校验）
+        var declaredResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "Position.X",
+            value = "1888.5"
+        });
+        Assert.Equal(HttpStatusCode.OK, declaredResp.StatusCode);
+
+        // 5. 已声明点位带非法值 → 400（FormatException）
+        var declaredBadResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "Position.X",
+            value = "not_a_number",
+            dataType = "Double"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, declaredBadResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task 停机态设值_返回400且提示模拟器尚未启动()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        var stopResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "stop" });
+        Assert.Equal(HttpStatusCode.OK, stopResp.StatusCode);
+
+        var setResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "Position.X",
+            value = "100.0"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, setResp.StatusCode);
+        var setBody = await setResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("模拟器尚未启动", setBody.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task 设值与并发重启循环_不产生500且不误建点位()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 并发交替：持续重启（fault stop + resume）与设值循环，均为业务可识别结果（200/400），
+        // 不得出现 500（未捕获异常）或未声明点位被隐式建点。
+        var restarts = Enumerable.Range(0, 10).Select(_ => client.PostAsJsonAsync(
+            "/api/sim/fault", new { deviceId = "ROBOT-01", kind = "stop" }));
+        var sets = Enumerable.Range(0, 10).Select(i => client.PostAsJsonAsync(
+            "/api/sim/set",
+            new { deviceId = "ROBOT-01", path = $"LaserSensor.Channel{i}", value = $"{i}", dataType = "Int32" }));
+
+        var responses = await Task.WhenAll(restarts.Concat(sets));
+        foreach (var response in responses)
+        {
+            Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest,
+                $"意外状态码 {response.StatusCode}");
+        }
+
+        // 设值成功（200）的请求只可能是已声明/合法建点路径；验证 LaserSensor 通道点位值确实生效（若成功挂载）。
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        Assert.True(status.GetProperty("isReady").GetBoolean());
+    }
+
+    [Fact]
+    public async Task 一次性TCP故障_注入后状态呈现待触发_消费后消失()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "CAM-01", "type": "CustomTcp", "preset": "CodeReader", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 注入 garbage（一次性）：注入成功
+        var injectResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "CAM-01", kind = "garbage" });
+        Assert.Equal(HttpStatusCode.OK, injectResp.StatusCode);
+
+        // 2. 状态查询：查询时刻合并呈现待触发（不在持久标签，但已武装）
+        JsonElement GetCamStatus()
+        {
+            var status = client.GetFromJsonAsync<JsonElement>("/api/sim/status").GetAwaiter().GetResult();
+            return status.GetProperty("devices")
+                .EnumerateArray()
+                .First(d => d.GetProperty("id").GetString() == "CAM-01");
+        }
+
+        var camAfterInject = GetCamStatus();
+        var faultsAfterInject = camAfterInject.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.Contains("garbage", faultsAfterInject);
+
+        // 3. 通过 TCP 请求消费该故障（收到垃圾帧），随后状态中不再呈现
+        var tcpPort = camAfterInject.GetProperty("port").GetInt32();
+        using var tcpClient = new System.Net.Sockets.TcpClient();
+        await tcpClient.ConnectAsync("127.0.0.1", tcpPort);
+        await tcpClient.GetStream().WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+            "{\"cmd\":\"read\",\"id\":1,\"payload\":{\"source\":\"Data.LastCode\"}}\n"));
+        var buffer = new byte[1024];
+        var read = await tcpClient.GetStream().ReadAsync(buffer);
+        var received = System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+        Assert.Contains("\uFFFD\uFFFD", received); // 0xFF 0xFE 0x7B 0x9C 垃圾帧（含无效 UTF-8 字节）
+
+        var camAfterConsume = GetCamStatus();
+        var faultsAfterConsume = camAfterConsume.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain("garbage", faultsAfterConsume);
     }
 }

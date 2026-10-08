@@ -6,7 +6,6 @@ using Domec.DPS.Simulation.Modbus;
 using Domec.DPS.Simulation.OpcUa;
 using Domec.DPS.Simulation.Tcp;
 using Microsoft.Extensions.Logging;
-using Opc.Ua;
 
 namespace Domec.DPS.Simulation;
 
@@ -250,6 +249,26 @@ public sealed class SimulationHost : IAsyncDisposable
                 ? set.ToArray()
                 : [];
 
+            // 一次性 TCP 故障（垃圾帧/重复/分包/粘包/不应答）不进入持久标签，
+            // 但已注入未消费时应在查询时刻合并呈现为"待触发"状态。
+            if (device.Simulator is CustomTcpDeviceSimulator tcpSim)
+            {
+                var armed = tcpSim.GetArmedOneShotFaults();
+                if (armed.Count > 0)
+                {
+                    var merged = faults.ToList();
+                    foreach (var kind in armed)
+                    {
+                        if (!merged.Contains(kind, StringComparer.Ordinal))
+                        {
+                            merged.Add(kind);
+                        }
+                    }
+
+                    faults = merged.ToArray();
+                }
+            }
+
             var isRunning = device.Simulator switch
             {
                 OpcUaDeviceSimulator opcua => opcua.IsRunning,
@@ -307,15 +326,23 @@ public sealed class SimulationHost : IAsyncDisposable
                     tcp.SetPointValue(path, ParsePointValue(path, rawValue, explicitDataType));
                     break;
                 case OpcUaDeviceSimulator opcua:
-                    SetOpcUaValue(opcua, path, rawValue, explicitDataType);
+                {
+                    var (ok, setMsg) = opcua.TrySetVariableAsync(path, rawValue, explicitDataType).GetAwaiter().GetResult();
+                    if (!ok)
+                    {
+                        message = setMsg;
+                        return false;
+                    }
+
                     break;
+                }
             }
 
             message = $"已设置 {device.Id} {path}={rawValue}";
             return true;
         }
         catch (Exception exception) when (
-            exception is FormatException or ArgumentOutOfRangeException or OverflowException or InvalidCastException)
+            exception is FormatException or ArgumentOutOfRangeException or OverflowException or InvalidCastException or InvalidOperationException)
         {
             message = exception.Message;
             return false;
@@ -362,23 +389,6 @@ public sealed class SimulationHost : IAsyncDisposable
             default:
                 throw new ArgumentOutOfRangeException(nameof(path), areaName, "未知 Modbus 区域");
         }
-    }
-
-    private static void SetOpcUaValue(OpcUaDeviceSimulator simulator, string path, string rawValue, string? explicitDataType)
-    {
-        var nodeManager = simulator.NodeManager;
-        if (nodeManager is not null)
-        {
-            if (!string.IsNullOrWhiteSpace(explicitDataType) &&
-                Enum.TryParse<BuiltInType>(explicitDataType, ignoreCase: true, out var declaredType))
-            {
-                var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
-                nodeManager.SetVariable(path, converted);
-                return;
-            }
-        }
-
-        simulator.SetVariable(path, rawValue);
     }
 
     /// <summary>标量文本解析：bool → long → double → string。</summary>
@@ -450,7 +460,9 @@ public sealed class SimulationHost : IAsyncDisposable
             {
                 await InjectFaultAsync(device, normalizedKind, parameter).ConfigureAwait(false);
                 var faultDesc = parameter is not null ? $"{normalizedKind}={parameter}" : normalizedKind;
-                if (normalizedKind != "disconnect")
+                // 一次性 TCP 故障（垃圾帧/重复/分包/粘包/不应答）注入后至多影响下一个请求，
+                // 不代表持续工况，不得写入持久故障标签（查询时刻由模拟器合并"待触发"状态）。
+                if (normalizedKind is not ("disconnect" or "garbage" or "duplicate" or "split" or "sticky" or "noreply"))
                 {
                     _activeFaults.AddOrUpdate(
                         device.Id,
@@ -472,7 +484,7 @@ public sealed class SimulationHost : IAsyncDisposable
                 }
                 successCount++;
             }
-            catch (Exception exception) when (exception is FormatException or NotSupportedException)
+            catch (Exception exception) when (exception is FormatException or NotSupportedException or InvalidOperationException)
             {
                 SimulationLog.FaultInjectionFailed(_logger, device.Id, normalizedKind, exception.Message);
             }
@@ -616,27 +628,36 @@ public sealed class SimulationHost : IAsyncDisposable
 
         foreach (var device in devices)
         {
-            switch (device.Simulator)
+            try
             {
-                case ModbusSlaveSimulator modbus:
-                    modbus.Resume();
-                    break;
+                switch (device.Simulator)
+                {
+                    case ModbusSlaveSimulator modbus:
+                        modbus.Resume();
+                        break;
 
-                case CustomTcpDeviceSimulator tcp:
-                    tcp.Resume();
-                    break;
+                    case CustomTcpDeviceSimulator tcp:
+                        tcp.Resume();
+                        break;
 
-                case OpcUaDeviceSimulator opcua:
-                    opcua.ClearDelay();
-                    if (!opcua.IsRunning)
-                    {
-                        await opcua.RestartAsync().ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        opcua.InjectQualityForAll(OpcUaQualityMode.Good);
-                    }
-                    break;
+                    case OpcUaDeviceSimulator opcua:
+                        opcua.ClearDelay();
+                        if (!opcua.IsRunning)
+                        {
+                            await opcua.RestartAsync().ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            opcua.InjectQualityForAll(OpcUaQualityMode.Good);
+                        }
+                        break;
+                }
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or FormatException or NotSupportedException)
+            {
+                // 单设备恢复失败（如与并发重启竞态）不阻断其余设备恢复。
+                SimulationLog.FaultInjectionFailed(_logger, device.Id, "resume", exception.Message);
+                continue;
             }
 
             _activeFaults.TryRemove(device.Id, out _);

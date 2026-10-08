@@ -131,20 +131,20 @@ public sealed class OpcUaDeviceSimulatorTests
         await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
         const string unknownPoint = "LaserSensor.Distance";
 
-        // 原本不存在的点位，通过 EnsureVariable 或 SetVariable 动态注入
+        // 原本不存在的点位，通过 EnsureVariable（显式类型）动态注入
         simulator.EnsureVariable(unknownPoint, 10.0d);
         Assert.Equal(10.0d, simulator.GetVariableValue(unknownPoint));
         Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode(unknownPoint).Code);
 
-        // 再次通过 SetVariable 修改该新点位
+        // 再次通过 SetVariable 修改该新点位（已声明，按节点类型强校验）
         simulator.SetVariable(unknownPoint, 25.5d);
         Assert.Equal(25.5d, simulator.GetVariableValue(unknownPoint));
 
-        // 直接 SetVariable 一个完全未初始化的新点位
+        // 直接 SetVariable 一个完全未初始化的新点位：拒绝自动推断创建
         const string anotherPoint = "Camera.Confidence";
-        simulator.SetVariable(anotherPoint, 98.6f);
-        Assert.Equal(98.6f, simulator.GetVariableValue(anotherPoint));
-        Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode(anotherPoint).Code);
+        var ex = Assert.Throws<InvalidOperationException>(() => simulator.SetVariable(anotherPoint, 98.6f));
+        Assert.Contains("未声明，拒绝自动推断创建", ex.Message);
+        Assert.Null(simulator.GetVariableValue(anotherPoint));
     }
 
     [Fact]

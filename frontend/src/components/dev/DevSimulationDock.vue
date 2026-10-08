@@ -31,7 +31,7 @@ const setModal = ref({
   deviceId: '',
   path: '',
   value: '',
-  dataType: 'auto',
+  dataType: '',
   busy: false,
   error: '',
   success: '',
@@ -219,7 +219,7 @@ function openSetModal(deviceId: string, defaultPath = ''): void {
     deviceId,
     path: defaultPath,
     value: '',
-    dataType: 'auto',
+    dataType: '',
     busy: false,
     error: '',
     success: '',
@@ -231,17 +231,19 @@ async function submitSetModal(): Promise<void> {
     setModal.value.error = '点位路径不能为空'
     return
   }
+  if (!setModal.value.dataType) {
+    setModal.value.error = '请先选择点位数据类型'
+    return
+  }
   setModal.value.busy = true
   setModal.value.error = ''
   setModal.value.success = ''
   try {
-    const payload: { deviceId: string; path: string; value: string; dataType?: string } = {
+    const payload: { deviceId: string; path: string; value: string; dataType: string } = {
       deviceId: setModal.value.deviceId,
       path: setModal.value.path.trim(),
       value: setModal.value.value,
-    }
-    if (setModal.value.dataType && setModal.value.dataType !== 'auto') {
-      payload.dataType = setModal.value.dataType
+      dataType: setModal.value.dataType,
     }
 
     const res = await fetch(`${SIM_API_BASE}/api/sim/set`, {
@@ -258,7 +260,7 @@ async function submitSetModal(): Promise<void> {
       throw new Error(body.message || body.error || `HTTP ${String(res.status)}`)
     }
 
-    setModal.value.success = `点位 [${setModal.value.path}] 设值成功（若为新点位已自动挂载）`
+    setModal.value.success = `点位 [${setModal.value.path}] 设值成功（新点位已按所选类型挂载）`
     setTimeout(() => {
       setModal.value.open = false
     }, 1200)
@@ -367,7 +369,7 @@ const sortedDevices = computed(() => {
       <div v-if="!isConnected" class="sim-offline-box">
         <p class="offline-title">未检测到本地设备模拟器进程</p>
         <p class="offline-desc">
-          如需启用本地 OPC UA / Modbus / Custom TCP 设备仿真与自适应挂载，请在终端执行：
+          如需启用本地 OPC UA / Modbus / Custom TCP 设备仿真与在线点位写入，请在终端执行：
         </p>
         <code class="offline-cmd"> dotnet run --project backend/src/Domec.DPS.Simulation </code>
         <button class="retry-btn" type="button" @click="fetchStatus">🔄 重新检测连接</button>
@@ -418,7 +420,7 @@ const sortedDevices = computed(() => {
         <div class="device-section">
           <div class="section-head">
             <span class="section-title">虚拟设备实例 ({{ sortedDevices.length }})</span>
-            <span class="section-hint">支持即时自适应挂载点位</span>
+            <span class="section-hint">支持按所选类型在线挂载点位</span>
           </div>
 
           <div class="device-cards">
@@ -492,7 +494,7 @@ const sortedDevices = computed(() => {
                 <button
                   class="card-act-btn card-act-btn--write"
                   type="button"
-                  title="动态修改点位或自适应挂载新点位"
+                  title="动态修改点位或按所选类型挂载新点位"
                   @click="openSetModal(d.id)"
                 >
                   ✏ 写入点位
@@ -508,7 +510,7 @@ const sortedDevices = computed(() => {
     <div v-if="setModal.open" class="modal-overlay" role="dialog" aria-modal="true">
       <div class="modal-card">
         <header class="modal-head">
-          <h4>动态注入 / 自适应挂载点位</h4>
+          <h4>动态注入 / 在线挂载点位</h4>
           <button class="modal-close" type="button" @click="setModal.open = false">✕</button>
         </header>
 
@@ -516,7 +518,7 @@ const sortedDevices = computed(() => {
           <p class="modal-tip">
             为
             <b>{{ setModal.deviceId }}</b>
-            设置变量值。若该点位在配置中不存在，模拟器将<b>即时自适应挂载</b>，无需重启。
+            设置变量值。若该点位在配置中不存在，将<b>按所选类型挂载</b>，无需重启。
           </p>
 
           <label class="form-field">
@@ -532,7 +534,7 @@ const sortedDevices = computed(() => {
           <label class="form-field">
             <span>点位数据类型</span>
             <select v-model="setModal.dataType" class="form-input">
-              <option value="auto">自动推断 / 保持原类型</option>
+              <option value="" disabled>请选择点位数据类型</option>
               <option value="Boolean">Boolean (布尔)</option>
               <option value="Int32">Int32 (32位整型)</option>
               <option value="Int64">Int64 (64位整型)</option>
@@ -548,7 +550,7 @@ const sortedDevices = computed(() => {
               v-model="setModal.value"
               type="text"
               class="form-input"
-              placeholder="输入标量值（自动解析 bool/数字/字符串）"
+              placeholder="输入标量值（按所选数据类型解析）"
             />
           </label>
 
