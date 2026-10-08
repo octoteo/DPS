@@ -1,12 +1,42 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using Domec.DPS.Simulation.OpcUa;
 using Opc.Ua;
+using Opc.Ua.Client;
+using Opc.Ua.Configuration;
 
 namespace Domec.DPS.Simulation.Tests;
 
 /// <summary>OPC UA Server 模拟器冒烟：起停+预置变量、SetVariable+Request.Seq 握手剧本、质量注入与停止/重启。</summary>
 public sealed class OpcUaDeviceSimulatorTests
 {
+    private static async Task<Session> CreateClientSessionAsync(OpcUaDeviceSimulator simulator)
+    {
+        var endpointConfig = EndpointConfiguration.Create();
+        var endpoint = new ConfiguredEndpoint(null, new EndpointDescription(simulator.EndpointUrl)
+        {
+            SecurityMode = MessageSecurityMode.None,
+            SecurityPolicyUri = SecurityPolicies.None,
+        }, endpointConfig);
+
+        var config = new ApplicationConfiguration
+        {
+            ApplicationName = "TestClient",
+            ApplicationType = ApplicationType.Client,
+            SecurityConfiguration = new SecurityConfiguration
+            {
+                ApplicationCertificate = new CertificateIdentifier(),
+                AutoAcceptUntrustedCertificates = true,
+            },
+            TransportConfigurations = new TransportConfigurationCollection(),
+            TransportQuotas = new TransportQuotas { OperationTimeout = 10000 },
+            ClientConfiguration = new ClientConfiguration { DefaultSessionTimeout = 60000 },
+        };
+
+#pragma warning disable CS0618
+        return await Session.Create(config, endpoint, false, "TestClientSession", 10000, null, null).ConfigureAwait(false);
+#pragma warning restore CS0618
+    }
     private static OpcUaDeviceSimulatorOptions Options(int executionDelayMs = 100) => new()
     {
         DeviceId = "ROBOT-T01",
@@ -117,21 +147,187 @@ public sealed class OpcUaDeviceSimulatorTests
     }
 
     [Fact]
-    public async Task 首次读未预置点位_智能推导类型并赋予合规初始默认值()
+    public async Task 未声明点位且无法确定类型时_保留未配置状态拒绝隐式建点()
     {
         await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
 
-        // 布尔语义点位推导为 bool false
-        simulator.EnsureVariable("Status.SafetyDoorLocked");
-        var boolVal = simulator.GetVariableValue("Status.SafetyDoorLocked");
-        Assert.IsType<bool>(boolVal);
-        Assert.False((bool)boolVal);
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            simulator.EnsureVariable("Inspection.DoneSeq"));
+        Assert.Contains("未指定明确类型", ex.Message);
+        Assert.Null(simulator.GetVariableValue("Inspection.DoneSeq"));
+    }
 
-        // 浮点语义点位推导为 double 0.0
-        simulator.EnsureVariable("Spindle.Temperature");
-        var doubleVal = simulator.GetVariableValue("Spindle.Temperature");
-        Assert.IsType<double>(doubleVal);
-        Assert.Equal(0.0d, (double)doubleVal);
+    [Fact]
+    public async Task 明确声明或带类型的创建请求_生成确切点位类型()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+
+        simulator.EnsureVariable("Inspection.DoneSeq", 0u);
+        simulator.EnsureVariable("Sensor.WeightReading", 0.0d);
+        simulator.EnsureVariable("Camera.Barcode", string.Empty);
+
+        Assert.IsType<uint>(simulator.GetVariableValue("Inspection.DoneSeq"));
+        Assert.IsType<double>(simulator.GetVariableValue("Sensor.WeightReading"));
+        Assert.IsType<string>(simulator.GetVariableValue("Camera.Barcode"));
+    }
+
+    [Fact]
+    public async Task 握手延迟注入_产生真实可测量延迟并在恢复后清空()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options(executionDelayMs: 50));
+        simulator.InjectDelay(TimeSpan.FromMilliseconds(1000));
+
+        var watch = Stopwatch.StartNew();
+        simulator.SetVariable("Request.Seq", 1u);
+
+        while (!Equals(simulator.GetVariableValue("Execution.DoneSeq"), 1u) && watch.ElapsedMilliseconds < 3000)
+        {
+            await Task.Delay(10);
+        }
+
+        watch.Stop();
+        Assert.True(watch.ElapsedMilliseconds >= 950, $"注入 1000ms 延迟实际耗时应 >= 950ms，实测: {watch.ElapsedMilliseconds}ms");
+
+        // 清除延迟后重测
+        simulator.ClearDelay();
+        watch.Restart();
+        simulator.SetVariable("Request.Seq", 2u);
+
+        while (!Equals(simulator.GetVariableValue("Execution.DoneSeq"), 2u) && watch.ElapsedMilliseconds < 1000)
+        {
+            await Task.Delay(10);
+        }
+
+        watch.Stop();
+        Assert.True(watch.ElapsedMilliseconds < 400, $"清除延迟后耗时应迅速完成，实测: {watch.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public async Task 真实客户端_首次读取后再写入_验证类型契约且未配置点位返回BadNodeIdUnknown()
+    {
+        var options = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "ROBOT-CLIENT-TEST",
+            Variables = new List<SimulatedOpcUaVariable>
+            {
+                new("Inspection.DoneSeq", BuiltInType.UInt32, 0u, Writable: true),
+                new("Sensor.WeightReading", BuiltInType.Double, 0.0d, Writable: true),
+                new("Camera.Barcode", BuiltInType.String, string.Empty, Writable: true),
+                new("Status.Ready", BuiltInType.Boolean, true, Writable: true),
+            }
+        };
+
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(options);
+        var ns = simulator.NamespaceIndex;
+
+        using var session = await CreateClientSessionAsync(simulator);
+        Assert.True(session.Connected);
+
+        // 1. 首次读取明确声明的点位
+        var readDoneSeq = await session.ReadValueAsync(new NodeId("Inspection.DoneSeq", ns));
+        Assert.Equal(StatusCodes.Good, readDoneSeq.StatusCode);
+        Assert.Equal(0u, (uint)readDoneSeq.Value);
+
+        var readWeight = await session.ReadValueAsync(new NodeId("Sensor.WeightReading", ns));
+        Assert.Equal(StatusCodes.Good, readWeight.StatusCode);
+        Assert.Equal(0.0d, (double)readWeight.Value);
+
+        var readBarcode = await session.ReadValueAsync(new NodeId("Camera.Barcode", ns));
+        Assert.Equal(StatusCodes.Good, readBarcode.StatusCode);
+        Assert.Equal(string.Empty, (string)readBarcode.Value);
+
+        // 2. 首次读取未声明、未配置的点位：必须返回 BadNodeIdUnknown，绝不隐式生成错误节点
+        var readUnconfigured = await session.ReadValueAsync(new NodeId("Unconfigured.Point", ns));
+        Assert.Equal(StatusCodes.BadNodeIdUnknown, readUnconfigured.StatusCode);
+
+        // 3. 真实客户端写入新值并回读验证
+        var writeNodes = new WriteValueCollection
+        {
+            new() { NodeId = new NodeId("Inspection.DoneSeq", ns), AttributeId = Attributes.Value, Value = new DataValue(new Variant(42u)) },
+            new() { NodeId = new NodeId("Sensor.WeightReading", ns), AttributeId = Attributes.Value, Value = new DataValue(new Variant(12.345d)) },
+            new() { NodeId = new NodeId("Camera.Barcode", ns), AttributeId = Attributes.Value, Value = new DataValue(new Variant("DPS-BOX-999")) },
+        };
+        var writeResponse = await session.WriteAsync(null, writeNodes, CancellationToken.None);
+        Assert.All(writeResponse.Results, r => Assert.Equal(StatusCodes.Good, r));
+
+        // 回读验证
+        var verifyDoneSeq = await session.ReadValueAsync(new NodeId("Inspection.DoneSeq", ns));
+        Assert.Equal(42u, (uint)verifyDoneSeq.Value);
+
+        var verifyWeight = await session.ReadValueAsync(new NodeId("Sensor.WeightReading", ns));
+        Assert.Equal(12.345d, (double)verifyWeight.Value);
+
+        var verifyBarcode = await session.ReadValueAsync(new NodeId("Camera.Barcode", ns));
+        Assert.Equal("DPS-BOX-999", (string)verifyBarcode.Value);
+
+        await session.CloseAsync();
+    }
+
+    [Fact]
+    public async Task 真实客户端_订阅变量变更_收到数据变更通知()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+        var ns = simulator.NamespaceIndex;
+
+        using var session = await CreateClientSessionAsync(simulator);
+        var subscription = new Subscription(session.DefaultSubscription) { PublishingInterval = 50 };
+        session.AddSubscription(subscription);
+        await subscription.CreateAsync();
+
+        var tcs = new TaskCompletionSource<object?>();
+        var monitoredItem = new MonitoredItem(subscription.DefaultItem)
+        {
+            StartNodeId = new NodeId("Position.X", ns),
+            AttributeId = Attributes.Value,
+            SamplingInterval = 50,
+        };
+        monitoredItem.Notification += (item, e) =>
+        {
+            if (e.NotificationValue is MonitoredItemNotification notification &&
+                notification.Value.Value is double val && val > 1500.0)
+            {
+                tcs.TrySetResult(val);
+            }
+        };
+        subscription.AddItem(monitoredItem);
+        await subscription.ApplyChangesAsync();
+
+        // 服务端改值并通知订阅者
+        simulator.SetVariable("Position.X", 1888.5d);
+
+        var completed = await Task.WhenAny(tcs.Task, Task.Delay(5000));
+        Assert.Equal(tcs.Task, completed);
+        Assert.Equal(1888.5d, await tcs.Task);
+
+        await session.CloseAsync();
+    }
+
+    [Fact]
+    public async Task 真实客户端_调用CommandReset方法_成功复位故障状态()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+        var ns = simulator.NamespaceIndex;
+
+        // 设置故障状态与拒绝序号
+        simulator.SetVariable("Status.Fault", true);
+        simulator.SetVariable("Response.RejectedSeq", 99u);
+        simulator.SetVariable("Status.Running", true);
+
+        using var session = await CreateClientSessionAsync(simulator);
+        var objectId = new NodeId(OpcUaDeviceSimulator.DeviceObjectIdentifier, ns);
+        var methodId = new NodeId(OpcUaDeviceSimulator.ResetMethodIdentifier, ns);
+
+#pragma warning disable CS0618
+        var outputs = session.Call(objectId, methodId);
+        Assert.Empty(outputs);
+#pragma warning restore CS0618
+
+        // 验证服务端故障已复位
+        Assert.False((bool)simulator.GetVariableValue("Status.Fault")!);
+        Assert.Equal(0u, simulator.GetVariableValue("Response.RejectedSeq"));
+        Assert.False((bool)simulator.GetVariableValue("Status.Running")!);
+
+        await session.CloseAsync();
     }
 }
 

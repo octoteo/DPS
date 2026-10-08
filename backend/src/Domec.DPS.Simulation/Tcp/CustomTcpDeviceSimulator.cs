@@ -80,8 +80,12 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     private volatile bool _duplicateNextReply;
     private volatile bool _garbageNextReply;
     private volatile bool _stickyPushNextReply;
+    private volatile bool _running = true;
     private int _disposed;
     private int _codeSequence;
+
+    /// <summary>设备是否处于运行监听状态。</summary>
+    public bool IsRunning => _running;
 
     /// <summary>最近一次 QR 触发的请求序号（同序号重试不递增读码计数器）。</summary>
     private long _lastQrTriggerSeq;
@@ -213,7 +217,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         SimulationLog.CustomTcpStickyInjected(_logger, DeviceId);
     }
 
-    /// <summary>主动断开全部会话。</summary>
+    /// <summary>主动断开全部会话（单次网络瞬断注入）。</summary>
     public void DisconnectAll()
     {
         foreach (var (_, session) in _sessions)
@@ -222,6 +226,20 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         SimulationLog.CustomTcpDisconnectInjected(_logger, DeviceId, _sessions.Count);
+    }
+
+    /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，停止主动推送，直到 <see cref="Resume"/>。</summary>
+    public void Stop()
+    {
+        _running = false;
+        DisconnectAll();
+    }
+
+    /// <summary>恢复设备运行：允许新连接建立并清除全部故障注入。</summary>
+    public void Resume()
+    {
+        _running = true;
+        ClearFaults();
     }
 
     /// <summary>清除全部故障注入。</summary>
@@ -402,6 +420,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                 return;
             }
 
+            if (!_running)
+            {
+                continue;
+            }
+
             // 镜像推送：无条件推送当前值（读码器不在此递增序号，序号只由
             // trigger 产生）。订阅方可能晚于值变化建立（会话重连/启动次序），
             // edge-trigger 会永久丢帧；重复推送由服务端 seq 游标幂等去重。
@@ -482,6 +505,18 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             lock (_idGate)
             {
                 clientId = ++_clientIdSeed;
+            }
+
+            if (!_running)
+            {
+                try
+                {
+                    client.Close();
+                }
+                catch
+                {
+                }
+                continue;
             }
 
             var session = new SimulatedTcpSession(client);

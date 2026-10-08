@@ -252,13 +252,9 @@ public sealed class SimulationHost : IAsyncDisposable
             var isRunning = device.Simulator switch
             {
                 OpcUaDeviceSimulator opcua => opcua.IsRunning,
+                CustomTcpDeviceSimulator tcp => tcp.IsRunning,
                 _ => true,
             };
-
-            if (faults.Contains("stop", StringComparer.OrdinalIgnoreCase))
-            {
-                isRunning = false;
-            }
 
             list.Add(new SimulatedDeviceStatusDto(device.Id, device.Type.ToString(), endpoint, port, isRunning, faults));
         }
@@ -509,8 +505,10 @@ public sealed class SimulationHost : IAsyncDisposable
                         tcp.InjectStickyPush();
                         return;
                     case "disconnect":
-                    case "stop":
                         tcp.DisconnectAll();
+                        return;
+                    case "stop":
+                        tcp.Stop();
                         return;
                     default:
                         throw new NotSupportedException($"CustomTcp 模拟器不支持故障 kind={kind}");
@@ -531,7 +529,7 @@ public sealed class SimulationHost : IAsyncDisposable
                         return;
                     case "delay":
                     case "latency":
-                        // OPC UA 无单独网络层延迟，通过注入延迟握手标记完成记录
+                        opcua.InjectDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
                         return;
                     default:
                         throw new NotSupportedException($"OpcUa 模拟器不支持故障 kind={kind}（可用：uncertain/bad/disconnect/stop）");
@@ -582,10 +580,11 @@ public sealed class SimulationHost : IAsyncDisposable
                     break;
 
                 case CustomTcpDeviceSimulator tcp:
-                    tcp.ClearFaults();
+                    tcp.Resume();
                     break;
 
                 case OpcUaDeviceSimulator opcua:
+                    opcua.ClearDelay();
                     if (!opcua.IsRunning)
                     {
                         await opcua.RestartAsync().ConfigureAwait(false);

@@ -62,13 +62,18 @@ internal static class Program
 
             try
             {
-                if (args.Contains("--headless", StringComparer.OrdinalIgnoreCase))
+                var isHeadless = args.Contains("--headless", StringComparer.OrdinalIgnoreCase) || Console.IsInputRedirected;
+                if (isHeadless)
                 {
                     // 后台/服务化启动（stdin 不是交互控制台）：不读控制台，
                     // 仅 Ctrl+C / kill 触发停机。
                     await Task.Delay(Timeout.Infinite, shutdown.Token).ConfigureAwait(false);
                 }
-                await host.RunConsoleAsync(shutdown.Token).ConfigureAwait(false);
+                else
+                {
+                    await host.RunConsoleAsync(shutdown.Token).ConfigureAwait(false);
+                }
+
                 WriteLog("Stopped", "Device simulator host exited.");
                 return 0;
             }

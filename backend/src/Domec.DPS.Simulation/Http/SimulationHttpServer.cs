@@ -49,7 +49,7 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         catch (Exception exception)
         {
             SimulationLog.HttpServerStartFailed(_logger, _port, exception.Message);
-            return Task.CompletedTask;
+            throw;
         }
     }
 
@@ -296,14 +296,19 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         _cts.Dispose();
     }
 
-    private static bool IsAllowedDevOrigin(string origin)
+    private bool IsAllowedDevOrigin(string origin)
     {
         if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
         {
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return false;
+            }
+
             var host = uri.Host;
             var isLocalHost = string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
-            return isLocalHost && (uri.Port is 4173 or 5173 or 15000 || uri.Port > 1024);
+            return isLocalHost && (uri.Port == 4173 || uri.Port == 5173 || uri.Port == _port);
         }
 
         return false;

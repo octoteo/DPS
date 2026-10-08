@@ -149,12 +149,20 @@ $stdoutLog = Join-Path $artifactsRoot 'simulator-stdout.log'
 $stderrLog = Join-Path $artifactsRoot 'simulator-stderr.log'
 
 # ---------------------------------------------------------------------------
+# Allocate independent HTTP control port for smoke test
+# ---------------------------------------------------------------------------
+$freeHttpListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$freeHttpListener.Start()
+$smokeHttpPort = [int](([System.Net.IPEndPoint]$freeHttpListener.LocalEndpoint).Port)
+$freeHttpListener.Stop()
+
+# ---------------------------------------------------------------------------
 # Start the simulator in the background.
 # ---------------------------------------------------------------------------
-Write-Host "[3/6] starting simulator (config: $runtimeConfigPath) ..."
+Write-Host "[3/6] starting simulator (config: $runtimeConfigPath, http-port: $smokeHttpPort) ..."
 $processInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $processInfo.FileName = $exePath
-$processInfo.Arguments = "--config `"$runtimeConfigPath`""
+$processInfo.Arguments = "--config `"$runtimeConfigPath`" --http-port $smokeHttpPort"
 $processInfo.WorkingDirectory = $repoRoot
 $processInfo.UseShellExecute = $false
 $processInfo.RedirectStandardInput = $true
@@ -291,7 +299,7 @@ try {
     # Probe Simulation HTTP Control API & Fault Injection / Self-Healing
     # -----------------------------------------------------------------------
     Write-Host '[5/6] probing simulation HTTP control api & fault injection ...'
-    $httpBaseUrl = 'http://127.0.0.1:15000'
+    $httpBaseUrl = "http://127.0.0.1:$smokeHttpPort"
     $httpResult = [ordered]@{
         statusEndpointOk = $false
         faultInjectionOk = $false
@@ -302,9 +310,19 @@ try {
     }
 
     try {
-        # 1. Verify /api/sim/status
+        # 1. Verify /api/sim/status and verify device ports match this run's configuration
         $statusResp = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/status" -Method Get -TimeoutSec 5
         if ($null -ne $statusResp.devices -and @($statusResp.devices).Count -ge 6) {
+            # 核对返回设备端口与本次运行配置严格一致（防止跨实例串扰或端口漂移）
+            foreach ($expectedDev in @($sample.devices)) {
+                $matchedDev = @($statusResp.devices) | Where-Object { $_.id -eq $expectedDev.id }
+                if ($null -eq $matchedDev) {
+                    throw "Status response missing device: $($expectedDev.id)"
+                }
+                if ([int]$matchedDev.port -ne [int]$expectedDev.port) {
+                    throw "Port mismatch for device $($expectedDev.id): expected $($expectedDev.port), got $($matchedDev.port) (cross-instance pollution detected!)"
+                }
+            }
             $httpResult.statusEndpointOk = $true
         } else {
             throw "Invalid /api/sim/status response shape: $(ConvertTo-Json $statusResp -Compress)"
@@ -323,31 +341,32 @@ try {
             throw "CORS allow origin mismatch: expected 'http://localhost:5173', got '$allowedOrigin'"
         }
 
-        # 3. Verify untrusted origin blocked by 403
-        $corsBlockedReq = [System.Net.HttpWebRequest]::Create("$httpBaseUrl/api/sim/status")
-        $corsBlockedReq.Headers.Add('Origin', 'http://malicious-site.com')
-        $corsBlockedReq.Timeout = 5000
-        try {
-            $blockedResp = $corsBlockedReq.GetResponse()
-            $blockedResp.Close()
-            throw "CORS blocked request unexpectedly succeeded."
-        }
-        catch {
-            $ex = $_.Exception
-            while ($null -ne $ex -and -not ($ex -is [System.Net.WebException])) {
-                $ex = $ex.InnerException
+        # 3. Verify untrusted origin blocked by 403 (both external malicious and unwhitelisted local port)
+        foreach ($untrustedOrigin in @('http://malicious-site.com', 'http://localhost:9999')) {
+            $corsBlockedReq = [System.Net.HttpWebRequest]::Create("$httpBaseUrl/api/sim/status")
+            $corsBlockedReq.Headers.Add('Origin', $untrustedOrigin)
+            $corsBlockedReq.Timeout = 5000
+            try {
+                $blockedResp = $corsBlockedReq.GetResponse()
+                $blockedResp.Close()
+                throw "CORS blocked request for '$untrustedOrigin' unexpectedly succeeded."
             }
-            if ($null -ne $ex -and ($ex -is [System.Net.WebException]) -and $null -ne $ex.Response) {
-                $webResp = [System.Net.HttpWebResponse]$ex.Response
-                if ([int]$webResp.StatusCode -eq 403) {
-                    $httpResult.corsBlockedOk = $true
-                } else {
-                    throw "CORS blocked request unexpected status code: $([int]$webResp.StatusCode)"
+            catch {
+                $ex = $_.Exception
+                while ($null -ne $ex -and -not ($ex -is [System.Net.WebException])) {
+                    $ex = $ex.InnerException
                 }
-            } else {
-                throw $_
+                if ($null -ne $ex -and ($ex -is [System.Net.WebException]) -and $null -ne $ex.Response) {
+                    $webResp = [System.Net.HttpWebResponse]$ex.Response
+                    if ([int]$webResp.StatusCode -ne 403) {
+                        throw "CORS blocked request for '$untrustedOrigin' unexpected status code: $([int]$webResp.StatusCode)"
+                    }
+                } else {
+                    throw "CORS blocked request for '$untrustedOrigin' failed without WebResponse: $_"
+                }
             }
         }
+        $httpResult.corsBlockedOk = $true
 
         # 4. Verify fault injection on CONVEYOR-01
         $faultPayload = (@{ deviceId = 'CONVEYOR-01'; faultType = 'delay'; delayMs = 100 } | ConvertTo-Json)

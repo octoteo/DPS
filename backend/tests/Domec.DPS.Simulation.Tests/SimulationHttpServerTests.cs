@@ -134,5 +134,66 @@ public sealed class SimulationHttpServerTests
         evilOriginRequest.Headers.Add("Origin", "http://evil-attacker.com");
         var evilOriginResponse = await client.SendAsync(evilOriginRequest, cts.Token);
         Assert.Equal(HttpStatusCode.Forbidden, evilOriginResponse.StatusCode);
+
+        // 本地非白名单高位端口必须被 403 严格拦截（防本地跨应用穿透）
+        using var localHighPortRequest = new HttpRequestMessage(HttpMethod.Get, "/api/sim/status");
+        localHighPortRequest.Headers.Add("Origin", "http://localhost:9999");
+        var localHighPortResponse = await client.SendAsync(localHighPortRequest, cts.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, localHighPortResponse.StatusCode);
+
+        // 8. CustomTcp 持续停止故障测试：新连接持续拒绝且 DTO running=false
+        var camStop = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "CAM-01", kind = "stop" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, camStop.StatusCode);
+
+        var statusAfterCamStop = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var camStopped = statusAfterCamStop.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "CAM-01");
+        Assert.False(camStopped.GetProperty("running").GetBoolean(), "stop 后 CAM-01 running 应为 false");
+
+        // 新建 Tcp 连接应立即被关闭拒绝
+        var camPort = camStopped.GetProperty("port").GetInt32();
+        using (var tcpClient = new System.Net.Sockets.TcpClient())
+        {
+            var connectTask = tcpClient.ConnectAsync(IPAddress.Loopback, camPort);
+            await Task.WhenAny(connectTask, Task.Delay(2000, cts.Token));
+            if (tcpClient.Connected)
+            {
+                var stream = tcpClient.GetStream();
+                var buffer = new byte[128];
+                var read = await stream.ReadAsync(buffer, cts.Token);
+                Assert.Equal(0, read); // 连接已被服务端拒绝并关闭
+            }
+        }
+
+        // 恢复 CAM-01 运行状态
+        var camResume = await client.PostAsJsonAsync(
+            "/api/sim/resume",
+            new { deviceId = "CAM-01" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, camResume.StatusCode);
+
+        var statusAfterCamResume = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var camResumed = statusAfterCamResume.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "CAM-01");
+        Assert.True(camResumed.GetProperty("running").GetBoolean(), "resume 后 CAM-01 running 应恢复为 true");
+    }
+
+    [Fact]
+    public async Task HttpServer_StartAsync端口被占用时向上传播异常()
+    {
+        var port = FindFreePort();
+        using var blocker = new System.Net.Sockets.TcpListener(IPAddress.Loopback, port);
+        blocker.Start();
+
+        var config = SimulationConfiguration.Parse("""{"devices":[{"id":"ROBOT","type":"OpcUa","port":0}]}""");
+        await using var host = await SimulationHost.StartAsync(config, NullLogger.Instance, CancellationToken.None);
+        await using var server = new SimulationHttpServer(host, port, NullLogger.Instance);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => server.StartAsync());
     }
 }

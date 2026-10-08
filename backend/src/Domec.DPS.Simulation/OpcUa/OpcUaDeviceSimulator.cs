@@ -72,6 +72,12 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>握手剧本写入的请求序号变量。</summary>
     public const string RequestSeqIdentifier = "Request.Seq";
 
+    /// <summary>设备对象节点标识符。</summary>
+    public const string DeviceObjectIdentifier = "Device";
+
+    /// <summary>复位方法节点标识符。</summary>
+    public const string ResetMethodIdentifier = "Command.Reset";
+
     private readonly OpcUaDeviceSimulatorOptions _options;
     private readonly ILogger _logger;
     private readonly bool _ownsPkiRoot;
@@ -80,6 +86,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     private ApplicationInstance? _instance;
     private Task? _scriptTask;
     private int _disposed;
+    private volatile int _injectedDelayMs;
 
     private OpcUaDeviceSimulator(OpcUaDeviceSimulatorOptions options, ILogger logger)
     {
@@ -138,9 +145,9 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     public void SetVariable(string identifier, object value) =>
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).SetVariable(identifier, value);
 
-    /// <summary>确保变量存在：未预置时自动即时挂载到地址空间（自适应支持未知点位）。</summary>
-    public void EnsureVariable(string identifier, object? defaultValue = null) =>
-        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).EnsureVariable(identifier, defaultValue);
+    /// <summary>确保变量存在：从明确的点位声明或带类型的创建请求挂载到地址空间。无法确定类型时保留未配置状态。</summary>
+    public void EnsureVariable(string identifier, object? defaultValue = null, BuiltInType dataType = BuiltInType.Variant) =>
+        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).EnsureVariable(identifier, defaultValue, dataType);
 
     /// <summary>质量注入：后续 SetVariable 与握手剧本均以注入的 StatusCode 通知（Good 清除）。</summary>
     public void InjectQuality(string identifier, OpcUaQualityMode mode) =>
@@ -149,6 +156,19 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>质量注入（全部变量）。</summary>
     public void InjectQualityForAll(OpcUaQualityMode mode) =>
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+
+    /// <summary>注入执行延迟毫秒：增加握手与剧本步骤等待的实际时长。</summary>
+    public void InjectDelay(TimeSpan delay)
+    {
+        _injectedDelayMs = Math.Max(0, (int)delay.TotalMilliseconds);
+        SimulationLog.OpcUaScript(_logger, DeviceId, $"注入延迟 {_injectedDelayMs}ms");
+    }
+
+    /// <summary>清除注入的延迟。</summary>
+    public void ClearDelay()
+    {
+        _injectedDelayMs = 0;
+    }
 
     /// <summary>停止 Server（模拟设备断电，端口停止监听）。</summary>
     public async Task StopAsync()
@@ -167,6 +187,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>重启 Server：复用同一端口与 PKI（同一证书），模拟设备断电重启。</summary>
     public async Task RestartAsync()
     {
+        ClearDelay();
         await StopAsync().ConfigureAwait(false);
         await StartAsync(CancellationToken.None).ConfigureAwait(false);
     }
@@ -294,7 +315,8 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             manager.SetVariable("Status.Running", true);
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(_options.ExecutionDelayMs), _cts.Token).ConfigureAwait(false);
+                var delayMs = _options.ExecutionDelayMs + _injectedDelayMs;
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), _cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -429,7 +451,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     {
         var boxTotal = Math.Max(1, _options.BoxCount);
         var ngEvery = Math.Max(0, _options.NgEvery);
-        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs));
+        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs) + _injectedDelayMs);
 
         await WaitForReadyAsync().ConfigureAwait(false);
         if (_options.ScriptStartDelayMs > 0)
@@ -660,7 +682,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     }
 
     /// <summary>
-    /// 确保变量存在：未预置时自动即时挂载到地址空间（自适应支持未知点位）。
+    /// 确保变量存在：从明确的点位声明或带类型的创建请求挂载到地址空间。无法确定类型时保留未配置状态。
     /// </summary>
     public BaseDataVariableState EnsureVariable(
         string identifier,
@@ -688,9 +710,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
             if (defaultValue is null && dataType == BuiltInType.Variant)
             {
-                var (inferredType, inferredDefault) = InferTypeAndDefault(identifier);
-                dataType = inferredType;
-                defaultValue = inferredDefault;
+                throw new InvalidOperationException($"点位 {identifier} 未指定明确类型，无法确定时保留未配置状态。");
             }
 
             var actualType = dataType != BuiltInType.Variant ? dataType : ResolveBuiltInType(defaultValue);
@@ -711,48 +731,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         NodeId nodeId,
         IDictionary<NodeId, NodeState> cache)
     {
-        lock (Lock)
-        {
-            if (nodeId is not null &&
-                nodeId.NamespaceIndex == NamespaceIndex &&
-                nodeId.Identifier is string identifier &&
-                !_variables.ContainsKey(identifier) &&
-                !PredefinedNodes.ContainsKey(nodeId) &&
-                !string.Equals(identifier, DeviceObjectIdentifier, StringComparison.Ordinal) &&
-                !string.Equals(identifier, ResetMethodIdentifier, StringComparison.Ordinal) &&
-                _deviceObject is not null)
-            {
-                var (inferredType, defaultVal) = InferTypeAndDefault(identifier);
-                EnsureVariable(identifier, defaultValue: defaultVal, dataType: inferredType);
-            }
-        }
-
         return base.GetManagerHandle(context, nodeId, cache);
-    }
-
-    private static (BuiltInType DataType, object DefaultValue) InferTypeAndDefault(string identifier)
-    {
-        var lower = identifier.ToLowerInvariant();
-        if (lower.Contains("status", StringComparison.Ordinal) || lower.Contains("ready", StringComparison.Ordinal) || lower.Contains("fault", StringComparison.Ordinal) ||
-            lower.Contains("auto", StringComparison.Ordinal) || lower.Contains("enable", StringComparison.Ordinal) || lower.Contains("ok", StringComparison.Ordinal) ||
-            lower.Contains("ng", StringComparison.Ordinal) || lower.Contains("done", StringComparison.Ordinal) || lower.Contains("req", StringComparison.Ordinal))
-        {
-            return (BuiltInType.Boolean, false);
-        }
-
-        if (lower.Contains("seq", StringComparison.Ordinal) || lower.Contains("count", StringComparison.Ordinal) || lower.Contains("step", StringComparison.Ordinal) || lower.Contains("code", StringComparison.Ordinal))
-        {
-            return (BuiltInType.UInt32, 0u);
-        }
-
-        if (lower.Contains("distance", StringComparison.Ordinal) || lower.Contains("pos", StringComparison.Ordinal) || lower.Contains("speed", StringComparison.Ordinal) ||
-            lower.Contains("temp", StringComparison.Ordinal) || lower.Contains("weight", StringComparison.Ordinal) || lower.Contains("ratio", StringComparison.Ordinal) ||
-            lower.EndsWith(".x", StringComparison.Ordinal) || lower.EndsWith(".y", StringComparison.Ordinal) || lower.EndsWith(".z", StringComparison.Ordinal) || lower.EndsWith(".r", StringComparison.Ordinal))
-        {
-            return (BuiltInType.Double, 0.0d);
-        }
-
-        return (BuiltInType.Double, 0.0d);
     }
 
     private static BuiltInType ResolveBuiltInType(object? value) =>
@@ -875,7 +854,8 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             return variables;
         }
 
-        var merged = new List<SimulatedOpcUaVariable>(variables.Count);
+        var merged = new List<SimulatedOpcUaVariable>(variables.Count + overrides.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var variable in variables)
         {
             if (overrides.TryGetValue(variable.Identifier, out var value))
@@ -885,6 +865,16 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             else
             {
                 merged.Add(variable);
+            }
+            seen.Add(variable.Identifier);
+        }
+
+        foreach (var (identifier, value) in overrides)
+        {
+            if (!seen.Contains(identifier) && value is not null)
+            {
+                var builtInType = ResolveBuiltInType(value);
+                merged.Add(new SimulatedOpcUaVariable(identifier, builtInType, value, Writable: true));
             }
         }
 
