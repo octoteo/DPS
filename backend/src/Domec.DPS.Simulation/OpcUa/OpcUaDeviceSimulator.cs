@@ -105,6 +105,9 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>设备 Id。</summary>
     public string DeviceId => _options.DeviceId;
 
+    /// <summary>Server 实例是否处于运行监听状态。</summary>
+    public bool IsRunning => _instance is not null;
+
     /// <summary>地址空间 NodeManager（变量读写/质量注入入口）。</summary>
     public SimulationNodeManager? NodeManager { get; private set; }
 

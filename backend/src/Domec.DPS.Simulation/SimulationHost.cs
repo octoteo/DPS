@@ -14,6 +14,7 @@ public sealed record SimulatedDeviceStatusDto(
     string Type,
     string Endpoint,
     int Port,
+    bool Running,
     IReadOnlyList<string> InjectedFaults);
 
 public sealed record SimulationStatusResponseDto(
@@ -248,7 +249,18 @@ public sealed class SimulationHost : IAsyncDisposable
                 ? set.ToArray()
                 : [];
 
-            list.Add(new SimulatedDeviceStatusDto(device.Id, device.Type.ToString(), endpoint, port, faults));
+            var isRunning = device.Simulator switch
+            {
+                OpcUaDeviceSimulator opcua => opcua.IsRunning,
+                _ => true,
+            };
+
+            if (faults.Contains("stop", StringComparer.OrdinalIgnoreCase))
+            {
+                isRunning = false;
+            }
+
+            list.Add(new SimulatedDeviceStatusDto(device.Id, device.Type.ToString(), endpoint, port, isRunning, faults));
         }
 
         return new SimulationStatusResponseDto(IsReady: true, _devices.Count, list);

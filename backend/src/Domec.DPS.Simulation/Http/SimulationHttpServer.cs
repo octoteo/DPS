@@ -421,9 +421,10 @@ public sealed class SimulationHttpServer : IAsyncDisposable
           }
           container.innerHTML = devices.map(d => {
             const isFault = d.injectedFaults && d.injectedFaults.length > 0;
+            const isRunning = d.running === true || (d.running === undefined && !isFault);
             const badge = isFault 
               ? '<span class="badge badge-err">故障 (' + d.injectedFaults.join(',') + ')</span>'
-              : (d.running ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-warn">已停机</span>');
+              : (isRunning ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-warn">已停机</span>');
             return `
               <div class="card">
                 <div class="card-head">
