@@ -2,10 +2,10 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "simulation-online-management",
-    "testedCommit":  "0cf3296eee92cb72fb1190870a46ddd073f7427e",
-    "capturedAtUtc":  "2026-10-08T02:31:38.1694331Z",
+    "testedCommit":  "716c3096603e8d500dfa9d5e01e8c006f2c61236",
+    "capturedAtUtc":  "2026-10-08T02:42:29.8585770Z",
     "cleanWorktree":  true,
-    "profile":  "Build",
+    "profile":  "Full",
     "overallStatus":  "PASS",
     "results":  [
                     {
@@ -14,23 +14,79 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023048Z/verify.log"
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
                     },
                     {
                         "lane":  "backend",
                         "status":  "PASS",
-                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Build",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023048Z/verify.log"
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
                     },
                     {
                         "lane":  "frontend",
                         "status":  "PASS",
-                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Build 0.1.0-engineering-build 3.0.0-candidate",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Full 0.1.0-engineering-build 3.0.0-candidate",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023048Z/verify.log"
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "documents",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-docs.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "contracts",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-contracts.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "architecture",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Architecture.Tests/Domec.DPS.Architecture.Tests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "migration",
+                        "status":  "PASS",
+                        "command":  "dotnet test backend/tests/Domec.DPS.Persistence.IntegrationTests/Domec.DPS.Persistence.IntegrationTests.csproj --configuration Release --no-build --no-restore",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "system",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-system.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "secrets",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-secrets.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
+                    },
+                    {
+                        "lane":  "tbc-engineering",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\check-tbc.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/simulation-online-management-20261008T023458Z/verify.log"
                     }
                 ]
 }
