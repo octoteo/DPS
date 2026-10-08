@@ -88,5 +88,51 @@ public sealed class SimulationHttpServerTests
             .EnumerateArray()
             .First(d => d.GetProperty("id").GetString() == "ROBOT-01");
         Assert.Empty(robot01Resumed.GetProperty("injectedFaults").EnumerateArray());
+
+        // 5. 跨协议统一归一化故障测试：Modbus delay 与 delayMs 参数兼容
+        var conveyorDelay = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "CONVEYOR-01", kind = "delay", delayMs = 1500 },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, conveyorDelay.StatusCode);
+
+        // 6. 断线故障注入与真异步自愈恢复测试
+        var robotStop = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "ROBOT-01", kind = "stop" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, robotStop.StatusCode);
+
+        var statusAfterStop = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var robotStopped = statusAfterStop.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        Assert.False(robotStopped.GetProperty("running").GetBoolean(), "断线后 running 应为 false");
+
+        // 执行恢复：必须真异步重启并重新就绪
+        var resumeStop = await client.PostAsJsonAsync(
+            "/api/sim/resume",
+            new { deviceId = "ROBOT-01" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.OK, resumeStop.StatusCode);
+
+        var statusAfterRecovery = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var robotRecovered = statusAfterRecovery.GetProperty("devices")
+            .EnumerateArray()
+            .First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        Assert.True(robotRecovered.GetProperty("running").GetBoolean(), "自愈恢复后 running 应为 true");
+        Assert.Empty(robotRecovered.GetProperty("injectedFaults").EnumerateArray());
+
+        // 7. 安全来源与 CORS 白名单拦截测试
+        using var devOriginRequest = new HttpRequestMessage(HttpMethod.Get, "/api/sim/status");
+        devOriginRequest.Headers.Add("Origin", "http://localhost:4173");
+        var devOriginResponse = await client.SendAsync(devOriginRequest, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, devOriginResponse.StatusCode);
+        Assert.True(devOriginResponse.Headers.Contains("Access-Control-Allow-Origin"));
+
+        using var evilOriginRequest = new HttpRequestMessage(HttpMethod.Get, "/api/sim/status");
+        evilOriginRequest.Headers.Add("Origin", "http://evil-attacker.com");
+        var evilOriginResponse = await client.SendAsync(evilOriginRequest, cts.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, evilOriginResponse.StatusCode);
     }
 }

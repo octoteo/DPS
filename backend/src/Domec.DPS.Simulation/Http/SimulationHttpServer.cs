@@ -84,10 +84,29 @@ public sealed class SimulationHttpServer : IAsyncDisposable
     {
         try
         {
-            // 处理 CORS 预检
-            context.Response.Headers["Access-Control-Allow-Origin"] = "*";
-            context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-            context.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type";
+            if (!context.Request.IsLocal)
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                context.Response.Close();
+                return;
+            }
+
+            var origin = context.Request.Headers["Origin"];
+            if (!string.IsNullOrEmpty(origin))
+            {
+                if (IsAllowedDevOrigin(origin))
+                {
+                    context.Response.Headers["Access-Control-Allow-Origin"] = origin;
+                    context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+                    context.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type";
+                }
+                else
+                {
+                    context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                    context.Response.Close();
+                    return;
+                }
+            }
 
             if (string.Equals(context.Request.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
@@ -167,22 +186,24 @@ public sealed class SimulationHttpServer : IAsyncDisposable
             case "/api/sim/fault":
             {
                 var payload = Deserialize<FaultRequestPayload>(bodyJson);
-                if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(payload.Kind))
+                var kind = payload?.EffectiveKind;
+                if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(kind))
                 {
-                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { error = "缺少 deviceId 或 kind 参数" }).ConfigureAwait(false);
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = "缺少 deviceId 或 kind/faultType 参数" }).ConfigureAwait(false);
                     return;
                 }
 
-                var success = _host.TryInjectFault(payload.DeviceId, payload.Kind, payload.Parameter, out var message);
-                await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, message }).ConfigureAwait(false);
+                var (success, message) = await _host.InjectFaultAsync(payload.DeviceId, kind, payload.EffectiveParameter).ConfigureAwait(false);
+                await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, ok = success, message }).ConfigureAwait(false);
                 return;
             }
 
             case "/api/sim/resume":
+            case "/api/sim/fault/resume":
             {
                 var payload = Deserialize<ResumeRequestPayload>(bodyJson);
-                var success = _host.TryResumeFault(payload?.DeviceId, out var message);
-                await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, message }).ConfigureAwait(false);
+                var (success, message) = await _host.ResumeFaultAsync(payload?.DeviceId).ConfigureAwait(false);
+                await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, ok = success, message }).ConfigureAwait(false);
                 return;
             }
 
@@ -275,7 +296,34 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         _cts.Dispose();
     }
 
-    public sealed record FaultRequestPayload(string DeviceId, string Kind, string? Parameter);
+    private static bool IsAllowedDevOrigin(string origin)
+    {
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            var isLocalHost = string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
+            return isLocalHost && (uri.Port is 4173 or 5173 or 15000 || uri.Port > 1024);
+        }
+
+        return false;
+    }
+
+    public sealed record FaultRequestPayload(
+        string DeviceId,
+        string? Kind = null,
+        string? FaultType = null,
+        string? Parameter = null,
+        int? DelayMs = null)
+    {
+        public string? EffectiveKind => !string.IsNullOrWhiteSpace(Kind) ? Kind : FaultType;
+
+        public string? EffectiveParameter =>
+            !string.IsNullOrWhiteSpace(Parameter)
+                ? Parameter
+                : DelayMs?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     public sealed record ResumeRequestPayload(string? DeviceId);
     public sealed record SetRequestPayload(string DeviceId, string Path, string? Value);
     public sealed record RestartRequestPayload(string DeviceId);

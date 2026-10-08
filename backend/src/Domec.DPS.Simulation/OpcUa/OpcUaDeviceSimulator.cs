@@ -674,9 +674,23 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 return existing;
             }
 
+            var nodeId = new NodeId(identifier, NamespaceIndex);
+            if (PredefinedNodes.TryGetValue(nodeId, out var predefinedNode) && predefinedNode is not BaseDataVariableState)
+            {
+                // 该节点已作为 MethodState 或其他非 Variable 节点存在，严禁覆盖！
+                throw new InvalidOperationException($"节点 {identifier} 已作为 {predefinedNode.GetType().Name} 存在，无法作为变量挂载。");
+            }
+
             if (_deviceObject is null)
             {
                 throw new InvalidOperationException("地址空间尚未创建");
+            }
+
+            if (defaultValue is null && dataType == BuiltInType.Variant)
+            {
+                var (inferredType, inferredDefault) = InferTypeAndDefault(identifier);
+                dataType = inferredType;
+                defaultValue = inferredDefault;
             }
 
             var actualType = dataType != BuiltInType.Variant ? dataType : ResolveBuiltInType(defaultValue);
@@ -703,15 +717,42 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 nodeId.NamespaceIndex == NamespaceIndex &&
                 nodeId.Identifier is string identifier &&
                 !_variables.ContainsKey(identifier) &&
+                !PredefinedNodes.ContainsKey(nodeId) &&
                 !string.Equals(identifier, DeviceObjectIdentifier, StringComparison.Ordinal) &&
                 !string.Equals(identifier, ResetMethodIdentifier, StringComparison.Ordinal) &&
                 _deviceObject is not null)
             {
-                EnsureVariable(identifier, defaultValue: null);
+                var (inferredType, defaultVal) = InferTypeAndDefault(identifier);
+                EnsureVariable(identifier, defaultValue: defaultVal, dataType: inferredType);
             }
         }
 
         return base.GetManagerHandle(context, nodeId, cache);
+    }
+
+    private static (BuiltInType DataType, object DefaultValue) InferTypeAndDefault(string identifier)
+    {
+        var lower = identifier.ToLowerInvariant();
+        if (lower.Contains("status", StringComparison.Ordinal) || lower.Contains("ready", StringComparison.Ordinal) || lower.Contains("fault", StringComparison.Ordinal) ||
+            lower.Contains("auto", StringComparison.Ordinal) || lower.Contains("enable", StringComparison.Ordinal) || lower.Contains("ok", StringComparison.Ordinal) ||
+            lower.Contains("ng", StringComparison.Ordinal) || lower.Contains("done", StringComparison.Ordinal) || lower.Contains("req", StringComparison.Ordinal))
+        {
+            return (BuiltInType.Boolean, false);
+        }
+
+        if (lower.Contains("seq", StringComparison.Ordinal) || lower.Contains("count", StringComparison.Ordinal) || lower.Contains("step", StringComparison.Ordinal) || lower.Contains("code", StringComparison.Ordinal))
+        {
+            return (BuiltInType.UInt32, 0u);
+        }
+
+        if (lower.Contains("distance", StringComparison.Ordinal) || lower.Contains("pos", StringComparison.Ordinal) || lower.Contains("speed", StringComparison.Ordinal) ||
+            lower.Contains("temp", StringComparison.Ordinal) || lower.Contains("weight", StringComparison.Ordinal) || lower.Contains("ratio", StringComparison.Ordinal) ||
+            lower.EndsWith(".x", StringComparison.Ordinal) || lower.EndsWith(".y", StringComparison.Ordinal) || lower.EndsWith(".z", StringComparison.Ordinal) || lower.EndsWith(".r", StringComparison.Ordinal))
+        {
+            return (BuiltInType.Double, 0.0d);
+        }
+
+        return (BuiltInType.Double, 0.0d);
     }
 
     private static BuiltInType ResolveBuiltInType(object? value) =>
@@ -730,7 +771,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             double => BuiltInType.Double,
             string => BuiltInType.String,
             DateTime => BuiltInType.DateTime,
-            _ => BuiltInType.Variant,
+            _ => BuiltInType.Double,
         };
 
     /// <summary>质量注入（单变量）：立即以注入的 StatusCode 触发一次通知；Good 清除。</summary>

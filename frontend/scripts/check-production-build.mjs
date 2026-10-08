@@ -15,12 +15,16 @@ const forbidden = [
   'cdnjs.cloudflare.com',
   'http://192.168.',
   'navigator.serviceWorker.register',
+  'DevSimulationDock',
+  'http://127.0.0.1:15000',
+  'sim-dock-wrapper',
 ]
 
 if (!allowDraftArtifact) forbidden.push('0.1.0-dev', '2.1.0-candidate')
 
 const forbiddenFileNames = [
   /(?:^|[-_.])simulator(?:[-_.]|$)/i,
+  /(?:^|[-_.])simulation-dock(?:[-_.]|$)/i,
   /(?:^|[-_.])service-worker(?:[-_.]|$)/i,
   /(?:^|[-_.])sw\.js$/i,
   /\.map$/i,

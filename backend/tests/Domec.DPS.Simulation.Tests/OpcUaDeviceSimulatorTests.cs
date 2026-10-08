@@ -104,5 +104,34 @@ public sealed class OpcUaDeviceSimulatorTests
         Assert.Equal(98.6f, simulator.GetVariableValue(anotherPoint));
         Assert.Equal(StatusCodes.Good, simulator.GetVariableStatusCode(anotherPoint).Code);
     }
+
+    [Fact]
+    public async Task 自动建点_已有Method节点受到严格保护绝不被覆盖()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+        // Command.Reset 是预置的 ResetMethod
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            simulator.EnsureVariable("Command.Reset", 123);
+        });
+    }
+
+    [Fact]
+    public async Task 首次读未预置点位_智能推导类型并赋予合规初始默认值()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+
+        // 布尔语义点位推导为 bool false
+        simulator.EnsureVariable("Status.SafetyDoorLocked");
+        var boolVal = simulator.GetVariableValue("Status.SafetyDoorLocked");
+        Assert.IsType<bool>(boolVal);
+        Assert.False((bool)boolVal);
+
+        // 浮点语义点位推导为 double 0.0
+        simulator.EnsureVariable("Spindle.Temperature");
+        var doubleVal = simulator.GetVariableValue("Spindle.Temperature");
+        Assert.IsType<double>(doubleVal);
+        Assert.Equal(0.0d, (double)doubleVal);
+    }
 }
 

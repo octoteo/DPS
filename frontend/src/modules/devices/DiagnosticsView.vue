@@ -17,11 +17,13 @@ const services = useServices()
 const isDev = import.meta.env.DEV
 
 function triggerSimDock(): void {
-  window.dispatchEvent(
-    new CustomEvent('dps:open-sim-dock', {
-      detail: { deviceId: selectedDeviceId.value },
-    }),
-  )
+  if (isDev) {
+    window.dispatchEvent(
+      new CustomEvent('dps:open-sim-dock', {
+        detail: { deviceId: selectedDeviceId.value },
+      }),
+    )
+  }
 }
 
 const devices = ref<DeviceLedgerItem[]>([])

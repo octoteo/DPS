@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Device Simulation smoke test (Task 12.6).
@@ -98,7 +98,7 @@ if ($DryRun) {
 # ---------------------------------------------------------------------------
 # Build the simulator.
 # ---------------------------------------------------------------------------
-Write-Host "[1/5] dotnet build $Configuration Domec.DPS.Simulation ..."
+Write-Host "[1/6] dotnet build $Configuration Domec.DPS.Simulation ..."
 dotnet build $simulationProject --configuration $Configuration
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet build failed with exit code $LASTEXITCODE."
@@ -127,7 +127,7 @@ function Get-AvailableLoopbackTcpPort {
     throw 'Unable to allocate a unique loopback TCP port after 20 attempts.'
 }
 
-Write-Host '[2/5] generating OS-assigned-port configuration ...'
+Write-Host '[2/6] generating OS-assigned-port configuration ...'
 $usedPorts = @{}
 foreach ($device in @($sample.devices)) {
     $port = Get-AvailableLoopbackTcpPort -UsedPorts $usedPorts
@@ -151,7 +151,7 @@ $stderrLog = Join-Path $artifactsRoot 'simulator-stderr.log'
 # ---------------------------------------------------------------------------
 # Start the simulator in the background.
 # ---------------------------------------------------------------------------
-Write-Host "[3/5] starting simulator (config: $runtimeConfigPath) ..."
+Write-Host "[3/6] starting simulator (config: $runtimeConfigPath) ..."
 $processInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $processInfo.FileName = $exePath
 $processInfo.Arguments = "--config `"$runtimeConfigPath`""
@@ -169,6 +169,7 @@ $stdoutTask = $simulatorProcess.StandardOutput.ReadToEndAsync()
 $stderrTask = $simulatorProcess.StandardError.ReadToEndAsync()
 
 $results = New-Object System.Collections.Generic.List[object]
+$httpResult = $null
 $simulatorProcessExited = $false
 $simulatorExitCode = $null
 try {
@@ -219,7 +220,7 @@ try {
     # -----------------------------------------------------------------------
     # Protocol probes.
     # -----------------------------------------------------------------------
-    Write-Host '[4/5] probing devices ...'
+    Write-Host '[4/6] probing devices ...'
     foreach ($result in $results) {
         $client = [System.Net.Sockets.TcpClient]::new()
         $client.ReceiveTimeout = 5000
@@ -265,7 +266,7 @@ try {
                     $result.detail = "response=$responseText"
                 }
                 'opcua' {
-                    # OPC UA 基础探测：TCP 端口可建立连接（完整 HEL/握手不在冒烟范围）。
+                    # OPC UA basic probe: verify TCP port accepts connection.
                     $result.probe = 'opcua-tcp-connect'
                     $result.probeOk = $client.Connected
                     $result.detail = 'tcp-connected'
@@ -287,14 +288,122 @@ try {
     }
 
     # -----------------------------------------------------------------------
+    # Probe Simulation HTTP Control API & Fault Injection / Self-Healing
+    # -----------------------------------------------------------------------
+    Write-Host '[5/6] probing simulation HTTP control api & fault injection ...'
+    $httpBaseUrl = 'http://127.0.0.1:15000'
+    $httpResult = [ordered]@{
+        statusEndpointOk = $false
+        faultInjectionOk = $false
+        resumeFaultOk    = $false
+        corsAllowedOk    = $false
+        corsBlockedOk    = $false
+        detail           = ''
+    }
+
+    try {
+        # 1. Verify /api/sim/status
+        $statusResp = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/status" -Method Get -TimeoutSec 5
+        if ($null -ne $statusResp.devices -and @($statusResp.devices).Count -ge 6) {
+            $httpResult.statusEndpointOk = $true
+        } else {
+            throw "Invalid /api/sim/status response shape: $(ConvertTo-Json $statusResp -Compress)"
+        }
+
+        # 2. Verify allowed origin CORS response
+        $corsAllowedReq = [System.Net.HttpWebRequest]::Create("$httpBaseUrl/api/sim/status")
+        $corsAllowedReq.Headers.Add('Origin', 'http://localhost:5173')
+        $corsAllowedReq.Timeout = 5000
+        $corsAllowedResp = $corsAllowedReq.GetResponse()
+        $allowedOrigin = $corsAllowedResp.Headers.Get('Access-Control-Allow-Origin')
+        $corsAllowedResp.Close()
+        if ($allowedOrigin -eq 'http://localhost:5173') {
+            $httpResult.corsAllowedOk = $true
+        } else {
+            throw "CORS allow origin mismatch: expected 'http://localhost:5173', got '$allowedOrigin'"
+        }
+
+        # 3. Verify untrusted origin blocked by 403
+        $corsBlockedReq = [System.Net.HttpWebRequest]::Create("$httpBaseUrl/api/sim/status")
+        $corsBlockedReq.Headers.Add('Origin', 'http://malicious-site.com')
+        $corsBlockedReq.Timeout = 5000
+        try {
+            $blockedResp = $corsBlockedReq.GetResponse()
+            $blockedResp.Close()
+            throw "CORS blocked request unexpectedly succeeded."
+        }
+        catch {
+            $ex = $_.Exception
+            while ($null -ne $ex -and -not ($ex -is [System.Net.WebException])) {
+                $ex = $ex.InnerException
+            }
+            if ($null -ne $ex -and ($ex -is [System.Net.WebException]) -and $null -ne $ex.Response) {
+                $webResp = [System.Net.HttpWebResponse]$ex.Response
+                if ([int]$webResp.StatusCode -eq 403) {
+                    $httpResult.corsBlockedOk = $true
+                } else {
+                    throw "CORS blocked request unexpected status code: $([int]$webResp.StatusCode)"
+                }
+            } else {
+                throw $_
+            }
+        }
+
+        # 4. Verify fault injection on CONVEYOR-01
+        $faultPayload = (@{ deviceId = 'CONVEYOR-01'; faultType = 'delay'; delayMs = 100 } | ConvertTo-Json)
+        $faultResp = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/fault" -Method Post -Body $faultPayload -ContentType 'application/json' -TimeoutSec 5
+        if ($faultResp.ok -eq $true -or $faultResp.success -eq $true) {
+            $checkStatus = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/status" -Method Get -TimeoutSec 5
+            $plcDevice = @($checkStatus.devices) | Where-Object { $_.id -eq 'CONVEYOR-01' }
+            if ($null -ne $plcDevice -and @($plcDevice.injectedFaults) -match 'delay') {
+                $httpResult.faultInjectionOk = $true
+            } else {
+                throw "CONVEYOR-01 injectedFaults expected containing 'delay', got: $(ConvertTo-Json $plcDevice.injectedFaults -Compress)"
+            }
+        } else {
+            throw "Fault injection API returned failure: $(ConvertTo-Json $faultResp -Compress)"
+        }
+
+        # 5. Verify fault resume
+        $resumePayload = (@{ deviceId = 'CONVEYOR-01' } | ConvertTo-Json)
+        $resumeResp = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/fault/resume" -Method Post -Body $resumePayload -ContentType 'application/json' -TimeoutSec 5
+        if ($resumeResp.ok -eq $true -or $resumeResp.success -eq $true) {
+            $checkStatusAfterResume = Invoke-RestMethod -Uri "$httpBaseUrl/api/sim/status" -Method Get -TimeoutSec 5
+            $plcDeviceAfter = @($checkStatusAfterResume.devices) | Where-Object { $_.id -eq 'CONVEYOR-01' }
+            if ($null -ne $plcDeviceAfter -and @($plcDeviceAfter.injectedFaults).Count -eq 0) {
+                $httpResult.resumeFaultOk = $true
+            } else {
+                throw "CONVEYOR-01 injectedFaults expected empty, got: $(ConvertTo-Json $plcDeviceAfter.injectedFaults -Compress)"
+            }
+        } else {
+            throw "Resume fault API returned failure: $(ConvertTo-Json $resumeResp -Compress)"
+        }
+
+        $httpResult.detail = 'All HTTP simulation APIs and security controls verified successfully.'
+    }
+    catch {
+        $httpResult.detail = "HTTP probe failed: $($_.Exception.Message)"
+        Write-Warning $httpResult.detail
+    }
+
+    Write-Host ("  HTTP Status API   : ok={0}" -f $httpResult.statusEndpointOk)
+    Write-Host ("  HTTP CORS Allow   : ok={0}" -f $httpResult.corsAllowedOk)
+    Write-Host ("  HTTP CORS Block   : ok={0}" -f $httpResult.corsBlockedOk)
+    Write-Host ("  HTTP Fault Inject : ok={0}" -f $httpResult.faultInjectionOk)
+    Write-Host ("  HTTP Resume Fault : ok={0}" -f $httpResult.resumeFaultOk)
+
+    # -----------------------------------------------------------------------
     # Stop the simulator (graceful quit via stdin, force after timeout).
     # -----------------------------------------------------------------------
-    Write-Host '[5/5] stopping simulator ...'
-    # 停机策略：发送 'quit'（ASCII 字节）→ 关闭 stdin（宿主把 EOF 视为优雅停机）→ 超时强杀兜底。
-    $quitBytes = [System.Text.Encoding]::ASCII.GetBytes("quit`n")
-    $simulatorProcess.StandardInput.BaseStream.Write($quitBytes, 0, $quitBytes.Length)
-    $simulatorProcess.StandardInput.BaseStream.Flush()
-    $simulatorProcess.StandardInput.Close()
+    Write-Host '[6/6] stopping simulator ...'
+    # Stop strategy: send quit -> close stdin -> kill timeout fallback.
+    try {
+        $simulatorProcess.StandardInput.WriteLine("quit")
+        $simulatorProcess.StandardInput.Close()
+    }
+    catch {
+    }
+
     if (-not $simulatorProcess.WaitForExit(5000)) {
         $simulatorProcess.Kill()
         $simulatorProcess.WaitForExit(5000) | Out-Null
@@ -319,7 +428,9 @@ finally {
     $simulatorProcess.Dispose()
 }
 
-$success = @($results | Where-Object { -not $_.listening -or -not $_.probeOk }).Count -eq 0
+$httpSuccess = ($null -ne $httpResult) -and $httpResult.statusEndpointOk -and $httpResult.corsAllowedOk -and $httpResult.corsBlockedOk -and $httpResult.faultInjectionOk -and $httpResult.resumeFaultOk
+$devicesSuccess = @($results | Where-Object { -not $_.listening -or -not $_.probeOk }).Count -eq 0
+$success = $devicesSuccess -and $httpSuccess
 $report = [ordered]@{
     timestamp        = [DateTime]::UtcNow.ToString('O')
     configuration    = $Configuration
@@ -328,6 +439,7 @@ $report = [ordered]@{
     processExitCode  = $simulatorExitCode
     success          = $success
     devices          = $results
+    httpControl      = $httpResult
 }
 
 [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($ReportPath)) | Out-Null
