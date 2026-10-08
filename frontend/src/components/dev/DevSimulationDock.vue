@@ -31,10 +31,46 @@ const setModal = ref({
   deviceId: '',
   path: '',
   value: '',
+  dataType: 'auto',
   busy: false,
   error: '',
   success: '',
 })
+
+function formatFaultTag(fault: string): string {
+  const [kindRaw, param] = fault.split('=')
+  const kind = (kindRaw || '').toLowerCase()
+  switch (kind) {
+    case 'bad':
+      return '坏质量'
+    case 'uncertain':
+      return '不确定质量'
+    case 'stop':
+      return '已停机'
+    case 'delay':
+    case 'latency':
+      return param ? `延迟 ${param}ms` : '响应延迟'
+    case 'exception':
+      return param ? `异常码 0x${param}` : '异常响应'
+    case 'silent':
+    case 'timeout':
+      return '请求超时'
+    case 'noreply':
+      return param ? `丢弃 ${param} 次应答` : '丢弃应答'
+    case 'garbage':
+      return '非法报文'
+    case 'duplicate':
+      return '重复应答'
+    case 'split':
+      return param ? `分包延迟 ${param}ms` : '分包粘连'
+    case 'sticky':
+      return '粘包'
+    case 'disconnect':
+      return '瞬时断开'
+    default:
+      return fault
+  }
+}
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -107,17 +143,53 @@ async function handleResumeAll(): Promise<void> {
   isBusy.value = true
   try {
     const faultyDevices = statusData.value.devices.filter((d) => d.injectedFaults.length > 0 || !d.running)
-    for (const d of faultyDevices) {
-      await fetch(`${SIM_API_BASE}/api/sim/resume`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId: d.id }),
-      })
+    if (faultyDevices.length === 0) {
+      showMessage('info', '当前没有处于故障或停机状态的虚拟设备')
+      return
     }
-    showMessage('success', '已发送所有虚拟设备恢复指令')
+
+    const failures: { id: string; msg: string }[] = []
+    let successCount = 0
+
+    for (const d of faultyDevices) {
+      try {
+        const res = await fetch(`${SIM_API_BASE}/api/sim/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: d.id }),
+        })
+        const body = (await res.json().catch(() => ({}))) as {
+          success?: boolean
+          ok?: boolean
+          message?: string
+          error?: string
+        }
+        if (!res.ok || body.success === false || body.ok === false) {
+          failures.push({ id: d.id, msg: body.message || body.error || `HTTP ${String(res.status)}` })
+        } else {
+          successCount++
+        }
+      } catch (err) {
+        failures.push({ id: d.id, msg: err instanceof Error ? err.message : '网络异常' })
+      }
+    }
+
+    if (failures.length === 0) {
+      showMessage('success', `已成功恢复全部 ${String(successCount)} 台虚拟设备`)
+    } else if (successCount > 0) {
+      const errDetails = failures.map((f) => `${f.id}: ${f.msg}`).join('；')
+      showMessage(
+        'danger',
+        `部分设备恢复失败（${String(successCount)} 成功，${String(failures.length)} 失败：${errDetails}）`,
+      )
+    } else {
+      const errDetails = failures.map((f) => `${f.id}: ${f.msg}`).join('；')
+      showMessage('danger', `一键恢复全部失败（${String(failures.length)} 台失败：${errDetails}）`)
+    }
+
     await fetchStatus()
   } catch (err) {
-    showMessage('danger', `一键恢复异常：${err instanceof Error ? err.message : '网络异常'}`)
+    showMessage('danger', `一键恢复执行异常：${err instanceof Error ? err.message : '网络异常'}`)
   } finally {
     isBusy.value = false
   }
@@ -147,6 +219,7 @@ function openSetModal(deviceId: string, defaultPath = ''): void {
     deviceId,
     path: defaultPath,
     value: '',
+    dataType: 'auto',
     busy: false,
     error: '',
     success: '',
@@ -162,16 +235,29 @@ async function submitSetModal(): Promise<void> {
   setModal.value.error = ''
   setModal.value.success = ''
   try {
+    const payload: { deviceId: string; path: string; value: string; dataType?: string } = {
+      deviceId: setModal.value.deviceId,
+      path: setModal.value.path.trim(),
+      value: setModal.value.value,
+    }
+    if (setModal.value.dataType && setModal.value.dataType !== 'auto') {
+      payload.dataType = setModal.value.dataType
+    }
+
     const res = await fetch(`${SIM_API_BASE}/api/sim/set`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        deviceId: setModal.value.deviceId,
-        path: setModal.value.path.trim(),
-        value: setModal.value.value,
-      }),
+      body: JSON.stringify(payload),
     })
-    if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
+    const body = (await res.json().catch(() => ({}))) as {
+      success?: boolean
+      message?: string
+      error?: string
+    }
+    if (!res.ok || body.success === false) {
+      throw new Error(body.message || body.error || `HTTP ${String(res.status)}`)
+    }
+
     setModal.value.success = `点位 [${setModal.value.path}] 设值成功（若为新点位已自动挂载）`
     setTimeout(() => {
       setModal.value.open = false
@@ -348,7 +434,7 @@ const sortedDevices = computed(() => {
                 </div>
                 <div class="dev-card__state">
                   <span v-if="d.injectedFaults.length > 0" class="badge badge--danger">
-                    故障中 ({{ d.injectedFaults.join(', ') }})
+                    故障中 ({{ d.injectedFaults.map(formatFaultTag).join('，') }})
                   </span>
                   <span v-else-if="!d.running" class="badge badge--warning">已停止</span>
                   <span v-else class="badge badge--success">正常运行</span>
@@ -394,6 +480,7 @@ const sortedDevices = computed(() => {
                   ✔ 恢复
                 </button>
                 <button
+                  v-if="d.type.toLowerCase().includes('opc')"
                   class="card-act-btn"
                   type="button"
                   :disabled="isBusy"
@@ -440,6 +527,19 @@ const sortedDevices = computed(() => {
               class="form-input"
               placeholder="输入点位路径，支持多层级命名"
             />
+          </label>
+
+          <label class="form-field">
+            <span>点位数据类型</span>
+            <select v-model="setModal.dataType" class="form-input">
+              <option value="auto">自动推断 / 保持原类型</option>
+              <option value="Boolean">Boolean (布尔)</option>
+              <option value="Int32">Int32 (32位整型)</option>
+              <option value="Int64">Int64 (64位整型)</option>
+              <option value="UInt32">UInt32 (32位无符号)</option>
+              <option value="Double">Double (双精度浮点)</option>
+              <option value="String">String (字符串/条码保真)</option>
+            </select>
           </label>
 
           <label class="form-field">

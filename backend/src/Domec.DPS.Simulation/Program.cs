@@ -71,10 +71,10 @@ internal static class Program
 
             try
             {
-                var isHeadless = args.Contains("--headless", StringComparer.OrdinalIgnoreCase) || Console.IsInputRedirected;
+                var isHeadless = args.Contains("--headless", StringComparer.OrdinalIgnoreCase);
                 if (isHeadless)
                 {
-                    // 后台/服务化启动（stdin 不是交互控制台）：不读控制台，
+                    // 后台/服务化启动（显式 --headless 模式）：不读控制台，
                     // 仅 Ctrl+C / kill 触发停机。
                     await Task.Delay(Timeout.Infinite, shutdown.Token).ConfigureAwait(false);
                 }

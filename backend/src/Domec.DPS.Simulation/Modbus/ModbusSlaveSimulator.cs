@@ -68,8 +68,19 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     private byte? _globalExceptionCode;
     private TimeSpan? _constantResponseDelay;
     private volatile bool _silentDrop;
+    private volatile bool _running = true;
     private int _clientIdSeed;
     private int _disposed;
+
+    /// <summary>设备是否处于运行监听状态。</summary>
+    public bool IsRunning => _running;
+
+    /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，直到 <see cref="Resume"/>。</summary>
+    public void Stop()
+    {
+        _running = false;
+        DisconnectAllClients();
+    }
 
     private ModbusSlaveSimulator(ModbusSlaveSimulatorOptions options, ILogger logger)
     {
@@ -237,9 +248,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         SimulationLog.ModbusDisconnectInjected(_logger, DeviceId, _clients.Count);
     }
 
-    /// <summary>清除全部故障注入（异常/延迟/静默丢弃）。</summary>
+    /// <summary>清除全部故障注入（异常/延迟/静默丢弃）并恢复设备运行状态。</summary>
     public void Resume()
     {
+        _running = true;
         ClearExceptionInjections();
         SetConstantResponseDelay(null);
         _silentDrop = false;
@@ -340,6 +352,18 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             lock (_idGate)
             {
                 clientId = ++_clientIdSeed;
+            }
+
+            if (!_running)
+            {
+                try
+                {
+                    client.Close();
+                }
+                catch
+                {
+                }
+                continue;
             }
 
             _clients[clientId] = client;

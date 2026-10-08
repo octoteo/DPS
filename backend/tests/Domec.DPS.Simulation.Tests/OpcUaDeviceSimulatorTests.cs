@@ -342,5 +342,90 @@ public sealed class OpcUaDeviceSimulatorTests
 
         await session.CloseAsync();
     }
+
+    [Fact]
+    public async Task 并发重启_串行锁保证端口正常重绑且旧剧本安全退出()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options());
+        Assert.True(SimulationTestKit.IsPortListening(simulator.Port));
+
+        // 连续并发触发两次重启
+        var restartTask1 = simulator.RestartAsync();
+        var restartTask2 = simulator.RestartAsync();
+        await Task.WhenAll(restartTask1, restartTask2);
+
+        // 重启后端口依然正常监听且握手功能正常
+        Assert.True(SimulationTestKit.IsPortListening(simulator.Port));
+        simulator.SetVariable("Request.Seq", 100u);
+        await SimulationTestKit.WaitForAsync(
+            () => Equals(simulator.GetVariableValue("Response.AcceptedSeq"), 100u),
+            context: "重启后剧本仍可正常接收新序号");
+    }
+
+    [Fact]
+    public async Task 类型强校验_向Int64点位写入非法布尔值被拒绝且保留原值()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "ROBOT-T01",
+            Variables =
+            [
+                new SimulatedOpcUaVariable("PLC.DoneSeq", BuiltInType.Int64, 12345L, Writable: true),
+            ],
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+        var ns = simulator.NamespaceIndex;
+
+        // 尝试赋非法布尔值 "true" 或 true
+        Assert.Throws<FormatException>(() => simulator.SetVariable("PLC.DoneSeq", "true"));
+        Assert.Throws<FormatException>(() => simulator.SetVariable("PLC.DoneSeq", true));
+
+        // 验证原值与节点类型完全未受篡改
+        Assert.Equal(12345L, simulator.GetVariableValue("PLC.DoneSeq"));
+
+        // 真实客户端回读验证：DataType 依然保持 Int64 且值不变
+        using var session = await CreateClientSessionAsync(simulator);
+        var readVal = await session.ReadValueAsync(new NodeId("PLC.DoneSeq", ns));
+        Assert.Equal(StatusCodes.Good, readVal.StatusCode);
+        Assert.Equal(12345L, (long)readVal.Value);
+
+        await session.CloseAsync();
+    }
+
+    [Fact]
+    public async Task 负数配置覆盖_Double点位安全解析不发生溢出异常()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "ROBOT-T01",
+            ValueOverrides = new Dictionary<string, object?>
+            {
+                ["Position.X"] = -10L, // 模拟 JSON 数字解析后的 long 负数
+            },
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+
+        Assert.Equal(-10.0d, simulator.GetVariableValue("Position.X"));
+    }
+
+    [Fact]
+    public async Task 动态延迟注入_在线注入立即延长握手完成时长()
+    {
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(Options(executionDelayMs: 50));
+
+        // 注入 600ms 延迟
+        simulator.InjectDelay(TimeSpan.FromMilliseconds(600));
+
+        var sw = Stopwatch.StartNew();
+        simulator.SetVariable("Request.Seq", 1u);
+
+        await SimulationTestKit.WaitForAsync(
+            () => Equals(simulator.GetVariableValue("Execution.DoneSeq"), 1u),
+            timeout: TimeSpan.FromSeconds(5),
+            context: "DoneSeq 完成");
+        sw.Stop();
+
+        Assert.True(sw.ElapsedMilliseconds >= 550, $"实际耗时 {sw.ElapsedMilliseconds}ms 应 >= 550ms");
+    }
 }
 

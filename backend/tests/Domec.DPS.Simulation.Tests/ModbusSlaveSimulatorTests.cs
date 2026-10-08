@@ -124,4 +124,42 @@ public sealed class ModbusSlaveSimulatorTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => client.GetStream().ReadAsync(buffer, timeoutCts.Token).AsTask());
     }
+
+    [Fact]
+    public async Task 持续停止_拒绝新客户端连接且断开已有连接_恢复后重新允许连接()
+    {
+        await using var simulator = await ModbusSlaveSimulator.StartAsync(Options(initialHolding: 1234));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 读正常值
+        var readResponse = await SimulationTestKit.SendAndReceiveAsync(client, BuildReadHoldingRegisters(100, 1));
+        Assert.Equal(1234, BinaryPrimitives.ReadUInt16BigEndian(readResponse.AsSpan(9)));
+
+        // 持续停止：断开现有连接且新连接被拒绝
+        simulator.Stop();
+        Assert.False(simulator.IsRunning);
+
+        // 原连接被断开
+        var buffer = new byte[128];
+        var readBytes = await client.GetStream().ReadAsync(buffer);
+        Assert.Equal(0, readBytes);
+
+        // 新连接应被立即关闭断开
+        using var newClient = new TcpClient();
+        await newClient.ConnectAsync("127.0.0.1", simulator.Port);
+        var newStream = newClient.GetStream();
+        var newReadBytes = await newStream.ReadAsync(buffer);
+        Assert.Equal(0, newReadBytes);
+
+        // 恢复运行
+        simulator.Resume();
+        Assert.True(simulator.IsRunning);
+
+        // 恢复后新连接可正常连接与读写
+        using var clientAfterResume = new TcpClient();
+        await clientAfterResume.ConnectAsync("127.0.0.1", simulator.Port);
+        var resumedResp = await SimulationTestKit.SendAndReceiveAsync(clientAfterResume, BuildReadHoldingRegisters(100, 1));
+        Assert.Equal(1234, BinaryPrimitives.ReadUInt16BigEndian(resumedResp.AsSpan(9)));
+    }
 }

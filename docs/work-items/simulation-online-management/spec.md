@@ -10,59 +10,50 @@ canonical: false
 
 ## 1. 目标与背景
 
-DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FAAT 提供多协议设备仿真能力（OPC UA、Modbus TCP、Custom TCP）。在前期迭代中引入了轻量 HTTP 控制通道与开发态工况遥控台，但在多实例并发、故障注入真实性、节点类型系统及 CORS 边界上存在偏离。
-本 Work Item 聚焦于消除审查发现的 4 项 P1 与 1 项 P2 缺陷，确保协议事实与遥控状态强一致，并补齐真实 OPC UA 客户端集成测试。
+DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FAAT 提供多协议设备仿真能力（OPC UA、Modbus TCP、Custom TCP）。
+本 Work Item 聚焦于消除审查发现的全部 P1 与 P2 缺陷，确保协议事实与遥控状态强一致，完成真实客户端与行为矩阵验证。
 
 ## 2. 变更范围与核心决策
 
-### 2.1 [P1] 严格点位类型系统与未配置状态保护
-- **第一性原理**：OPC UA 属于强类型工业总线，严禁仅凭字符串包含关系（如 `done`、`ng`、`code`）臆测节点 DataType。
-- **决策**：
-  1. 彻底移除 `InferTypeAndDefault` 猜测逻辑。
-  2. 节点类型仅允许从明确的点位声明（`Variables`、预置契约如 `GantryRobotPreset`、`PlcHandshakeVariables`）或带类型的创建请求（带有效 CLR 初值的配置或调用）取得。
-  3. 类型无法确定时，保留**未配置状态**（Unconfigured），抛出明确异常，绝不在地址空间隐式自动挂载假类型节点。
-  4. 客户端读取未声明点位返回 `BadNodeIdUnknown`，不在 `GetManagerHandle` 盲目隐式建点。
-  5. 补充真实 OPC UA 客户端首次读取后再写入的回归测试。
+### 2.1 [P1] 严格点位类型系统、保真转换与未配置状态保护
+1. 彻底移除 `InferTypeAndDefault` 猜测逻辑；节点类型仅从明确的点位声明取得。
+2. 贯通“类型声明 → 配置解析 → HTTP 请求 → 协议赋值”全链路：
+   - 节点声明的 DataType 不可篡改；写入非法类型时坚决拒绝并保留旧值，不改变节点类型。
+   - 标量与条码保真：字符串条码（如 `001234`）保留前导零，禁止按数字解析丢失精度。
+   - 配置负数解析（如 `Position.X=-10`）禁止强转 UInt32，避免 `OverflowException`。
+3. 客户端读取未声明点位返回 `BadNodeIdUnknown`。
 
-### 2.2 [P1] Custom TCP 持续停止与真实离线保真度
-- **第一性原理**：设备处于停机/停止工况时，协议层必须表现为无法通信（持续拒绝新连接/立即断开并停止主动推送），遥控台 DTO 的 `Running=false` 必须与协议事实强一致。
-- **决策**：
-  1. 明确区分 `disconnect`（单次断开现有连接）与 `stop`（持续停止）。
-  2. `CustomTcpDeviceSimulator` 引入持续停止状态与 `Stop()` / `Resume()` 接口，停止时终止现有会话，并在握手循环与连接接收阶段拒绝接入，停止数据推送。
-  3. `SimulationHost.GetStatusDto` 的 `Running` 状态直通底层模拟器运行态事实，消除基于故障标签的虚假模拟。
+### 2.2 [P1] 跨协议持续停止与真实离线保真度
+1. 区分 `disconnect`（瞬时断线）与 `stop`（持续停机）。
+2. `CustomTcpDeviceSimulator` 与 `ModbusSlaveSimulator` 均实现持续停止与接入控制：
+   - 停机态下立即断开所有现有连接并关闭/拒绝新接入连接，停止主动推送；
+   - `SimulationHost.GetStatusDto` 的 `Running` 状态直通底层模拟器事实。
 
-### 2.3 [P1] OPC UA 握手剧本真实延迟注入
-- **第一性原理**：故障注入必须产生真实、可测量的系统响应差异，不能以空操作或状态标记谎报成功。
-- **决策**：
-  1. `OpcUaDeviceSimulator` 实现 `InjectDelay(TimeSpan)` 与 `ClearDelay()`，并在 GantryRobot 剧本（`Request.Seq` 到 `Execution.DoneSeq`）和 PLC 握手等待步中真实延迟。
-  2. `SimulationHost.InjectFaultAsync` 支持 `delay` / `latency`，将毫秒参数注入到模拟器实例，恢复时彻底清除。
-  3. 延迟行为具备可测量的时间下限保障。
+### 2.3 [P1] OPC UA 剧本生命周期、串行控制与真实延迟注入
+1. 独立的启动生命周期：每次启动创建独立 CancellationTokenSource，停止时取消并严格等待旧剧本任务退出，杜绝孤儿剧本存活。
+2. 控制操作串行化：按设备对停止、恢复、重启和设值执行串行锁保护，消除并发重启时的端口竞争冲突。
+3. 动态延迟注入：GantryRobot 剧本与 PLC 握手剧本（`PlcHandshakeScriptLoopAsync`）动态读取当前注入延迟，消除启动期固定延迟导致的在线注入失效。
 
-### 2.4 [P1] Smoke 测试隔离与控制端口动态防护
-- **第一性原理**：测试不得依赖固定端口，避免多实例污染或修改其他正在运行的服务。
-- **决策**：
-  1. `SimulationHttpServer.StartAsync()` 严禁吞掉端口绑定异常，启动失败坚决向上传播。
-  2. `Run-DeviceSimulationSmoke.ps1` 为子进程分配独立的随机 HTTP 端口，通过命令行 `--http-port` 显式传递。
-  3. Smoke 脚本核对 `/api/sim/status` 返回的设备端口与本次运行配置严格一致，防止连接到串行实例。
+### 2.4 [P2] 故障标签状态化（当前工况替代历史追加）
+1. 故障标签按分类替换参数（例如同类 `delay` 注入时替换旧值），反映真实当前工况。
+2. 恢复操作清除对应分类或全部，保证状态快照与控制操作一致。
 
-### 2.5 [P2] HTTP 控制通道 CORS 来源白名单严格收紧
-- **第一性原理**：模拟控制通道仅允许可信的本地前端开发环境与自身控制台跨域访问，不能对任意本地高位端口开放。
-- **决策**：
-  1. `SimulationHttpServer.IsAllowedDevOrigin` 严格校验 HTTP/HTTPS scheme。
-  2. 端口仅严格允许 5173（Vite Dev）、4173（Vite Preview）以及实际启动的控制台端口 `_port`。
-  3. 彻底删除 `uri.Port > 1024` 的宽松规则。
-  4. 补充非白名单本地 Origin（如 `http://localhost:9999`）的拒绝测试（403 Forbidden）。
+### 2.5 [P2] HTTP 服务与前端失败处理
+1. 严格请求校验：拒绝空请求、非法 JSON 与畸形结构（返回 400 Bad Request），消除畸形请求恢复全部设备的副作用。
+2. 前端“一键恢复”汇总检查：检查每台设备的恢复响应，明确展示全部成功、部分失败（含具体设备名和原因）或全部失败。
+3. 按协议声明前端能力：仅 OPC UA 展示“重启”，并提供规范中文标签映射与点位类型选择支持。
 
-### 2.6 真实客户端集成与方法回归测试
-- 引入真实 OPC UA Client 测试：覆盖典型类型（UInt32、Double、String、Boolean）点位的首次读取与写入、未配置点位的访问拒绝、MonitoredItem 数据变更订阅推送，以及 `Command.Reset` 等 PLC Method 调用回归。
+### 2.6 [P2] 进程生命周期与 Smoke 正常退出验证
+1. `Program.cs` 无论是否重定向 stdin 均支持命令读取；接收 `quit` 或输入结束时正常优雅停机（ExitCode=0）。
+2. Smoke 测试断言进程正常退出（ExitCode == 0），非正常退出或强杀判为失败。
 
 ## 3. 非目标 (Non-Goals)
 - 本 Work Item 不改变 `Domec.DPS.Domain` 的任何业务逻辑。
 - 本 Work Item 不将模拟器代码打包入生产环境镜像（符合 AGENTS.md 规则 7）。
 
 ## 4. 验收标准
-1. 隔离探针测试脚本全部断言通过，无任何类型推导错误、离线穿透、延迟失效或 CORS 逃逸。
-2. `backend/tests/Domec.DPS.Simulation.Tests` 全部单测与真实 OPC UA 客户端集成测试通过（19 passed）。
-3. `Run-DeviceSimulationSmoke.ps1` 在独立随机端口下端到端执行通过（6 台虚拟设备多协议探针 + HTTP 控制 API 全项 PASS）。
-4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Full`，含前后端全量编译、生产包构建、单元测试、集成测试、E2E 与系统测试全套闭环），生成完整 evidence。
+1. 隔离复现用例全部转为 PASS（含孤儿剧本清除、并发重启无端口冲突、Modbus停机拒绝连接、类型不可篡改、条码前导零保留、负数配置、非法恢复拒绝、故障标签替换、PLC在线延迟实测生效、Smoke正常退出）。
+2. 单元与集成测试全部通过，覆盖三协议停止与恢复、连续和并发重启、类型与条码保真、非法请求无副作用、恢复失败提示、故障参数替换和正常退出。
+3. `Run-DeviceSimulationSmoke.ps1` 在独立随机端口下端到端执行通过且验证退出码为 0。
+4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Full`），生成完整 evidence。
 

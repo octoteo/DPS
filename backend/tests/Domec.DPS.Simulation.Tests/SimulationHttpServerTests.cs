@@ -199,4 +199,171 @@ public sealed class SimulationHttpServerTests
 
         await Assert.ThrowsAnyAsync<Exception>(() => server.StartAsync());
     }
+
+    [Fact]
+    public async Task 畸形恢复请求返回400且不恢复任何设备()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "DEV-01", "type": "ModbusTcp", "port": 0 },
+            { "id": "DEV-02", "type": "CustomTcp", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 给两台设备都注入故障
+        await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "DEV-01", kind = "bad" });
+        await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "DEV-02", kind = "bad" });
+
+        // 发送非法 JSON "{"
+        var contentMalformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+        var malformedResp = await client.PostAsync("/api/sim/resume", contentMalformed);
+        Assert.Equal(HttpStatusCode.BadRequest, malformedResp.StatusCode);
+
+        // 发送空 JSON 对象 "{}"（未指定 deviceId 且未指定 all: true）
+        var contentEmptyObj = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        var emptyResp = await client.PostAsync("/api/sim/resume", contentEmptyObj);
+        Assert.Equal(HttpStatusCode.BadRequest, emptyResp.StatusCode);
+
+        // 验证两台设备的故障完好无损，绝未被隐式恢复
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        foreach (var dev in status.GetProperty("devices").EnumerateArray())
+        {
+            Assert.NotEmpty(dev.GetProperty("injectedFaults").EnumerateArray());
+        }
+
+        // 显式传入 all: true 时正常恢复全部
+        var resumeAllResp = await client.PostAsJsonAsync("/api/sim/resume", new { all = true });
+        Assert.Equal(HttpStatusCode.OK, resumeAllResp.StatusCode);
+
+        var statusAfterAll = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        foreach (var dev in statusAfterAll.GetProperty("devices").EnumerateArray())
+        {
+            Assert.Empty(dev.GetProperty("injectedFaults").EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public async Task Modbus持续停止通过HTTP注入_新连接持续拒绝且DTO_running为false()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "MB-01", "type": "ModbusTcp", "port": 0, "holdingRegisters": { "100": 8888 } }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 注入 stop
+        var stopResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "MB-01", kind = "stop" });
+        Assert.Equal(HttpStatusCode.OK, stopResp.StatusCode);
+
+        // 2. 检查 DTO running 状态
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        var mbDev = status.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("id").GetString() == "MB-01");
+        Assert.False(mbDev.GetProperty("running").GetBoolean(), "Modbus 停机后 DTO running 应为 false");
+
+        // 3. 新 TCP 连接应被拒绝关闭
+        var mbPort = mbDev.GetProperty("port").GetInt32();
+        using (var tcp = new System.Net.Sockets.TcpClient())
+        {
+            await tcp.ConnectAsync("127.0.0.1", mbPort);
+            var buffer = new byte[64];
+            var read = await tcp.GetStream().ReadAsync(buffer);
+            Assert.Equal(0, read);
+        }
+
+        // 4. 恢复
+        var resumeResp = await client.PostAsJsonAsync("/api/sim/resume", new { deviceId = "MB-01" });
+        Assert.Equal(HttpStatusCode.OK, resumeResp.StatusCode);
+
+        var statusAfter = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        var mbDevAfter = statusAfter.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("id").GetString() == "MB-01");
+        Assert.True(mbDevAfter.GetProperty("running").GetBoolean(), "Modbus 恢复后 DTO running 应为 true");
+    }
+
+    [Fact]
+    public async Task 故障标签按类别覆盖替换_避免脏历史追加()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 先注入 delay 500ms
+        await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "delay", parameter = "500" });
+        // 再注入 delay 2000ms
+        await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "delay", parameter = "2000" });
+
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        var robot = status.GetProperty("devices").EnumerateArray().First();
+        var faults = robot.GetProperty("injectedFaults").EnumerateArray().Select(f => f.GetString()).ToList();
+
+        // 只能包含唯一的 delay=2000，旧的 delay=500 必须被替换
+        Assert.Single(faults);
+        Assert.Equal("delay=2000", faults[0]);
+    }
+
+    [Fact]
+    public async Task 点位强类型与字符串条码保真()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "CAM-01", "type": "CustomTcp", "preset": "CodeReader", "port": 0 },
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 设置相机条码 "001234"，前导零必须完整保留，不得变为数值 1234
+        var setBarcodeResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "CAM-01",
+            path = "Data.LastCode",
+            value = "001234"
+        });
+        Assert.Equal(HttpStatusCode.OK, setBarcodeResp.StatusCode);
+
+        // 2. 向 OPC UA 节点设置非法类型（给布尔节点设非布尔文本，或指定类型冲突）
+        var setIllegalResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "Status.Ready",
+            value = "not_a_bool"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, setIllegalResp.StatusCode);
+    }
 }

@@ -6,6 +6,7 @@ using Domec.DPS.Simulation.Modbus;
 using Domec.DPS.Simulation.OpcUa;
 using Domec.DPS.Simulation.Tcp;
 using Microsoft.Extensions.Logging;
+using Opc.Ua;
 
 namespace Domec.DPS.Simulation;
 
@@ -253,6 +254,7 @@ public sealed class SimulationHost : IAsyncDisposable
             {
                 OpcUaDeviceSimulator opcua => opcua.IsRunning,
                 CustomTcpDeviceSimulator tcp => tcp.IsRunning,
+                ModbusSlaveSimulator modbus => modbus.IsRunning,
                 _ => true,
             };
 
@@ -285,7 +287,7 @@ public sealed class SimulationHost : IAsyncDisposable
         }
     }
 
-    public bool TrySetValue(string deviceId, string path, string rawValue, out string message)
+    public bool TrySetValue(string deviceId, string path, string rawValue, out string message, string? explicitDataType = null)
     {
         var device = ResolveDevice(deviceId);
         if (device is null)
@@ -302,10 +304,10 @@ public sealed class SimulationHost : IAsyncDisposable
                     SetModbusValue(modbus, path, rawValue);
                     break;
                 case CustomTcpDeviceSimulator tcp:
-                    tcp.SetPointValue(path, ParseScalarText(rawValue));
+                    tcp.SetPointValue(path, ParsePointValue(path, rawValue, explicitDataType));
                     break;
                 case OpcUaDeviceSimulator opcua:
-                    SetOpcUaValue(opcua, path, rawValue);
+                    SetOpcUaValue(opcua, path, rawValue, explicitDataType);
                     break;
             }
 
@@ -313,11 +315,24 @@ public sealed class SimulationHost : IAsyncDisposable
             return true;
         }
         catch (Exception exception) when (
-            exception is FormatException or ArgumentOutOfRangeException or OverflowException)
+            exception is FormatException or ArgumentOutOfRangeException or OverflowException or InvalidCastException)
         {
             message = exception.Message;
             return false;
         }
+    }
+
+    private static object ParsePointValue(string path, string rawValue, string? explicitDataType)
+    {
+        if (string.Equals(explicitDataType, "String", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith("Code", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith("Barcode", StringComparison.OrdinalIgnoreCase) ||
+            path.Contains("Text", StringComparison.OrdinalIgnoreCase))
+        {
+            return rawValue;
+        }
+
+        return ParseScalarText(rawValue);
     }
 
     private static void SetModbusValue(ModbusSlaveSimulator simulator, string path, string rawValue)
@@ -349,21 +364,21 @@ public sealed class SimulationHost : IAsyncDisposable
         }
     }
 
-    private static void SetOpcUaValue(OpcUaDeviceSimulator simulator, string path, string rawValue)
+    private static void SetOpcUaValue(OpcUaDeviceSimulator simulator, string path, string rawValue, string? explicitDataType)
     {
-        var current = simulator.GetVariableValue(path);
-        object converted = current switch
+        var nodeManager = simulator.NodeManager;
+        if (nodeManager is not null)
         {
-            null => ParseScalarText(rawValue),
-            bool => bool.Parse(rawValue),
-            uint => uint.Parse(rawValue, CultureInfo.InvariantCulture),
-            int => int.Parse(rawValue, CultureInfo.InvariantCulture),
-            double => double.Parse(rawValue, CultureInfo.InvariantCulture),
-            float => float.Parse(rawValue, CultureInfo.InvariantCulture),
-            string => rawValue,
-            _ => ParseScalarText(rawValue),
-        };
-        simulator.SetVariable(path, converted);
+            if (!string.IsNullOrWhiteSpace(explicitDataType) &&
+                Enum.TryParse<BuiltInType>(explicitDataType, ignoreCase: true, out var declaredType))
+            {
+                var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
+                nodeManager.SetVariable(path, converted);
+                return;
+            }
+        }
+
+        simulator.SetVariable(path, rawValue);
     }
 
     /// <summary>标量文本解析：bool → long → double → string。</summary>
@@ -435,10 +450,26 @@ public sealed class SimulationHost : IAsyncDisposable
             {
                 await InjectFaultAsync(device, normalizedKind, parameter).ConfigureAwait(false);
                 var faultDesc = parameter is not null ? $"{normalizedKind}={parameter}" : normalizedKind;
-                _activeFaults.AddOrUpdate(
-                    device.Id,
-                    _ => [faultDesc],
-                    (_, current) => { lock (current) { current.Add(faultDesc); } return current; });
+                if (normalizedKind != "disconnect")
+                {
+                    _activeFaults.AddOrUpdate(
+                        device.Id,
+                        _ => [faultDesc],
+                        (_, current) =>
+                        {
+                            lock (current)
+                            {
+                                var category = GetFaultCategory(normalizedKind);
+                                current.RemoveWhere(item =>
+                                {
+                                    var itemKind = item.Split('=')[0].ToLowerInvariant();
+                                    return GetFaultCategory(itemKind) == category;
+                                });
+                                current.Add(faultDesc);
+                            }
+                            return current;
+                        });
+                }
                 successCount++;
             }
             catch (Exception exception) when (exception is FormatException or NotSupportedException)
@@ -450,6 +481,16 @@ public sealed class SimulationHost : IAsyncDisposable
         var message = successCount > 0 ? $"已成功向 {successCount} 台设备注入故障 {normalizedKind}" : $"设备不支持故障 {normalizedKind}";
         return (successCount > 0, message);
     }
+
+    private static string GetFaultCategory(string kind) =>
+        kind switch
+        {
+            "delay" or "latency" => "delay",
+            "bad" or "uncertain" or "exception" => "quality",
+            "stop" => "stop",
+            "timeout" or "silent" or "noreply" => "timeout",
+            _ => kind,
+        };
 
     private static async Task InjectFaultAsync(SimulatedDevice device, string kind, string? parameter)
     {
@@ -473,8 +514,10 @@ public sealed class SimulationHost : IAsyncDisposable
                         modbus.SetSilentDrop(true);
                         return;
                     case "disconnect":
-                    case "stop":
                         modbus.DisconnectAllClients();
+                        return;
+                    case "stop":
+                        modbus.Stop();
                         return;
                     default:
                         throw new NotSupportedException($"Modbus 模拟器不支持故障 kind={kind}");
@@ -741,7 +784,7 @@ public sealed class SimulationHost : IAsyncDisposable
                 System.Text.Json.JsonValueKind.True => true,
                 System.Text.Json.JsonValueKind.False => false,
                 System.Text.Json.JsonValueKind.Number => element.TryGetInt64(out var integer)
-                    ? Convert.ToUInt32(integer, CultureInfo.InvariantCulture)
+                    ? integer
                     : element.GetDouble(),
                 System.Text.Json.JsonValueKind.String => element.GetString(),
                 _ => null,

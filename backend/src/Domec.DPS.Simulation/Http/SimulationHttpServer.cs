@@ -185,7 +185,12 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         {
             case "/api/sim/fault":
             {
-                var payload = Deserialize<FaultRequestPayload>(bodyJson);
+                if (!TryDeserialize<FaultRequestPayload>(bodyJson, out var payload, out var jsonError))
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = jsonError }).ConfigureAwait(false);
+                    return;
+                }
+
                 var kind = payload?.EffectiveKind;
                 if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(kind))
                 {
@@ -201,32 +206,56 @@ public sealed class SimulationHttpServer : IAsyncDisposable
             case "/api/sim/resume":
             case "/api/sim/fault/resume":
             {
-                var payload = Deserialize<ResumeRequestPayload>(bodyJson);
-                var (success, message) = await _host.ResumeFaultAsync(payload?.DeviceId).ConfigureAwait(false);
+                if (!TryDeserialize<ResumeRequestPayload>(bodyJson, out var payload, out var jsonError))
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = jsonError }).ConfigureAwait(false);
+                    return;
+                }
+
+                var targetDevice = payload?.DeviceId;
+                var isAll = payload?.All == true || string.Equals(targetDevice, "*", StringComparison.OrdinalIgnoreCase);
+
+                if (string.IsNullOrWhiteSpace(targetDevice) && !isAll)
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = "请指定待恢复的 deviceId，或显式指定 all: true（或 deviceId: '*'）恢复全部" }).ConfigureAwait(false);
+                    return;
+                }
+
+                var (success, message) = await _host.ResumeFaultAsync(isAll ? null : targetDevice).ConfigureAwait(false);
                 await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, ok = success, message }).ConfigureAwait(false);
                 return;
             }
 
             case "/api/sim/set":
             {
-                var payload = Deserialize<SetRequestPayload>(bodyJson);
-                if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(payload.Path))
+                if (!TryDeserialize<SetRequestPayload>(bodyJson, out var payload, out var jsonError))
                 {
-                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { error = "缺少 deviceId 或 path 参数" }).ConfigureAwait(false);
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = jsonError }).ConfigureAwait(false);
                     return;
                 }
 
-                var success = _host.TrySetValue(payload.DeviceId, payload.Path, payload.Value ?? string.Empty, out var message);
+                if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(payload.Path))
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, error = "缺少 deviceId 或 path 参数" }).ConfigureAwait(false);
+                    return;
+                }
+
+                var success = _host.TrySetValue(payload.DeviceId, payload.Path, payload.Value ?? string.Empty, out var message, payload.DataType);
                 await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, message }).ConfigureAwait(false);
                 return;
             }
 
             case "/api/sim/restart":
             {
-                var payload = Deserialize<RestartRequestPayload>(bodyJson);
+                if (!TryDeserialize<RestartRequestPayload>(bodyJson, out var payload, out var jsonError))
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = jsonError }).ConfigureAwait(false);
+                    return;
+                }
+
                 if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId))
                 {
-                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { error = "缺少 deviceId 参数" }).ConfigureAwait(false);
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, error = "缺少 deviceId 参数" }).ConfigureAwait(false);
                     return;
                 }
 
@@ -242,16 +271,24 @@ public sealed class SimulationHttpServer : IAsyncDisposable
         }
     }
 
-    private static T? Deserialize<T>(string json) where T : class
+    private static bool TryDeserialize<T>(string json, out T? result, out string? error) where T : class
     {
-        if (string.IsNullOrWhiteSpace(json)) return null;
+        result = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return true;
+        }
+
         try
         {
-            return JsonSerializer.Deserialize<T>(json, JsonOptions);
+            result = JsonSerializer.Deserialize<T>(json, JsonOptions);
+            return true;
         }
-        catch
+        catch (JsonException ex)
         {
-            return null;
+            error = $"JSON 格式错误: {ex.Message}";
+            return false;
         }
     }
 
@@ -329,8 +366,8 @@ public sealed class SimulationHttpServer : IAsyncDisposable
                 : DelayMs?.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public sealed record ResumeRequestPayload(string? DeviceId);
-    public sealed record SetRequestPayload(string DeviceId, string Path, string? Value);
+    public sealed record ResumeRequestPayload(string? DeviceId, bool? All = null);
+    public sealed record SetRequestPayload(string DeviceId, string Path, string? Value, string? DataType = null);
     public sealed record RestartRequestPayload(string DeviceId);
 
     private const string IndexHtml = """

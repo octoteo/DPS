@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
@@ -81,7 +82,8 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     private readonly OpcUaDeviceSimulatorOptions _options;
     private readonly ILogger _logger;
     private readonly bool _ownsPkiRoot;
-    private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _controlGate = new(1, 1);
+    private CancellationTokenSource? _scriptCts;
     private ApplicationConfiguration? _configuration;
     private ApplicationInstance? _instance;
     private Task? _scriptTask;
@@ -170,9 +172,34 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         _injectedDelayMs = 0;
     }
 
-    /// <summary>停止 Server（模拟设备断电，端口停止监听）。</summary>
+    /// <summary>停止 Server（模拟设备断电，端口停止监听）。结束并等待旧剧本退出。</summary>
     public async Task StopAsync()
     {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await StopCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    private async Task StopCoreAsync()
+    {
+        if (_scriptCts is not null)
+        {
+            _scriptCts.Cancel();
+            if (_scriptTask is not null)
+            {
+                await _scriptTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                _scriptTask = null;
+            }
+            _scriptCts.Dispose();
+            _scriptCts = null;
+        }
+
         if (_instance is not null)
         {
             await _instance.StopAsync().ConfigureAwait(false);
@@ -184,16 +211,41 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>重启 Server：复用同一端口与 PKI（同一证书），模拟设备断电重启。</summary>
+    /// <summary>重启 Server：原子串行复用同一端口与 PKI，模拟设备断电重启。</summary>
     public async Task RestartAsync()
     {
-        ClearDelay();
-        await StopAsync().ConfigureAwait(false);
-        await StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            ClearDelay();
+            await StopCoreAsync().ConfigureAwait(false);
+            await StartCoreAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
     }
 
     private async Task StartAsync(CancellationToken cancellationToken)
     {
+        await _controlGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await StartCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    private async Task StartCoreAsync(CancellationToken cancellationToken)
+    {
+        if (_instance is not null)
+        {
+            return;
+        }
         var configuration = new ApplicationConfiguration
         {
             ApplicationName = "Domec.DPS.Simulation",
@@ -278,26 +330,31 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
         _configuration = configuration;
         _instance = instance;
+        _scriptCts = new CancellationTokenSource();
+        var scriptToken = _scriptCts.Token;
         _scriptTask = Task.Run(
-            string.Equals(_options.Script, "PlcHandshake", StringComparison.Ordinal)
-                ? PlcHandshakeScriptLoopAsync
-                : RequestSeqScriptLoopAsync,
+            () => string.Equals(_options.Script, "PlcHandshake", StringComparison.Ordinal)
+                ? PlcHandshakeScriptLoopAsync(scriptToken)
+                : RequestSeqScriptLoopAsync(scriptToken),
             CancellationToken.None);
         SimulationLog.OpcUaStarted(_logger, DeviceId, EndpointUrl, NamespaceUri, NamespaceIndex);
     }
+
+    private TimeSpan GetStepDelay() =>
+        TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs) + _injectedDelayMs);
 
     /// <summary>
     /// Request.Seq 握手剧本（轮询实现）：客户端写 Seq → AcceptedSeq 跟随 + Running=true →
     /// 延迟 ExecutionDelayMs 后 DoneSeq 追平 + Running=false（文档 #5.1 请求/响应/执行序号握手）。
     /// </summary>
-    private async Task RequestSeqScriptLoopAsync()
+    private async Task RequestSeqScriptLoopAsync(CancellationToken cancellationToken)
     {
         var lastSequence = 0u;
-        while (!_cts.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), _cts.Token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -316,7 +373,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             try
             {
                 var delayMs = _options.ExecutionDelayMs + _injectedDelayMs;
-                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), _cts.Token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -371,14 +428,17 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             return;
         }
 
-        _cts.Cancel();
-        if (_scriptTask is not null)
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
-            await _scriptTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await StopCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
         }
 
-        await StopAsync().ConfigureAwait(false);
-        _cts.Dispose();
+        _controlGate.Dispose();
         _configuration = null;
         if (_ownsPkiRoot && Directory.Exists(PkiRoot))
         {
@@ -447,20 +507,19 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// 条码采用与读码器一致的 DPS{序号} 约定；路由按 priority=Upper 的
     /// 确定性交替（奇 Upper/L2、偶 Lower/L1）。判定权仍在 DPS。
     /// </summary>
-    private async Task PlcHandshakeScriptLoopAsync()
+    private async Task PlcHandshakeScriptLoopAsync(CancellationToken cancellationToken)
     {
         var boxTotal = Math.Max(1, _options.BoxCount);
         var ngEvery = Math.Max(0, _options.NgEvery);
-        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs) + _injectedDelayMs);
 
-        await WaitForReadyAsync().ConfigureAwait(false);
+        await WaitForReadyAsync(cancellationToken).ConfigureAwait(false);
         if (_options.ScriptStartDelayMs > 0)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(_options.ScriptStartDelayMs), _cts.Token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(_options.ScriptStartDelayMs), cancellationToken).ConfigureAwait(false);
         }
-        await WaitForClientSessionAsync().ConfigureAwait(false);
+        await WaitForClientSessionAsync(cancellationToken).ConfigureAwait(false);
 
-        for (var box = 1; box <= boxTotal && !_cts.IsCancellationRequested; box++)
+        for (var box = 1; box <= boxTotal && !cancellationToken.IsCancellationRequested; box++)
         {
             var barcode = $"DPS{box:D6}";
             var isNg = ngEvery > 0 && box % ngEvery == 0;
@@ -474,12 +533,12 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 // 回写等待采用"差值"语义：先快照当前回写序号，再发请求，
                 // 等序号前进（启动期孤儿拒绝的旧回写不会误满足等待）。
                 manager.SetVariable("Inspection.QrReqSeq", seq);
-                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", cancellationToken).ConfigureAwait(false);
 
                 // 称重到位 → 服务器回写 WeightResultSeq。
                 manager.SetVariable("Inspection.ScaleReqSeq", seq);
                 manager.SetVariable("Inspection.ScaleBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", cancellationToken).ConfigureAwait(false);
 
                 // 完成判决证据 → 服务器无独立回写（ NG 箱在重量判定已回写 Ng）。
                 manager.SetVariable("Inspection.DoneSeq", seq);
@@ -490,32 +549,32 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                     continue;
                 }
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
                 // S2 路由请求 → 服务器回写 RoutingResultSeq + Route。
                 manager.SetVariable("Inspection.RoutingReqSeq", seq);
                 manager.SetVariable("Inspection.RoutingBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", cancellationToken).ConfigureAwait(false);
                 // 路由以 DPS 判定的committed route 为准（写回变量），不预判。
                 var committedRoute = ToText(manager.GetVariableValue("Response.RoutingRoute"));
                 manager.SetVariable("Inspection.RoutingDoneSeq", seq);
                 manager.SetVariable("Inspection.RoutingDoneRoute", committedRoute);
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
                 // 桁架取箱 → PickTask 写回 → PickAcceptedSeq → PickDoneSeq。
                 manager.SetVariable("Inspection.PickReqSeq", seq);
                 manager.SetVariable("Inspection.PickBarcode", barcode);
                 manager.SetVariable("Inspection.PickArea", committedRoute);
-                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickAcceptedSeq", seq);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickDoneSeq", seq);
                 manager.SetVariable("Inspection.PickDoneResult", "Ok");
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PlaceAcceptedSeq", seq);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PlaceDoneSeq", seq);
                 manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
                 SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({committedRoute})");
@@ -540,18 +599,19 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     private async Task WaitWriteBackAdvanceAsync(
         SimulationNodeManager manager,
         string variable,
-        TimeSpan pollInterval,
         CancellationToken cancellationToken)
     {
         var before = ToSeq(manager.GetVariableValue(variable));
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && !_cts.IsCancellationRequested)
+        while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
         {
             var current = ToSeq(manager.GetVariableValue(variable));
             if (current > before)
             {
                 return;
             }
+            var stepDelay = GetStepDelay();
+            var pollInterval = stepDelay < TimeSpan.FromMilliseconds(50) ? stepDelay : TimeSpan.FromMilliseconds(50);
             await Task.Delay(pollInterval, cancellationToken).ConfigureAwait(false);
         }
         SimulationLog.OpcUaScript(_logger, DeviceId, $"write-back {variable} 未前进（快照 {before}），超时放行");
@@ -582,11 +642,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         return false;
     }
 
-    private async Task WaitForReadyAsync()
+    private async Task WaitForReadyAsync(CancellationToken cancellationToken)
     {
-        while (NodeManager is null && !_cts.IsCancellationRequested)
+        while (NodeManager is null && !cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(100, _cts.Token).ConfigureAwait(false);
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -594,10 +654,10 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// PlcHandshake 剧本专用：等待第一个客户端会话建立后再起跑（避免剧本
     /// 在客户端订阅建立前起跑导致序号变化全部丢失），会话建立后再宽限 2 秒。
     /// </summary>
-    private async Task WaitForClientSessionAsync()
+    private async Task WaitForClientSessionAsync(CancellationToken cancellationToken)
     {
         SimulationLog.OpcUaScript(_logger, DeviceId, "等待客户端会话（无超时，Ctrl+C 退出）");
-        while (!_cts.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             int? sessionCount = null;
             try
@@ -610,11 +670,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             }
             if (sessionCount is > 0)
             {
-                await Task.Delay(2000, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(2000, cancellationToken).ConfigureAwait(false);
                 SimulationLog.OpcUaScript(_logger, DeviceId, "检测到客户端会话，剧本起跑");
                 return;
             }
-            await Task.Delay(250, _cts.Token).ConfigureAwait(false);
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -664,7 +724,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式；不存在则自动自适应创建）。</summary>
+    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式；若类型不兼容则拒绝并保留原值）。</summary>
     public void SetVariable(string identifier, object value)
     {
         lock (Lock)
@@ -674,10 +734,148 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 variable = EnsureVariable(identifier, value, ResolveBuiltInType(value));
             }
 
-            variable.Value = value;
+            var targetType = ResolveNodeBuiltInType(variable);
+            var converted = ConvertAndValidate(value, targetType, identifier);
+
+            variable.Value = converted;
             variable.StatusCode = ResolveStatusCode(identifier);
             variable.Timestamp = DateTime.UtcNow;
             variable.ClearChangeMasks(SystemContext, includeChildren: false);
+        }
+    }
+
+    private static BuiltInType ResolveNodeBuiltInType(BaseDataVariableState variable)
+    {
+        if (variable.DataType != null && variable.DataType.IdType == IdType.Numeric)
+        {
+            var rawId = Convert.ToInt32(variable.DataType.Identifier, CultureInfo.InvariantCulture);
+            if (Enum.IsDefined(typeof(BuiltInType), rawId))
+            {
+                return (BuiltInType)rawId;
+            }
+        }
+        return BuiltInType.Variant;
+    }
+
+    /// <summary>
+    /// 根据目标 OPC UA 内建类型安全转换与校验。
+    /// 若类型不兼容或越界（如 Int64 赋布尔），抛出 FormatException，确保非法赋值被彻底拒绝且不破坏原节点值。
+    /// </summary>
+    internal static object ConvertAndValidate(object value, BuiltInType targetType, string identifier)
+    {
+        if (targetType == BuiltInType.Variant)
+        {
+            return value;
+        }
+
+        try
+        {
+            switch (targetType)
+            {
+                case BuiltInType.Boolean:
+                    return value switch
+                    {
+                        bool b => b,
+                        string s when bool.TryParse(s, out var b) => b,
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Boolean"),
+                    };
+                case BuiltInType.Byte:
+                    return value switch
+                    {
+                        byte b => b,
+                        sbyte or short or ushort or int or uint or long or ulong => Convert.ToByte(value, CultureInfo.InvariantCulture),
+                        string s => byte.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Byte"),
+                    };
+                case BuiltInType.SByte:
+                    return value switch
+                    {
+                        sbyte sb => sb,
+                        byte or short or ushort or int or uint or long or ulong => Convert.ToSByte(value, CultureInfo.InvariantCulture),
+                        string s => sbyte.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 SByte"),
+                    };
+                case BuiltInType.Int16:
+                    return value switch
+                    {
+                        short s => s,
+                        byte or sbyte or ushort or int or uint or long or ulong => Convert.ToInt16(value, CultureInfo.InvariantCulture),
+                        string s => short.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int16"),
+                    };
+                case BuiltInType.UInt16:
+                    return value switch
+                    {
+                        ushort us => us,
+                        byte or sbyte or short or int or uint or long or ulong => Convert.ToUInt16(value, CultureInfo.InvariantCulture),
+                        string s => ushort.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt16"),
+                    };
+                case BuiltInType.Int32:
+                    return value switch
+                    {
+                        int i => i,
+                        byte or sbyte or short or ushort or uint or long or ulong => Convert.ToInt32(value, CultureInfo.InvariantCulture),
+                        string s => int.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int32"),
+                    };
+                case BuiltInType.UInt32:
+                    return value switch
+                    {
+                        uint u => u,
+                        byte or sbyte or short or ushort or int or long or ulong => Convert.ToUInt32(value, CultureInfo.InvariantCulture),
+                        string s => uint.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt32"),
+                    };
+                case BuiltInType.Int64:
+                    return value switch
+                    {
+                        long l => l,
+                        byte or sbyte or short or ushort or int or uint or ulong => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                        string s => long.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int64"),
+                    };
+                case BuiltInType.UInt64:
+                    return value switch
+                    {
+                        ulong ul => ul,
+                        byte or sbyte or short or ushort or int or uint or long => Convert.ToUInt64(value, CultureInfo.InvariantCulture),
+                        string s => ulong.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt64"),
+                    };
+                case BuiltInType.Float:
+                    return value switch
+                    {
+                        float f => f,
+                        byte or sbyte or short or ushort or int or uint or long or ulong or double => Convert.ToSingle(value, CultureInfo.InvariantCulture),
+                        string s => float.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Float"),
+                    };
+                case BuiltInType.Double:
+                    return value switch
+                    {
+                        double d => d,
+                        byte or sbyte or short or ushort or int or uint or long or ulong or float => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+                        string s => double.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Double"),
+                    };
+                case BuiltInType.String:
+                    return value as string ?? value.ToString() ?? string.Empty;
+                case BuiltInType.DateTime:
+                    return value switch
+                    {
+                        DateTime dt => dt,
+                        DateTimeOffset dto => dto.UtcDateTime,
+                        string s => DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 DateTime"),
+                    };
+                default:
+                    return value;
+            }
+        }
+        catch (Exception ex) when (ex is not FormatException)
+        {
+            throw new FormatException($"点位 {identifier} 声明类型为 {targetType}，但赋值 '{value}' 不合法：{ex.Message}", ex);
         }
     }
 
@@ -858,9 +1056,10 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var variable in variables)
         {
-            if (overrides.TryGetValue(variable.Identifier, out var value))
+            if (overrides.TryGetValue(variable.Identifier, out var value) && value is not null)
             {
-                merged.Add(variable with { InitialValue = value });
+                var converted = ConvertAndValidate(value, variable.DataType, variable.Identifier);
+                merged.Add(variable with { InitialValue = converted });
             }
             else
             {

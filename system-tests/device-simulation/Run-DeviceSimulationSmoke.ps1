@@ -449,7 +449,8 @@ finally {
 
 $httpSuccess = ($null -ne $httpResult) -and $httpResult.statusEndpointOk -and $httpResult.corsAllowedOk -and $httpResult.corsBlockedOk -and $httpResult.faultInjectionOk -and $httpResult.resumeFaultOk
 $devicesSuccess = @($results | Where-Object { -not $_.listening -or -not $_.probeOk }).Count -eq 0
-$success = $devicesSuccess -and $httpSuccess
+$processExitOk = ($null -ne $simulatorExitCode) -and ($simulatorExitCode -eq 0)
+$success = $devicesSuccess -and $httpSuccess -and $processExitOk
 $report = [ordered]@{
     timestamp        = [DateTime]::UtcNow.ToString('O')
     configuration    = $Configuration
