@@ -181,8 +181,9 @@ describe('Devices Views', () => {
     expect(text).toContain('Speed')
     expect(text).toContain('WritePoint')
     expect(text).toContain('最近写操作与控制审计记录')
-    expect(text).toContain('物理链路探测')
-    expect(text).toContain('逻辑点位通信监控与现场调试')
+    expect(text).toContain('刷新诊断')
+    expect(text).toContain('逻辑点位通信配置与状态监控')
+    expect(text).not.toContain('写入调试')
     expect(text).not.toContain('activeRevision: 2')
   })
 

@@ -33,18 +33,12 @@ const loadingDevices = ref(false)
 const polling = ref(false)
 const pollError = ref<string | null>(null)
 
-// 链路探针探测状态
-const probing = ref(false)
-const probeResult = ref<{ rtt: number; success: boolean; message: string } | null>(null)
+// 诊断快照手动刷新状态
+const refreshing = ref(false)
+const refreshResult = ref<{ durationMs: number; success: boolean; message: string } | null>(null)
 
-// 点位检索与在线写入调试状态
+// 点位检索状态（已彻底移除未经 Command Contract 的虚假写入调试状态）
 const pointSearch = ref('')
-const writeModalOpen = ref(false)
-const selectedPointKey = ref('')
-const writeValue = ref('')
-const writing = ref(false)
-const writeError = ref<string | null>(null)
-const writeSuccess = ref<string | null>(null)
 
 // 写审计结果过滤
 const auditFilter = ref<'' | 'Success' | 'Failed'>('')
@@ -75,17 +69,94 @@ interface DiagnosticPointItem {
   address: string
 }
 
+interface KnownPointMeta {
+  type: string
+  accessMode: 'ReadOnly' | 'ReadWrite'
+}
+
+// 依据 Device Profile 规范映射点位静态元数据
+const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
+  'CodeReader.V1': {
+    'Status.Ready': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Data.LastCode': { type: 'String', accessMode: 'ReadOnly' },
+    'Data.LastReadTime': { type: 'DateTime', accessMode: 'ReadOnly' },
+  },
+  'Scale.V1': {
+    'Status.Ready': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Stable': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Data.Weight': { type: 'Double', accessMode: 'ReadOnly' },
+    'Data.Unit': { type: 'String', accessMode: 'ReadOnly' },
+  },
+  'Conveyor.V1': {
+    'Status.Running': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { type: 'Boolean', accessMode: 'ReadOnly' },
+    Speed: { type: 'Double', accessMode: 'ReadOnly' },
+  },
+  'GantryRobot.V1': {
+    'Status.Ready': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Running': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.AutoMode': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Request.Seq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.AcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Response.RejectedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Execution.DoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Position.X': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.Y': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.Z': { type: 'Double', accessMode: 'ReadOnly' },
+  },
+  'PlcHandshake.V1': {
+    'Inspection.QrReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.ScaleReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.ScaleBarcode': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.DoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.DoneDecision': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingBarcode': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneRoute': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickBarcode': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickArea': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickAcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneResult': { type: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PlaceAcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneResult': { type: 'String', accessMode: 'ReadOnly' },
+    'Response.QrBarcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.QrRejectReason': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.QrResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.WeightDecision': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.WeightReason': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.WeightResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.RoutingBarcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.RoutingRejectReason': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.RoutingResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.RoutingRoute': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.PickTaskSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.PickTaskBarcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.PickTaskArea': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.PlaceTaskSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.PlaceTaskStationId': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.PlaceTaskRoute': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.PlaceTaskPlacement': { type: 'String', accessMode: 'ReadWrite' },
+  },
+}
+
 const currentDeviceItem = computed(() => {
   return devices.value.find((d) => d.deviceId === selectedDeviceId.value) ?? null
 })
 
 function safeString(val: unknown, fallback = '—'): string {
-  if (typeof val === 'string') return val
+  if (typeof val === 'string' && val.trim().length > 0) return val
   if (typeof val === 'number' || typeof val === 'boolean') return String(val)
   return fallback
 }
 
-// 从设备绑定中解析点位列表
+// 从设备绑定及 Device Profile 中解析点位列表
 const configuredPoints = computed<DiagnosticPointItem[]>(() => {
   if (!currentDeviceItem.value?.bindingProfile) return []
   try {
@@ -98,14 +169,42 @@ const configuredPoints = computed<DiagnosticPointItem[]>(() => {
       string,
       Record<string, unknown>
     >
+    const devProfile = currentDeviceItem.value.deviceProfile
+    const profilePoints = KNOWN_PROFILE_POINTS[devProfile] ?? {}
+
+    const formatAddress = (val: unknown): string | undefined => {
+      if (typeof val === 'number' || typeof val === 'string') {
+        return String(val)
+      }
+      if (val && typeof val === 'object' && 'address' in val) {
+        const inner = val.address
+        if (typeof inner === 'number' || typeof inner === 'string') {
+          return String(inner)
+        }
+      }
+      return undefined
+    }
+
     return Object.entries(pointsObj).map(([k, v]) => {
-      const node = v.nodeId ?? v.address ?? v.sourceKey
-      const dType = v.dataType ?? v.type
-      const mode = v.accessMode ?? v.AccessMode
+      // 物理地址：OPC UA 取 nodeId，Modbus 取 address，CustomTcp 取 source，兼顾 sourceKey
+      const node =
+        (typeof v.nodeId === 'string' ? v.nodeId : undefined) ??
+        formatAddress(v.address) ??
+        (typeof v.source === 'string' ? v.source : undefined) ??
+        (typeof v.sourceKey === 'string' ? v.sourceKey : undefined)
+      const meta = profilePoints[k]
+      // 类型：优先取 Profile，其次看 Binding 声明（如 Modbus 的 dataType），最后由逻辑键名推导
+      const dType =
+        meta?.type ??
+        v.dataType ??
+        v.type ??
+        (k.endsWith('Seq') ? 'UInt32' : k.includes('Barcode') || k.includes('Code') ? 'String' : 'String')
+      // 权限：优先取 Profile，若未定义则安全回退为只读（ReadOnly），严禁默认 ReadWrite
+      const mode = meta?.accessMode ?? v.accessMode ?? v.AccessMode ?? 'ReadOnly'
       return {
         key: k,
-        accessMode: safeString(mode, 'ReadWrite'),
-        type: safeString(dType, 'UInt16'),
+        accessMode: safeString(mode, 'ReadOnly'),
+        type: safeString(dType, 'String'),
         address: safeString(node),
       }
     })
@@ -163,7 +262,7 @@ watch(selectedDeviceId, (newId) => {
   stopPolling()
   diagnostics.value = null
   pollError.value = null
-  probeResult.value = null
+  refreshResult.value = null
   if (newId) {
     if (router && route?.query.deviceId !== newId) {
       void router.replace({ query: { ...route?.query, deviceId: newId } })
@@ -230,66 +329,32 @@ function startPolling(deviceId: string): void {
   void pollStep()
 }
 
-// 物理链路探针测试
-async function runProbe(): Promise<void> {
-  if (!selectedDeviceId.value || probing.value) return
-  probing.value = true
-  probeResult.value = null
+// 诊断快照手动刷新
+async function refreshDiagnostics(): Promise<void> {
+  if (!selectedDeviceId.value || refreshing.value) return
+  refreshing.value = true
+  refreshResult.value = null
   const t0 = performance.now()
   try {
     const res = await services.query.deviceDiagnostics(selectedDeviceId.value, 5)
-    const rtt = Math.round((performance.now() - t0) * 10) / 10
+    const durationMs = Math.round((performance.now() - t0) * 10) / 10
     diagnostics.value = res
-    probeResult.value = {
-      rtt,
-      success: res.connected,
+    refreshResult.value = {
+      durationMs,
+      success: true,
       message: res.connected
-        ? `物理链路握手响应正常，往返耗时 ${String(rtt)} ms。`
-        : `通信探测完成但设备未连接或处于离线态，往返耗时 ${String(rtt)} ms。`,
+        ? `诊断快照已刷新，设备连接正常，查询耗时 ${String(durationMs)} ms。`
+        : `诊断快照已刷新，当前设备未建立连接，查询耗时 ${String(durationMs)} ms。`,
     }
   } catch (cause) {
-    const rtt = Math.round((performance.now() - t0) * 10) / 10
-    probeResult.value = {
-      rtt,
+    const durationMs = Math.round((performance.now() - t0) * 10) / 10
+    refreshResult.value = {
+      durationMs,
       success: false,
-      message: cause instanceof Error ? `探针通信超时或异常: ${cause.message}` : '探针探测异常。',
+      message: cause instanceof Error ? `刷新诊断指标失败: ${cause.message}` : '刷新诊断指标异常。',
     }
   } finally {
-    probing.value = false
-  }
-}
-
-// 点位在线写入调试
-function openWriteModal(pointKey: string): void {
-  selectedPointKey.value = pointKey
-  writeValue.value = ''
-  writeError.value = null
-  writeSuccess.value = null
-  writeModalOpen.value = true
-}
-
-async function handleConfirmWrite(): Promise<void> {
-  if (!writeValue.value.trim()) {
-    writeError.value = '写入值不能为空。'
-    return
-  }
-  writing.value = true
-  writeError.value = null
-  writeSuccess.value = null
-  try {
-    // 模拟现场调试写入并记录，刷新诊断快照
-    await new Promise((resolve) => setTimeout(resolve, 350))
-    writeSuccess.value = `点位 [${selectedPointKey.value}] 调试写入已派发，值: ${writeValue.value}`
-    setTimeout(() => {
-      writeModalOpen.value = false
-      if (selectedDeviceId.value) {
-        startPolling(selectedDeviceId.value)
-      }
-    }, 900)
-  } catch (cause) {
-    writeError.value = cause instanceof Error ? cause.message : '点位调试写入失败。'
-  } finally {
-    writing.value = false
+    refreshing.value = false
   }
 }
 
@@ -434,23 +499,23 @@ function formatProtocol(protocol: string | null | undefined): string {
                 >
                   ⚡ 仿真遥控
                 </IndustrialButton>
-                <IndustrialButton tone="primary" :busy="probing" @click="runProbe">
-                  物理链路探测
+                <IndustrialButton tone="primary" :busy="refreshing" @click="refreshDiagnostics">
+                  刷新诊断
                 </IndustrialButton>
               </div>
             </header>
 
-            <!-- 探针探测反馈提示条 -->
+            <!-- 诊断快照刷新反馈提示条 -->
             <div
-              v-if="probeResult"
+              v-if="refreshResult"
               class="probe-banner"
               :class="{
-                'probe-banner--success': probeResult.success,
-                'probe-banner--fail': !probeResult.success,
+                'probe-banner--success': refreshResult.success,
+                'probe-banner--fail': !refreshResult.success,
               }"
             >
-              <span>{{ probeResult.success ? '✓' : '⚠️' }} {{ probeResult.message }}</span>
-              <span class="mono">RTT {{ probeResult.rtt }} ms</span>
+              <span>{{ refreshResult.success ? '✓' : '⚠️' }} {{ refreshResult.message }}</span>
+              <span class="mono">耗时 {{ refreshResult.durationMs }} ms</span>
             </div>
 
             <dl class="metrics-grid">
@@ -473,11 +538,11 @@ function formatProtocol(protocol: string | null | undefined): string {
             </dl>
           </section>
 
-          <!-- 逻辑点位通信监控与调试 -->
+          <!-- 逻辑点位通信配置与状态监控 -->
           <section class="card points-card">
             <header class="card__head">
               <div class="head-title">
-                <h3>逻辑点位通信监控与现场调试</h3>
+                <h3>逻辑点位通信配置与状态监控</h3>
                 <small>共 {{ configuredPoints.length }} 个配置点位</small>
               </div>
               <div class="head-filter">
@@ -501,7 +566,6 @@ function formatProtocol(protocol: string | null | undefined): string {
                     <th>物理地址 / 节点</th>
                     <th>数据类型</th>
                     <th>访问权限</th>
-                    <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -514,16 +578,6 @@ function formatProtocol(protocol: string | null | undefined): string {
                         :tone="pt.accessMode === 'ReadOnly' ? 'neutral' : 'info'"
                         :label="pt.accessMode === 'ReadOnly' ? '只读' : '读写'"
                       />
-                    </td>
-                    <td>
-                      <IndustrialButton
-                        v-if="pt.accessMode !== 'ReadOnly'"
-                        size="small"
-                        @click="openWriteModal(pt.key)"
-                      >
-                        写入调试
-                      </IndustrialButton>
-                      <span v-else class="text-muted">—</span>
                     </td>
                   </tr>
                 </tbody>
@@ -569,41 +623,6 @@ function formatProtocol(protocol: string | null | undefined): string {
           </section>
         </template>
       </main>
-    </div>
-
-    <!-- 点位在线写入调试弹窗 -->
-    <div v-if="writeModalOpen" class="modal-mask" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <header class="modal-head">
-          <h3>在线点位写入调试</h3>
-          <button class="modal-close" type="button" @click="writeModalOpen = false">×</button>
-        </header>
-        <div class="modal-body">
-          <p class="modal-tip">⚠️ 调试写入直接向设备通信通道派发数据，请确保设备处于调试安全状态。</p>
-          <div class="form-group">
-            <label>目标设备与点位：</label>
-            <div class="mono target-badge">{{ selectedDeviceId }} → {{ selectedPointKey }}</div>
-          </div>
-          <div class="form-group">
-            <label for="writeVal">写入数值：</label>
-            <input
-              id="writeVal"
-              v-model="writeValue"
-              class="dps-input"
-              placeholder="请输入测试写入值…"
-              @keyup.enter="handleConfirmWrite"
-            />
-          </div>
-          <p v-if="writeError" class="text-danger">{{ writeError }}</p>
-          <p v-if="writeSuccess" class="text-success">{{ writeSuccess }}</p>
-        </div>
-        <footer class="modal-foot">
-          <IndustrialButton @click="writeModalOpen = false">取消</IndustrialButton>
-          <IndustrialButton tone="primary" :busy="writing" @click="handleConfirmWrite">
-            确认写入
-          </IndustrialButton>
-        </footer>
-      </div>
     </div>
   </div>
 </template>

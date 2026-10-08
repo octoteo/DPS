@@ -472,7 +472,7 @@ public sealed class SimulationHttpServerTests
     }
 
     [Fact]
-    public async Task 设值与并发重启循环_不产生500且不误建点位()
+    public async Task 设值与并发重启循环_不产生500且恢复后点位与类型正确()
     {
         var config = SimulationConfiguration.Parse("""
         {
@@ -489,15 +489,19 @@ public sealed class SimulationHttpServerTests
 
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
 
-        // 并发交替：持续重启（fault stop + resume）与设值循环，均为业务可识别结果（200/400），
-        // 不得出现 500（未捕获异常）或未声明点位被隐式建点。
-        var restarts = Enumerable.Range(0, 10).Select(_ => client.PostAsJsonAsync(
+        // 并发交替：停机（fault stop）、恢复（resume）、合法设值、非法类型设值
+        var stops = Enumerable.Range(0, 5).Select(_ => client.PostAsJsonAsync(
             "/api/sim/fault", new { deviceId = "ROBOT-01", kind = "stop" }));
-        var sets = Enumerable.Range(0, 10).Select(i => client.PostAsJsonAsync(
+        var resumes = Enumerable.Range(0, 5).Select(_ => client.PostAsJsonAsync(
+            "/api/sim/resume", new { deviceId = "ROBOT-01" }));
+        var validSets = Enumerable.Range(0, 5).Select(i => client.PostAsJsonAsync(
             "/api/sim/set",
-            new { deviceId = "ROBOT-01", path = $"LaserSensor.Channel{i}", value = $"{i}", dataType = "Int32" }));
+            new { deviceId = "ROBOT-01", path = $"LaserSensor.Channel{i}", value = $"{i * 10}", dataType = "Int32" }));
+        var invalidSets = Enumerable.Range(0, 5).Select(i => client.PostAsJsonAsync(
+            "/api/sim/set",
+            new { deviceId = "ROBOT-01", path = $"InvalidSensor.Channel{i}", value = "invalid", dataType = "999" }));
 
-        var responses = await Task.WhenAll(restarts.Concat(sets));
+        var responses = await Task.WhenAll(stops.Concat(resumes).Concat(validSets).Concat(invalidSets));
         foreach (var response in responses)
         {
             Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -505,9 +509,127 @@ public sealed class SimulationHttpServerTests
                 $"意外状态码 {response.StatusCode}");
         }
 
-        // 设值成功（200）的请求只可能是已声明/合法建点路径；验证 LaserSensor 通道点位值确实生效（若成功挂载）。
+        // 并发完成后，明确调用全量恢复，确保设备恢复运行并在控制门内处于正常状态
+        var finalResume = await client.PostAsJsonAsync("/api/sim/resume", new { deviceId = "ROBOT-01" });
+        Assert.Equal(HttpStatusCode.OK, finalResume.StatusCode);
+
+        // 验证设备运行状态为 Running = true
         var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
-        Assert.True(status.GetProperty("isReady").GetBoolean());
+        var robot = status.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        Assert.True(robot.GetProperty("running").GetBoolean(), "设备恢复后 Running 必须为 true");
+
+        // 验证恢复后能够正常设置并读取合法点位，且非法类型持续被拒绝
+        var validSetPostResume = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "LaserSensor.Channel99",
+            value = "990",
+            dataType = "Int32"
+        });
+        Assert.Equal(HttpStatusCode.OK, validSetPostResume.StatusCode);
+
+        var invalidSetPostResume = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = "LaserSensor.InvalidChannel",
+            value = "bad",
+            dataType = "999"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidSetPostResume.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("999", "123")]
+    [InlineData("Null", "null")]
+    [InlineData("Guid", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("ByteString", "AQIDBA==")]
+    [InlineData("UnknownType", "test")]
+    public async Task 新点位未支持与非法类型_拒绝写入并返回400(string dataType, string value)
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        var resp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "ROBOT-01",
+            path = $"InvalidPoint.{dataType}",
+            value = value,
+            dataType = dataType
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.Contains("不支持", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task 恢复不存在的设备_返回400并返回明确错误()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        var resp = await client.PostAsJsonAsync("/api/sim/resume", new { deviceId = "NON-EXISTENT" });
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.Contains("未找到设备", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task 排队停止后恢复_控制门内执行且Running保持True()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "ROBOT-01", "type": "OpcUa", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 先停止，再恢复（并发排队进入控制门）
+        var stopTask = client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "stop" });
+        var resumeTask = client.PostAsJsonAsync("/api/sim/resume", new { deviceId = "ROBOT-01" });
+        await Task.WhenAll(stopTask, resumeTask);
+
+        // 最终调用全量 resume
+        var finalResume = await client.PostAsJsonAsync("/api/sim/resume", new { deviceId = "ROBOT-01" });
+        Assert.Equal(HttpStatusCode.OK, finalResume.StatusCode);
+
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/sim/status");
+        var robot = status.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        Assert.True(robot.GetProperty("running").GetBoolean(), "排队恢复后状态必须保持 Running=true");
     }
 
     [Fact]
@@ -561,5 +683,170 @@ public sealed class SimulationHttpServerTests
         var faultsAfterConsume = camAfterConsume.GetProperty("injectedFaults")
             .EnumerateArray().Select(f => f.GetString()).ToList();
         Assert.DoesNotContain("garbage", faultsAfterConsume);
+    }
+
+    [Fact]
+    public async Task 一次性TCP故障别名_bad与timeout消费后不残留持久标签()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "CAM-01", "type": "CustomTcp", "preset": "CodeReader", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        JsonElement GetCamStatus()
+        {
+            var status = client.GetFromJsonAsync<JsonElement>("/api/sim/status").GetAwaiter().GetResult();
+            return status.GetProperty("devices")
+                .EnumerateArray()
+                .First(d => d.GetProperty("id").GetString() == "CAM-01");
+        }
+
+        // 1. 注入别名 "bad"
+        var badResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "CAM-01", kind = "bad" });
+        Assert.Equal(HttpStatusCode.OK, badResp.StatusCode);
+
+        var camAfterBad = GetCamStatus();
+        var faultsAfterBad = camAfterBad.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.True(faultsAfterBad.Contains("bad") || faultsAfterBad.Contains("garbage"));
+
+        // 通过 TCP 消费 bad 故障
+        var tcpPort = camAfterBad.GetProperty("port").GetInt32();
+        using (var tcpClient = new System.Net.Sockets.TcpClient())
+        {
+            await tcpClient.ConnectAsync("127.0.0.1", tcpPort);
+            await tcpClient.GetStream().WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+                "{\"cmd\":\"read\",\"id\":1,\"payload\":{\"source\":\"Data.LastCode\"}}\n"));
+            var buffer = new byte[1024];
+            var bytesRead = await tcpClient.GetStream().ReadAsync(buffer);
+            Assert.True(bytesRead > 0);
+        }
+
+        // 消费后不再残留
+        var camAfterBadConsume = GetCamStatus();
+        var faultsAfterBadConsume = camAfterBadConsume.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain("bad", faultsAfterBadConsume);
+        Assert.DoesNotContain("garbage", faultsAfterBadConsume);
+
+        // 2. 注入别名 "timeout"
+        var timeoutResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "CAM-01", kind = "timeout" });
+        Assert.Equal(HttpStatusCode.OK, timeoutResp.StatusCode);
+
+        var camAfterTimeout = GetCamStatus();
+        var faultsAfterTimeout = camAfterTimeout.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.True(faultsAfterTimeout.Contains("timeout") || faultsAfterTimeout.Contains("noreply"));
+
+        // 通过 TCP 消费 timeout 故障（连接并发送读指令，因无响应设置超时读取）
+        using (var tcpClient = new System.Net.Sockets.TcpClient())
+        {
+            await tcpClient.ConnectAsync("127.0.0.1", tcpPort);
+            await tcpClient.GetStream().WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+                "{\"cmd\":\"read\",\"id\":2,\"payload\":{\"source\":\"Data.LastCode\"}}\n"));
+            var buffer = new byte[1024];
+            using var readCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+            try
+            {
+                var timeoutBytesRead = await tcpClient.GetStream().ReadAsync(buffer, readCts.Token);
+                _ = timeoutBytesRead;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                // 超时属预期行为（设备注入了 noreply，不予应答）
+            }
+        }
+
+        // 消费后不再残留
+        var camAfterTimeoutConsume = GetCamStatus();
+        var faultsAfterTimeoutConsume = camAfterTimeoutConsume.GetProperty("injectedFaults")
+            .EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain("timeout", faultsAfterTimeoutConsume);
+        Assert.DoesNotContain("noreply", faultsAfterTimeoutConsume);
+    }
+
+    [Fact]
+    public void Program_ResolveConfigPath_跳过HttpPort参数值且不被误认为配置文件()
+    {
+        var result = Program.ResolveConfigPath(["--http-port", "15001"]);
+        Assert.DoesNotContain("15001", result);
+        Assert.True(result.EndsWith("simulation.json", StringComparison.OrdinalIgnoreCase) ||
+                    result.EndsWith("simulation.sample.json", StringComparison.OrdinalIgnoreCase));
+
+        var explicitConfig = Program.ResolveConfigPath(["--config", "my-config.json", "--http-port", "15001"]);
+        Assert.EndsWith("my-config.json", explicitConfig, StringComparison.OrdinalIgnoreCase);
+
+        var mixedOrder = Program.ResolveConfigPath(["--http-port", "15001", "--config", "my-config.json"]);
+        Assert.EndsWith("my-config.json", mixedOrder, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task 进程启动_仅指定HttpPort且默认配置存在_可正常启动并响应HTTP请求()
+    {
+        var dllPath = typeof(SimulationHost).Assembly.Location;
+        var freePort = FindFreePort();
+
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = $"\"{dllPath}\" --http-port {freePort} --headless",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+
+        using var process = System.Diagnostics.Process.Start(psi);
+        Assert.NotNull(process);
+
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var started = false;
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(300);
+                if (process.HasExited)
+                {
+                    var stdout = await process.StandardOutput.ReadToEndAsync();
+                    var stderr = await process.StandardError.ReadToEndAsync();
+                    Assert.Fail($"进程提前退出，退出码: {process.ExitCode}\nOut: {stdout}\nErr: {stderr}");
+                }
+
+                try
+                {
+                    var resp = await client.GetAsync($"http://127.0.0.1:{freePort}/api/sim/status");
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        started = true;
+                        break;
+                    }
+                }
+                catch
+                {
+                    // 尚未就绪，继续等待重试
+                }
+            }
+
+            Assert.True(started, "模拟器宿主进程在指定 --http-port 下应成功启动并提供 HTTP 服务");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
     }
 }

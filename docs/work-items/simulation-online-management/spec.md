@@ -1,7 +1,7 @@
 ---
 documentId: DPS-WI-SIMULATION-ONLINE-MANAGEMENT
 title: 虚拟设备在线管理、安全控制与仿真保真度加固
-version: 1.1.0
+version: 1.2.0
 status: Implemented
 canonical: false
 ---
@@ -63,6 +63,32 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 1. 一次性 TCP 故障（`garbage` / `duplicate` / `split` / `sticky` / `noreply`）注入后不写入持久故障标签集合 `_activeFaults`。
 2. 状态查询在查询时刻合并模拟器当前已武装（已注入未消费）的一次性故障 kind，呈现“待触发”工况；消费或清除后自然消失。
 
+### 2.10 [v1.2.0] 设备时序配置契约保真与未编辑字段留存（P1 修复）
+1. `DeviceEditorDialog.vue` 保留原 `timingProfile` 中全部未编辑字段，通过展开原始对象确保不会由于界面表单未覆盖而意外丢失参数。
+2. 完整映射契约六字段（`publishingIntervalMs`, `samplingIntervalMs`, `pollIntervalMs`, `requestTimeoutMs`, `reconnectMinMs`, `reconnectMaxMs`），将旧拼写 `publishIntervalMs` 修正为规范契约字段 `publishingIntervalMs`。
+3. `DeviceDetailDrawer.vue` 同步对齐六字段时序参数解析与纯中文展示。
+
+### 2.11 [v1.2.0] 生产诊断视窗事实保真与假调试移除（P1/P2 修复）
+1. `DiagnosticsView.vue` 彻底移除未接入真实 Command 链的虚假写入调试模态框与表格入口，防止误导现场操作。
+2. 探针功能语义正名为“刷新诊断”，如实反映快照查询耗时，杜绝将 Server 查询误标为底层硬件握手 RTT。
+3. 点位类型与权限严格从设备 Profile 获取，Modbus 按声明类型展示（未声明安全回退只读），CustomTcp 物理地址正名自 `source`。
+
+### 2.12 [v1.2.0] 恢复操作控制门保护与真实结果汇总结算（P1 修复）
+1. `SimulationHost.ResumeFaultAsync` 收集各设备真实恢复执行结果；若存在设备恢复失败（如底层异常或不存在），返回 400 且明确列出失败明细，不再盲目返回成功。
+2. `OpcUaDeviceSimulator.ResumeAsync` 在 `_controlGate` 保护内原子清除延迟与拉起/恢复 Good 质量，消除排队停止与恢复的竞态条件。
+
+### 2.13 [v1.2.0] 新点位标量类型白名单与严格枚举校验（P1 修复）
+1. 限定新点位支持类型为 13 种基础标量类型（`Boolean`, `SByte`, `Byte`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Int64`, `UInt64`, `Float`, `Double`, `String`, `DateTime`）。
+2. `Enum.IsDefined(declaredType)` 拒绝未定义数字枚举值（如 999）及不支持复杂类型（`Null`, `Guid`, `ByteString` 等），`ConvertAndValidate` 未匹配类型抛出 `NotSupportedException`，返回 400 且拒绝隐式建点。
+
+### 2.14 [v1.2.0] CustomTcp 故障别名归一化与消费后无残留（P2 修复）
+1. `SimulationHost.NormalizeFaultKind` 对 CustomTcp 故障别名（`bad` -> `garbage`, `timeout` -> `noreply`, `latency` -> `delay`）进行归一化处理。
+2. 一次性故障别名不再被持久写入 `_activeFaults`，在消费后自然清除。
+
+### 2.15 [v1.2.0] 命令行参数解析健壮性与自定义 HTTP 端口启动（P2 修复）
+1. `Program.ResolveConfigPath` 识别并跳过 `--http-port` 的数值参数，避免其被误判为配置文件路径；在缺少 `simulation.json` 时自动平滑回退到自带的 `simulation.sample.json`。
+2. 补充自定义端口进程启动自动化测试。
+
 ## 3. 非目标 (Non-Goals)
 - 本 Work Item 不改变 `Domec.DPS.Domain` 的任何业务逻辑。
 - 本 Work Item 不将模拟器代码打包入生产环境镜像（符合 AGENTS.md 规则 7）。
@@ -73,4 +99,5 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 3. `Run-DeviceSimulationSmoke.ps1` 在独立随机端口下端到端执行通过且验证退出码为 0。
 4. 依据 AGENTS.md 规则 4，完成本工作项适用层级规范验证（`-Profile Full`），生成完整 evidence。
 5. [v1.1.0] 设值与并发重启循环无 500 / 无未声明点位误建；新点位无 `dataType` 或非法 `dataType`（含 `Variant`）返回 400；已声明点位不带 `dataType` 设值成功；停机态设值返回 400“模拟器尚未启动”；一次性故障注入后状态查询呈现待触发、消费后消失。
+6. [v1.2.0] 设备时序配置契约字段完整保留与准确映射；诊断页面无虚假调试写入入口且文案严格保真；恢复操作在控制门内原子执行且按真实结果汇总；新点位严格拒绝非法类型（999/Null/Guid/ByteString）；CustomTcp 故障别名消费后不残留；`Program` 支持独立 `--http-port` 正常启动。
 

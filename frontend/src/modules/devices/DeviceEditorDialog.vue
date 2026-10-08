@@ -43,9 +43,14 @@ const bindingMode = ref<'visual' | 'json'>('visual')
 const visualPoints = ref<Array<{ key: string; address: string; dataType: string; accessMode: string }>>([])
 
 // Tab 3: 采集与时序参数
-const publishIntervalMs = ref(100)
+const publishingIntervalMs = ref(100)
 const samplingIntervalMs = ref(50)
+const pollIntervalMs = ref<number | null>(null)
+const requestTimeoutMs = ref<number | null>(null)
+const reconnectMinMs = ref<number | null>(null)
+const reconnectMaxMs = ref<number | null>(null)
 const queueSize = ref(10)
+const rawTimingObject = ref<Record<string, unknown>>({})
 
 const validationError = ref<string | null>(null)
 
@@ -102,6 +107,66 @@ function parseBindingToVisual(jsonStr: string): void {
   } catch {
     visualPoints.value = []
   }
+}
+
+function applyTimingProfile(rawTiming: unknown): void {
+  rawTimingJson.value = rawTiming
+    ? typeof rawTiming === 'string'
+      ? rawTiming
+      : JSON.stringify(rawTiming, null, 2)
+    : null
+
+  if (rawTimingJson.value) {
+    try {
+      const tObj = JSON.parse(rawTimingJson.value) as Record<string, unknown>
+      rawTimingObject.value = { ...tObj }
+      publishingIntervalMs.value =
+        Number(
+          tObj.publishingIntervalMs ??
+            tObj.PublishingIntervalMs ??
+            tObj.publishIntervalMs ??
+            tObj.PublishIntervalMs,
+        ) || 100
+      samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
+      pollIntervalMs.value =
+        tObj.pollIntervalMs !== undefined && tObj.pollIntervalMs !== null
+          ? Number(tObj.pollIntervalMs)
+          : tObj.PollIntervalMs !== undefined && tObj.PollIntervalMs !== null
+            ? Number(tObj.PollIntervalMs)
+            : null
+      requestTimeoutMs.value =
+        tObj.requestTimeoutMs !== undefined && tObj.requestTimeoutMs !== null
+          ? Number(tObj.requestTimeoutMs)
+          : tObj.RequestTimeoutMs !== undefined && tObj.RequestTimeoutMs !== null
+            ? Number(tObj.RequestTimeoutMs)
+            : null
+      reconnectMinMs.value =
+        tObj.reconnectMinMs !== undefined && tObj.reconnectMinMs !== null
+          ? Number(tObj.reconnectMinMs)
+          : tObj.ReconnectMinMs !== undefined && tObj.ReconnectMinMs !== null
+            ? Number(tObj.ReconnectMinMs)
+            : null
+      reconnectMaxMs.value =
+        tObj.reconnectMaxMs !== undefined && tObj.reconnectMaxMs !== null
+          ? Number(tObj.reconnectMaxMs)
+          : tObj.ReconnectMaxMs !== undefined && tObj.ReconnectMaxMs !== null
+            ? Number(tObj.ReconnectMaxMs)
+            : null
+      queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
+      return
+    } catch {
+      // 忽略解析错误
+    }
+  }
+
+  rawTimingObject.value = {}
+  publishingIntervalMs.value = 100
+  samplingIntervalMs.value = 50
+  pollIntervalMs.value = null
+  requestTimeoutMs.value = null
+  reconnectMinMs.value = null
+  reconnectMaxMs.value = null
+  queueSize.value = 10
 }
 
 watch(
@@ -169,28 +234,7 @@ watch(
           : JSON.stringify(props.device.bindingProfile, null, 2)
       parseBindingToVisual(rawBindingJson.value)
 
-      rawTimingJson.value = props.device.timingProfile
-        ? typeof props.device.timingProfile === 'string'
-          ? props.device.timingProfile
-          : JSON.stringify(props.device.timingProfile, null, 2)
-        : null
-
-      if (rawTimingJson.value) {
-        try {
-          const tObj = JSON.parse(rawTimingJson.value) as Record<string, number>
-          publishIntervalMs.value = Number(tObj.publishIntervalMs ?? tObj.PublishIntervalMs) || 100
-          samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
-          queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
-        } catch {
-          publishIntervalMs.value = 100
-          samplingIntervalMs.value = 50
-          queueSize.value = 10
-        }
-      } else {
-        publishIntervalMs.value = 100
-        samplingIntervalMs.value = 50
-        queueSize.value = 10
-      }
+      applyTimingProfile(props.device.timingProfile)
     } else {
       deviceId.value = ''
       name.value = ''
@@ -206,10 +250,7 @@ watch(
       extraConnectionOptions.value = {}
       rawBindingJson.value = props.profiles[0]?.defaultBindingProfileJson ?? '{}'
       parseBindingToVisual(rawBindingJson.value)
-      rawTimingJson.value = props.profiles[0]?.defaultTimingProfileJson ?? null
-      publishIntervalMs.value = 100
-      samplingIntervalMs.value = 50
-      queueSize.value = 10
+      applyTimingProfile(props.profiles[0]?.defaultTimingProfileJson ?? null)
     }
   },
   { immediate: true },
@@ -243,17 +284,7 @@ function onProfileChange(): void {
   }
   rawBindingJson.value = prof.defaultBindingProfileJson
   parseBindingToVisual(rawBindingJson.value)
-  rawTimingJson.value = prof.defaultTimingProfileJson
-  if (rawTimingJson.value) {
-    try {
-      const tObj = JSON.parse(rawTimingJson.value) as Record<string, number>
-      publishIntervalMs.value = Number(tObj.publishIntervalMs ?? tObj.PublishIntervalMs) || 100
-      samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
-      queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
-    } catch {
-      // 忽略
-    }
-  }
+  applyTimingProfile(prof.defaultTimingProfileJson)
 }
 
 // 地址与终结点同步建议
@@ -363,10 +394,25 @@ function handleSave(): void {
   }
 
   const timingObj: Record<string, unknown> = {
-    publishIntervalMs: publishIntervalMs.value,
+    ...rawTimingObject.value,
+    publishingIntervalMs: publishingIntervalMs.value,
     samplingIntervalMs: samplingIntervalMs.value,
     queueSize: queueSize.value,
   }
+  if (pollIntervalMs.value !== null && !isNaN(pollIntervalMs.value)) {
+    timingObj.pollIntervalMs = pollIntervalMs.value
+  }
+  if (requestTimeoutMs.value !== null && !isNaN(requestTimeoutMs.value)) {
+    timingObj.requestTimeoutMs = requestTimeoutMs.value
+  }
+  if (reconnectMinMs.value !== null && !isNaN(reconnectMinMs.value)) {
+    timingObj.reconnectMinMs = reconnectMinMs.value
+  }
+  if (reconnectMaxMs.value !== null && !isNaN(reconnectMaxMs.value)) {
+    timingObj.reconnectMaxMs = reconnectMaxMs.value
+  }
+  delete timingObj.publishIntervalMs
+  delete timingObj.PublishIntervalMs
 
   const payload: DeviceLedgerSavePayload = {
     deviceId: trimmedId,
@@ -618,7 +664,7 @@ function handleSave(): void {
               <label for="publishInterval">数据发布周期 (毫秒)</label>
               <input
                 id="publishInterval"
-                v-model.number="publishIntervalMs"
+                v-model.number="publishingIntervalMs"
                 type="number"
                 class="dps-input"
                 min="10"
@@ -638,6 +684,62 @@ function handleSave(): void {
                 max="10000"
               />
               <small class="form-tip">底层驱动从物理硬件读取点位状态的扫描周期。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="pollInterval">设备轮询周期 (毫秒)</label>
+              <input
+                id="pollInterval"
+                v-model.number="pollIntervalMs"
+                type="number"
+                class="dps-input"
+                min="10"
+                max="60000"
+                placeholder="留空使用协议默认"
+              />
+              <small class="form-tip">轮询拉取协议的主动扫描周期（如 Modbus）。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="requestTimeout">通信请求超时 (毫秒)</label>
+              <input
+                id="requestTimeout"
+                v-model.number="requestTimeoutMs"
+                type="number"
+                class="dps-input"
+                min="50"
+                max="120000"
+                placeholder="留空使用协议默认"
+              />
+              <small class="form-tip">底层单次读写请求超时限制。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="reconnectMin">重连最小退避 (毫秒)</label>
+              <input
+                id="reconnectMin"
+                v-model.number="reconnectMinMs"
+                type="number"
+                class="dps-input"
+                min="10"
+                max="60000"
+                placeholder="留空使用协议默认"
+              />
+              <small class="form-tip">网络断开后初次重连的退避基准。</small>
+            </div>
+
+            <div class="form-item">
+              <label for="reconnectMax">重连最大退避 (毫秒)</label>
+              <input
+                id="reconnectMax"
+                v-model.number="reconnectMaxMs"
+                type="number"
+                class="dps-input"
+                min="50"
+                max="300000"
+                placeholder="留空使用协议默认"
+              />
+              <small class="form-tip">退避重试的最大时间上限。</small>
             </div>
 
             <div class="form-item">

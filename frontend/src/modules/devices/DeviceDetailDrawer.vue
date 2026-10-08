@@ -82,8 +82,17 @@ const parsedTiming = computed(() => {
         : props.device.timingProfile
     ) as Record<string, unknown>
     return {
-      publishIntervalMs: raw.publishIntervalMs ?? raw.PublishIntervalMs ?? '—',
+      publishingIntervalMs:
+        raw.publishingIntervalMs ??
+        raw.PublishingIntervalMs ??
+        raw.publishIntervalMs ??
+        raw.PublishIntervalMs ??
+        '—',
       samplingIntervalMs: raw.samplingIntervalMs ?? raw.SamplingIntervalMs ?? '—',
+      pollIntervalMs: raw.pollIntervalMs ?? raw.PollIntervalMs ?? '—',
+      requestTimeoutMs: raw.requestTimeoutMs ?? raw.RequestTimeoutMs ?? '—',
+      reconnectMinMs: raw.reconnectMinMs ?? raw.ReconnectMinMs ?? '—',
+      reconnectMaxMs: raw.reconnectMaxMs ?? raw.ReconnectMaxMs ?? '—',
       queueSize: raw.queueSize ?? raw.QueueSize ?? '—',
     }
   } catch {
@@ -290,11 +299,27 @@ function formatProtocol(p: string): string {
           <div class="info-grid">
             <div class="info-item">
               <span class="info-label">数据发布周期</span>
-              <span class="info-val mono">{{ parsedTiming.publishIntervalMs }} ms</span>
+              <span class="info-val mono">{{ parsedTiming.publishingIntervalMs }} ms</span>
             </div>
             <div class="info-item">
               <span class="info-label">数据采样周期</span>
               <span class="info-val mono">{{ parsedTiming.samplingIntervalMs }} ms</span>
+            </div>
+            <div v-if="parsedTiming.pollIntervalMs !== '—'" class="info-item">
+              <span class="info-label">设备轮询周期</span>
+              <span class="info-val mono">{{ parsedTiming.pollIntervalMs }} ms</span>
+            </div>
+            <div v-if="parsedTiming.requestTimeoutMs !== '—'" class="info-item">
+              <span class="info-label">通信请求超时</span>
+              <span class="info-val mono">{{ parsedTiming.requestTimeoutMs }} ms</span>
+            </div>
+            <div v-if="parsedTiming.reconnectMinMs !== '—'" class="info-item">
+              <span class="info-label">重连最小退避</span>
+              <span class="info-val mono">{{ parsedTiming.reconnectMinMs }} ms</span>
+            </div>
+            <div v-if="parsedTiming.reconnectMaxMs !== '—'" class="info-item">
+              <span class="info-label">重连最大退避</span>
+              <span class="info-val mono">{{ parsedTiming.reconnectMaxMs }} ms</span>
             </div>
             <div class="info-item">
               <span class="info-label">通知队列深度</span>

@@ -165,13 +165,57 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         }
     }
 
+    private static readonly HashSet<BuiltInType> SupportedNewVariableTypes =
+    [
+        BuiltInType.Boolean,
+        BuiltInType.SByte,
+        BuiltInType.Byte,
+        BuiltInType.Int16,
+        BuiltInType.UInt16,
+        BuiltInType.Int32,
+        BuiltInType.UInt32,
+        BuiltInType.Int64,
+        BuiltInType.UInt64,
+        BuiltInType.Float,
+        BuiltInType.Double,
+        BuiltInType.String,
+        BuiltInType.DateTime,
+    ];
+
+    private void InjectQualityForAllCore(OpcUaQualityMode mode)
+    {
+        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+    }
+
     /// <summary>质量注入（全部变量）。</summary>
     public void InjectQualityForAll(OpcUaQualityMode mode)
     {
         _controlGate.Wait();
         try
         {
-            (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+            InjectQualityForAllCore(mode);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    /// <summary>恢复设备正常工况：在控制门内原子清除延迟、恢复 Good 质量；若当前处于停止状态则重新启动拉起。</summary>
+    public async Task ResumeAsync()
+    {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            ClearDelay();
+            if (_instance is null)
+            {
+                await StartCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                InjectQualityForAllCore(OpcUaQualityMode.Good);
+            }
         }
         finally
         {
@@ -181,7 +225,7 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
     /// <summary>
     /// 控制台/HTTP 在线设值（原子于重启）：在控制门内完成点位存在性检查、类型换算与写入。
-    /// 已声明点位按节点类型强校验；新点位必须携带可解析的明确数据类型，否则拒绝。
+    /// 已声明点位按节点类型强校验；新点位必须携带可解析且受支持的数据类型，否则拒绝。
     /// </summary>
     public async Task<(bool Success, string Message)> TrySetVariableAsync(string path, string rawValue, string? explicitDataType)
     {
@@ -199,14 +243,22 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
             if (string.IsNullOrWhiteSpace(explicitDataType) ||
                 !Enum.TryParse(explicitDataType, ignoreCase: true, out BuiltInType declaredType) ||
-                declaredType == BuiltInType.Variant)
+                !Enum.IsDefined(declaredType) ||
+                !SupportedNewVariableTypes.Contains(declaredType))
             {
-                return (false, $"新点位 {path} 须指定明确有效的数据类型（如 Int32/Double/Boolean/String）");
+                return (false, $"新点位 {path} 须指定明确有效的数据类型（如 Int32/Double/Boolean/String 等），不支持: {explicitDataType}");
             }
 
-            var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
-            manager.EnsureVariable(path, converted, declaredType);
-            return (true, string.Empty);
+            try
+            {
+                var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
+                manager.EnsureVariable(path, converted, declaredType);
+                return (true, string.Empty);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException or NotSupportedException)
+            {
+                return (false, $"点位 {path} 赋值 '{rawValue}' 无法按类型 {declaredType} 解析：{ex.Message}");
+            }
         }
         finally
         {
@@ -934,7 +986,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                         _ => throw new FormatException($"值 '{value}' 无法转换为 DateTime"),
                     };
                 default:
-                    return value;
+                    throw new NotSupportedException($"不支持的数据类型 {targetType}");
             }
         }
         catch (Exception ex) when (ex is not FormatException)

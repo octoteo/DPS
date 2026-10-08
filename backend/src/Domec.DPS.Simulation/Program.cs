@@ -106,22 +106,43 @@ internal static class Program
         }
     }
 
-    private static string ResolveConfigPath(string[] args)
+    internal static string ResolveConfigPath(string[] args)
     {
-        for (var index = 0; index < args.Length - 1; index++)
+        for (var index = 0; index < args.Length; index++)
         {
-            if (args[index].Equals("--config", StringComparison.OrdinalIgnoreCase))
+            var arg = args[index];
+            if (arg.Equals("--config", StringComparison.OrdinalIgnoreCase))
             {
-                return Path.GetFullPath(args[index + 1]);
+                if (index + 1 < args.Length)
+                {
+                    return Path.GetFullPath(args[index + 1]);
+                }
+            }
+            else if (arg.Equals("--http-port", StringComparison.OrdinalIgnoreCase))
+            {
+                // 跳过 --http-port 后的端口值参数，避免被误判为位置配置路径
+                index++;
+            }
+            else if (arg.StartsWith('-'))
+            {
+                // 跳过其他选项/标志
+                continue;
+            }
+            else
+            {
+                // 真正的非选项位置参数（Start-Process ArgumentList 场景）
+                return Path.GetFullPath(arg);
             }
         }
-        // 允许第一个位置参数直接作为配置路径（Start-Process ArgumentList 场景）。
-        var positional = args.FirstOrDefault(arg => !arg.StartsWith('-'));
-        if (positional is not null)
+
+        var defaultPath = Path.Combine(AppContext.BaseDirectory, SimulationConfiguration.DefaultFileName);
+        if (File.Exists(defaultPath))
         {
-            return Path.GetFullPath(positional);
+            return defaultPath;
         }
-        return Path.Combine(AppContext.BaseDirectory, SimulationConfiguration.DefaultFileName);
+
+        var samplePath = Path.Combine(AppContext.BaseDirectory, "simulation.sample.json");
+        return File.Exists(samplePath) ? samplePath : defaultPath;
     }
 
     private static int ResolveHttpPort(string[] args)

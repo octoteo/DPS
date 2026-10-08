@@ -444,6 +444,34 @@ public sealed class SimulationHost : IAsyncDisposable
         }
     }
 
+    private static string NormalizeFaultKind(object simulator, string kind)
+    {
+        var lower = kind.ToLowerInvariant();
+        return simulator switch
+        {
+            CustomTcpDeviceSimulator => lower switch
+            {
+                "bad" => "garbage",
+                "timeout" => "noreply",
+                "latency" => "delay",
+                _ => lower,
+            },
+            ModbusSlaveSimulator => lower switch
+            {
+                "bad" => "exception",
+                "timeout" => "silent",
+                "latency" => "delay",
+                _ => lower,
+            },
+            OpcUaDeviceSimulator => lower switch
+            {
+                "latency" => "delay",
+                _ => lower,
+            },
+            _ => lower,
+        };
+    }
+
     public async Task<(bool Success, string Message)> InjectFaultAsync(string deviceSpec, string kind, string? parameter)
     {
         var devices = ResolveDevices(deviceSpec);
@@ -452,15 +480,15 @@ public sealed class SimulationHost : IAsyncDisposable
             return (false, $"未找到设备：{deviceSpec}");
         }
 
-        var normalizedKind = kind.ToLowerInvariant();
         var successCount = 0;
         foreach (var device in devices)
         {
+            var normalizedKind = NormalizeFaultKind(device.Simulator, kind);
             try
             {
                 await InjectFaultAsync(device, normalizedKind, parameter).ConfigureAwait(false);
                 var faultDesc = parameter is not null ? $"{normalizedKind}={parameter}" : normalizedKind;
-                // 一次性 TCP 故障（垃圾帧/重复/分包/粘包/不应答）注入后至多影响下一个请求，
+                // 一次性 TCP 故障（垃圾帧/重复/分包/粘包/不应答）与瞬时断线注入后至多影响下一个请求，
                 // 不代表持续工况，不得写入持久故障标签（查询时刻由模拟器合并"待触发"状态）。
                 if (normalizedKind is not ("disconnect" or "garbage" or "duplicate" or "split" or "sticky" or "noreply"))
                 {
@@ -490,7 +518,7 @@ public sealed class SimulationHost : IAsyncDisposable
             }
         }
 
-        var message = successCount > 0 ? $"已成功向 {successCount} 台设备注入故障 {normalizedKind}" : $"设备不支持故障 {normalizedKind}";
+        var message = successCount > 0 ? $"已成功向 {successCount} 台设备注入故障 {kind}" : $"设备不支持故障 {kind}";
         return (successCount > 0, message);
     }
 
@@ -626,6 +654,9 @@ public sealed class SimulationHost : IAsyncDisposable
             return (false, $"未找到设备：{deviceSpec}");
         }
 
+        var failedDevices = new List<(string DeviceId, string Error)>();
+        var succeededCount = 0;
+
         foreach (var device in devices)
         {
             try
@@ -641,29 +672,31 @@ public sealed class SimulationHost : IAsyncDisposable
                         break;
 
                     case OpcUaDeviceSimulator opcua:
-                        opcua.ClearDelay();
-                        if (!opcua.IsRunning)
-                        {
-                            await opcua.RestartAsync().ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            opcua.InjectQualityForAll(OpcUaQualityMode.Good);
-                        }
+                        await opcua.ResumeAsync().ConfigureAwait(false);
                         break;
                 }
+
+                _activeFaults.TryRemove(device.Id, out _);
+                succeededCount++;
             }
             catch (Exception exception) when (exception is InvalidOperationException or FormatException or NotSupportedException)
             {
-                // 单设备恢复失败（如与并发重启竞态）不阻断其余设备恢复。
+                // 单设备恢复失败不阻断其余设备恢复，但如实收集以准确反馈真实结果
                 SimulationLog.FaultInjectionFailed(_logger, device.Id, "resume", exception.Message);
-                continue;
+                failedDevices.Add((device.Id, exception.Message));
             }
-
-            _activeFaults.TryRemove(device.Id, out _);
         }
 
-        return (true, $"已恢复 {devices.Count} 台设备正常状态");
+        if (failedDevices.Count > 0)
+        {
+            var detail = string.Join("; ", failedDevices.Select(f => $"{f.DeviceId}: {f.Error}"));
+            var msg = succeededCount == 0
+                ? $"恢复失败：{detail}"
+                : $"部分设备恢复失败（成功 {succeededCount}，失败 {failedDevices.Count}）：{detail}";
+            return (false, msg);
+        }
+
+        return (true, $"已恢复 {succeededCount} 台设备正常状态");
     }
 
     private void ExecuteRestart(string[] parts)
