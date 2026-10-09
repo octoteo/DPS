@@ -118,4 +118,34 @@ public sealed class CustomTcpDeviceSimulatorTests
         var recovered = ParseFrame(await SimulationTestKit.SendLineAndReceiveAsync(client, ReadFrame("Data.Unit", id: 10)));
         Assert.Equal("kg", recovered.GetProperty("payload").GetProperty("value").GetString());
     }
+
+    [Fact]
+    public async Task 停机_延迟处理中的写或控制命令立即取消_不污染停机状态()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "SCALE-T03",
+            Preset = CustomTcpPreset.Scale,
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 注入 400ms 延迟
+        simulator.InjectReplyDelay(TimeSpan.FromMilliseconds(400));
+
+        // 异步发送写入点位请求（例如设置重量为 99.0）
+        _ = SimulationTestKit.SendLineAndReceiveAsync(client, WriteFrame("Data.Weight", "99.0"));
+
+        // 50ms 后设备停机
+        await Task.Delay(50);
+        simulator.Stop();
+        Assert.False(simulator.IsRunning);
+
+        // 等待超过延迟周期
+        await Task.Delay(500);
+
+        // 验证：点位值依然为 25.0（Scale 默认目标值），绝未在停机后被修改为 99.0
+        Assert.NotEqual(99.0, Convert.ToDouble(simulator.GetPointValue("Data.Weight"), System.Globalization.CultureInfo.InvariantCulture));
+    }
 }
+

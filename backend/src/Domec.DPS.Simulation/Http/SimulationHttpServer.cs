@@ -198,8 +198,15 @@ public sealed class SimulationHttpServer : IAsyncDisposable
                     return;
                 }
 
-                var (success, message) = await _host.InjectFaultAsync(payload.DeviceId, kind, payload.EffectiveParameter).ConfigureAwait(false);
-                await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, ok = success, message }).ConfigureAwait(false);
+                try
+                {
+                    var (success, message) = await _host.InjectFaultAsync(payload.DeviceId, kind, payload.EffectiveParameter).ConfigureAwait(false);
+                    await WriteJsonResponseAsync(response, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest, new { success, ok = success, message, error = success ? null : message }).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is ArgumentException or OverflowException or FormatException)
+                {
+                    await WriteJsonResponseAsync(response, HttpStatusCode.BadRequest, new { success = false, ok = false, error = $"故障参数无效或超出范围: {ex.Message}" }).ConfigureAwait(false);
+                }
                 return;
             }
 
@@ -515,6 +522,8 @@ public sealed class SimulationHttpServer : IAsyncDisposable
             const badge = isFault 
               ? '<span class="badge badge-err">故障 (' + d.injectedFaults.join(',') + ')</span>'
               : (isRunning ? '<span class="badge badge-ok">运行中</span>' : '<span class="badge badge-warn">已停机</span>');
+            const isOpcUa = d.type === 'OpcUa';
+            const restartBtn = isOpcUa ? `<button onclick="postAct('/api/sim/restart', {deviceId:'${d.id}'})">🔄 重启</button>` : '';
             return `
               <div class="card">
                 <div class="card-head">
@@ -527,7 +536,7 @@ public sealed class SimulationHttpServer : IAsyncDisposable
                   <button onclick="postAct('/api/sim/fault', {deviceId:'${d.id}', kind:'delay', parameter:'2000'})">⏱ 延迟2s</button>
                   <button class="danger" onclick="postAct('/api/sim/fault', {deviceId:'${d.id}', kind:'stop'})">🛑 停机</button>
                   <button class="primary" onclick="postAct('/api/sim/resume', {deviceId:'${d.id}'})">✔ 恢复</button>
-                  <button onclick="postAct('/api/sim/restart', {deviceId:'${d.id}'})">🔄 重启</button>
+                  ${restartBtn}
                 </div>
               </div>
             `;
@@ -543,8 +552,12 @@ public sealed class SimulationHttpServer : IAsyncDisposable
               headers: {'Content-Type': 'application/json'},
               body: JSON.stringify(payload)
             });
-            if(!res.ok) throw new Error('HTTP ' + res.status);
-            toast.innerText = '操作成功完成！';
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false || data.ok === false) {
+              const msg = data.error || data.message || ('HTTP ' + res.status);
+              throw new Error(msg);
+            }
+            toast.innerText = data.message || '操作成功完成！';
             setTimeout(() => { toast.innerText = ''; }, 3000);
             await loadStatus();
           } catch(e) {

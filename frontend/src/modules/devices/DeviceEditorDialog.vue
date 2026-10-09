@@ -43,13 +43,13 @@ const bindingMode = ref<'visual' | 'json'>('visual')
 const visualPoints = ref<Array<{ key: string; address: string; dataType: string; accessMode: string }>>([])
 
 // Tab 3: 采集与时序参数
-const publishingIntervalMs = ref(100)
-const samplingIntervalMs = ref(50)
+const publishingIntervalMs = ref<number | null>(null)
+const samplingIntervalMs = ref<number | null>(null)
 const pollIntervalMs = ref<number | null>(null)
 const requestTimeoutMs = ref<number | null>(null)
 const reconnectMinMs = ref<number | null>(null)
 const reconnectMaxMs = ref<number | null>(null)
-const queueSize = ref(10)
+const queueSize = ref<number | null>(10)
 const rawTimingObject = ref<Record<string, unknown>>({})
 
 const validationError = ref<string | null>(null)
@@ -86,6 +86,46 @@ function safeString(val: unknown, fallback = '—'): string {
   return fallback
 }
 
+const KNOWN_POINT_METAS: Record<string, { dataType: string; accessMode: string }> = {
+  'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Stable': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Data.LastCode': { dataType: 'String', accessMode: 'ReadOnly' },
+  'Data.LastReadTime': { dataType: 'DateTime', accessMode: 'ReadOnly' },
+  'Data.Weight': { dataType: 'Double', accessMode: 'ReadOnly' },
+  'Data.Unit': { dataType: 'String', accessMode: 'ReadOnly' },
+  Speed: { dataType: 'Double', accessMode: 'ReadOnly' },
+  'Request.Seq': { dataType: 'UInt32', accessMode: 'ReadWrite' },
+  'Response.AcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+  'Response.RejectedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+  'Execution.DoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+  'Position.X': { dataType: 'Double', accessMode: 'ReadOnly' },
+  'Position.Y': { dataType: 'Double', accessMode: 'ReadOnly' },
+  'Position.Z': { dataType: 'Double', accessMode: 'ReadOnly' },
+  'Position.R': { dataType: 'Double', accessMode: 'ReadOnly' },
+}
+
+function inferFallbackPointMeta(key: string): { dataType: string; accessMode: string } {
+  if (KNOWN_POINT_METAS[key]) {
+    return KNOWN_POINT_METAS[key]
+  }
+  if (key.startsWith('Status.') || key.startsWith('Is') || key.startsWith('Has')) {
+    return { dataType: 'Boolean', accessMode: 'ReadOnly' }
+  }
+  if (key.startsWith('Inspection.')) {
+    return { dataType: 'UInt32', accessMode: 'ReadOnly' }
+  }
+  if (key.startsWith('Response.') || key.startsWith('Command.') || key.startsWith('Request.')) {
+    return { dataType: 'UInt32', accessMode: 'ReadWrite' }
+  }
+  if (key.startsWith('Data.')) {
+    return { dataType: 'String', accessMode: 'ReadOnly' }
+  }
+  return { dataType: 'UInt16', accessMode: 'ReadWrite' }
+}
+
 function parseBindingToVisual(jsonStr: string): void {
   try {
     const obj = JSON.parse(jsonStr) as Record<string, unknown>
@@ -95,13 +135,14 @@ function parseBindingToVisual(jsonStr: string): void {
     >
     visualPoints.value = Object.entries(pts).map(([k, v]) => {
       const node = v.nodeId ?? v.address ?? v.sourceKey
-      const dType = v.dataType ?? v.type
-      const mode = v.accessMode ?? v.AccessMode
+      const fallback = inferFallbackPointMeta(k)
+      const dType = v.dataType ?? v.type ?? fallback.dataType
+      const mode = v.accessMode ?? v.AccessMode ?? fallback.accessMode
       return {
         key: k,
         address: safeString(node),
-        dataType: safeString(dType, 'UInt16'),
-        accessMode: safeString(mode, 'ReadWrite'),
+        dataType: safeString(dType, fallback.dataType),
+        accessMode: safeString(mode, fallback.accessMode),
       }
     })
   } catch {
@@ -120,14 +161,14 @@ function applyTimingProfile(rawTiming: unknown): void {
     try {
       const tObj = JSON.parse(rawTimingJson.value) as Record<string, unknown>
       rawTimingObject.value = { ...tObj }
-      publishingIntervalMs.value =
-        Number(
-          tObj.publishingIntervalMs ??
-            tObj.PublishingIntervalMs ??
-            tObj.publishIntervalMs ??
-            tObj.PublishIntervalMs,
-        ) || 100
-      samplingIntervalMs.value = Number(tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs) || 50
+      const pub =
+        tObj.publishingIntervalMs ??
+        tObj.PublishingIntervalMs ??
+        tObj.publishIntervalMs ??
+        tObj.PublishIntervalMs
+      publishingIntervalMs.value = pub !== undefined && pub !== null ? Number(pub) : null
+      const samp = tObj.samplingIntervalMs ?? tObj.SamplingIntervalMs
+      samplingIntervalMs.value = samp !== undefined && samp !== null ? Number(samp) : null
       pollIntervalMs.value =
         tObj.pollIntervalMs !== undefined && tObj.pollIntervalMs !== null
           ? Number(tObj.pollIntervalMs)
@@ -160,8 +201,8 @@ function applyTimingProfile(rawTiming: unknown): void {
   }
 
   rawTimingObject.value = {}
-  publishingIntervalMs.value = 100
-  samplingIntervalMs.value = 50
+  publishingIntervalMs.value = null
+  samplingIntervalMs.value = null
   pollIntervalMs.value = null
   requestTimeoutMs.value = null
   reconnectMinMs.value = null
@@ -393,26 +434,65 @@ function handleSave(): void {
     return
   }
 
-  const timingObj: Record<string, unknown> = {
-    ...rawTimingObject.value,
-    publishingIntervalMs: publishingIntervalMs.value,
-    samplingIntervalMs: samplingIntervalMs.value,
-    queueSize: queueSize.value,
+  const toNullableInt = (val: unknown): number | null => {
+    if (val === null || val === undefined) return null
+    if (typeof val === 'string' && val.trim() === '') return null
+    const num = Number(val)
+    return isNaN(num) ? null : Math.round(num)
   }
-  if (pollIntervalMs.value !== null && !isNaN(pollIntervalMs.value)) {
-    timingObj.pollIntervalMs = pollIntervalMs.value
+
+  const pubVal = toNullableInt(publishingIntervalMs.value)
+  const sampVal = toNullableInt(samplingIntervalMs.value)
+  const pollVal = toNullableInt(pollIntervalMs.value)
+  const reqVal = toNullableInt(requestTimeoutMs.value)
+  const recMinVal = toNullableInt(reconnectMinMs.value)
+  const recMaxVal = toNullableInt(reconnectMaxMs.value)
+  const qVal = toNullableInt(queueSize.value)
+
+  let timingProfilePayload: Record<string, unknown> | null = null
+
+  // 检查用户是否主动输入了任何有效时序配置
+  const hasUserConfiguredTiming =
+    pubVal !== null ||
+    sampVal !== null ||
+    pollVal !== null ||
+    reqVal !== null ||
+    recMinVal !== null ||
+    recMaxVal !== null
+
+  if (rawTimingJson.value !== null || hasUserConfiguredTiming) {
+    const timingObj: Record<string, unknown> = { ...rawTimingObject.value }
+    delete timingObj.publishIntervalMs
+    delete timingObj.PublishIntervalMs
+    delete timingObj.publishingIntervalMs
+    delete timingObj.PublishingIntervalMs
+    delete timingObj.samplingIntervalMs
+    delete timingObj.SamplingIntervalMs
+    delete timingObj.pollIntervalMs
+    delete timingObj.PollIntervalMs
+    delete timingObj.requestTimeoutMs
+    delete timingObj.RequestTimeoutMs
+    delete timingObj.reconnectMinMs
+    delete timingObj.ReconnectMinMs
+    delete timingObj.reconnectMaxMs
+    delete timingObj.ReconnectMaxMs
+    delete timingObj.queueSize
+    delete timingObj.QueueSize
+
+    if (pubVal !== null) timingObj.publishingIntervalMs = pubVal
+    if (sampVal !== null) timingObj.samplingIntervalMs = sampVal
+    if (pollVal !== null) timingObj.pollIntervalMs = pollVal
+    if (reqVal !== null) timingObj.requestTimeoutMs = reqVal
+    if (recMinVal !== null) timingObj.reconnectMinMs = recMinVal
+    if (recMaxVal !== null) timingObj.reconnectMaxMs = recMaxVal
+    if (qVal !== null) timingObj.queueSize = qVal
+
+    if (Object.keys(timingObj).length > 0) {
+      timingProfilePayload = timingObj
+    } else if (rawTimingJson.value !== null) {
+      timingProfilePayload = {}
+    }
   }
-  if (requestTimeoutMs.value !== null && !isNaN(requestTimeoutMs.value)) {
-    timingObj.requestTimeoutMs = requestTimeoutMs.value
-  }
-  if (reconnectMinMs.value !== null && !isNaN(reconnectMinMs.value)) {
-    timingObj.reconnectMinMs = reconnectMinMs.value
-  }
-  if (reconnectMaxMs.value !== null && !isNaN(reconnectMaxMs.value)) {
-    timingObj.reconnectMaxMs = reconnectMaxMs.value
-  }
-  delete timingObj.publishIntervalMs
-  delete timingObj.PublishIntervalMs
 
   const payload: DeviceLedgerSavePayload = {
     deviceId: trimmedId,
@@ -422,7 +502,7 @@ function handleSave(): void {
     protocol: protocol.value,
     connectionProfile,
     bindingProfile: bindingObj,
-    timingProfile: timingObj,
+    timingProfile: timingProfilePayload,
     enabled: enabled.value,
     criticality: criticality.value,
   }
@@ -669,6 +749,7 @@ function handleSave(): void {
                 class="dps-input"
                 min="10"
                 max="60000"
+                placeholder="留空使用协议默认"
               />
               <small class="form-tip">设备运行时向 DPS 派发最新值的时间间隔。</small>
             </div>
@@ -682,6 +763,7 @@ function handleSave(): void {
                 class="dps-input"
                 min="5"
                 max="10000"
+                placeholder="留空使用协议默认"
               />
               <small class="form-tip">底层驱动从物理硬件读取点位状态的扫描周期。</small>
             </div>

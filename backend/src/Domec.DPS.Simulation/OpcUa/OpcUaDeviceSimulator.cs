@@ -79,6 +79,22 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>复位方法节点标识符。</summary>
     public const string ResetMethodIdentifier = "Command.Reset";
 
+    /// <summary>系统保留节点标识符集合（Object/Method），严禁声明为变量或覆盖其 NodeId。</summary>
+    public static readonly HashSet<string> ReservedNodeIdentifiers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        DeviceObjectIdentifier,
+        ResetMethodIdentifier,
+        "Command.WriteQrResult",
+        "Command.WriteWeightResult",
+        "Command.WriteRoutingResult",
+        "Command.WritePickTask",
+        "Command.WritePlaceTask",
+    };
+
+    /// <summary>判断指定标识符是否为系统保留的 Object 或 Method 节点。</summary>
+    public static bool IsReservedNodeId(string? identifier) =>
+        !string.IsNullOrWhiteSpace(identifier) && ReservedNodeIdentifiers.Contains(identifier.Trim());
+
     private readonly OpcUaDeviceSimulatorOptions _options;
     private readonly ILogger _logger;
     private readonly bool _ownsPkiRoot;
@@ -232,6 +248,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
+            if (IsReservedNodeId(path))
+            {
+                return (false, $"点位 {path} 为系统保留节点（Object/Method），禁止设值或创建为变量");
+            }
+
             var manager = NodeManager ?? throw new InvalidOperationException("模拟器尚未启动");
 
             if (manager.ContainsVariable(path))
@@ -836,6 +857,11 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     {
         lock (Lock)
         {
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
+            {
+                throw new InvalidOperationException($"节点 {identifier} 为系统保留节点（Object/Method），无法作为变量写入。");
+            }
+
             if (!_variables.TryGetValue(identifier, out var variable))
             {
                 throw new InvalidOperationException($"点位 {identifier} 未声明，拒绝自动推断创建；请通过配置声明或携带明确 dataType 创建");
@@ -1010,6 +1036,11 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 return existing;
             }
 
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
+            {
+                throw new InvalidOperationException($"节点 {identifier} 为系统保留节点（Object/Method），无法作为变量挂载。");
+            }
+
             var nodeId = new NodeId(identifier, NamespaceIndex);
             if (PredefinedNodes.TryGetValue(nodeId, out var predefinedNode) && predefinedNode is not BaseDataVariableState)
             {
@@ -1160,18 +1191,23 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     }
 
     /// <summary>解析变量声明：预置（GantryRobot.V1）或配置覆盖初值。</summary>
-    private IReadOnlyList<SimulatedOpcUaVariable> ResolveVariables()
+    private List<SimulatedOpcUaVariable> ResolveVariables()
     {
         var variables = _owner.Options.Variables ?? GantryRobotPreset();
         if (_owner.Options.ValueOverrides is not { Count: > 0 } overrides)
         {
-            return variables;
+            return variables.Where(v => !OpcUaDeviceSimulator.IsReservedNodeId(v.Identifier)).ToList();
         }
 
         var merged = new List<SimulatedOpcUaVariable>(variables.Count + overrides.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var variable in variables)
         {
+            if (OpcUaDeviceSimulator.IsReservedNodeId(variable.Identifier))
+            {
+                continue;
+            }
+
             if (overrides.TryGetValue(variable.Identifier, out var value) && value is not null)
             {
                 var converted = ConvertAndValidate(value, variable.DataType, variable.Identifier);
@@ -1186,6 +1222,12 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
         foreach (var (identifier, value) in overrides)
         {
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
+            {
+                // 系统保留节点（Object/Method）禁止作为变量挂载或覆盖
+                continue;
+            }
+
             if (!seen.Contains(identifier) && value is not null)
             {
                 var builtInType = ResolveBuiltInType(value);

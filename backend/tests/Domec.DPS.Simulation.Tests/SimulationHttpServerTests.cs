@@ -849,4 +849,89 @@ public sealed class SimulationHttpServerTests
             }
         }
     }
+
+    [Fact]
+    public async Task FaultApi_停机设备注入坏质量_返回400且不虚假登记故障标签()
+    {
+        var samplePath = Path.Combine(AppContext.BaseDirectory, "simulation.sample.json");
+        if (!File.Exists(samplePath))
+        {
+            samplePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Domec.DPS.Simulation/simulation.sample.json"));
+        }
+
+        var config = SimulationConfiguration.Load(samplePath);
+        var dynamicDevices = config.Devices.Select(d => d with { Port = FindFreePort() }).ToList();
+        config = config with { Devices = dynamicDevices };
+        var logger = NullLogger.Instance;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var host = await SimulationHost.StartAsync(config, logger, cts.Token);
+
+        var port = FindFreePort();
+        await using var httpServer = new SimulationHttpServer(host, port, logger);
+        await httpServer.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 停机 ROBOT-01
+        var stopResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "stop" }, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, stopResp.StatusCode);
+
+        // 2. 停机状态下尝试注入 bad 故障，应被拒绝并返回 400
+        var badResp = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "ROBOT-01", kind = "bad" }, cts.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, badResp.StatusCode);
+        var badBody = await badResp.Content.ReadFromJsonAsync<JsonElement>(cts.Token);
+        Assert.Contains("停机", badBody.GetProperty("message").GetString());
+
+        // 3. 检查 status，injectedFaults 中绝不包含 bad 虚假标签
+        var statusJson = await client.GetFromJsonAsync<JsonElement>("/api/sim/status", cts.Token);
+        var robot = statusJson.GetProperty("devices").EnumerateArray().First(d => d.GetProperty("id").GetString() == "ROBOT-01");
+        var faults = robot.GetProperty("injectedFaults").EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain("bad", faults);
+    }
+
+    [Fact]
+    public async Task FaultApi_参数溢出与非法格式_返回400而非500()
+    {
+        var samplePath = Path.Combine(AppContext.BaseDirectory, "simulation.sample.json");
+        if (!File.Exists(samplePath))
+        {
+            samplePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Domec.DPS.Simulation/simulation.sample.json"));
+        }
+
+        var config = SimulationConfiguration.Load(samplePath);
+        var dynamicDevices = config.Devices.Select(d => d with { Port = FindFreePort() }).ToList();
+        config = config with { Devices = dynamicDevices };
+        var logger = NullLogger.Instance;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var host = await SimulationHost.StartAsync(config, logger, cts.Token);
+
+        var port = FindFreePort();
+        await using var httpServer = new SimulationHttpServer(host, port, logger);
+        await httpServer.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. Modbus 异常码溢出："100" 溢出 byte 异常码范围或未定义
+        var exceptionOverflow = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "CONVEYOR-01", kind = "exception", parameter = "100" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, exceptionOverflow.StatusCode);
+
+        // 2. 延迟毫秒数溢出："2147483648" 超过 int.MaxValue
+        var delayOverflow = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "ROBOT-01", kind = "delay", parameter = "2147483648" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, delayOverflow.StatusCode);
+
+        // 3. 负数延迟或非数字参数
+        var invalidParam = await client.PostAsJsonAsync(
+            "/api/sim/fault",
+            new { deviceId = "ROBOT-01", kind = "delay", parameter = "not-a-number" },
+            cts.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidParam.StatusCode);
+    }
 }

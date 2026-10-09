@@ -331,12 +331,17 @@ function startPolling(deviceId: string): void {
 
 // 诊断快照手动刷新
 async function refreshDiagnostics(): Promise<void> {
-  if (!selectedDeviceId.value || refreshing.value) return
+  const targetDeviceId = selectedDeviceId.value
+  if (!targetDeviceId || refreshing.value) return
+  const generation = pollGeneration
   refreshing.value = true
   refreshResult.value = null
   const t0 = performance.now()
   try {
-    const res = await services.query.deviceDiagnostics(selectedDeviceId.value, 5)
+    const res = await services.query.deviceDiagnostics(targetDeviceId, 5)
+    if (generation !== pollGeneration || selectedDeviceId.value !== targetDeviceId) {
+      return
+    }
     const durationMs = Math.round((performance.now() - t0) * 10) / 10
     diagnostics.value = res
     refreshResult.value = {
@@ -347,6 +352,9 @@ async function refreshDiagnostics(): Promise<void> {
         : `诊断快照已刷新，当前设备未建立连接，查询耗时 ${String(durationMs)} ms。`,
     }
   } catch (cause) {
+    if (generation !== pollGeneration || selectedDeviceId.value !== targetDeviceId) {
+      return
+    }
     const durationMs = Math.round((performance.now() - t0) * 10) / 10
     refreshResult.value = {
       durationMs,
@@ -354,7 +362,9 @@ async function refreshDiagnostics(): Promise<void> {
       message: cause instanceof Error ? `刷新诊断指标失败: ${cause.message}` : '刷新诊断指标异常。',
     }
   } finally {
-    refreshing.value = false
+    if (generation === pollGeneration && selectedDeviceId.value === targetDeviceId) {
+      refreshing.value = false
+    }
   }
 }
 

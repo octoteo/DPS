@@ -8,7 +8,12 @@ import DataTable from '@/components/DataTable.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
+import type {
+  DeviceLedgerItem,
+  DeviceLedgerPageResponse,
+  DeviceLedgerSavePayload,
+  DeviceProfileTemplate,
+} from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useDeviceHealthStore } from '@/stores/device-health.store'
 import DeviceDetailDrawer from './DeviceDetailDrawer.vue'
@@ -133,52 +138,93 @@ async function loadProfiles(): Promise<void> {
   }
 }
 
+function matchActivationFilter(d: DeviceLedgerItem, filter: string): boolean {
+  if (filter === 'active') {
+    return (
+      d.activeRevision !== null &&
+      d.activeRevision === d.revision &&
+      (!d.activationPhase || d.activationPhase === 'None')
+    )
+  }
+  if (filter === 'pendingDraft') {
+    return d.activeRevision !== null && d.activeRevision !== d.revision
+  }
+  if (filter === 'unactivated') {
+    return d.activeRevision === null
+  }
+  if (filter === 'activating') {
+    return Boolean(d.activationPhase && d.activationPhase !== 'None')
+  }
+  return true
+}
+
+async function fetchAllMatchingDevices(
+  baseParams: Omit<DeviceLedgerPageRequest, 'page' | 'pageSize'>,
+): Promise<DeviceLedgerItem[]> {
+  const firstPage = await services.query.deviceLedger({
+    ...baseParams,
+    page: 1,
+    pageSize: 200,
+  })
+  let allItems = [...firstPage.items]
+  if (firstPage.total > 200) {
+    const totalPages = Math.ceil(firstPage.total / 200)
+    const promises: Promise<DeviceLedgerPageResponse>[] = []
+    for (let p = 2; p <= totalPages; p++) {
+      promises.push(services.query.deviceLedger({ ...baseParams, page: p, pageSize: 200 }))
+    }
+    const restPages = await Promise.all(promises)
+    for (const pageRes of restPages) {
+      allItems = allItems.concat(pageRes.items)
+    }
+  }
+  return allItems
+}
+
 async function load(): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
   error.value = null
   try {
-    const queryParams: DeviceLedgerPageRequest = {
-      page: page.value,
-      pageSize,
+    const baseParams: Omit<DeviceLedgerPageRequest, 'page' | 'pageSize'> = {
       search: search.value,
     }
     if (enabledFilter.value === 'true') {
-      queryParams.enabled = true
+      baseParams.enabled = true
     } else if (enabledFilter.value === 'false') {
-      queryParams.enabled = false
+      baseParams.enabled = false
     }
     if (deviceTypeFilter.value) {
-      queryParams.deviceType = deviceTypeFilter.value
+      baseParams.deviceType = deviceTypeFilter.value
     }
     if (protocolFilter.value) {
-      queryParams.protocol = protocolFilter.value
+      baseParams.protocol = protocolFilter.value
     }
 
-    const result = await services.query.deviceLedger(queryParams)
-    if (generation !== requestGeneration) return
+    if (activationFilter.value) {
+      // 存在配置状态筛选：必须在分页前完成筛选，确保结果和总数精确一致
+      const allItems = await fetchAllMatchingDevices(baseParams)
+      if (generation !== requestGeneration) return
 
-    let items = result.items
-    if (activationFilter.value === 'active') {
-      items = items.filter(
-        (d) =>
-          d.activeRevision !== null &&
-          d.activeRevision === d.revision &&
-          (!d.activationPhase || d.activationPhase === 'None'),
-      )
-    } else if (activationFilter.value === 'pendingDraft') {
-      items = items.filter((d) => d.activeRevision !== null && d.activeRevision !== d.revision)
-    } else if (activationFilter.value === 'unactivated') {
-      items = items.filter((d) => d.activeRevision === null)
-    } else if (activationFilter.value === 'activating') {
-      items = items.filter((d) => Boolean(d.activationPhase && d.activationPhase !== 'None'))
+      const filteredItems = allItems.filter((d) => matchActivationFilter(d, activationFilter.value))
+      total.value = filteredItems.length
+      const start = (page.value - 1) * pageSize
+      rows.value = filteredItems.slice(start, start + pageSize)
+    } else {
+      // 无配置状态筛选：直接按服务端分页
+      const queryParams: DeviceLedgerPageRequest = {
+        ...baseParams,
+        page: page.value,
+        pageSize,
+      }
+      const result = await services.query.deviceLedger(queryParams)
+      if (generation !== requestGeneration) return
+
+      rows.value = result.items
+      total.value = result.total
     }
 
-    rows.value = items
-    total.value = result.total
-    if (result.total > pageSize) {
-      void refreshMetrics()
-    }
+    void refreshMetrics()
   } catch (cause) {
     if (generation !== requestGeneration) return
     error.value = localizeError(cause)
@@ -189,7 +235,7 @@ async function load(): Promise<void> {
 
 async function refreshMetrics(): Promise<void> {
   try {
-    const all = await services.query.deviceLedger({ page: 1, pageSize: 500 })
+    const all = await services.query.deviceLedger({ page: 1, pageSize: 200 })
     globalMetrics.value = {
       enabledCount: all.items.filter((d) => d.enabled).length,
       activeCount: all.items.filter((d) => d.activeRevision !== null).length,

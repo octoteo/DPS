@@ -5,8 +5,10 @@ import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
 import DevicesView from '@/modules/devices/DevicesView.vue'
 import DiagnosticsView from '@/modules/devices/DiagnosticsView.vue'
+import DeviceEditorDialog from '@/modules/devices/DeviceEditorDialog.vue'
 import type {
   DeviceLedgerItem,
+  DeviceLedgerSavePayload,
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
 } from '@/contracts/production'
@@ -229,5 +231,246 @@ describe('Devices Views', () => {
     expect(wrapper.text()).toContain('设备配置详情')
     expect(wrapper.text()).toContain('基础台账主数据')
     expect(wrapper.text()).toContain('物理通信连接参数')
+  })
+
+  it('DeviceEditorDialog: editing name preserves null timingProfile and protocol defaults', async () => {
+    const targetDevice = mockDevices[0] ?? null
+    const wrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: targetDevice, // timingProfile 为 null
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+
+    // 仅修改名称
+    const nameInput = wrapper.find('#name')
+    await nameInput.setValue('重命名码垛机器人')
+
+    // 触发保存
+    const allButtons = wrapper.findAll('button')
+    const saveBtn = allButtons.find((b) => b.text().includes('保存设备草稿') || b.text().includes('保存'))
+    expect(saveBtn).toBeDefined()
+    if (saveBtn) {
+      await saveBtn.trigger('click')
+    }
+    await flushPromises()
+
+    expect(wrapper.emitted('save')).toBeTruthy()
+    const saveEvent = wrapper.emitted('save')?.[0]?.[0] as {
+      payload: DeviceLedgerSavePayload
+      reason: string
+    }
+    expect(saveEvent.payload.name).toBe('重命名码垛机器人')
+    expect(saveEvent.payload.timingProfile).toBeNull()
+  })
+
+  it('DeviceEditorDialog: clearing optional timing profile fields does not send empty strings or corrupt nulls', async () => {
+    const baseDevice = mockDevices[0]
+    if (!baseDevice) throw new Error('baseDevice not found')
+    const deviceWithTiming: DeviceLedgerItem = {
+      ...baseDevice,
+      timingProfile: JSON.stringify({
+        publishingIntervalMs: 200,
+        samplingIntervalMs: 100,
+        pollIntervalMs: 500,
+        requestTimeoutMs: 3000,
+      }),
+    }
+    const wrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: deviceWithTiming,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+
+    // 切换到时序 Tab 并清空字段
+    const tabBtns = wrapper.findAll('.dialog-tabs .tab-btn')
+    const timingTab = tabBtns[2]
+    if (timingTab) {
+      await timingTab.trigger('click')
+    }
+    await flushPromises()
+
+    // 清空输入框
+    await wrapper.find('#publishInterval').setValue('')
+    await wrapper.find('#samplingInterval').setValue('')
+    await wrapper.find('#pollInterval').setValue('')
+    await wrapper.find('#requestTimeout').setValue('')
+
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('保存'))
+    expect(saveBtn).toBeDefined()
+    if (saveBtn) {
+      await saveBtn.trigger('click')
+    }
+    await flushPromises()
+
+    expect(wrapper.emitted('save')).toBeTruthy()
+    const saveEvent = wrapper.emitted('save')?.[0]?.[0] as {
+      payload: DeviceLedgerSavePayload
+      reason: string
+    }
+    if (saveEvent.payload.timingProfile) {
+      for (const [, v] of Object.entries(saveEvent.payload.timingProfile)) {
+        expect(typeof v).not.toBe('string')
+        expect(v).not.toBe('')
+      }
+    }
+  })
+
+  it('DiagnosticsView: switching device discards lagging manual refresh response', async () => {
+    const pinia = createPinia()
+    let resolveDeviceA: (val: unknown) => void = () => {}
+    const pendingA = new Promise((resolve) => {
+      resolveDeviceA = resolve
+    })
+
+    const deviceDiagnostics = vi.fn().mockImplementation((deviceId: string) => {
+      if (deviceId === 'ROBOT-01') {
+        return pendingA
+      }
+      return Promise.resolve({
+        ...mockDiagnostics,
+        deviceId: 'CONVEYOR-01',
+        name: '主进料输送线',
+        runtimeState: 'Ready',
+        consecutiveFailures: 0,
+      })
+    })
+
+    const deviceLedger = vi.fn().mockResolvedValue({
+      items: mockDevices,
+      page: 1,
+      pageSize: 100,
+      total: 2,
+    })
+
+    const wrapper = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: { deviceLedger, deviceDiagnostics },
+          } as unknown as AppServices,
+        },
+        stubs: {
+          RouterLink: true,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    // 当前默认选中 ROBOT-01，触发一次手动刷新（此时处于 pending）
+    const refreshBtn = wrapper.findAll('button').find((b) => b.text().includes('刷新诊断'))
+    await refreshBtn?.trigger('click')
+
+    // 此时切换到 CONVEYOR-01 设备
+    const deviceItems = wrapper.findAll('.device-item')
+    expect(deviceItems.length).toBeGreaterThanOrEqual(2)
+    const secondDevice = deviceItems[1]
+    if (secondDevice) {
+      await secondDevice.trigger('click')
+    }
+    await flushPromises()
+
+    // 此时主视图应该展示 CONVEYOR-01
+    expect(wrapper.text()).toContain('主进料输送线')
+
+    // 延迟让 ROBOT-01 的旧刷新 promise resolve，附带旧数据
+    resolveDeviceA({
+      ...mockDiagnostics,
+      deviceId: 'ROBOT-01',
+      name: '旧机器人数据-延迟覆盖',
+      runtimeState: 'Faulted',
+      consecutiveFailures: 999,
+    })
+    await flushPromises()
+
+    // 验证当前主视图仍然是 CONVEYOR-01，没有被 ROBOT-01 覆盖！
+    expect(wrapper.text()).toContain('主进料输送线')
+    expect(wrapper.text()).not.toContain('旧机器人数据-延迟覆盖')
+    expect(wrapper.text()).not.toContain('999')
+  })
+
+  it('DevicesView: activation filter applies before pagination, showing matching item on page 1 and correct total', async () => {
+    const pinia = createPinia()
+    // 构造 51 台设备，前 50 台已生效（revision === activeRevision），第 51 台有草稿（revision: 2, activeRevision: 1）
+    const manyDevices: DeviceLedgerItem[] = Array.from({ length: 51 }, (_, i) => ({
+      deviceId: `DEV-${String(i + 1).padStart(3, '0')}`,
+      name: `设备-${String(i + 1)}`,
+      deviceType: 'Robot',
+      deviceProfile: 'GantryRobot.V1',
+      protocol: 'OpcUa',
+      connectionProfile: '{"host":"127.0.0.1","port":4840}',
+      bindingProfile: '{"profileId":"GantryRobot.V1.OpcUa"}',
+      timingProfile: null,
+      enabled: true,
+      criticality: 'Normal',
+      revision: i === 50 ? 2 : 1,
+      activeRevision: 1, // 第 51 台 revision(2) != activeRevision(1) 有新草稿待生效
+      configurationSha256: `sha-${String(i)}`,
+      activationPhase: 'None',
+      createdAtUtc: '2026-09-29T10:00:00.000Z',
+      updatedAtUtc: '2026-09-29T10:00:00.000Z',
+    }))
+
+    const deviceLedger = vi.fn().mockImplementation((query?: { page?: number; pageSize?: number }) => {
+      const page = query?.page ?? 1
+      const pageSize = query?.pageSize ?? 50
+      const start = (page - 1) * pageSize
+      return Promise.resolve({
+        items: manyDevices.slice(start, start + pageSize),
+        page,
+        pageSize,
+        total: 51,
+      })
+    })
+
+    const deviceProfiles = vi.fn().mockResolvedValue(mockProfiles)
+
+    const wrapper = mount(DevicesView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: { deviceLedger, deviceProfiles },
+            commands: { submit: vi.fn() },
+          } as unknown as AppServices,
+        },
+        stubs: {
+          RouterLink: true,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    // 初始全量状态：第 1 页有 50 台，总计 51
+    expect(wrapper.text()).toContain('51')
+
+    // 切换筛选为“包含新草稿待生效” (pendingDraft)
+    const filterSelect = wrapper.findAll('select').find((s) => s.html().includes('包含新草稿待生效'))
+    expect(filterSelect).toBeDefined()
+    if (filterSelect) {
+      await filterSelect.setValue('pendingDraft')
+    }
+    await flushPromises()
+
+    // 关键验证：筛选后第 1 页直接展示 DEV-051，总数为 1
+    const text = wrapper.text()
+    expect(text).toContain('DEV-051')
+    expect(text).toContain('设备-51')
+    // 列表里不应包含第 1 页原来的 DEV-001
+    expect(text).not.toContain('DEV-001')
+    // 列表表格只有 1 行数据
+    expect(wrapper.findAll('.data-table tbody tr').length).toBe(1)
   })
 })

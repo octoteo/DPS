@@ -162,4 +162,30 @@ public sealed class ModbusSlaveSimulatorTests
         var resumedResp = await SimulationTestKit.SendAndReceiveAsync(clientAfterResume, BuildReadHoldingRegisters(100, 1));
         Assert.Equal(1234, BinaryPrimitives.ReadUInt16BigEndian(resumedResp.AsSpan(9)));
     }
+
+    [Fact]
+    public async Task 停机_延迟中的写请求立即取消或丢弃_不污染停机状态()
+    {
+        await using var simulator = await ModbusSlaveSimulator.StartAsync(Options(initialHolding: 0));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 注入 400ms 延迟
+        simulator.SetConstantResponseDelay(TimeSpan.FromMilliseconds(400));
+
+        // 异步发送写入 99
+        _ = SimulationTestKit.SendAndReceiveAsync(client, BuildWriteSingleRegister(100, 99));
+
+        // 50ms 后设备停机
+        await Task.Delay(50);
+        simulator.Stop();
+        Assert.False(simulator.IsRunning);
+
+        // 等待超过 400ms 延迟周期
+        await Task.Delay(500);
+
+        // 验证：寄存器值依然是 0，绝未在停机后被修改为 99！
+        Assert.Equal((ushort)0, simulator.HoldingRegisters[100]);
+    }
 }
+

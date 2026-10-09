@@ -57,6 +57,8 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 {
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
+    private readonly object _runGate = new();
+    private CancellationTokenSource _stopCts = new();
     private readonly ConcurrentDictionary<int, TcpClient> _clients = new();
     private readonly object _idGate = new();
     private readonly object _injectionGate = new();
@@ -79,6 +81,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     public void Stop()
     {
         _running = false;
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         DisconnectAllClients();
     }
 
@@ -251,6 +257,11 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     /// <summary>清除全部故障注入（异常/延迟/静默丢弃）并恢复设备运行状态。</summary>
     public void Resume()
     {
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+            _stopCts = new CancellationTokenSource();
+        }
         _running = true;
         ClearExceptionInjections();
         SetConstantResponseDelay(null);
@@ -436,7 +447,7 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             return;
         }
 
-        if (_silentDrop)
+        if (_silentDrop || !_running)
         {
             return;
         }
@@ -449,14 +460,26 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 
         if (delay is { } responseDelay)
         {
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(responseDelay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(responseDelay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
+        }
+
+        if (!_running)
+        {
+            return;
         }
 
         var injectedExceptionCode = ResolveInjectedExceptionCode(frame.FunctionCode, payload);
@@ -561,18 +584,33 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 
     private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address)
     {
+        if (!_running)
+        {
+            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+        }
+
         Coils[address] = ReadUInt16(payload, 2) == 0xFF00;
         return EchoAddressValue(payload);
     }
 
     private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address)
     {
+        if (!_running)
+        {
+            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+        }
+
         HoldingRegisters[address] = ReadUInt16(payload, 2);
         return EchoAddressValue(payload);
     }
 
     private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
     {
+        if (!_running)
+        {
+            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+        }
+
         for (var index = 0; index < quantity; index++)
         {
             Coils[start + index] = (payload[5 + (index >> 3)] >> (index & 7) & 1) != 0;
@@ -583,6 +621,11 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 
     private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
     {
+        if (!_running)
+        {
+            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+        }
+
         for (var index = 0; index < quantity; index++)
         {
             HoldingRegisters[start + index] = ReadUInt16(payload, 5 + index * 2);
@@ -633,6 +676,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         }
 
         _cts.Cancel();
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         await _acceptLoop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach (var (_, client) in _clients)
         {
@@ -645,6 +692,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         }
 
         _cts.Dispose();
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+        }
         _listener.Stop();
         SimulationLog.ModbusStopped(_logger, DeviceId);
     }

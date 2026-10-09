@@ -63,6 +63,8 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
+    private readonly object _runGate = new();
+    private CancellationTokenSource _stopCts = new();
     private readonly ConcurrentDictionary<int, SimulatedTcpSession> _sessions = new();
     private readonly object _idGate = new();
     private readonly ILogger _logger;
@@ -156,6 +158,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     /// <summary>写入模拟设备点位值（控制台 set 命令用）。</summary>
     public void SetPointValue(string source, object? value)
     {
+        if (!_running)
+        {
+            return;
+        }
+
         lock (_scriptGate)
         {
             _values[source] = value;
@@ -232,12 +239,21 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     public void Stop()
     {
         _running = false;
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         DisconnectAll();
     }
 
     /// <summary>恢复设备运行：允许新连接建立并清除全部故障注入。</summary>
     public void Resume()
     {
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+            _stopCts = new CancellationTokenSource();
+        }
         _running = true;
         ClearFaults();
     }
@@ -661,6 +677,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             return;
         }
 
+        if (!_running)
+        {
+            return;
+        }
+
         if (Interlocked.Exchange(ref _noReplyCount, Math.Max(0, Volatile.Read(ref _noReplyCount) - 1)) > 0)
         {
             // 不应答注入生效：静默丢弃本请求。
@@ -675,14 +696,26 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
         if (replyDelay is { } delay)
         {
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(delay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
+        }
+
+        if (!_running)
+        {
+            return;
         }
 
         var response = BuildResponse(command!, correlationId.Value, payload);
@@ -705,11 +738,23 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         {
             var half = frame.Length / 2;
             await session.SendRawAsync(frame.AsMemory(0, half), CancellationToken.None).ConfigureAwait(false);
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(midDelay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(midDelay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (!_running)
             {
                 return;
             }
@@ -766,6 +811,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
             case WriteCommand:
             {
+                if (!_running)
+                {
+                    return ErrorFrame(command, correlationId, "DeviceStopped");
+                }
+
                 if (payload is { } element && element.ValueKind == JsonValueKind.Object &&
                     element.TryGetProperty("source", out var sourceElement) &&
                     sourceElement.ValueKind == JsonValueKind.String)
@@ -965,6 +1015,10 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         _cts.Cancel();
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         foreach (var (_, session) in _sessions)
         {
             session.Disconnect();
@@ -977,6 +1031,10 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         _cts.Dispose();
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+        }
         _listener.Stop();
         SimulationLog.CustomTcpStopped(_logger, DeviceId);
     }

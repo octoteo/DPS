@@ -427,5 +427,41 @@ public sealed class OpcUaDeviceSimulatorTests
 
         Assert.True(sw.ElapsedMilliseconds >= 550, $"实际耗时 {sw.ElapsedMilliseconds}ms 应 >= 550ms");
     }
+
+    [Fact]
+    public async Task 保留节点防护_配置覆盖或在线设值试图覆盖保留节点被拒绝_且CommandReset方法保持有效()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "ROBOT-T01",
+            ValueOverrides = new Dictionary<string, object?>
+            {
+                ["Device"] = 88,
+                ["Command.Reset"] = 1,
+            },
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+        var ns = simulator.NamespaceIndex;
+
+        // 在线设值拦截测试
+        var (setDevSuccess, setDevMsg) = await simulator.TrySetVariableAsync("Device", "99", null);
+        Assert.False(setDevSuccess);
+        Assert.Contains("保留", setDevMsg);
+
+        var (setCmdSuccess, setCmdMsg) = await simulator.TrySetVariableAsync("Command.Reset", "99", null);
+        Assert.False(setCmdSuccess);
+        Assert.Contains("保留", setCmdMsg);
+
+        // 真实客户端会话：调用 Command.Reset 方法，必须正常成功，不返回 BadMethodInvalid
+        using var session = await CreateClientSessionAsync(simulator);
+        var deviceObjectId = new NodeId("Device", ns);
+        var resetMethodId = new NodeId("Command.Reset", ns);
+
+        var callResult = await session.CallAsync(deviceObjectId, resetMethodId, CancellationToken.None);
+        Assert.NotNull(callResult);
+
+        await session.CloseAsync();
+    }
 }
+
 

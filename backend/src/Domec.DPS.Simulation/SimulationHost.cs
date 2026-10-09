@@ -481,6 +481,7 @@ public sealed class SimulationHost : IAsyncDisposable
         }
 
         var successCount = 0;
+        var failureReasons = new List<string>();
         foreach (var device in devices)
         {
             var normalizedKind = NormalizeFaultKind(device.Simulator, kind);
@@ -512,14 +513,23 @@ public sealed class SimulationHost : IAsyncDisposable
                 }
                 successCount++;
             }
-            catch (Exception exception) when (exception is FormatException or NotSupportedException or InvalidOperationException)
+            catch (Exception exception) when (exception is FormatException or NotSupportedException or InvalidOperationException or ArgumentException or OverflowException)
             {
                 SimulationLog.FaultInjectionFailed(_logger, device.Id, normalizedKind, exception.Message);
+                failureReasons.Add($"{device.Id}: {exception.Message}");
             }
         }
 
-        var message = successCount > 0 ? $"已成功向 {successCount} 台设备注入故障 {kind}" : $"设备不支持故障 {kind}";
-        return (successCount > 0, message);
+        if (successCount == 0)
+        {
+            var reason = failureReasons.Count > 0 ? string.Join("; ", failureReasons) : $"设备不支持故障 {kind}";
+            return (false, reason);
+        }
+
+        var message = failureReasons.Count > 0
+            ? $"已向 {successCount} 台设备注入故障 {kind}，部分失败：{string.Join("; ", failureReasons)}"
+            : $"已成功向 {successCount} 台设备注入故障 {kind}";
+        return (true, message);
     }
 
     private static string GetFaultCategory(string kind) =>
@@ -541,16 +551,29 @@ public sealed class SimulationHost : IAsyncDisposable
                 {
                     case "exception":
                     case "bad":
-                        modbus.InjectGlobalException(parameter is null
-                            ? Mbap.SimulationModbusExceptionCode.IllegalDataAddress
-                            : byte.Parse(parameter, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                        if (!modbus.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入异常");
+                        byte exceptionCode;
+                        if (parameter is null)
+                        {
+                            exceptionCode = Mbap.SimulationModbusExceptionCode.IllegalDataAddress;
+                        }
+                        else
+                        {
+                            if (!byte.TryParse(parameter, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out exceptionCode) || exceptionCode == 0)
+                            {
+                                throw new ArgumentOutOfRangeException(nameof(parameter), $"Modbus 异常码参数 '{parameter}' 超出字节范围（有效范围为 01~FF 的十六进制）。");
+                            }
+                        }
+                        modbus.InjectGlobalException(exceptionCode);
                         return;
                     case "latency":
                     case "delay":
+                        if (!modbus.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入延迟");
                         modbus.SetConstantResponseDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
                         return;
                     case "silent":
                     case "timeout":
+                        if (!modbus.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入静默丢弃");
                         modbus.SetSilentDrop(true);
                         return;
                     case "disconnect":
@@ -568,23 +591,29 @@ public sealed class SimulationHost : IAsyncDisposable
                 {
                     case "noreply":
                     case "timeout":
-                        tcp.InjectNoReply(parameter is null ? 1 : int.Parse(parameter, CultureInfo.InvariantCulture));
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入故障");
+                        tcp.InjectNoReply(parameter is null ? 1 : ParsePositiveInt(parameter));
                         return;
                     case "delay":
                     case "latency":
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入延迟");
                         tcp.InjectReplyDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
                         return;
                     case "bad":
                     case "garbage":
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入垃圾帧");
                         tcp.InjectGarbageFrame();
                         return;
                     case "duplicate":
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入重复帧");
                         tcp.InjectDuplicateReply();
                         return;
                     case "split":
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入分包延迟");
                         tcp.InjectSplitFrame(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 100)));
                         return;
                     case "sticky":
+                        if (!tcp.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入粘包");
                         tcp.InjectStickyPush();
                         return;
                     case "disconnect":
@@ -601,10 +630,12 @@ public sealed class SimulationHost : IAsyncDisposable
                 switch (kind)
                 {
                     case "uncertain":
-                        if (opcua.IsRunning) opcua.InjectQualityForAll(OpcUaQualityMode.Uncertain);
+                        if (!opcua.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入质量");
+                        opcua.InjectQualityForAll(OpcUaQualityMode.Uncertain);
                         return;
                     case "bad":
-                        if (opcua.IsRunning) opcua.InjectQualityForAll(OpcUaQualityMode.Bad);
+                        if (!opcua.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入质量");
+                        opcua.InjectQualityForAll(OpcUaQualityMode.Bad);
                         return;
                     case "disconnect":
                     case "stop":
@@ -612,6 +643,7 @@ public sealed class SimulationHost : IAsyncDisposable
                         return;
                     case "delay":
                     case "latency":
+                        if (!opcua.IsRunning) throw new InvalidOperationException($"设备 {device.Id} 当前处于停机状态，无法注入延迟");
                         opcua.InjectDelay(TimeSpan.FromMilliseconds(ParseParameterMs(parameter, defaultValue: 500)));
                         return;
                     default:
@@ -623,8 +655,35 @@ public sealed class SimulationHost : IAsyncDisposable
         }
     }
 
-    private static int ParseParameterMs(string? parameter, int defaultValue) =>
-        parameter is null ? defaultValue : int.Parse(parameter, CultureInfo.InvariantCulture);
+    private static int ParseParameterMs(string? parameter, int defaultValue)
+    {
+        if (parameter is null)
+        {
+            return defaultValue;
+        }
+
+        if (!int.TryParse(parameter, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameter), $"参数 '{parameter}' 必须为非负且在有效范围内的整数（毫秒）。");
+        }
+
+        return value;
+    }
+
+    private static int ParsePositiveInt(string? parameter)
+    {
+        if (parameter is null)
+        {
+            return 1;
+        }
+
+        if (!int.TryParse(parameter, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameter), $"参数 '{parameter}' 必须为大于 0 的有效正整数。");
+        }
+
+        return value;
+    }
 
     private void ExecuteResume(string[] parts)
     {
