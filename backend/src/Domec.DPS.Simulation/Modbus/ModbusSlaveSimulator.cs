@@ -71,6 +71,7 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     private TimeSpan? _constantResponseDelay;
     private volatile bool _silentDrop;
     private volatile bool _running = true;
+    private long _lifecycleEpoch;
     private int _clientIdSeed;
     private int _disposed;
 
@@ -81,6 +82,7 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     public void Stop()
     {
         _running = false;
+        Interlocked.Increment(ref _lifecycleEpoch);
         lock (_runGate)
         {
             _stopCts.Cancel();
@@ -259,8 +261,11 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     {
         lock (_runGate)
         {
-            _stopCts.Dispose();
-            _stopCts = new CancellationTokenSource();
+            if (_stopCts.IsCancellationRequested)
+            {
+                _stopCts.Dispose();
+                _stopCts = new CancellationTokenSource();
+            }
         }
         _running = true;
         ClearExceptionInjections();
@@ -447,6 +452,7 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             return;
         }
 
+        var requestEpoch = Volatile.Read(ref _lifecycleEpoch);
         if (_silentDrop || !_running)
         {
             return;
@@ -477,7 +483,7 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             }
         }
 
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return;
         }
@@ -499,10 +505,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             SimulationModbusFunctionCode.ReadDiscreteInputs => ReadBits(DiscreteInputs, start, quantity),
             SimulationModbusFunctionCode.ReadHoldingRegisters => ReadRegisters(HoldingRegisters, start, quantity),
             SimulationModbusFunctionCode.ReadInputRegisters => ReadRegisters(InputRegisters, start, quantity),
-            SimulationModbusFunctionCode.WriteSingleCoil => WriteSingleCoil(payload, start),
-            SimulationModbusFunctionCode.WriteSingleRegister => WriteSingleRegister(payload, start),
-            SimulationModbusFunctionCode.WriteMultipleCoils => WriteMultipleCoils(payload, start, quantity),
-            SimulationModbusFunctionCode.WriteMultipleRegisters => WriteMultipleRegisters(payload, start, quantity),
+            SimulationModbusFunctionCode.WriteSingleCoil => WriteSingleCoil(payload, start, requestEpoch),
+            SimulationModbusFunctionCode.WriteSingleRegister => WriteSingleRegister(payload, start, requestEpoch),
+            SimulationModbusFunctionCode.WriteMultipleCoils => WriteMultipleCoils(payload, start, quantity, requestEpoch),
+            SimulationModbusFunctionCode.WriteMultipleRegisters => WriteMultipleRegisters(payload, start, quantity, requestEpoch),
             _ => null,
         };
 
@@ -582,9 +588,9 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         return new SlaveResponse(data, IsException: false);
     }
 
-    private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address)
+    private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
         }
@@ -593,9 +599,9 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         return EchoAddressValue(payload);
     }
 
-    private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address)
+    private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
         }
@@ -604,9 +610,9 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         return EchoAddressValue(payload);
     }
 
-    private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
+    private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
     {
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
         }
@@ -619,9 +625,9 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         return EchoAddressValue(payload);
     }
 
-    private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
+    private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
     {
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
         }

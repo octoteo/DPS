@@ -187,5 +187,40 @@ public sealed class ModbusSlaveSimulatorTests
         // 验证：寄存器值依然是 0，绝未在停机后被修改为 99！
         Assert.Equal((ushort)0, simulator.HoldingRegisters[100]);
     }
+
+    [Fact]
+    public async Task 旧写跨越停机生命周期_交错恢复与停止后_旧写作废且新寄存器值保留()
+    {
+        await using var simulator = await ModbusSlaveSimulator.StartAsync(Options(initialHolding: 0));
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 注入 300ms 延迟
+        simulator.SetConstantResponseDelay(TimeSpan.FromMilliseconds(300));
+
+        // 异步发送写入 99
+        _ = SimulationTestKit.SendAndReceiveAsync(client, BuildWriteSingleRegister(100, 99));
+
+        // 复现交错序列：延迟中先 Resume -> 随后 Stop -> 随后再次 Resume -> 设置新值 7
+        await Task.Delay(40);
+        simulator.Resume();
+        await Task.Delay(40);
+        simulator.Stop();
+        Assert.False(simulator.IsRunning);
+
+        await Task.Delay(40);
+        simulator.Resume();
+        Assert.True(simulator.IsRunning);
+
+        // 恢复后设置新值 7
+        simulator.SetRegister(ModbusArea.HoldingRegister, 100, 7);
+        Assert.Equal((ushort)7, simulator.HoldingRegisters[100]);
+
+        // 等待旧请求可能唤醒的时间（400ms）
+        await Task.Delay(400);
+
+        // 断言：寄存器值依然保持为 7，绝未被旧请求覆盖为 99！
+        Assert.Equal((ushort)7, simulator.HoldingRegisters[100]);
+    }
 }
 

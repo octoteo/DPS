@@ -462,6 +462,24 @@ public sealed class OpcUaDeviceSimulatorTests
 
         await session.CloseAsync();
     }
+
+    [Fact]
+    public async Task 配置合并_大小写不同NodeId不被静默去重_均能成功读取()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "ROBOT-T01",
+            ValueOverrides = new Dictionary<string, object?>
+            {
+                ["Sensor"] = 100,
+                ["sensor"] = 200,
+            },
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+
+        Assert.Equal(100L, Convert.ToInt64(simulator.GetVariableValue("Sensor"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(200L, Convert.ToInt64(simulator.GetVariableValue("sensor"), System.Globalization.CultureInfo.InvariantCulture));
+    }
 }
 
 

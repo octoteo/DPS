@@ -147,5 +147,53 @@ public sealed class CustomTcpDeviceSimulatorTests
         // 验证：点位值依然为 25.0（Scale 默认目标值），绝未在停机后被修改为 99.0
         Assert.NotEqual(99.0, Convert.ToDouble(simulator.GetPointValue("Data.Weight"), System.Globalization.CultureInfo.InvariantCulture));
     }
+
+    [Fact]
+    public async Task 旧写跨越停机生命周期_交错恢复与停止后_旧写作废且新值保留()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "SCALE-T04",
+            Preset = CustomTcpPreset.Echo,
+            InitialValues = new Dictionary<string, JsonElement>
+            {
+                ["val"] = JsonDocument.Parse("0").RootElement.Clone(),
+            },
+        });
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        // 注入 300ms 延迟
+        simulator.InjectReplyDelay(TimeSpan.FromMilliseconds(300));
+
+        // 异步发送写入 99.0
+        _ = SimulationTestKit.SendLineAndReceiveAsync(client, WriteFrame("val", "99.0"));
+
+        // 复现交错序列：延迟中先 Resume -> 随后 Stop -> 随后再次 Resume -> 设置新值 7.0
+        await Task.Delay(40);
+        simulator.Resume();
+        await Task.Delay(40);
+        simulator.Stop();
+        Assert.False(simulator.IsRunning);
+
+        // 测试停机状态下尝试设值：必须返回 false 拒绝
+        var stoppedSetOk = simulator.TrySetPointValue("val", 88.0, out var stoppedSetMsg);
+        Assert.False(stoppedSetOk);
+        Assert.Contains("停机状态", stoppedSetMsg);
+
+        await Task.Delay(40);
+        simulator.Resume();
+        Assert.True(simulator.IsRunning);
+
+        // 在恢复后设置新值 7.0
+        simulator.SetPointValue("val", 7.0);
+        Assert.Equal(7.0, Convert.ToDouble(simulator.GetPointValue("val"), System.Globalization.CultureInfo.InvariantCulture));
+
+        // 等待旧请求可能唤醒的时间（400ms）
+        await Task.Delay(400);
+
+        // 断言：值依然保持为 7.0，绝未被旧请求覆盖为 99.0！
+        Assert.Equal(7.0, Convert.ToDouble(simulator.GetPointValue("val"), System.Globalization.CultureInfo.InvariantCulture));
+    }
 }
 

@@ -1,7 +1,7 @@
 ---
 documentId: DPS-WI-SIMULATION-ONLINE-MANAGEMENT
 title: 虚拟设备在线管理、安全控制与仿真保真度加固
-version: 1.3.0
+version: 1.4.0
 status: Implemented
 canonical: false
 ---
@@ -115,6 +115,15 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 2. `/api/sim/fault` 全面捕获参数溢出与格式异常（如异常码 100 溢出、延时 2147483648 溢出），返回规范 400 Bad Request，消除 500 内部异常。
 3. 内置独立控制台按协议能力动态呈现控制动作（非 OPC UA 协议隐藏必然失败的“重启”按钮），并真实输出操作反馈。
 
+### 2.22 [v1.4.0] 诊断刷新重置、停机设值拒绝、代次隔离旧写、NodeId大小写与点位元数据保真（P2 修复与全量闭环）
+1. **诊断视图切换重置与按钮可用性**（P2-1）：`DiagnosticsView.vue` 在设备切换监听器及 `refreshDiagnostics` 调用的 `finally` 块中无条件清空 `refreshing` 状态，彻底解决 A 正在刷新时切换到 B 导致 B 刷新按钮持续禁用的缺陷。
+2. **TCP/Modbus 停机设值严格拦截**（P2-2）：`CustomTcpDeviceSimulator.TrySetPointValue` 与 `SimulationHost.TrySetValue` 增加停机检查，设备未运行时明确返回失败并由 HTTP 层返回 400 Bad Request，杜绝向停机设备写值被丢弃却汇报 200 成功的假成功现象。
+3. **延迟请求代次隔离与跨停机生命周期防护**（P2-3）：`ModbusSlaveSimulator` 与 `CustomTcpDeviceSimulator` 引入 `_lifecycleEpoch` 代次机制，请求进入时记录代次，延迟唤醒与实际执行前严格比对代次（停机递增代次）；`Resume()` 仅在 `_stopCts.IsCancellationRequested` 时重建 CTS，彻底消除“延迟写 99 → 恢复 → 停止 → 恢复 → 写入新值 7”后旧写仍跨越停机生命周期将新值覆盖为 99 的缺陷。
+4. **OPC UA NodeId 大小写区分与配置合并保真**（P2-4）：`OpcUaDeviceSimulator.ResolveVariables` 将去重集合比较器修正为 `StringComparer.Ordinal`，严格遵循 OPC UA 规范区分 NodeId 大小写，合法共存的不同节点（如 `Sensor` 与 `sensor`）不再被静默去重丢弃。
+5. **点位元数据 Profile 准确读取与猜测逻辑彻底移除**（P2-5）：`DeviceEditorDialog.vue` 建立完整的 Profile 点位元数据映射（准确覆盖 `PlcHandshake.V1` 等全部已知 Profile），`Inspection.ScaleBarcode` 准确展示为 `String / 只读`，`Response.QrBarcode` 准确展示为 `String / 仅写`，`Custom.UnknownField` 等未定义点位展示为“未指定”；彻底移除按名称前缀盲目推断类型与读写权限的 `inferFallbackPointMeta` 函数。`DiagnosticsView.vue` 同步对齐 `WriteOnly`（仅写）权限语义映射。
+6. **时序配置无用字段移除**（P2-6）：`DeviceEditorDialog.vue` 彻底移除未接入底层的“通知队列深度”（`queueSize`）输入控件与 payload 写入逻辑，严格对齐 `TimingProfile` 六字段契约。
+7. **设备台账全局统计指标无截断汇总**（既存问题）：`DevicesView.vue` `refreshMetrics` 改用 `fetchAllMatchingDevices`，突破 200 台分页限制，准确汇总全量设备指标。
+
 ## 3. 非目标 (Non-Goals)
 - 本 Work Item 不改变 `Domec.DPS.Domain` 的任何业务逻辑。
 - 本 Work Item 不将模拟器代码打包入生产环境镜像（符合 AGENTS.md 规则 7）。
@@ -128,4 +137,6 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 
 5. [v1.1.0] 设值与并发重启循环无 500 / 无未声明点位误建；新点位无 `dataType` 或非法 `dataType`（含 `Variant`）返回 400；已声明点位不带 `dataType` 设值成功；停机态设值返回 400“模拟器尚未启动”；一次性故障注入后状态查询呈现待触发、消费后消失。
 6. [v1.2.0] 设备时序配置契约字段完整保留与准确映射；诊断页面无虚假调试写入入口且文案严格保真；恢复操作在控制门内原子执行且按真实结果汇总；新点位严格拒绝非法类型（999/Null/Guid/ByteString）；CustomTcp 故障别名消费后不残留；`Program` 支持独立 `--http-port` 正常启动。
+7. [v1.4.0] 诊断视图切换设备无条件重置刷新按钮可用性；停机状态向 TCP/Modbus 设值返回 400 并明确提示停机；旧写跨越停机生命周期（延迟写-恢复-停止-恢复-新值）被代次严格作废且保留新值；OPC UA `Sensor` 与 `sensor` 大小写不同节点均可成功挂载与独立读取；PLC 握手点位元数据展示准确（条码 String/只读，响应条码 String/仅写，未知点位显示未指定）；时序配置表单与 payload 均不包含 `queueSize`；全局设备指标分页前置准确统计全量设备。
+
 

@@ -473,4 +473,199 @@ describe('Devices Views', () => {
     // 列表表格只有 1 行数据
     expect(wrapper.findAll('.data-table tbody tr').length).toBe(1)
   })
+
+  it('DiagnosticsView: switching device resets refreshing button state and keeps it enabled on the new device', async () => {
+    const pinia = createPinia()
+    let resolveRefreshA: (val: unknown) => void = () => {}
+    const refreshPendingA = new Promise((resolve) => {
+      resolveRefreshA = resolve
+    })
+
+    let isManualRefreshA = false
+    const deviceDiagnostics = vi.fn().mockImplementation((deviceId: string) => {
+      if (deviceId === 'ROBOT-01') {
+        if (isManualRefreshA) {
+          return refreshPendingA
+        }
+        return Promise.resolve(mockDiagnostics)
+      }
+      return Promise.resolve({
+        ...mockDiagnostics,
+        deviceId: 'CONVEYOR-01',
+        name: '主进料输送线',
+        runtimeState: 'Ready',
+        consecutiveFailures: 0,
+      })
+    })
+
+    const deviceLedger = vi.fn().mockResolvedValue({
+      items: mockDevices,
+      page: 1,
+      pageSize: 100,
+      total: 2,
+    })
+
+    const wrapper = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: { deviceLedger, deviceDiagnostics },
+          } as unknown as AppServices,
+        },
+        stubs: {
+          RouterLink: true,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    // 默认选中 ROBOT-01 并初始加载完成，点击刷新诊断
+    const refreshBtn = wrapper.findAll('button').find((b) => b.text().includes('刷新诊断'))
+    expect(refreshBtn).toBeDefined()
+    isManualRefreshA = true
+    await refreshBtn?.trigger('click')
+
+    // 切换到 CONVEYOR-01
+    const deviceItems = wrapper.findAll('.device-item')
+    expect(deviceItems.length).toBeGreaterThanOrEqual(2)
+    await deviceItems[1]?.trigger('click')
+    await flushPromises()
+
+    // 切换后，CONVEYOR-01 的刷新按钮必须立即可用（非 disabled，非 busy）
+    const refreshBtnAfterSwitch = wrapper.findAll('button').find((b) => b.text().includes('刷新诊断'))
+    expect(refreshBtnAfterSwitch).toBeDefined()
+    expect(refreshBtnAfterSwitch?.attributes('disabled')).toBeUndefined()
+    expect(refreshBtnAfterSwitch?.classes()).not.toContain('is-busy')
+
+    // 此时即使 A 延迟返回
+    resolveRefreshA({
+      ...mockDiagnostics,
+      deviceId: 'ROBOT-01',
+      name: '旧机器人数据',
+      runtimeState: 'Faulted',
+      consecutiveFailures: 1,
+    })
+    await flushPromises()
+
+    // B 的刷新按钮依然可用
+    expect(refreshBtnAfterSwitch?.attributes('disabled')).toBeUndefined()
+    expect(refreshBtnAfterSwitch?.classes()).not.toContain('is-busy')
+  })
+
+  it('DeviceEditorDialog: renders accurate metadata for PlcHandshake profile without guessing, and unknown points show as unspecified', async () => {
+    const baseDevice = mockDevices[0]
+    if (!baseDevice) throw new Error('mock device missing')
+    const plcDevice: DeviceLedgerItem = {
+      ...baseDevice,
+      deviceId: 'PLC-01',
+      name: '产线握手PLC',
+      deviceProfile: 'PlcHandshake.V1',
+      bindingProfile: JSON.stringify({
+        points: {
+          'Inspection.ScaleBarcode': { nodeId: 'ns=2;s=Inspection.ScaleBarcode' },
+          'Response.QrBarcode': { nodeId: 'ns=2;s=Response.QrBarcode' },
+          'Custom.UnknownField': { nodeId: 'ns=2;s=Custom.Unknown' },
+        },
+      }),
+    }
+
+    const wrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: plcDevice,
+        profiles: [
+          ...mockProfiles.profiles,
+          {
+            profileId: 'PlcHandshake.V1',
+            displayName: 'PLC握手协议',
+            supportedProtocols: ['OpcUa'],
+            defaultConnectionProfileJson: '{"host":"127.0.0.1","port":4840}',
+            defaultBindingProfileJson: '{"points":{}}',
+            defaultTimingProfileJson: null,
+          },
+        ],
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+
+    // 切换到「点位映射与操作 (Binding)」标签页
+    const tabs = wrapper.findAll('.dialog-tabs button')
+    const bindingTab = tabs.find((t) => t.text().includes('Binding') || t.text().includes('点位映射'))
+    expect(bindingTab).toBeDefined()
+    await bindingTab?.trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('.visual-table tbody tr')
+    expect(rows.length).toBe(3)
+
+    // 1. Inspection.ScaleBarcode: String / 只读
+    const scaleBarcodeRow = rows.find((r) => r.text().includes('Inspection.ScaleBarcode'))
+    expect(scaleBarcodeRow).toBeDefined()
+    expect(scaleBarcodeRow?.text()).toContain('String')
+    expect(scaleBarcodeRow?.text()).toContain('只读')
+    expect(scaleBarcodeRow?.text()).not.toContain('UInt32')
+    expect(scaleBarcodeRow?.text()).not.toContain('读写')
+
+    // 2. Response.QrBarcode: String / 仅写
+    const qrBarcodeRow = rows.find((r) => r.text().includes('Response.QrBarcode'))
+    expect(qrBarcodeRow).toBeDefined()
+    expect(qrBarcodeRow?.text()).toContain('String')
+    expect(qrBarcodeRow?.text()).toContain('仅写')
+    expect(qrBarcodeRow?.text()).not.toContain('UInt32')
+    expect(qrBarcodeRow?.text()).not.toContain('读写')
+
+    // 3. Custom.UnknownField: 未指定 / 未指定
+    const unknownRow = rows.find((r) => r.text().includes('Custom.UnknownField'))
+    expect(unknownRow).toBeDefined()
+    expect(unknownRow?.text()).toContain('未指定')
+    expect(unknownRow?.text()).not.toContain('UInt32')
+    expect(unknownRow?.text()).not.toContain('读写')
+  })
+
+  it('DeviceEditorDialog: timing profile has no queueSize field in UI and payload', async () => {
+    const targetDevice = mockDevices[0] ?? null
+    const wrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: targetDevice,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+
+    // 切换到「采集与时序」标签页
+    const tabs = wrapper.findAll('.dialog-tabs button')
+    const timingTab = tabs.find((t) => t.text().includes('时序') || t.text().includes('采集'))
+    expect(timingTab).toBeDefined()
+    await timingTab?.trigger('click')
+    await flushPromises()
+
+    // 验证 UI 中不存在通知队列深度输入框
+    expect(wrapper.find('#queueSizeInput').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('通知队列深度')
+
+    // 输入发布周期并保存
+    await wrapper.find('#publishInterval').setValue(250)
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('保存'))
+    expect(saveBtn).toBeDefined()
+    await saveBtn?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('save')).toBeTruthy()
+    const saveEvent = wrapper.emitted('save')?.[0]?.[0] as {
+      payload: DeviceLedgerSavePayload
+      reason: string
+    }
+    const timing = saveEvent.payload.timingProfile as Record<string, unknown>
+    expect(timing).toBeDefined()
+    expect(timing.publishingIntervalMs).toBe(250)
+    expect(timing.queueSize).toBeUndefined()
+    expect(timing.QueueSize).toBeUndefined()
+  })
 })

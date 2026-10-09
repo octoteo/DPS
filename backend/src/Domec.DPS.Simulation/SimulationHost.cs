@@ -320,11 +320,22 @@ public sealed class SimulationHost : IAsyncDisposable
             switch (device.Simulator)
             {
                 case ModbusSlaveSimulator modbus:
+                    if (!modbus.IsRunning)
+                    {
+                        message = $"设备 {device.Id} 当前处于停机状态，无法设值。";
+                        return false;
+                    }
                     SetModbusValue(modbus, path, rawValue);
                     break;
                 case CustomTcpDeviceSimulator tcp:
-                    tcp.SetPointValue(path, ParsePointValue(path, rawValue, explicitDataType));
+                {
+                    if (!tcp.TrySetPointValue(path, ParsePointValue(path, rawValue, explicitDataType), out var setMsg))
+                    {
+                        message = setMsg;
+                        return false;
+                    }
                     break;
+                }
                 case OpcUaDeviceSimulator opcua:
                 {
                     var (ok, setMsg) = opcua.TrySetVariableAsync(path, rawValue, explicitDataType).GetAwaiter().GetResult();

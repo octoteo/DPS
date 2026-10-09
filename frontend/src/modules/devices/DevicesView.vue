@@ -235,12 +235,11 @@ async function load(): Promise<void> {
 
 async function refreshMetrics(): Promise<void> {
   try {
-    const all = await services.query.deviceLedger({ page: 1, pageSize: 200 })
+    const items = await fetchAllMatchingDevices({})
     globalMetrics.value = {
-      enabledCount: all.items.filter((d) => d.enabled).length,
-      activeCount: all.items.filter((d) => d.activeRevision !== null).length,
-      draftCount: all.items.filter((d) => d.activeRevision === null || d.activeRevision !== d.revision)
-        .length,
+      enabledCount: items.filter((d) => d.enabled).length,
+      activeCount: items.filter((d) => d.activeRevision !== null).length,
+      draftCount: items.filter((d) => d.activeRevision === null || d.activeRevision !== d.revision).length,
     }
   } catch {
     // 忽略异常，降级为当前页

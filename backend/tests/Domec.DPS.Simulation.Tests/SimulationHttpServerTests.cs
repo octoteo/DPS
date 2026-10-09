@@ -468,7 +468,59 @@ public sealed class SimulationHttpServerTests
         });
         Assert.Equal(HttpStatusCode.BadRequest, setResp.StatusCode);
         var setBody = await setResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("模拟器尚未启动", setBody.GetProperty("message").GetString());
+        var msg = setBody.GetProperty("message").GetString();
+        Assert.NotNull(msg);
+        Assert.True(msg.Contains("停机状态") || msg.Contains("模拟器尚未启动"));
+    }
+
+    [Fact]
+    public async Task 停机态设值_CustomTcp与Modbus返回400且报告停机错误()
+    {
+        var config = SimulationConfiguration.Parse("""
+        {
+          "devices": [
+            { "id": "SCALE-01", "type": "CustomTcp", "preset": "Scale", "port": 0 },
+            { "id": "CONV-01", "type": "ModbusTcp", "port": 0 }
+          ]
+        }
+        """);
+        var logger = NullLogger.Instance;
+        await using var host = await SimulationHost.StartAsync(config, logger, CancellationToken.None);
+        var port = FindFreePort();
+        await using var server = new SimulationHttpServer(host, port, logger);
+        await server.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
+
+        // 1. 停机 SCALE-01 并尝试设值
+        var stopScale = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "SCALE-01", kind = "stop" });
+        Assert.Equal(HttpStatusCode.OK, stopScale.StatusCode);
+
+        var setScaleResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "SCALE-01",
+            path = "Data.Weight",
+            value = "99.0"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, setScaleResp.StatusCode);
+        var scaleBody = await setScaleResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(scaleBody.GetProperty("success").GetBoolean());
+        Assert.Contains("停机状态", scaleBody.GetProperty("message").GetString());
+
+        // 2. 停机 CONV-01 并尝试设值
+        var stopConv = await client.PostAsJsonAsync("/api/sim/fault", new { deviceId = "CONV-01", kind = "stop" });
+        Assert.Equal(HttpStatusCode.OK, stopConv.StatusCode);
+
+        var setConvResp = await client.PostAsJsonAsync("/api/sim/set", new
+        {
+            deviceId = "CONV-01",
+            path = "holding[100]",
+            value = "99"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, setConvResp.StatusCode);
+        var convBody = await setConvResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(convBody.GetProperty("success").GetBoolean());
+        Assert.Contains("停机状态", convBody.GetProperty("message").GetString());
     }
 
     [Fact]

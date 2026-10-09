@@ -49,7 +49,6 @@ const pollIntervalMs = ref<number | null>(null)
 const requestTimeoutMs = ref<number | null>(null)
 const reconnectMinMs = ref<number | null>(null)
 const reconnectMaxMs = ref<number | null>(null)
-const queueSize = ref<number | null>(10)
 const rawTimingObject = ref<Record<string, unknown>>({})
 
 const validationError = ref<string | null>(null)
@@ -86,44 +85,112 @@ function safeString(val: unknown, fallback = '—'): string {
   return fallback
 }
 
-const KNOWN_POINT_METAS: Record<string, { dataType: string; accessMode: string }> = {
+const COMMON_POINT_METAS: Record<string, { dataType: string; accessMode: string }> = {
   'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
   'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
   'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
   'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
   'Status.Stable': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-  'Data.LastCode': { dataType: 'String', accessMode: 'ReadOnly' },
-  'Data.LastReadTime': { dataType: 'DateTime', accessMode: 'ReadOnly' },
-  'Data.Weight': { dataType: 'Double', accessMode: 'ReadOnly' },
-  'Data.Unit': { dataType: 'String', accessMode: 'ReadOnly' },
-  Speed: { dataType: 'Double', accessMode: 'ReadOnly' },
-  'Request.Seq': { dataType: 'UInt32', accessMode: 'ReadWrite' },
-  'Response.AcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-  'Response.RejectedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-  'Execution.DoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-  'Position.X': { dataType: 'Double', accessMode: 'ReadOnly' },
-  'Position.Y': { dataType: 'Double', accessMode: 'ReadOnly' },
-  'Position.Z': { dataType: 'Double', accessMode: 'ReadOnly' },
-  'Position.R': { dataType: 'Double', accessMode: 'ReadOnly' },
 }
 
-function inferFallbackPointMeta(key: string): { dataType: string; accessMode: string } {
-  if (KNOWN_POINT_METAS[key]) {
-    return KNOWN_POINT_METAS[key]
+const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, { dataType: string; accessMode: string }>> = {
+  'GantryRobot.V1': {
+    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Request.Seq': { dataType: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.AcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Response.RejectedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Execution.DoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Position.X': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.Y': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.Z': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.R': { dataType: 'Double', accessMode: 'ReadOnly' },
+  },
+  'BarcodeScanner.V1': {
+    'Data.LastCode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Data.LastReadTime': { dataType: 'DateTime', accessMode: 'ReadOnly' },
+    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  },
+  'Scale.V1': {
+    'Data.Weight': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Data.Unit': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Status.Stable': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+  },
+  'Conveyor.V1': {
+    'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    Speed: { dataType: 'Double', accessMode: 'ReadOnly' },
+  },
+  'PlcHandshake.V1': {
+    'Inspection.QrReqSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.ScaleReqSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.ScaleBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.DoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.DoneDecision': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingReqSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneRoute': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickReqSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickArea': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickAcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneResult': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PlaceAcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneResult': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Response.QrBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.QrRejectReason': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.QrResultSeq': { dataType: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.WeightDecision': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightReason': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightResultSeq': { dataType: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.RoutingBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingRejectReason': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingResultSeq': { dataType: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.RoutingRoute': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskSeq': { dataType: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PickTaskBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskArea': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskSeq': { dataType: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskStationId': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskRoute': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskPlacement': { dataType: 'String', accessMode: 'WriteOnly' },
+  },
+}
+
+function formatAccessModeLabel(mode: string): string {
+  switch (mode) {
+    case 'ReadOnly':
+      return '只读'
+    case 'WriteOnly':
+      return '仅写'
+    case 'ReadWrite':
+      return '读写'
+    default:
+      return '未指定'
   }
-  if (key.startsWith('Status.') || key.startsWith('Is') || key.startsWith('Has')) {
-    return { dataType: 'Boolean', accessMode: 'ReadOnly' }
+}
+
+function formatAccessModeTone(mode: string): 'neutral' | 'info' | 'warning' {
+  switch (mode) {
+    case 'ReadOnly':
+      return 'neutral'
+    case 'WriteOnly':
+      return 'warning'
+    case 'ReadWrite':
+      return 'info'
+    default:
+      return 'neutral'
   }
-  if (key.startsWith('Inspection.')) {
-    return { dataType: 'UInt32', accessMode: 'ReadOnly' }
-  }
-  if (key.startsWith('Response.') || key.startsWith('Command.') || key.startsWith('Request.')) {
-    return { dataType: 'UInt32', accessMode: 'ReadWrite' }
-  }
-  if (key.startsWith('Data.')) {
-    return { dataType: 'String', accessMode: 'ReadOnly' }
-  }
-  return { dataType: 'UInt16', accessMode: 'ReadWrite' }
 }
 
 function parseBindingToVisual(jsonStr: string): void {
@@ -133,16 +200,28 @@ function parseBindingToVisual(jsonStr: string): void {
       string,
       Record<string, unknown>
     >
+    const currentProfileId = deviceProfile.value
+    const profileMetas = KNOWN_PROFILE_POINT_METAS[currentProfileId] ?? {}
+
     visualPoints.value = Object.entries(pts).map(([k, v]) => {
-      const node = v.nodeId ?? v.address ?? v.sourceKey
-      const fallback = inferFallbackPointMeta(k)
-      const dType = v.dataType ?? v.type ?? fallback.dataType
-      const mode = v.accessMode ?? v.AccessMode ?? fallback.accessMode
+      const node = v.nodeId ?? v.address ?? v.sourceKey ?? v.source
+      const meta = profileMetas[k] ?? COMMON_POINT_METAS[k]
+      // 准确元数据优先：从当前 Profile 模板定义读取，其次从 Binding 显式声明读取，未知时保持未指定，严禁按名称猜测
+      const dType =
+        (typeof v.dataType === 'string' && v.dataType.trim().length > 0 ? v.dataType : undefined) ??
+        (typeof v.type === 'string' && v.type.trim().length > 0 ? v.type : undefined) ??
+        meta?.dataType ??
+        '未指定'
+      const rawMode =
+        (typeof v.accessMode === 'string' && v.accessMode.trim().length > 0 ? v.accessMode : undefined) ??
+        (typeof v.AccessMode === 'string' && v.AccessMode.trim().length > 0 ? v.AccessMode : undefined) ??
+        meta?.accessMode ??
+        'Unspecified'
       return {
         key: k,
         address: safeString(node),
-        dataType: safeString(dType, fallback.dataType),
-        accessMode: safeString(mode, fallback.accessMode),
+        dataType: dType,
+        accessMode: rawMode,
       }
     })
   } catch {
@@ -193,7 +272,6 @@ function applyTimingProfile(rawTiming: unknown): void {
           : tObj.ReconnectMaxMs !== undefined && tObj.ReconnectMaxMs !== null
             ? Number(tObj.ReconnectMaxMs)
             : null
-      queueSize.value = Number(tObj.queueSize ?? tObj.QueueSize) || 10
       return
     } catch {
       // 忽略解析错误
@@ -207,7 +285,6 @@ function applyTimingProfile(rawTiming: unknown): void {
   requestTimeoutMs.value = null
   reconnectMinMs.value = null
   reconnectMaxMs.value = null
-  queueSize.value = 10
 }
 
 watch(
@@ -447,7 +524,6 @@ function handleSave(): void {
   const reqVal = toNullableInt(requestTimeoutMs.value)
   const recMinVal = toNullableInt(reconnectMinMs.value)
   const recMaxVal = toNullableInt(reconnectMaxMs.value)
-  const qVal = toNullableInt(queueSize.value)
 
   let timingProfilePayload: Record<string, unknown> | null = null
 
@@ -485,7 +561,6 @@ function handleSave(): void {
     if (reqVal !== null) timingObj.requestTimeoutMs = reqVal
     if (recMinVal !== null) timingObj.reconnectMinMs = recMinVal
     if (recMaxVal !== null) timingObj.reconnectMaxMs = recMaxVal
-    if (qVal !== null) timingObj.queueSize = qVal
 
     if (Object.keys(timingObj).length > 0) {
       timingProfilePayload = timingObj
@@ -717,8 +792,8 @@ function handleSave(): void {
                   <td>{{ pt.dataType }}</td>
                   <td>
                     <StatusTag
-                      :tone="pt.accessMode === 'ReadOnly' ? 'neutral' : 'info'"
-                      :label="pt.accessMode === 'ReadOnly' ? '只读' : '读写'"
+                      :tone="formatAccessModeTone(pt.accessMode)"
+                      :label="formatAccessModeLabel(pt.accessMode)"
                     />
                   </td>
                 </tr>
@@ -822,19 +897,6 @@ function handleSave(): void {
                 placeholder="留空使用协议默认"
               />
               <small class="form-tip">退避重试的最大时间上限。</small>
-            </div>
-
-            <div class="form-item">
-              <label for="queueSizeInput">通知队列深度 (项数)</label>
-              <input
-                id="queueSizeInput"
-                v-model.number="queueSize"
-                type="number"
-                class="dps-input"
-                min="1"
-                max="1000"
-              />
-              <small class="form-tip">通道通知缓存容量，防止突发流量丢失。</small>
             </div>
           </div>
         </section>

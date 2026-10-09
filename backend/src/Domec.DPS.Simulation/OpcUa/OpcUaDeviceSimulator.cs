@@ -248,12 +248,17 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
+            if (!IsRunning || NodeManager is null)
+            {
+                return (false, $"设备 {DeviceId} 当前处于停机状态，无法设值。");
+            }
+
             if (IsReservedNodeId(path))
             {
                 return (false, $"点位 {path} 为系统保留节点（Object/Method），禁止设值或创建为变量");
             }
 
-            var manager = NodeManager ?? throw new InvalidOperationException("模拟器尚未启动");
+            var manager = NodeManager;
 
             if (manager.ContainsVariable(path))
             {
@@ -1200,7 +1205,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
 
         var merged = new List<SimulatedOpcUaVariable>(variables.Count + overrides.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var variable in variables)
         {
             if (OpcUaDeviceSimulator.IsReservedNodeId(variable.Identifier))

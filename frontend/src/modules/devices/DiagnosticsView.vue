@@ -71,7 +71,7 @@ interface DiagnosticPointItem {
 
 interface KnownPointMeta {
   type: string
-  accessMode: 'ReadOnly' | 'ReadWrite'
+  accessMode: 'ReadOnly' | 'WriteOnly' | 'ReadWrite'
 }
 
 // 依据 Device Profile 规范映射点位静态元数据
@@ -126,23 +126,23 @@ const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
     'Inspection.PlaceAcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
     'Inspection.PlaceDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
     'Inspection.PlaceDoneResult': { type: 'String', accessMode: 'ReadOnly' },
-    'Response.QrBarcode': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.QrRejectReason': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.QrResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.WeightDecision': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.WeightReason': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.WeightResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.RoutingBarcode': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.RoutingRejectReason': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.RoutingResultSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.RoutingRoute': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.PickTaskSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.PickTaskBarcode': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.PickTaskArea': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.PlaceTaskSeq': { type: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.PlaceTaskStationId': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.PlaceTaskRoute': { type: 'String', accessMode: 'ReadWrite' },
-    'Response.PlaceTaskPlacement': { type: 'String', accessMode: 'ReadWrite' },
+    'Response.QrBarcode': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.QrRejectReason': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.QrResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.WeightDecision': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightReason': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.RoutingBarcode': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingRejectReason': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.RoutingRoute': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PickTaskBarcode': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskArea': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskStationId': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskRoute': { type: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskPlacement': { type: 'String', accessMode: 'WriteOnly' },
   },
 }
 
@@ -263,6 +263,7 @@ watch(selectedDeviceId, (newId) => {
   diagnostics.value = null
   pollError.value = null
   refreshResult.value = null
+  refreshing.value = false
   if (newId) {
     if (router && route?.query.deviceId !== newId) {
       void router.replace({ query: { ...route?.query, deviceId: newId } })
@@ -362,9 +363,7 @@ async function refreshDiagnostics(): Promise<void> {
       message: cause instanceof Error ? `刷新诊断指标失败: ${cause.message}` : '刷新诊断指标异常。',
     }
   } finally {
-    if (generation === pollGeneration && selectedDeviceId.value === targetDeviceId) {
-      refreshing.value = false
-    }
+    refreshing.value = false
   }
 }
 
@@ -585,8 +584,24 @@ function formatProtocol(protocol: string | null | undefined): string {
                     <td>{{ pt.type }}</td>
                     <td>
                       <StatusTag
-                        :tone="pt.accessMode === 'ReadOnly' ? 'neutral' : 'info'"
-                        :label="pt.accessMode === 'ReadOnly' ? '只读' : '读写'"
+                        :tone="
+                          pt.accessMode === 'ReadOnly'
+                            ? 'neutral'
+                            : pt.accessMode === 'WriteOnly'
+                              ? 'warning'
+                              : pt.accessMode === 'ReadWrite'
+                                ? 'info'
+                                : 'neutral'
+                        "
+                        :label="
+                          pt.accessMode === 'ReadOnly'
+                            ? '只读'
+                            : pt.accessMode === 'WriteOnly'
+                              ? '仅写'
+                              : pt.accessMode === 'ReadWrite'
+                                ? '读写'
+                                : '未指定'
+                        "
                       />
                     </td>
                   </tr>

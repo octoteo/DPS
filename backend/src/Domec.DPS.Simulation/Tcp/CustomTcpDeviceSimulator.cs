@@ -83,6 +83,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     private volatile bool _garbageNextReply;
     private volatile bool _stickyPushNextReply;
     private volatile bool _running = true;
+    private long _lifecycleEpoch;
     private int _disposed;
     private int _codeSequence;
 
@@ -155,18 +156,28 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>写入模拟设备点位值（控制台 set 命令用）。</summary>
-    public void SetPointValue(string source, object? value)
+    /// <summary>写入模拟设备点位值（控制台 set 命令用）。停机时返回失败。</summary>
+    public bool TrySetPointValue(string source, object? value, out string message)
     {
         if (!_running)
         {
-            return;
+            message = $"设备 {DeviceId} 当前处于停机状态，无法设值。";
+            return false;
         }
 
         lock (_scriptGate)
         {
             _values[source] = value;
         }
+
+        message = $"设备 {DeviceId} 点位 {source} 已设置。";
+        return true;
+    }
+
+    /// <summary>写入模拟设备点位值（静默设置，兼容旧测试和代码）。</summary>
+    public void SetPointValue(string source, object? value)
+    {
+        TrySetPointValue(source, value, out _);
     }
 
     /// <summary>读取剧本内部状态（如递增 code 序号）。</summary>
@@ -239,6 +250,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     public void Stop()
     {
         _running = false;
+        Interlocked.Increment(ref _lifecycleEpoch);
         lock (_runGate)
         {
             _stopCts.Cancel();
@@ -251,8 +263,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     {
         lock (_runGate)
         {
-            _stopCts.Dispose();
-            _stopCts = new CancellationTokenSource();
+            if (_stopCts.IsCancellationRequested)
+            {
+                _stopCts.Dispose();
+                _stopCts = new CancellationTokenSource();
+            }
         }
         _running = true;
         ClearFaults();
@@ -677,6 +692,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             return;
         }
 
+        var requestEpoch = Volatile.Read(ref _lifecycleEpoch);
         if (!_running)
         {
             return;
@@ -713,12 +729,12 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             }
         }
 
-        if (!_running)
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
         {
             return;
         }
 
-        var response = BuildResponse(command!, correlationId.Value, payload);
+        var response = BuildResponse(command!, correlationId.Value, payload, requestEpoch);
         var frame = Encoding.UTF8.GetBytes(response + "\n");
 
         if (_garbageNextReply)
@@ -783,8 +799,13 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     }
 
     /// <summary>构造请求应答帧：read/write/operation 命令分发。</summary>
-    private string BuildResponse(string command, long correlationId, JsonElement? payload)
+    private string BuildResponse(string command, long correlationId, JsonElement? payload, long requestEpoch)
     {
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        {
+            return ErrorFrame(command, correlationId, "DeviceStopped");
+        }
+
         switch (command)
         {
             case ReadCommand:
@@ -811,7 +832,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
             case WriteCommand:
             {
-                if (!_running)
+                if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
                 {
                     return ErrorFrame(command, correlationId, "DeviceStopped");
                 }
