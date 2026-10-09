@@ -902,6 +902,10 @@ describe('Devices Views', () => {
           'Position.ActualX': { nodeId: 'ns=2;s=PLC状态变量.X轴当前坐标' },
           'Alarm.A.ConfirmBtn': { nodeId: 'ns=2;s=PLC状态变量.A区报警弹窗是按钮' },
           'Alarm.A.StopAlarms': { nodeId: 'ns=2;s=PLC状态变量.A区停机报警' },
+          'IO.A.Input.Start': { nodeId: 'ns=2;s=A区输入IO.A区启动按钮' },
+          'IO.A.Output.GreenLight': { nodeId: 'ns=2;s=A区输出IO.A区绿灯' },
+          'Param.X1.FastSpeed': { nodeId: 'ns=2;s=参数变量.X1轴定位快速' },
+          'Manual.X1.Forward': { nodeId: 'ns=2;s=手动变量.X1轴正转' },
         },
       }),
       timingProfile: null,
@@ -942,7 +946,7 @@ describe('Devices Views', () => {
     await flushPromises()
 
     const pointRows = editorWrapper.findAll('.visual-table tbody tr')
-    expect(pointRows.length).toBe(7)
+    expect(pointRows.length).toBe(11)
 
     // Task.A.Request -> Boolean, 仅写
     const reqRow = pointRows.find((r) => r.text().includes('Task.A.Request'))
@@ -968,6 +972,26 @@ describe('Devices Views', () => {
     const stopAlarmsRow = pointRows.find((r) => r.text().includes('Alarm.A.StopAlarms'))
     expect(stopAlarmsRow?.text()).toContain('Boolean[]')
     expect(stopAlarmsRow?.text()).toContain('只读')
+
+    // IO.A.Input.Start -> Boolean, 只读
+    const ioInputRow = pointRows.find((r) => r.text().includes('IO.A.Input.Start'))
+    expect(ioInputRow?.text()).toContain('Boolean')
+    expect(ioInputRow?.text()).toContain('只读')
+
+    // IO.A.Output.GreenLight -> Boolean, 读写
+    const ioOutputRow = pointRows.find((r) => r.text().includes('IO.A.Output.GreenLight'))
+    expect(ioOutputRow?.text()).toContain('Boolean')
+    expect(ioOutputRow?.text()).toContain('读写')
+
+    // Param.X1.FastSpeed -> Double, 读写
+    const paramRow = pointRows.find((r) => r.text().includes('Param.X1.FastSpeed'))
+    expect(paramRow?.text()).toContain('Double')
+    expect(paramRow?.text()).toContain('读写')
+
+    // Manual.X1.Forward -> Boolean, 读写
+    const manualRow = pointRows.find((r) => r.text().includes('Manual.X1.Forward'))
+    expect(manualRow?.text()).toContain('Boolean')
+    expect(manualRow?.text()).toContain('读写')
 
     editorWrapper.unmount()
 
@@ -1011,7 +1035,7 @@ describe('Devices Views', () => {
     await flushPromises()
 
     const diagRows = diagnosticsWrapper.findAll('.dps-table tbody tr')
-    expect(diagRows.length).toBe(7)
+    expect(diagRows.length).toBe(11)
     expect(diagRows[0]?.text()).toContain('Boolean')
     expect(diagRows[0]?.text()).toContain('仅写')
     expect(diagRows[1]?.text()).toContain('Double')
