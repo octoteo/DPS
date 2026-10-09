@@ -668,4 +668,218 @@ describe('Devices Views', () => {
     expect(timing.queueSize).toBeUndefined()
     expect(timing.QueueSize).toBeUndefined()
   })
+
+  it('DiagnosticsView: completing stale refresh of previous device does not unlock active refresh of new device or overwrite data', async () => {
+    let resolveA: (v: unknown) => void = () => {}
+    const pendingA = new Promise((r) => {
+      resolveA = r
+    })
+    let resolveB1: (v: unknown) => void = () => {}
+    const pendingB1 = new Promise((r) => {
+      resolveB1 = r
+    })
+
+    let bRefreshes = 0
+    const snapshotData = (id: string, latencyMs = 100) => ({
+      deviceId: id,
+      name: id,
+      deviceType: 'Robot',
+      protocol: 'OpcUa',
+      activeRevision: 1,
+      configurationSha256: 'sha-01',
+      runtimeState: 'Ready',
+      quality: 'Good',
+      freshness: 'Fresh',
+      connected: true,
+      reconnectCount: 0,
+      consecutiveFailures: 0,
+      lastHeartbeatUtc: null,
+      latencyMs,
+      lastError: null,
+      isSuspended: false,
+      latestWriteAudits: [],
+    })
+
+    const deviceDiagnostics = vi.fn((id: string, limit?: number) => {
+      if (limit !== 5) return Promise.resolve(snapshotData(id))
+      if (id === 'ROBOT-01') return pendingA
+      bRefreshes++
+      return pendingB1
+    })
+
+    const pinia = createPinia()
+    const wrapper = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: {
+              deviceLedger: vi.fn().mockResolvedValue({
+                items: mockDevices,
+                total: 2,
+              }),
+              deviceDiagnostics,
+            },
+          } as unknown as AppServices,
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+
+    const getRefreshBtn = () => {
+      const btn = wrapper.findAll('button').find((b) => b.text() === '刷新诊断')
+      if (!btn) throw new Error('refresh button missing')
+      return btn
+    }
+
+    // 1. 在 ROBOT-01 上点击手动刷新
+    await getRefreshBtn().trigger('click')
+    expect(deviceDiagnostics).toHaveBeenCalledWith('ROBOT-01', 5)
+
+    // 2. 切换到 CONV-01
+    const devItems = wrapper.findAll('.device-item')
+    expect(devItems.length).toBeGreaterThanOrEqual(2)
+    await devItems[1]?.trigger('click')
+    await flushPromises()
+
+    // 3. 在 CONV-01 上发起刷新 B1
+    await getRefreshBtn().trigger('click')
+    expect(bRefreshes).toBe(1)
+    expect(getRefreshBtn().attributes('disabled')).toBeDefined()
+
+    // 4. ROBOT-01 的旧请求 A 完成返回
+    resolveA(snapshotData('ROBOT-01', 111))
+    await flushPromises()
+
+    // 5. 关键断言：旧请求 A 的完成绝不能解除 CONV-01 正在进行的刷新锁
+    expect(getRefreshBtn().attributes('disabled')).toBeDefined()
+
+    // 6. CONV-01 的 B1 终于返回
+    resolveB1(snapshotData('CONV-01', 333))
+    await flushPromises()
+
+    // 7. 此时刷新完成，按钮恢复可用，且展示 CONV-01 的数据
+    expect(getRefreshBtn().attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('333.0 毫秒')
+    expect(wrapper.text()).not.toContain('111.0 毫秒')
+  })
+
+  it('DeviceEditorDialog & DiagnosticsView: CodeReader.V1 and PlcHandshake.V1 Int64 sequence metadata are rendered correctly', async () => {
+    const baseDevice = mockDevices[0]
+    if (!baseDevice) throw new Error('mock device missing')
+
+    // 1. CodeReader.V1 在 DeviceEditorDialog 中应匹配到 String/DateTime 元数据，而不是未指定
+    const codeReaderDevice: DeviceLedgerItem = {
+      ...baseDevice,
+      deviceId: 'CR-01',
+      name: '读码器01',
+      deviceProfile: 'CodeReader.V1',
+      bindingProfile: JSON.stringify({
+        points: {
+          'Data.LastCode': { kind: 'Point', source: 'Code' },
+          'Data.LastReadTime': { kind: 'Point', source: 'ReadTime' },
+        },
+      }),
+    }
+    const crEditor = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: codeReaderDevice,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+    const crTabs = crEditor.findAll('.dialog-tabs button')
+    const crBindingTab = crTabs.find((t) => t.text().includes('Binding') || t.text().includes('点位映射'))
+    await crBindingTab?.trigger('click')
+    await flushPromises()
+    const crRows = crEditor.findAll('.visual-table tbody tr')
+    expect(crRows[0]?.text()).toContain('String')
+    expect(crRows[0]?.text()).not.toContain('未指定')
+    expect(crRows[1]?.text()).toContain('DateTime')
+    expect(crRows[1]?.text()).not.toContain('未指定')
+    crEditor.unmount()
+
+    // 2. PlcHandshake.V1 的序号点位在 DeviceEditorDialog 和 DiagnosticsView 中均应渲染为 Int64
+    const plcDevice: DeviceLedgerItem = {
+      ...baseDevice,
+      deviceId: 'PLC-02',
+      name: '握手PLC02',
+      deviceProfile: 'PlcHandshake.V1',
+      bindingProfile: JSON.stringify({
+        points: {
+          'Inspection.QrReqSeq': { kind: 'Point', nodeId: 'ns=2;s=Inspection.QrReqSeq' },
+          'Response.QrResultSeq': { kind: 'Point', nodeId: 'ns=2;s=Response.QrResultSeq' },
+        },
+      }),
+    }
+    const plcEditor = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: plcDevice,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+    const plcTabs = plcEditor.findAll('.dialog-tabs button')
+    const plcBindingTab = plcTabs.find((t) => t.text().includes('Binding') || t.text().includes('点位映射'))
+    await plcBindingTab?.trigger('click')
+    await flushPromises()
+    const plcRows = plcEditor.findAll('.visual-table tbody tr')
+    expect(plcRows[0]?.text()).toContain('Int64')
+    expect(plcRows[0]?.text()).not.toContain('UInt32')
+    expect(plcRows[1]?.text()).toContain('Int64')
+    expect(plcRows[1]?.text()).not.toContain('UInt32')
+    plcEditor.unmount()
+
+    // 检查 DiagnosticsView 中也渲染为 Int64
+    const pinia = createPinia()
+    const diagnosticsWrapper = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: {
+              deviceLedger: vi.fn().mockResolvedValue({
+                items: [plcDevice],
+                total: 1,
+              }),
+              deviceDiagnostics: vi.fn().mockResolvedValue({
+                deviceId: 'PLC-02',
+                name: '握手PLC02',
+                deviceType: 'PLC',
+                protocol: 'OpcUa',
+                activeRevision: 1,
+                configurationSha256: 'sha-01',
+                runtimeState: 'Ready',
+                quality: 'Good',
+                freshness: 'Fresh',
+                connected: true,
+                reconnectCount: 0,
+                consecutiveFailures: 0,
+                lastHeartbeatUtc: null,
+                latencyMs: 12,
+                lastError: null,
+                isSuspended: false,
+                latestWriteAudits: [],
+              }),
+            },
+          } as unknown as AppServices,
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+    const diagRows = diagnosticsWrapper.findAll('.dps-table tbody tr')
+    expect(diagRows[0]?.text()).toContain('Int64')
+    expect(diagRows[0]?.text()).not.toContain('UInt32')
+    expect(diagRows[1]?.text()).toContain('Int64')
+    expect(diagRows[1]?.text()).not.toContain('UInt32')
+    diagnosticsWrapper.unmount()
+  })
 })

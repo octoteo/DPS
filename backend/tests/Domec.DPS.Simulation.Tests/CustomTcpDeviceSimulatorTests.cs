@@ -195,5 +195,90 @@ public sealed class CustomTcpDeviceSimulatorTests
         // 断言：值依然保持为 7.0，绝未被旧请求覆盖为 99.0！
         Assert.Equal(7.0, Convert.ToDouble(simulator.GetPointValue("val"), System.Globalization.CultureInfo.InvariantCulture));
     }
+
+    [Fact]
+    public async Task 设值线程等待点位锁期间设备停机_随后获取锁时被正确拒绝且未修改值()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "SCALE-LOCK-WAIT",
+            Preset = CustomTcpPreset.Echo,
+            InitialValues = new Dictionary<string, JsonElement>
+            {
+                ["val"] = JsonDocument.Parse("0").RootElement.Clone(),
+            },
+        });
+
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var gate = typeof(CustomTcpDeviceSimulator).GetField("_scriptGate", flags)!.GetValue(simulator)!;
+
+        bool setSuccess = false;
+        string setMessage = string.Empty;
+        var setStarted = new ManualResetEventSlim(false);
+
+        lock (gate)
+        {
+            var task = Task.Run(() =>
+            {
+                setStarted.Set();
+                setSuccess = simulator.TrySetPointValue("val", 99.0, out setMessage);
+            });
+
+            setStarted.Wait(1000);
+            // 确保任务线程已在等待 gate 锁
+            Thread.Sleep(50);
+
+            // 在持有 gate 锁期间停机
+            simulator.Stop();
+        }
+
+        // 释放 gate 后，等待任务完成
+        await Task.Delay(100);
+
+        // 断言：设值返回 false，报告停机状态，且值未被修改为 99.0
+        Assert.False(setSuccess);
+        Assert.Contains("停机状态", setMessage);
+        Assert.Equal(0.0, Convert.ToDouble(simulator.GetPointValue("val"), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task 真实TCP协议写等待点位锁期间经历停机恢复与设新值_释放锁后旧写被作废且新值保留()
+    {
+        await using var simulator = await CustomTcpDeviceSimulator.StartAsync(new CustomTcpDeviceSimulatorOptions
+        {
+            DeviceId = "TCP-LOCK-RACE",
+            Preset = CustomTcpPreset.Echo,
+            InitialValues = new Dictionary<string, JsonElement>
+            {
+                ["probe"] = JsonDocument.Parse("0").RootElement.Clone(),
+            },
+        });
+
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var gate = typeof(CustomTcpDeviceSimulator).GetField("_scriptGate", flags)!.GetValue(simulator)!;
+
+        using var client = new TcpClient();
+        await client.ConnectAsync("127.0.0.1", simulator.Port);
+
+        lock (gate)
+        {
+            var data = System.Text.Encoding.UTF8.GetBytes("{\"cmd\":\"write\",\"id\":1,\"payload\":{\"source\":\"probe\",\"value\":99}}\n");
+            client.GetStream().Write(data);
+            Thread.Sleep(100);
+
+            // 在旧写等待锁期间，执行 停止 -> 恢复 -> 写入新值 7
+            simulator.Stop();
+            simulator.Resume();
+            var setOk = simulator.TrySetPointValue("probe", 7, out _);
+            Assert.True(setOk);
+            Assert.Equal(7, Convert.ToInt32(simulator.GetPointValue("probe"), System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // 释放 gate 锁，旧协议写线程获取锁
+        await Task.Delay(200);
+
+        // 断言：旧协议写被作废，probe 的值依然保持为新值 7，绝对未被覆盖为 99！
+        Assert.Equal(7, Convert.ToInt32(simulator.GetPointValue("probe"), System.Globalization.CultureInfo.InvariantCulture));
+    }
 }
 

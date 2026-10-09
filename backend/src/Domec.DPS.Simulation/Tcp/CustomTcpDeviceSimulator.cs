@@ -159,19 +159,18 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     /// <summary>写入模拟设备点位值（控制台 set 命令用）。停机时返回失败。</summary>
     public bool TrySetPointValue(string source, object? value, out string message)
     {
-        if (!_running)
-        {
-            message = $"设备 {DeviceId} 当前处于停机状态，无法设值。";
-            return false;
-        }
-
         lock (_scriptGate)
         {
-            _values[source] = value;
-        }
+            if (!_running)
+            {
+                message = $"设备 {DeviceId} 当前处于停机状态，无法设值。";
+                return false;
+            }
 
-        message = $"设备 {DeviceId} 点位 {source} 已设置。";
-        return true;
+            _values[source] = value;
+            message = $"设备 {DeviceId} 点位 {source} 已设置。";
+            return true;
+        }
     }
 
     /// <summary>写入模拟设备点位值（静默设置，兼容旧测试和代码）。</summary>
@@ -249,10 +248,13 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，停止主动推送，直到 <see cref="Resume"/>。</summary>
     public void Stop()
     {
-        _running = false;
-        Interlocked.Increment(ref _lifecycleEpoch);
         lock (_runGate)
         {
+            lock (_scriptGate)
+            {
+                _running = false;
+                _lifecycleEpoch++;
+            }
             _stopCts.Cancel();
         }
         DisconnectAll();
@@ -268,8 +270,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                 _stopCts.Dispose();
                 _stopCts = new CancellationTokenSource();
             }
+            lock (_scriptGate)
+            {
+                _running = true;
+            }
         }
-        _running = true;
         ClearFaults();
     }
 
@@ -832,11 +837,6 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
             case WriteCommand:
             {
-                if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
-                {
-                    return ErrorFrame(command, correlationId, "DeviceStopped");
-                }
-
                 if (payload is { } element && element.ValueKind == JsonValueKind.Object &&
                     element.TryGetProperty("source", out var sourceElement) &&
                     sourceElement.ValueKind == JsonValueKind.String)
@@ -845,7 +845,17 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                     var value = element.TryGetProperty("value", out var valueElement)
                         ? JsonElementToValue(valueElement.Clone())
                         : null;
-                    SetPointValue(source, value);
+
+                    lock (_scriptGate)
+                    {
+                        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+                        {
+                            return ErrorFrame(command, correlationId, "DeviceStopped");
+                        }
+
+                        _values[source] = value;
+                    }
+
                     return ValueFrame(command, correlationId, null);
                 }
 

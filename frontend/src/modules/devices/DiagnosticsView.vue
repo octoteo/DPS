@@ -46,6 +46,7 @@ const auditFilter = ref<'' | 'Success' | 'Failed'>('')
 let activeAbortController: AbortController | null = null
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let pollGeneration = 0
+let manualRefreshSeq = 0
 
 type AuditRow = DeviceWriteAuditItem & {
   timeDisplay?: unknown
@@ -106,40 +107,41 @@ const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
     'Position.X': { type: 'Double', accessMode: 'ReadOnly' },
     'Position.Y': { type: 'Double', accessMode: 'ReadOnly' },
     'Position.Z': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.R': { type: 'Double', accessMode: 'ReadOnly' },
   },
   'PlcHandshake.V1': {
-    'Inspection.QrReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
-    'Inspection.ScaleReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.QrReqSeq': { type: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.ScaleReqSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.ScaleBarcode': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.DoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.DoneSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.DoneDecision': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.RoutingReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingReqSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.RoutingBarcode': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.RoutingDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.RoutingDoneRoute': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PickReqSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickReqSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.PickBarcode': { type: 'String', accessMode: 'ReadOnly' },
     'Inspection.PickArea': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PickAcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
-    'Inspection.PickDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PickAcceptedSeq': { type: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.PickDoneResult': { type: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PlaceAcceptedSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
-    'Inspection.PlaceDoneSeq': { type: 'UInt32', accessMode: 'ReadOnly' },
+    'Inspection.PlaceAcceptedSeq': { type: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneSeq': { type: 'Int64', accessMode: 'ReadOnly' },
     'Inspection.PlaceDoneResult': { type: 'String', accessMode: 'ReadOnly' },
     'Response.QrBarcode': { type: 'String', accessMode: 'WriteOnly' },
     'Response.QrRejectReason': { type: 'String', accessMode: 'WriteOnly' },
-    'Response.QrResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.QrResultSeq': { type: 'Int64', accessMode: 'WriteOnly' },
     'Response.WeightDecision': { type: 'String', accessMode: 'WriteOnly' },
     'Response.WeightReason': { type: 'String', accessMode: 'WriteOnly' },
-    'Response.WeightResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.WeightResultSeq': { type: 'Int64', accessMode: 'WriteOnly' },
     'Response.RoutingBarcode': { type: 'String', accessMode: 'WriteOnly' },
     'Response.RoutingRejectReason': { type: 'String', accessMode: 'WriteOnly' },
-    'Response.RoutingResultSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.RoutingResultSeq': { type: 'Int64', accessMode: 'WriteOnly' },
     'Response.RoutingRoute': { type: 'String', accessMode: 'WriteOnly' },
-    'Response.PickTaskSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PickTaskSeq': { type: 'Int64', accessMode: 'WriteOnly' },
     'Response.PickTaskBarcode': { type: 'String', accessMode: 'WriteOnly' },
     'Response.PickTaskArea': { type: 'String', accessMode: 'WriteOnly' },
-    'Response.PlaceTaskSeq': { type: 'UInt32', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskSeq': { type: 'Int64', accessMode: 'WriteOnly' },
     'Response.PlaceTaskStationId': { type: 'String', accessMode: 'WriteOnly' },
     'Response.PlaceTaskRoute': { type: 'String', accessMode: 'WriteOnly' },
     'Response.PlaceTaskPlacement': { type: 'String', accessMode: 'WriteOnly' },
@@ -260,6 +262,7 @@ if (route) {
 
 watch(selectedDeviceId, (newId) => {
   stopPolling()
+  manualRefreshSeq++
   diagnostics.value = null
   pollError.value = null
   refreshResult.value = null
@@ -335,12 +338,17 @@ async function refreshDiagnostics(): Promise<void> {
   const targetDeviceId = selectedDeviceId.value
   if (!targetDeviceId || refreshing.value) return
   const generation = pollGeneration
+  const seq = ++manualRefreshSeq
   refreshing.value = true
   refreshResult.value = null
   const t0 = performance.now()
   try {
     const res = await services.query.deviceDiagnostics(targetDeviceId, 5)
-    if (generation !== pollGeneration || selectedDeviceId.value !== targetDeviceId) {
+    if (
+      generation !== pollGeneration ||
+      selectedDeviceId.value !== targetDeviceId ||
+      seq !== manualRefreshSeq
+    ) {
       return
     }
     const durationMs = Math.round((performance.now() - t0) * 10) / 10
@@ -353,7 +361,11 @@ async function refreshDiagnostics(): Promise<void> {
         : `诊断快照已刷新，当前设备未建立连接，查询耗时 ${String(durationMs)} ms。`,
     }
   } catch (cause) {
-    if (generation !== pollGeneration || selectedDeviceId.value !== targetDeviceId) {
+    if (
+      generation !== pollGeneration ||
+      selectedDeviceId.value !== targetDeviceId ||
+      seq !== manualRefreshSeq
+    ) {
       return
     }
     const durationMs = Math.round((performance.now() - t0) * 10) / 10
@@ -363,7 +375,13 @@ async function refreshDiagnostics(): Promise<void> {
       message: cause instanceof Error ? `刷新诊断指标失败: ${cause.message}` : '刷新诊断指标异常。',
     }
   } finally {
-    refreshing.value = false
+    if (
+      seq === manualRefreshSeq &&
+      generation === pollGeneration &&
+      selectedDeviceId.value === targetDeviceId
+    ) {
+      refreshing.value = false
+    }
   }
 }
 

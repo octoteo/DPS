@@ -222,5 +222,28 @@ public sealed class ModbusSlaveSimulatorTests
         // 断言：寄存器值依然保持为 7，绝未被旧请求覆盖为 99！
         Assert.Equal((ushort)7, simulator.HoldingRegisters[100]);
     }
+
+    [Fact]
+    public async Task 停止与恢复高频并发_运行状态与取消令牌原子一致_不存在运行中但令牌已取消的矛盾()
+    {
+        await using var simulator = await ModbusSlaveSimulator.StartAsync(Options(initialHolding: 0));
+
+        // 模拟两个线程高频并发调用 Stop 与 Resume
+        for (var i = 0; i < 50; i++)
+        {
+            var stopTask = Task.Run(() => simulator.Stop());
+            var resumeTask = Task.Run(() => simulator.Resume());
+            await Task.WhenAll(stopTask, resumeTask);
+
+            // 检查当前状态：若运行中，则其取消令牌绝不能处于已取消状态
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var cts = (CancellationTokenSource)typeof(ModbusSlaveSimulator).GetField("_stopCts", flags)!.GetValue(simulator)!;
+
+            if (simulator.IsRunning)
+            {
+                Assert.False(cts.IsCancellationRequested, $"第 {i} 轮迭代：IsRunning 为 true 时，_stopCts 绝不应处于已取消状态");
+            }
+        }
+    }
 }
 

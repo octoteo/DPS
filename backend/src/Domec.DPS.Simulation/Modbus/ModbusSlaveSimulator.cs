@@ -81,10 +81,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，直到 <see cref="Resume"/>。</summary>
     public void Stop()
     {
-        _running = false;
-        Interlocked.Increment(ref _lifecycleEpoch);
         lock (_runGate)
         {
+            _running = false;
+            _lifecycleEpoch++;
             _stopCts.Cancel();
         }
         DisconnectAllClients();
@@ -266,8 +266,8 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
                 _stopCts.Dispose();
                 _stopCts = new CancellationTokenSource();
             }
+            _running = true;
         }
-        _running = true;
         ClearExceptionInjections();
         SetConstantResponseDelay(null);
         _silentDrop = false;
@@ -590,54 +590,66 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 
     private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        lock (_runGate)
         {
-            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        Coils[address] = ReadUInt16(payload, 2) == 0xFF00;
-        return EchoAddressValue(payload);
+            Coils[address] = ReadUInt16(payload, 2) == 0xFF00;
+            return EchoAddressValue(payload);
+        }
     }
 
     private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        lock (_runGate)
         {
-            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        HoldingRegisters[address] = ReadUInt16(payload, 2);
-        return EchoAddressValue(payload);
+            HoldingRegisters[address] = ReadUInt16(payload, 2);
+            return EchoAddressValue(payload);
+        }
     }
 
     private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
     {
-        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        lock (_runGate)
         {
-            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        for (var index = 0; index < quantity; index++)
-        {
-            Coils[start + index] = (payload[5 + (index >> 3)] >> (index & 7) & 1) != 0;
-        }
+            for (var index = 0; index < quantity; index++)
+            {
+                Coils[start + index] = (payload[5 + (index >> 3)] >> (index & 7) & 1) != 0;
+            }
 
-        return EchoAddressValue(payload);
+            return EchoAddressValue(payload);
+        }
     }
 
     private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
     {
-        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        lock (_runGate)
         {
-            return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        for (var index = 0; index < quantity; index++)
-        {
-            HoldingRegisters[start + index] = ReadUInt16(payload, 5 + index * 2);
-        }
+            for (var index = 0; index < quantity; index++)
+            {
+                HoldingRegisters[start + index] = ReadUInt16(payload, 5 + index * 2);
+            }
 
-        return EchoAddressValue(payload);
+            return EchoAddressValue(payload);
+        }
     }
 
     private readonly record struct SlaveResponse(byte[] Data, bool IsException);

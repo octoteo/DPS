@@ -1,7 +1,7 @@
 ---
 documentId: DPS-WI-SIMULATION-ONLINE-MANAGEMENT
 title: 虚拟设备在线管理、安全控制与仿真保真度加固
-version: 1.4.0
+version: 1.5.0
 status: Implemented
 canonical: false
 ---
@@ -124,6 +124,12 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 6. **时序配置无用字段移除**（P2-6）：`DeviceEditorDialog.vue` 彻底移除未接入底层的“通知队列深度”（`queueSize`）输入控件与 payload 写入逻辑，严格对齐 `TimingProfile` 六字段契约。
 7. **设备台账全局统计指标无截断汇总**（既存问题）：`DevicesView.vue` `refreshMetrics` 改用 `fetchAllMatchingDevices`，突破 200 台分页限制，准确汇总全量设备指标。
 
+### 2.23 [v1.5.0] 并发生命周期原子性加固、点位锁同步与刷新锁隔离
+1. **停止与恢复并发生命周期原子一致性**（P2-1）：`ModbusSlaveSimulator` 与 `CustomTcpDeviceSimulator` 将 `_running`、`_lifecycleEpoch` 与 `_stopCts` 状态更新完全封装于同一原子边界（`_runGate` 锁）内部，杜绝停止与恢复并发交错时出现 `Running == true` 却 `_stopCts.IsCancellationRequested == true` 的矛盾状态。
+2. **点位锁同步与请求生命周期同步校验**（P2-2）：`CustomTcpDeviceSimulator` 将 `TrySetPointValue` 的停机检查移入 `_scriptGate` 锁内，在持有锁时校验 `!_running`，避免等待锁期间停机被绕过；真实协议写（`WriteCommand`）在获取 `_scriptGate` 锁后原子校验 `!_running || _lifecycleEpoch != requestEpoch`，失败直接返回 `DeviceStopped` 错误帧且绝不写入，彻底消除旧协议写等待锁期间经历停机恢复而覆盖新值的缺陷。
+3. **前端手动刷新代次隔离与刷新锁保护**（P2-3）：`DiagnosticsView.vue` 引入 `manualRefreshSeq` 手动刷新代次，在切换设备时递增该代次；在 `refreshDiagnostics` 成功、失败及 `finally` 阶段，仅当 `seq === manualRefreshSeq && generation === pollGeneration && selectedDeviceId.value === targetDeviceId` 时方可提交数据或释放 `refreshing = false`，彻底消除旧设备延迟完成意外解锁新设备正在进行的手动刷新锁、导致新设备并发重入被覆盖的缺陷。
+4. **点位元数据 Profile 定义完全对齐**（P2-4）：`DeviceEditorDialog.vue` 将 `BarcodeScanner.V1` 修正为真实 ProfileId `CodeReader.V1`（准确识别条码 String 与时间戳 DateTime）；`DeviceEditorDialog.vue` 与 `DiagnosticsView.vue` 将 `PlcHandshake.V1` 全部 15 个序号点位类型修正为 `Int64`（完全对齐后端 `long` 契约），消除 `UInt32` 误标。
+
 ## 3. 非目标 (Non-Goals)
 - 本 Work Item 不改变 `Domec.DPS.Domain` 的任何业务逻辑。
 - 本 Work Item 不将模拟器代码打包入生产环境镜像（符合 AGENTS.md 规则 7）。
@@ -138,5 +144,6 @@ DPS 工业产线模拟系统（`Domec.DPS.Simulation`）为开发、联调与 FA
 5. [v1.1.0] 设值与并发重启循环无 500 / 无未声明点位误建；新点位无 `dataType` 或非法 `dataType`（含 `Variant`）返回 400；已声明点位不带 `dataType` 设值成功；停机态设值返回 400“模拟器尚未启动”；一次性故障注入后状态查询呈现待触发、消费后消失。
 6. [v1.2.0] 设备时序配置契约字段完整保留与准确映射；诊断页面无虚假调试写入入口且文案严格保真；恢复操作在控制门内原子执行且按真实结果汇总；新点位严格拒绝非法类型（999/Null/Guid/ByteString）；CustomTcp 故障别名消费后不残留；`Program` 支持独立 `--http-port` 正常启动。
 7. [v1.4.0] 诊断视图切换设备无条件重置刷新按钮可用性；停机状态向 TCP/Modbus 设值返回 400 并明确提示停机；旧写跨越停机生命周期（延迟写-恢复-停止-恢复-新值）被代次严格作废且保留新值；OPC UA `Sensor` 与 `sensor` 大小写不同节点均可成功挂载与独立读取；PLC 握手点位元数据展示准确（条码 String/只读，响应条码 String/仅写，未知点位显示未指定）；时序配置表单与 payload 均不包含 `queueSize`；全局设备指标分页前置准确统计全量设备。
+8. [v1.5.0] 停止与恢复高频并发下运行状态与取消令牌始终原子一致；CustomTcp 设值线程等待点位锁期间停机能被正确拦截并返回 400，旧协议写在等待锁期间经历停机恢复无法覆盖新值；前序设备的手动刷新完成绝不解锁新设备正在进行的刷新锁，旧响应不会覆盖新设备数据；`CodeReader.V1` 与 `PlcHandshake.V1` 点位元数据在编辑器与诊断页中准确呈现（`CodeReader` 展示 String/DateTime，`PlcHandshake` 序号展示 Int64）。
 
 
