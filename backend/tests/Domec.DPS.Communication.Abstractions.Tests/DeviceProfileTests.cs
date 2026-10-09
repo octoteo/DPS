@@ -72,6 +72,7 @@ public sealed class DeviceProfileTests
         Assert.Contains(ConveyorProfile.ProfileId, registered);
         Assert.Contains(CodeReaderProfile.ProfileId, registered);
         Assert.Contains(ScaleProfile.ProfileId, registered);
+        Assert.Contains(PalletizerRobotProfile.ProfileId, registered);
 
         var robot = DeviceProfileRegistry.Resolve(GantryRobotProfile.ProfileId);
         Assert.Equal("GantryRobot.V1", robot.ProfileId);
@@ -102,5 +103,53 @@ public sealed class DeviceProfileTests
         Assert.Equal("Test.Custom.V1", resolved.ProfileId);
         Assert.Empty(resolved.Points);
         Assert.Empty(resolved.Operations);
+    }
+
+    [Fact]
+    public void PalletizerRobotProfileExposesDocumentedPointsAndNodeIds()
+    {
+        Assert.Equal("PalletizerRobot.V1", PalletizerRobotProfile.ProfileId);
+
+        var descriptor = PalletizerRobotProfile.Descriptor;
+        Assert.Equal("PalletizerRobot.V1", descriptor.ProfileId);
+        Assert.Equal("V1", descriptor.Version);
+        Assert.Equal(118, descriptor.Points.Count);
+
+        // 验证 Task A 发送与回复点位权限与类型
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.TaskA.Request.Access);
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.TaskA.CommandId.Access);
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.TaskA.PickCoordX.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.TaskA.ReplyRequest.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.TaskA.TaskStatus.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.TaskA.ErrorCode.Access);
+
+        // 验证 Task B 对称性
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.TaskB.Request.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.TaskB.TaskStatus.Access);
+
+        // 验证上位机心跳与配方数组
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.Host.Heartbeat.Access);
+        Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.Host.PalletCodes.Access);
+
+        // 验证 PLC 状态与报警
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.Online.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.ActualX.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.AStopAlarms.Access);
+        Assert.Equal(DeviceAccess.ReadWrite, PalletizerRobotProfile.Status.AConfirmBtn.Access);
+
+        // 验证默认 OPC UA 节点映射与点位字典一致性
+        Assert.Equal(118, PalletizerRobotProfile.DefaultOpcUaNodeIds.Count);
+        foreach (var point in descriptor.Points)
+        {
+            Assert.True(
+                PalletizerRobotProfile.DefaultOpcUaNodeIds.ContainsKey(point.Key),
+                $"DefaultOpcUaNodeIds 缺少点位映射：{point.Key}");
+        }
+
+        Assert.Equal("ns=2;s=A区命令发送.PC发送命令请求", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.Request"]);
+        Assert.Equal("ns=2;s=A区命令回复.PLC回复任务状态", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.TaskStatus"]);
+        Assert.Equal("ns=2;s=上位机读写变量.上位机在线状态", PalletizerRobotProfile.DefaultOpcUaNodeIds["Watchdog.Heartbeat"]);
+        Assert.Equal("ns=2;s=PLC状态变量.X轴当前坐标", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.ActualX"]);
+        Assert.Equal("ns=2;s=PLC状态变量.A区停机报警", PalletizerRobotProfile.DefaultOpcUaNodeIds["Alarm.A.StopAlarms"]);
     }
 }

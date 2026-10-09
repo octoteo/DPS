@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Opc.Ua;
 using Opc.Ua.Configuration;
 using Opc.Ua.Server;
@@ -1195,10 +1196,13 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>解析变量声明：预置（GantryRobot.V1）或配置覆盖初值。</summary>
+    /// <summary>解析变量声明：预置（GantryRobot.V1 / PalletizerRobot.V1）或配置覆盖初值。</summary>
     private List<SimulatedOpcUaVariable> ResolveVariables()
     {
-        var variables = _owner.Options.Variables ?? GantryRobotPreset();
+        var variables = _owner.Options.Variables ?? (
+            string.Equals(_owner.Options.Script, "PalletizerRobot", StringComparison.OrdinalIgnoreCase)
+                ? PalletizerRobotPreset()
+                : GantryRobotPreset());
         if (_owner.Options.ValueOverrides is not { Count: > 0 } overrides)
         {
             return variables.Where(v => !OpcUaDeviceSimulator.IsReservedNodeId(v.Identifier)).ToList();
@@ -1260,8 +1264,44 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         new SimulatedOpcUaVariable("Position.R", BuiltInType.Double, 0d, Writable: false),
     ];
 
+    /// <summary>PalletizerRobot.V1 预置变量（点位对齐 PalletizerRobotProfile，基于《码垛机信号交互V1.2》）。</summary>
+    internal static IReadOnlyList<SimulatedOpcUaVariable> PalletizerRobotPreset()
+    {
+        var list = new List<SimulatedOpcUaVariable>();
+        foreach (var point in PalletizerRobotProfile.Descriptor.Points)
+        {
+            if (!PalletizerRobotProfile.DefaultOpcUaNodeIds.TryGetValue(point.Key, out var rawNodeId))
+            {
+                continue;
+            }
+
+            var identifier = rawNodeId.StartsWith("ns=2;s=", StringComparison.Ordinal)
+                ? rawNodeId[7..]
+                : rawNodeId;
+
+            var writable = point.Access is DeviceAccess.WriteOnly or DeviceAccess.ReadWrite;
+            var (builtInType, initialValue) = ResolveBuiltInTypeAndDefault(point.Type);
+            list.Add(new SimulatedOpcUaVariable(identifier, builtInType, initialValue, writable));
+        }
+
+        return list;
+    }
+
+    private static (BuiltInType Type, object DefaultValue) ResolveBuiltInTypeAndDefault(Type type)
+    {
+        if (type == typeof(bool)) return (BuiltInType.Boolean, false);
+        if (type == typeof(int)) return (BuiltInType.Int32, 0);
+        if (type == typeof(double)) return (BuiltInType.Double, 0.0);
+        if (type == typeof(string)) return (BuiltInType.String, string.Empty);
+        if (type == typeof(bool[])) return (BuiltInType.Boolean, new bool[101]);
+        if (type == typeof(int[])) return (BuiltInType.Int32, new int[21]);
+        if (type == typeof(string[])) return (BuiltInType.String, new string[21]);
+        return (BuiltInType.String, string.Empty);
+    }
+
     private void CreateVariable(BaseObjectState parent, SimulatedOpcUaVariable definition)
     {
+        var isArray = definition.InitialValue is Array;
         var variable = new BaseDataVariableState(parent)
         {
             ReferenceTypeId = ReferenceTypes.HasComponent,
@@ -1270,7 +1310,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             BrowseName = new QualifiedName(definition.Identifier, NamespaceIndex),
             DisplayName = new LocalizedText(definition.Identifier),
             DataType = new NodeId((uint)definition.DataType),
-            ValueRank = ValueRanks.Scalar,
+            ValueRank = isArray ? ValueRanks.OneDimension : ValueRanks.Scalar,
             AccessLevel = definition.Writable ? AccessLevels.CurrentReadOrWrite : AccessLevels.CurrentRead,
             UserAccessLevel = definition.Writable ? AccessLevels.CurrentReadOrWrite : AccessLevels.CurrentRead,
             Historizing = false,

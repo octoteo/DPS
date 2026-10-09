@@ -882,4 +882,141 @@ describe('Devices Views', () => {
     expect(diagRows[1]?.text()).not.toContain('UInt32')
     diagnosticsWrapper.unmount()
   })
+
+  it('正确识别并展示 PalletizerRobot.V1 码垛机专有四轴与双区任务点位元数据', async () => {
+    const palletizerDevice: DeviceLedgerItem = {
+      deviceId: 'PALLETIZER-01',
+      name: '四轴双区码垛机械手',
+      deviceType: 'Robot',
+      deviceProfile: 'PalletizerRobot.V1',
+      protocol: 'OpcUa',
+      connectionProfile: '{"host":"192.168.1.10","port":4840}',
+      bindingProfile: JSON.stringify({
+        profileId: 'PalletizerRobot.V1.OpcUa',
+        protocol: 'OpcUa',
+        points: {
+          'Task.A.Request': { nodeId: 'ns=2;s=A区命令发送.PC发送命令请求' },
+          'Task.A.PickCoordX': { nodeId: 'ns=2;s=A区命令发送.发送X轴取料位坐标' },
+          'Task.A.ReplyRequest': { nodeId: 'ns=2;s=A区命令回复.PLC回复命令请求' },
+          'Task.A.TaskStatus': { nodeId: 'ns=2;s=A区命令回复.PLC回复任务状态' },
+          'Position.ActualX': { nodeId: 'ns=2;s=PLC状态变量.X轴当前坐标' },
+          'Alarm.A.ConfirmBtn': { nodeId: 'ns=2;s=PLC状态变量.A区报警弹窗是按钮' },
+          'Alarm.A.StopAlarms': { nodeId: 'ns=2;s=PLC状态变量.A区停机报警' },
+        },
+      }),
+      timingProfile: null,
+      enabled: true,
+      criticality: 'Critical',
+      revision: 1,
+      activeRevision: 1,
+      configurationSha256: 'sha-pal-01',
+      activationPhase: 'None',
+      createdAtUtc: '2026-10-09T10:00:00.000Z',
+      updatedAtUtc: '2026-10-09T10:00:00.000Z',
+    }
+
+    // 1. 在 DeviceEditorDialog 中验证
+    const editorWrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: palletizerDevice,
+        profiles: [
+          {
+            profileId: 'PalletizerRobot.V1',
+            displayName: '四轴双区码垛机械手',
+            supportedProtocols: ['OpcUa'],
+            defaultConnectionProfileJson: '{"host":"192.168.1.10","port":4840}',
+            defaultBindingProfileJson: '{"profileId":"PalletizerRobot.V1.OpcUa"}',
+            defaultTimingProfileJson: null,
+          },
+        ],
+        saving: false,
+        error: null,
+      },
+    })
+    await flushPromises()
+
+    const tabs = editorWrapper.findAll('.dialog-tabs button')
+    const bindingTab = tabs.find((t) => t.text().includes('Binding') || t.text().includes('点位映射'))
+    await bindingTab?.trigger('click')
+    await flushPromises()
+
+    const pointRows = editorWrapper.findAll('.visual-table tbody tr')
+    expect(pointRows.length).toBe(7)
+
+    // Task.A.Request -> Boolean, 仅写
+    const reqRow = pointRows.find((r) => r.text().includes('Task.A.Request'))
+    expect(reqRow?.text()).toContain('Boolean')
+    expect(reqRow?.text()).toContain('仅写')
+
+    // Task.A.PickCoordX -> Double, 仅写
+    const pickRow = pointRows.find((r) => r.text().includes('Task.A.PickCoordX'))
+    expect(pickRow?.text()).toContain('Double')
+    expect(pickRow?.text()).toContain('仅写')
+
+    // Task.A.ReplyRequest -> Boolean, 只读
+    const replyReqRow = pointRows.find((r) => r.text().includes('Task.A.ReplyRequest'))
+    expect(replyReqRow?.text()).toContain('Boolean')
+    expect(replyReqRow?.text()).toContain('只读')
+
+    // Alarm.A.ConfirmBtn -> Boolean, 读写
+    const confirmBtnRow = pointRows.find((r) => r.text().includes('Alarm.A.ConfirmBtn'))
+    expect(confirmBtnRow?.text()).toContain('Boolean')
+    expect(confirmBtnRow?.text()).toContain('读写')
+
+    // Alarm.A.StopAlarms -> Boolean[], 只读
+    const stopAlarmsRow = pointRows.find((r) => r.text().includes('Alarm.A.StopAlarms'))
+    expect(stopAlarmsRow?.text()).toContain('Boolean[]')
+    expect(stopAlarmsRow?.text()).toContain('只读')
+
+    editorWrapper.unmount()
+
+    // 2. 在 DiagnosticsView 中验证
+    const pinia = createPinia()
+    const diagnosticsWrapper = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: {
+              deviceLedger: vi.fn().mockResolvedValue({
+                items: [palletizerDevice],
+                total: 1,
+              }),
+              deviceDiagnostics: vi.fn().mockResolvedValue({
+                deviceId: 'PALLETIZER-01',
+                name: '四轴双区码垛机械手',
+                deviceType: 'Robot',
+                protocol: 'OpcUa',
+                activeRevision: 1,
+                configurationSha256: 'sha-pal-01',
+                runtimeState: 'Ready',
+                quality: 'Good',
+                freshness: 'Fresh',
+                connected: true,
+                reconnectCount: 0,
+                consecutiveFailures: 0,
+                lastHeartbeatUtc: null,
+                latencyMs: 15,
+                lastError: null,
+                isSuspended: false,
+                latestWriteAudits: [],
+              }),
+            },
+          } as unknown as AppServices,
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+
+    const diagRows = diagnosticsWrapper.findAll('.dps-table tbody tr')
+    expect(diagRows.length).toBe(7)
+    expect(diagRows[0]?.text()).toContain('Boolean')
+    expect(diagRows[0]?.text()).toContain('仅写')
+    expect(diagRows[1]?.text()).toContain('Double')
+    expect(diagRows[1]?.text()).toContain('仅写')
+
+    diagnosticsWrapper.unmount()
+  })
 })
