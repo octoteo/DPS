@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Runtime.Health;
 using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Contracts;
@@ -78,6 +80,10 @@ internal static class DeviceEndpoints
     {
         var templates = new List<DeviceProfileTemplate>
         {
+            new("PalletizerRobot.V1", "Robot", "OpcUa",
+                "{\"host\":\"192.168.1.10\",\"port\":4840,\"extraOptions\":{\"endpointUrl\":\"opc.tcp://192.168.1.10:4840/\"}}",
+                GeneratePalletizerRobotBindingJson(),
+                "{\"publishIntervalMs\":100,\"samplingIntervalMs\":50}"),
             new("Robot.Palletizer.V1", "Robot", "OpcUa",
                 "{\"host\":\"192.168.1.10\",\"port\":4840,\"extraOptions\":{\"endpointUrl\":\"opc.tcp://192.168.1.10:4840/\"}}",
                 "{\"profileId\":\"Robot.Palletizer.V1\",\"protocol\":\"OpcUa\",\"points\":{},\"operations\":{}}",
@@ -202,4 +208,18 @@ internal static class DeviceEndpoints
         draft.ActivationPhase,
         draft.CreatedAtUtc,
         draft.UpdatedAtUtc);
+
+    private static string GeneratePalletizerRobotBindingJson()
+    {
+        var points = PalletizerRobotProfile.DefaultOpcUaNodeIds.ToDictionary(
+            kv => kv.Key,
+            kv => new { kind = "Point", nodeId = kv.Value });
+        return JsonSerializer.Serialize(new
+        {
+            profileId = "PalletizerRobot.V1.OpcUa",
+            protocol = "OpcUa",
+            points,
+            operations = new Dictionary<string, object>()
+        });
+    }
 }

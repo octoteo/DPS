@@ -18,6 +18,22 @@
           "Microsoft.TestPlatform.TestHost": "17.14.1"
         }
       },
+      "OPCFoundation.NetStandard.Opc.Ua": {
+        "type": "Direct",
+        "requested": "[1.5.378.156, )",
+        "resolved": "1.5.378.156",
+        "contentHash": "s2ut4cgUqnkimNMd74O1yGg57qiHo9aMccixds8Cw7krZg7a5V0qgr1Vhw47t3gdf2+FjNUQl2IQ08yXck+x0Q==",
+        "dependencies": {
+          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Configuration": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Core": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Gds.Client.Common": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Gds.Server.Common": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Security.Certificates": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Server": "1.5.378.156",
+          "OPCFoundation.NetStandard.Opc.Ua.Types": "1.5.378.156"
+        }
+      },
       "xunit": {
         "type": "Direct",
         "requested": "[2.9.3, )",
@@ -309,22 +325,6 @@
           "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
           "Microsoft.Extensions.Options": "10.0.10",
           "Microsoft.Extensions.Primitives": "10.0.10"
-        }
-      },
-      "OPCFoundation.NetStandard.Opc.Ua": {
-        "type": "CentralTransitive",
-        "requested": "[1.5.378.156, )",
-        "resolved": "1.5.378.156",
-        "contentHash": "s2ut4cgUqnkimNMd74O1yGg57qiHo9aMccixds8Cw7krZg7a5V0qgr1Vhw47t3gdf2+FjNUQl2IQ08yXck+x0Q==",
-        "dependencies": {
-          "OPCFoundation.NetStandard.Opc.Ua.Client": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Configuration": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Core": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Gds.Client.Common": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Gds.Server.Common": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Security.Certificates": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Server": "1.5.378.156",
-          "OPCFoundation.NetStandard.Opc.Ua.Types": "1.5.378.156"
         }
       }
     }

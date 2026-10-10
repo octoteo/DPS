@@ -127,6 +127,8 @@ public sealed class OpcUaValueConverterTests
         Assert.Equal(BuiltInType.String, stringType);
         Assert.True(OpcUaValueConverter.TryGetBuiltInType(typeof(DateTimeOffset), out var dateTime));
         Assert.Equal(BuiltInType.DateTime, dateTime);
+        Assert.True(OpcUaValueConverter.TryGetBuiltInType(typeof(string[]), out var stringArray));
+        Assert.Equal(BuiltInType.String, stringArray);
     }
 
     [Fact]

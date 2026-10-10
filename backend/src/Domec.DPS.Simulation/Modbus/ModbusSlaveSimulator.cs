@@ -57,6 +57,8 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 {
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
+    private readonly object _runGate = new();
+    private CancellationTokenSource _stopCts = new();
     private readonly ConcurrentDictionary<int, TcpClient> _clients = new();
     private readonly object _idGate = new();
     private readonly object _injectionGate = new();
@@ -68,8 +70,25 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
     private byte? _globalExceptionCode;
     private TimeSpan? _constantResponseDelay;
     private volatile bool _silentDrop;
+    private volatile bool _running = true;
+    private long _lifecycleEpoch;
     private int _clientIdSeed;
     private int _disposed;
+
+    /// <summary>设备是否处于运行监听状态。</summary>
+    public bool IsRunning => _running;
+
+    /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，直到 <see cref="Resume"/>。</summary>
+    public void Stop()
+    {
+        lock (_runGate)
+        {
+            _running = false;
+            _lifecycleEpoch++;
+            _stopCts.Cancel();
+        }
+        DisconnectAllClients();
+    }
 
     private ModbusSlaveSimulator(ModbusSlaveSimulatorOptions options, ILogger logger)
     {
@@ -237,9 +256,18 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         SimulationLog.ModbusDisconnectInjected(_logger, DeviceId, _clients.Count);
     }
 
-    /// <summary>清除全部故障注入（异常/延迟/静默丢弃）。</summary>
+    /// <summary>清除全部故障注入（异常/延迟/静默丢弃）并恢复设备运行状态。</summary>
     public void Resume()
     {
+        lock (_runGate)
+        {
+            if (_stopCts.IsCancellationRequested)
+            {
+                _stopCts.Dispose();
+                _stopCts = new CancellationTokenSource();
+            }
+            _running = true;
+        }
         ClearExceptionInjections();
         SetConstantResponseDelay(null);
         _silentDrop = false;
@@ -342,6 +370,18 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
                 clientId = ++_clientIdSeed;
             }
 
+            if (!_running)
+            {
+                try
+                {
+                    client.Close();
+                }
+                catch
+                {
+                }
+                continue;
+            }
+
             _clients[clientId] = client;
             _ = HandleClientAsync(client, clientId);
         }
@@ -412,7 +452,8 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             return;
         }
 
-        if (_silentDrop)
+        var requestEpoch = Volatile.Read(ref _lifecycleEpoch);
+        if (_silentDrop || !_running)
         {
             return;
         }
@@ -425,14 +466,26 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
 
         if (delay is { } responseDelay)
         {
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(responseDelay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(responseDelay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
+        }
+
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        {
+            return;
         }
 
         var injectedExceptionCode = ResolveInjectedExceptionCode(frame.FunctionCode, payload);
@@ -452,10 +505,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
             SimulationModbusFunctionCode.ReadDiscreteInputs => ReadBits(DiscreteInputs, start, quantity),
             SimulationModbusFunctionCode.ReadHoldingRegisters => ReadRegisters(HoldingRegisters, start, quantity),
             SimulationModbusFunctionCode.ReadInputRegisters => ReadRegisters(InputRegisters, start, quantity),
-            SimulationModbusFunctionCode.WriteSingleCoil => WriteSingleCoil(payload, start),
-            SimulationModbusFunctionCode.WriteSingleRegister => WriteSingleRegister(payload, start),
-            SimulationModbusFunctionCode.WriteMultipleCoils => WriteMultipleCoils(payload, start, quantity),
-            SimulationModbusFunctionCode.WriteMultipleRegisters => WriteMultipleRegisters(payload, start, quantity),
+            SimulationModbusFunctionCode.WriteSingleCoil => WriteSingleCoil(payload, start, requestEpoch),
+            SimulationModbusFunctionCode.WriteSingleRegister => WriteSingleRegister(payload, start, requestEpoch),
+            SimulationModbusFunctionCode.WriteMultipleCoils => WriteMultipleCoils(payload, start, quantity, requestEpoch),
+            SimulationModbusFunctionCode.WriteMultipleRegisters => WriteMultipleRegisters(payload, start, quantity, requestEpoch),
             _ => null,
         };
 
@@ -535,36 +588,68 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         return new SlaveResponse(data, IsException: false);
     }
 
-    private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address)
+    private SlaveResponse WriteSingleCoil(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        Coils[address] = ReadUInt16(payload, 2) == 0xFF00;
-        return EchoAddressValue(payload);
-    }
-
-    private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address)
-    {
-        HoldingRegisters[address] = ReadUInt16(payload, 2);
-        return EchoAddressValue(payload);
-    }
-
-    private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
-    {
-        for (var index = 0; index < quantity; index++)
+        lock (_runGate)
         {
-            Coils[start + index] = (payload[5 + (index >> 3)] >> (index & 7) & 1) != 0;
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        return EchoAddressValue(payload);
+            Coils[address] = ReadUInt16(payload, 2) == 0xFF00;
+            return EchoAddressValue(payload);
+        }
     }
 
-    private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity)
+    private SlaveResponse WriteSingleRegister(ReadOnlySpan<byte> payload, ushort address, long requestEpoch)
     {
-        for (var index = 0; index < quantity; index++)
+        lock (_runGate)
         {
-            HoldingRegisters[start + index] = ReadUInt16(payload, 5 + index * 2);
-        }
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
 
-        return EchoAddressValue(payload);
+            HoldingRegisters[address] = ReadUInt16(payload, 2);
+            return EchoAddressValue(payload);
+        }
+    }
+
+    private SlaveResponse WriteMultipleCoils(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
+    {
+        lock (_runGate)
+        {
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
+
+            for (var index = 0; index < quantity; index++)
+            {
+                Coils[start + index] = (payload[5 + (index >> 3)] >> (index & 7) & 1) != 0;
+            }
+
+            return EchoAddressValue(payload);
+        }
+    }
+
+    private SlaveResponse WriteMultipleRegisters(ReadOnlySpan<byte> payload, ushort start, ushort quantity, long requestEpoch)
+    {
+        lock (_runGate)
+        {
+            if (!_running || _lifecycleEpoch != requestEpoch)
+            {
+                return new SlaveResponse([SimulationModbusExceptionCode.ServerDeviceFailure], IsException: true);
+            }
+
+            for (var index = 0; index < quantity; index++)
+            {
+                HoldingRegisters[start + index] = ReadUInt16(payload, 5 + index * 2);
+            }
+
+            return EchoAddressValue(payload);
+        }
     }
 
     private readonly record struct SlaveResponse(byte[] Data, bool IsException);
@@ -609,6 +694,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         }
 
         _cts.Cancel();
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         await _acceptLoop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach (var (_, client) in _clients)
         {
@@ -621,6 +710,10 @@ public sealed class ModbusSlaveSimulator : IAsyncDisposable
         }
 
         _cts.Dispose();
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+        }
         _listener.Stop();
         SimulationLog.ModbusStopped(_logger, DeviceId);
     }

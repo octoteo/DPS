@@ -63,6 +63,8 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
+    private readonly object _runGate = new();
+    private CancellationTokenSource _stopCts = new();
     private readonly ConcurrentDictionary<int, SimulatedTcpSession> _sessions = new();
     private readonly object _idGate = new();
     private readonly ILogger _logger;
@@ -80,8 +82,13 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     private volatile bool _duplicateNextReply;
     private volatile bool _garbageNextReply;
     private volatile bool _stickyPushNextReply;
+    private volatile bool _running = true;
+    private long _lifecycleEpoch;
     private int _disposed;
     private int _codeSequence;
+
+    /// <summary>设备是否处于运行监听状态。</summary>
+    public bool IsRunning => _running;
 
     /// <summary>最近一次 QR 触发的请求序号（同序号重试不递增读码计数器）。</summary>
     private long _lastQrTriggerSeq;
@@ -149,13 +156,27 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>写入模拟设备点位值（控制台 set 命令用）。</summary>
-    public void SetPointValue(string source, object? value)
+    /// <summary>写入模拟设备点位值（控制台 set 命令用）。停机时返回失败。</summary>
+    public bool TrySetPointValue(string source, object? value, out string message)
     {
         lock (_scriptGate)
         {
+            if (!_running)
+            {
+                message = $"设备 {DeviceId} 当前处于停机状态，无法设值。";
+                return false;
+            }
+
             _values[source] = value;
+            message = $"设备 {DeviceId} 点位 {source} 已设置。";
+            return true;
         }
+    }
+
+    /// <summary>写入模拟设备点位值（静默设置，兼容旧测试和代码）。</summary>
+    public void SetPointValue(string source, object? value)
+    {
+        TrySetPointValue(source, value, out _);
     }
 
     /// <summary>读取剧本内部状态（如递增 code 序号）。</summary>
@@ -213,7 +234,7 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         SimulationLog.CustomTcpStickyInjected(_logger, DeviceId);
     }
 
-    /// <summary>主动断开全部会话。</summary>
+    /// <summary>主动断开全部会话（单次网络瞬断注入）。</summary>
     public void DisconnectAll()
     {
         foreach (var (_, session) in _sessions)
@@ -222,6 +243,39 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         SimulationLog.CustomTcpDisconnectInjected(_logger, DeviceId, _sessions.Count);
+    }
+
+    /// <summary>持续停止设备（模拟断电/停机）：断开所有现有连接并持续拒绝新连接，停止主动推送，直到 <see cref="Resume"/>。</summary>
+    public void Stop()
+    {
+        lock (_runGate)
+        {
+            lock (_scriptGate)
+            {
+                _running = false;
+                _lifecycleEpoch++;
+            }
+            _stopCts.Cancel();
+        }
+        DisconnectAll();
+    }
+
+    /// <summary>恢复设备运行：允许新连接建立并清除全部故障注入。</summary>
+    public void Resume()
+    {
+        lock (_runGate)
+        {
+            if (_stopCts.IsCancellationRequested)
+            {
+                _stopCts.Dispose();
+                _stopCts = new CancellationTokenSource();
+            }
+            lock (_scriptGate)
+            {
+                _running = true;
+            }
+        }
+        ClearFaults();
     }
 
     /// <summary>清除全部故障注入。</summary>
@@ -238,6 +292,44 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         _garbageNextReply = false;
         _stickyPushNextReply = false;
         SimulationLog.CustomTcpResumed(_logger, DeviceId);
+    }
+
+    /// <summary>
+    /// 读取当前已注入且尚未被请求消费的一次性故障 kind 列表（garbage/duplicate/split/sticky/noreply）。
+    /// 供状态查询在查询时刻合并展示"待触发"工况；一次性故障不写入持久标签。
+    /// </summary>
+    public IReadOnlyList<string> GetArmedOneShotFaults()
+    {
+        var armed = new List<string>(capacity: 5);
+        if (_garbageNextReply)
+        {
+            armed.Add("garbage");
+        }
+
+        if (_duplicateNextReply)
+        {
+            armed.Add("duplicate");
+        }
+
+        if (_stickyPushNextReply)
+        {
+            armed.Add("sticky");
+        }
+
+        lock (_faultGate)
+        {
+            if (_splitFrameDelay is not null)
+            {
+                armed.Add("split");
+            }
+        }
+
+        if (Volatile.Read(ref _noReplyCount) > 0)
+        {
+            armed.Add("noreply");
+        }
+
+        return armed;
     }
 
     // ---- 设备剧本 -----------------------------------------------------------
@@ -402,6 +494,11 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                 return;
             }
 
+            if (!_running)
+            {
+                continue;
+            }
+
             // 镜像推送：无条件推送当前值（读码器不在此递增序号，序号只由
             // trigger 产生）。订阅方可能晚于值变化建立（会话重连/启动次序），
             // edge-trigger 会永久丢帧；重复推送由服务端 seq 游标幂等去重。
@@ -482,6 +579,18 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             lock (_idGate)
             {
                 clientId = ++_clientIdSeed;
+            }
+
+            if (!_running)
+            {
+                try
+                {
+                    client.Close();
+                }
+                catch
+                {
+                }
+                continue;
             }
 
             var session = new SimulatedTcpSession(client);
@@ -588,6 +697,12 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             return;
         }
 
+        var requestEpoch = Volatile.Read(ref _lifecycleEpoch);
+        if (!_running)
+        {
+            return;
+        }
+
         if (Interlocked.Exchange(ref _noReplyCount, Math.Max(0, Volatile.Read(ref _noReplyCount) - 1)) > 0)
         {
             // 不应答注入生效：静默丢弃本请求。
@@ -602,9 +717,16 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
 
         if (replyDelay is { } delay)
         {
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(delay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -612,7 +734,12 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
             }
         }
 
-        var response = BuildResponse(command!, correlationId.Value, payload);
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        {
+            return;
+        }
+
+        var response = BuildResponse(command!, correlationId.Value, payload, requestEpoch);
         var frame = Encoding.UTF8.GetBytes(response + "\n");
 
         if (_garbageNextReply)
@@ -632,11 +759,23 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         {
             var half = frame.Length / 2;
             await session.SendRawAsync(frame.AsMemory(0, half), CancellationToken.None).ConfigureAwait(false);
+            CancellationToken stopToken;
+            lock (_runGate)
+            {
+                stopToken = _stopCts.Token;
+            }
+
             try
             {
-                await Task.Delay(midDelay, _cts.Token).ConfigureAwait(false);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, stopToken);
+                await Task.Delay(midDelay, linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (!_running)
             {
                 return;
             }
@@ -665,8 +804,13 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
     }
 
     /// <summary>构造请求应答帧：read/write/operation 命令分发。</summary>
-    private string BuildResponse(string command, long correlationId, JsonElement? payload)
+    private string BuildResponse(string command, long correlationId, JsonElement? payload, long requestEpoch)
     {
+        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+        {
+            return ErrorFrame(command, correlationId, "DeviceStopped");
+        }
+
         switch (command)
         {
             case ReadCommand:
@@ -701,7 +845,17 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
                     var value = element.TryGetProperty("value", out var valueElement)
                         ? JsonElementToValue(valueElement.Clone())
                         : null;
-                    SetPointValue(source, value);
+
+                    lock (_scriptGate)
+                    {
+                        if (!_running || Volatile.Read(ref _lifecycleEpoch) != requestEpoch)
+                        {
+                            return ErrorFrame(command, correlationId, "DeviceStopped");
+                        }
+
+                        _values[source] = value;
+                    }
+
                     return ValueFrame(command, correlationId, null);
                 }
 
@@ -892,6 +1046,10 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         _cts.Cancel();
+        lock (_runGate)
+        {
+            _stopCts.Cancel();
+        }
         foreach (var (_, session) in _sessions)
         {
             session.Disconnect();
@@ -904,6 +1062,10 @@ public sealed class CustomTcpDeviceSimulator : IAsyncDisposable
         }
 
         _cts.Dispose();
+        lock (_runGate)
+        {
+            _stopCts.Dispose();
+        }
         _listener.Stop();
         SimulationLog.CustomTcpStopped(_logger, DeviceId);
     }

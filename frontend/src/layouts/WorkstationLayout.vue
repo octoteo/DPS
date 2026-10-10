@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+const isDev = import.meta.env.DEV
+const DevSimulationDock: Component | null = isDev
+  ? (defineAsyncComponent(() => import('@/components/dev/DevSimulationDock.vue')) as Component)
+  : null
 import type { SupportedLocale } from '@/i18n'
 import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
@@ -354,6 +359,7 @@ async function lock(): Promise<void> {
     />
   </main>
   <WorkstationLockOverlay v-if="session.locked" />
+  <DevSimulationDock v-if="isDev" />
 </template>
 
 <style scoped>

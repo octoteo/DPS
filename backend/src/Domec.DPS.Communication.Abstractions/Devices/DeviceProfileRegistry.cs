@@ -16,6 +16,7 @@ public static class DeviceProfileRegistry
             [CodeReaderProfile.ProfileId] = CodeReaderProfile.Descriptor,
             [ScaleProfile.ProfileId] = ScaleProfile.Descriptor,
             [PlcHandshakeProfile.ProfileId] = PlcHandshakeProfile.Descriptor,
+            [PalletizerRobotProfile.ProfileId] = PalletizerRobotProfile.Descriptor,
         };
 
     /// <summary>注册（或覆盖）一个 Profile 描述符。</summary>

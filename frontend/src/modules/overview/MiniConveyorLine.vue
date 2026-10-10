@@ -259,7 +259,9 @@ function onStationClick(id: string): void {
           <text x="43" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
             抓取点 1
           </text>
-          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#bae6fd">二层 · A区</text>
+          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#bae6fd">
+            二层 · A区
+          </text>
           <text x="43" y="68" text-anchor="middle" font-size="9" fill="#e0f2fe">第 1 列</text>
         </g>
         <!-- 抓取点 2 -->
@@ -268,7 +270,9 @@ function onStationClick(id: string): void {
           <text x="43" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">
             抓取点 2
           </text>
-          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#fef08a">一层 · B区</text>
+          <text x="43" y="52" text-anchor="middle" font-size="10" font-weight="600" fill="#fef08a">
+            一层 · B区
+          </text>
           <text x="43" y="68" text-anchor="middle" font-size="9" fill="#fef9c3">第 6 列</text>
         </g>
       </g>
@@ -438,11 +442,11 @@ function onStationClick(id: string): void {
   left: auto;
   display: flex;
   gap: 10px;
-  background: var(--dps-surface, #ffffff);
+  background: var(--dps-surface, #fff);
   padding: 3px 10px;
   border-radius: 4px;
   border: 1px solid var(--dps-border);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
   font-size: 11px;
 }
 </style>

@@ -1,6 +1,6 @@
 /**
  * 产线数字化统一 CAD 物理锚点模型与几何变换定义
- * 
+ *
  * 严格基于 1973 × 532 px 现场图纸数字化锚点 (CAD_ANCHOR_MAP)
  * 2D SVG 与 3D Three.js 场景严格共享同源坐标系，保证图纸与孪生 100% 贴合
  */
@@ -134,13 +134,11 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
     item.area.includes('A') || item.code.startsWith('A')
       ? 'A区 (第1~5列 · 1号机械手负责二层)'
       : item.area.includes('B') || item.code.startsWith('B')
-      ? 'B区 (第6~10列 · 2号机械手负责一层)'
-      : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
+        ? 'B区 (第6~10列 · 2号机械手负责一层)'
+        : `${item.area || '扩展区'} (人工码垛 / 辅助区)`
 
   const stationLabel =
-    item.name && item.name !== item.code
-      ? `托盘 ${item.code} (${item.name})`
-      : `托盘 ${item.code}`
+    item.name && item.name !== item.code ? `托盘 ${item.code} (${item.name})` : `托盘 ${item.code}`
 
   return {
     id: item.code,
@@ -169,7 +167,7 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
 
 /**
  * 计算动态托盘在 2D CAD 与 3D 物理空间中的自适应排布坐标
- * 
+ *
  * 物理与工艺不变量：
  * - A 区 (由 1 号机械手负责，服务二层物流，红框内第 1~5 列上下两排共 10 个工位)：
  *   - 上排 (第 1~5 列)：A01, A02, A03, A04, A05 (CAD P01~P05)
@@ -177,7 +175,7 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
  * - B 区 (由 2 号机械手负责，服务一层物流，第 6~10 列上下两排共 10 个工位)：
  *   - 上排 (第 6~10 列)：B01, B02, B03, B04, B05 (CAD P06~P10)
  *   - 下排 (第 6~10 列)：B06, B07, B08, B09, B10 (CAD P16~P20)
- * 
+ *
  * @param code 托盘编码 (如 A01, A06, B01, B06, C01 等)
  * @param area 所属区域 (A / B / 人工 / 其他)
  * @param index 区域内序号 (0-based)
@@ -244,7 +242,8 @@ export function calculatePalletSpatialLayout(
       const parsed = Number(normCode.replace(/\D/g, ''))
       if (!Number.isNaN(parsed) && parsed >= 1) num = parsed
     } else if (pNum !== null) {
-      if (pNum >= 6 && pNum <= 10) num = pNum - 5 // P06 -> 1, P10 -> 5
+      if (pNum >= 6 && pNum <= 10)
+        num = pNum - 5 // P06 -> 1, P10 -> 5
       else if (pNum >= 16 && pNum <= 20) num = pNum - 10 // P16 -> 6, P20 -> 10
     }
 
@@ -320,13 +319,7 @@ export function cadScale(pixelVal: number): number {
 /**
  * 设备对象统一类型
  */
-export type SelectedObjectKind =
-  | 'station'
-  | 'equipment'
-  | 'pick'
-  | 'robot'
-  | 'zone'
-  | 'conveyor'
+export type SelectedObjectKind = 'station' | 'equipment' | 'pick' | 'robot' | 'zone' | 'conveyor'
 
 export interface SelectedObjectPayload {
   id: string

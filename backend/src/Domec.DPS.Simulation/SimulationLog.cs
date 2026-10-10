@@ -103,7 +103,7 @@ internal static partial class SimulationLog
 
     // ---- 宿主（5050~5055） -------------------------------------------------
 
-    [LoggerMessage(5050, LogLevel.Information, "设备模拟宿主就绪：{count} 台虚拟设备（输入 help 查看控制台命令）")]
+    [LoggerMessage(5050, LogLevel.Information, "设备模拟宿主就绪：{count} 台虚拟设备在线运行。")]
     public static partial void HostReady(ILogger logger, int count);
 
     [LoggerMessage(5051, LogLevel.Error, "OpcUa 模拟器重启失败 device={deviceId}")]
@@ -114,4 +114,16 @@ internal static partial class SimulationLog
 
     [LoggerMessage(5053, LogLevel.Information, "控制台输入已关闭（EOF），模拟器宿主开始优雅停机。")]
     public static partial void HostConsoleInputClosed(ILogger logger);
+
+    [LoggerMessage(5054, LogLevel.Information, "模拟器 HTTP 控制服务已启动：{serverUrl}")]
+    public static partial void HttpServerStarted(ILogger logger, string serverUrl);
+
+    [LoggerMessage(5055, LogLevel.Warning, "无法启动模拟器 HTTP 服务（端口 {port}）：{message}")]
+    public static partial void HttpServerStartFailed(ILogger logger, int port, string message);
+
+    [LoggerMessage(5056, LogLevel.Warning, "HTTP 请求分发异常：{message}")]
+    public static partial void HttpRequestFailed(ILogger logger, string message);
+
+    [LoggerMessage(5057, LogLevel.Warning, "故障注入失败 device={deviceId} kind={kind}: {message}")]
+    public static partial void FaultInjectionFailed(ILogger logger, string deviceId, string kind, string message);
 }

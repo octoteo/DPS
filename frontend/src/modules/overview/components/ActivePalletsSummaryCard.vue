@@ -68,9 +68,17 @@ function getPalletInfo(stationId: string): { code: string; area: string } {
           <span class="total">{{ st.currentCycle?.recipe?.totalBoxes ?? 48 }} 箱</span>
         </div>
         <div class="chip-foot">
-          <span>第 {{ st.currentCycle?.currentLayer ?? 1 }} 层 · {{ getPalletInfo(st.palletStationId).area }}</span>
+          <span
+            >第 {{ st.currentCycle?.currentLayer ?? 1 }} 层 ·
+            {{ getPalletInfo(st.palletStationId).area }}</span
+          >
           <span v-if="st.currentCycle?.batchId" class="batch-code" :title="st.currentCycle.batchId">
-            · 批次 {{ st.currentCycle.batchId.length > 8 ? st.currentCycle.batchId.slice(0, 8) + '…' : st.currentCycle.batchId }}
+            · 批次
+            {{
+              st.currentCycle.batchId.length > 8
+                ? st.currentCycle.batchId.slice(0, 8) + '…'
+                : st.currentCycle.batchId
+            }}
           </span>
         </div>
       </div>

@@ -20,4 +20,8 @@
     <None Include="simulation.sample.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Domec.DPS.Simulation.Tests" />
+  </ItemGroup>
+
 </Project>

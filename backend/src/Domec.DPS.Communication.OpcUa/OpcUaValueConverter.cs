@@ -53,8 +53,10 @@ public static class OpcUaValueConverter
     {
         ArgumentNullException.ThrowIfNull(clrType);
 
+        var effectiveType = clrType.IsArray ? clrType.GetElementType()! : clrType;
+
         // DateTimeOffset 无 SDK 内建类型，按 DateTime（UTC）传输。
-        builtInType = Type.GetTypeCode(clrType) switch
+        builtInType = Type.GetTypeCode(effectiveType) switch
         {
             TypeCode.Boolean => BuiltInType.Boolean,
             TypeCode.SByte => BuiltInType.SByte,
@@ -69,7 +71,7 @@ public static class OpcUaValueConverter
             TypeCode.Double => BuiltInType.Double,
             TypeCode.String => BuiltInType.String,
             TypeCode.DateTime => BuiltInType.DateTime,
-            _ => clrType == typeof(DateTimeOffset) ? BuiltInType.DateTime : BuiltInType.Variant,
+            _ => effectiveType == typeof(DateTimeOffset) ? BuiltInType.DateTime : BuiltInType.Variant,
         };
 
         if (builtInType != BuiltInType.Variant)
@@ -77,7 +79,7 @@ public static class OpcUaValueConverter
             return true;
         }
 
-        if (clrType == typeof(Guid))
+        if (effectiveType == typeof(Guid))
         {
             builtInType = BuiltInType.Guid;
             return true;
@@ -96,6 +98,29 @@ public static class OpcUaValueConverter
         if (raw is null)
         {
             return null;
+        }
+
+        if (clrType.IsArray)
+        {
+            if (raw is Array array && clrType.IsAssignableFrom(raw.GetType()))
+            {
+                return array;
+            }
+
+            if (raw is Array srcArray)
+            {
+                var elemType = clrType.GetElementType()!;
+                var dstArray = Array.CreateInstance(elemType, srcArray.Length);
+                for (var i = 0; i < srcArray.Length; i++)
+                {
+                    dstArray.SetValue(Convert.ChangeType(srcArray.GetValue(i), elemType, CultureInfo.InvariantCulture), i);
+                }
+
+                return dstArray;
+            }
+
+            throw new InvalidCastException(
+                $"OPC UA 值 {raw.GetType().Name} 无法转换为数组类型 {clrType.Name}");
         }
 
         if (clrType == typeof(DateTimeOffset))

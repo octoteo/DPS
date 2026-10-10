@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Opc.Ua;
 using Opc.Ua.Configuration;
 using Opc.Ua.Server;
@@ -72,14 +74,38 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// <summary>握手剧本写入的请求序号变量。</summary>
     public const string RequestSeqIdentifier = "Request.Seq";
 
+    /// <summary>设备对象节点标识符。</summary>
+    public const string DeviceObjectIdentifier = "Device";
+
+    /// <summary>复位方法节点标识符。</summary>
+    public const string ResetMethodIdentifier = "Command.Reset";
+
+    /// <summary>系统保留节点标识符集合（Object/Method），严禁声明为变量或覆盖其 NodeId。</summary>
+    public static readonly HashSet<string> ReservedNodeIdentifiers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        DeviceObjectIdentifier,
+        ResetMethodIdentifier,
+        "Command.WriteQrResult",
+        "Command.WriteWeightResult",
+        "Command.WriteRoutingResult",
+        "Command.WritePickTask",
+        "Command.WritePlaceTask",
+    };
+
+    /// <summary>判断指定标识符是否为系统保留的 Object 或 Method 节点。</summary>
+    public static bool IsReservedNodeId(string? identifier) =>
+        !string.IsNullOrWhiteSpace(identifier) && ReservedNodeIdentifiers.Contains(identifier.Trim());
+
     private readonly OpcUaDeviceSimulatorOptions _options;
     private readonly ILogger _logger;
     private readonly bool _ownsPkiRoot;
-    private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _controlGate = new(1, 1);
+    private CancellationTokenSource? _scriptCts;
     private ApplicationConfiguration? _configuration;
     private ApplicationInstance? _instance;
     private Task? _scriptTask;
     private int _disposed;
+    private volatile int _injectedDelayMs;
 
     private OpcUaDeviceSimulator(OpcUaDeviceSimulatorOptions options, ILogger logger)
     {
@@ -104,6 +130,9 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
     /// <summary>设备 Id。</summary>
     public string DeviceId => _options.DeviceId;
+
+    /// <summary>Server 实例是否处于运行监听状态。</summary>
+    public bool IsRunning => _instance is not null;
 
     /// <summary>地址空间 NodeManager（变量读写/质量注入入口）。</summary>
     public SimulationNodeManager? NodeManager { get; private set; }
@@ -135,17 +164,176 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     public void SetVariable(string identifier, object value) =>
         (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).SetVariable(identifier, value);
 
+    /// <summary>确保变量存在：从明确的点位声明或带类型的创建请求挂载到地址空间。无法确定类型时保留未配置状态。</summary>
+    public void EnsureVariable(string identifier, object? defaultValue = null, BuiltInType dataType = BuiltInType.Variant) =>
+        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).EnsureVariable(identifier, defaultValue, dataType);
+
     /// <summary>质量注入：后续 SetVariable 与握手剧本均以注入的 StatusCode 通知（Good 清除）。</summary>
-    public void InjectQuality(string identifier, OpcUaQualityMode mode) =>
-        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQuality(identifier, mode);
+    public void InjectQuality(string identifier, OpcUaQualityMode mode)
+    {
+        _controlGate.Wait();
+        try
+        {
+            (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQuality(identifier, mode);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    private static readonly HashSet<BuiltInType> SupportedNewVariableTypes =
+    [
+        BuiltInType.Boolean,
+        BuiltInType.SByte,
+        BuiltInType.Byte,
+        BuiltInType.Int16,
+        BuiltInType.UInt16,
+        BuiltInType.Int32,
+        BuiltInType.UInt32,
+        BuiltInType.Int64,
+        BuiltInType.UInt64,
+        BuiltInType.Float,
+        BuiltInType.Double,
+        BuiltInType.String,
+        BuiltInType.DateTime,
+    ];
+
+    private void InjectQualityForAllCore(OpcUaQualityMode mode)
+    {
+        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+    }
 
     /// <summary>质量注入（全部变量）。</summary>
-    public void InjectQualityForAll(OpcUaQualityMode mode) =>
-        (NodeManager ?? throw new InvalidOperationException("模拟器尚未启动")).InjectQualityForAll(mode);
+    public void InjectQualityForAll(OpcUaQualityMode mode)
+    {
+        _controlGate.Wait();
+        try
+        {
+            InjectQualityForAllCore(mode);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
 
-    /// <summary>停止 Server（模拟设备断电，端口停止监听）。</summary>
+    /// <summary>恢复设备正常工况：在控制门内原子清除延迟、恢复 Good 质量；若当前处于停止状态则重新启动拉起。</summary>
+    public async Task ResumeAsync()
+    {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            ClearDelay();
+            if (_instance is null)
+            {
+                await StartCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                InjectQualityForAllCore(OpcUaQualityMode.Good);
+            }
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 控制台/HTTP 在线设值（原子于重启）：在控制门内完成点位存在性检查、类型换算与写入。
+    /// 已声明点位按节点类型强校验；新点位必须携带可解析且受支持的数据类型，否则拒绝。
+    /// </summary>
+    public async Task<(bool Success, string Message)> TrySetVariableAsync(string path, string rawValue, string? explicitDataType)
+    {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (!IsRunning || NodeManager is null)
+            {
+                return (false, $"设备 {DeviceId} 当前处于停机状态，无法设值。");
+            }
+
+            if (IsReservedNodeId(path))
+            {
+                return (false, $"点位 {path} 为系统保留节点（Object/Method），禁止设值或创建为变量");
+            }
+
+            var manager = NodeManager;
+
+            if (manager.ContainsVariable(path))
+            {
+                // 已声明点位：走节点类型强校验（FormatException 传播为调用方可识别的失败）。
+                manager.SetVariable(path, rawValue);
+                return (true, string.Empty);
+            }
+
+            if (string.IsNullOrWhiteSpace(explicitDataType) ||
+                !Enum.TryParse(explicitDataType, ignoreCase: true, out BuiltInType declaredType) ||
+                !Enum.IsDefined(declaredType) ||
+                !SupportedNewVariableTypes.Contains(declaredType))
+            {
+                return (false, $"新点位 {path} 须指定明确有效的数据类型（如 Int32/Double/Boolean/String 等），不支持: {explicitDataType}");
+            }
+
+            try
+            {
+                var converted = SimulationNodeManager.ConvertAndValidate(rawValue, declaredType, path);
+                manager.EnsureVariable(path, converted, declaredType);
+                return (true, string.Empty);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException or NotSupportedException)
+            {
+                return (false, $"点位 {path} 赋值 '{rawValue}' 无法按类型 {declaredType} 解析：{ex.Message}");
+            }
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    /// <summary>注入执行延迟毫秒：增加握手与剧本步骤等待的实际时长。</summary>
+    public void InjectDelay(TimeSpan delay)
+    {
+        _injectedDelayMs = Math.Max(0, (int)delay.TotalMilliseconds);
+        SimulationLog.OpcUaScript(_logger, DeviceId, $"注入延迟 {_injectedDelayMs}ms");
+    }
+
+    /// <summary>清除注入的延迟。</summary>
+    public void ClearDelay()
+    {
+        _injectedDelayMs = 0;
+    }
+
+    /// <summary>停止 Server（模拟设备断电，端口停止监听）。结束并等待旧剧本退出。</summary>
     public async Task StopAsync()
     {
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await StopCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    private async Task StopCoreAsync()
+    {
+        if (_scriptCts is not null)
+        {
+            _scriptCts.Cancel();
+            if (_scriptTask is not null)
+            {
+                await _scriptTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                _scriptTask = null;
+            }
+            _scriptCts.Dispose();
+            _scriptCts = null;
+        }
+
         if (_instance is not null)
         {
             await _instance.StopAsync().ConfigureAwait(false);
@@ -157,15 +345,41 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>重启 Server：复用同一端口与 PKI（同一证书），模拟设备断电重启。</summary>
+    /// <summary>重启 Server：原子串行复用同一端口与 PKI，模拟设备断电重启。</summary>
     public async Task RestartAsync()
     {
-        await StopAsync().ConfigureAwait(false);
-        await StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            ClearDelay();
+            await StopCoreAsync().ConfigureAwait(false);
+            await StartCoreAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
     }
 
     private async Task StartAsync(CancellationToken cancellationToken)
     {
+        await _controlGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await StartCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
+        }
+    }
+
+    private async Task StartCoreAsync(CancellationToken cancellationToken)
+    {
+        if (_instance is not null)
+        {
+            return;
+        }
         var configuration = new ApplicationConfiguration
         {
             ApplicationName = "Domec.DPS.Simulation",
@@ -250,26 +464,207 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
 
         _configuration = configuration;
         _instance = instance;
+        _scriptCts = new CancellationTokenSource();
+        var scriptToken = _scriptCts.Token;
         _scriptTask = Task.Run(
-            string.Equals(_options.Script, "PlcHandshake", StringComparison.Ordinal)
-                ? PlcHandshakeScriptLoopAsync
-                : RequestSeqScriptLoopAsync,
+            () => RunScriptLoopAsync(scriptToken),
             CancellationToken.None);
         SimulationLog.OpcUaStarted(_logger, DeviceId, EndpointUrl, NamespaceUri, NamespaceIndex);
+    }
+
+    private TimeSpan GetStepDelay() =>
+        TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs) + _injectedDelayMs);
+
+    private Task RunScriptLoopAsync(CancellationToken cancellationToken)
+    {
+        if (string.Equals(_options.Script, "PlcHandshake", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_options.Script, PlcHandshakeProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PlcHandshakeScriptLoopAsync(cancellationToken);
+        }
+
+        if (string.Equals(_options.Script, "PalletizerRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_options.Script, PalletizerRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PalletizerRobotScriptLoopAsync(cancellationToken);
+        }
+
+        if (NodeManager?.GetVariableValue(RequestSeqIdentifier) is not null)
+        {
+            return RequestSeqScriptLoopAsync(cancellationToken);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 码垛机器人（PalletizerRobot.V1）双区（A/B区）命令号电平握手剧本：
+    /// 依据《码垛机信号交互V1.2》：
+    /// 1. 监听 PC发送命令请求 (true) 且 PC发送命令号 (5取料 / 15放料)；
+    /// 2. 镜像回读三组空间坐标与业务参数，置位 PLC回复命令请求 (true)，回复命令号；
+    /// 3. 模拟动作延迟 (ExecutionDelayMs)，同步更新四轴实时坐标，写入 PLC回复任务状态 (10取料完成 / 20放料完成)；
+    /// 4. 监听 PC发送命令请求 复位 (false)；
+    /// 5. 复位 PLC回复命令请求 (false)，清零回复命令号与任务状态。
+    /// </summary>
+    private async Task PalletizerRobotScriptLoopAsync(CancellationToken cancellationToken)
+    {
+        var zoneALoop = RunPalletizerZoneLoopAsync("A区", cancellationToken);
+        var zoneBLoop = RunPalletizerZoneLoopAsync("B区", cancellationToken);
+        await Task.WhenAll(zoneALoop, zoneBLoop).ConfigureAwait(false);
+    }
+
+    private async Task RunPalletizerZoneLoopAsync(string zone, CancellationToken cancellationToken)
+    {
+        var reqNode = $"{zone}命令发送.PC发送命令请求";
+        var cmdNode = $"{zone}命令发送.PC发送命令号";
+        var repReqNode = $"{zone}命令回复.PLC回复命令请求";
+        var repCmdNode = $"{zone}命令回复.PLC回复命令号";
+        var repStatusNode = $"{zone}命令回复.PLC回复任务状态";
+        var repErrNode = $"{zone}命令回复.PLC反馈错误";
+
+        var mirrorMapping = new (string Src, string Dst)[]
+        {
+            ($"{zone}命令发送.发送X轴取料位坐标", $"{zone}命令回复.接收X轴取料位坐标"),
+            ($"{zone}命令发送.发送Y轴取料位坐标", $"{zone}命令回复.接收Y轴取料位坐标"),
+            ($"{zone}命令发送.发送Z轴取料位坐标", $"{zone}命令回复.接收Z轴取料位坐标"),
+            ($"{zone}命令发送.发送R轴取料位坐标", $"{zone}命令回复.接收R轴取料位坐标"),
+            ($"{zone}命令发送.发送X轴预放位坐标", $"{zone}命令回复.接收X轴预放位坐标"),
+            ($"{zone}命令发送.发送Y轴预放位坐标", $"{zone}命令回复.接收Y轴预放位坐标"),
+            ($"{zone}命令发送.发送Z轴预放位坐标", $"{zone}命令回复.接收Z轴预放位坐标"),
+            ($"{zone}命令发送.发送R轴预放位坐标", $"{zone}命令回复.接收R轴预放位坐标"),
+            ($"{zone}命令发送.发送X轴目标位坐标", $"{zone}命令回复.接收X轴目标位坐标"),
+            ($"{zone}命令发送.发送Y轴目标位坐标", $"{zone}命令回复.接收Y轴目标位坐标"),
+            ($"{zone}命令发送.发送Z轴目标位坐标", $"{zone}命令回复.接收Z轴目标位坐标"),
+            ($"{zone}命令发送.发送R轴目标位坐标", $"{zone}命令回复.接收R轴目标位坐标"),
+            ($"{zone}命令发送.发送箱号", $"{zone}命令回复.接收箱号"),
+            ($"{zone}命令发送.发送垛编号", $"{zone}命令回复.接收垛编号"),
+            ($"{zone}命令发送.发送目标层数", $"{zone}命令回复.接收目标层数"),
+            ($"{zone}命令发送.发送目标箱数", $"{zone}命令回复.接收目标箱数"),
+            ($"{zone}命令发送.发送目标总层数", $"{zone}命令回复.接收目标总层数"),
+            ($"{zone}命令发送.发送目标总箱数", $"{zone}命令回复.接收目标总箱数"),
+            ($"{zone}命令发送.发送吸盘数量", $"{zone}命令回复.接收吸盘数量"),
+        };
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var manager = NodeManager;
+            if (manager is null)
+            {
+                continue;
+            }
+
+            // 1. 监听 PC发送命令请求 == true
+            var isReq = manager.GetVariableValue(reqNode) as bool? ?? false;
+            if (!isReq)
+            {
+                continue;
+            }
+
+            var cmdVal = manager.GetVariableValue(cmdNode);
+            var cmd = cmdVal switch
+            {
+                short s => s,
+                int i => (short)i,
+                _ => (short)0
+            };
+
+            // 命令号 5 取料，15 放料
+            if (cmd != 5 && cmd != 15)
+            {
+                continue;
+            }
+
+            // 2. 镜像回读参数
+            foreach (var (src, dst) in mirrorMapping)
+            {
+                var val = manager.GetVariableValue(src);
+                if (val is not null)
+                {
+                    manager.SetVariable(dst, val);
+                }
+            }
+
+            // 置位 PLC回复命令请求 = true, 回复命令号 = cmd, 错误代码 = 0
+            manager.SetVariable(repCmdNode, cmd);
+            manager.SetVariable(repErrNode, (short)0);
+            manager.SetVariable(repReqNode, true);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 收到握手命令 {cmd}，参数已镜像回写，回复请求置位");
+
+            // 3. 模拟机械手动作延迟
+            try
+            {
+                var delay = GetStepDelay();
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            // 更新四轴实时坐标模拟运动到位（5取料取取料位，15放料取目标位）
+            var coordXNode = cmd == 5 ? $"{zone}命令发送.发送X轴取料位坐标" : $"{zone}命令发送.发送X轴目标位坐标";
+            var coordYNode = cmd == 5 ? $"{zone}命令发送.发送Y轴取料位坐标" : $"{zone}命令发送.发送Y轴目标位坐标";
+            var coordZNode = cmd == 5 ? $"{zone}命令发送.发送Z轴取料位坐标" : $"{zone}命令发送.发送Z轴目标位坐标";
+            var coordRNode = cmd == 5 ? $"{zone}命令发送.发送R轴取料位坐标" : $"{zone}命令发送.发送R轴目标位坐标";
+
+            if (manager.GetVariableValue(coordXNode) is double ax) manager.SetVariable("PLC状态变量.X轴当前坐标", ax);
+            if (manager.GetVariableValue(coordYNode) is double ay) manager.SetVariable("PLC状态变量.Y轴当前坐标", ay);
+            if (manager.GetVariableValue(coordZNode) is double az) manager.SetVariable("PLC状态变量.Z轴当前坐标", az);
+            if (manager.GetVariableValue(coordRNode) is double ar) manager.SetVariable("PLC状态变量.R轴当前坐标", ar);
+
+            // 4. 更新任务状态（10: 取料完成, 20: 放料完成）
+            short doneStatus = cmd == 5 ? (short)10 : (short)20;
+            manager.SetVariable(repStatusNode, doneStatus);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 命令 {cmd} 执行完成，任务状态更新为 {doneStatus}");
+
+            // 5. 等待上位机复位请求信号：PC发送命令请求 == false
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                var currentReq = manager.GetVariableValue(reqNode) as bool? ?? false;
+                if (!currentReq)
+                {
+                    break;
+                }
+            }
+
+            // 6. PLC 复位回复握手信号与状态
+            manager.SetVariable(repReqNode, false);
+            manager.SetVariable(repCmdNode, (short)0);
+            manager.SetVariable(repStatusNode, (short)0);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 上位机请求复位，PLC 握手信号与状态已清零");
+        }
     }
 
     /// <summary>
     /// Request.Seq 握手剧本（轮询实现）：客户端写 Seq → AcceptedSeq 跟随 + Running=true →
     /// 延迟 ExecutionDelayMs 后 DoneSeq 追平 + Running=false（文档 #5.1 请求/响应/执行序号握手）。
     /// </summary>
-    private async Task RequestSeqScriptLoopAsync()
+    private async Task RequestSeqScriptLoopAsync(CancellationToken cancellationToken)
     {
         var lastSequence = 0u;
-        while (!_cts.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), _cts.Token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -287,7 +682,8 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             manager.SetVariable("Status.Running", true);
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(_options.ExecutionDelayMs), _cts.Token).ConfigureAwait(false);
+                var delayMs = _options.ExecutionDelayMs + _injectedDelayMs;
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -342,14 +738,17 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             return;
         }
 
-        _cts.Cancel();
-        if (_scriptTask is not null)
+        await _controlGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
-            await _scriptTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await StopCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _controlGate.Release();
         }
 
-        await StopAsync().ConfigureAwait(false);
-        _cts.Dispose();
+        _controlGate.Dispose();
         _configuration = null;
         if (_ownsPkiRoot && Directory.Exists(PkiRoot))
         {
@@ -418,20 +817,19 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// 条码采用与读码器一致的 DPS{序号} 约定；路由按 priority=Upper 的
     /// 确定性交替（奇 Upper/L2、偶 Lower/L1）。判定权仍在 DPS。
     /// </summary>
-    private async Task PlcHandshakeScriptLoopAsync()
+    private async Task PlcHandshakeScriptLoopAsync(CancellationToken cancellationToken)
     {
         var boxTotal = Math.Max(1, _options.BoxCount);
         var ngEvery = Math.Max(0, _options.NgEvery);
-        var stepDelay = TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs));
 
-        await WaitForReadyAsync().ConfigureAwait(false);
+        await WaitForReadyAsync(cancellationToken).ConfigureAwait(false);
         if (_options.ScriptStartDelayMs > 0)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(_options.ScriptStartDelayMs), _cts.Token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(_options.ScriptStartDelayMs), cancellationToken).ConfigureAwait(false);
         }
-        await WaitForClientSessionAsync().ConfigureAwait(false);
+        await WaitForClientSessionAsync(cancellationToken).ConfigureAwait(false);
 
-        for (var box = 1; box <= boxTotal && !_cts.IsCancellationRequested; box++)
+        for (var box = 1; box <= boxTotal && !cancellationToken.IsCancellationRequested; box++)
         {
             var barcode = $"DPS{box:D6}";
             var isNg = ngEvery > 0 && box % ngEvery == 0;
@@ -445,12 +843,12 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                 // 回写等待采用"差值"语义：先快照当前回写序号，再发请求，
                 // 等序号前进（启动期孤儿拒绝的旧回写不会误满足等待）。
                 manager.SetVariable("Inspection.QrReqSeq", seq);
-                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.QrResultSeq", cancellationToken).ConfigureAwait(false);
 
                 // 称重到位 → 服务器回写 WeightResultSeq。
                 manager.SetVariable("Inspection.ScaleReqSeq", seq);
                 manager.SetVariable("Inspection.ScaleBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.WeightResultSeq", cancellationToken).ConfigureAwait(false);
 
                 // 完成判决证据 → 服务器无独立回写（ NG 箱在重量判定已回写 Ng）。
                 manager.SetVariable("Inspection.DoneSeq", seq);
@@ -461,32 +859,32 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
                     continue;
                 }
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
                 // S2 路由请求 → 服务器回写 RoutingResultSeq + Route。
                 manager.SetVariable("Inspection.RoutingReqSeq", seq);
                 manager.SetVariable("Inspection.RoutingBarcode", barcode);
-                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.RoutingResultSeq", cancellationToken).ConfigureAwait(false);
                 // 路由以 DPS 判定的committed route 为准（写回变量），不预判。
                 var committedRoute = ToText(manager.GetVariableValue("Response.RoutingRoute"));
                 manager.SetVariable("Inspection.RoutingDoneSeq", seq);
                 manager.SetVariable("Inspection.RoutingDoneRoute", committedRoute);
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
 
                 // 桁架取箱 → PickTask 写回 → PickAcceptedSeq → PickDoneSeq。
                 manager.SetVariable("Inspection.PickReqSeq", seq);
                 manager.SetVariable("Inspection.PickBarcode", barcode);
                 manager.SetVariable("Inspection.PickArea", committedRoute);
-                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", stepDelay, _cts.Token).ConfigureAwait(false);
+                await WaitWriteBackAdvanceAsync(manager, "Response.PickTaskSeq", cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickAcceptedSeq", seq);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PickDoneSeq", seq);
                 manager.SetVariable("Inspection.PickDoneResult", "Ok");
 
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PlaceAcceptedSeq", seq);
-                await Task.Delay(stepDelay, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(GetStepDelay(), cancellationToken).ConfigureAwait(false);
                 manager.SetVariable("Inspection.PlaceDoneSeq", seq);
                 manager.SetVariable("Inspection.PlaceDoneResult", "Ok");
                 SimulationLog.OpcUaScript(_logger, DeviceId, $"box {barcode} placed ({committedRoute})");
@@ -511,18 +909,19 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     private async Task WaitWriteBackAdvanceAsync(
         SimulationNodeManager manager,
         string variable,
-        TimeSpan pollInterval,
         CancellationToken cancellationToken)
     {
         var before = ToSeq(manager.GetVariableValue(variable));
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && !_cts.IsCancellationRequested)
+        while (DateTime.UtcNow < deadline && !cancellationToken.IsCancellationRequested)
         {
             var current = ToSeq(manager.GetVariableValue(variable));
             if (current > before)
             {
                 return;
             }
+            var stepDelay = GetStepDelay();
+            var pollInterval = stepDelay < TimeSpan.FromMilliseconds(50) ? stepDelay : TimeSpan.FromMilliseconds(50);
             await Task.Delay(pollInterval, cancellationToken).ConfigureAwait(false);
         }
         SimulationLog.OpcUaScript(_logger, DeviceId, $"write-back {variable} 未前进（快照 {before}），超时放行");
@@ -553,11 +952,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         return false;
     }
 
-    private async Task WaitForReadyAsync()
+    private async Task WaitForReadyAsync(CancellationToken cancellationToken)
     {
-        while (NodeManager is null && !_cts.IsCancellationRequested)
+        while (NodeManager is null && !cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(100, _cts.Token).ConfigureAwait(false);
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -565,10 +964,10 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     /// PlcHandshake 剧本专用：等待第一个客户端会话建立后再起跑（避免剧本
     /// 在客户端订阅建立前起跑导致序号变化全部丢失），会话建立后再宽限 2 秒。
     /// </summary>
-    private async Task WaitForClientSessionAsync()
+    private async Task WaitForClientSessionAsync(CancellationToken cancellationToken)
     {
         SimulationLog.OpcUaScript(_logger, DeviceId, "等待客户端会话（无超时，Ctrl+C 退出）");
-        while (!_cts.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             int? sessionCount = null;
             try
@@ -581,11 +980,11 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
             }
             if (sessionCount is > 0)
             {
-                await Task.Delay(2000, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(2000, cancellationToken).ConfigureAwait(false);
                 SimulationLog.OpcUaScript(_logger, DeviceId, "检测到客户端会话，剧本起跑");
                 return;
             }
-            await Task.Delay(250, _cts.Token).ConfigureAwait(false);
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -615,6 +1014,8 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
     public ushort Index => NamespaceIndex;
 
+    private BaseObjectState? _deviceObject;
+
     /// <summary>读取变量当前值。</summary>
     public object? GetVariableValue(string identifier)
     {
@@ -633,22 +1034,251 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式）。</summary>
+    /// <summary>服务端地址空间内改值（触发 MonitoredItem 通知，应用当前质量注入模式；若类型不兼容则拒绝并保留原值）。</summary>
     public void SetVariable(string identifier, object value)
     {
         lock (Lock)
         {
-            if (!_variables.TryGetValue(identifier, out var variable))
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
             {
-                throw new KeyNotFoundException($"模拟地址空间不存在变量 {identifier}");
+                throw new InvalidOperationException($"节点 {identifier} 为系统保留节点（Object/Method），无法作为变量写入。");
             }
 
-            variable.Value = value;
+            if (!_variables.TryGetValue(identifier, out var variable))
+            {
+                throw new InvalidOperationException($"点位 {identifier} 未声明，拒绝自动推断创建；请通过配置声明或携带明确 dataType 创建");
+            }
+
+            var targetType = ResolveNodeBuiltInType(variable);
+            var converted = ConvertAndValidate(value, targetType, identifier);
+
+            variable.Value = converted;
             variable.StatusCode = ResolveStatusCode(identifier);
             variable.Timestamp = DateTime.UtcNow;
             variable.ClearChangeMasks(SystemContext, includeChildren: false);
         }
     }
+
+    /// <summary>点位是否已在地址空间声明（在线设值路由用）。</summary>
+    public bool ContainsVariable(string identifier)
+    {
+        lock (Lock)
+        {
+            return _variables.ContainsKey(identifier);
+        }
+    }
+
+    private static BuiltInType ResolveNodeBuiltInType(BaseDataVariableState variable)
+    {
+        if (variable.DataType != null && variable.DataType.IdType == IdType.Numeric)
+        {
+            var rawId = Convert.ToInt32(variable.DataType.Identifier, CultureInfo.InvariantCulture);
+            if (Enum.IsDefined(typeof(BuiltInType), rawId))
+            {
+                return (BuiltInType)rawId;
+            }
+        }
+        return BuiltInType.Variant;
+    }
+
+    /// <summary>
+    /// 根据目标 OPC UA 内建类型安全转换与校验。
+    /// 若类型不兼容或越界（如 Int64 赋布尔），抛出 FormatException，确保非法赋值被彻底拒绝且不破坏原节点值。
+    /// </summary>
+    internal static object ConvertAndValidate(object value, BuiltInType targetType, string identifier)
+    {
+        if (targetType == BuiltInType.Variant)
+        {
+            return value;
+        }
+
+        try
+        {
+            switch (targetType)
+            {
+                case BuiltInType.Boolean:
+                    return value switch
+                    {
+                        bool b => b,
+                        string s when bool.TryParse(s, out var b) => b,
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Boolean"),
+                    };
+                case BuiltInType.Byte:
+                    return value switch
+                    {
+                        byte b => b,
+                        sbyte or short or ushort or int or uint or long or ulong => Convert.ToByte(value, CultureInfo.InvariantCulture),
+                        string s => byte.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Byte"),
+                    };
+                case BuiltInType.SByte:
+                    return value switch
+                    {
+                        sbyte sb => sb,
+                        byte or short or ushort or int or uint or long or ulong => Convert.ToSByte(value, CultureInfo.InvariantCulture),
+                        string s => sbyte.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 SByte"),
+                    };
+                case BuiltInType.Int16:
+                    return value switch
+                    {
+                        short s => s,
+                        byte or sbyte or ushort or int or uint or long or ulong => Convert.ToInt16(value, CultureInfo.InvariantCulture),
+                        string s => short.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int16"),
+                    };
+                case BuiltInType.UInt16:
+                    return value switch
+                    {
+                        ushort us => us,
+                        byte or sbyte or short or int or uint or long or ulong => Convert.ToUInt16(value, CultureInfo.InvariantCulture),
+                        string s => ushort.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt16"),
+                    };
+                case BuiltInType.Int32:
+                    return value switch
+                    {
+                        int i => i,
+                        byte or sbyte or short or ushort or uint or long or ulong => Convert.ToInt32(value, CultureInfo.InvariantCulture),
+                        string s => int.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int32"),
+                    };
+                case BuiltInType.UInt32:
+                    return value switch
+                    {
+                        uint u => u,
+                        byte or sbyte or short or ushort or int or long or ulong => Convert.ToUInt32(value, CultureInfo.InvariantCulture),
+                        string s => uint.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt32"),
+                    };
+                case BuiltInType.Int64:
+                    return value switch
+                    {
+                        long l => l,
+                        byte or sbyte or short or ushort or int or uint or ulong => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                        string s => long.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Int64"),
+                    };
+                case BuiltInType.UInt64:
+                    return value switch
+                    {
+                        ulong ul => ul,
+                        byte or sbyte or short or ushort or int or uint or long => Convert.ToUInt64(value, CultureInfo.InvariantCulture),
+                        string s => ulong.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 UInt64"),
+                    };
+                case BuiltInType.Float:
+                    return value switch
+                    {
+                        float f => f,
+                        byte or sbyte or short or ushort or int or uint or long or ulong or double => Convert.ToSingle(value, CultureInfo.InvariantCulture),
+                        string s => float.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Float"),
+                    };
+                case BuiltInType.Double:
+                    return value switch
+                    {
+                        double d => d,
+                        byte or sbyte or short or ushort or int or uint or long or ulong or float => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+                        string s => double.Parse(s, CultureInfo.InvariantCulture),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 Double"),
+                    };
+                case BuiltInType.String:
+                    return value as string ?? value.ToString() ?? string.Empty;
+                case BuiltInType.DateTime:
+                    return value switch
+                    {
+                        DateTime dt => dt,
+                        DateTimeOffset dto => dto.UtcDateTime,
+                        string s => DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal),
+                        _ => throw new FormatException($"值 '{value}' 无法转换为 DateTime"),
+                    };
+                default:
+                    throw new NotSupportedException($"不支持的数据类型 {targetType}");
+            }
+        }
+        catch (Exception ex) when (ex is not FormatException)
+        {
+            throw new FormatException($"点位 {identifier} 声明类型为 {targetType}，但赋值 '{value}' 不合法：{ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保变量存在：从明确的点位声明或带类型的创建请求挂载到地址空间。无法确定类型时保留未配置状态。
+    /// </summary>
+    public BaseDataVariableState EnsureVariable(
+        string identifier,
+        object? defaultValue = null,
+        BuiltInType dataType = BuiltInType.Variant)
+    {
+        lock (Lock)
+        {
+            if (_variables.TryGetValue(identifier, out var existing))
+            {
+                return existing;
+            }
+
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
+            {
+                throw new InvalidOperationException($"节点 {identifier} 为系统保留节点（Object/Method），无法作为变量挂载。");
+            }
+
+            var nodeId = new NodeId(identifier, NamespaceIndex);
+            if (PredefinedNodes.TryGetValue(nodeId, out var predefinedNode) && predefinedNode is not BaseDataVariableState)
+            {
+                // 该节点已作为 MethodState 或其他非 Variable 节点存在，严禁覆盖！
+                throw new InvalidOperationException($"节点 {identifier} 已作为 {predefinedNode.GetType().Name} 存在，无法作为变量挂载。");
+            }
+
+            if (_deviceObject is null)
+            {
+                throw new InvalidOperationException("地址空间尚未创建");
+            }
+
+            if (defaultValue is null && dataType == BuiltInType.Variant)
+            {
+                throw new InvalidOperationException($"点位 {identifier} 未指定明确类型，无法确定时保留未配置状态。");
+            }
+
+            var actualType = dataType != BuiltInType.Variant ? dataType : ResolveBuiltInType(defaultValue);
+            var definition = new SimulatedOpcUaVariable(identifier, actualType, defaultValue, Writable: true);
+            CreateVariable(_deviceObject, definition);
+            if (_variables.TryGetValue(identifier, out var created))
+            {
+                AddPredefinedNode(SystemContext, created);
+                return created;
+            }
+
+            throw new InvalidOperationException($"动态挂载点位 {identifier} 失败");
+        }
+    }
+
+    protected override NodeHandle? GetManagerHandle(
+        ServerSystemContext context,
+        NodeId nodeId,
+        IDictionary<NodeId, NodeState> cache)
+    {
+        return base.GetManagerHandle(context, nodeId, cache);
+    }
+
+    private static BuiltInType ResolveBuiltInType(object? value) =>
+        value switch
+        {
+            bool => BuiltInType.Boolean,
+            byte => BuiltInType.Byte,
+            sbyte => BuiltInType.SByte,
+            short => BuiltInType.Int16,
+            ushort => BuiltInType.UInt16,
+            int => BuiltInType.Int32,
+            uint => BuiltInType.UInt32,
+            long => BuiltInType.Int64,
+            ulong => BuiltInType.UInt64,
+            float => BuiltInType.Float,
+            double => BuiltInType.Double,
+            string => BuiltInType.String,
+            DateTime => BuiltInType.DateTime,
+            _ => BuiltInType.Double,
+        };
 
     /// <summary>质量注入（单变量）：立即以注入的 StatusCode 触发一次通知；Good 清除。</summary>
     public void InjectQuality(string identifier, OpcUaQualityMode mode)
@@ -703,6 +1333,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 DisplayName = new LocalizedText(_owner.DeviceId),
                 EventNotifier = EventNotifiers.None,
             };
+            _deviceObject = device;
 
             foreach (var definition in ResolveVariables())
             {
@@ -710,6 +1341,51 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             }
 
             CreateResetMethod(device);
+
+            // 注册 Profile 中声明的操作 Method（如 Conveyor.V1 的 Command.Start / Command.Stop / Command.Reset 等）
+            if (DeviceProfileRegistry.TryResolve(_owner.Options.Script ?? string.Empty, out var opDescriptor) ||
+                (_owner.Options.Script != null && !_owner.Options.Script.EndsWith(".V1", StringComparison.OrdinalIgnoreCase) &&
+                 DeviceProfileRegistry.TryResolve(_owner.Options.Script + ".V1", out opDescriptor)))
+            {
+                foreach (var op in opDescriptor.Operations)
+                {
+                    if (string.Equals(op.Key, "Command.Reset", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(op.Key, "Reset", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Fault", out _)) SetVariable("Status.Fault", false);
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", false);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    if (string.Equals(op.Key, "Command.Start", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", true);
+                            if (_variables.TryGetValue("Speed", out _)) SetVariable("Speed", 1.5);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    if (string.Equals(op.Key, "Command.Stop", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", false);
+                            if (_variables.TryGetValue("Speed", out _)) SetVariable("Speed", 0.0);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    CreateOperationMethod(device, op.Key, () => ServiceResult.Good);
+                }
+            }
 
             // PLC-01 握手写回方法（R13）：DPS 的 5 个写回操作经 Method 触发，
             // 模拟 PLC 把请求变量当前值镜像到响应变量（握手应答时序）。
@@ -741,29 +1417,107 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>解析变量声明：预置（GantryRobot.V1）或配置覆盖初值。</summary>
-    private IReadOnlyList<SimulatedOpcUaVariable> ResolveVariables()
+    /// <summary>解析变量声明：预置（GantryRobot.V1 / PalletizerRobot.V1 / Conveyor.V1 / PlcHandshake.V1 等）或配置覆盖初值。</summary>
+    private List<SimulatedOpcUaVariable> ResolveVariables()
     {
-        var variables = _owner.Options.Variables ?? GantryRobotPreset();
+        var variables = _owner.Options.Variables ?? ResolvePresetVariables(_owner.Options.Script);
         if (_owner.Options.ValueOverrides is not { Count: > 0 } overrides)
         {
-            return variables;
+            return variables.Where(v => !OpcUaDeviceSimulator.IsReservedNodeId(v.Identifier)).ToList();
         }
 
-        var merged = new List<SimulatedOpcUaVariable>(variables.Count);
+        var merged = new List<SimulatedOpcUaVariable>(variables.Count + overrides.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var variable in variables)
         {
-            if (overrides.TryGetValue(variable.Identifier, out var value))
+            if (OpcUaDeviceSimulator.IsReservedNodeId(variable.Identifier))
             {
-                merged.Add(variable with { InitialValue = value });
+                continue;
+            }
+
+            if (overrides.TryGetValue(variable.Identifier, out var value) && value is not null)
+            {
+                var converted = ConvertAndValidate(value, variable.DataType, variable.Identifier);
+                merged.Add(variable with { InitialValue = converted });
             }
             else
             {
                 merged.Add(variable);
             }
+            seen.Add(variable.Identifier);
+        }
+
+        foreach (var (identifier, value) in overrides)
+        {
+            if (OpcUaDeviceSimulator.IsReservedNodeId(identifier))
+            {
+                // 系统保留节点（Object/Method）禁止作为变量挂载或覆盖
+                continue;
+            }
+
+            if (!seen.Contains(identifier) && value is not null)
+            {
+                var builtInType = ResolveBuiltInType(value);
+                merged.Add(new SimulatedOpcUaVariable(identifier, builtInType, value, Writable: true));
+            }
         }
 
         return merged;
+    }
+
+    /// <summary>
+    /// 根据预设名称解析内置变量列表：
+    /// 1. 显式匹配专有握手 Profile (PlcHandshake / PalletizerRobot / GantryRobot)；
+    /// 2. 通用 Profile 自动解析：对接 DeviceProfileRegistry (如 Conveyor.V1) 自动从描述符生成点位；
+    /// 3. 若均未命中，安全回退到 GantryRobotPreset。
+    /// </summary>
+    internal static IReadOnlyList<SimulatedOpcUaVariable> ResolvePresetVariables(string? preset)
+    {
+        if (string.IsNullOrWhiteSpace(preset))
+        {
+            return GantryRobotPreset();
+        }
+
+        if (string.Equals(preset, "PlcHandshake", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, PlcHandshakeProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return OpcUaDeviceSimulator.PlcHandshakeVariables();
+        }
+
+        if (string.Equals(preset, "PalletizerRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, PalletizerRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PalletizerRobotPreset();
+        }
+
+        if (string.Equals(preset, "GantryRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, GantryRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return GantryRobotPreset();
+        }
+
+        // 尝试从全局 DeviceProfileRegistry 统一解析任意注册的 Profile (支持无版本或带 .V1 版本)
+        if (DeviceProfileRegistry.TryResolve(preset, out var descriptor) ||
+            (!preset.EndsWith(".V1", StringComparison.OrdinalIgnoreCase) &&
+             DeviceProfileRegistry.TryResolve(preset + ".V1", out descriptor)))
+        {
+            return ResolveFromDescriptor(descriptor);
+        }
+
+        return GantryRobotPreset();
+    }
+
+    private static List<SimulatedOpcUaVariable> ResolveFromDescriptor(DeviceProfileDescriptor descriptor)
+    {
+        var list = new List<SimulatedOpcUaVariable>(descriptor.Points.Count);
+        foreach (var point in descriptor.Points)
+        {
+            var writable = point.Access is DeviceAccess.WriteOnly or DeviceAccess.ReadWrite;
+            var (builtInType, initialValue) = ResolveBuiltInTypeAndDefault(point.Type);
+            list.Add(new SimulatedOpcUaVariable(point.Key, builtInType, initialValue, writable));
+        }
+
+        return list;
     }
 
     /// <summary>GantryRobot.V1 预置变量（点位对齐 GantryRobotProfile，文档 #5.1/#55）。</summary>
@@ -783,8 +1537,44 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         new SimulatedOpcUaVariable("Position.R", BuiltInType.Double, 0d, Writable: false),
     ];
 
+    /// <summary>PalletizerRobot.V1 预置变量（点位对齐 PalletizerRobotProfile，基于《码垛机信号交互V1.2》）。</summary>
+    internal static IReadOnlyList<SimulatedOpcUaVariable> PalletizerRobotPreset()
+    {
+        var list = new List<SimulatedOpcUaVariable>();
+        foreach (var point in PalletizerRobotProfile.Descriptor.Points)
+        {
+            if (!PalletizerRobotProfile.DefaultOpcUaNodeIds.TryGetValue(point.Key, out var rawNodeId))
+            {
+                continue;
+            }
+
+            var identifier = rawNodeId.StartsWith("ns=2;s=", StringComparison.Ordinal)
+                ? rawNodeId[7..]
+                : rawNodeId;
+
+            var writable = point.Access is DeviceAccess.WriteOnly or DeviceAccess.ReadWrite;
+            var (builtInType, initialValue) = ResolveBuiltInTypeAndDefault(point.Type);
+            list.Add(new SimulatedOpcUaVariable(identifier, builtInType, initialValue, writable));
+        }
+
+        return list;
+    }
+
+    private static (BuiltInType Type, object DefaultValue) ResolveBuiltInTypeAndDefault(Type type)
+    {
+        if (type == typeof(bool)) return (BuiltInType.Boolean, false);
+        if (type == typeof(int)) return (BuiltInType.Int32, 0);
+        if (type == typeof(double)) return (BuiltInType.Double, 0.0);
+        if (type == typeof(string)) return (BuiltInType.String, string.Empty);
+        if (type == typeof(bool[])) return (BuiltInType.Boolean, new bool[101]);
+        if (type == typeof(int[])) return (BuiltInType.Int32, new int[21]);
+        if (type == typeof(string[])) return (BuiltInType.String, new string[21]);
+        return (BuiltInType.String, string.Empty);
+    }
+
     private void CreateVariable(BaseObjectState parent, SimulatedOpcUaVariable definition)
     {
+        var isArray = definition.InitialValue is Array;
         var variable = new BaseDataVariableState(parent)
         {
             ReferenceTypeId = ReferenceTypes.HasComponent,
@@ -793,7 +1583,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             BrowseName = new QualifiedName(definition.Identifier, NamespaceIndex),
             DisplayName = new LocalizedText(definition.Identifier),
             DataType = new NodeId((uint)definition.DataType),
-            ValueRank = ValueRanks.Scalar,
+            ValueRank = isArray ? ValueRanks.OneDimension : ValueRanks.Scalar,
             AccessLevel = definition.Writable ? AccessLevels.CurrentReadOrWrite : AccessLevels.CurrentRead,
             UserAccessLevel = definition.Writable ? AccessLevels.CurrentReadOrWrite : AccessLevels.CurrentRead,
             Historizing = false,
@@ -862,6 +1652,22 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
             return ServiceResult.Good;
         };
+        parent.AddChild(method);
+    }
+
+    private void CreateOperationMethod(BaseObjectState parent, string identifier, Func<ServiceResult> onCall)
+    {
+        var method = new MethodState(parent)
+        {
+            SymbolicName = identifier,
+            ReferenceTypeId = ReferenceTypes.HasComponent,
+            NodeId = new NodeId(identifier, NamespaceIndex),
+            BrowseName = new QualifiedName(identifier, NamespaceIndex),
+            DisplayName = new LocalizedText(identifier),
+            Executable = true,
+            UserExecutable = true,
+        };
+        method.OnCallMethod = (context, method, inputs, outputs) => onCall();
         parent.AddChild(method);
     }
 
