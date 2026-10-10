@@ -574,6 +574,38 @@ function message(cause: unknown, fallback: string): string {
     return `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
   return cause instanceof Error ? cause.message : fallback
 }
+
+function commandTitle(cmdType: string): string {
+  switch (cmdType) {
+    case 'Recipe.SaveDraft':
+      return '保存草稿'
+    case 'Recipe.CreateRevision':
+      return '创建新修订'
+    case 'Recipe.Publish':
+      return '发布配方'
+    default:
+      return cmdType
+  }
+}
+
+function commandStateText(state: string): string {
+  switch (state) {
+    case 'Completed':
+      return '执行成功'
+    case 'Failed':
+      return '执行失败'
+    case 'Rejected':
+      return '操作被拒绝'
+    case 'TimedOut':
+      return '操作超时'
+    case 'Accepted':
+      return '已受理'
+    case 'Pending':
+      return '处理中'
+    default:
+      return state
+  }
+}
 </script>
 
 <template>
@@ -581,7 +613,7 @@ function message(cause: unknown, fallback: string): string {
     <header class="page-head recipe-head">
       <div>
         <h1>码垛配方</h1>
-        <p>DPS-PRD-RECIPE · 确定性 2D Layout · Published Snapshot 不可变</p>
+        <p>工业级托盘码垛图样与层级工艺参数配置</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
@@ -594,7 +626,7 @@ function message(cause: unknown, fallback: string): string {
           variant="primary"
           :busy="submitting"
           :disabled="detail?.lifecycle !== 'Approved' || !publishGate.allowed"
-          :disabled-reason="publishGate.disabledReason ?? '仅 Approved Recipe 可发布。'"
+          :disabled-reason="publishGate.disabledReason ?? '仅已批准配方可发布。'"
           @click="requestPublish"
           >发布配方</IndustrialButton
         >
@@ -602,18 +634,19 @@ function message(cause: unknown, fallback: string): string {
     </header>
 
     <article v-if="command" class="command-strip">
-      <span
-        ><b>{{ command.commandType }}</b> · <span class="mono">{{ command.commandId }}</span></span
-      >
+      <div class="command-info">
+        <span class="command-title">{{ commandTitle(command.commandType) }}</span>
+        <span class="command-desc">操作已提交至服务端处理</span>
+      </div>
       <StatusTag
         :tone="
           command.state === 'Completed'
             ? 'success'
-            : ['Failed', 'Unknown', 'TimedOut'].includes(command.state)
+            : ['Failed', 'Unknown', 'TimedOut', 'Rejected'].includes(command.state)
               ? 'danger'
               : 'warning'
         "
-        :label="command.state"
+        :label="commandStateText(command.state)"
       />
     </article>
     <p v-if="error" class="recipe-error" role="alert">{{ error }}</p>
@@ -683,10 +716,10 @@ function message(cause: unknown, fallback: string): string {
     <!-- 高危发布确认弹窗 -->
     <HighRiskConfirmDialog
       :open="publishConfirmOpen"
-      title="发布 Recipe Version"
-      :target="detail ? `${detail.code} · r${detail.revision}` : 'Unknown'"
-      :current-state="detail?.lifecycle ?? 'Unknown'"
-      impact="冻结 Material Revision、Capability Revision、规则版本、整托箱位与 Content Hash；发布后不可原位编辑。"
+      title="发布码垛配方"
+      :target="detail ? `${detail.code} · r${detail.revision}` : '—'"
+      :current-state="detail?.lifecycle === 'Approved' ? '已批准' : (detail?.lifecycle ?? '未就绪')"
+      impact="发布后将永久冻结配方关联的物料参数、设备能力规格、整托箱位排布与几何约束，版本不可原位修改。"
       requires-reason
       requires-reauthentication
       @close="publishConfirmOpen = false"

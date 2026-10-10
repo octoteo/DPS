@@ -139,15 +139,10 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
           </div>
           <div class="card-code-row">
             <span class="recipe-code">{{ recipe.code }} · r{{ recipe.revision }}</span>
-            <span class="revision-tag">修订 r{{ recipe.revision }}</span>
+            <span class="revision-tag" v-if="recipe.packagingMaterialCode">{{ recipe.packagingMaterialCode }}</span>
           </div>
           <div class="card-metrics-row">
-            <span class="metrics-text">
-              {{ recipe.layerCount }} 层 · {{ recipe.totalBoxes }} 箱
-              <template v-if="recipe.packagingMaterialCode">
-                ({{ recipe.packagingMaterialCode }})
-              </template>
-            </span>
+            <span class="metrics-text">{{ recipe.layerCount }} 层 · {{ recipe.totalBoxes }} 箱</span>
             <StatusTag
               :tone="eligibilityTone(recipe.productionEligibility.status)"
               :label="eligibilityLabel(recipe.productionEligibility.status)"

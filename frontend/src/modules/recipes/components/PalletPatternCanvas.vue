@@ -312,7 +312,7 @@ function handleKeyDown(event: KeyboardEvent): void {
           :disabled-reason="!hasPackagingMaterial ? '请先选择包装物料。' : null"
           @click="emit('auto-layout')"
         >
-          智能自动排布（自动布局）
+          智能自动布局
         </IndustrialButton>
 
         <IndustrialButton
@@ -338,7 +338,7 @@ function handleKeyDown(event: KeyboardEvent): void {
           @click="emit('update:activePatternKey', item.patternKey)"
         >
           <span class="tab-title">L{{ item.layerNumber }}</span>
-          <span class="tab-meta">{{ item.patternKey }} · {{ item.boxCount }}箱</span>
+          <span class="tab-meta">{{ item.patternKey === 'PRIMARY' ? '主层' : '交错层' }} · {{ item.boxCount }} 箱</span>
         </button>
 
         <!-- 快速增加层 / 减少层 -->
@@ -440,7 +440,7 @@ function handleKeyDown(event: KeyboardEvent): void {
             :y="PALLET_ORIGIN_Y - 14"
             class="ruler-label"
           >
-            X · {{ nominalPallet.length }} mm (长边)
+            X 向 {{ nominalPallet.length }} mm
           </text>
           <!-- 左侧 Y 轴尺寸标尺 -->
           <text
@@ -449,11 +449,11 @@ function handleKeyDown(event: KeyboardEvent): void {
             class="ruler-label vertical"
             transform="rotate(-90)"
           >
-            Y · {{ nominalPallet.width }} mm (短边)
+            Y 向 {{ nominalPallet.width }} mm
           </text>
-          <!-- 局部坐标原点基准标志 (机械原点) -->
+          <!-- 托盘机械原点基准标志 -->
           <circle :cx="PALLET_ORIGIN_X" :cy="PALLET_ORIGIN_Y" r="4" fill="#0284c7" />
-          <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0,0)</text>
+          <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0, 0)</text>
         </g>
 
         <!-- 空状态提示（未配置包装物料时展示友好引导） -->
@@ -568,12 +568,12 @@ function handleKeyDown(event: KeyboardEvent): void {
         </span>
         <span class="spec-divider">|</span>
         <span class="spec-item">
-          当前层：<b>{{ activePatternKey }} ({{ visualPlacements.length }} 箱)</b>
+          当前层：<b>{{ activePatternKey === 'PRIMARY' ? '主层' : '交错层' }}（{{ visualPlacements.length }} 箱）</b>
         </span>
       </div>
       <div class="rail-right">
         <span class="key-tip">快捷键：R 旋转 · Del 删除 · 方向键微调 · Shift 加速</span>
-        <span class="coord-mode-tag">托盘局部基准 0-XY</span>
+        <span class="coord-mode-tag">托盘机械基准</span>
       </div>
     </footer>
   </main>

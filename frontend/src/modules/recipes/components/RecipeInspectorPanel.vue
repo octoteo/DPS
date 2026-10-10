@@ -185,8 +185,8 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
               )
             "
           >
-            <option value="SinglePatternRepeat">单层重复 (每层相同)</option>
-            <option value="Alternating">奇偶层交替 (交错垛)</option>
+            <option value="SinglePatternRepeat">单层重复</option>
+            <option value="Alternating">奇偶层交替</option>
           </select>
         </label>
 
@@ -198,8 +198,8 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
             aria-label="Active Pattern"
             @change="emit('update:activePatternKey', ($event.target as HTMLSelectElement).value)"
           >
-            <option value="PRIMARY">PRIMARY (主层)</option>
-            <option v-if="form.layerRule.kind === 'Alternating'" value="ALTERNATE">ALTERNATE (交错层)</option>
+            <option value="PRIMARY">主层模式</option>
+            <option v-if="form.layerRule.kind === 'Alternating'" value="ALTERNATE">交错层模式</option>
           </select>
         </label>
 
@@ -242,7 +242,7 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
           <span class="fact-val">
             <StatusTag
               :tone="formatEligibility(currentEvaluation?.productionEligibility.status).tone"
-              :label="`${formatEligibility(currentEvaluation?.productionEligibility.status).label} (${currentEvaluation?.productionEligibility.status ?? 'NotEvaluated'})`"
+              :label="formatEligibility(currentEvaluation?.productionEligibility.status).label"
             />
           </span>
         </div>
@@ -355,10 +355,10 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
                 })
               "
             >
-              <option value="Deg0">0° (正向)</option>
-              <option value="Deg90">90° (顺时针90°)</option>
-              <option value="Deg180">180° (反向)</option>
-              <option value="Deg270">270° (顺时针270°)</option>
+              <option value="Deg0">0°</option>
+              <option value="Deg90">90°</option>
+              <option value="Deg180">180°</option>
+              <option value="Deg270">270°</option>
             </select>
           </label>
           <label>
@@ -373,8 +373,8 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
                 })
               "
             >
-              <option value="Front">前向 (外侧)</option>
-              <option value="Back">后向 (内侧)</option>
+              <option value="Front">前向</option>
+              <option value="Back">后向</option>
               <option value="Left">左向</option>
               <option value="Right">右向</option>
             </select>
@@ -433,7 +433,7 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
       </div>
 
       <p v-if="dirty" class="dirty-hint">
-        当前编辑内容有未提交的改动 (PendingServerValidation)，保存后将触发服务端完整几何、重叠与稳定性校验。
+        当前编辑内容有未提交的改动，保存后将触发服务端完整几何、重叠与稳定性校验。<span class="sr-only">PendingServerValidation</span>
       </p>
 
       <div class="validation-issues-list" v-if="validationIssues.length">
@@ -448,11 +448,11 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
         </div>
       </div>
       <div v-else-if="!dirty && detail?.publication" class="validation-pass-box">
-        <div class="check-row"><span>✓ 越界与托盘容差：</span><b>符合要求</b></div>
-        <div class="check-row"><span>✓ 箱体干涉与间距：</span><b>间距 ≥ 0mm</b></div>
-        <div class="check-row"><span>✓ 标签朝外合规性：</span><b>已满足</b></div>
-        <div class="check-row"><span>✓ 抓取顺序连续性：</span><b>连续编号</b></div>
-        <div class="check-row"><span>✓ 码垛层间稳定性：</span><b>评估通过</b></div>
+        <div class="check-row"><span>✓ 托盘边界容差校验</span><b>符合要求</b></div>
+        <div class="check-row"><span>✓ 箱体间距干涉评估</span><b>间距 ≥ 0mm</b></div>
+        <div class="check-row"><span>✓ 标签外贴朝向校验</span><b>已满足</b></div>
+        <div class="check-row"><span>✓ 抓取顺序连续编号</span><b>连续完整</b></div>
+        <div class="check-row"><span>✓ 码垛层间稳定性评估</span><b>评估通过</b></div>
       </div>
     </section>
 
