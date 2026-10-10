@@ -109,7 +109,7 @@ export const zhCN = {
     modeState: '模式 / 状态',
     readiness: '就绪状态',
     signalr: '通信链路',
-    release: '系统发布',
+    release: '系统版本',
     operatorRole: '操作员 / 角色',
     localTime: '本地时间',
     noRole: '无角色',
@@ -209,8 +209,7 @@ export const zhCN = {
     rolesSubtitle: '工业现场操作权限矩阵配置，细粒度隔离生产只读、设备控制、参数写保护及故障处置权限。',
     addRole: '＋ 新增角色',
     settingsTitle: '系统参数配置',
-    settingsSubtitle:
-      '系统参数在线可改（高风险命令：再认证 + 原因 + 版本证据）；部署参数由部署配置持有，只读展示。',
+    settingsSubtitle: '系统运行基准、工艺容差与部署控制参数配置。',
     runtimeConfigsTitle: '系统参数（在线可改 · 共 {count} 项）',
     filterByGroupPlaceholder: '按分组过滤（如 security）',
     noMatchingConfigs: '没有匹配的系统参数',
@@ -279,8 +278,7 @@ export const zhCN = {
     busyTimeout: '数据库忙超时 s',
     siteConstraints: '现场工艺约束',
     deploymentUnavailableReason: '部署参数查询需要 System.Read 权限；当前账号无法查看部署生效值。',
-    deploymentBoundaryNote:
-      '部署参数（工艺基准/调度策略/通信与持久化事实）由部署配置文件持有，运行时不提供在线写入入口；修改走受控变更流程。系统参数（上表）在线修改经审计命令管道。',
+    deploymentBoundaryNote: '部署参数由系统配置文件持有，运行时保持只读展示。',
     auditTitle: '操作与审计日志',
     auditSubtitle: '生产命令的只读生命周期记录 · Server 分页 · 不展示 Payload 与原始设备失败详情',
     capabilitiesTitle: '设备能力画像',

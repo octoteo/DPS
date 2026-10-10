@@ -652,15 +652,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           <span class="short-text">台账</span>
         </button>
       </div>
-      <span class="view-mode-hint">
-        {{
-          activeView === 'composite'
-            ? '复合模式：顶部工业卡片直调基准与容差，底部保留全量参数台账'
-            : activeView === 'cards'
-              ? '工艺卡片模式：聚焦核心托盘基准、几何容差与安全防御'
-              : '全量台账模式：全量系统参数列表维护'
-        }}
-      </span>
     </div>
 
     <!-- 核心工业卡片区域（复合模式与卡片模式下呈现） -->
@@ -832,9 +823,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           </div>
         </section>
       </div>
-      <p class="boundary-note">
-        {{ t('system.deploymentBoundaryNote') }}
-      </p>
     </section>
 
     <HighRiskConfirmDialog
@@ -1150,10 +1138,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   flex-wrap: wrap;
 }
 
-.view-mode-hint {
-  font-size: 12px;
-  color: var(--dps-muted);
-}
 
 /* 核心工业卡片网格 */
 .benchmark-cards-grid {
