@@ -32,6 +32,10 @@ const props = defineProps<{
   layerPreview: LayerPreviewItem[]
   packagingDimensions: { length: number; width: number; height?: number } | null
   palletDimensions?: { length: number; width: number }
+  outOfBoundsIds?: Set<string>
+  overlappingIds?: Set<string>
+  isAtCapacity?: boolean
+  maxBoxesPerLayer?: number
 }>()
 
 const emit = defineEmits<{
@@ -240,8 +244,16 @@ function handleKeyDown(event: KeyboardEvent): void {
         <IndustrialButton
           variant="primary"
           size="small"
-          :disabled="!editable || !hasPackagingMaterial"
-          :disabled-reason="!hasPackagingMaterial ? '请先选择包装物料。' : '当前配方不可编辑。'"
+          :disabled="!editable || !hasPackagingMaterial || isAtCapacity"
+          :disabled-reason="
+            !hasPackagingMaterial
+              ? '请先选择包装物料。'
+              : !editable
+                ? '当前配方不可编辑。'
+                : isAtCapacity
+                  ? `已达单层物理容量上限（${maxBoxesPerLayer ?? 0} 箱），禁止继续添加。`
+                  : null
+          "
           @click="emit('add-box')"
         >
           + 添加纸箱
@@ -482,7 +494,11 @@ function handleKeyDown(event: KeyboardEvent): void {
           v-for="box in visualPlacements"
           :key="box.placementId"
           class="box-render-item"
-          :class="{ selected: selectedPlacementId === box.placementId }"
+          :class="{
+            selected: selectedPlacementId === box.placementId,
+            'is-overlapping': overlappingIds?.has(box.placementId),
+            'is-out-of-bounds': outOfBoundsIds?.has(box.placementId),
+          }"
           @pointerdown="beginDrag($event, box.placementId)"
         >
           <!-- 箱体矩形底图 -->
@@ -520,6 +536,21 @@ function handleKeyDown(event: KeyboardEvent): void {
           <text :x="box.x + 6" :y="box.y + box.height - 6" class="box-meta-text">
             #{{ box.sequence }} · R{{ getRotationDegree(box.rotation) }}°
           </text>
+
+          <!-- 碰撞干涉与边界越界警示角标 -->
+          <g v-if="overlappingIds?.has(box.placementId) || outOfBoundsIds?.has(box.placementId)" class="warning-badge">
+            <circle
+              :cx="box.x + box.width - 10"
+              :cy="box.y + 10"
+              r="7"
+              fill="#dc2626"
+            />
+            <text
+              :x="box.x + box.width - 10"
+              :y="box.y + 13"
+              class="warning-badge-text"
+            >!</text>
+          </g>
 
           <!-- 选中状态中心红准星瞄准线（RC3 原型特征） -->
           <g v-if="selectedPlacementId === box.placementId" class="crosshair-marker">
@@ -568,8 +599,14 @@ function handleKeyDown(event: KeyboardEvent): void {
         </span>
         <span class="spec-divider">|</span>
         <span class="spec-item">
-          当前层：<b>{{ activePatternKey === 'PRIMARY' ? '主层' : '交错层' }}（{{ visualPlacements.length }} 箱）</b>
+          当前层：<b>{{ activePatternKey === 'PRIMARY' ? '主层' : '交错层' }}（{{ visualPlacements.length }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b>
         </span>
+        <template v-if="(overlappingIds && overlappingIds.size > 0) || (outOfBoundsIds && outOfBoundsIds.size > 0)">
+          <span class="spec-divider">|</span>
+          <span class="spec-item danger-indicator">
+            <b>⚠ {{ overlappingIds?.size ? `${overlappingIds.size}箱重叠干涉` : '' }}{{ (overlappingIds?.size && outOfBoundsIds?.size) ? ' · ' : '' }}{{ outOfBoundsIds?.size ? `${outOfBoundsIds.size}箱越界` : '' }}</b>
+          </span>
+        </template>
       </div>
       <div class="rail-right">
         <span class="key-tip">快捷键：R 旋转 · Del 删除 · 方向键微调 · Shift 加速</span>
@@ -886,5 +923,32 @@ function handleKeyDown(event: KeyboardEvent): void {
   font-family: var(--dps-font-mono, monospace);
   color: #0369a1;
   font-weight: 600;
+}
+
+/* 几何干涉与碰撞防呆警示样式 */
+.box-render-item.is-overlapping .box-rect {
+  fill: #fee2e2 !important;
+  stroke: #dc2626 !important;
+  stroke-width: 2.5 !important;
+  stroke-dasharray: 4 2;
+}
+
+.box-render-item.is-out-of-bounds .box-rect {
+  fill: #fecaca !important;
+  stroke: #b91c1c !important;
+  stroke-width: 2.5 !important;
+}
+
+.warning-badge-text {
+  font-size: 10px;
+  font-weight: 900;
+  fill: #ffffff;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.danger-indicator {
+  color: #dc2626 !important;
+  font-weight: 700;
 }
 </style>

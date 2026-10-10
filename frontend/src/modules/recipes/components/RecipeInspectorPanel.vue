@@ -13,6 +13,7 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { CommandGateDecision } from '@/security/command-gates'
+import type { GeometryValidationResult } from '../geometry-rules'
 
 const props = defineProps<{
   form: RecipeSaveDraftPayload
@@ -27,6 +28,7 @@ const props = defineProps<{
   totalBoxes: number
   currentEvaluation: RecipePublication | null
   validationIssues: Array<{ code: string; path: string; severity: string; message: string }>
+  geometryValidation?: GeometryValidationResult
   layoutCandidates: AutoLayoutCandidate[]
   draftGate: CommandGateDecision
   revisionGate: CommandGateDecision
@@ -90,6 +92,26 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
   if (status === 'Ineligible') return { label: '暂不可用于生产', tone: 'danger' }
   return { label: '待服务端评估', tone: 'warning' }
 }
+
+// 派生即时几何与物理防呆诊断警示列表（拖拽与编辑时毫秒级响应）
+const immediateGeometryWarnings = computed(() => {
+  const g = props.geometryValidation
+  if (!g) return []
+  const list: string[] = []
+  if (g.outOfBoundsIds.size > 0) {
+    list.push(`存在 ${g.outOfBoundsIds.size} 个箱位超出托盘 1400×1200mm 物理承载边界。`)
+  }
+  if (g.overlappingIds.size > 0) {
+    list.push(`存在 ${g.overlappingIds.size} 个箱位发生物理干涉与重叠碰撞（${g.overlapDescriptions.join('；')}）。`)
+  }
+  if (g.isHeightExceeded) {
+    list.push(`整托堆码高度（${g.totalHeightMm}mm）超过安全堆码限高（2000mm）。`)
+  }
+  if (g.isWeightExceeded && g.totalWeightKg !== null) {
+    list.push(`整托堆码总重（${Math.round(g.totalWeightKg * 10) / 10}kg）超过托盘额定安全载荷（1500kg）。`)
+  }
+  return list
+})
 </script>
 
 <template>
@@ -223,7 +245,10 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
       <div class="facts-grid">
         <div class="fact-item">
           <span class="fact-label">每层箱数</span>
-          <span class="fact-val">{{ activePattern?.placements.length ?? 0 }} 箱</span>
+          <span class="fact-val">
+            {{ activePattern?.placements.length ?? 0 }}
+            <template v-if="geometryValidation"> / {{ geometryValidation.maxBoxesPerLayer }}</template> 箱
+          </span>
         </div>
         <div class="fact-item">
           <span class="fact-label">整托总箱数</span>
@@ -231,7 +256,10 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
         </div>
         <div class="fact-item">
           <span class="fact-label">理论总高</span>
-          <span class="fact-val">{{ theoreticalHeightMm }} mm</span>
+          <span class="fact-val" :class="{ 'danger-val': geometryValidation?.isHeightExceeded }">
+            {{ theoreticalHeightMm }} mm
+            <span v-if="geometryValidation?.isHeightExceeded" class="tag-warn">超限</span>
+          </span>
         </div>
         <div class="fact-item">
           <span class="fact-label">托盘利用率</span>
@@ -427,14 +455,29 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
     <section class="section-card validation-card">
       <div class="section-title">
         <span>发布校验结果</span>
-        <span class="validation-status-badge" :class="{ error: validationIssues.length > 0 }">
-          {{ validationIssues.length === 0 ? '✓ 校验通过' : `⚠ ${validationIssues.length} 项需调整` }}
+        <span
+          class="validation-status-badge"
+          :class="{ error: validationIssues.length > 0 || immediateGeometryWarnings.length > 0 }"
+        >
+          {{
+            validationIssues.length === 0 && immediateGeometryWarnings.length === 0
+              ? '✓ 校验通过'
+              : `⚠ ${validationIssues.length + immediateGeometryWarnings.length} 项需调整`
+          }}
         </span>
       </div>
 
       <p v-if="dirty" class="dirty-hint">
         当前编辑内容有未提交的改动，保存后将触发服务端完整几何、重叠与稳定性校验。<span class="sr-only">PendingServerValidation</span>
       </p>
+
+      <!-- 编辑态即时几何干涉与物理防呆诊断警示 -->
+      <div v-if="immediateGeometryWarnings.length" class="geometry-warnings-list">
+        <div v-for="(warn, idx) in immediateGeometryWarnings" :key="`geom-warn-${idx}`" class="issue-item blocking">
+          <span class="issue-tag">GEOM-BLOCK · 物理几何干涉阻断</span>
+          <span class="issue-msg">{{ warn }}</span>
+        </div>
+      </div>
 
       <div class="validation-issues-list" v-if="validationIssues.length">
         <div
@@ -447,12 +490,20 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
           <span class="issue-msg">{{ issue.message }}</span>
         </div>
       </div>
-      <div v-else-if="!dirty && detail?.publication" class="validation-pass-box">
+
+      <div v-else-if="!dirty && detail?.publication && immediateGeometryWarnings.length === 0" class="validation-pass-box">
         <div class="check-row"><span>✓ 托盘边界容差校验</span><b>符合要求</b></div>
         <div class="check-row"><span>✓ 箱体间距干涉评估</span><b>间距 ≥ 0mm</b></div>
         <div class="check-row"><span>✓ 标签外贴朝向校验</span><b>已满足</b></div>
         <div class="check-row"><span>✓ 抓取顺序连续编号</span><b>连续完整</b></div>
         <div class="check-row"><span>✓ 码垛层间稳定性评估</span><b>评估通过</b></div>
+      </div>
+
+      <div v-else-if="dirty && immediateGeometryWarnings.length === 0 && (activePattern?.placements.length ?? 0) > 0" class="geometry-pass-status">
+        <div class="check-row">
+          <span>✓ 托盘边界（零外悬）与箱间零重叠校验</span>
+          <b>即时通过</b>
+        </div>
       </div>
     </section>
 
@@ -934,5 +985,37 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
   font-size: 12px;
   outline: none;
   resize: vertical;
+}
+
+/* 即时几何校验与超限防呆样式 */
+.danger-val {
+  color: #dc2626 !important;
+  font-weight: 700;
+}
+
+.tag-warn {
+  display: inline-block;
+  padding: 1px 4px;
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #fef2f2;
+  color: #dc2626;
+  border-radius: 3px;
+  border: 1px solid #fecaca;
+}
+
+.geometry-warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.geometry-pass-status {
+  padding: 6px 8px;
+  background: #f0fdf4;
+  border-radius: 4px;
+  border: 1px solid #bbf7d0;
+  font-size: 11px;
 }
 </style>

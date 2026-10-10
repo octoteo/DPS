@@ -19,6 +19,10 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 import RecipeLibrarySidebar from './components/RecipeLibrarySidebar.vue'
 import PalletPatternCanvas, { type VisualPlacement } from './components/PalletPatternCanvas.vue'
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
+import {
+  findNextAvailablePosition,
+  validateLayerGeometry,
+} from './geometry-rules'
 
 const services = useServices()
 const runtime = useRuntimeStore()
@@ -91,9 +95,17 @@ const editable = computed(
 )
 const packagingDimensions = computed(() => {
   const frozen = currentEvaluation.value?.dependencies.packagingMaterial
-  if (frozen) return { length: frozen.lengthMm, width: frozen.widthMm }
+  if (frozen) return { length: frozen.lengthMm, width: frozen.widthMm, height: frozen.heightMm }
   return materials.value.find((item) => item.id === form.packagingMaterialId)?.dimensionsMm ?? null
 })
+const geometryValidation = computed(() =>
+  validateLayerGeometry(
+    activePattern.value,
+    packagingDimensions.value,
+    form.layerRule.layerCount,
+    form.nominalPackedUnitWeightKg,
+  ),
+)
 const visualPlacements = computed<VisualPlacement[]>(() => {
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
@@ -248,12 +260,33 @@ function addBox(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions) return
+
+  // 1. 托盘单层物理容量上限防呆 (严禁无限增加纸箱)
+  if (geometryValidation.value.isAtCapacity) {
+    error.value = `当前层箱数已达托盘物理承载上限（${geometryValidation.value.maxBoxesPerLayer} 箱），禁止继续添加。`
+    return
+  }
+
+  // 2. 检查纸箱单体尺寸是否直接超越托盘自身物理范围
+  if (dimensions.length > 1400 || dimensions.width > 1200) {
+    error.value = '包装纸箱单体尺寸超出 1400×1200mm 托盘物理规格，无法在当前托盘上排布。'
+    return
+  }
+
+  // 3. 智能寻找不碰撞的有效空位
+  const position = findNextAvailablePosition(pattern.placements, dimensions)
+  if (!position) {
+    error.value = '托盘当前层可用空间已满，无法在无重叠碰撞的前提下容纳新纸箱。请通过自动布局或手动调整间距。'
+    return
+  }
+
+  error.value = null
   pattern.placements.push({
     placementId: crypto.randomUUID(),
     sequence: pattern.placements.length + 1,
-    xMm: dimensions.length / 2,
-    yMm: dimensions.width / 2,
-    rotation: 'Deg0',
+    xMm: position.xMm,
+    yMm: position.yMm,
+    rotation: position.rotation,
     labelFace: 'Front',
   })
   selectedPlacementId.value = pattern.placements.at(-1)?.placementId ?? null
@@ -388,9 +421,18 @@ function createAlternatingLayer(): void {
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
   const pattern = activePattern.value
   const placement = pattern?.placements.find((item) => item.placementId === payload.placementId)
+  const dimensions = packagingDimensions.value
   if (!placement) return
-  placement.xMm = payload.xMm
-  placement.yMm = payload.yMm
+  if (dimensions) {
+    const isRot = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
+    const len = isRot ? dimensions.width : dimensions.length
+    const wid = isRot ? dimensions.length : dimensions.width
+    placement.xMm = Math.round(Math.min(1400 - len / 2, Math.max(len / 2, payload.xMm)) * 10) / 10
+    placement.yMm = Math.round(Math.min(1200 - wid / 2, Math.max(wid / 2, payload.yMm)) * 10) / 10
+  } else {
+    placement.xMm = payload.xMm
+    placement.yMm = payload.yMm
+  }
 }
 
 function updateField(
@@ -414,12 +456,27 @@ function updatePlacement(
 ): void {
   const pattern = activePattern.value
   const placement = pattern?.placements.find((item) => item.placementId === placementId)
+  const dimensions = packagingDimensions.value
   if (!placement) return
-  if (patch.xMm !== undefined) placement.xMm = patch.xMm
-  if (patch.yMm !== undefined) placement.yMm = patch.yMm
+
   if (patch.rotation !== undefined)
     placement.rotation = patch.rotation as 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
   if (patch.labelFace !== undefined) placement.labelFace = patch.labelFace
+
+  const isRot = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
+  const len = dimensions ? (isRot ? dimensions.width : dimensions.length) : 0
+  const wid = dimensions ? (isRot ? dimensions.length : dimensions.width) : 0
+
+  if (patch.xMm !== undefined) {
+    placement.xMm = dimensions
+      ? Math.round(Math.min(1400 - len / 2, Math.max(len / 2, patch.xMm)) * 10) / 10
+      : patch.xMm
+  }
+  if (patch.yMm !== undefined) {
+    placement.yMm = dimensions
+      ? Math.round(Math.min(1200 - wid / 2, Math.max(wid / 2, patch.yMm)) * 10) / 10
+      : patch.yMm
+  }
 }
 
 function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
@@ -671,6 +728,10 @@ function commandStateText(state: string): string {
         :visual-placements="visualPlacements"
         :layer-preview="layerPreview"
         :packaging-dimensions="packagingDimensions"
+        :out-of-bounds-ids="geometryValidation.outOfBoundsIds"
+        :overlapping-ids="geometryValidation.overlappingIds"
+        :is-at-capacity="geometryValidation.isAtCapacity"
+        :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
         @add-box="addBox"
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
@@ -697,6 +758,7 @@ function commandStateText(state: string): string {
         :total-boxes="totalBoxes"
         :current-evaluation="currentEvaluation"
         :validation-issues="validationIssues"
+        :geometry-validation="geometryValidation"
         :layout-candidates="layoutCandidates"
         :draft-gate="draftGate"
         :revision-gate="revisionGate"

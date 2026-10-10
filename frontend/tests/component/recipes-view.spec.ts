@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
+import type { RecipeLifecycle } from '@/contracts/domain'
 import RecipesView from '@/modules/recipes/RecipesView.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
@@ -215,6 +216,87 @@ describe('RecipesView', () => {
     // 仅保留业务修订号 r{revision}
     expect(wrapper.text()).toContain('r1')
   })
+
+  it('enforces pallet boundaries, prevents infinite box addition with capacity guards, and diagnoses overlap in real time', async () => {
+    // 构造超大纸箱（1000×800mm），单层托盘理论容量上限仅为 2 箱
+    const largeCartonMaterial = {
+      id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      version: 1,
+      code: 'PKG-LARGE',
+      name: 'Large Carton',
+      kind: 'Packaging' as const,
+      status: 'Active' as const,
+      dimensionsMm: { length: 1000, width: 800, height: 400 },
+      unitOfMeasure: 'box',
+      barcode: null,
+      gtin: null,
+      tareWeightKg: null,
+      enabledForPalletizing: true,
+      palletizingEligibility: {
+        eligible: true,
+        code: null,
+        disabledReason: null,
+        capabilityProfileId: null,
+        capabilityRevision: null,
+        capabilityVersion: null,
+      },
+      notes: null,
+      createdAt: '2026-08-26T00:00:00.000Z',
+      updatedAt: '2026-08-26T00:00:00.000Z',
+    }
+
+    const initialRecipe = recipe()
+    initialRecipe.lifecycle = 'Draft'
+    // 初始已有 2 个箱位，达到 2 箱容量上限
+    initialRecipe.patterns[0]!.placements = [
+      { placementId: 'p-1', sequence: 1, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
+      { placementId: 'p-2', sequence: 2, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
+    ]
+    initialRecipe.publication.dependencies.packagingMaterial.lengthMm = 1000
+    initialRecipe.publication.dependencies.packagingMaterial.widthMm = 800
+    initialRecipe.publication.dependencies.packagingMaterial.heightMm = 400
+
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : largeCartonMaterial],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(initialRecipe),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 验证即时碰撞干涉告警：两个纸箱同在 (500, 400) 发生干涉重叠
+    expect(wrapper.findAll('.box-render-item.is-overlapping')).toHaveLength(2)
+    expect(wrapper.text()).toContain('GEOM-BLOCK · 物理几何干涉阻断')
+    expect(wrapper.text()).toContain('发生物理干涉与重叠碰撞')
+
+    // 2. 验证单层物理容量上限防呆：达到上限时添加按钮被禁用
+    const addBoxBtn = wrapper.findAll('button').find((btn) => btn.text().includes('添加纸箱'))
+    expect(addBoxBtn).toBeDefined()
+    expect(addBoxBtn?.attributes('disabled')).toBeDefined()
+
+    // 3. 验证坐标修改严格钳位在托盘物理边界范围内 [len/2, 1400 - len/2] = [500, 900]
+    await wrapper.find('.placement-list > div').trigger('click')
+    const xInput = wrapper.find('.placement-inline-edit input[type="number"]')
+    await xInput.setValue(1500) // 尝试超出 1400mm 托盘边界
+    await flushPromises()
+    // 纸箱长 1000mm，中心坐标最大只能为 1400 - 500 = 900
+    const placementObj = wrapper.vm as unknown as { activePattern?: { placements: Array<{ xMm: number; yMm: number }> } }
+    expect(placementObj.activePattern?.placements[0]?.xMm).toBe(900)
+  })
 })
 
 function material(kind: 'FinishedGoods' | 'Packaging') {
@@ -254,7 +336,7 @@ function summary() {
     version: 4,
     code: 'RCP-01',
     name: 'Recipe',
-    lifecycle: 'Published' as const,
+    lifecycle: 'Published' as RecipeLifecycle,
     finishedMaterialCode: 'FG-01',
     packagingMaterialCode: 'PKG-01',
     layerCount: 2,
