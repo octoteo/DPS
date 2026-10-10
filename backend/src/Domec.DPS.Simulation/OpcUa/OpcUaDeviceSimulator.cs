@@ -467,15 +467,191 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
         _scriptCts = new CancellationTokenSource();
         var scriptToken = _scriptCts.Token;
         _scriptTask = Task.Run(
-            () => string.Equals(_options.Script, "PlcHandshake", StringComparison.Ordinal)
-                ? PlcHandshakeScriptLoopAsync(scriptToken)
-                : RequestSeqScriptLoopAsync(scriptToken),
+            () => RunScriptLoopAsync(scriptToken),
             CancellationToken.None);
         SimulationLog.OpcUaStarted(_logger, DeviceId, EndpointUrl, NamespaceUri, NamespaceIndex);
     }
 
     private TimeSpan GetStepDelay() =>
         TimeSpan.FromMilliseconds(Math.Max(100, _options.ExecutionDelayMs) + _injectedDelayMs);
+
+    private Task RunScriptLoopAsync(CancellationToken cancellationToken)
+    {
+        if (string.Equals(_options.Script, "PlcHandshake", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_options.Script, PlcHandshakeProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PlcHandshakeScriptLoopAsync(cancellationToken);
+        }
+
+        if (string.Equals(_options.Script, "PalletizerRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_options.Script, PalletizerRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PalletizerRobotScriptLoopAsync(cancellationToken);
+        }
+
+        if (NodeManager?.GetVariableValue(RequestSeqIdentifier) is not null)
+        {
+            return RequestSeqScriptLoopAsync(cancellationToken);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 码垛机器人（PalletizerRobot.V1）双区（A/B区）命令号电平握手剧本：
+    /// 依据《码垛机信号交互V1.2》：
+    /// 1. 监听 PC发送命令请求 (true) 且 PC发送命令号 (5取料 / 15放料)；
+    /// 2. 镜像回读三组空间坐标与业务参数，置位 PLC回复命令请求 (true)，回复命令号；
+    /// 3. 模拟动作延迟 (ExecutionDelayMs)，同步更新四轴实时坐标，写入 PLC回复任务状态 (10取料完成 / 20放料完成)；
+    /// 4. 监听 PC发送命令请求 复位 (false)；
+    /// 5. 复位 PLC回复命令请求 (false)，清零回复命令号与任务状态。
+    /// </summary>
+    private async Task PalletizerRobotScriptLoopAsync(CancellationToken cancellationToken)
+    {
+        var zoneALoop = RunPalletizerZoneLoopAsync("A区", cancellationToken);
+        var zoneBLoop = RunPalletizerZoneLoopAsync("B区", cancellationToken);
+        await Task.WhenAll(zoneALoop, zoneBLoop).ConfigureAwait(false);
+    }
+
+    private async Task RunPalletizerZoneLoopAsync(string zone, CancellationToken cancellationToken)
+    {
+        var reqNode = $"{zone}命令发送.PC发送命令请求";
+        var cmdNode = $"{zone}命令发送.PC发送命令号";
+        var repReqNode = $"{zone}命令回复.PLC回复命令请求";
+        var repCmdNode = $"{zone}命令回复.PLC回复命令号";
+        var repStatusNode = $"{zone}命令回复.PLC回复任务状态";
+        var repErrNode = $"{zone}命令回复.PLC反馈错误";
+
+        var mirrorMapping = new (string Src, string Dst)[]
+        {
+            ($"{zone}命令发送.发送X轴取料位坐标", $"{zone}命令回复.接收X轴取料位坐标"),
+            ($"{zone}命令发送.发送Y轴取料位坐标", $"{zone}命令回复.接收Y轴取料位坐标"),
+            ($"{zone}命令发送.发送Z轴取料位坐标", $"{zone}命令回复.接收Z轴取料位坐标"),
+            ($"{zone}命令发送.发送R轴取料位坐标", $"{zone}命令回复.接收R轴取料位坐标"),
+            ($"{zone}命令发送.发送X轴预放位坐标", $"{zone}命令回复.接收X轴预放位坐标"),
+            ($"{zone}命令发送.发送Y轴预放位坐标", $"{zone}命令回复.接收Y轴预放位坐标"),
+            ($"{zone}命令发送.发送Z轴预放位坐标", $"{zone}命令回复.接收Z轴预放位坐标"),
+            ($"{zone}命令发送.发送R轴预放位坐标", $"{zone}命令回复.接收R轴预放位坐标"),
+            ($"{zone}命令发送.发送X轴目标位坐标", $"{zone}命令回复.接收X轴目标位坐标"),
+            ($"{zone}命令发送.发送Y轴目标位坐标", $"{zone}命令回复.接收Y轴目标位坐标"),
+            ($"{zone}命令发送.发送Z轴目标位坐标", $"{zone}命令回复.接收Z轴目标位坐标"),
+            ($"{zone}命令发送.发送R轴目标位坐标", $"{zone}命令回复.接收R轴目标位坐标"),
+            ($"{zone}命令发送.发送箱号", $"{zone}命令回复.接收箱号"),
+            ($"{zone}命令发送.发送垛编号", $"{zone}命令回复.接收垛编号"),
+            ($"{zone}命令发送.发送目标层数", $"{zone}命令回复.接收目标层数"),
+            ($"{zone}命令发送.发送目标箱数", $"{zone}命令回复.接收目标箱数"),
+            ($"{zone}命令发送.发送目标总层数", $"{zone}命令回复.接收目标总层数"),
+            ($"{zone}命令发送.发送目标总箱数", $"{zone}命令回复.接收目标总箱数"),
+            ($"{zone}命令发送.发送吸盘数量", $"{zone}命令回复.接收吸盘数量"),
+        };
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var manager = NodeManager;
+            if (manager is null)
+            {
+                continue;
+            }
+
+            // 1. 监听 PC发送命令请求 == true
+            var isReq = manager.GetVariableValue(reqNode) as bool? ?? false;
+            if (!isReq)
+            {
+                continue;
+            }
+
+            var cmdVal = manager.GetVariableValue(cmdNode);
+            var cmd = cmdVal switch
+            {
+                short s => s,
+                int i => (short)i,
+                _ => (short)0
+            };
+
+            // 命令号 5 取料，15 放料
+            if (cmd != 5 && cmd != 15)
+            {
+                continue;
+            }
+
+            // 2. 镜像回读参数
+            foreach (var (src, dst) in mirrorMapping)
+            {
+                var val = manager.GetVariableValue(src);
+                if (val is not null)
+                {
+                    manager.SetVariable(dst, val);
+                }
+            }
+
+            // 置位 PLC回复命令请求 = true, 回复命令号 = cmd, 错误代码 = 0
+            manager.SetVariable(repCmdNode, cmd);
+            manager.SetVariable(repErrNode, (short)0);
+            manager.SetVariable(repReqNode, true);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 收到握手命令 {cmd}，参数已镜像回写，回复请求置位");
+
+            // 3. 模拟机械手动作延迟
+            try
+            {
+                var delay = GetStepDelay();
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            // 更新四轴实时坐标模拟运动到位（5取料取取料位，15放料取目标位）
+            var coordXNode = cmd == 5 ? $"{zone}命令发送.发送X轴取料位坐标" : $"{zone}命令发送.发送X轴目标位坐标";
+            var coordYNode = cmd == 5 ? $"{zone}命令发送.发送Y轴取料位坐标" : $"{zone}命令发送.发送Y轴目标位坐标";
+            var coordZNode = cmd == 5 ? $"{zone}命令发送.发送Z轴取料位坐标" : $"{zone}命令发送.发送Z轴目标位坐标";
+            var coordRNode = cmd == 5 ? $"{zone}命令发送.发送R轴取料位坐标" : $"{zone}命令发送.发送R轴目标位坐标";
+
+            if (manager.GetVariableValue(coordXNode) is double ax) manager.SetVariable("PLC状态变量.X轴当前坐标", ax);
+            if (manager.GetVariableValue(coordYNode) is double ay) manager.SetVariable("PLC状态变量.Y轴当前坐标", ay);
+            if (manager.GetVariableValue(coordZNode) is double az) manager.SetVariable("PLC状态变量.Z轴当前坐标", az);
+            if (manager.GetVariableValue(coordRNode) is double ar) manager.SetVariable("PLC状态变量.R轴当前坐标", ar);
+
+            // 4. 更新任务状态（10: 取料完成, 20: 放料完成）
+            short doneStatus = cmd == 5 ? (short)10 : (short)20;
+            manager.SetVariable(repStatusNode, doneStatus);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 命令 {cmd} 执行完成，任务状态更新为 {doneStatus}");
+
+            // 5. 等待上位机复位请求信号：PC发送命令请求 == false
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                var currentReq = manager.GetVariableValue(reqNode) as bool? ?? false;
+                if (!currentReq)
+                {
+                    break;
+                }
+            }
+
+            // 6. PLC 复位回复握手信号与状态
+            manager.SetVariable(repReqNode, false);
+            manager.SetVariable(repCmdNode, (short)0);
+            manager.SetVariable(repStatusNode, (short)0);
+            SimulationLog.OpcUaScript(_logger, DeviceId, $"{zone} 上位机请求复位，PLC 握手信号与状态已清零");
+        }
+    }
 
     /// <summary>
     /// Request.Seq 握手剧本（轮询实现）：客户端写 Seq → AcceptedSeq 跟随 + Running=true →
@@ -1166,6 +1342,51 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
             CreateResetMethod(device);
 
+            // 注册 Profile 中声明的操作 Method（如 Conveyor.V1 的 Command.Start / Command.Stop / Command.Reset 等）
+            if (DeviceProfileRegistry.TryResolve(_owner.Options.Script ?? string.Empty, out var opDescriptor) ||
+                (_owner.Options.Script != null && !_owner.Options.Script.EndsWith(".V1", StringComparison.OrdinalIgnoreCase) &&
+                 DeviceProfileRegistry.TryResolve(_owner.Options.Script + ".V1", out opDescriptor)))
+            {
+                foreach (var op in opDescriptor.Operations)
+                {
+                    if (string.Equals(op.Key, "Command.Reset", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(op.Key, "Reset", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Fault", out _)) SetVariable("Status.Fault", false);
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", false);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    if (string.Equals(op.Key, "Command.Start", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", true);
+                            if (_variables.TryGetValue("Speed", out _)) SetVariable("Speed", 1.5);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    if (string.Equals(op.Key, "Command.Stop", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CreateOperationMethod(device, op.Key, () =>
+                        {
+                            if (_variables.TryGetValue("Status.Running", out _)) SetVariable("Status.Running", false);
+                            if (_variables.TryGetValue("Speed", out _)) SetVariable("Speed", 0.0);
+                            return ServiceResult.Good;
+                        });
+                        continue;
+                    }
+
+                    CreateOperationMethod(device, op.Key, () => ServiceResult.Good);
+                }
+            }
+
             // PLC-01 握手写回方法（R13）：DPS 的 5 个写回操作经 Method 触发，
             // 模拟 PLC 把请求变量当前值镜像到响应变量（握手应答时序）。
             if (_variables.ContainsKey("Inspection.QrReqSeq"))
@@ -1196,13 +1417,10 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
     }
 
-    /// <summary>解析变量声明：预置（GantryRobot.V1 / PalletizerRobot.V1）或配置覆盖初值。</summary>
+    /// <summary>解析变量声明：预置（GantryRobot.V1 / PalletizerRobot.V1 / Conveyor.V1 / PlcHandshake.V1 等）或配置覆盖初值。</summary>
     private List<SimulatedOpcUaVariable> ResolveVariables()
     {
-        var variables = _owner.Options.Variables ?? (
-            string.Equals(_owner.Options.Script, "PalletizerRobot", StringComparison.OrdinalIgnoreCase)
-                ? PalletizerRobotPreset()
-                : GantryRobotPreset());
+        var variables = _owner.Options.Variables ?? ResolvePresetVariables(_owner.Options.Script);
         if (_owner.Options.ValueOverrides is not { Count: > 0 } overrides)
         {
             return variables.Where(v => !OpcUaDeviceSimulator.IsReservedNodeId(v.Identifier)).ToList();
@@ -1245,6 +1463,61 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         }
 
         return merged;
+    }
+
+    /// <summary>
+    /// 根据预设名称解析内置变量列表：
+    /// 1. 显式匹配专有握手 Profile (PlcHandshake / PalletizerRobot / GantryRobot)；
+    /// 2. 通用 Profile 自动解析：对接 DeviceProfileRegistry (如 Conveyor.V1) 自动从描述符生成点位；
+    /// 3. 若均未命中，安全回退到 GantryRobotPreset。
+    /// </summary>
+    internal static IReadOnlyList<SimulatedOpcUaVariable> ResolvePresetVariables(string? preset)
+    {
+        if (string.IsNullOrWhiteSpace(preset))
+        {
+            return GantryRobotPreset();
+        }
+
+        if (string.Equals(preset, "PlcHandshake", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, PlcHandshakeProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return OpcUaDeviceSimulator.PlcHandshakeVariables();
+        }
+
+        if (string.Equals(preset, "PalletizerRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, PalletizerRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return PalletizerRobotPreset();
+        }
+
+        if (string.Equals(preset, "GantryRobot", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(preset, GantryRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            return GantryRobotPreset();
+        }
+
+        // 尝试从全局 DeviceProfileRegistry 统一解析任意注册的 Profile (支持无版本或带 .V1 版本)
+        if (DeviceProfileRegistry.TryResolve(preset, out var descriptor) ||
+            (!preset.EndsWith(".V1", StringComparison.OrdinalIgnoreCase) &&
+             DeviceProfileRegistry.TryResolve(preset + ".V1", out descriptor)))
+        {
+            return ResolveFromDescriptor(descriptor);
+        }
+
+        return GantryRobotPreset();
+    }
+
+    private static List<SimulatedOpcUaVariable> ResolveFromDescriptor(DeviceProfileDescriptor descriptor)
+    {
+        var list = new List<SimulatedOpcUaVariable>(descriptor.Points.Count);
+        foreach (var point in descriptor.Points)
+        {
+            var writable = point.Access is DeviceAccess.WriteOnly or DeviceAccess.ReadWrite;
+            var (builtInType, initialValue) = ResolveBuiltInTypeAndDefault(point.Type);
+            list.Add(new SimulatedOpcUaVariable(point.Key, builtInType, initialValue, writable));
+        }
+
+        return list;
     }
 
     /// <summary>GantryRobot.V1 预置变量（点位对齐 GantryRobotProfile，文档 #5.1/#55）。</summary>
@@ -1379,6 +1652,22 @@ public sealed class SimulationNodeManager : CustomNodeManager2
 
             return ServiceResult.Good;
         };
+        parent.AddChild(method);
+    }
+
+    private void CreateOperationMethod(BaseObjectState parent, string identifier, Func<ServiceResult> onCall)
+    {
+        var method = new MethodState(parent)
+        {
+            SymbolicName = identifier,
+            ReferenceTypeId = ReferenceTypes.HasComponent,
+            NodeId = new NodeId(identifier, NamespaceIndex),
+            BrowseName = new QualifiedName(identifier, NamespaceIndex),
+            DisplayName = new LocalizedText(identifier),
+            Executable = true,
+            UserExecutable = true,
+        };
+        method.OnCallMethod = (context, method, inputs, outputs) => onCall();
         parent.AddChild(method);
     }
 

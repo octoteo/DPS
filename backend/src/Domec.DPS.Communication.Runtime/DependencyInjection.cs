@@ -8,6 +8,7 @@ using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Communication.Runtime.State;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -81,9 +82,9 @@ public static class DependencyInjection
         services.AddSingleton<DeviceRuntimeRegistry>();
         services.AddSingleton(PlcErrorMappingCatalog.Unconfigured);
         services.AddSingleton<IDeviceIo, DeviceIoService>();
-        services.AddSingleton<IDeviceLedgerSource, InMemoryDeviceLedgerSource>();
-        services.AddSingleton<ICommunicationProfileSource, InMemoryCommunicationProfileSource>();
-        services.AddSingleton<Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink,
+        services.TryAddSingleton<IDeviceLedgerSource, InMemoryDeviceLedgerSource>();
+        services.TryAddSingleton<ICommunicationProfileSource, InMemoryCommunicationProfileSource>();
+        services.TryAddSingleton<Domec.DPS.Communication.Runtime.Auditing.IDeviceWriteAuditSink,
             Domec.DPS.Communication.Runtime.Auditing.NullDeviceWriteAuditSink>();
         // Runtime Host 以单一实例同时充当 HostedService、目录重载与健康快照读取端口（文档 #42/#48）。
         services.AddSingleton<DeviceRuntimeHost>();

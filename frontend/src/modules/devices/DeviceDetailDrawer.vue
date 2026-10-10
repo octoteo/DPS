@@ -4,6 +4,7 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { DeviceLedgerItem, DeviceProfileTemplate } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { resolvePointChineseName } from './point-naming'
 
 const props = defineProps<{
   open: boolean
@@ -72,6 +73,11 @@ const parsedBinding = computed(() => {
     return { points: [], operations: [] }
   }
 })
+
+function getPointDisplayName(pointKey: string): string {
+  const devProfile = props.device?.deviceProfile
+  return resolvePointChineseName(pointKey, devProfile)
+}
 
 const parsedTiming = computed(() => {
   if (!props.device?.timingProfile) return null
@@ -283,7 +289,15 @@ function formatProtocol(p: string): string {
               >
             </div>
             <div v-if="parsedBinding.points.length > 0" class="tag-list">
-              <span v-for="pt in parsedBinding.points" :key="pt" class="chip chip--point">{{ pt }}</span>
+              <span
+                v-for="pt in parsedBinding.points"
+                :key="pt"
+                class="chip chip--point"
+                :title="`点位标识: ${pt}`"
+              >
+                {{ getPointDisplayName(pt) }}
+                <small v-if="getPointDisplayName(pt) !== pt" class="chip-key">({{ pt }})</small>
+              </span>
             </div>
             <div v-if="parsedBinding.operations.length > 0" class="tag-list">
               <span v-for="op in parsedBinding.operations" :key="op" class="chip chip--operation">{{
@@ -588,6 +602,12 @@ function formatProtocol(p: string): string {
 .chip--point {
   color: var(--dps-info, #38bdf8);
   border-color: rgb(56 189 248 / 30%);
+}
+
+.chip-key {
+  margin-left: 4px;
+  opacity: 0.75;
+  font-size: 11px;
 }
 
 .chip--operation {

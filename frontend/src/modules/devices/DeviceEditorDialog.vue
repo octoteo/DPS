@@ -1,8 +1,50 @@
-﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
-import StatusTag from '@/components/StatusTag.vue'
+import { useDictStore } from '@/stores/dict.store'
 import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
+import { resolvePointChineseName } from './point-naming'
+
+export interface VisualPointItem {
+  _rowId: string
+  _originalKey?: string
+  key: string
+  name: string
+  address: string
+  dataType: string
+  accessMode: string
+}
+
+export interface DictOption {
+  value: string
+  label: string
+}
+
+const FALLBACK_DATA_TYPE_OPTIONS: DictOption[] = [
+  { value: 'Boolean', label: '布尔型 (Boolean)' },
+  { value: 'Int16', label: '16位整型 (Int16)' },
+  { value: 'UInt16', label: '16位无符号整型 (UInt16)' },
+  { value: 'Int32', label: '32位整型 (Int32)' },
+  { value: 'UInt32', label: '32位无符号整型 (UInt32)' },
+  { value: 'Int64', label: '64位长整型 (Int64)' },
+  { value: 'UInt64', label: '64位无符号长整型 (UInt64)' },
+  { value: 'Float', label: '单精度浮点 (Float)' },
+  { value: 'Double', label: '双精度浮点 (Double)' },
+  { value: 'String', label: '字符串 (String)' },
+  { value: 'Byte', label: '字节 (Byte)' },
+  { value: 'DateTime', label: '日期时间 (DateTime)' },
+  { value: 'Boolean[]', label: '布尔数组 (Boolean[])' },
+  { value: 'Int32[]', label: '32位整型数组 (Int32[])' },
+  { value: 'String[]', label: '字符串数组 (String[])' },
+  { value: '未指定', label: '未指定 (Unspecified)' },
+]
+
+const FALLBACK_ACCESS_MODE_OPTIONS: DictOption[] = [
+  { value: 'ReadOnly', label: '只读 (ReadOnly)' },
+  { value: 'WriteOnly', label: '只写 (WriteOnly)' },
+  { value: 'ReadWrite', label: '读写 (ReadWrite)' },
+  { value: 'Unspecified', label: '未指定 (Unspecified)' },
+]
 
 const props = defineProps<{
   open: boolean
@@ -16,6 +58,29 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'save', payload: { payload: DeviceLedgerSavePayload; reason: string }): void
 }>()
+
+const dictStore = useDictStore()
+
+onMounted(() => {
+  void dictStore.loadSnapshot('PointDataType').catch(() => undefined)
+  void dictStore.loadSnapshot('PointAccessMode').catch(() => undefined)
+})
+
+const dataTypeOptions = computed<DictOption[]>(() => {
+  const dictItems = dictStore.getOptions('PointDataType')
+  if (dictItems && dictItems.length > 0) {
+    return dictItems.map((item) => ({ value: item.value, label: item.label }))
+  }
+  return FALLBACK_DATA_TYPE_OPTIONS
+})
+
+const accessModeOptions = computed<DictOption[]>(() => {
+  const dictItems = dictStore.getOptions('PointAccessMode')
+  if (dictItems && dictItems.length > 0) {
+    return dictItems.map((item) => ({ value: item.value, label: item.label }))
+  }
+  return FALLBACK_ACCESS_MODE_OPTIONS
+})
 
 // Tab 状态
 const activeTab = ref<'connection' | 'binding' | 'timing'>('connection')
@@ -40,7 +105,19 @@ const rawTimingJson = ref<string | null>(null)
 
 // Tab 2: 点位与操作映射可视化与 JSON 切换
 const bindingMode = ref<'visual' | 'json'>('visual')
-const visualPoints = ref<Array<{ key: string; address: string; dataType: string; accessMode: string }>>([])
+const visualPoints = ref<VisualPointItem[]>([])
+const pointSearchQuery = ref<string>('')
+
+const filteredVisualPoints = computed(() => {
+  const q = pointSearchQuery.value.trim().toLowerCase()
+  if (!q) return visualPoints.value
+  return visualPoints.value.filter(
+    (pt) =>
+      pt.key.toLowerCase().includes(q) ||
+      pt.name.toLowerCase().includes(q) ||
+      pt.address.toLowerCase().includes(q),
+  )
+})
 
 // Tab 3: 采集与时序参数
 const publishingIntervalMs = ref<number | null>(null)
@@ -85,84 +162,90 @@ function safeString(val: unknown, fallback = '—'): string {
   return fallback
 }
 
-const COMMON_POINT_METAS: Record<string, { dataType: string; accessMode: string }> = {
-  'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-  'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-  'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-  'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-  'Status.Stable': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+export interface PointMetaDef {
+  name?: string
+  dataType: string
+  accessMode: string
 }
 
-const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, { dataType: string; accessMode: string }>> = {
+const COMMON_POINT_METAS: Record<string, PointMetaDef> = {
+  'Status.Ready': { name: '设备就绪状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Running': { name: '设备运行状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Fault': { name: '设备故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.AutoMode': { name: '自动运行模式', dataType: 'Boolean', accessMode: 'ReadOnly' },
+  'Status.Stable': { name: '测量稳定状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+}
+
+const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, PointMetaDef>> = {
   'GantryRobot.V1': {
-    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Request.Seq': { dataType: 'UInt32', accessMode: 'ReadWrite' },
-    'Response.AcceptedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-    'Response.RejectedSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-    'Execution.DoneSeq': { dataType: 'UInt32', accessMode: 'ReadOnly' },
-    'Position.X': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.Y': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.Z': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.R': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Status.Ready': { name: '设备就绪状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Running': { name: '设备运行状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { name: '设备故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.AutoMode': { name: '自动运行模式', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Request.Seq': { name: '请求流水号', dataType: 'UInt32', accessMode: 'ReadWrite' },
+    'Response.AcceptedSeq': { name: '受理流水号', dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Response.RejectedSeq': { name: '拒绝流水号', dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Execution.DoneSeq': { name: '完成流水号', dataType: 'UInt32', accessMode: 'ReadOnly' },
+    'Position.X': { name: 'X轴坐标', dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.Y': { name: 'Y轴坐标', dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.Z': { name: 'Z轴坐标', dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.R': { name: 'R轴坐标', dataType: 'Double', accessMode: 'ReadOnly' },
   },
   'CodeReader.V1': {
-    'Data.LastCode': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Data.LastReadTime': { dataType: 'DateTime', accessMode: 'ReadOnly' },
-    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Data.LastCode': { name: '最新读取条码', dataType: 'String', accessMode: 'ReadOnly' },
+    'Data.LastReadTime': { name: '最后读取时间', dataType: 'DateTime', accessMode: 'ReadOnly' },
+    'Status.Ready': { name: '扫码器就绪状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { name: '扫码器故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
   },
   'Scale.V1': {
-    'Data.Weight': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Data.Unit': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Status.Stable': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Ready': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Data.Weight': { name: '当前称重读数', dataType: 'Double', accessMode: 'ReadOnly' },
+    'Data.Unit': { name: '称重计量单位', dataType: 'String', accessMode: 'ReadOnly' },
+    'Status.Stable': { name: '称重稳定信号', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Ready': { name: '称重机就绪状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { name: '称重机故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
   },
   'Conveyor.V1': {
-    'Status.Running': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.Fault': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.AutoMode': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    Speed: { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Status.Running': { name: '输送线运行状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.Fault': { name: '输送线故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.AutoMode': { name: '输送线自动模式', dataType: 'Boolean', accessMode: 'ReadOnly' },
+    Speed: { name: '输送线当前速度', dataType: 'Double', accessMode: 'ReadOnly' },
   },
   'PlcHandshake.V1': {
-    'Inspection.QrReqSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.ScaleReqSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.ScaleBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.DoneSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.DoneDecision': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.RoutingReqSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.RoutingBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.RoutingDoneSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.RoutingDoneRoute': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PickReqSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.PickBarcode': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PickArea': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PickAcceptedSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.PickDoneSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.PickDoneResult': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Inspection.PlaceAcceptedSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.PlaceDoneSeq': { dataType: 'Int64', accessMode: 'ReadOnly' },
-    'Inspection.PlaceDoneResult': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Response.QrBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.QrRejectReason': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.QrResultSeq': { dataType: 'Int64', accessMode: 'WriteOnly' },
-    'Response.WeightDecision': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.WeightReason': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.WeightResultSeq': { dataType: 'Int64', accessMode: 'WriteOnly' },
-    'Response.RoutingBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.RoutingRejectReason': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.RoutingResultSeq': { dataType: 'Int64', accessMode: 'WriteOnly' },
-    'Response.RoutingRoute': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.PickTaskSeq': { dataType: 'Int64', accessMode: 'WriteOnly' },
-    'Response.PickTaskBarcode': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.PickTaskArea': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.PlaceTaskSeq': { dataType: 'Int64', accessMode: 'WriteOnly' },
-    'Response.PlaceTaskStationId': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.PlaceTaskRoute': { dataType: 'String', accessMode: 'WriteOnly' },
-    'Response.PlaceTaskPlacement': { dataType: 'String', accessMode: 'WriteOnly' },
+    'Inspection.QrReqSeq': { name: '扫码触发请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.ScaleReqSeq': { name: '称重触发请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.ScaleBarcode': { name: '称重核验条码', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.DoneSeq': { name: '质检完成请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.DoneDecision': { name: '质检判定结果', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingReqSeq': { name: '分流分配请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.RoutingBarcode': { name: '分流核验条码', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneSeq': { name: '分流完成请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.RoutingDoneRoute': { name: '分流执行路由', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickReqSeq': { name: '抓取取料请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PickBarcode': { name: '抓取核验条码', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickArea': { name: '抓取目标库区', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PickAcceptedSeq': { name: '抓取受理请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneSeq': { name: '抓取完成请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PickDoneResult': { name: '抓取完成结果', dataType: 'String', accessMode: 'ReadOnly' },
+    'Inspection.PlaceAcceptedSeq': { name: '放置受理请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneSeq': { name: '放置完成请求号', dataType: 'Int64', accessMode: 'ReadOnly' },
+    'Inspection.PlaceDoneResult': { name: '放置完成结果', dataType: 'String', accessMode: 'ReadOnly' },
+    'Response.QrBarcode': { name: '扫码应答条码内容', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.QrRejectReason': { name: '扫码异常拒绝原因', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.QrResultSeq': { name: '扫码结果确认序号', dataType: 'Int64', accessMode: 'WriteOnly' },
+    'Response.WeightDecision': { name: '称重判定结果指令', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightReason': { name: '称重异常原因说明', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.WeightResultSeq': { name: '称重结果确认序号', dataType: 'Int64', accessMode: 'WriteOnly' },
+    'Response.RoutingBarcode': { name: '分流应答校验条码', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingRejectReason': { name: '分流异常拒绝原因', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.RoutingResultSeq': { name: '分流结果确认序号', dataType: 'Int64', accessMode: 'WriteOnly' },
+    'Response.RoutingRoute': { name: '分流目标指定路线', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskSeq': { name: '取料指令任务序号', dataType: 'Int64', accessMode: 'WriteOnly' },
+    'Response.PickTaskBarcode': { name: '取料指令核验条码', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PickTaskArea': { name: '取料指令目标库区', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskSeq': { name: '放料指令任务序号', dataType: 'Int64', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskStationId': { name: '放料指令目标工位', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskRoute': { name: '放料指令目标路线', dataType: 'String', accessMode: 'WriteOnly' },
+    'Response.PlaceTaskPlacement': { name: '放料指令摆放规则', dataType: 'String', accessMode: 'WriteOnly' },
   },
   'PalletizerRobot.V1': {
     'Task.A.Request': { dataType: 'Boolean', accessMode: 'WriteOnly' },
@@ -662,30 +745,318 @@ const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, { dataType: strin
   },
 }
 
-function formatAccessModeLabel(mode: string): string {
-  switch (mode) {
-    case 'ReadOnly':
-      return '只读'
-    case 'WriteOnly':
-      return '仅写'
-    case 'ReadWrite':
-      return '读写'
-    default:
-      return '未指定'
+function switchBindingMode(mode: 'visual' | 'json'): void {
+  if (mode === 'visual' && bindingMode.value === 'json') {
+    // 从 JSON 切换至结构化列表时，必须先校验并同步最新 JSON，防止脏数据覆盖
+    try {
+      parseBindingToVisual(rawBindingJson.value)
+      validationError.value = null
+    } catch {
+      validationError.value = '底层绑定配置文件（Binding Profile）格式错误，非有效 JSON，请先在 JSON 模式中修复。'
+      return
+    }
+  }
+  bindingMode.value = mode
+}
+
+let rowIdSeed = 0
+function generateRowId(): string {
+  return `pt_row_${++rowIdSeed}_${Date.now().toString(36)}`
+}
+
+function handleKeyRename(pt: VisualPointItem, newKeyInput?: string): void {
+  const rawKey = newKeyInput !== undefined && newKeyInput.trim() !== '' ? newKeyInput : pt.key
+  const newKey = rawKey.trim()
+  const oldKey = pt._originalKey ?? pt.key
+
+  if (newKey === oldKey) {
+    pt.key = oldKey
+    return
+  }
+
+  if (!newKey) {
+    validationError.value = '点位标识不能为空。'
+    pt.key = oldKey
+    return
+  }
+
+  const isDuplicate = visualPoints.value.some((item) => item._rowId !== pt._rowId && item.key === newKey)
+  if (isDuplicate) {
+    validationError.value = `点位标识“${newKey}”已存在，不可重复。`
+    pt.key = oldKey
+    return
+  }
+
+  validationError.value = null
+  pt.key = newKey
+  pt._originalKey = newKey
+
+  // 若当前点位名称为空、等于旧键名或属于旧键名的自动翻译名称，则智能推荐新键名的中文名称
+  const oldExpectedName = resolvePointChineseName(oldKey, deviceProfile.value)
+  if (!pt.name || pt.name === oldKey || pt.name === oldExpectedName) {
+    pt.name = resolvePointChineseName(newKey, deviceProfile.value)
+  }
+
+  // 无损同步底层 rawBindingJson 的 key
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    const currentEntry = pts[oldKey]
+    delete pts[oldKey]
+
+    if (currentEntry !== undefined) {
+      if (typeof currentEntry === 'object' && currentEntry !== null) {
+        pts[newKey] = currentEntry
+      } else {
+        pts[newKey] = {
+          name: pt.name,
+          nodeId: String(currentEntry),
+          dataType: pt.dataType,
+          accessMode: pt.accessMode,
+        }
+      }
+    } else {
+      pts[newKey] = {
+        name: pt.name,
+        nodeId: pt.address,
+        dataType: pt.dataType,
+        accessMode: pt.accessMode,
+      }
+    }
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略异常
   }
 }
 
-function formatAccessModeTone(mode: string): 'neutral' | 'info' | 'warning' {
-  switch (mode) {
-    case 'ReadOnly':
-      return 'neutral'
-    case 'WriteOnly':
-      return 'warning'
-    case 'ReadWrite':
-      return 'info'
-    default:
-      return 'neutral'
+function syncVisualPointName(key: string, newName: string): void {
+  const target = visualPoints.value.find((pt) => pt.key === key)
+  if (target) {
+    target.name = newName
   }
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    const currentEntry = pts[key]
+
+    if (typeof currentEntry === 'string') {
+      pts[key] = {
+        name: newName,
+        nodeId: currentEntry,
+        dataType: target?.dataType ?? '未指定',
+        accessMode: target?.accessMode ?? 'Unspecified',
+      }
+    } else if (currentEntry && typeof currentEntry === 'object') {
+      const entryObj = { ...(currentEntry as Record<string, unknown>) }
+      entryObj.name = newName
+      pts[key] = entryObj
+    } else {
+      pts[key] = {
+        name: newName,
+        nodeId: target?.address ?? '',
+        dataType: target?.dataType ?? '未指定',
+        accessMode: target?.accessMode ?? 'Unspecified',
+      }
+    }
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略异常
+  }
+}
+
+function syncVisualPointAddress(key: string, newAddress: string): void {
+  const target = visualPoints.value.find((pt) => pt.key === key)
+  if (target) {
+    target.address = newAddress
+  }
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    const currentEntry = pts[key]
+
+    if (typeof currentEntry === 'string') {
+      pts[key] = newAddress
+    } else if (currentEntry && typeof currentEntry === 'object') {
+      const entryObj = { ...(currentEntry as Record<string, unknown>) }
+      if ('nodeId' in entryObj || protocol.value === 'OpcUa') {
+        entryObj.nodeId = newAddress
+      } else if ('address' in entryObj || protocol.value === 'ModbusTcp') {
+        const num = Number(newAddress)
+        entryObj.address = !isNaN(num) && newAddress.trim() !== '' ? num : newAddress
+      } else if ('source' in entryObj || protocol.value === 'CustomTcp') {
+        entryObj.source = newAddress
+      } else {
+        entryObj.nodeId = newAddress
+      }
+      pts[key] = entryObj
+    } else {
+      if (protocol.value === 'OpcUa') {
+        pts[key] = { kind: 'Point', name: target?.name ?? key, nodeId: newAddress }
+      } else if (protocol.value === 'ModbusTcp') {
+        const num = Number(newAddress)
+        pts[key] = { kind: 'Point', name: target?.name ?? key, address: !isNaN(num) && newAddress.trim() !== '' ? num : newAddress }
+      } else {
+        pts[key] = { kind: 'Point', name: target?.name ?? key, source: newAddress }
+      }
+    }
+
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略未闭合语法过程中的临时同步异常
+  }
+}
+
+function syncVisualPointDataType(key: string, newDataType: string): void {
+  const target = visualPoints.value.find((pt) => pt.key === key)
+  if (target) {
+    target.dataType = newDataType
+  }
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    const currentEntry = pts[key]
+
+    if (typeof currentEntry === 'string') {
+      pts[key] = {
+        name: target?.name ?? key,
+        nodeId: currentEntry,
+        dataType: newDataType,
+        accessMode: target?.accessMode ?? 'Unspecified',
+      }
+    } else if (currentEntry && typeof currentEntry === 'object') {
+      const entryObj = { ...(currentEntry as Record<string, unknown>) }
+      entryObj.dataType = newDataType
+      pts[key] = entryObj
+    } else {
+      pts[key] = {
+        name: target?.name ?? key,
+        nodeId: target?.address ?? '',
+        dataType: newDataType,
+        accessMode: target?.accessMode ?? 'Unspecified',
+      }
+    }
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略异常
+  }
+}
+
+function syncVisualPointAccessMode(key: string, newAccessMode: string): void {
+  const target = visualPoints.value.find((pt) => pt.key === key)
+  if (target) {
+    target.accessMode = newAccessMode
+  }
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    const currentEntry = pts[key]
+
+    if (typeof currentEntry === 'string') {
+      pts[key] = {
+        name: target?.name ?? key,
+        nodeId: currentEntry,
+        dataType: target?.dataType ?? '未指定',
+        accessMode: newAccessMode,
+      }
+    } else if (currentEntry && typeof currentEntry === 'object') {
+      const entryObj = { ...(currentEntry as Record<string, unknown>) }
+      entryObj.accessMode = newAccessMode
+      pts[key] = entryObj
+    } else {
+      pts[key] = {
+        name: target?.name ?? key,
+        nodeId: target?.address ?? '',
+        dataType: target?.dataType ?? '未指定',
+        accessMode: newAccessMode,
+      }
+    }
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略异常
+  }
+}
+
+function addNewPoint(): void {
+  let counter = visualPoints.value.length + 1
+  let newKey = `CustomPoint_${counter}`
+  while (visualPoints.value.some((pt) => pt.key === newKey)) {
+    counter++
+    newKey = `CustomPoint_${counter}`
+  }
+
+  const newRow: VisualPointItem = {
+    _rowId: generateRowId(),
+    _originalKey: newKey,
+    key: newKey,
+    name: `自定义点位 ${counter}`,
+    address: '',
+    dataType: 'Int32',
+    accessMode: 'ReadWrite',
+  }
+
+  visualPoints.value.push(newRow)
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (!bindingObj.points || typeof bindingObj.points !== 'object') {
+      bindingObj.points = {}
+    }
+    const pts = bindingObj.points as Record<string, unknown>
+    pts[newKey] = {
+      name: newRow.name,
+      nodeId: '',
+      dataType: newRow.dataType,
+      accessMode: newRow.accessMode,
+    }
+    rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+  } catch {
+    // 忽略异常
+  }
+}
+
+function removePoint(key: string): void {
+  const index = visualPoints.value.findIndex((pt) => pt.key === key)
+  if (index >= 0) {
+    visualPoints.value.splice(index, 1)
+  }
+
+  try {
+    const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
+    if (bindingObj.points && typeof bindingObj.points === 'object') {
+      const pts = bindingObj.points as Record<string, unknown>
+      delete pts[key]
+      rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
+    }
+  } catch {
+    // 忽略异常
+  }
+}
+
+function resetPointsToProfileTemplate(): void {
+  const prof = selectedProfile.value
+  if (!prof || !prof.defaultBindingProfileJson) return
+  rawBindingJson.value = prof.defaultBindingProfileJson
+  parseBindingToVisual(rawBindingJson.value)
+  pointSearchQuery.value = ''
 }
 
 function parseBindingToVisual(jsonStr: string): void {
@@ -693,28 +1064,46 @@ function parseBindingToVisual(jsonStr: string): void {
     const obj = JSON.parse(jsonStr) as Record<string, unknown>
     const pts = (obj.points && typeof obj.points === 'object' ? obj.points : {}) as Record<
       string,
-      Record<string, unknown>
+      Record<string, unknown> | string
     >
     const currentProfileId = deviceProfile.value
     const profileMetas = KNOWN_PROFILE_POINT_METAS[currentProfileId] ?? {}
 
+    // 尽量保持现有行的 _rowId，防止编辑点位标识时重新渲染导致输入框焦点丢失
+    const existingRowIdMap = new Map<string, string>()
+    for (const p of visualPoints.value) {
+      existingRowIdMap.set(p.key, p._rowId)
+    }
+
     visualPoints.value = Object.entries(pts).map(([k, v]) => {
-      const node = v.nodeId ?? v.address ?? v.sourceKey ?? v.source
+      let node: unknown = ''
+      let nameVal: string | undefined
+      let dTypeVal: string | undefined
+      let rawModeVal: string | undefined
+
+      if (typeof v === 'string') {
+        node = v
+      } else if (v && typeof v === 'object') {
+        node = v.nodeId ?? v.address ?? v.sourceKey ?? v.source
+        if (typeof v.name === 'string' && v.name.trim().length > 0) nameVal = v.name
+        else if (typeof v.description === 'string' && v.description.trim().length > 0) nameVal = v.description
+        if (typeof v.dataType === 'string' && v.dataType.trim().length > 0) dTypeVal = v.dataType
+        else if (typeof v.type === 'string' && v.type.trim().length > 0) dTypeVal = v.type
+        if (typeof v.accessMode === 'string' && v.accessMode.trim().length > 0) rawModeVal = v.accessMode
+        else if (typeof v.AccessMode === 'string' && v.AccessMode.trim().length > 0) rawModeVal = v.AccessMode
+      }
+
       const meta = profileMetas[k] ?? COMMON_POINT_METAS[k]
-      // 准确元数据优先：从当前 Profile 模板定义读取，其次从 Binding 显式声明读取，未知时保持未指定，严禁按名称猜测
-      const dType =
-        (typeof v.dataType === 'string' && v.dataType.trim().length > 0 ? v.dataType : undefined) ??
-        (typeof v.type === 'string' && v.type.trim().length > 0 ? v.type : undefined) ??
-        meta?.dataType ??
-        '未指定'
-      const rawMode =
-        (typeof v.accessMode === 'string' && v.accessMode.trim().length > 0 ? v.accessMode : undefined) ??
-        (typeof v.AccessMode === 'string' && v.AccessMode.trim().length > 0 ? v.AccessMode : undefined) ??
-        meta?.accessMode ??
-        'Unspecified'
+      const ptName = nameVal ?? meta?.name ?? resolvePointChineseName(k, currentProfileId)
+      const dType = dTypeVal ?? meta?.dataType ?? '未指定'
+      const rawMode = rawModeVal ?? meta?.accessMode ?? 'Unspecified'
+
       return {
+        _rowId: existingRowIdMap.get(k) ?? generateRowId(),
+        _originalKey: k,
         key: k,
-        address: safeString(node),
+        name: ptName,
+        address: safeString(node, ''),
         dataType: dType,
         accessMode: rawMode,
       }
@@ -1252,7 +1641,7 @@ function handleSave(): void {
                 type="button"
                 class="mode-btn"
                 :class="{ active: bindingMode === 'visual' }"
-                @click="bindingMode = 'visual'"
+                @click="switchBindingMode('visual')"
               >
                 结构化列表
               </button>
@@ -1260,7 +1649,7 @@ function handleSave(): void {
                 type="button"
                 class="mode-btn"
                 :class="{ active: bindingMode === 'json' }"
-                @click="bindingMode = 'json'"
+                @click="switchBindingMode('json')"
               >
                 专家级 JSON
               </button>
@@ -1268,32 +1657,139 @@ function handleSave(): void {
           </div>
 
           <div v-if="bindingMode === 'visual'" class="points-visual-list">
-            <div v-if="visualPoints.length === 0" class="empty-hint">
-              当前模板尚未解析到点位配置，可切换至专家级 JSON 模式进行自定义配置。
+            <div class="visual-toolbar">
+              <div class="search-input-wrap">
+                <input
+                  v-model="pointSearchQuery"
+                  type="text"
+                  class="dps-input dps-input--sm"
+                  placeholder="搜索点位标识、名称或物理地址..."
+                />
+                <button
+                  v-if="pointSearchQuery"
+                  type="button"
+                  class="clear-search-btn"
+                  title="清空搜索"
+                  @click="pointSearchQuery = ''"
+                >
+                  ✕
+                </button>
+              </div>
+              <div class="toolbar-actions">
+                <span class="point-count-badge">
+                  共 {{ visualPoints.length }} 项<template v-if="pointSearchQuery">（筛选出 {{ filteredVisualPoints.length }} 项）</template>
+                </span>
+                <IndustrialButton
+                  type="button"
+                  tone="primary"
+                  size="sm"
+                  title="添加一个自定义设备物理点位"
+                  @click="addNewPoint"
+                >
+                  ➕ 添加点位
+                </IndustrialButton>
+                <IndustrialButton
+                  type="button"
+                  tone="neutral"
+                  size="sm"
+                  title="将所有点位恢复为当前模板的默认物理映射"
+                  @click="resetPointsToProfileTemplate"
+                >
+                  恢复模板默认
+                </IndustrialButton>
+              </div>
             </div>
-            <table v-else class="visual-table">
-              <thead>
-                <tr>
-                  <th>点位标识</th>
-                  <th>物理地址 / NodeId</th>
-                  <th>数据类型</th>
-                  <th>访问模式</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="pt in visualPoints" :key="pt.key">
-                  <td class="mono font-bold">{{ pt.key }}</td>
-                  <td class="mono">{{ pt.address }}</td>
-                  <td>{{ pt.dataType }}</td>
-                  <td>
-                    <StatusTag
-                      :tone="formatAccessModeTone(pt.accessMode)"
-                      :label="formatAccessModeLabel(pt.accessMode)"
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+
+            <div v-if="visualPoints.length === 0" class="empty-hint">
+              当前模板尚未配置点位，可点击“➕ 添加点位”或切换至专家级 JSON 模式进行配置。
+            </div>
+            <div v-else-if="filteredVisualPoints.length === 0" class="empty-hint">
+              未找到与“{{ pointSearchQuery }}”匹配的点位。
+            </div>
+            <div v-else class="visual-table-wrap">
+              <table class="visual-table">
+                <thead>
+                  <tr>
+                    <th style="width: 22%">点位标识</th>
+                    <th style="width: 20%">点位名称</th>
+                    <th style="width: 25%">物理地址 / NodeId</th>
+                    <th style="width: 15%">数据类型</th>
+                    <th style="width: 12%">访问模式</th>
+                    <th style="width: 6%; text-align: center">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="pt in filteredVisualPoints" :key="pt._rowId" :data-point-key="pt.key">
+                    <td class="key-cell">
+                      <input
+                        v-model="pt.key"
+                        type="text"
+                        class="dps-input dps-input--sm mono key-input"
+                        placeholder="点位标识 Key"
+                        @change="handleKeyRename(pt)"
+                      />
+                      <span class="sr-only">{{ pt.key }}</span>
+                    </td>
+                    <td class="name-cell">
+                      <input
+                        :value="pt.name"
+                        type="text"
+                        class="dps-input dps-input--sm name-input"
+                        placeholder="点位中文业务名称"
+                        @input="syncVisualPointName(pt.key, ($event.target as HTMLInputElement).value)"
+                      />
+                    </td>
+                    <td class="address-cell">
+                      <input
+                        :value="pt.address"
+                        type="text"
+                        class="dps-input dps-input--sm mono address-input"
+                        placeholder="物理 NodeId / 寄存器地址"
+                        @input="syncVisualPointAddress(pt.key, ($event.target as HTMLInputElement).value)"
+                      />
+                    </td>
+                    <td class="type-cell">
+                      <select
+                        :value="pt.dataType"
+                        class="dps-select dps-select--sm type-select"
+                        @change="syncVisualPointDataType(pt.key, ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option
+                          v-if="!dataTypeOptions.some((o) => o.value === pt.dataType) && pt.dataType"
+                          :value="pt.dataType"
+                        >
+                          {{ pt.dataType }}
+                        </option>
+                        <option v-for="opt in dataTypeOptions" :key="opt.value" :value="opt.value">
+                          {{ opt.label }}
+                        </option>
+                      </select>
+                    </td>
+                    <td class="mode-cell">
+                      <select
+                        :value="pt.accessMode"
+                        class="dps-select dps-select--sm mode-select"
+                        @change="syncVisualPointAccessMode(pt.key, ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option v-for="opt in accessModeOptions" :key="opt.value" :value="opt.value">
+                          {{ opt.label }}
+                        </option>
+                      </select>
+                    </td>
+                    <td class="action-cell">
+                      <button
+                        type="button"
+                        class="row-delete-btn"
+                        title="删除该点位"
+                        @click="removePoint(pt.key)"
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div v-else class="json-editor-wrap">
@@ -1303,7 +1799,7 @@ function handleSave(): void {
               rows="12"
               placeholder='{ "points": {}, "operations": {} }'
             />
-            <small class="form-tip">保存时将自动校验 JSON 语法与 Profile 编译规则。</small>
+            <small class="form-tip">保存或切换模式时将自动校验并双向同步结构化列表。</small>
           </div>
         </section>
 
@@ -1631,6 +2127,55 @@ function handleSave(): void {
   box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
 }
 
+.visual-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+  max-width: 320px;
+}
+
+.clear-search-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--dps-muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+.clear-search-btn:hover {
+  color: var(--dps-text);
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.point-count-badge {
+  font-size: 12px;
+  color: var(--dps-muted);
+}
+
+.visual-table-wrap {
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
 .visual-table {
   width: 100%;
   border-collapse: collapse;
@@ -1639,7 +2184,7 @@ function handleSave(): void {
 
 .visual-table th,
 .visual-table td {
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--dps-border);
   text-align: left;
 }
@@ -1647,6 +2192,68 @@ function handleSave(): void {
 .visual-table th {
   background: var(--dps-surface-2);
   color: var(--dps-muted);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.key-cell,
+.name-cell,
+.type-cell,
+.mode-cell,
+.address-cell {
+  padding: 4px 6px !important;
+}
+
+.key-input,
+.name-input,
+.address-input {
+  width: 100%;
+  padding: 4px 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.type-select,
+.mode-select {
+  width: 100%;
+  padding: 3px 6px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.action-cell {
+  text-align: center;
+  padding: 4px !important;
+}
+
+.row-delete-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--dps-danger, #ef4444);
+  cursor: pointer;
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.row-delete-btn:hover {
+  background: var(--dps-danger-bg, rgba(239, 68, 68, 0.1));
+  border-color: var(--dps-danger, #ef4444);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
 }
 
 .empty-hint {

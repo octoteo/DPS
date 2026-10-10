@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
@@ -10,6 +10,7 @@ import type {
   DeviceLedgerItem,
   DeviceWriteAuditItem,
 } from '@/contracts/production'
+import { resolvePointChineseName } from './point-naming'
 
 const route = typeof useRoute === 'function' ? useRoute() : undefined
 const router = typeof useRouter === 'function' ? useRouter() : undefined
@@ -65,6 +66,7 @@ const auditColumns: { key: Extract<keyof AuditRow, string>; label: string }[] = 
 
 interface DiagnosticPointItem {
   key: string
+  name: string
   accessMode: string
   type: string
   address: string
@@ -699,8 +701,15 @@ const configuredPoints = computed<DiagnosticPointItem[]>(() => {
         (k.endsWith('Seq') ? 'UInt32' : k.includes('Barcode') || k.includes('Code') ? 'String' : 'String')
       // 权限：优先取 Profile，若未定义则安全回退为只读（ReadOnly），严禁默认 ReadWrite
       const mode = meta?.accessMode ?? v.accessMode ?? v.AccessMode ?? 'ReadOnly'
+      const ptCustomName =
+        typeof v === 'object' && v !== null && 'name' in v && typeof (v as Record<string, unknown>).name === 'string'
+          ? ((v as Record<string, unknown>).name as string)
+          : undefined
+      const ptName = resolvePointChineseName(k, devProfile, ptCustomName)
+
       return {
         key: k,
+        name: ptName,
         accessMode: safeString(mode, 'ReadOnly'),
         type: safeString(dType, 'String'),
         address: safeString(node),
@@ -715,7 +724,10 @@ const filteredPoints = computed(() => {
   const kw = pointSearch.value.trim().toLowerCase()
   if (!kw) return configuredPoints.value
   return configuredPoints.value.filter(
-    (p) => p.key.toLowerCase().includes(kw) || p.address.toLowerCase().includes(kw),
+    (p) =>
+      p.name.toLowerCase().includes(kw) ||
+      p.key.toLowerCase().includes(kw) ||
+      p.address.toLowerCase().includes(kw),
   )
 })
 
@@ -1085,6 +1097,7 @@ function formatProtocol(protocol: string | null | undefined): string {
               <table class="dps-table">
                 <thead>
                   <tr>
+                    <th>点位名称</th>
                     <th>点位标识</th>
                     <th>物理地址 / 节点</th>
                     <th>数据类型</th>
@@ -1093,7 +1106,8 @@ function formatProtocol(protocol: string | null | undefined): string {
                 </thead>
                 <tbody>
                   <tr v-for="pt in filteredPoints" :key="pt.key">
-                    <td class="mono font-bold">{{ pt.key }}</td>
+                    <td class="font-bold">{{ pt.name }}</td>
+                    <td class="mono text-secondary">{{ pt.key }}</td>
                     <td class="mono">{{ pt.address }}</td>
                     <td>{{ pt.type }}</td>
                     <td>

@@ -480,6 +480,106 @@ public sealed class OpcUaDeviceSimulatorTests
         Assert.Equal(100L, Convert.ToInt64(simulator.GetVariableValue("Sensor"), System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(200L, Convert.ToInt64(simulator.GetVariableValue("sensor"), System.Globalization.CultureInfo.InvariantCulture));
     }
+
+    [Fact]
+    public async Task 通用Profile预设_支持Conveyor等任意已注册Profile自动挂载点位()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "CONVEYOR-SIM",
+            Script = "Conveyor.V1",
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+
+        // 验证输送线点位自动挂载成功
+        var runningVal = simulator.GetVariableValue("Status.Running");
+        var faultVal = simulator.GetVariableValue("Status.Fault");
+        var speedVal = simulator.GetVariableValue("Speed");
+
+        Assert.NotNull(runningVal);
+        Assert.NotNull(faultVal);
+        Assert.NotNull(speedVal);
+        Assert.False((bool)runningVal);
+        Assert.False((bool)faultVal);
+        Assert.Equal(0.0, Convert.ToDouble(speedVal, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task 码垛机械手_支持命令号电平握手剧本闭环()
+    {
+        var opt = new OpcUaDeviceSimulatorOptions
+        {
+            DeviceId = "PALLETIZER-SIM",
+            Script = "PalletizerRobot.V1",
+            ExecutionDelayMs = 50,
+        };
+        await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
+
+        // 1. 下发 A 区取料命令 (5) 及坐标参数，置位请求
+        await simulator.TrySetVariableAsync("A区命令发送.发送X轴取料位坐标", "1234.5", null);
+        await simulator.TrySetVariableAsync("A区命令发送.发送箱号", "BOX-A001", null);
+        await simulator.TrySetVariableAsync("A区命令发送.PC发送命令号", "5", null);
+        await simulator.TrySetVariableAsync("A区命令发送.PC发送命令请求", "true", null);
+
+        // 2. 轮询等待 PLC 握手置位并回读镜像参数
+        var sw = Stopwatch.StartNew();
+        var replied = false;
+        while (sw.ElapsedMilliseconds < 2000)
+        {
+            var repReq = simulator.GetVariableValue("A区命令回复.PLC回复命令请求") as bool? ?? false;
+            var repCmd = simulator.GetVariableValue("A区命令回复.PLC回复命令号");
+            if (repReq && Convert.ToInt16(repCmd, System.Globalization.CultureInfo.InvariantCulture) == 5)
+            {
+                replied = true;
+                break;
+            }
+            await Task.Delay(20);
+        }
+        Assert.True(replied, "PLC 应当响应 PC 命令请求并置位回复请求与命令号");
+
+        // 验证镜像参数回写
+        var echoX = Convert.ToDouble(simulator.GetVariableValue("A区命令回复.接收X轴取料位坐标"), System.Globalization.CultureInfo.InvariantCulture);
+        var echoBox = simulator.GetVariableValue("A区命令回复.接收箱号") as string;
+        Assert.Equal(1234.5, echoX);
+        Assert.Equal("BOX-A001", echoBox);
+
+        // 3. 轮询等待动作完成状态 (10 取料完成)
+        var completed = false;
+        while (sw.ElapsedMilliseconds < 3000)
+        {
+            var status = simulator.GetVariableValue("A区命令回复.PLC回复任务状态");
+            if (status is not null && Convert.ToInt16(status, System.Globalization.CultureInfo.InvariantCulture) == 10)
+            {
+                completed = true;
+                break;
+            }
+            await Task.Delay(20);
+        }
+        Assert.True(completed, "PLC 应当在动作完成后报告 10 (取料完成)");
+
+        // 验证实时坐标跟随更新
+        var actualX = Convert.ToDouble(simulator.GetVariableValue("PLC状态变量.X轴当前坐标"), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(1234.5, actualX);
+
+        // 4. 上位机复位请求信号
+        await simulator.TrySetVariableAsync("A区命令发送.PC发送命令请求", "false", null);
+
+        // 5. 轮询等待 PLC 握手信号复位清零
+        var reset = false;
+        while (sw.ElapsedMilliseconds < 4000)
+        {
+            var repReq = simulator.GetVariableValue("A区命令回复.PLC回复命令请求") as bool? ?? false;
+            var repCmd = Convert.ToInt16(simulator.GetVariableValue("A区命令回复.PLC回复命令号"), System.Globalization.CultureInfo.InvariantCulture);
+            var repStatus = Convert.ToInt16(simulator.GetVariableValue("A区命令回复.PLC回复任务状态"), System.Globalization.CultureInfo.InvariantCulture);
+            if (!repReq && repCmd == 0 && repStatus == 0)
+            {
+                reset = true;
+                break;
+            }
+            await Task.Delay(20);
+        }
+        Assert.True(reset, "上位机撤销请求后，PLC 应当清零握手回复与任务状态");
+    }
 }
 
 

@@ -6,6 +6,7 @@ import { appServicesKey } from '@/app/service-key'
 import DevicesView from '@/modules/devices/DevicesView.vue'
 import DiagnosticsView from '@/modules/devices/DiagnosticsView.vue'
 import DeviceEditorDialog from '@/modules/devices/DeviceEditorDialog.vue'
+import DeviceDetailDrawer from '@/modules/devices/DeviceDetailDrawer.vue'
 import type {
   DeviceLedgerItem,
   DeviceLedgerSavePayload,
@@ -605,25 +606,20 @@ describe('Devices Views', () => {
     // 1. Inspection.ScaleBarcode: String / 只读
     const scaleBarcodeRow = rows.find((r) => r.text().includes('Inspection.ScaleBarcode'))
     expect(scaleBarcodeRow).toBeDefined()
-    expect(scaleBarcodeRow?.text()).toContain('String')
-    expect(scaleBarcodeRow?.text()).toContain('只读')
-    expect(scaleBarcodeRow?.text()).not.toContain('UInt32')
-    expect(scaleBarcodeRow?.text()).not.toContain('读写')
+    expect((scaleBarcodeRow?.find('.type-select').element as HTMLSelectElement).value).toBe('String')
+    expect((scaleBarcodeRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadOnly')
 
     // 2. Response.QrBarcode: String / 仅写
     const qrBarcodeRow = rows.find((r) => r.text().includes('Response.QrBarcode'))
     expect(qrBarcodeRow).toBeDefined()
-    expect(qrBarcodeRow?.text()).toContain('String')
-    expect(qrBarcodeRow?.text()).toContain('仅写')
-    expect(qrBarcodeRow?.text()).not.toContain('UInt32')
-    expect(qrBarcodeRow?.text()).not.toContain('读写')
+    expect((qrBarcodeRow?.find('.type-select').element as HTMLSelectElement).value).toBe('String')
+    expect((qrBarcodeRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('WriteOnly')
 
     // 3. Custom.UnknownField: 未指定 / 未指定
     const unknownRow = rows.find((r) => r.text().includes('Custom.UnknownField'))
     expect(unknownRow).toBeDefined()
-    expect(unknownRow?.text()).toContain('未指定')
-    expect(unknownRow?.text()).not.toContain('UInt32')
-    expect(unknownRow?.text()).not.toContain('读写')
+    expect((unknownRow?.find('.type-select').element as HTMLSelectElement).value).toBe('未指定')
+    expect((unknownRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('Unspecified')
   })
 
   it('DeviceEditorDialog: timing profile has no queueSize field in UI and payload', async () => {
@@ -797,10 +793,10 @@ describe('Devices Views', () => {
     await crBindingTab?.trigger('click')
     await flushPromises()
     const crRows = crEditor.findAll('.visual-table tbody tr')
-    expect(crRows[0]?.text()).toContain('String')
-    expect(crRows[0]?.text()).not.toContain('未指定')
-    expect(crRows[1]?.text()).toContain('DateTime')
-    expect(crRows[1]?.text()).not.toContain('未指定')
+    expect((crRows[0]?.find('.type-select').element as HTMLSelectElement).value).toBe('String')
+    expect((crRows[0]?.find('.type-select').element as HTMLSelectElement).value).not.toBe('未指定')
+    expect((crRows[1]?.find('.type-select').element as HTMLSelectElement).value).toBe('DateTime')
+    expect((crRows[1]?.find('.type-select').element as HTMLSelectElement).value).not.toBe('未指定')
     crEditor.unmount()
 
     // 2. PlcHandshake.V1 的序号点位在 DeviceEditorDialog 和 DiagnosticsView 中均应渲染为 Int64
@@ -831,10 +827,10 @@ describe('Devices Views', () => {
     await plcBindingTab?.trigger('click')
     await flushPromises()
     const plcRows = plcEditor.findAll('.visual-table tbody tr')
-    expect(plcRows[0]?.text()).toContain('Int64')
-    expect(plcRows[0]?.text()).not.toContain('UInt32')
-    expect(plcRows[1]?.text()).toContain('Int64')
-    expect(plcRows[1]?.text()).not.toContain('UInt32')
+    expect((plcRows[0]?.find('.type-select').element as HTMLSelectElement).value).toBe('Int64')
+    expect((plcRows[0]?.find('.type-select').element as HTMLSelectElement).value).not.toBe('UInt32')
+    expect((plcRows[1]?.find('.type-select').element as HTMLSelectElement).value).toBe('Int64')
+    expect((plcRows[1]?.find('.type-select').element as HTMLSelectElement).value).not.toBe('UInt32')
     plcEditor.unmount()
 
     // 检查 DiagnosticsView 中也渲染为 Int64
@@ -950,48 +946,48 @@ describe('Devices Views', () => {
 
     // Task.A.Request -> Boolean, 仅写
     const reqRow = pointRows.find((r) => r.text().includes('Task.A.Request'))
-    expect(reqRow?.text()).toContain('Boolean')
-    expect(reqRow?.text()).toContain('仅写')
+    expect((reqRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((reqRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('WriteOnly')
 
     // Task.A.PickCoordX -> Double, 仅写
     const pickRow = pointRows.find((r) => r.text().includes('Task.A.PickCoordX'))
-    expect(pickRow?.text()).toContain('Double')
-    expect(pickRow?.text()).toContain('仅写')
+    expect((pickRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Double')
+    expect((pickRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('WriteOnly')
 
     // Task.A.ReplyRequest -> Boolean, 只读
     const replyReqRow = pointRows.find((r) => r.text().includes('Task.A.ReplyRequest'))
-    expect(replyReqRow?.text()).toContain('Boolean')
-    expect(replyReqRow?.text()).toContain('只读')
+    expect((replyReqRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((replyReqRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadOnly')
 
     // Alarm.A.ConfirmBtn -> Boolean, 读写
     const confirmBtnRow = pointRows.find((r) => r.text().includes('Alarm.A.ConfirmBtn'))
-    expect(confirmBtnRow?.text()).toContain('Boolean')
-    expect(confirmBtnRow?.text()).toContain('读写')
+    expect((confirmBtnRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((confirmBtnRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadWrite')
 
     // Alarm.A.StopAlarms -> Boolean[], 只读
     const stopAlarmsRow = pointRows.find((r) => r.text().includes('Alarm.A.StopAlarms'))
-    expect(stopAlarmsRow?.text()).toContain('Boolean[]')
-    expect(stopAlarmsRow?.text()).toContain('只读')
+    expect((stopAlarmsRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean[]')
+    expect((stopAlarmsRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadOnly')
 
     // IO.A.Input.Start -> Boolean, 只读
     const ioInputRow = pointRows.find((r) => r.text().includes('IO.A.Input.Start'))
-    expect(ioInputRow?.text()).toContain('Boolean')
-    expect(ioInputRow?.text()).toContain('只读')
+    expect((ioInputRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((ioInputRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadOnly')
 
     // IO.A.Output.GreenLight -> Boolean, 读写
     const ioOutputRow = pointRows.find((r) => r.text().includes('IO.A.Output.GreenLight'))
-    expect(ioOutputRow?.text()).toContain('Boolean')
-    expect(ioOutputRow?.text()).toContain('读写')
+    expect((ioOutputRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((ioOutputRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadWrite')
 
     // Param.X1.FastSpeed -> Double, 读写
     const paramRow = pointRows.find((r) => r.text().includes('Param.X1.FastSpeed'))
-    expect(paramRow?.text()).toContain('Double')
-    expect(paramRow?.text()).toContain('读写')
+    expect((paramRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Double')
+    expect((paramRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadWrite')
 
     // Manual.X1.Forward -> Boolean, 读写
     const manualRow = pointRows.find((r) => r.text().includes('Manual.X1.Forward'))
-    expect(manualRow?.text()).toContain('Boolean')
-    expect(manualRow?.text()).toContain('读写')
+    expect((manualRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Boolean')
+    expect((manualRow?.find('.mode-select').element as HTMLSelectElement).value).toBe('ReadWrite')
 
     editorWrapper.unmount()
 
@@ -1042,5 +1038,290 @@ describe('Devices Views', () => {
     expect(diagRows[1]?.text()).toContain('仅写')
 
     diagnosticsWrapper.unmount()
+  })
+
+  it('DeviceEditorDialog: 支持点位物理映射结构化列表行内直接编辑并双向同步至底层JSON与保存Payload', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const testDevice: DeviceLedgerItem = {
+      ...mockDevices[0]!,
+      bindingProfile: JSON.stringify({
+        profileId: 'GantryRobot.V1.OpcUa',
+        points: {
+          'Status.Ready': { kind: 'Point', nodeId: 'ns=2;s=Device.Ready' },
+          'Position.X': { kind: 'Point', nodeId: 'ns=2;s=Device.PosX' },
+          'Position.Y': { kind: 'Point', nodeId: 'ns=2;s=Device.PosY' },
+        },
+      }),
+    }
+
+    const wrapper = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: testDevice,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+      },
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            commands: {
+              deviceLedgerSave: onSave,
+            },
+          } as unknown as AppServices,
+        },
+      },
+    })
+    await flushPromises()
+
+    // 1. 切换到 Tab 2（点位与操作映射）
+    const tabs = wrapper.findAll('.dialog-tabs button')
+    const bindingTab = tabs.find((t) => t.text().includes('Binding') || t.text().includes('点位映射'))
+    expect(bindingTab).toBeDefined()
+    await bindingTab?.trigger('click')
+    await flushPromises()
+
+    // 2. 验证点位结构化列表展示并包含搜索工具栏与添加按钮
+    const searchInput = wrapper.find('.visual-toolbar input')
+    expect(searchInput.exists()).toBe(true)
+    const addBtn = wrapper.findAll('.visual-toolbar button').find((b) => b.text().includes('添加点位'))
+    expect(addBtn?.exists()).toBe(true)
+    const tableRows = wrapper.findAll('.visual-table tbody tr')
+    expect(tableRows.length).toBe(3)
+
+    // 3. 验证全字段行内编辑输入框与下拉框存在
+    const firstRowKeyInput = tableRows[0]?.find('.key-input')
+    const firstRowNameInput = tableRows[0]?.find('.name-input')
+    const firstRowAddrInput = tableRows[0]?.find('.address-input')
+    const firstRowTypeSelect = tableRows[0]?.find('.type-select')
+    const firstRowModeSelect = tableRows[0]?.find('.mode-select')
+
+    expect(firstRowKeyInput?.exists()).toBe(true)
+    expect(firstRowNameInput?.exists()).toBe(true)
+    expect(firstRowAddrInput?.exists()).toBe(true)
+    expect(firstRowTypeSelect?.exists()).toBe(true)
+    expect(firstRowModeSelect?.exists()).toBe(true)
+
+    // 修改点位名称、物理地址、数据类型与访问模式
+    await firstRowNameInput?.setValue('就绪信号-现场定制')
+    await firstRowAddrInput?.setValue('ns=2;s=Customized.Point.Node01')
+    await firstRowTypeSelect?.setValue('Int16')
+    await firstRowModeSelect?.setValue('ReadWrite')
+    await flushPromises()
+
+    // 4. 切换到专家级 JSON 模式，验证底层 JSON 已经自动无损同步
+    const jsonModeBtn = wrapper.findAll('.mode-switch .mode-btn')[1]
+    expect(jsonModeBtn?.exists()).toBe(true)
+    await jsonModeBtn?.trigger('click')
+    await flushPromises()
+
+    const jsonTextarea = wrapper.find('.json-editor-wrap textarea')
+    expect(jsonTextarea.exists()).toBe(true)
+    const jsonContent = (jsonTextarea.element as HTMLTextAreaElement).value
+    expect(jsonContent).toContain('就绪信号-现场定制')
+    expect(jsonContent).toContain('ns=2;s=Customized.Point.Node01')
+    expect(jsonContent).toContain('"dataType": "Int16"')
+    expect(jsonContent).toContain('"accessMode": "ReadWrite"')
+
+    // 5. 切回列表，测试新增点位与删除点位
+    const visualModeBtn = wrapper.findAll('.mode-switch .mode-btn')[0]
+    await visualModeBtn?.trigger('click')
+    await flushPromises()
+
+    // 点击添加点位
+    await addBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.visual-table tbody tr').length).toBe(4)
+
+    // 验证新添加的点位默认数据
+    const newRow = wrapper.findAll('.visual-table tbody tr')[3]
+    expect(newRow?.find('.name-input').exists()).toBe(true)
+    expect((newRow?.find('.type-select').element as HTMLSelectElement).value).toBe('Int32')
+
+    // 删除刚添加的点位
+    const deleteBtn = newRow?.find('.row-delete-btn')
+    expect(deleteBtn?.exists()).toBe(true)
+    await deleteBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.visual-table tbody tr').length).toBe(3)
+
+    // 6. 验证按中文点位名称即时搜索
+    await searchInput.setValue('就绪信号')
+    await flushPromises()
+    const filteredRows = wrapper.findAll('.visual-table tbody tr')
+    expect(filteredRows.length).toBe(1)
+    expect((filteredRows[0]?.find('.name-input').element as HTMLInputElement).value).toBe('就绪信号-现场定制')
+
+    // 7. 验证点位标识重命名及同步
+    const renameKeyInput = filteredRows[0]?.find('.key-input')
+    await renameKeyInput?.setValue('Status.CustomReady')
+    await renameKeyInput?.trigger('change')
+    await flushPromises()
+
+    await jsonModeBtn?.trigger('click')
+    await flushPromises()
+    const currentJsonTextarea = wrapper.find('.json-editor-wrap textarea')
+    expect((currentJsonTextarea.element as HTMLTextAreaElement).value).toContain('Status.CustomReady')
+
+    // 8. 清空搜索后恢复全量展示
+    await visualModeBtn?.trigger('click')
+    await flushPromises()
+    const clearBtn = wrapper.find('.clear-search-btn')
+    expect(clearBtn.exists()).toBe(true)
+    await clearBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.visual-table tbody tr').length).toBe(3)
+
+    wrapper.unmount()
+  })
+
+  it('点位名称全量中文化：DeviceEditorDialog、DiagnosticsView 与 DeviceDetailDrawer 均正确展示中文点位名称并支持中文搜索', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const palletizerTestDevice: DeviceLedgerItem = {
+      deviceId: 'ROBOT-01',
+      name: '1号码垛机器人',
+      deviceType: 'Robot',
+      deviceProfile: 'PalletizerRobot.V1',
+      protocol: 'OpcUa',
+      connectionProfile: '{"host":"127.0.0.1","port":48410}',
+      bindingProfile: JSON.stringify({
+        profileId: 'PalletizerRobot.V1.OpcUa',
+        points: {
+          'Task.A.Request': 'ns=2;s=Device.TaskA.Request',
+          'Task.A.PickCoordX': 'ns=2;s=Device.TaskA.PickX',
+          'Watchdog.Heartbeat': 'ns=2;s=Device.Heartbeat',
+          'Position.ActualX': 'ns=2;s=Device.ActualX',
+          'IO.A.Input.Start': 'ns=2;s=Device.IO.Start',
+        },
+      }),
+      timingProfile: null,
+      enabled: true,
+      criticality: 'Critical',
+      revision: 1,
+      activeRevision: 1,
+      activationPhase: 'Active',
+      configurationSha256: 'sha-pal-01',
+      createdAtUtc: '2026-10-09T00:00:00Z',
+      updatedAtUtc: '2026-10-09T00:00:00Z',
+    }
+
+    // 1. 验证 DeviceEditorDialog 打开时，未配置自定义 name 的点位自动初始化为规范中文名称
+    const editor = mount(DeviceEditorDialog, {
+      props: {
+        open: true,
+        device: palletizerTestDevice,
+        profiles: mockProfiles.profiles,
+        saving: false,
+        error: null,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      },
+    })
+    await flushPromises()
+
+    // 切换到点位配置 Tab
+    const bindingTabBtn = editor.findAll('.tab-btn')[1]
+    await bindingTabBtn?.trigger('click')
+    await flushPromises()
+
+    const rows = editor.findAll('.visual-table tbody tr')
+    expect(rows.length).toBe(5)
+
+    // 验证各点位的规范中文名称解析
+    const nameInputs = editor.findAll('.name-input')
+    const names = nameInputs.map((input) => (input.element as HTMLInputElement).value)
+    expect(names).toContain('A区任务-请求')
+    expect(names).toContain('A区任务-取料位X坐标')
+    expect(names).toContain('上位机心跳看门狗')
+    expect(names).toContain('X轴当前实际坐标')
+    expect(names).toContain('A区输入-启动按钮')
+
+    // 验证中文搜索过滤
+    const searchInput = editor.find('.search-input-wrap input')
+    await searchInput.setValue('上位机')
+    await flushPromises()
+    const filteredRows = editor.findAll('.visual-table tbody tr')
+    expect(filteredRows.length).toBe(1)
+    expect((filteredRows[0]?.find('.name-input').element as HTMLInputElement).value).toBe('上位机心跳看门狗')
+
+    editor.unmount()
+
+    // 2. 验证 DiagnosticsView 中点位表格包含“点位名称”列与中文业务名称
+    const diag = mount(DiagnosticsView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: {
+              deviceLedger: vi.fn().mockResolvedValue({
+                items: [palletizerTestDevice],
+                total: 1,
+              }),
+              deviceDiagnostics: vi.fn().mockResolvedValue({
+                deviceId: 'ROBOT-01',
+                name: '1号码垛机器人',
+                deviceType: 'Robot',
+                protocol: 'OpcUa',
+                activeRevision: 1,
+                configurationSha256: 'sha-pal-01',
+                runtimeState: 'Ready',
+                quality: 'Good',
+                freshness: 'Fresh',
+                connected: true,
+                reconnectCount: 0,
+                consecutiveFailures: 0,
+                lastHeartbeatUtc: null,
+                latencyMs: 10,
+                lastError: null,
+                isSuspended: false,
+                latestWriteAudits: [],
+              }),
+            },
+          } as unknown as AppServices,
+        },
+        stubs: { RouterLink: true },
+      },
+    })
+    await flushPromises()
+
+    const diagTableThs = diag.findAll('.dps-table thead th').map((th) => th.text())
+    expect(diagTableThs).toContain('点位名称')
+    expect(diagTableThs).toContain('点位标识')
+
+    const diagPointRows = diag.findAll('.dps-table tbody tr')
+    expect(diagPointRows.length).toBe(5)
+    expect(diagPointRows.some((r) => r.text().includes('A区任务-取料位X坐标'))).toBe(true)
+
+    // 验证 DiagnosticsView 中按中文名称搜索
+    const diagSearch = diag.find('.search-input')
+    await diagSearch.setValue('看门狗')
+    await flushPromises()
+    const diagFiltered = diag.findAll('.dps-table tbody tr')
+    expect(diagFiltered.length).toBe(1)
+    expect(diagFiltered[0]?.text()).toContain('上位机心跳看门狗')
+
+    diag.unmount()
+
+    // 3. 验证 DeviceDetailDrawer 中点位芯片标签展示规范中文名称
+    const drawer = mount(DeviceDetailDrawer, {
+      props: {
+        open: true,
+        device: palletizerTestDevice,
+        profiles: mockProfiles.profiles,
+      },
+    })
+    await flushPromises()
+
+    const chips = drawer.findAll('.chip--point').map((c) => c.text())
+    expect(chips.some((text) => text.includes('A区任务-请求'))).toBe(true)
+    expect(chips.some((text) => text.includes('上位机心跳看门狗'))).toBe(true)
+
+    drawer.unmount()
   })
 })

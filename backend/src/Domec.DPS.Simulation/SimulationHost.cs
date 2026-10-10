@@ -71,7 +71,6 @@ public sealed class SimulationHost : IAsyncDisposable
         {
             case SimulatedDeviceType.OpcUa:
             {
-                var isPlcHandshake = string.Equals(device.Preset, "PlcHandshake", StringComparison.Ordinal);
                 var options = new OpcUaDeviceSimulatorOptions
                 {
                     DeviceId = device.Id,
@@ -80,8 +79,8 @@ public sealed class SimulationHost : IAsyncDisposable
                     ExecutionDelayMs = device.ExecutionDelayMs ?? 500,
                     PkiRoot = device.PkiRoot,
                     ValueOverrides = ConvertValueOverrides(device.Values),
-                    Script = isPlcHandshake ? "PlcHandshake" : null,
-                    Variables = isPlcHandshake ? OpcUaDeviceSimulator.PlcHandshakeVariables() : null,
+                    Script = device.Preset,
+                    Variables = null,
                     BoxCount = ParseIntOverride(device.Values, "simBoxCount", 3),
                     NgEvery = ParseIntOverride(device.Values, "simNgEvery", 0),
                     ScriptStartDelayMs = ParseIntOverride(device.Values, "simStartDelayMs", 0),
