@@ -52,8 +52,7 @@ const packagingMaterials = computed(() =>
     (item) =>
       item.kind === 'Packaging' &&
       item.status === 'Active' &&
-      item.enabledForPalletizing &&
-      item.palletizingEligibility.eligible,
+      (item.enabledForPalletizing || item.dimensionsMm !== null),
   ),
 )
 const primaryPattern = computed(() =>
@@ -284,12 +283,106 @@ function moveBox(placementId: string, offset: -1 | 1): void {
   pattern.placements = ordered.map((item, itemIndex) => ({ ...item, sequence: itemIndex + 1 }))
 }
 
-function alignSelected(axis: 'x' | 'y'): void {
+function rotateSelected(): void {
+  if (!editable.value || !selectedPlacementId.value) return
+  const pattern = activePattern.value
+  const placement = pattern?.placements.find((item) => item.placementId === selectedPlacementId.value)
+  if (!placement) return
+  const nextRotation: Record<string, 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'> = {
+    Deg0: 'Deg90',
+    Deg90: 'Deg180',
+    Deg180: 'Deg270',
+    Deg270: 'Deg0',
+  }
+  placement.rotation = nextRotation[placement.rotation] ?? 'Deg0'
+}
+
+function handleAlignSelected(
+  mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom',
+): void {
   const pattern = activePattern.value
   const selected = pattern?.placements.find((item) => item.placementId === selectedPlacementId.value)
+  const dimensions = packagingDimensions.value
   if (!selected || !editable.value) return
-  if (axis === 'x') selected.xMm = 700
-  else selected.yMm = 600
+  const palletLength = 1400
+  const palletWidth = 1200
+  const rotated = selected.rotation === 'Deg90' || selected.rotation === 'Deg270'
+  const boxLength = dimensions ? (rotated ? dimensions.width : dimensions.length) : 0
+  const boxWidth = dimensions ? (rotated ? dimensions.length : dimensions.width) : 0
+
+  switch (mode) {
+    case 'center-x':
+      selected.xMm = palletLength / 2
+      break
+    case 'center-y':
+      selected.yMm = palletWidth / 2
+      break
+    case 'left':
+      selected.xMm = Math.round(boxLength / 2)
+      break
+    case 'right':
+      selected.xMm = Math.round(palletLength - boxLength / 2)
+      break
+    case 'top':
+      selected.yMm = Math.round(boxWidth / 2)
+      break
+    case 'bottom':
+      selected.yMm = Math.round(palletWidth - boxWidth / 2)
+      break
+  }
+}
+
+function reorderBoxes(): void {
+  const pattern = activePattern.value
+  if (!pattern || !editable.value) return
+  pattern.placements.sort((a, b) => {
+    if (Math.abs(a.yMm - b.yMm) > 20) {
+      return a.yMm - b.yMm
+    }
+    return a.xMm - b.xMm
+  })
+  pattern.placements.forEach((item, index) => {
+    item.sequence = index + 1
+  })
+}
+
+function createAlternatingLayer(): void {
+  if (!editable.value) return
+  if (form.layerRule.kind !== 'Alternating') {
+    setRuleKind('Alternating')
+  }
+  const palletLength = 1400
+  const palletWidth = 1200
+  const primaryPlacements = primaryPattern.value?.placements ?? []
+  const rotationAdd180: Record<string, 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'> = {
+    Deg0: 'Deg180',
+    Deg90: 'Deg270',
+    Deg180: 'Deg0',
+    Deg270: 'Deg90',
+  }
+  const newPlacements = primaryPlacements.map((p) => ({
+    placementId: crypto.randomUUID(),
+    sequence: p.sequence,
+    xMm: Math.round((palletLength - p.xMm) * 10) / 10,
+    yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
+    rotation: rotationAdd180[p.rotation] ?? 'Deg0',
+    labelFace:
+      p.labelFace === 'Front'
+        ? 'Back'
+        : p.labelFace === 'Back'
+          ? 'Front'
+          : p.labelFace === 'Left'
+            ? 'Right'
+            : 'Left',
+  }))
+  let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
+  if (!alternate) {
+    alternate = { key: 'ALTERNATE', placements: [] }
+    form.patterns.push(alternate)
+    form.layerRule.alternatePatternKey = 'ALTERNATE'
+  }
+  alternate.placements = newPlacements
+  activePatternKey.value = 'ALTERNATE'
 }
 
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
@@ -532,6 +625,7 @@ function message(cause: unknown, fallback: string): string {
         :selected-id="selectedId"
         :loading="loading"
         @select="selectRecipe"
+        @create="newRecipe"
       />
 
       <!-- 2. 中间二维码垛画布组件 -->
@@ -545,15 +639,21 @@ function message(cause: unknown, fallback: string): string {
         :layer-preview="layerPreview"
         :packaging-dimensions="packagingDimensions"
         @add-box="addBox"
+        @remove-box="removeBox"
+        @rotate-selected="rotateSelected"
+        @align-selected="handleAlignSelected"
+        @reorder-boxes="reorderBoxes"
+        @create-alternating-layer="createAlternatingLayer"
         @auto-layout="autoLayout"
-        @align-selected="alignSelected"
         @select-placement="selectedPlacementId = $event"
         @update-box-position="updateBoxPosition"
+        @update-layer-count="updateLayerCount"
       />
 
       <!-- 3. 右侧参数检视与表单控制面板 -->
       <RecipeInspectorPanel
         v-model:selected-placement-id="selectedPlacementId"
+        v-model:active-pattern-key="activePatternKey"
         :form="form"
         :detail="detail"
         :editable="editable"
@@ -561,7 +661,6 @@ function message(cause: unknown, fallback: string): string {
         :dirty="dirty"
         :finished-materials="finishedMaterials"
         :packaging-materials="packagingMaterials"
-        :active-pattern-key="activePatternKey"
         :total-boxes="totalBoxes"
         :current-evaluation="currentEvaluation"
         :validation-issues="validationIssues"

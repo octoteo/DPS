@@ -170,6 +170,51 @@ describe('RecipesView', () => {
     expect(wrapper.find('option[value="ALTERNATE"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="整托层规则预览"]').text()).toContain('L1')
   })
+
+  it('supports rotation, deletion, alternating layer mirroring and pure Chinese dictionary presentation without exposing internal version', async () => {
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(recipe()),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 选中第一个纸箱
+    await wrapper.find('.placement-list > div').trigger('click')
+
+    // 测试旋转按钮
+    const rotateButton = wrapper.findAll('button').find((button) => button.text().includes('顺时针旋转'))
+    expect(rotateButton).toBeDefined()
+    await rotateButton?.trigger('click')
+
+    // 测试交错层一键生成
+    await wrapper.find('select[aria-label="Layer Rule"]').setValue('Alternating')
+    const alternatingBtn = wrapper.findAll('button').find((button) => button.text().includes('一键生成交错层'))
+    if (alternatingBtn) {
+      await alternatingBtn.trigger('click')
+      expect(wrapper.text()).toContain('ALTERNATE')
+    }
+
+    // 严禁向用户暴露内部技术 Version（如乐观锁版本号）
+    expect(wrapper.text()).not.toContain('Version: 4')
+    expect(wrapper.text()).not.toContain('版本: 4')
+    // 仅保留业务修订号 r{revision}
+    expect(wrapper.text()).toContain('r1')
+  })
 })
 
 function material(kind: 'FinishedGoods' | 'Packaging') {

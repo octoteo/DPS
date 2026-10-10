@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import type { LayerPattern, RecipeSaveDraftPayload } from '@/contracts/domain'
 
@@ -30,55 +30,126 @@ const props = defineProps<{
   selectedPlacementId: string | null
   visualPlacements: VisualPlacement[]
   layerPreview: LayerPreviewItem[]
-  packagingDimensions: { length: number; width: number } | null
+  packagingDimensions: { length: number; width: number; height?: number } | null
+  palletDimensions?: { length: number; width: number }
 }>()
 
 const emit = defineEmits<{
   'add-box': []
+  'remove-box': [id: string]
+  'rotate-selected': []
+  'align-selected': [mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom']
+  'reorder-boxes': []
+  'create-alternating-layer': []
   'auto-layout': []
-  'align-selected': [axis: 'x' | 'y']
   'update:activePatternKey': [key: string]
   'select-placement': [id: string | null]
   'update-box-position': [payload: { placementId: string; xMm: number; yMm: number }]
+  'update-layer-count': [count: number]
 }>()
+
+// 网格吸附步长（毫米）
+const snapGridMm = ref<number>(10)
+
+// 标称托盘规格（默认 1400×1200mm）
+const nominalPallet = computed(() => ({
+  length: props.palletDimensions?.length ?? 1400,
+  width: props.palletDimensions?.width ?? 1200,
+}))
+
+// 画布视图范围常量
+const CANVAS_VIEW_WIDTH = 800
+const CANVAS_VIEW_HEIGHT = 500
+const PALLET_ORIGIN_X = 90
+const PALLET_ORIGIN_Y = 50
+const PALLET_RENDER_WIDTH = 620
+const PALLET_RENDER_HEIGHT = 400
 
 const activePattern = computed(() =>
   props.form.patterns.find((pattern: LayerPattern) => pattern.key === props.activePatternKey),
 )
 
-let dragging: { placementId: string; svg: SVGSVGElement } | null = null
+const selectedPlacement = computed(() =>
+  activePattern.value?.placements.find((item) => item.placementId === props.selectedPlacementId),
+)
+
+// 拖拽状态
+let dragging: {
+  placementId: string
+  svg: SVGSVGElement
+  grabOffsetX: number
+  grabOffsetY: number
+} | null = null
 
 function beginDrag(event: PointerEvent, placementId: string): void {
   if (!props.editable) return
   const element = event.currentTarget as SVGGElement
   const svg = element.ownerSVGElement
   if (!svg) return
+
   emit('select-placement', placementId)
-  dragging = { placementId, svg }
-  window.addEventListener('pointermove', dragBox)
+
+  const bounds = svg.getBoundingClientRect()
+  if (bounds.width <= 0 || bounds.height <= 0) return
+
+  // 计算当前鼠标在 SVG 虚拟坐标下的位置
+  const mouseSvgX = ((event.clientX - bounds.left) * CANVAS_VIEW_WIDTH) / bounds.width
+  const mouseSvgY = ((event.clientY - bounds.top) * CANVAS_VIEW_HEIGHT) / bounds.height
+
+  // 找到当前选中的 boxPlacement
+  const targetVisual = props.visualPlacements.find((p) => p.placementId === placementId)
+  const boxCenterSvgX = targetVisual ? targetVisual.x + targetVisual.width / 2 : mouseSvgX
+  const boxCenterSvgY = targetVisual ? targetVisual.y + targetVisual.height / 2 : mouseSvgY
+
+  // 记录点击点相对纸箱中心的偏移，防止突跳
+  const grabOffsetX = mouseSvgX - boxCenterSvgX
+  const grabOffsetY = mouseSvgY - boxCenterSvgY
+
+  dragging = { placementId, svg, grabOffsetX, grabOffsetY }
+  window.addEventListener('pointermove', handlePointerMove)
   window.addEventListener('pointerup', stopDrag, { once: true })
   event.preventDefault()
 }
 
-function dragBox(event: PointerEvent): void {
+function handlePointerMove(event: PointerEvent): void {
   if (!dragging) return
-  const pattern = activePattern.value
-  const placement = pattern?.placements.find((item) => item.placementId === dragging?.placementId)
+  const placement = activePattern.value?.placements.find((item) => item.placementId === dragging?.placementId)
   const dimensions = props.packagingDimensions
   if (!placement || !dimensions) return
+
   const bounds = dragging.svg.getBoundingClientRect()
   if (bounds.width <= 0 || bounds.height <= 0) return
-  const svgX = ((event.clientX - bounds.left) * 760) / bounds.width
-  const svgY = ((event.clientY - bounds.top) * 480) / bounds.height
+
+  const mouseSvgX = ((event.clientX - bounds.left) * CANVAS_VIEW_WIDTH) / bounds.width
+  const mouseSvgY = ((event.clientY - bounds.top) * CANVAS_VIEW_HEIGHT) / bounds.height
+
+  // 减去抓取偏移，还原纸箱中心真实 SVG 目标点
+  const targetCenterSvgX = mouseSvgX - dragging.grabOffsetX
+  const targetCenterSvgY = mouseSvgY - dragging.grabOffsetY
+
+  // SVG 坐标映射回毫米坐标
+  let xMm = ((targetCenterSvgX - PALLET_ORIGIN_X) * nominalPallet.value.length) / PALLET_RENDER_WIDTH
+  let yMm = ((targetCenterSvgY - PALLET_ORIGIN_Y) * nominalPallet.value.width) / PALLET_RENDER_HEIGHT
+
+  // 应用网格吸附
+  if (snapGridMm.value > 0) {
+    xMm = Math.round(xMm / snapGridMm.value) * snapGridMm.value
+    yMm = Math.round(yMm / snapGridMm.value) * snapGridMm.value
+  }
+
+  // 计算箱体尺寸（考虑当前旋转角度）
   const rotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
   const footprintLength = rotated ? dimensions.width : dimensions.length
   const footprintWidth = rotated ? dimensions.length : dimensions.width
-  const xMm = ((svgX - 95) * 1400) / 570
-  const yMm = ((svgY - 55) * 1200) / 370
-  const clampedX =
-    Math.round(Math.min(1400 - footprintLength / 2, Math.max(footprintLength / 2, xMm)) * 10) / 10
-  const clampedY =
-    Math.round(Math.min(1200 - footprintWidth / 2, Math.max(footprintWidth / 2, yMm)) * 10) / 10
+
+  // 边界约束在托盘物理范围内
+  const minX = footprintLength / 2
+  const maxX = nominalPallet.value.length - footprintLength / 2
+  const minY = footprintWidth / 2
+  const maxY = nominalPallet.value.width - footprintWidth / 2
+
+  const clampedX = Math.round(Math.min(maxX, Math.max(minX, xMm)) * 10) / 10
+  const clampedY = Math.round(Math.min(maxY, Math.max(minY, yMm)) * 10) / 10
 
   emit('update-box-position', {
     placementId: placement.placementId,
@@ -88,193 +159,732 @@ function dragBox(event: PointerEvent): void {
 }
 
 function stopDrag(): void {
-  window.removeEventListener('pointermove', dragBox)
+  window.removeEventListener('pointermove', handlePointerMove)
   dragging = null
 }
 
 onBeforeUnmount(() => {
   stopDrag()
 })
+
+// 根据旋转角和标签朝向计算指示箭头符号 (↑ / → / ↓ / ←)
+function getLabelArrow(rotation: string, labelFace: string): string {
+  // 基础方位：Front: 下, Back: 上, Left: 左, Right: 右 (面向托盘前沿)
+  let baseAngle = 180 // Front 向下 (180°)
+  if (labelFace === 'Back') baseAngle = 0
+  else if (labelFace === 'Left') baseAngle = 270
+  else if (labelFace === 'Right') baseAngle = 90
+
+  let rotOffset = 0
+  if (rotation === 'Deg90') rotOffset = 90
+  else if (rotation === 'Deg180') rotOffset = 180
+  else if (rotation === 'Deg270') rotOffset = 270
+
+  const finalAngle = (baseAngle + rotOffset) % 360
+  if (finalAngle >= 315 || finalAngle < 45) return '↑'
+  if (finalAngle >= 45 && finalAngle < 135) return '→'
+  if (finalAngle >= 135 && finalAngle < 225) return '↓'
+  return '←'
+}
+
+function getRotationDegree(rotation: string): number {
+  switch (rotation) {
+    case 'Deg90':
+      return 90
+    case 'Deg180':
+      return 180
+    case 'Deg270':
+      return 270
+    case 'Deg0':
+    default:
+      return 0
+  }
+}
+
+// 键盘快捷键监听微调
+function handleKeyDown(event: KeyboardEvent): void {
+  if (!props.editable || !selectedPlacement.value) return
+  const step = event.shiftKey ? 10 : (snapGridMm.value > 0 ? snapGridMm.value : 1)
+
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    event.preventDefault()
+    let deltaX = 0
+    let deltaY = 0
+    if (event.key === 'ArrowUp') deltaY = -step
+    if (event.key === 'ArrowDown') deltaY = step
+    if (event.key === 'ArrowLeft') deltaX = -step
+    if (event.key === 'ArrowRight') deltaX = step
+
+    emit('update-box-position', {
+      placementId: selectedPlacement.value.placementId,
+      xMm: Math.round((Number(selectedPlacement.value.xMm) + deltaX) * 10) / 10,
+      yMm: Math.round((Number(selectedPlacement.value.yMm) + deltaY) * 10) / 10,
+    })
+  } else if (event.key === 'r' || event.key === 'R') {
+    event.preventDefault()
+    emit('rotate-selected')
+  } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    if ((event.target as HTMLElement)?.tagName !== 'INPUT') {
+      event.preventDefault()
+      emit('remove-box', selectedPlacement.value.placementId)
+    }
+  }
+}
 </script>
 
 <template>
-  <main class="recipe-canvas">
-    <div class="recipe-toolbar">
-      <IndustrialButton
-        variant="ghost"
-        :disabled="!editable"
-        disabled-reason="Published Recipe 不可编辑。"
-        @click="emit('add-box')"
-        >添加纸箱</IndustrialButton
+  <main class="pallet-canvas-workspace" tabindex="0" @keydown="handleKeyDown">
+    <!-- 1. 顶部操作工具栏（借鉴 RC3 原型一流水准） -->
+    <header class="canvas-toolbar">
+      <div class="toolbar-left">
+        <IndustrialButton
+          variant="primary"
+          size="small"
+          :disabled="!editable || !hasPackagingMaterial"
+          :disabled-reason="!hasPackagingMaterial ? '请先选择包装物料。' : '当前配方不可编辑。'"
+          @click="emit('add-box')"
+        >
+          + 添加纸箱
+        </IndustrialButton>
+
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || !selectedPlacementId"
+          :disabled-reason="!selectedPlacementId ? '请先在画布中选择一个箱位。' : null"
+          @click="emit('rotate-selected')"
+        >
+          顺时针旋转 (R)
+        </IndustrialButton>
+
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || !selectedPlacementId"
+          :disabled-reason="!selectedPlacementId ? '请先在画布中选择一个箱位。' : null"
+          @click="selectedPlacementId && emit('remove-box', selectedPlacementId)"
+        >
+          删除箱位 (Del)
+        </IndustrialButton>
+
+        <div class="toolbar-divider" />
+
+        <!-- 对齐与居中工具 -->
+        <button
+          type="button"
+          class="tool-btn"
+          title="水平居中对齐"
+          :disabled="!editable || !selectedPlacementId"
+          @click="emit('align-selected', 'center-x')"
+        >
+          水平居中
+        </button>
+        <button
+          type="button"
+          class="tool-btn"
+          title="垂直居中对齐"
+          :disabled="!editable || !selectedPlacementId"
+          @click="emit('align-selected', 'center-y')"
+        >
+          垂直居中
+        </button>
+
+        <div class="toolbar-divider" />
+
+        <!-- 吸附网格选择 -->
+        <label class="snap-label">
+          <span>吸附</span>
+          <select v-model.number="snapGridMm" aria-label="网格吸附步长">
+            <option :value="0">无吸附</option>
+            <option :value="5">5mm</option>
+            <option :value="10">10mm</option>
+            <option :value="20">20mm</option>
+            <option :value="50">50mm</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="toolbar-right">
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || !hasPackagingMaterial"
+          :disabled-reason="!hasPackagingMaterial ? '请先选择包装物料。' : null"
+          @click="emit('auto-layout')"
+        >
+          智能自动排布（自动布局）
+        </IndustrialButton>
+
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || (activePattern?.placements.length ?? 0) <= 1"
+          @click="emit('reorder-boxes')"
+        >
+          优化抓取顺序
+        </IndustrialButton>
+      </div>
+    </header>
+
+    <!-- 2. 层标签页导航（对标 RC3 原型 L1, L2, L3... + 层） -->
+    <nav class="layer-tabs-strip" aria-label="整托层规则预览">
+      <div class="tabs-scroll">
+        <button
+          v-for="item in layerPreview"
+          :key="item.layerNumber"
+          type="button"
+          class="layer-tab"
+          :class="{ active: activePatternKey === item.patternKey }"
+          @click="emit('update:activePatternKey', item.patternKey)"
+        >
+          <span class="tab-title">L{{ item.layerNumber }}</span>
+          <span class="tab-meta">{{ item.patternKey }} · {{ item.boxCount }}箱</span>
+        </button>
+
+        <!-- 快速增加层 / 减少层 -->
+        <button
+          v-if="editable"
+          type="button"
+          class="layer-tab-action"
+          title="增加一层码垛"
+          @click="emit('update-layer-count', form.layerRule.layerCount + 1)"
+        >
+          + 增加层
+        </button>
+        <button
+          v-if="editable && form.layerRule.layerCount > 1"
+          type="button"
+          class="layer-tab-action"
+          title="减少一层码垛"
+          @click="emit('update-layer-count', form.layerRule.layerCount - 1)"
+        >
+          - 减少层
+        </button>
+      </div>
+
+      <div class="layer-helper-actions" v-if="editable && form.layerRule.kind === 'Alternating'">
+        <button
+          type="button"
+          class="helper-link-btn"
+          title="将当前层型旋转180度复制为交错层"
+          @click="emit('create-alternating-layer')"
+        >
+          一键生成交错层 (180°镜像)
+        </button>
+      </div>
+    </nav>
+
+    <!-- 3. 木纹托盘与二维箱位核心 SVG 画布 -->
+    <div class="canvas-viewport-container">
+      <svg
+        :viewBox="`0 0 ${CANVAS_VIEW_WIDTH} ${CANVAS_VIEW_HEIGHT}`"
+        class="pallet-svg-canvas"
+        aria-label="2D码垛布局画布"
+        @click.self="emit('select-placement', null)"
       >
-      <IndustrialButton
-        variant="ghost"
-        :disabled="!editable || !hasPackagingMaterial"
-        disabled-reason="选择 Eligible Packaging Material 后才能自动布局。"
-        @click="emit('auto-layout')"
-        >自动布局</IndustrialButton
-      >
-      <IndustrialButton
-        variant="ghost"
-        :disabled="!editable || !selectedPlacementId"
-        disabled-reason="先选择一个箱位。"
-        @click="emit('align-selected', 'x')"
-        >水平居中</IndustrialButton
-      >
-      <IndustrialButton
-        variant="ghost"
-        :disabled="!editable || !selectedPlacementId"
-        disabled-reason="先选择一个箱位。"
-        @click="emit('align-selected', 'y')"
-        >垂直居中</IndustrialButton
-      >
-      <select
-        :value="activePatternKey"
-        aria-label="当前 LayerPattern"
-        @change="emit('update:activePatternKey', ($event.target as HTMLSelectElement).value)"
-      >
-        <option v-for="pattern in form.patterns" :key="pattern.key" :value="pattern.key">
-          {{ pattern.key }}
-        </option>
-      </select>
-      <span class="grow" /><span class="mono">{{ activePatternKey }} · 1400×1200 nominal</span>
+        <defs>
+          <!-- 托盘木板条纹图案 -->
+          <pattern id="palletWoodPlanks" width="62" height="40" patternUnits="userSpaceOnUse">
+            <rect width="60" height="38" fill="#d4b483" stroke="#b8935c" stroke-width="1" />
+            <line x1="0" y1="19" x2="60" y2="19" stroke="#c8a46e" stroke-width="0.5" stroke-dasharray="2 3" />
+          </pattern>
+          <!-- 纸箱标签外侧高亮渐变 -->
+          <linearGradient id="labelEdgeHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#f59e0b" />
+            <stop offset="100%" stop-color="#d97706" />
+          </linearGradient>
+        </defs>
+
+        <!-- 坐标系背景网格线 -->
+        <g class="grid-backdrop">
+          <line
+            v-for="x in 9"
+            :key="`gx-${x}`"
+            :x1="PALLET_ORIGIN_X + (x - 1) * (PALLET_RENDER_WIDTH / 8)"
+            :y1="PALLET_ORIGIN_Y"
+            :x2="PALLET_ORIGIN_X + (x - 1) * (PALLET_RENDER_WIDTH / 8)"
+            :y2="PALLET_ORIGIN_Y + PALLET_RENDER_HEIGHT"
+            stroke="#e2e8f0"
+            stroke-width="1"
+            stroke-dasharray="2 4"
+          />
+          <line
+            v-for="y in 7"
+            :key="`gy-${y}`"
+            :x1="PALLET_ORIGIN_X"
+            :y1="PALLET_ORIGIN_Y + (y - 1) * (PALLET_RENDER_HEIGHT / 6)"
+            :x2="PALLET_ORIGIN_X + PALLET_RENDER_WIDTH"
+            :y2="PALLET_ORIGIN_Y + (y - 1) * (PALLET_RENDER_HEIGHT / 6)"
+            stroke="#e2e8f0"
+            stroke-width="1"
+            stroke-dasharray="2 4"
+          />
+        </g>
+
+        <!-- 托盘本体底板 (木质纹理与阴影) -->
+        <rect
+          :x="PALLET_ORIGIN_X"
+          :y="PALLET_ORIGIN_Y"
+          :width="PALLET_RENDER_WIDTH"
+          :height="PALLET_RENDER_HEIGHT"
+          rx="6"
+          class="pallet-board-wood"
+          fill="url(#palletWoodPlanks)"
+        />
+
+        <!-- 托盘外框刻度与尺寸标注 -->
+        <g class="pallet-rulers">
+          <!-- 上方 X 轴尺寸标尺 -->
+          <text
+            :x="PALLET_ORIGIN_X + PALLET_RENDER_WIDTH / 2"
+            :y="PALLET_ORIGIN_Y - 14"
+            class="ruler-label"
+          >
+            X · {{ nominalPallet.length }} mm (长边)
+          </text>
+          <!-- 左侧 Y 轴尺寸标尺 -->
+          <text
+            :x="PALLET_ORIGIN_X - 16"
+            :y="PALLET_ORIGIN_Y + PALLET_RENDER_HEIGHT / 2"
+            class="ruler-label vertical"
+            transform="rotate(-90)"
+          >
+            Y · {{ nominalPallet.width }} mm (短边)
+          </text>
+          <!-- 局部坐标原点基准标志 (机械原点) -->
+          <circle :cx="PALLET_ORIGIN_X" :cy="PALLET_ORIGIN_Y" r="4" fill="#0284c7" />
+          <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0,0)</text>
+        </g>
+
+        <!-- 空状态提示（未配置包装物料时展示友好引导） -->
+        <g v-if="!hasPackagingMaterial" class="empty-guide-group">
+          <rect
+            :x="PALLET_ORIGIN_X + 100"
+            :y="PALLET_ORIGIN_Y + 130"
+            width="420"
+            height="140"
+            rx="8"
+            fill="#ffffff"
+            stroke="#cbd5e1"
+            stroke-width="1.5"
+            filter="drop-shadow(0 4px 6px rgba(0,0,0,0.05))"
+          />
+          <text :x="PALLET_ORIGIN_X + 310" :y="PALLET_ORIGIN_Y + 190" class="guide-title">
+            请先在右侧选择成品物料与包装物料
+          </text>
+          <text :x="PALLET_ORIGIN_X + 310" :y="PALLET_ORIGIN_Y + 220" class="guide-sub">
+            选择包装纸箱规格后，系统将自动加载尺寸并支持拖拽摆放
+          </text>
+        </g>
+
+        <!-- 纸箱放置对象集合 -->
+        <g
+          v-for="box in visualPlacements"
+          :key="box.placementId"
+          class="box-render-item"
+          :class="{ selected: selectedPlacementId === box.placementId }"
+          @pointerdown="beginDrag($event, box.placementId)"
+        >
+          <!-- 箱体矩形底图 -->
+          <rect
+            :x="box.x"
+            :y="box.y"
+            :width="box.width"
+            :height="box.height"
+            rx="3"
+            class="box-rect recipe-box"
+          />
+
+          <!-- 标签朝向指示高亮边（橙色高亮边指示标签外贴面） -->
+          <line
+            :x1="box.x"
+            :y1="box.y + box.height"
+            :x2="box.x + box.width"
+            :y2="box.y + box.height"
+            stroke="url(#labelEdgeHighlight)"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+
+          <!-- 箱体中心标注：代号与箭头 -->
+          <text :x="box.x + box.width / 2" :y="box.y + box.height / 2 - 8" class="box-name-text">
+            B{{ String(box.sequence).padStart(2, '0') }}
+          </text>
+
+          <!-- 标签朝向动态指示箭头 (↑ / → / ↓ / ←) -->
+          <text :x="box.x + box.width / 2" :y="box.y + box.height / 2 + 8" class="box-arrow-text">
+            {{ getLabelArrow(box.rotation, box.labelFace) }}
+          </text>
+
+          <!-- 箱体角标：抓取序号与旋转角度 (如 #1 · R0°) -->
+          <text :x="box.x + 6" :y="box.y + box.height - 6" class="box-meta-text">
+            #{{ box.sequence }} · R{{ getRotationDegree(box.rotation) }}°
+          </text>
+
+          <!-- 选中状态中心红准星瞄准线（RC3 原型特征） -->
+          <g v-if="selectedPlacementId === box.placementId" class="crosshair-marker">
+            <line
+              :x1="box.x + box.width / 2 - 12"
+              :y1="box.y + box.height / 2"
+              :x2="box.x + box.width / 2 + 12"
+              :y2="box.y + box.height / 2"
+              stroke="#ef4444"
+              stroke-width="1.5"
+            />
+            <line
+              :x1="box.x + box.width / 2"
+              :y1="box.y + box.height / 2 - 12"
+              :x2="box.x + box.width / 2"
+              :y2="box.y + box.height / 2 + 12"
+              stroke="#ef4444"
+              stroke-width="1.5"
+            />
+            <circle
+              :cx="box.x + box.width / 2"
+              :cy="box.y + box.height / 2"
+              r="6"
+              fill="none"
+              stroke="#ef4444"
+              stroke-width="1"
+            />
+          </g>
+        </g>
+      </svg>
     </div>
-    <svg viewBox="0 0 760 480" aria-label="配方二维编辑器">
-      <rect x="95" y="55" width="570" height="370" class="pallet-board" />
-      <g
-        v-for="box in visualPlacements"
-        :key="box.placementId"
-        :class="{ selected: selectedPlacementId === box.placementId }"
-        @pointerdown="beginDrag($event, box.placementId)"
-      >
-        <rect :x="box.x" :y="box.y" :width="box.width" :height="box.height" rx="3" class="recipe-box" />
-        <text :x="box.x + box.width / 2" :y="box.y + box.height / 2">#{{ box.sequence }}</text>
-      </g>
-    </svg>
-    <div class="canvas-hint">
-      坐标为 Pallet 2D 中心点；机器人 XYZR 必须由后续 Calibration/Planning 转换，不能直接复用。
-    </div>
-    <div class="layer-preview" aria-label="整托层规则预览">
-      <button
-        v-for="layer in layerPreview"
-        :key="layer.layerNumber"
-        type="button"
-        :class="{ active: activePatternKey === layer.patternKey }"
-        @click="emit('update:activePatternKey', layer.patternKey)"
-      >
-        <b>L{{ layer.layerNumber }}</b
-        ><span class="layer-meta">{{ layer.patternKey }} · {{ layer.boxCount }} 箱</span>
-      </button>
-    </div>
+
+    <!-- 4. 底部工程状态条（对标原型规格与提示） -->
+    <footer class="canvas-status-rail">
+      <div class="rail-left">
+        <span class="spec-item">
+          托盘：<b>{{ nominalPallet.length }}×{{ nominalPallet.width }} mm</b>
+        </span>
+        <span class="spec-divider">|</span>
+        <span class="spec-item" v-if="packagingDimensions">
+          纸箱：<b>{{ packagingDimensions.length }}×{{ packagingDimensions.width }}×{{ packagingDimensions.height ?? '—' }} mm</b>
+        </span>
+        <span class="spec-divider">|</span>
+        <span class="spec-item">
+          间距：<b>0 mm</b>
+        </span>
+        <span class="spec-divider">|</span>
+        <span class="spec-item">
+          当前层：<b>{{ activePatternKey }} ({{ visualPlacements.length }} 箱)</b>
+        </span>
+      </div>
+      <div class="rail-right">
+        <span class="key-tip">快捷键：R 旋转 · Del 删除 · 方向键微调 · Shift 加速</span>
+        <span class="coord-mode-tag">托盘局部基准 0-XY</span>
+      </div>
+    </footer>
   </main>
 </template>
 
 <style scoped>
-.recipe-canvas {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto 1fr auto auto;
-  border-right: 1px solid var(--dps-border);
+.pallet-canvas-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   background: var(--dps-surface);
+  border-right: 1px solid var(--dps-border);
+  outline: none;
+  overflow: hidden;
 }
 
-.recipe-toolbar {
+/* 顶部工具栏 */
+.canvas-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--dps-border);
+  justify-content: space-between;
+  padding: 6px 12px;
   background: var(--dps-surface-2);
+  border-bottom: 1px solid var(--dps-border);
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.recipe-toolbar select {
-  padding: 5px 8px;
+.toolbar-left,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--dps-border);
+  margin: 0 4px;
+}
+
+.tool-btn {
+  padding: 4px 8px;
+  font-size: 11px;
   border: 1px solid var(--dps-border);
   border-radius: 4px;
   background: var(--dps-surface);
-  font-size: 13px;
+  color: var(--dps-text);
+  cursor: pointer;
+  transition: all 0.15s;
 }
 
-.grow {
-  flex: 1;
+.tool-btn:hover:not(:disabled) {
+  background: var(--dps-surface-3);
+  border-color: #94a3b8;
 }
 
-.mono {
-  font-family: var(--dps-font-mono, monospace);
-  font-size: 12px;
+.tool-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.snap-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
   color: var(--dps-muted);
 }
 
-svg {
+.snap-label select {
+  padding: 3px 6px;
+  font-size: 11px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  background: var(--dps-surface);
+  color: var(--dps-text);
+}
+
+/* 层标签导航 */
+.layer-tabs-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: var(--dps-surface-3);
+  border-bottom: 1px solid var(--dps-border);
+}
+
+.tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.layer-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px 12px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  background: var(--dps-surface);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.layer-tab:hover {
+  background: var(--dps-surface-2);
+}
+
+.layer-tab.active {
+  background: #fef3c7;
+  border-color: #d97706;
+  box-shadow: 0 1px 2px rgba(217, 119, 6, 0.1);
+}
+
+.layer-tab .tab-title {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--dps-text);
+}
+
+.layer-tab.active .tab-title {
+  color: #b45309;
+}
+
+.layer-tab .tab-meta {
+  font-size: 10px;
+  color: var(--dps-muted);
+}
+
+.layer-tab-action {
+  padding: 5px 8px;
+  font-size: 11px;
+  border: 1px dashed var(--dps-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dps-text-secondary);
+  cursor: pointer;
+}
+
+.layer-tab-action:hover {
+  border-color: var(--dps-primary);
+  color: var(--dps-primary);
+}
+
+.helper-link-btn {
+  font-size: 11px;
+  color: #2563eb;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* SVG 视口区域 */
+.canvas-viewport-container {
+  flex: 1;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.pallet-svg-canvas {
   width: 100%;
   height: 100%;
-  min-height: 280px;
-  background: #f8fafc;
+  max-width: 960px;
+  max-height: 600px;
+  background: #fafaf9;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid #cbd5e1;
 }
 
-.pallet-board {
-  fill: #e2e8f0;
-  stroke: #94a3b8;
-  stroke-dasharray: 4 4;
+/* 托盘样式 */
+.pallet-board-wood {
+  stroke: #a16207;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.12));
 }
 
-.recipe-box {
-  fill: #38bdf8;
-  stroke: #0284c7;
-  stroke-width: 1.5;
-  cursor: grab;
-  transition: fill 0.15s;
-}
-
-g.selected .recipe-box {
-  fill: #f59e0b;
-  stroke: #b45309;
-}
-
-g text {
-  fill: #0f172a;
+.ruler-label {
   font-size: 12px;
+  font-weight: 600;
+  fill: #64748b;
+  text-anchor: middle;
+}
+
+.ruler-label.vertical {
+  transform: rotate(-90deg);
+  transform-origin: 50px 250px;
+}
+
+.origin-tag {
+  font-size: 10px;
+  fill: #0284c7;
+  font-weight: 600;
+}
+
+/* 引导文本 */
+.guide-title {
+  font-size: 14px;
   font-weight: 700;
+  fill: #334155;
+  text-anchor: middle;
+}
+
+.guide-sub {
+  font-size: 11px;
+  fill: #64748b;
+  text-anchor: middle;
+}
+
+/* 箱体样式（RC3 原型质感与动画） */
+.box-render-item {
+  cursor: grab;
+  transition: transform 0.05s ease-out;
+}
+
+.box-render-item:active {
+  cursor: grabbing;
+}
+
+.box-rect {
+  fill: #e0be88;
+  stroke: #854d0e;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1));
+  transition: fill 0.15s, stroke 0.15s;
+}
+
+.box-render-item:hover .box-rect {
+  fill: #f5d099;
+}
+
+.box-render-item.selected .box-rect {
+  fill: #fcd34d;
+  stroke: #dc2626;
+  stroke-width: 2.5;
+}
+
+.box-name-text {
+  font-size: 13px;
+  font-weight: 800;
+  fill: #451a03;
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
 }
 
-.canvas-hint {
+.box-arrow-text {
+  font-size: 16px;
+  font-weight: 900;
+  fill: #b45309;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.box-meta-text {
+  font-size: 9px;
+  font-weight: 600;
+  fill: #78350f;
+  pointer-events: none;
+}
+
+/* 底部状态条 */
+.canvas-status-rail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 6px 12px;
+  background: var(--dps-surface-2);
+  border-top: 1px solid var(--dps-border);
   font-size: 11px;
   color: var(--dps-muted);
-  background: var(--dps-surface-2);
-  border-top: 1px solid var(--dps-border);
 }
 
-.layer-preview {
+.rail-left,
+.rail-right {
   display: flex;
-  gap: 6px;
-  padding: 8px 12px;
-  overflow-x: auto;
-  background: var(--dps-surface);
-  border-top: 1px solid var(--dps-border);
+  align-items: center;
+  gap: 8px;
 }
 
-.layer-preview button {
-  padding: 6px 10px;
-  border: 1px solid var(--dps-border);
-  border-radius: 4px;
-  background: var(--dps-surface-2);
-  cursor: pointer;
-  white-space: nowrap;
-  text-align: left;
+.spec-divider {
+  color: var(--dps-border);
 }
 
-.layer-preview button.active {
-  border-color: var(--dps-primary);
-  background: #fff7df;
+.spec-item b {
+  color: var(--dps-text);
 }
 
-.layer-meta {
-  display: block;
-  font-size: 10px;
+.key-tip {
   color: var(--dps-muted);
+}
+
+.coord-mode-tag {
+  padding: 1px 6px;
+  background: var(--dps-surface-3);
+  border: 1px solid var(--dps-border);
+  border-radius: 3px;
+  font-family: var(--dps-font-mono, monospace);
+  color: #0369a1;
+  font-weight: 600;
 }
 </style>
