@@ -26,6 +26,7 @@ import {
   DEFAULT_PROCESS_BENCHMARK,
   type ProcessBenchmarkConfig,
 } from './geometry-rules'
+import { RECIPE_TEMPLATES, type RecipeTemplateItem } from './recipe-templates'
 
 const services = useServices()
 const runtime = useRuntimeStore()
@@ -39,6 +40,7 @@ const submitting = ref(false)
 const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
 const publishConfirmOpen = ref(false)
+const templateModalOpen = ref(false)
 const activePatternKey = ref('PRIMARY')
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
 const selectedPlacementId = ref<string | null>(null)
@@ -245,6 +247,22 @@ function newRecipe(): void {
   selectedPlacementId.value = null
   command.value = null
   error.value = null
+}
+
+function applyTemplate(tpl: RecipeTemplateItem): void {
+  requestGeneration += 1
+  selectedId.value = null
+  detail.value = null
+  assigningForm = true
+  const payload = tpl.buildPayload(materials.value)
+  Object.assign(form, payload)
+  assigningForm = false
+  dirty.value = true
+  activePatternKey.value = form.layerRule.primaryPatternKey
+  selectedPlacementId.value = null
+  command.value = null
+  error.value = null
+  templateModalOpen.value = false
 }
 
 function assign(recipe: RecipeVersion): void {
@@ -722,6 +740,12 @@ function commandStateText(state: string): string {
       </div>
       <div class="page-actions">
         <IndustrialButton
+          variant="default"
+          @click="templateModalOpen = true"
+        >
+          📋 预设模板
+        </IndustrialButton>
+        <IndustrialButton
           :disabled="!draftGate.allowed"
           :disabled-reason="draftGate.disabledReason"
           @click="newRecipe"
@@ -839,6 +863,76 @@ function commandStateText(state: string): string {
       @close="publishConfirmOpen = false"
       @confirm="publish"
     />
+
+    <!-- 码垛配方模板选择弹窗 -->
+    <div
+      v-if="templateModalOpen"
+      class="template-dialog-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="template-dialog-title"
+      @click.self="templateModalOpen = false"
+    >
+      <div class="template-dialog-panel">
+        <div class="template-dialog-header">
+          <div>
+            <h2 id="template-dialog-title" class="template-dialog-title">📋 码垛配方预设模板库</h2>
+            <p class="template-dialog-sub">基于纸箱示例范围与标准托盘（1200×1000mm）预置典型工业码垛图样与参数</p>
+          </div>
+          <button
+            type="button"
+            class="template-close-btn"
+            title="关闭弹窗"
+            @click="templateModalOpen = false"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="template-cards-grid">
+          <div
+            v-for="tpl in RECIPE_TEMPLATES"
+            :key="tpl.id"
+            class="template-card"
+          >
+            <div class="template-card-head">
+              <span class="template-code">{{ tpl.code }}</span>
+              <span class="template-type">{{ tpl.patternType }}</span>
+            </div>
+            <h3 class="template-name">{{ tpl.name }}</h3>
+            <p class="template-desc">{{ tpl.description }}</p>
+
+            <div class="template-meta-list">
+              <div class="meta-item">
+                <span class="meta-label">纸箱规格</span>
+                <span class="meta-val mono">{{ tpl.cartonSpec }}</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">单垛箱数</span>
+                <span class="meta-val highlight">{{ tpl.layerCount }} 层 · {{ tpl.totalBoxes }} 箱</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">单箱重量</span>
+                <span class="meta-val">{{ tpl.unitWeightKg }} kg</span>
+              </div>
+            </div>
+
+            <div class="template-tags">
+              <span v-for="tag in tpl.tags" :key="tag" class="template-tag">{{ tag }}</span>
+            </div>
+
+            <div class="template-card-foot">
+              <IndustrialButton
+                variant="primary"
+                @click="applyTemplate(tpl)"
+              >
+                应用并载入工作区
+              </IndustrialButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -881,5 +975,192 @@ function commandStateText(state: string): string {
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 5px;
+}
+
+/* 预设模板模态对话框 */
+.template-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.template-dialog-panel {
+  width: 100%;
+  max-width: 1080px;
+  max-height: 90vh;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 6px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.template-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--dps-border);
+  background: var(--dps-surface-subtle);
+}
+
+.template-dialog-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--dps-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-dialog-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--dps-muted);
+}
+
+.template-close-btn {
+  background: transparent;
+  border: none;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--dps-muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.template-close-btn:hover {
+  color: var(--dps-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.template-cards-grid {
+  padding: 20px 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 6px;
+  padding: 16px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.template-card:hover {
+  border-color: var(--dps-accent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  transform: translateY(-2px);
+}
+
+.template-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.template-code {
+  font-size: 11px;
+  font-family: var(--dps-font-mono);
+  color: var(--dps-accent);
+  font-weight: 600;
+}
+
+.template-type {
+  font-size: 11px;
+  background: var(--dps-surface-subtle);
+  border: 1px solid var(--dps-border);
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: var(--dps-muted);
+}
+
+.template-name {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dps-text);
+}
+
+.template-desc {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--dps-muted);
+  line-height: 1.45;
+  min-height: 35px;
+}
+
+.template-meta-list {
+  background: var(--dps-surface-subtle);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.meta-label {
+  color: var(--dps-muted);
+}
+
+.meta-val {
+  font-weight: 500;
+  color: var(--dps-text);
+}
+
+.meta-val.highlight {
+  color: var(--dps-accent);
+  font-weight: 600;
+}
+
+.template-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+  margin-top: auto;
+}
+
+.template-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  background: rgba(43, 114, 186, 0.12);
+  color: #58a6ff;
+  border: 1px solid rgba(88, 166, 255, 0.25);
+  border-radius: 3px;
+}
+
+.template-card-foot {
+  display: flex;
+}
+
+.template-card-foot button {
+  width: 100%;
 }
 </style>
