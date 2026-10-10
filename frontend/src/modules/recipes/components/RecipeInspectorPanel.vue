@@ -17,6 +17,7 @@ import {
   type GeometryValidationResult,
   getBoxLabelWorldDirection,
   type WorldLabelDirection,
+  type PalletDimensions,
 } from '../geometry-rules'
 
 const props = defineProps<{
@@ -33,6 +34,7 @@ const props = defineProps<{
   currentEvaluation: RecipePublication | null
   validationIssues: Array<{ code: string; path: string; severity: string; message: string }>
   geometryValidation?: GeometryValidationResult
+  palletDimensions?: PalletDimensions
   layoutCandidates: AutoLayoutCandidate[]
   draftGate: CommandGateDecision
   revisionGate: CommandGateDecision
@@ -81,12 +83,15 @@ const theoreticalHeightMm = computed(() => {
   return boxHeight * props.form.layerRule.layerCount
 })
 
+const palletL = computed(() => props.palletDimensions?.length ?? 1400)
+const palletW = computed(() => props.palletDimensions?.width ?? 1200)
+
 // 托盘面积利用率预估
 const palletUtilizationPct = computed(() => {
   if (!selectedPackaging.value?.dimensionsMm || !activePattern.value) return 0
   const boxArea = selectedPackaging.value.dimensionsMm.length * selectedPackaging.value.dimensionsMm.width
   const totalBoxArea = boxArea * activePattern.value.placements.length
-  const palletArea = 1400 * 1200 // 标称面积
+  const palletArea = palletL.value * palletW.value // 动态基准面积
   return Math.min(100, Math.round((totalBoxArea / palletArea) * 1000) / 10)
 })
 
@@ -121,7 +126,7 @@ const immediateGeometryWarnings = computed(() => {
   if (!g) return []
   const list: string[] = []
   if (g.outOfBoundsIds.size > 0) {
-    list.push(`存在 ${g.outOfBoundsIds.size} 个箱位超出托盘 1400×1200mm 物理承载边界。`)
+    list.push(`存在 ${g.outOfBoundsIds.size} 个箱位超出托盘 ${palletL.value}×${palletW.value}mm 物理承载边界。`)
   }
   if (g.overlappingIds.size > 0) {
     list.push(`存在 ${g.overlappingIds.size} 个箱位发生物理干涉与重叠碰撞（${g.overlapDescriptions.join('；')}）。`)

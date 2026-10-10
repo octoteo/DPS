@@ -16,7 +16,7 @@ import { usePreferencesStore, type DensityPreference, type ThemePreference } fro
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { useServices } from '@/app/use-services'
-import { hmiReleaseId } from '@/build/release'
+import { displayReleaseVersion, hmiReleaseId } from '@/build/release'
 import { terminateSession } from '@/app/terminate-session'
 import { lockWorkstation } from '@/app/workstation-lock'
 import { routePermission, type SecuredRoutePath } from '@/security/route-access'
@@ -171,7 +171,7 @@ async function lock(): Promise<void> {
       <RouterLink class="titlebar__brand" to="/overview">
         <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" />
         <span class="titlebar__name">DPS · 多麦智能码垛系统</span>
-        <span class="titlebar__version">{{ hmiReleaseId }}</span>
+        <span class="titlebar__version">{{ displayReleaseVersion }}</span>
       </RouterLink>
       <div class="titlebar__controls">
         <!-- 工业胶囊切片：主题切换 -->

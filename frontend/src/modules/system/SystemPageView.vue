@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { contractVersion, hmiReleaseId } from '@/build/release'
+import { contractVersion, displayReleaseVersion } from '@/build/release'
 import { useSafeI18n } from '@/i18n'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
@@ -125,24 +125,20 @@ function navigateTo(route: string): void {
       <!-- 顶部系统运行时指标卡片 -->
       <section class="card overview-banner">
         <div class="banner-stat">
-          <span class="stat-label">HMI RELEASE</span>
-          <span class="stat-value mono">{{ hmiReleaseId }}</span>
+          <span class="stat-label">系统版本</span>
+          <span class="stat-value mono">{{ displayReleaseVersion }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">SERVER RELEASE</span>
-          <span class="stat-value mono">{{ runtime.bootstrap?.serverReleaseId ?? '连接中…' }}</span>
-        </div>
-        <div class="banner-stat">
-          <span class="stat-label">API CONTRACT</span>
+          <span class="stat-label">接口契约</span>
           <span class="stat-value mono">{{ runtime.bootstrap?.apiContractVersion ?? contractVersion }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">OPERATOR SESSION</span>
+          <span class="stat-label">当前会话</span>
           <span class="stat-value highlight">{{ session.user?.displayName ?? t('common.unlogged') }}</span>
         </div>
         <div class="banner-stat">
-          <span class="stat-label">SECURITY CONTROL</span>
-          <span class="stat-value success">Command Gate</span>
+          <span class="stat-label">安全准入</span>
+          <span class="stat-value success">命令审计网关</span>
         </div>
       </section>
 

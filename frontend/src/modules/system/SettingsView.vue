@@ -6,6 +6,7 @@ import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { formatDisplayVersion } from '@/build/release'
 import type { CommandStatus } from '@/contracts/commands'
 import type { DeploymentSettings, SystemConfig, SystemConfigs } from '@/contracts/production'
 import {
@@ -19,6 +20,28 @@ import {
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
+export type SettingsViewMode = 'composite' | 'cards' | 'table'
+
+export interface BenchmarkField {
+  code: string
+  name: string
+  groupCode: string
+  defaultValue: string
+  unit?: string
+  isBoolean?: boolean
+  description: string
+  orderNo: number
+}
+
+export interface BenchmarkCard {
+  id: string
+  title: string
+  subtitle: string
+  icon: string
+  badgeText: string
+  fields: BenchmarkField[]
+}
+
 const services = useServices()
 const { t, locale } = useSafeI18n()
 const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
@@ -27,6 +50,177 @@ const configs = ref<SystemConfigs | null>(null)
 const deployment = ref<DeploymentSettings | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
+const activeView = ref<SettingsViewMode>('composite')
+
+// 核心工业卡片定义：直连 system_configs 数据库表
+const benchmarkCards: BenchmarkCard[] = [
+  {
+    id: 'process-benchmark',
+    title: '工艺基准 · 托盘与载荷',
+    subtitle: 'Process Pallet & Payload',
+    icon: '📦',
+    badgeText: '生产工艺事实源',
+    fields: [
+      {
+        code: 'process.pallet.length',
+        name: '托盘基准长度',
+        groupCode: 'process',
+        defaultValue: '1200',
+        unit: 'mm',
+        description: '标准托盘物理长度，超出将触发越界阻断',
+        orderNo: 10,
+      },
+      {
+        code: 'process.pallet.width',
+        name: '托盘基准宽度',
+        groupCode: 'process',
+        defaultValue: '1000',
+        unit: 'mm',
+        description: '标准托盘物理宽度，超出将触发越界阻断',
+        orderNo: 20,
+      },
+      {
+        code: 'process.pallet.height',
+        name: '托盘底座高度',
+        groupCode: 'process',
+        defaultValue: '150',
+        unit: 'mm',
+        description: '叉车托盘底板厚度高度',
+        orderNo: 30,
+      },
+      {
+        code: 'process.pallet.maxHeight',
+        name: '堆码安全限高',
+        groupCode: 'process',
+        defaultValue: '1800',
+        unit: 'mm',
+        description: '含托盘底座的总堆码安全高度上限',
+        orderNo: 40,
+      },
+      {
+        code: 'process.pallet.maxWeight',
+        name: '托盘额定载荷',
+        groupCode: 'process',
+        defaultValue: '1500',
+        unit: 'kg',
+        description: '托盘结构允许承受的最大安全毛重',
+        orderNo: 50,
+      },
+      {
+        code: 'process.carton.maxWeight',
+        name: '单箱最大重量',
+        groupCode: 'process',
+        defaultValue: '35',
+        unit: 'kg',
+        description: '机器人单次夹取单箱额定负载保护',
+        orderNo: 60,
+      },
+      {
+        code: 'process.conveyor.maxSpeed',
+        name: '进料输送线限速',
+        groupCode: 'process',
+        defaultValue: '30',
+        unit: 'm/min',
+        description: '进料端滚筒/皮带输送机最高线速度',
+        orderNo: 70,
+      },
+    ],
+  },
+  {
+    id: 'process-tolerance',
+    title: '工艺容差 · 几何与防呆',
+    subtitle: 'Process Tolerance & Interlock',
+    icon: '📐',
+    badgeText: '物理防呆互锁',
+    fields: [
+      {
+        code: 'process.tolerance.overhang',
+        name: '边缘外悬容差',
+        groupCode: 'process',
+        defaultValue: '0',
+        unit: 'mm',
+        description: '0 表示严格零外悬，超出托盘即阻断',
+        orderNo: 110,
+      },
+      {
+        code: 'process.tolerance.boxGap',
+        name: '纸箱紧凑间隙',
+        groupCode: 'process',
+        defaultValue: '2',
+        unit: 'mm',
+        description: '相邻箱体紧贴防粘连的安全预留间隙',
+        orderNo: 120,
+      },
+      {
+        code: 'process.guard.blockOverlap',
+        name: '重叠干涉阻断',
+        groupCode: 'process',
+        defaultValue: 'true',
+        isBoolean: true,
+        description: '同层纸箱包围盒相交时强制阻断下发',
+        orderNo: 130,
+      },
+      {
+        code: 'process.guard.enforceLabelOutward',
+        name: '外周标签朝外校验',
+        groupCode: 'process',
+        defaultValue: 'true',
+        isBoolean: true,
+        description: '要求托盘四周边缘纸箱的条码标签必须朝向外侧',
+        orderNo: 140,
+      },
+    ],
+  },
+  {
+    id: 'security-settings',
+    title: '安全设置 · 会话与准入',
+    subtitle: 'Security & Access Control',
+    icon: '🛡️',
+    badgeText: '工控安全防御',
+    fields: [
+      {
+        code: 'security.session.lifetimeMinutes',
+        name: '会话有效时长',
+        groupCode: 'security',
+        defaultValue: '480',
+        unit: 'min',
+        description: '登录凭据超时自动登出周期',
+        orderNo: 210,
+      },
+      {
+        code: 'security.session.lockoutMinutes',
+        name: '无操作锁屏时长',
+        groupCode: 'security',
+        defaultValue: '15',
+        unit: 'min',
+        description: '屏幕静止无操作进入锁屏保护的时间',
+        orderNo: 220,
+      },
+      {
+        code: 'security.login.singleDeviceEnabled',
+        name: '单设备登录互踢',
+        groupCode: 'security',
+        defaultValue: 'false',
+        isBoolean: true,
+        description: '同一账号新登录将注销并中断其余旧终端',
+        orderNo: 230,
+      },
+      {
+        code: 'security.highRisk.doubleConfirm',
+        name: '高风险二次口令确认',
+        groupCode: 'security',
+        defaultValue: 'true',
+        isBoolean: true,
+        description: '执行高风险指令前强制校验口令并记录原因',
+        orderNo: 240,
+      },
+    ],
+  },
+]
+
+const cardValues = reactive<Record<string, string>>({})
+const originalCardValues = reactive<Record<string, string>>({})
+const cardSaveTarget = ref<{ card: BenchmarkCard; dirtyFields: BenchmarkField[] } | null>(null)
 const rawCommandError = ref<CommandErrorInfo | null>(null)
 const rawQueryError = ref<QueryErrorInfo | null>(null)
 const commandError = computed(() => formatCommandErrorInfo(rawCommandError.value, currentLocale.value))
@@ -91,8 +285,10 @@ const deploymentSections = computed(() => {
       title: t('system.groupPersistence'),
       fields: [
         { label: t('system.busyTimeout'), value: String(settings.persistenceBusyTimeoutSeconds) },
-        { label: 'Server Release', value: settings.serverReleaseId },
-        { label: 'HMI Release', value: settings.hmiReleaseId },
+        {
+          label: '系统版本',
+          value: formatDisplayVersion(settings.hmiReleaseId || settings.serverReleaseId),
+        },
         { label: 'API Contract', value: settings.apiContractVersion },
         { label: 'Realtime Contract', value: settings.realtimeContractVersion },
       ],
@@ -122,6 +318,62 @@ async function initialize(): Promise<void> {
   }
 }
 
+function syncCardValues(): void {
+  const items = configs.value?.items ?? []
+  for (const card of benchmarkCards) {
+    for (const field of card.fields) {
+      const found = items.find((item) => item.code === field.code)
+      const val = found?.value ?? field.defaultValue
+      cardValues[field.code] = val
+      originalCardValues[field.code] = val
+    }
+  }
+}
+
+function isCardDirty(card: BenchmarkCard): boolean {
+  return card.fields.some((f) => cardValues[f.code] !== originalCardValues[f.code])
+}
+
+function getCardDirtyFields(card: BenchmarkCard): BenchmarkField[] {
+  return card.fields.filter((f) => cardValues[f.code] !== originalCardValues[f.code])
+}
+
+function resetCardValues(card: BenchmarkCard): void {
+  for (const field of card.fields) {
+    cardValues[field.code] = originalCardValues[field.code] ?? field.defaultValue
+  }
+}
+
+function openCardSave(card: BenchmarkCard): void {
+  const dirtyFields = getCardDirtyFields(card)
+  if (dirtyFields.length === 0) return
+  cardSaveTarget.value = { card, dirtyFields }
+}
+
+async function submitCardSave(reason: string): Promise<void> {
+  const target = cardSaveTarget.value
+  cardSaveTarget.value = null
+  if (!target) return
+  for (const field of target.dirtyFields) {
+    const existing = configs.value?.items.find((item) => item.code === field.code)
+    await runCommand(
+      'SystemConfig.Save',
+      {
+        code: field.code,
+        name: field.name,
+        value: cardValues[field.code] ?? field.defaultValue,
+        groupCode: field.groupCode,
+        orderNo: field.orderNo,
+        remark: field.description,
+      },
+      {
+        reason,
+        ...(existing?.version !== undefined ? { expectedVersion: existing.version } : {}),
+      },
+    )
+  }
+}
+
 async function loadConfigs(): Promise<void> {
   const generation = ++requestGeneration
   try {
@@ -133,6 +385,7 @@ async function loadConfigs(): Promise<void> {
     })
     if (generation !== requestGeneration) return
     configs.value = projection
+    syncCardValues()
     rawQueryError.value = null
   } catch {
     if (generation === requestGeneration) rawQueryError.value = { key: 'system.queryFailedConfigs' }
@@ -371,7 +624,127 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       <span class="mono">{{ command.commandId }}</span>
     </p>
 
-    <section class="card">
+    <!-- 视图模式切片器 -->
+    <div class="view-switcher-bar">
+      <div class="seg-pill" role="group" aria-label="设置视图模式">
+        <button
+          type="button"
+          :class="{ active: activeView === 'composite' }"
+          @click="activeView = 'composite'"
+        >
+          <span class="full-text">📑 复合联动视图</span>
+          <span class="short-text">复合</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'cards' }"
+          @click="activeView = 'cards'"
+        >
+          <span class="full-text">⚙️ 核心工艺卡片</span>
+          <span class="short-text">卡片</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'table' }"
+          @click="activeView = 'table'"
+        >
+          <span class="full-text">📋 全量参数台账</span>
+          <span class="short-text">台账</span>
+        </button>
+      </div>
+      <span class="view-mode-hint">
+        {{
+          activeView === 'composite'
+            ? '复合模式：顶部工业卡片直调基准与容差，底部保留全量参数台账'
+            : activeView === 'cards'
+              ? '工艺卡片模式：聚焦核心托盘基准、几何容差与安全防御'
+              : '全量台账模式：全量系统参数列表维护'
+        }}
+      </span>
+    </div>
+
+    <!-- 核心工业卡片区域（复合模式与卡片模式下呈现） -->
+    <section v-if="activeView === 'composite' || activeView === 'cards'" class="benchmark-cards-grid">
+      <article
+        v-for="card in benchmarkCards"
+        :key="card.id"
+        class="card industrial-benchmark-card"
+        :class="{ 'card--dirty': isCardDirty(card) }"
+      >
+        <div class="benchmark-card__head">
+          <div class="benchmark-card__title-group">
+            <span class="benchmark-card__icon" aria-hidden="true">{{ card.icon }}</span>
+            <div>
+              <h2 class="benchmark-card__title">{{ card.title }}</h2>
+              <span class="benchmark-card__subtitle">{{ card.subtitle }}</span>
+            </div>
+          </div>
+          <div class="benchmark-card__meta">
+            <span v-if="isCardDirty(card)" class="dirty-badge">● 未保存修改</span>
+            <span class="benchmark-card__tag">{{ card.badgeText }}</span>
+          </div>
+        </div>
+
+        <div class="benchmark-card__body">
+          <div v-for="field in card.fields" :key="field.code" class="benchmark-field-row">
+            <div class="field-meta">
+              <label :for="`input-${field.code}`" class="field-name">{{ field.name }}</label>
+              <span class="field-desc">{{ field.description }}</span>
+            </div>
+            <div class="field-ctrl">
+              <!-- 布尔类型切换按钮 -->
+              <template v-if="field.isBoolean">
+                <button
+                  :id="`input-${field.code}`"
+                  type="button"
+                  class="tactile-switch"
+                  :class="{ active: cardValues[field.code] === 'true' }"
+                  @click="cardValues[field.code] = cardValues[field.code] === 'true' ? 'false' : 'true'"
+                >
+                  <span class="switch-handle" />
+                  <span class="switch-label">{{ cardValues[field.code] === 'true' ? '已启用' : '已关闭' }}</span>
+                </button>
+              </template>
+              <!-- 文本/数值输入控件 -->
+              <template v-else>
+                <div class="unit-input-wrap">
+                  <input
+                    :id="`input-${field.code}`"
+                    v-model="cardValues[field.code]"
+                    class="industrial-input mono"
+                    type="text"
+                    maxlength="64"
+                  />
+                  <span v-if="field.unit" class="unit-addon">{{ field.unit }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div class="benchmark-card__foot">
+          <IndustrialButton
+            variant="default"
+            :disabled="!isCardDirty(card) || submitting"
+            @click="resetCardValues(card)"
+          >
+            还原配置
+          </IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            :busy="submitting && cardSaveTarget?.card.id === card.id"
+            :disabled="!isCardDirty(card) || submitting || !saveGate.allowed"
+            :disabled-reason="saveGate.disabledReason"
+            @click="openCardSave(card)"
+          >
+            保存卡片修改
+          </IndustrialButton>
+        </div>
+      </article>
+    </section>
+
+    <!-- 全量参数台账表格（复合模式与列表模式下呈现） -->
+    <section v-if="activeView === 'composite' || activeView === 'table'" class="card">
       <div class="card__head">
         {{ t('system.runtimeConfigsTitle', { count: configs?.total ?? 0 }) }}
         <div class="filter-row">
@@ -399,7 +772,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
               <th>{{ t('system.colValue') }}</th>
               <th>{{ t('system.colGroup') }}</th>
               <th>{{ t('system.colType') }}</th>
-              <th>{{ t('common.version') }}</th>
               <th>{{ t('system.colRemark') }}</th>
               <th>{{ t('common.actions') }}</th>
             </tr>
@@ -416,7 +788,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                   :label="config.isSystem ? t('system.builtIn') : t('system.customRole')"
                 />
               </td>
-              <td class="mono">v{{ config.version }}</td>
               <td class="remark-cell">{{ config.remark ?? '—' }}</td>
               <td>
                 <div class="action-cell">
@@ -440,7 +811,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
               </td>
             </tr>
             <tr v-if="!configs || configs.items.length === 0">
-              <td colspan="8" class="empty-state">{{ t('system.noMatchingConfigs') }}</td>
+              <td colspan="7" class="empty-state">{{ t('system.noMatchingConfigs') }}</td>
             </tr>
           </tbody>
         </table>
@@ -507,7 +878,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     <HighRiskConfirmDialog
       :open="editTarget !== null"
       :title="t('system.editConfigTitle')"
-      :target="editTarget ? `${editTarget.code}（v${editTarget.version}）` : 'Unknown'"
+      :target="editTarget ? `${editTarget.name} (${editTarget.code})` : 'Unknown'"
       :current-state="
         editTarget
           ? `${editTarget.name} = ${editTarget.value ?? t('system.emptyValue')}${editTarget.isSystem ? ` · ${t('system.systemReserved')}` : ''}`
@@ -537,7 +908,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
     <HighRiskConfirmDialog
       :open="deleteTarget !== null"
       :title="t('system.deleteConfigTitle')"
-      :target="deleteTarget ? `${deleteTarget.code}（v${deleteTarget.version}）` : 'Unknown'"
+      :target="deleteTarget ? `${deleteTarget.name} (${deleteTarget.code})` : 'Unknown'"
       :current-state="
         deleteTarget
           ? `${deleteTarget.name} = ${deleteTarget.value ?? t('system.emptyValue')} · ${t('system.customConfig')}`
@@ -549,6 +920,33 @@ async function reconcile(commandId: string, generation: number): Promise<Command
       @close="deleteTarget = null"
       @confirm="submitDelete"
     />
+
+    <!-- 工业卡片批量保存高风险确认对话框 -->
+    <HighRiskConfirmDialog
+      :open="Boolean(cardSaveTarget)"
+      :title="`确认保存：${cardSaveTarget?.card.title ?? ''}`"
+      :target="`共 ${cardSaveTarget?.dirtyFields.length ?? 0} 项工艺参数变更`"
+      current-state="当前参数已被修改待写入"
+      impact="修改工艺基准与几何容差将实时生效并约束配方排布、越界阻断与安全边界校验。"
+      requires-reason
+      requires-reauthentication
+      @close="cardSaveTarget = null"
+      @confirm="submitCardSave"
+    >
+      <div class="dirty-summary-box">
+        <p class="summary-desc">即将原子提交以下参数变更至 SQLite system_configs 业务表：</p>
+        <ul class="dirty-list">
+          <li v-for="f in cardSaveTarget?.dirtyFields ?? []" :key="f.code" class="dirty-item">
+            <span class="dirty-name">{{ f.name }}</span>
+            <span class="mono dirty-diff">
+              <span class="val-old">{{ originalCardValues[f.code] ?? f.defaultValue }}</span>
+              <span class="arrow">→</span>
+              <strong class="val-new">{{ cardValues[f.code] ?? f.defaultValue }} {{ f.unit ?? '' }}</strong>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </HighRiskConfirmDialog>
   </div>
 </template>
 
@@ -740,5 +1138,300 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+/* 视图模式切片器 */
+.view-switcher-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.view-mode-hint {
+  font-size: 12px;
+  color: var(--dps-muted);
+}
+
+/* 核心工业卡片网格 */
+.benchmark-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.industrial-benchmark-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 6px;
+  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05));
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.industrial-benchmark-card.card--dirty {
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dps-primary) 30%, transparent);
+}
+
+.benchmark-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--dps-surface-2) 60%, transparent);
+  border-bottom: 1px solid var(--dps-border);
+}
+
+.benchmark-card__title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.benchmark-card__icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.benchmark-card__title {
+  margin: 0;
+  font: 700 13px var(--dps-font-display);
+  color: var(--dps-text);
+}
+
+.benchmark-card__subtitle {
+  display: block;
+  font-size: 10px;
+  color: var(--dps-muted);
+  font-family: var(--dps-font-mono);
+}
+
+.benchmark-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dirty-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d97706;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  padding: 2px 6px;
+  border-radius: 3px;
+  animation: pulse-dirty 2s infinite ease-in-out;
+}
+
+@keyframes pulse-dirty {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.benchmark-card__tag {
+  font-size: 11px;
+  font-family: var(--dps-font-mono);
+  color: var(--dps-muted);
+  padding: 2px 6px;
+  background: var(--dps-surface-3);
+  border-radius: 3px;
+}
+
+.benchmark-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  flex: 1;
+}
+
+.benchmark-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--dps-border) 60%, transparent);
+}
+
+.benchmark-field-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.field-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.field-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dps-text);
+  cursor: pointer;
+}
+
+.field-desc {
+  font-size: 11px;
+  color: var(--dps-muted);
+  line-height: 1.3;
+}
+
+.field-ctrl {
+  flex-shrink: 0;
+  width: 140px;
+}
+
+.unit-input-wrap {
+  display: flex;
+  align-items: center;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.unit-input-wrap:focus-within {
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 1px var(--dps-primary);
+}
+
+.industrial-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  color: var(--dps-text);
+  text-align: right;
+  outline: none;
+}
+
+.unit-addon {
+  padding: 0 8px;
+  background: var(--dps-surface-3);
+  color: var(--dps-muted);
+  font-size: 11px;
+  font-family: var(--dps-font-mono);
+  border-left: 1px solid var(--dps-border);
+  line-height: 32px;
+  user-select: none;
+}
+
+/* 工业触控开关 */
+.tactile-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 2px 10px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tactile-switch:hover {
+  border-color: var(--dps-border-strong);
+}
+
+.tactile-switch.active {
+  background: color-mix(in srgb, var(--dps-primary) 12%, transparent);
+  border-color: var(--dps-primary);
+}
+
+.switch-handle {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dps-muted);
+  transition: all 0.2s;
+}
+
+.tactile-switch.active .switch-handle {
+  background: var(--dps-primary);
+  box-shadow: 0 0 6px var(--dps-primary);
+}
+
+.switch-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dps-text);
+}
+
+.benchmark-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--dps-surface-2) 40%, transparent);
+  border-top: 1px solid var(--dps-border);
+}
+
+/* 变更差分确认展示 */
+.dirty-summary-box {
+  padding: 10px 14px;
+}
+
+.summary-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--dps-text);
+}
+
+.dirty-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dirty-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.dirty-name {
+  font-weight: 600;
+  color: var(--dps-text);
+}
+
+.dirty-diff {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.val-old {
+  color: var(--dps-muted);
+  text-decoration: line-through;
+}
+
+.arrow {
+  color: var(--dps-muted);
+}
+
+.val-new {
+  color: var(--dps-success);
 }
 </style>

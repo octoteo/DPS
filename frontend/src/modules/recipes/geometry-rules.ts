@@ -71,6 +71,29 @@ export const MAX_SAFE_STACK_HEIGHT_MM = 2000
 export const MAX_SAFE_PALLET_PAYLOAD_KG = 1500
 
 /**
+ * 动态工艺基准与容差配置
+ */
+export interface ProcessBenchmarkConfig {
+  pallet: PalletDimensions
+  maxStackHeightMm?: number | undefined
+  maxPayloadKg?: number | undefined
+  overhangToleranceMm?: number | undefined
+  boxGapMm?: number | undefined
+  enforceLabelOutward?: boolean | undefined
+  blockOverlap?: boolean | undefined
+}
+
+export const DEFAULT_PROCESS_BENCHMARK: ProcessBenchmarkConfig = {
+  pallet: DEFAULT_PALLET,
+  maxStackHeightMm: MAX_SAFE_STACK_HEIGHT_MM,
+  maxPayloadKg: MAX_SAFE_PALLET_PAYLOAD_KG,
+  overhangToleranceMm: 0,
+  boxGapMm: 0,
+  enforceLabelOutward: true,
+  blockOverlap: true,
+}
+
+/**
  * 计算单个箱位在当前旋转角度下的实际包围盒 (AABB)
  */
 export function calculateBoxFootprint(
@@ -292,8 +315,28 @@ export function validateLayerGeometry(
   boxDimensions: BoxDimensions | null,
   layerCount = 1,
   nominalWeightKg: number | null = null,
-  pallet: PalletDimensions = DEFAULT_PALLET,
+  palletOrBenchmark: PalletDimensions | ProcessBenchmarkConfig = DEFAULT_PALLET,
 ): GeometryValidationResult {
+  const benchmark: ProcessBenchmarkConfig =
+    'pallet' in palletOrBenchmark
+      ? palletOrBenchmark
+      : {
+          pallet: palletOrBenchmark,
+          maxStackHeightMm: MAX_SAFE_STACK_HEIGHT_MM,
+          maxPayloadKg: MAX_SAFE_PALLET_PAYLOAD_KG,
+          overhangToleranceMm: 0,
+          boxGapMm: 0,
+          enforceLabelOutward: true,
+          blockOverlap: true,
+        }
+
+  const pallet = benchmark.pallet
+  const maxStackHeightMm = benchmark.maxStackHeightMm ?? MAX_SAFE_STACK_HEIGHT_MM
+  const maxPayloadKg = benchmark.maxPayloadKg ?? MAX_SAFE_PALLET_PAYLOAD_KG
+  const overhangToleranceMm = benchmark.overhangToleranceMm ?? 0
+  const enforceLabelOutward = benchmark.enforceLabelOutward ?? true
+  const blockOverlap = benchmark.blockOverlap ?? true
+
   const outOfBoundsIds = new Set<string>()
   const overlappingIds = new Set<string>()
   const overlapDescriptions: string[] = []
@@ -316,7 +359,7 @@ export function validateLayerGeometry(
       maxBoxesPerLayer: maxBoxes,
       isAtCapacity,
       totalHeightMm: totalHeight,
-      isHeightExceeded: totalHeight > MAX_SAFE_STACK_HEIGHT_MM,
+      isHeightExceeded: totalHeight > maxStackHeightMm,
       totalWeightKg: null,
       isWeightExceeded: false,
     }
@@ -325,10 +368,9 @@ export function validateLayerGeometry(
   // 1. 构建包围盒
   const footprints = pattern.placements.map((p) => calculateBoxFootprint(p, boxDimensions))
 
-  // 2. 检查边界越界
+  // 2. 检查边界越界 (支持边缘外悬容差 overhangToleranceMm)
   for (const fp of footprints) {
-    // 托盘物理承载区域为 [0, pallet.length] × [0, pallet.width]
-    const tolerance = 0.5 // 0.5mm 浮点容差
+    const tolerance = 0.5 + overhangToleranceMm
     if (
       fp.left < -tolerance ||
       fp.right > pallet.length + tolerance ||
@@ -339,40 +381,44 @@ export function validateLayerGeometry(
     }
   }
 
-  // 3. 检查箱体间碰撞重叠
-  for (let i = 0; i < footprints.length; i++) {
-    for (let j = i + 1; j < footprints.length; j++) {
-      const a = footprints[i]!
-      const b = footprints[j]!
-      if (checkFootprintOverlap(a, b, -0.5)) {
-        overlappingIds.add(a.placementId)
-        overlappingIds.add(b.placementId)
-        overlapDescriptions.push(`箱位 #${a.sequence} 与 #${b.sequence} 发生重叠碰撞`)
+  // 3. 检查箱体间碰撞重叠 (如果启用了 blockOverlap)
+  if (blockOverlap) {
+    const gapThreshold = -0.5 - (benchmark.boxGapMm ?? 0)
+    for (let i = 0; i < footprints.length; i++) {
+      for (let j = i + 1; j < footprints.length; j++) {
+        const a = footprints[i]!
+        const b = footprints[j]!
+        if (checkFootprintOverlap(a, b, gapThreshold)) {
+          overlappingIds.add(a.placementId)
+          overlappingIds.add(b.placementId)
+          overlapDescriptions.push(`箱位 #${a.sequence} 与 #${b.sequence} 发生重叠碰撞`)
+        }
       }
     }
   }
 
-  // 4. 检查外周纸箱标签朝向是否朝外 (Label-Outward Facing Rule)
-  for (const fp of footprints) {
-    const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
-    if (exposed.length === 0) continue // 内部箱位豁免
+  // 4. 检查外周纸箱标签朝向是否朝外 (如果启用了 enforceLabelOutward)
+  if (enforceLabelOutward) {
+    for (const fp of footprints) {
+      const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
+      if (exposed.length === 0) continue // 内部箱位豁免
 
-    const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
-    if (!exposed.includes(worldDir)) {
-      inwardLabelIds.add(fp.placementId)
-      inwardLabelDescriptions.push(`箱位 #${fp.sequence} 处于托盘外周，但标签未朝外（朝向了垛内接触面）`)
+      const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
+      if (!exposed.includes(worldDir)) {
+        inwardLabelIds.add(fp.placementId)
+        inwardLabelDescriptions.push(`箱位 #${fp.sequence} 处于托盘外周，但标签未朝外（朝向了垛内接触面）`)
+      }
     }
   }
 
-  // 5. 总高与总重安全计算
+  // 5. 总高与总重安全计算 (采用动态 maxStackHeightMm 与 maxPayloadKg)
   const boxHeight = boxDimensions.height ?? 0
   const totalHeightMm = boxHeight * layerCount
-  const isHeightExceeded = totalHeightMm > MAX_SAFE_STACK_HEIGHT_MM
+  const isHeightExceeded = totalHeightMm > maxStackHeightMm
 
   const totalBoxes = currentBoxesCount * layerCount
   const totalWeightKg = nominalWeightKg !== null ? nominalWeightKg * totalBoxes : null
-  const isWeightExceeded =
-    totalWeightKg !== null && totalWeightKg > MAX_SAFE_PALLET_PAYLOAD_KG
+  const isWeightExceeded = totalWeightKg !== null && totalWeightKg > maxPayloadKg
 
   return {
     outOfBoundsIds,

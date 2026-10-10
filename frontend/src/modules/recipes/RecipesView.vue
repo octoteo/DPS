@@ -23,6 +23,8 @@ import {
   findNextAvailablePosition,
   optimizeLabelsOutward,
   validateLayerGeometry,
+  DEFAULT_PROCESS_BENCHMARK,
+  type ProcessBenchmarkConfig,
 } from './geometry-rules'
 
 const services = useServices()
@@ -31,6 +33,7 @@ const recipes = ref<RecipeSummary[]>([])
 const materials = ref<Material[]>([])
 const selectedId = ref<string | null>(null)
 const detail = ref<RecipeVersion | null>(null)
+const processBenchmark = ref<ProcessBenchmarkConfig>(DEFAULT_PROCESS_BENCHMARK)
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
@@ -105,21 +108,24 @@ const geometryValidation = computed(() =>
     packagingDimensions.value,
     form.layerRule.layerCount,
     form.nominalPackedUnitWeightKg,
+    processBenchmark.value,
   ),
 )
 const visualPlacements = computed<VisualPlacement[]>(() => {
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
+  const palletL = processBenchmark.value.pallet.length || 1400
+  const palletW = processBenchmark.value.pallet.width || 1200
   return (activePattern.value?.placements ?? []).map((placement) => {
     const rotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const length = rotated ? dimensions.width : dimensions.length
     const width = rotated ? dimensions.length : dimensions.width
     return {
       ...placement,
-      x: 95 + ((placement.xMm - length / 2) * 570) / 1400,
-      y: 55 + ((placement.yMm - width / 2) * 370) / 1200,
-      width: (length * 570) / 1400,
-      height: (width * 370) / 1200,
+      x: 95 + ((placement.xMm - length / 2) * 570) / palletL,
+      y: 55 + ((placement.yMm - width / 2) * 370) / palletW,
+      width: (length * 570) / palletL,
+      height: (width * 370) / palletW,
     }
   })
 })
@@ -147,14 +153,45 @@ watch(
   },
 )
 
+function applySystemConfigsToBenchmark(items: Array<{ code: string; value: string | null }>): void {
+  const getVal = (code: string) => items.find((i) => i.code === code)?.value
+  const pLength = Number(getVal('process.pallet.length'))
+  const pWidth = Number(getVal('process.pallet.width'))
+  const maxHeight = Number(getVal('process.pallet.maxHeight'))
+  const maxWeight = Number(getVal('process.pallet.maxWeight'))
+  const overhang = Number(getVal('process.tolerance.overhang'))
+  const boxGap = Number(getVal('process.tolerance.boxGap'))
+  const enforceLabel = getVal('process.guard.enforceLabelOutward')
+  const blockOverlap = getVal('process.guard.blockOverlap')
+
+  processBenchmark.value = {
+    pallet: {
+      length: pLength > 0 ? pLength : 1400,
+      width: pWidth > 0 ? pWidth : 1200,
+    },
+    maxStackHeightMm: maxHeight > 0 ? maxHeight : undefined,
+    maxPayloadKg: maxWeight > 0 ? maxWeight : undefined,
+    overhangToleranceMm: !isNaN(overhang) ? overhang : undefined,
+    boxGapMm: !isNaN(boxGap) ? boxGap : undefined,
+    enforceLabelOutward: enforceLabel !== undefined ? enforceLabel === 'true' : undefined,
+    blockOverlap: blockOverlap !== undefined ? blockOverlap === 'true' : undefined,
+  }
+}
+
 async function initialize(): Promise<void> {
   loading.value = true
   try {
-    const [finished, packaging] = await Promise.all([
+    const [finished, packaging, sysConfigs] = await Promise.all([
       services.query.materials({ pageSize: 200, kind: 'FinishedGoods', status: 'Active' }),
       services.query.materials({ pageSize: 200, kind: 'Packaging', status: 'Active' }),
+      typeof services.query.systemConfigs === 'function'
+        ? services.query.systemConfigs({ pageSize: 100 }).catch(() => null)
+        : Promise.resolve(null),
     ])
     materials.value = [...finished.items, ...packaging.items]
+    if (sysConfigs?.items) {
+      applySystemConfigsToBenchmark(sysConfigs.items)
+    }
     await loadRecipes()
   } catch (cause) {
     error.value = message(cause, 'Recipe 初始化失败')
@@ -424,7 +461,7 @@ function handleOptimizeLabelsOutward(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions || pattern.placements.length === 0) return
-  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions)
+  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, processBenchmark.value.pallet)
 }
 
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
@@ -436,8 +473,10 @@ function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: num
     const isRot = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const len = isRot ? dimensions.width : dimensions.length
     const wid = isRot ? dimensions.length : dimensions.width
-    placement.xMm = Math.round(Math.min(1400 - len / 2, Math.max(len / 2, payload.xMm)) * 10) / 10
-    placement.yMm = Math.round(Math.min(1200 - wid / 2, Math.max(wid / 2, payload.yMm)) * 10) / 10
+    const palletL = processBenchmark.value.pallet.length || 1400
+    const palletW = processBenchmark.value.pallet.width || 1200
+    placement.xMm = Math.round(Math.min(palletL - len / 2, Math.max(len / 2, payload.xMm)) * 10) / 10
+    placement.yMm = Math.round(Math.min(palletW - wid / 2, Math.max(wid / 2, payload.yMm)) * 10) / 10
   } else {
     placement.xMm = payload.xMm
     placement.yMm = payload.yMm
@@ -742,6 +781,7 @@ function commandStateText(state: string): string {
         :inward-label-ids="geometryValidation.inwardLabelIds"
         :is-at-capacity="geometryValidation.isAtCapacity"
         :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
+        :pallet-dimensions="processBenchmark.pallet"
         @add-box="addBox"
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
@@ -770,6 +810,7 @@ function commandStateText(state: string): string {
         :current-evaluation="currentEvaluation"
         :validation-issues="validationIssues"
         :geometry-validation="geometryValidation"
+        :pallet-dimensions="processBenchmark.pallet"
         :layout-candidates="layoutCandidates"
         :draft-gate="draftGate"
         :revision-gate="revisionGate"
