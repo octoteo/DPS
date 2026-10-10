@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import type { LayerPattern, RecipeSaveDraftPayload } from '@/contracts/domain'
+import { getBoxLabelWorldDirection } from '../geometry-rules'
 
 export interface VisualPlacement {
   placementId: string
@@ -34,6 +35,7 @@ const props = defineProps<{
   palletDimensions?: { length: number; width: number }
   outOfBoundsIds?: Set<string>
   overlappingIds?: Set<string>
+  inwardLabelIds?: Set<string>
   isAtCapacity?: boolean
   maxBoxesPerLayer?: number
 }>()
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   'reorder-boxes': []
   'create-alternating-layer': []
   'auto-layout': []
+  'optimize-labels-outward': []
   'update:activePatternKey': [key: string]
   'select-placement': [id: string | null]
   'update-box-position': [payload: { placementId: string; xMm: number; yMm: number }]
@@ -205,6 +208,25 @@ function getRotationDegree(rotation: string): number {
   }
 }
 
+// 精确计算标签贴面高亮边在 SVG 中的起止坐标（依据旋转角与标签面的复合世界朝向）
+function getLabelHighlightLine(box: VisualPlacement): { x1: number; y1: number; x2: number; y2: number } {
+  const dir = getBoxLabelWorldDirection(box.rotation, box.labelFace)
+  if (dir === 'Up') {
+    // 托盘后沿 (+Y, SVG 上方边)
+    return { x1: box.x, y1: box.y, x2: box.x + box.width, y2: box.y }
+  }
+  if (dir === 'Left') {
+    // 托盘左沿 (-X, SVG 左侧边)
+    return { x1: box.x, y1: box.y, x2: box.x, y2: box.y + box.height }
+  }
+  if (dir === 'Right') {
+    // 托盘右沿 (+X, SVG 右侧边)
+    return { x1: box.x + box.width, y1: box.y, x2: box.x + box.width, y2: box.y + box.height }
+  }
+  // 默认 Down: 托盘前沿 (-Y, SVG 下方边)
+  return { x1: box.x, y1: box.y + box.height, x2: box.x + box.width, y2: box.y + box.height }
+}
+
 // 键盘快捷键监听微调
 function handleKeyDown(event: KeyboardEvent): void {
   if (!props.editable || !selectedPlacement.value) return
@@ -325,6 +347,17 @@ function handleKeyDown(event: KeyboardEvent): void {
           @click="emit('auto-layout')"
         >
           智能自动布局
+        </IndustrialButton>
+
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || (activePattern?.placements.length ?? 0) === 0"
+          :disabled-reason="!editable ? '当前配方不可编辑。' : '当前层暂无纸箱。'"
+          title="自动将托盘外周纸箱的标签调整为正对托盘外侧"
+          @click="emit('optimize-labels-outward')"
+        >
+          🏷️ 一键标签朝外
         </IndustrialButton>
 
         <IndustrialButton
@@ -511,14 +544,14 @@ function handleKeyDown(event: KeyboardEvent): void {
             class="box-rect recipe-box"
           />
 
-          <!-- 标签朝向指示高亮边（橙色高亮边指示标签外贴面） -->
+          <!-- 标签朝向指示高亮边（根据复合世界朝向精确绘制在对应外侧边缘） -->
           <line
-            :x1="box.x"
-            :y1="box.y + box.height"
-            :x2="box.x + box.width"
-            :y2="box.y + box.height"
-            stroke="url(#labelEdgeHighlight)"
-            stroke-width="3.5"
+            :x1="getLabelHighlightLine(box).x1"
+            :y1="getLabelHighlightLine(box).y1"
+            :x2="getLabelHighlightLine(box).x2"
+            :y2="getLabelHighlightLine(box).y2"
+            :stroke="inwardLabelIds?.has(box.placementId) ? '#eab308' : 'url(#labelEdgeHighlight)'"
+            :stroke-width="inwardLabelIds?.has(box.placementId) ? 4.5 : 3.5"
             stroke-linecap="round"
           />
 
@@ -550,6 +583,21 @@ function handleKeyDown(event: KeyboardEvent): void {
               :y="box.y + 13"
               class="warning-badge-text"
             >!</text>
+          </g>
+
+          <!-- 标签朝内警示角标 -->
+          <g v-else-if="inwardLabelIds?.has(box.placementId)" class="inward-badge" title="外周纸箱标签未朝外">
+            <circle
+              :cx="box.x + box.width - 10"
+              :cy="box.y + 10"
+              r="7"
+              fill="#eab308"
+            />
+            <text
+              :x="box.x + box.width - 10"
+              :y="box.y + 13"
+              class="warning-badge-text"
+            >⤿</text>
           </g>
 
           <!-- 选中状态中心红准星瞄准线（RC3 原型特征） -->
@@ -605,6 +653,12 @@ function handleKeyDown(event: KeyboardEvent): void {
           <span class="spec-divider">|</span>
           <span class="spec-item danger-indicator">
             <b>⚠ {{ overlappingIds?.size ? `${overlappingIds.size}箱重叠干涉` : '' }}{{ (overlappingIds?.size && outOfBoundsIds?.size) ? ' · ' : '' }}{{ outOfBoundsIds?.size ? `${outOfBoundsIds.size}箱越界` : '' }}</b>
+          </span>
+        </template>
+        <template v-if="inwardLabelIds && inwardLabelIds.size > 0">
+          <span class="spec-divider">|</span>
+          <span class="spec-item warning-indicator">
+            <b>⚠ {{ inwardLabelIds.size }}箱标签未朝外</b>
           </span>
         </template>
       </div>
@@ -949,6 +1003,11 @@ function handleKeyDown(event: KeyboardEvent): void {
 
 .danger-indicator {
   color: #dc2626 !important;
+  font-weight: 700;
+}
+
+.warning-indicator {
+  color: #d97706 !important;
   font-weight: 700;
 }
 </style>

@@ -13,7 +13,11 @@ import type {
   RecipeVersion,
 } from '@/contracts/domain'
 import type { CommandGateDecision } from '@/security/command-gates'
-import type { GeometryValidationResult } from '../geometry-rules'
+import {
+  type GeometryValidationResult,
+  getBoxLabelWorldDirection,
+  type WorldLabelDirection,
+} from '../geometry-rules'
 
 const props = defineProps<{
   form: RecipeSaveDraftPayload
@@ -93,6 +97,24 @@ function formatEligibility(status: string | undefined): { label: string; tone: '
   return { label: '待服务端评估', tone: 'warning' }
 }
 
+// 派生选定箱位在整托坐标系下的实际标签朝向与合规状态
+const selectedBoxWorldDirection = computed(() => {
+  if (!selectedBox.value) return null
+  const dir = getBoxLabelWorldDirection(selectedBox.value.rotation, selectedBox.value.labelFace)
+  const dirMap: Record<WorldLabelDirection, string> = {
+    Down: '面向托盘前沿 (-Y)',
+    Up: '面向托盘后沿 (+Y)',
+    Left: '面向托盘左侧 (-X)',
+    Right: '面向托盘右侧 (+X)',
+  }
+  const isInwardWarn = props.geometryValidation?.inwardLabelIds.has(selectedBox.value.placementId) ?? false
+  return {
+    dir,
+    label: dirMap[dir],
+    isInwardWarn,
+  }
+})
+
 // 派生即时几何与物理防呆诊断警示列表（拖拽与编辑时毫秒级响应）
 const immediateGeometryWarnings = computed(() => {
   const g = props.geometryValidation
@@ -109,6 +131,9 @@ const immediateGeometryWarnings = computed(() => {
   }
   if (g.isWeightExceeded && g.totalWeightKg !== null) {
     list.push(`整托堆码总重（${Math.round(g.totalWeightKg * 10) / 10}kg）超过托盘额定安全载荷（1500kg）。`)
+  }
+  if (g.inwardLabelDescriptions && g.inwardLabelDescriptions.length > 0) {
+    list.push(`存在 ${g.inwardLabelDescriptions.length} 个外周箱位标签未朝外（${g.inwardLabelDescriptions.join('；')}）。`)
   }
   return list
 })
@@ -409,6 +434,13 @@ const immediateGeometryWarnings = computed(() => {
           </label>
         </div>
 
+        <div class="box-world-status-row" v-if="selectedBoxWorldDirection">
+          <span class="world-status-label">实际贴标朝向：</span>
+          <span class="world-status-val">{{ selectedBoxWorldDirection.label }}</span>
+          <span v-if="selectedBoxWorldDirection.isInwardWarn" class="world-tag-warn">⚠ 外周标签未朝外</span>
+          <span v-else class="world-tag-ok">✓ 标签朝向外周</span>
+        </div>
+
         <div class="box-seq-actions" v-if="editable">
           <span class="seq-label">抓取序号：#{{ selectedBox.sequence }}</span>
           <button
@@ -474,7 +506,7 @@ const immediateGeometryWarnings = computed(() => {
       <!-- 编辑态即时几何干涉与物理防呆诊断警示 -->
       <div v-if="immediateGeometryWarnings.length" class="geometry-warnings-list">
         <div v-for="(warn, idx) in immediateGeometryWarnings" :key="`geom-warn-${idx}`" class="issue-item blocking">
-          <span class="issue-tag">GEOM-BLOCK · 物理几何干涉阻断</span>
+          <span class="issue-tag">GEOM-BLOCK · 物理几何与工艺防呆阻断</span>
           <span class="issue-msg">{{ warn }}</span>
         </div>
       </div>
@@ -502,6 +534,10 @@ const immediateGeometryWarnings = computed(() => {
       <div v-else-if="dirty && immediateGeometryWarnings.length === 0 && (activePattern?.placements.length ?? 0) > 0" class="geometry-pass-status">
         <div class="check-row">
           <span>✓ 托盘边界（零外悬）与箱间零重叠校验</span>
+          <b>即时通过</b>
+        </div>
+        <div class="check-row">
+          <span>✓ 外周纸箱标签朝外工艺校验</span>
           <b>即时通过</b>
         </div>
       </div>
@@ -829,6 +865,49 @@ const immediateGeometryWarnings = computed(() => {
   border: 1px solid var(--dps-border);
   border-radius: 3px;
   font-size: 11px;
+}
+
+.box-world-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--dps-surface);
+  border-radius: 3px;
+  border: 1px solid #e2e8f0;
+  font-size: 10px;
+}
+
+.world-status-label {
+  color: var(--dps-muted);
+}
+
+.world-status-val {
+  font-weight: 600;
+  color: var(--dps-text);
+  font-family: var(--dps-font-mono, monospace);
+}
+
+.world-tag-warn {
+  margin-left: auto;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  background: #fef2f2;
+  color: #dc2626;
+  border-radius: 3px;
+  border: 1px solid #fecaca;
+}
+
+.world-tag-ok {
+  margin-left: auto;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  background: #f0fdf4;
+  color: #16a34a;
+  border-radius: 3px;
+  border: 1px solid #bbf7d0;
 }
 
 .box-seq-actions {

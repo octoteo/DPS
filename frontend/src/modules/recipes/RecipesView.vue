@@ -21,6 +21,7 @@ import PalletPatternCanvas, { type VisualPlacement } from './components/PalletPa
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
 import {
   findNextAvailablePosition,
+  optimizeLabelsOutward,
   validateLayerGeometry,
 } from './geometry-rules'
 
@@ -418,6 +419,14 @@ function createAlternatingLayer(): void {
   activePatternKey.value = 'ALTERNATE'
 }
 
+function handleOptimizeLabelsOutward(): void {
+  if (!editable.value) return
+  const pattern = activePattern.value
+  const dimensions = packagingDimensions.value
+  if (!pattern || !dimensions || pattern.placements.length === 0) return
+  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions)
+}
+
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
   const pattern = activePattern.value
   const placement = pattern?.placements.find((item) => item.placementId === payload.placementId)
@@ -730,6 +739,7 @@ function commandStateText(state: string): string {
         :packaging-dimensions="packagingDimensions"
         :out-of-bounds-ids="geometryValidation.outOfBoundsIds"
         :overlapping-ids="geometryValidation.overlappingIds"
+        :inward-label-ids="geometryValidation.inwardLabelIds"
         :is-at-capacity="geometryValidation.isAtCapacity"
         :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
         @add-box="addBox"
@@ -739,6 +749,7 @@ function commandStateText(state: string): string {
         @reorder-boxes="reorderBoxes"
         @create-alternating-layer="createAlternatingLayer"
         @auto-layout="autoLayout"
+        @optimize-labels-outward="handleOptimizeLabelsOutward"
         @select-placement="selectedPlacementId = $event"
         @update-box-position="updateBoxPosition"
         @update-layer-count="updateLayerCount"

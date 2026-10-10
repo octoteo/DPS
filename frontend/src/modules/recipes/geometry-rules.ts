@@ -43,6 +43,10 @@ export interface GeometryValidationResult {
   overlappingIds: Set<string>
   // 重叠对描述 (例如 ["#1 与 #2 重叠"])
   overlapDescriptions: string[]
+  // 外周但标签未朝外的箱位 ID 集合
+  inwardLabelIds: Set<string>
+  // 标签未朝外描述列表
+  inwardLabelDescriptions: string[]
   // 单层最大理论容纳箱数
   maxBoxesPerLayer: number
   // 是否达到单层物理容量上限
@@ -93,6 +97,160 @@ export function calculateBoxFootprint(
   }
 }
 
+export type WorldLabelDirection = 'Down' | 'Up' | 'Left' | 'Right'
+
+/**
+ * 计算纸箱在世界托盘坐标系下的实际标签朝向
+ */
+export function getBoxLabelWorldDirection(
+  rotation: string,
+  labelFace: string,
+): WorldLabelDirection {
+  let baseAngle = 180 // Front 向下 (-Y)
+  if (labelFace === 'Back') baseAngle = 0 // Back 向上 (+Y)
+  else if (labelFace === 'Left') baseAngle = 270 // Left 向左 (-X)
+  else if (labelFace === 'Right') baseAngle = 90 // Right 向右 (+X)
+
+  let rotOffset = 0
+  if (rotation === 'Deg90') rotOffset = 90
+  else if (rotation === 'Deg180') rotOffset = 180
+  else if (rotation === 'Deg270') rotOffset = 270
+
+  const finalAngle = (baseAngle + rotOffset) % 360
+  if (finalAngle >= 315 || finalAngle < 45) return 'Up'
+  if (finalAngle >= 45 && finalAngle < 135) return 'Right'
+  if (finalAngle >= 135 && finalAngle < 225) return 'Down'
+  return 'Left'
+}
+
+/**
+ * 根据纸箱当前旋转角与期望的世界朝向，逆向推导纸箱所需要的 labelFace
+ */
+export function deriveLabelFaceForWorldDirection(
+  rotation: string,
+  desiredWorldDir: WorldLabelDirection,
+): 'Front' | 'Back' | 'Left' | 'Right' {
+  let targetAngle = 180
+  if (desiredWorldDir === 'Up') targetAngle = 0
+  else if (desiredWorldDir === 'Right') targetAngle = 90
+  else if (desiredWorldDir === 'Left') targetAngle = 270
+
+  let rotOffset = 0
+  if (rotation === 'Deg90') rotOffset = 90
+  else if (rotation === 'Deg180') rotOffset = 180
+  else if (rotation === 'Deg270') rotOffset = 270
+
+  const baseAngle = (targetAngle - rotOffset + 360) % 360
+  if (baseAngle >= 315 || baseAngle < 45) return 'Back'
+  if (baseAngle >= 45 && baseAngle < 135) return 'Right'
+  if (baseAngle >= 135 && baseAngle < 225) return 'Front'
+  return 'Left'
+}
+
+/**
+ * 判定纸箱在托盘承载面上的外周暴露方向列表
+ */
+export function getExposedPerimeterDirections(
+  box: BoxFootprint,
+  allFootprints: BoxFootprint[],
+  _pallet: PalletDimensions = DEFAULT_PALLET,
+): WorldLabelDirection[] {
+  const exposed: WorldLabelDirection[] = []
+
+  // 1. 下方 (-Y, Down) 是否暴露
+  let blockedDown = false
+  for (const other of allFootprints) {
+    if (other.placementId === box.placementId) continue
+    if (other.bottom < box.bottom && other.right > box.left + 1 && other.left < box.right - 1) {
+      blockedDown = true
+      break
+    }
+  }
+  if (!blockedDown) exposed.push('Down')
+
+  // 2. 上方 (+Y, Up) 是否暴露
+  let blockedUp = false
+  for (const other of allFootprints) {
+    if (other.placementId === box.placementId) continue
+    if (other.top > box.top && other.right > box.left + 1 && other.left < box.right - 1) {
+      blockedUp = true
+      break
+    }
+  }
+  if (!blockedUp) exposed.push('Up')
+
+  // 3. 左侧 (-X, Left) 是否暴露
+  let blockedLeft = false
+  for (const other of allFootprints) {
+    if (other.placementId === box.placementId) continue
+    if (other.left < box.left && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
+      blockedLeft = true
+      break
+    }
+  }
+  if (!blockedLeft) exposed.push('Left')
+
+  // 4. 右侧 (+X, Right) 是否暴露
+  let blockedRight = false
+  for (const other of allFootprints) {
+    if (other.placementId === box.placementId) continue
+    if (other.right > box.right && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
+      blockedRight = true
+      break
+    }
+  }
+  if (!blockedRight) exposed.push('Right')
+
+  return exposed
+}
+
+/**
+ * 一键将所有外周箱位优化为标签朝外
+ */
+export function optimizeLabelsOutward(
+  placements: BoxPlacement[],
+  boxDimensions: BoxDimensions,
+  pallet: PalletDimensions = DEFAULT_PALLET,
+): BoxPlacement[] {
+  const footprints = placements.map((p) => calculateBoxFootprint(p, boxDimensions))
+  return placements.map((p) => {
+    const fp = footprints.find((f) => f.placementId === p.placementId)
+    if (!fp) return p
+    const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
+    if (exposed.length === 0) return p // 内部箱位
+
+    // 当前朝向是否已经朝外
+    const currentWorldDir = getBoxLabelWorldDirection(p.rotation, p.labelFace)
+    if (exposed.includes(currentWorldDir)) return p
+
+    // 优先选择与托盘边界最近的外边缘方向
+    const distDown = fp.bottom
+    const distUp = pallet.width - fp.top
+    const distLeft = fp.left
+    const distRight = pallet.length - fp.right
+
+    let bestDir = exposed[0]!
+    let minDist = Infinity
+    for (const dir of exposed) {
+      let d = Infinity
+      if (dir === 'Down') d = distDown
+      else if (dir === 'Up') d = distUp
+      else if (dir === 'Left') d = distLeft
+      else if (dir === 'Right') d = distRight
+      if (d < minDist) {
+        minDist = d
+        bestDir = dir
+      }
+    }
+
+    const optimalLabelFace = deriveLabelFaceForWorldDirection(p.rotation, bestDir)
+    return {
+      ...p,
+      labelFace: optimalLabelFace,
+    }
+  })
+}
+
 /**
  * 判断两个包围盒是否相交重叠 (间隙小于 gapMm)
  */
@@ -139,6 +297,8 @@ export function validateLayerGeometry(
   const outOfBoundsIds = new Set<string>()
   const overlappingIds = new Set<string>()
   const overlapDescriptions: string[] = []
+  const inwardLabelIds = new Set<string>()
+  const inwardLabelDescriptions: string[] = []
 
   const maxBoxes = calculateMaxBoxesPerLayer(boxDimensions, pallet)
   const currentBoxesCount = pattern?.placements.length ?? 0
@@ -151,6 +311,8 @@ export function validateLayerGeometry(
       outOfBoundsIds,
       overlappingIds,
       overlapDescriptions,
+      inwardLabelIds,
+      inwardLabelDescriptions,
       maxBoxesPerLayer: maxBoxes,
       isAtCapacity,
       totalHeightMm: totalHeight,
@@ -190,7 +352,19 @@ export function validateLayerGeometry(
     }
   }
 
-  // 4. 总高与总重安全计算
+  // 4. 检查外周纸箱标签朝向是否朝外 (Label-Outward Facing Rule)
+  for (const fp of footprints) {
+    const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
+    if (exposed.length === 0) continue // 内部箱位豁免
+
+    const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
+    if (!exposed.includes(worldDir)) {
+      inwardLabelIds.add(fp.placementId)
+      inwardLabelDescriptions.push(`箱位 #${fp.sequence} 处于托盘外周，但标签未朝外（朝向了垛内接触面）`)
+    }
+  }
+
+  // 5. 总高与总重安全计算
   const boxHeight = boxDimensions.height ?? 0
   const totalHeightMm = boxHeight * layerCount
   const isHeightExceeded = totalHeightMm > MAX_SAFE_STACK_HEIGHT_MM
@@ -204,6 +378,8 @@ export function validateLayerGeometry(
     outOfBoundsIds,
     overlappingIds,
     overlapDescriptions,
+    inwardLabelIds,
+    inwardLabelDescriptions,
     maxBoxesPerLayer: maxBoxes,
     isAtCapacity,
     totalHeightMm,

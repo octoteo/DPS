@@ -280,7 +280,7 @@ describe('RecipesView', () => {
 
     // 1. 验证即时碰撞干涉告警：两个纸箱同在 (500, 400) 发生干涉重叠
     expect(wrapper.findAll('.box-render-item.is-overlapping')).toHaveLength(2)
-    expect(wrapper.text()).toContain('GEOM-BLOCK · 物理几何干涉阻断')
+    expect(wrapper.text()).toContain('GEOM-BLOCK · 物理几何与工艺防呆阻断')
     expect(wrapper.text()).toContain('发生物理干涉与重叠碰撞')
 
     // 2. 验证单层物理容量上限防呆：达到上限时添加按钮被禁用
@@ -296,6 +296,78 @@ describe('RecipesView', () => {
     // 纸箱长 1000mm，中心坐标最大只能为 1400 - 500 = 900
     const placementObj = wrapper.vm as unknown as { activePattern?: { placements: Array<{ xMm: number; yMm: number }> } }
     expect(placementObj.activePattern?.placements[0]?.xMm).toBe(900)
+  })
+
+  it('diagnoses inward-facing perimeter carton labels and supports one-click outward optimization', async () => {
+    // 构造两个紧邻纸箱：箱1在前沿(Y=100)，箱2紧挨在箱1后方(Y=200)
+    // 箱2下方被箱1阻挡，但箱2的 labelFace 为 Front (面向下方贴合面)，构成典型的内向贴标违规
+    const cartonWithInwardLabel = recipe()
+    cartonWithInwardLabel.lifecycle = 'Draft'
+    cartonWithInwardLabel.patterns[0]!.placements = [
+      {
+        placementId: 'p-1',
+        sequence: 1,
+        xMm: 700,
+        yMm: 100,
+        rotation: 'Deg0',
+        labelFace: 'Front', // 朝向下边缘外周，合规
+      },
+      {
+        placementId: 'p-2',
+        sequence: 2,
+        xMm: 700,
+        yMm: 200,
+        rotation: 'Deg0',
+        labelFace: 'Front', // 朝向箱1内部接触面，违规！
+      },
+    ]
+
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(cartonWithInwardLabel),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 验证画布上渲染标签朝内警示角标与状态栏警示
+    expect(wrapper.find('.inward-badge').exists()).toBe(true)
+    expect(wrapper.text()).toContain('1箱标签未朝外')
+
+    // 2. 验证右侧检视面板出现 GEOM-BLOCK 阻断与诊断提示
+    expect(wrapper.text()).toContain('外周箱位标签未朝外')
+
+    // 3. 选中箱位 #2，验证世界贴标朝向与未朝外警告
+    const placementItems = wrapper.findAll('.placement-list > div')
+    expect(placementItems.length).toBe(2)
+    await placementItems[1]!.trigger('click')
+    expect(wrapper.text()).toContain('面向托盘前沿 (-Y)')
+    expect(wrapper.text()).toContain('外周标签未朝外')
+
+    // 4. 点击画布顶部工具栏的“🏷️ 一键标签朝外”按钮
+    const optimizeBtn = wrapper.findAll('button').find((btn) => btn.text().includes('一键标签朝外'))
+    expect(optimizeBtn).toBeDefined()
+    await optimizeBtn?.trigger('click')
+    await flushPromises()
+
+    // 5. 优化后，所有箱位标签均调整为朝向外周，角标消失，校验即时通过
+    expect(wrapper.find('.inward-badge').exists()).toBe(false)
+    expect(wrapper.text()).toContain('外周纸箱标签朝外工艺校验')
+    expect(wrapper.text()).toContain('即时通过')
   })
 })
 
