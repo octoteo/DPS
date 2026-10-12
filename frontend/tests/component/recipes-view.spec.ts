@@ -299,7 +299,7 @@ describe('RecipesView', () => {
   })
 
   it('diagnoses inward-facing perimeter carton labels and supports one-click outward optimization', async () => {
-    // 构造两个紧邻纸箱：箱1在前沿(Y=100)，箱2紧挨在箱1后方(Y=200)
+    // 构造两个紧邻纸箱：箱1在前沿(Y=1100)，箱2紧挨在箱1后方(Y=1000)
     // 箱2下方被箱1阻挡，但箱2的 labelFace 为 Front (面向下方贴合面)，构成典型的内向贴标违规
     const cartonWithInwardLabel = recipe()
     cartonWithInwardLabel.lifecycle = 'Draft'
@@ -308,7 +308,7 @@ describe('RecipesView', () => {
         placementId: 'p-1',
         sequence: 1,
         xMm: 700,
-        yMm: 100,
+        yMm: 1100,
         rotation: 'Deg0',
         labelFace: 'Front', // 朝向下边缘外周，合规
       },
@@ -316,9 +316,9 @@ describe('RecipesView', () => {
         placementId: 'p-2',
         sequence: 2,
         xMm: 700,
-        yMm: 200,
+        yMm: 1000,
         rotation: 'Deg0',
-        labelFace: 'Front', // 朝向箱1内部接触面，违规！
+        labelFace: 'Front', // 朝向下方箱1内部接触面，违规！
       },
     ]
 

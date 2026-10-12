@@ -576,15 +576,6 @@ function handleKeyDown(event: KeyboardEvent): void {
           <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0, 0)</text>
         </g>
 
-        <!-- 标签图例指示 -->
-        <g class="canvas-legend-group" :transform="`translate(${PALLET_ORIGIN_X + PALLET_RENDER_WIDTH - 150}, ${PALLET_ORIGIN_Y + 12})`">
-          <rect width="142" height="26" rx="4" fill="#ffffff" stroke="#cbd5e1" opacity="0.95" />
-          <rect x="8" y="7" width="18" height="11" rx="1.5" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
-          <line x1="12" y1="9" x2="12" y2="16" stroke="#0f172a" stroke-width="0.8" />
-          <line x1="16" y1="9" x2="16" y2="16" stroke="#0f172a" stroke-width="1.2" />
-          <line x1="20" y1="9" x2="20" y2="16" stroke="#0f172a" stroke-width="0.8" />
-          <text x="32" y="19" class="legend-text">条码标签贴面指示</text>
-        </g>
 
         <!-- 空状态提示（未配置包装物料时展示友好引导） -->
         <g v-if="!hasPackagingMaterial" class="empty-guide-group">
@@ -801,6 +792,17 @@ function handleKeyDown(event: KeyboardEvent): void {
         </template>
       </div>
       <div class="rail-right">
+        <div class="canvas-legend-rail" title="条码标签与外周状态指示">
+          <span class="legend-chip">
+            <span class="legend-sticker-mini"></span>
+            <span>条码贴标面</span>
+          </span>
+          <span class="legend-chip warning" title="外周纸箱标签未朝外（立体库读码盲区）">
+            <span class="legend-inward-mini">⤿</span>
+            <span>未朝外警示</span>
+          </span>
+        </div>
+        <span class="spec-divider">|</span>
         <span class="key-tip">快捷键：R 旋转 · Del 删除 · 方向键微调 · Shift 加速</span>
         <span class="coord-mode-tag">托盘机械基准</span>
       </div>
@@ -1122,16 +1124,70 @@ function handleKeyDown(event: KeyboardEvent): void {
   accent-color: var(--dps-primary);
 }
 
-.canvas-legend-group {
-  pointer-events: none;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.08));
+/* 状态栏工程图例 */
+.canvas-legend-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.legend-text {
-  font-size: 10px;
-  font-weight: 700;
-  fill: #334155;
-  dominant-baseline: central;
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dps-text-secondary, #475569);
+  background: var(--dps-surface-3, #f1f5f9);
+  border: 1px solid var(--dps-border);
+  padding: 1px 7px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.legend-sticker-mini {
+  display: inline-block;
+  width: 12px;
+  height: 7px;
+  background: #ffffff;
+  border: 1px solid #0284c7;
+  border-radius: 1px;
+  position: relative;
+}
+
+.legend-sticker-mini::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  bottom: 1px;
+  width: 4px;
+  background: repeating-linear-gradient(
+    90deg,
+    #0f172a,
+    #0f172a 1px,
+    transparent 1px,
+    transparent 2px
+  );
+}
+
+.legend-chip.warning {
+  color: #b45309;
+  background: #fefce8;
+  border-color: #fde047;
+}
+
+.legend-inward-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  background: #eab308;
+  color: #ffffff;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
 }
 
 /* 底部状态条 */

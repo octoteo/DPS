@@ -172,6 +172,11 @@ export function deriveLabelFaceForWorldDirection(
 
 /**
  * 判定纸箱在托盘承载面上的外周暴露方向列表
+ * 托盘坐标系物理几何映射：
+ * - 托盘后沿 (屏幕上方): Y 较小 (靠近 Y=0), 对应世界方向 'Up'
+ * - 托盘前沿 (屏幕下方): Y 较大 (靠近 Y=palletWidth), 对应世界方向 'Down'
+ * - 托盘左沿 (屏幕左侧): X 较小 (靠近 X=0), 对应世界方向 'Left'
+ * - 托盘右沿 (屏幕右侧): X 较大 (靠近 X=palletLength), 对应世界方向 'Right'
  */
 export function getExposedPerimeterDirections(
   box: BoxFootprint,
@@ -180,44 +185,46 @@ export function getExposedPerimeterDirections(
 ): WorldLabelDirection[] {
   const exposed: WorldLabelDirection[] = []
 
-  // 1. 下方 (-Y, Down) 是否暴露
-  let blockedDown = false
-  for (const other of allFootprints) {
-    if (other.placementId === box.placementId) continue
-    if (other.bottom < box.bottom && other.right > box.left + 1 && other.left < box.right - 1) {
-      blockedDown = true
-      break
-    }
-  }
-  if (!blockedDown) exposed.push('Down')
-
-  // 2. 上方 (+Y, Up) 是否暴露
+  // 1. 上方 (SVG 顶部 / 托盘后沿, -Y, Up) 是否暴露 (检查是否有邻箱在 box 的上方遮挡)
   let blockedUp = false
   for (const other of allFootprints) {
     if (other.placementId === box.placementId) continue
-    if (other.top > box.top && other.right > box.left + 1 && other.left < box.right - 1) {
+    // 若 other 的下边缘位于 box 的上边缘上方或齐平，且 X 轴存在重叠投影
+    if (other.top <= box.bottom + 1 && other.bottom < box.bottom && other.right > box.left + 1 && other.left < box.right - 1) {
       blockedUp = true
       break
     }
   }
   if (!blockedUp) exposed.push('Up')
 
-  // 3. 左侧 (-X, Left) 是否暴露
+  // 2. 下方 (SVG 底部 / 托盘前沿, +Y, Down) 是否暴露 (检查是否有邻箱在 box 的下方遮挡)
+  let blockedDown = false
+  for (const other of allFootprints) {
+    if (other.placementId === box.placementId) continue
+    // 若 other 的上边缘位于 box 的下边缘下方或齐平，且 X 轴存在重叠投影
+    if (other.bottom >= box.top - 1 && other.top > box.top && other.right > box.left + 1 && other.left < box.right - 1) {
+      blockedDown = true
+      break
+    }
+  }
+  if (!blockedDown) exposed.push('Down')
+
+  // 3. 左侧 (SVG 左侧 / 托盘左沿, -X, Left) 是否暴露 (检查是否有邻箱在 box 的左侧遮挡)
   let blockedLeft = false
   for (const other of allFootprints) {
     if (other.placementId === box.placementId) continue
-    if (other.left < box.left && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
+    if (other.right <= box.left + 1 && other.left < box.left && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
       blockedLeft = true
       break
     }
   }
   if (!blockedLeft) exposed.push('Left')
 
-  // 4. 右侧 (+X, Right) 是否暴露
+  // 4. 右侧 (SVG 右侧 / 托盘右沿, +X, Right) 是否暴露 (检查是否有邻箱在 box 的右侧遮挡)
   let blockedRight = false
   for (const other of allFootprints) {
     if (other.placementId === box.placementId) continue
-    if (other.right > box.right && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
+    if (other.left >= box.right - 1 && other.right > box.right && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
       blockedRight = true
       break
     }
@@ -247,10 +254,10 @@ export function optimizeLabelsOutward(
     if (exposed.includes(currentWorldDir)) return p
 
     // 优先选择与托盘边界最近的外边缘方向
-    const distDown = fp.bottom
-    const distUp = pallet.width - fp.top
-    const distLeft = fp.left
-    const distRight = pallet.length - fp.right
+    const distUp = fp.bottom // 距离托盘上沿 (Y=0) 的距离
+    const distDown = pallet.width - fp.top // 距离托盘下沿 (Y=pallet.width) 的距离
+    const distLeft = fp.left // 距离托盘左沿 (X=0) 的距离
+    const distRight = pallet.length - fp.right // 距离托盘右沿 (X=pallet.length) 的距离
 
     let bestDir = exposed[0]!
     let minDist = Infinity
