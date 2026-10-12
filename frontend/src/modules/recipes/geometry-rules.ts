@@ -519,3 +519,32 @@ export function findNextAvailablePosition(
 
   return null
 }
+
+/**
+ * 将整层纸箱包围盒对称居中平移对齐至托盘几何中心
+ * 遵循工业码垛重心居中与防侧翻第一性原理
+ */
+export function centerPatternPlacements(
+  placements: BoxPlacement[],
+  dimensions: BoxDimensions | null,
+  pallet: PalletDimensions = DEFAULT_PALLET,
+): BoxPlacement[] {
+  if (!placements || placements.length === 0 || !dimensions) return placements ?? []
+
+  const footprints = placements.map((p) => calculateBoxFootprint(p, dimensions))
+  const minX = Math.min(...footprints.map((f) => f.left))
+  const maxX = Math.max(...footprints.map((f) => f.right))
+  const minY = Math.min(...footprints.map((f) => f.bottom))
+  const maxY = Math.max(...footprints.map((f) => f.top))
+
+  const spanX = maxX - minX
+  const spanY = maxY - minY
+  const offsetX = (pallet.length - spanX) / 2 - minX
+  const offsetY = (pallet.width - spanY) / 2 - minY
+
+  return placements.map((p) => ({
+    ...p,
+    xMm: Math.round((p.xMm + offsetX) * 10) / 10,
+    yMm: Math.round((p.yMm + offsetY) * 10) / 10,
+  }))
+}

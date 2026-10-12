@@ -45,6 +45,7 @@ const emit = defineEmits<{
   'remove-box': [id: string]
   'rotate-selected': []
   'align-selected': [mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom']
+  'center-pattern': []
   'reorder-boxes': []
   'create-alternating-layer': []
   'auto-layout': []
@@ -57,6 +58,9 @@ const emit = defineEmits<{
 
 // 网格吸附步长（毫米）
 const snapGridMm = ref<number>(10)
+
+// 是否在 2D 布局箱体上展示长宽高尺寸
+const showDimensions = ref<boolean>(true)
 
 // 标称托盘规格（默认 1400×1200mm）
 const nominalPallet = computed(() => ({
@@ -208,6 +212,60 @@ function getRotationDegree(rotation: string): number {
   }
 }
 
+// 计算标签在纸箱外缘的物理贴纸 (Barcode Sticker) 几何信息
+function getLabelSticker(box: VisualPlacement): {
+  dir: 'Down' | 'Up' | 'Left' | 'Right'
+  x: number
+  y: number
+  width: number
+  height: number
+  isVertical: boolean
+} {
+  const dir = getBoxLabelWorldDirection(box.rotation, box.labelFace)
+  const stickerLen = Math.min(26, Math.max(16, (box.width || 40) * 0.45))
+  const stickerThick = 7
+
+  if (dir === 'Up') {
+    return {
+      dir,
+      x: box.x + box.width / 2 - stickerLen / 2,
+      y: box.y - stickerThick / 2,
+      width: stickerLen,
+      height: stickerThick,
+      isVertical: false,
+    }
+  }
+  if (dir === 'Left') {
+    return {
+      dir,
+      x: box.x - stickerThick / 2,
+      y: box.y + box.height / 2 - stickerLen / 2,
+      width: stickerThick,
+      height: stickerLen,
+      isVertical: true,
+    }
+  }
+  if (dir === 'Right') {
+    return {
+      dir,
+      x: box.x + box.width - stickerThick / 2,
+      y: box.y + box.height / 2 - stickerLen / 2,
+      width: stickerThick,
+      height: stickerLen,
+      isVertical: true,
+    }
+  }
+  // 默认 Down
+  return {
+    dir: 'Down',
+    x: box.x + box.width / 2 - stickerLen / 2,
+    y: box.y + box.height - stickerThick / 2,
+    width: stickerLen,
+    height: stickerThick,
+    isVertical: false,
+  }
+}
+
 // 精确计算标签贴面高亮边在 SVG 中的起止坐标（依据旋转角与标签面的复合世界朝向）
 function getLabelHighlightLine(box: VisualPlacement): { x1: number; y1: number; x2: number; y2: number } {
   const dir = getBoxLabelWorldDirection(box.rotation, box.labelFace)
@@ -306,6 +364,15 @@ function handleKeyDown(event: KeyboardEvent): void {
         <!-- 对齐与居中工具 -->
         <button
           type="button"
+          class="tool-btn highlight-btn"
+          title="将整层纸箱图案整体对称平移居中至托盘中心（重心居中，符合工业安全规范）"
+          :disabled="!editable || (activePattern?.placements.length ?? 0) === 0"
+          @click="emit('center-pattern')"
+        >
+          📐 整层居中
+        </button>
+        <button
+          type="button"
           class="tool-btn"
           title="水平居中对齐"
           :disabled="!editable || !selectedPlacementId"
@@ -335,6 +402,14 @@ function handleKeyDown(event: KeyboardEvent): void {
             <option :value="20">20mm</option>
             <option :value="50">50mm</option>
           </select>
+        </label>
+
+        <div class="toolbar-divider" />
+
+        <!-- 显示长宽高尺寸开关 -->
+        <label class="toggle-label" title="在每个箱体上显示长宽高物理尺寸">
+          <input type="checkbox" v-model="showDimensions" />
+          <span>显示尺寸</span>
         </label>
       </div>
 
@@ -435,8 +510,8 @@ function handleKeyDown(event: KeyboardEvent): void {
           </pattern>
           <!-- 纸箱标签外侧高亮渐变 -->
           <linearGradient id="labelEdgeHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#f59e0b" />
-            <stop offset="100%" stop-color="#d97706" />
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#0284c7" />
           </linearGradient>
         </defs>
 
@@ -501,6 +576,16 @@ function handleKeyDown(event: KeyboardEvent): void {
           <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0, 0)</text>
         </g>
 
+        <!-- 标签图例指示 -->
+        <g class="canvas-legend-group" :transform="`translate(${PALLET_ORIGIN_X + PALLET_RENDER_WIDTH - 150}, ${PALLET_ORIGIN_Y + 12})`">
+          <rect width="142" height="26" rx="4" fill="#ffffff" stroke="#cbd5e1" opacity="0.95" />
+          <rect x="8" y="7" width="18" height="11" rx="1.5" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
+          <line x1="12" y1="9" x2="12" y2="16" stroke="#0f172a" stroke-width="0.8" />
+          <line x1="16" y1="9" x2="16" y2="16" stroke="#0f172a" stroke-width="1.2" />
+          <line x1="20" y1="9" x2="20" y2="16" stroke="#0f172a" stroke-width="0.8" />
+          <text x="32" y="19" class="legend-text">条码标签贴面指示</text>
+        </g>
+
         <!-- 空状态提示（未配置包装物料时展示友好引导） -->
         <g v-if="!hasPackagingMaterial" class="empty-guide-group">
           <rect
@@ -534,6 +619,9 @@ function handleKeyDown(event: KeyboardEvent): void {
           }"
           @pointerdown="beginDrag($event, box.placementId)"
         >
+          <!-- 悬浮完整信息提示 -->
+          <title>箱位 B{{ String(box.sequence).padStart(2, '0') }} | 抓取序 #{{ box.sequence }} | 尺寸: {{ packagingDimensions?.length }}×{{ packagingDimensions?.width }}×{{ packagingDimensions?.height ?? '—' }} mm | 坐标: ({{ box.xMm }}, {{ box.yMm }}) mm | 旋转: R{{ getRotationDegree(box.rotation) }}° | 标签面: {{ box.labelFace }}</title>
+
           <!-- 箱体矩形底图 -->
           <rect
             :x="box.x"
@@ -544,25 +632,75 @@ function handleKeyDown(event: KeyboardEvent): void {
             class="box-rect recipe-box"
           />
 
-          <!-- 标签朝向指示高亮边（根据复合世界朝向精确绘制在对应外侧边缘） -->
+          <!-- 标签朝向指示高亮边（醒目发光边线） -->
           <line
             :x1="getLabelHighlightLine(box).x1"
             :y1="getLabelHighlightLine(box).y1"
             :x2="getLabelHighlightLine(box).x2"
             :y2="getLabelHighlightLine(box).y2"
-            :stroke="inwardLabelIds?.has(box.placementId) ? '#eab308' : 'url(#labelEdgeHighlight)'"
-            :stroke-width="inwardLabelIds?.has(box.placementId) ? 4.5 : 3.5"
+            :stroke="inwardLabelIds?.has(box.placementId) ? '#eab308' : '#0284c7'"
+            :stroke-width="inwardLabelIds?.has(box.placementId) ? 5 : 4"
             stroke-linecap="round"
           />
 
-          <!-- 箱体中心标注：代号与箭头 -->
-          <text :x="box.x + box.width / 2" :y="box.y + box.height / 2 - 8" class="box-name-text">
+          <!-- 物理条码贴纸 (Barcode Sticker) 逼真标识 -->
+          <g class="box-label-sticker-group" :class="{ 'is-inward': inwardLabelIds?.has(box.placementId) }">
+            <rect
+              :x="getLabelSticker(box).x"
+              :y="getLabelSticker(box).y"
+              :width="getLabelSticker(box).width"
+              :height="getLabelSticker(box).height"
+              rx="1.5"
+              :fill="inwardLabelIds?.has(box.placementId) ? '#fef08a' : '#ffffff'"
+              :stroke="inwardLabelIds?.has(box.placementId) ? '#ca8a04' : '#0284c7'"
+              stroke-width="1.2"
+            />
+            <template v-if="!getLabelSticker(box).isVertical">
+              <line :x1="getLabelSticker(box).x + 4" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 4" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
+              <line :x1="getLabelSticker(box).x + 8" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 8" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="1.4" />
+              <line :x1="getLabelSticker(box).x + 13" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 13" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
+              <line :x1="getLabelSticker(box).x + 17" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 17" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="1.4" />
+              <line :x1="getLabelSticker(box).x + 21" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 21" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
+            </template>
+            <template v-else>
+              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 4" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 4" stroke="#0f172a" stroke-width="0.9" />
+              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 8" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 8" stroke="#0f172a" stroke-width="1.4" />
+              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 13" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 13" stroke="#0f172a" stroke-width="0.9" />
+              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 17" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 17" stroke="#0f172a" stroke-width="1.4" />
+              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 21" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 21" stroke="#0f172a" stroke-width="0.9" />
+            </template>
+          </g>
+
+          <!-- 箱体中心标注：代号 -->
+          <text
+            :x="box.x + box.width / 2"
+            :y="box.y + box.height / 2 - (showDimensions && packagingDimensions && box.height >= 34 ? 12 : 8)"
+            class="box-name-text"
+          >
             B{{ String(box.sequence).padStart(2, '0') }}
           </text>
 
           <!-- 标签朝向动态指示箭头 (↑ / → / ↓ / ←) -->
-          <text :x="box.x + box.width / 2" :y="box.y + box.height / 2 + 8" class="box-arrow-text">
+          <text
+            :x="box.x + box.width / 2"
+            :y="box.y + box.height / 2 + (showDimensions && packagingDimensions && box.height >= 34 ? 0 : 8)"
+            class="box-arrow-text"
+          >
             {{ getLabelArrow(box.rotation, box.labelFace) }}
+          </text>
+
+          <!-- 箱体长宽高尺寸显示 (根据设置与空间自适应) -->
+          <text
+            v-if="showDimensions && packagingDimensions && box.width >= 35 && box.height >= 26"
+            :x="box.x + box.width / 2"
+            :y="box.y + box.height / 2 + (box.height >= 44 ? 12 : 10)"
+            class="box-dim-text"
+          >
+            {{ packagingDimensions.length }}×{{ packagingDimensions.width }}<tspan
+              v-if="packagingDimensions.height && box.height >= 48"
+              :x="box.x + box.width / 2"
+              dy="10"
+            >H{{ packagingDimensions.height }}</tspan>
           </text>
 
           <!-- 箱体角标：抓取序号与旋转角度 (如 #1 · R0°) -->
@@ -936,6 +1074,64 @@ function handleKeyDown(event: KeyboardEvent): void {
   font-weight: 600;
   fill: #78350f;
   pointer-events: none;
+}
+
+.box-dim-text {
+  font-size: 10px;
+  font-weight: 750;
+  fill: #592506;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-family: var(--dps-font-mono, monospace);
+  pointer-events: none;
+}
+
+.box-label-sticker-group {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+}
+
+.box-label-sticker-group.is-inward rect {
+  filter: drop-shadow(0 0 4px #eab308);
+}
+
+.highlight-btn {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+  font-weight: 600 !important;
+}
+
+.highlight-btn:hover:not(:disabled) {
+  background: #dbeafe !important;
+  border-color: #60a5fa !important;
+}
+
+.toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dps-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-label input[type='checkbox'] {
+  cursor: pointer;
+  accent-color: var(--dps-primary);
+}
+
+.canvas-legend-group {
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.08));
+}
+
+.legend-text {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #334155;
+  dominant-baseline: central;
 }
 
 /* 底部状态条 */

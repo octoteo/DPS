@@ -20,6 +20,7 @@ import RecipeLibrarySidebar from './components/RecipeLibrarySidebar.vue'
 import PalletPatternCanvas, { type VisualPlacement } from './components/PalletPatternCanvas.vue'
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
 import {
+  centerPatternPlacements,
   findNextAvailablePosition,
   optimizeLabelsOutward,
   validateLayerGeometry,
@@ -41,6 +42,11 @@ const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
 const publishConfirmOpen = ref(false)
 const templateModalOpen = ref(false)
+const templateCategory = ref<'all' | 'baseline' | 'example'>('all')
+const filteredTemplates = computed(() => {
+  if (templateCategory.value === 'all') return RECIPE_TEMPLATES
+  return RECIPE_TEMPLATES.filter((tpl) => tpl.category === templateCategory.value)
+})
 const activePatternKey = ref('PRIMARY')
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
 const selectedPlacementId = ref<string | null>(null)
@@ -482,6 +488,19 @@ function handleOptimizeLabelsOutward(): void {
   pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, processBenchmark.value.pallet)
 }
 
+function handleCenterPattern(): void {
+  if (!editable.value) return
+  const pattern = activePattern.value
+  const dimensions = packagingDimensions.value
+  if (!pattern || !dimensions || pattern.placements.length === 0) return
+  pattern.placements = centerPatternPlacements(
+    pattern.placements,
+    dimensions,
+    processBenchmark.value.pallet,
+  )
+  dirty.value = true
+}
+
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
   const pattern = activePattern.value
   const placement = pattern?.placements.find((item) => item.placementId === payload.placementId)
@@ -810,6 +829,7 @@ function commandStateText(state: string): string {
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
         @align-selected="handleAlignSelected"
+        @center-pattern="handleCenterPattern"
         @reorder-boxes="reorderBoxes"
         @create-alternating-layer="createAlternatingLayer"
         @auto-layout="autoLayout"
@@ -877,7 +897,7 @@ function commandStateText(state: string): string {
         <div class="template-dialog-header">
           <div>
             <h2 id="template-dialog-title" class="template-dialog-title">📋 码垛配方预设模板库</h2>
-            <p class="template-dialog-sub">基于纸箱示例范围与标准托盘（1200×1000mm）预置典型工业码垛图样与参数</p>
+            <p class="template-dialog-sub">涵盖客户已确认生产包装规格 A～L 生产基线及典型工业结构，支持一键载入工作区二次创作</p>
           </div>
           <button
             type="button"
@@ -889,9 +909,37 @@ function commandStateText(state: string): string {
           </button>
         </div>
 
+        <!-- 模板分类过滤栏 -->
+        <div class="template-filter-bar">
+          <button
+            type="button"
+            class="filter-pill"
+            :class="{ active: templateCategory === 'all' }"
+            @click="templateCategory = 'all'"
+          >
+            全部模板 ({{ RECIPE_TEMPLATES.length }})
+          </button>
+          <button
+            type="button"
+            class="filter-pill"
+            :class="{ active: templateCategory === 'baseline' }"
+            @click="templateCategory = 'baseline'"
+          >
+            ⭐ 生产包装规格基线 A～L (12)
+          </button>
+          <button
+            type="button"
+            class="filter-pill"
+            :class="{ active: templateCategory === 'example' }"
+            @click="templateCategory = 'example'"
+          >
+            📦 经典结构示例 (4)
+          </button>
+        </div>
+
         <div class="template-cards-grid">
           <div
-            v-for="tpl in RECIPE_TEMPLATES"
+            v-for="tpl in filteredTemplates"
             :key="tpl.id"
             class="template-card"
           >
@@ -1045,10 +1093,43 @@ function commandStateText(state: string): string {
   background: rgba(255, 255, 255, 0.08);
 }
 
+.template-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px 12px;
+  border-bottom: 1px solid var(--dps-border);
+}
+
+.filter-pill {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--dps-border);
+  border-radius: 20px;
+  background: var(--dps-surface);
+  color: var(--dps-text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-pill:hover {
+  background: var(--dps-surface-subtle);
+  border-color: #94a3b8;
+  color: var(--dps-text);
+}
+
+.filter-pill.active {
+  background: rgba(43, 114, 186, 0.18);
+  border-color: var(--dps-accent);
+  color: var(--dps-accent);
+  font-weight: 600;
+}
+
 .template-cards-grid {
-  padding: 20px 24px;
+  padding: 16px 24px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
   overflow-y: auto;
 }

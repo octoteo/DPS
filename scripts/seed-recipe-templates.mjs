@@ -1,9 +1,9 @@
 // scripts/seed-recipe-templates.mjs
-// 基于系统纸箱示例范围数据，通过真实 Command API 管道创建并发布多套工业码垛配方模板：
-// 1. RCP-STD-INTERLOCK: 标准砖砌交错垛模板（PKG-LINE 400x300x250, 40箱）
-// 2. RCP-PINWHEEL-01:   四向风车防呆垛模板（PACK-H 500x240x210, 32箱）
-// 3. RCP-HEAVY-LOAD:    重载大件对齐垛模板（XMSU7BZ 550x410x380, 12箱）
-// 4. RCP-VOL-INTERLOCK: 高容积交替互锁垛模板（XMSU8BZ 420x285x330, 32箱）
+// 基于客户已确认生产包装规格基线 (A～L) 与经典工业结构，通过真实 Command API 管道创建并发布码垛配方模板
+// 遵循 DPS-PRD-CARTON-SPEC 规范：
+// 1. 覆盖客户已确认生产包装规格 A～L 表 (12组)
+// 2. 居中对称码垛，重心对齐托盘几何中心
+// 3. 外周纸箱标签朝向托盘外部
 
 const BASE = 'http://localhost:5043';
 const PASSWORD = process.env.LINE_ADMIN_PASSWORD || 'Admin-Passw0rd!';
@@ -82,170 +82,23 @@ async function getJson(path) {
   return r.json;
 }
 
-// 模板配置定义
-const templates = [
-  {
-    code: 'RCP-STD-INTERLOCK',
-    name: '标准砖砌交错垛模板',
-    finishedMaterialId: 'bc1d471a-6ecb-4f39-8a3b-ca0134aaa2c9', // FG-LINE
-    packagingMaterialId: '61613833-2709-4fe8-973b-3322a2526b1b', // PKG-LINE 400x300x250
-    nominalPackedUnitWeightKg: 20.0,
-    layerRule: {
-      kind: 'Alternating',
-      primaryPatternKey: 'A',
-      alternatePatternKey: 'B',
-      layerCount: 4,
-    },
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { sequence: 1, xMm: 200, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 2, xMm: 600, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 3, xMm: 1000, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 4, xMm: 200, yMm: 450, rotation: 'Deg0', labelFace: 'Left' },
-          { sequence: 5, xMm: 600, yMm: 450, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 6, xMm: 1000, yMm: 450, rotation: 'Deg0', labelFace: 'Right' },
-          { sequence: 7, xMm: 150, yMm: 800, rotation: 'Deg90', labelFace: 'Left' },
-          { sequence: 8, xMm: 450, yMm: 800, rotation: 'Deg90', labelFace: 'Back' },
-          { sequence: 9, xMm: 750, yMm: 800, rotation: 'Deg90', labelFace: 'Back' },
-          { sequence: 10, xMm: 1050, yMm: 800, rotation: 'Deg90', labelFace: 'Right' },
-        ].map((p) => ({ ...p, placementId: crypto.randomUUID() })),
-      },
-      {
-        key: 'B',
-        placements: [
-          { sequence: 1, xMm: 150, yMm: 200, rotation: 'Deg90', labelFace: 'Left' },
-          { sequence: 2, xMm: 450, yMm: 200, rotation: 'Deg90', labelFace: 'Front' },
-          { sequence: 3, xMm: 750, yMm: 200, rotation: 'Deg90', labelFace: 'Front' },
-          { sequence: 4, xMm: 1050, yMm: 200, rotation: 'Deg90', labelFace: 'Right' },
-          { sequence: 5, xMm: 200, yMm: 550, rotation: 'Deg0', labelFace: 'Left' },
-          { sequence: 6, xMm: 600, yMm: 550, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 7, xMm: 1000, yMm: 550, rotation: 'Deg0', labelFace: 'Right' },
-          { sequence: 8, xMm: 200, yMm: 850, rotation: 'Deg0', labelFace: 'Back' },
-          { sequence: 9, xMm: 600, yMm: 850, rotation: 'Deg0', labelFace: 'Back' },
-          { sequence: 10, xMm: 1000, yMm: 850, rotation: 'Deg0', labelFace: 'Back' },
-        ].map((p) => ({ ...p, placementId: crypto.randomUUID() })),
-      },
-    ],
-  },
-  {
-    code: 'RCP-PINWHEEL-01',
-    name: '长箱正交矩阵垛模板',
-    finishedMaterialId: '33a23cef-97a8-4603-b039-147c9252b3cc', // DM-750B
-    packagingMaterialId: '35b81f7c-21b2-42ce-8bbc-e4476abab480', // PACK-H 500x240x210
-    nominalPackedUnitWeightKg: 12.0,
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 4,
-    },
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { sequence: 1, xMm: 120, yMm: 250, rotation: 'Deg90', labelFace: 'Left' },
-          { sequence: 2, xMm: 360, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { sequence: 3, xMm: 600, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { sequence: 4, xMm: 840, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { sequence: 5, xMm: 1080, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
-          { sequence: 6, xMm: 120, yMm: 750, rotation: 'Deg90', labelFace: 'Left' },
-          { sequence: 7, xMm: 360, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { sequence: 8, xMm: 600, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { sequence: 9, xMm: 840, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { sequence: 10, xMm: 1080, yMm: 750, rotation: 'Deg90', labelFace: 'Right' },
-        ].map((p) => ({ ...p, placementId: crypto.randomUUID() })),
-      },
-    ],
-  },
-  {
-    code: 'RCP-HEAVY-LOAD',
-    name: '重载大件对齐垛模板',
-    finishedMaterialId: '7f348f9f-b839-418a-861d-bc8ecf197c6e', // XMSU7
-    packagingMaterialId: '644927c3-ce1a-4195-bad2-7007e7c821c9', // XMSU7BZ 550x410x380
-    nominalPackedUnitWeightKg: 25.0,
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 3,
-    },
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { sequence: 1, xMm: 325, yMm: 295, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 2, xMm: 875, yMm: 295, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 3, xMm: 325, yMm: 705, rotation: 'Deg0', labelFace: 'Back' },
-          { sequence: 4, xMm: 875, yMm: 705, rotation: 'Deg0', labelFace: 'Back' },
-        ].map((p) => ({ ...p, placementId: crypto.randomUUID() })),
-      },
-    ],
-  },
-  {
-    code: 'RCP-VOL-INTERLOCK',
-    name: '高容积交替互锁垛模板',
-    finishedMaterialId: 'd096f8d7-4697-4329-a519-da9052968918', // XMSU8
-    packagingMaterialId: 'cf54c23f-8c9e-4997-bde1-51db3fff0b7b', // XMSU8BZ 420x285x330
-    nominalPackedUnitWeightKg: 15.0,
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 4,
-    },
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { sequence: 1, xMm: 250, yMm: 180, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 2, xMm: 670, yMm: 180, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 3, xMm: 1030, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
-          { sequence: 4, xMm: 250, yMm: 465, rotation: 'Deg0', labelFace: 'Left' },
-          { sequence: 5, xMm: 670, yMm: 465, rotation: 'Deg0', labelFace: 'Front' },
-          { sequence: 6, xMm: 1030, yMm: 670, rotation: 'Deg90', labelFace: 'Right' },
-          { sequence: 7, xMm: 250, yMm: 750, rotation: 'Deg0', labelFace: 'Back' },
-          { sequence: 8, xMm: 670, yMm: 750, rotation: 'Deg0', labelFace: 'Back' },
-        ].map((p) => ({ ...p, placementId: crypto.randomUUID() })),
-      },
-    ],
-  },
-];
+// 引入生成的模板数据定义
+import { RECIPE_TEMPLATES } from '../frontend/src/modules/recipes/recipe-templates.ts';
 
-async function ensureRecipe(tpl) {
-  const page = await getJson('/api/v1/recipes?page=1&pageSize=100');
-  const existing = (page.items ?? []).find((r) => r.code === tpl.code);
-  if (existing && existing.lifecycle === 'Published') {
-    console.log(`[PASS] 配方已发布: ${tpl.code} (id: ${existing.id.slice(0, 8)})`);
-    return existing.id;
-  }
+async function ensureRecipe(tpl, materials) {
+  const existingList = await getJson('/api/v1/recipes?page=1&pageSize=100');
+  let current = existingList.items?.find((r) => r.code === tpl.code);
 
-  let current = existing;
+  const payload = tpl.buildPayload(materials);
+
   if (!current) {
     console.log(`[CREATE] 创建配方草稿: ${tpl.code} - ${tpl.name}`);
-    await cmd(
-      'Recipe.SaveDraft',
-      {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: tpl.code,
-        name: tpl.name,
-        finishedMaterialId: tpl.finishedMaterialId,
-        packagingMaterialId: tpl.packagingMaterialId,
-        nominalPackedUnitWeightKg: tpl.nominalPackedUnitWeightKg,
-        patterns: tpl.patterns,
-        layerRule: tpl.layerRule,
-      },
-      { reason: 'seed-recipe-template' }
-    );
+    await cmd('Recipe.SaveDraft', payload, { reason: 'seed-recipe-template' });
     const fresh = await getJson('/api/v1/recipes?page=1&pageSize=100');
     current = fresh.items?.find((r) => r.code === tpl.code);
     if (!current) throw new Error(`创建草稿后未找到配方: ${tpl.code}`);
   }
 
-  // 状态推进 Draft -> ReviewReady -> Approved
   for (const targetState of ['ReviewReady', 'Approved']) {
     if (current.lifecycle === targetState || current.lifecycle === 'Published') continue;
     if (targetState === 'ReviewReady' && current.lifecycle !== 'Draft') continue;
@@ -255,16 +108,10 @@ async function ensureRecipe(tpl) {
     await cmd(
       'Recipe.SaveDraft',
       {
+        ...payload,
         recipeVersionId: current.id,
         recipeId: current.recipeId,
         lifecycle: targetState,
-        code: tpl.code,
-        name: tpl.name,
-        finishedMaterialId: tpl.finishedMaterialId,
-        packagingMaterialId: tpl.packagingMaterialId,
-        nominalPackedUnitWeightKg: tpl.nominalPackedUnitWeightKg,
-        patterns: tpl.patterns,
-        layerRule: tpl.layerRule,
       },
       { expectedVersion: current.version, reason: 'seed-recipe-template' }
     );
@@ -299,9 +146,12 @@ async function main() {
   console.log('管理员认证成功:', login.json?.userName);
   await freshAntiforgery();
 
-  for (const tpl of templates) {
+  const materialsData = await getJson('/api/v1/materials?pageSize=100');
+  const materials = materialsData.items || [];
+
+  for (const tpl of RECIPE_TEMPLATES) {
     try {
-      await ensureRecipe(tpl);
+      await ensureRecipe(tpl, materials);
     } catch (err) {
       console.error(`处理模板 ${tpl.code} 异常:`, err.message);
     }
