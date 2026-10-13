@@ -13,6 +13,8 @@ using Domec.DPS.Domain.Materials;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Domec.DPS.Runtime.Recipes;
 using DomainCapabilityScope = Domec.DPS.Domain.Capabilities.CapabilityScope;
 using DomainDimensionPolicy = Domec.DPS.Domain.Capabilities.DimensionPolicy;
 
@@ -129,7 +131,7 @@ public sealed class RecipeApiTests
         Assert.NotNull(published.Publication);
         Assert.Equal(64, published.Publication.ContentHash.Length);
         Assert.Equal(ProductionEligibilityStatus.NotEvaluated, published.Publication.ProductionEligibility.Status);
-        Assert.Equal(["SITE-008", "SITE-009"], published.Publication.ProductionEligibility.ReasonCodes);
+        Assert.Equal(["SITE-008", "SITE-009", "SITE-022"], published.Publication.ProductionEligibility.ReasonCodes);
         Assert.Equal(dependencies.PackagingId, published.Publication.Dependencies.PackagingMaterial.MaterialId);
         Assert.Equal(4, published.Publication.Layout.TotalBoxes);
 
@@ -241,6 +243,59 @@ public sealed class RecipeApiTests
         Assert.Equal(["ActiveOperationalCapabilityRequired"], summary.ProductionEligibility.ReasonCodes);
     }
 
+    [Fact]
+    public async Task Frozen_physical_rules_block_publication_without_creating_a_snapshot()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
+        }, extraConfiguration: new Dictionary<string, string?>
+        {
+            ["Recipes:SiteConstraints:GripperAndLabelRulesVersion"] = "test-physical/2",
+            ["Recipes:SiteConstraints:AllowedLabelFaces:0"] = "Right",
+            ["Recipes:SiteConstraints:MinimumBoxGapMm"] = "5",
+            ["Recipes:SiteConstraints:MinimumSupportRatio"] = "0.8",
+            ["Recipes:SiteConstraints:MaximumCenterOfMassOffsetMm"] = "500",
+            ["Recipes:SiteConstraints:PalletSpecification:Version"] = "test-pallet/2",
+            ["Recipes:SiteConstraints:PalletSpecification:UsableLengthMm"] = "1400",
+            ["Recipes:SiteConstraints:PalletSpecification:UsableWidthMm"] = "1200",
+            ["Recipes:SiteConstraints:PalletSpecification:MaximumHeightMm"] = "3000",
+            ["Recipes:SiteConstraints:PalletSpecification:MaximumLoadKg"] = "3000",
+        });
+        var dependencies = await SeedDependenciesAsync(factory);
+        const string user = "physical-editor";
+        const string password = "Physical-Editor-Passw0rd!";
+        await factory.SeedOperatorAsync(user, password, includeRecipeRead: true, includeRecipeEdit: true, includeRecipePublish: true);
+        using var client = Client(factory);
+        await LoginAsync(client, user, password); await SetAntiforgeryAsync(client);
+        var valid = Draft(dependencies, RecipeLifecycle.Draft) with
+        {
+            Patterns = [new("PRIMARY", [new(Guid.NewGuid(), 1, 550, 600, BoxRotation.Deg180, "Right"), new(Guid.NewGuid(), 2, 850, 600, BoxRotation.Deg0, "Right")])],
+        };
+        await SubmitAndWaitAsync(client, CommandTypes.RecipeSaveDraft, null, null, valid);
+        var page = await client.GetFromJsonAsync<RecipeVersionPageResponse>("/api/v1/recipes?search=RCP-001");
+        var recipe = Assert.Single(page!.Items);
+        await SubmitAndWaitAsync(client, CommandTypes.RecipeSaveDraft, recipe.Version, null, valid with { RecipeVersionId = recipe.Id, Lifecycle = RecipeLifecycle.ReviewReady });
+        var detail = await client.GetFromJsonAsync<RecipeVersionResponse>($"/api/v1/recipes/{recipe.Id}");
+        await SubmitAndWaitAsync(client, CommandTypes.RecipeSaveDraft, detail!.Version, null, valid with { RecipeVersionId = recipe.Id, Lifecycle = RecipeLifecycle.Approved });
+        var changedSite = factory.Services.GetRequiredService<IOptions<RecipeSiteConstraintsOptions>>().Value;
+        changedSite.MinimumBoxGapMm = 150;
+        changedSite.GripperAndLabelRulesVersion = "test-physical/3";
+        detail = await client.GetFromJsonAsync<RecipeVersionResponse>($"/api/v1/recipes/{recipe.Id}");
+        Assert.Contains(detail!.CurrentEvaluation!.Issues, i => i.Code == "PlacementGapInsufficient");
+        using var auth = await client.PostAsJsonAsync("/api/v1/auth/reauthenticate", new ReauthenticateRequest(password));
+        Assert.Equal(HttpStatusCode.OK, auth.StatusCode); await SetAntiforgeryAsync(client);
+        using var rejected = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.RecipePublish}", Request(Guid.NewGuid(), detail.Version, "物理负向验证", new RecipePublishPayload(recipe.Id)));
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal("RecipePublicationBlocked", await ProblemCodeAsync(rejected));
+        detail = await client.GetFromJsonAsync<RecipeVersionResponse>($"/api/v1/recipes/{recipe.Id}");
+        Assert.Equal(RecipeLifecycle.Approved, detail!.Lifecycle);
+        Assert.Null(detail.Publication);
+        var noCandidate = await client.GetAsync($"/api/v1/recipes/layout-candidates?packagingMaterialId={dependencies.PackagingId}&targetBoxesPerLayer=100&gapMm=500");
+        Assert.Equal(HttpStatusCode.BadRequest, noCandidate.StatusCode);
+    }
+
     private static RecipeSaveDraftPayload Draft(RecipeDependencies dependencies, RecipeLifecycle lifecycle) => new(
         null,
         null,
@@ -254,7 +309,7 @@ public sealed class RecipeApiTests
             new LayerPatternPayload(
                 "PRIMARY",
                 [
-                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000001"), 1, 100, 50, BoxRotation.Deg0, "Right"),
+                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000001"), 1, 100, 50, BoxRotation.Deg180, "Right"),
                     new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000002"), 2, 300, 50, BoxRotation.Deg0, "Right"),
                 ]),
         ],

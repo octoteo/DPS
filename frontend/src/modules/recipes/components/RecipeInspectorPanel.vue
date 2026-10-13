@@ -34,6 +34,8 @@ const props = defineProps<{
   currentEvaluation: RecipePublication | null
   validationIssues: Array<{ code: string; path: string; severity: string; message: string }>
   geometryValidation?: GeometryValidationResult
+  layoutWarnings?: string[]
+  layoutStatistics?: string[]
   palletDimensions?: PalletDimensions
   layoutCandidates: AutoLayoutCandidate[]
   draftGate: CommandGateDecision
@@ -96,7 +98,10 @@ const palletUtilizationPct = computed(() => {
 })
 
 // 格式化生产资格标签
-function formatEligibility(status: string | undefined): { label: string; tone: 'success' | 'danger' | 'warning' } {
+function formatEligibility(status: string | undefined): {
+  label: string
+  tone: 'success' | 'danger' | 'warning'
+} {
   if (status === 'Eligible') return { label: '符合生产资格', tone: 'success' }
   if (status === 'Ineligible') return { label: '暂不可用于生产', tone: 'danger' }
   return { label: '待服务端评估', tone: 'warning' }
@@ -124,23 +129,59 @@ const selectedBoxWorldDirection = computed(() => {
 const immediateGeometryWarnings = computed(() => {
   const g = props.geometryValidation
   if (!g) return []
-  const list: string[] = []
+  const list: string[] = [...(props.layoutWarnings ?? [])]
   if (g.outOfBoundsIds.size > 0) {
-    list.push(`存在 ${g.outOfBoundsIds.size} 个箱位超出托盘 ${palletL.value}×${palletW.value}mm 物理承载边界。`)
+    list.push(
+      `存在 ${String(g.outOfBoundsIds.size)} 个箱位超出托盘 ${String(palletL.value)}×${String(palletW.value)}mm 物理承载边界。`,
+    )
   }
   if (g.overlappingIds.size > 0) {
-    list.push(`存在 ${g.overlappingIds.size} 个箱位发生物理干涉与重叠碰撞（${g.overlapDescriptions.join('；')}）。`)
+    list.push(
+      `存在 ${String(g.overlappingIds.size)} 个箱位发生物理干涉与重叠碰撞（${g.overlapDescriptions.join('；')}）。`,
+    )
   }
   if (g.isHeightExceeded) {
-    list.push(`整托堆码高度（${g.totalHeightMm}mm）超过安全堆码限高（2000mm）。`)
+    list.push(`整托堆码高度（${String(g.totalHeightMm)}mm）超过当前校验采用的高度上限。`)
   }
   if (g.isWeightExceeded && g.totalWeightKg !== null) {
-    list.push(`整托堆码总重（${Math.round(g.totalWeightKg * 10) / 10}kg）超过托盘额定安全载荷（1500kg）。`)
+    list.push(
+      `整托堆码总重（${String(Math.round(g.totalWeightKg * 10) / 10)}kg）超过当前校验采用的载荷上限。`,
+    )
   }
-  if (g.inwardLabelDescriptions && g.inwardLabelDescriptions.length > 0) {
-    list.push(`存在 ${g.inwardLabelDescriptions.length} 个外周箱位标签未朝外（${g.inwardLabelDescriptions.join('；')}）。`)
+  if (g.inwardLabelDescriptions.length > 0) {
+    list.push(
+      `存在 ${String(g.inwardLabelDescriptions.length)} 个外周箱位标签未朝外（${g.inwardLabelDescriptions.join('；')}）。`,
+    )
   }
   return list
+})
+
+function validationMessage(issue: { code: string; message: string }): string {
+  const messages: Record<string, string> = {
+    'SITE-008': '抓具、标签、支撑率或重心约束尚未确认。',
+    'SITE-009': '托盘有效区域、高度或载荷约束尚未确认。',
+    'SITE-022': '箱间间隙及抓具释放、退出空间尚未确认。',
+    PlacementOverlap: '存在箱体重叠，请调整箱位。',
+    PlacementOutsideNominalPallet: '箱位超出当前托盘有效区域。',
+    LabelFaceInconsistentWithMaterial: '箱位贴标面与包装物料不一致，旋转时应保留固有贴标面。',
+  }
+  return (
+    messages[issue.code] ??
+    (/\p{Script=Han}/u.test(issue.message) ? issue.message : '配方校验未通过，请完善资料并重新提交。')
+  )
+}
+
+const validationStatus = computed(() => {
+  if (
+    immediateGeometryWarnings.value.length ||
+    props.validationIssues.some((issue) => issue.severity === 'Blocking')
+  )
+    return '存在阻断项'
+  if (props.dirty) return '待服务端校验'
+  if (!props.currentEvaluation) return '尚未获得服务端校验结果'
+  return props.currentEvaluation.productionEligibility.status === 'Eligible'
+    ? '服务端几何校验通过'
+    : '待现场确认'
 })
 </script>
 
@@ -215,6 +256,7 @@ const immediateGeometryWarnings = computed(() => {
         <label class="form-field">
           <span class="field-label">码垛总层数 <span class="required">*</span></span>
           <NumericKeypadInput
+            density="compact"
             :model-value="form.layerRule.layerCount"
             :disabled="!editable"
             :min="1"
@@ -250,14 +292,20 @@ const immediateGeometryWarnings = computed(() => {
             aria-label="Active Pattern"
             @change="emit('update:activePatternKey', ($event.target as HTMLSelectElement).value)"
           >
-            <option value="PRIMARY">主层模式</option>
-            <option v-if="form.layerRule.kind === 'Alternating'" value="ALTERNATE">交错层模式</option>
+            <option :value="form.layerRule.primaryPatternKey">主层模式</option>
+            <option
+              v-if="form.layerRule.kind === 'Alternating'"
+              :value="form.layerRule.alternatePatternKey ?? ''"
+            >
+              交替层模式
+            </option>
           </select>
         </label>
 
         <label class="form-field full-row">
           <span class="field-label">标称单箱重量 (kg)</span>
           <NumericKeypadInput
+            density="compact"
             :model-value="form.nominalPackedUnitWeightKg"
             :disabled="!editable"
             :min="0.001"
@@ -304,7 +352,7 @@ const immediateGeometryWarnings = computed(() => {
             />
           </span>
         </div>
-        <div class="fact-item full-row" v-if="detail?.publication?.contentHash">
+        <div v-if="detail?.publication?.contentHash" class="fact-item full-row">
           <span class="fact-label">配方内容指纹</span>
           <span class="fact-val mono text-xs">{{ detail.publication.contentHash }}</span>
         </div>
@@ -312,7 +360,7 @@ const immediateGeometryWarnings = computed(() => {
     </section>
 
     <!-- 4. 箱位清单与微调 -->
-    <section class="section-card placement-section" v-if="(activePattern?.placements.length ?? 0) > 0">
+    <section v-if="(activePattern?.placements.length ?? 0) > 0" class="section-card placement-section">
       <div class="section-title">
         <span>当前层箱位清单 ({{ activePattern?.placements.length ?? 0 }})</span>
       </div>
@@ -336,7 +384,11 @@ const immediateGeometryWarnings = computed(() => {
                 :disabled="!editable"
                 type="number"
                 step="1"
-                @input="emit('update-placement', item.placementId, { xMm: Number(($event.target as HTMLInputElement).value) })"
+                @input="
+                  emit('update-placement', item.placementId, {
+                    xMm: Number(($event.target as HTMLInputElement).value),
+                  })
+                "
               />
             </label>
             <label>
@@ -346,7 +398,11 @@ const immediateGeometryWarnings = computed(() => {
                 :disabled="!editable"
                 type="number"
                 step="1"
-                @input="emit('update-placement', item.placementId, { yMm: Number(($event.target as HTMLInputElement).value) })"
+                @input="
+                  emit('update-placement', item.placementId, {
+                    yMm: Number(($event.target as HTMLInputElement).value),
+                  })
+                "
               />
             </label>
           </div>
@@ -355,7 +411,7 @@ const immediateGeometryWarnings = computed(() => {
     </section>
 
     <!-- 5. 选中箱位微调器（对标 RC3 原型【纸箱与参数】） -->
-    <section class="section-card" v-if="selectedBox">
+    <section v-if="selectedBox" class="section-card">
       <div class="section-title">
         <span>当前选定箱位 (B{{ String(selectedBox.sequence).padStart(2, '0') }})</span>
         <button
@@ -431,14 +487,14 @@ const immediateGeometryWarnings = computed(() => {
           </label>
         </div>
 
-        <div class="box-world-status-row" v-if="selectedBoxWorldDirection">
+        <div v-if="selectedBoxWorldDirection" class="box-world-status-row">
           <span class="world-status-label">实际贴标朝向：</span>
           <span class="world-status-val">{{ selectedBoxWorldDirection.label }}</span>
           <span v-if="selectedBoxWorldDirection.isInwardWarn" class="world-tag-warn">⚠ 外周标签未朝外</span>
           <span v-else class="world-tag-ok">✓ 标签朝向外周</span>
         </div>
 
-        <div class="box-seq-actions" v-if="editable">
+        <div v-if="editable" class="box-seq-actions">
           <span class="seq-label">抓取序号：#{{ selectedBox.sequence }}</span>
           <button
             type="button"
@@ -463,7 +519,7 @@ const immediateGeometryWarnings = computed(() => {
     </section>
 
     <!-- 6. 自动排布候选方案列表 -->
-    <section class="section-card" v-if="layoutCandidates.length">
+    <section v-if="layoutCandidates.length" class="section-card">
       <div class="section-title">确定性自动排布方案</div>
       <div class="candidates-grid candidate-list">
         <button
@@ -488,47 +544,64 @@ const immediateGeometryWarnings = computed(() => {
           class="validation-status-badge"
           :class="{ error: validationIssues.length > 0 || immediateGeometryWarnings.length > 0 }"
         >
-          {{
-            validationIssues.length === 0 && immediateGeometryWarnings.length === 0
-              ? '✓ 校验通过'
-              : `⚠ ${validationIssues.length + immediateGeometryWarnings.length} 项需调整`
-          }}
+          {{ validationStatus }}
         </span>
       </div>
 
+      <p v-for="statistic in layoutStatistics ?? []" :key="statistic" class="dirty-hint">{{ statistic }}</p>
       <p v-if="dirty" class="dirty-hint">
-        当前编辑内容有未提交的改动，保存后将触发服务端完整几何、重叠与稳定性校验。<span class="sr-only">PendingServerValidation</span>
+        当前编辑内容有未提交的改动，保存后将触发服务端完整几何、重叠与稳定性校验。<span class="sr-only"
+          >PendingServerValidation</span
+        >
       </p>
 
       <!-- 编辑态即时几何干涉与物理防呆诊断警示 -->
       <div v-if="immediateGeometryWarnings.length" class="geometry-warnings-list">
-        <div v-for="(warn, idx) in immediateGeometryWarnings" :key="`geom-warn-${idx}`" class="issue-item blocking">
-          <span class="issue-tag">GEOM-BLOCK · 物理几何与工艺防呆阻断</span>
+        <div
+          v-for="(warn, idx) in immediateGeometryWarnings"
+          :key="`geom-warn-${idx}`"
+          class="issue-item blocking"
+        >
+          <span class="issue-tag">物理几何与工艺校验需调整</span>
           <span class="issue-msg">{{ warn }}</span>
         </div>
       </div>
 
-      <div class="validation-issues-list" v-if="validationIssues.length">
+      <div v-if="validationIssues.length" class="validation-issues-list">
         <div
           v-for="issue in validationIssues"
           :key="`${issue.code}-${issue.path}`"
           class="issue-item"
           :class="issue.severity.toLowerCase()"
         >
-          <span class="issue-tag">{{ issue.code }} · {{ issue.severity }}</span>
-          <span class="issue-msg">{{ issue.message }}</span>
+          <span class="issue-tag">{{
+            issue.severity === 'Blocking' ? '阻断' : issue.severity === 'NotEvaluated' ? '待评估' : '提示'
+          }}</span>
+          <span class="issue-msg">{{ validationMessage(issue) }}</span>
         </div>
       </div>
 
-      <div v-else-if="!dirty && detail?.publication && immediateGeometryWarnings.length === 0" class="validation-pass-box">
+      <div
+        v-else-if="
+          !dirty &&
+          currentEvaluation?.productionEligibility.status === 'Eligible' &&
+          immediateGeometryWarnings.length === 0
+        "
+        class="validation-pass-box"
+      >
         <div class="check-row"><span>✓ 托盘边界容差校验</span><b>符合要求</b></div>
-        <div class="check-row"><span>✓ 箱体间距干涉评估</span><b>间距 ≥ 0mm</b></div>
+        <div class="check-row"><span>✓ 箱体间距干涉评估</span><b>按已确认阈值校验</b></div>
         <div class="check-row"><span>✓ 标签外贴朝向校验</span><b>已满足</b></div>
         <div class="check-row"><span>✓ 抓取顺序连续编号</span><b>连续完整</b></div>
-        <div class="check-row"><span>✓ 码垛层间稳定性评估</span><b>评估通过</b></div>
+        <div class="check-row"><span>✓ 码垛层间承托评估</span><b>几何校验通过</b></div>
       </div>
 
-      <div v-else-if="dirty && immediateGeometryWarnings.length === 0 && (activePattern?.placements.length ?? 0) > 0" class="geometry-pass-status">
+      <div
+        v-else-if="
+          dirty && immediateGeometryWarnings.length === 0 && (activePattern?.placements.length ?? 0) > 0
+        "
+        class="geometry-pass-status"
+      >
         <div class="check-row">
           <span>✓ 托盘边界（零外悬）与箱间零重叠校验</span>
           <b>即时通过</b>
@@ -709,15 +782,6 @@ const immediateGeometryWarnings = computed(() => {
   outline: none;
 }
 
-.form-field :deep(.numeric-input__control) {
-  min-height: 36px;
-}
-
-.form-field input:focus,
-.form-field select:focus {
-  border-color: var(--dps-primary);
-}
-
 /* 派生指标网格 */
 .facts-card {
   background: var(--dps-surface-2);
@@ -867,6 +931,11 @@ const immediateGeometryWarnings = computed(() => {
   border: 1px solid var(--dps-border);
   border-radius: 3px;
   font-size: 11px;
+}
+
+.form-field input:focus,
+.form-field select:focus {
+  border-color: var(--dps-primary);
 }
 
 .box-world-status-row {

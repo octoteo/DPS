@@ -68,9 +68,7 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
         <span class="count-badge">{{ filteredRecipes.length }} / {{ recipes.length }}</span>
       </div>
       <div class="header-actions">
-        <IndustrialButton variant="ghost" size="small" @click="emit('create')">
-          + 新建
-        </IndustrialButton>
+        <IndustrialButton variant="ghost" size="small" @click="emit('create')"> + 新建 </IndustrialButton>
       </div>
     </div>
 
@@ -94,11 +92,7 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
         </button>
       </div>
       <div class="tabs-group" role="tablist" aria-label="状态快速筛选">
-        <button
-          type="button"
-          :class="{ active: lifecycleFilter === 'ALL' }"
-          @click="lifecycleFilter = 'ALL'"
-        >
+        <button type="button" :class="{ active: lifecycleFilter === 'ALL' }" @click="lifecycleFilter = 'ALL'">
           全部
         </button>
         <button
@@ -139,7 +133,9 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
           </div>
           <div class="card-code-row">
             <span class="recipe-code">{{ recipe.code }} · r{{ recipe.revision }}</span>
-            <span class="revision-tag" v-if="recipe.packagingMaterialCode">{{ recipe.packagingMaterialCode }}</span>
+            <span v-if="recipe.packagingMaterialCode" class="revision-tag">{{
+              recipe.packagingMaterialCode
+            }}</span>
           </div>
           <div class="card-metrics-row">
             <span class="metrics-text">{{ recipe.layerCount }} 层 · {{ recipe.totalBoxes }} 箱</span>

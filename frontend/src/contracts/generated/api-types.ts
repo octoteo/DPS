@@ -440,6 +440,7 @@ export type paths = {
           packagingMaterialId: string
           gapMm?: number | string
           labelFace?: string
+          targetBoxesPerLayer?: number | string
         }
         header?: never
         path?: never
@@ -3483,6 +3484,8 @@ export type components = {
       /** Format: double */
       maximumCenterOfMassOffsetMm: null | number | string
       palletSpecification: null | components['schemas']['PalletSpecificationSnapshotResponse']
+      /** Format: double */
+      minimumBoxGapMm?: null | number | string
     }
     RecipeCreateRevisionPayload: {
       /** Format: uuid */
@@ -4860,6 +4863,7 @@ export type RecipeConstraintSnapshotResponse = {
   minimumSupportRatio: number | string | null
   maximumCenterOfMassOffsetMm: number | string | null
   palletSpecification: null | PalletSpecificationSnapshotResponse
+  minimumBoxGapMm?: number | string | null
 }
 
 export type RecipeCreateRevisionPayload = {

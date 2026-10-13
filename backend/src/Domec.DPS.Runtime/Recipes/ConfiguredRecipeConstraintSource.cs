@@ -20,6 +20,8 @@ public sealed class RecipeSiteConstraintsOptions
 
     public decimal? MinimumSupportRatio { get; set; }
 
+    public decimal? MinimumBoxGapMm { get; set; }
+
     public decimal? MaximumCenterOfMassOffsetMm { get; set; }
 
     public PalletSpecificationOptions? PalletSpecification { get; set; }
@@ -41,6 +43,7 @@ internal sealed class ConfiguredRecipeConstraintSource(
     {
         var pallet = value.PalletSpecification;
         return value.GripperAndLabelRulesVersion is not null &&
+            value.MinimumBoxGapMm is >= 0 and <= 500 &&
             value.MinimumSupportRatio is not null &&
             value.MaximumCenterOfMassOffsetMm is not null &&
             pallet?.Version is not null &&
@@ -69,6 +72,6 @@ internal sealed class ConfiguredRecipeConstraintSource(
                 pallet.UsableLengthMm!.Value,
                 pallet.UsableWidthMm!.Value,
                 pallet.MaximumHeightMm!.Value,
-                pallet.MaximumLoadKg!.Value)));
+                pallet.MaximumLoadKg!.Value), value.MinimumBoxGapMm));
     }
 }

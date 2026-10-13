@@ -71,7 +71,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Persistence:Identity:BusyTimeoutSeconds"] = "5",
                 ["Release:ServerReleaseId"] = "test-release",
                 ["Release:HmiReleaseId"] = "test-release",
-                ["Release:ApiContractVersion"] = "3.0.0-candidate",
+                ["Release:ApiContractVersion"] = "3.1.0-candidate",
                 ["Release:RealtimeContractVersion"] = "2.1.0-candidate",
                 ["Runtime:ProductionQueueCapacity"] = "32",
                 ["Runtime:ExecutionQueueCapacity"] = "8",

@@ -448,6 +448,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "targetBoxesPerLayer",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
           }
         ],
         "responses": {
@@ -6625,6 +6637,15 @@
                 "$ref": "#/components/schemas/PalletSpecificationSnapshotResponse"
               }
             ]
+          },
+          "minimumBoxGapMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

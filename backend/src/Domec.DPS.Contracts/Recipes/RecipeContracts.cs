@@ -82,7 +82,8 @@ public sealed record RecipePublishPayload(Guid RecipeVersionId);
 public sealed record AutoLayoutRequest(
     Guid PackagingMaterialId,
     decimal GapMm,
-    string LabelFace);
+    string LabelFace,
+    int? TargetBoxesPerLayer = null);
 
 public sealed record BoxPlacementResponse(
     Guid PlacementId,
@@ -162,7 +163,8 @@ public sealed record RecipeConstraintSnapshotResponse(
     IReadOnlyList<string> AllowedLabelFaces,
     decimal? MinimumSupportRatio,
     decimal? MaximumCenterOfMassOffsetMm,
-    PalletSpecificationSnapshotResponse? PalletSpecification);
+    PalletSpecificationSnapshotResponse? PalletSpecification,
+    decimal? MinimumBoxGapMm = null);
 
 public sealed record ExpandedBoxPlacementResponse(
     int GlobalSequence,

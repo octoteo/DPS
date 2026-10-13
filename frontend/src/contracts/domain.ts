@@ -276,6 +276,7 @@ export interface RecipeConstraintSnapshot {
   gripperAndLabelRulesVersion: string | null
   allowedLabelFaces: string[]
   minimumSupportRatio: number | null
+  minimumBoxGapMm?: number | null | undefined
   maximumCenterOfMassOffsetMm: number | null
   palletSpecification: PalletSpecificationSnapshot | null
 }

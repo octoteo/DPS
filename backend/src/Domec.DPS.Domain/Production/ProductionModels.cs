@@ -110,6 +110,8 @@ public sealed record RecipeProductionSnapshot(
     public static RecipeProductionSnapshot Capture(RecipeVersion recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        if (recipe.Publication is not null && recipe.Publication.RuleSetVersion != RecipeGeometry.RuleSetVersion)
+            throw new DomainRuleException("RecipeRuleSetRevalidationRequired", "配方尚未通过当前物理规则验证，请创建新修订并重新发布。");
         if (recipe.Lifecycle != RecipeLifecycle.Published || recipe.Publication is null)
         {
             throw new DomainRuleException(

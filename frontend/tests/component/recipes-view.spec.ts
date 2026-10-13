@@ -75,8 +75,9 @@ describe('RecipesView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('RCP-01 · r1')
-    expect(wrapper.text()).toContain('SITE-008 · NotEvaluated')
-    expect(wrapper.text()).toContain('NotEvaluated')
+    expect(wrapper.text()).toContain('抓具、标签、支撑率或重心约束尚未确认。')
+    expect(wrapper.text()).toContain('待评估')
+    expect(wrapper.text()).not.toContain('NotEvaluated')
     expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('尚未执行 Server Validation')
   })
@@ -204,7 +205,9 @@ describe('RecipesView', () => {
 
     // 测试交错层一键生成
     await wrapper.find('select[aria-label="Layer Rule"]').setValue('Alternating')
-    const alternatingBtn = wrapper.findAll('button').find((button) => button.text().includes('一键生成交错层'))
+    const alternatingBtn = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('一键生成交错层'))
     if (alternatingBtn) {
       await alternatingBtn.trigger('click')
       expect(wrapper.text()).toContain('ALTERNATE')
@@ -248,7 +251,9 @@ describe('RecipesView', () => {
     const initialRecipe = recipe()
     initialRecipe.lifecycle = 'Draft'
     // 初始已有 2 个箱位，达到 2 箱容量上限
-    initialRecipe.patterns[0]!.placements = [
+    const initialPattern = initialRecipe.patterns[0]
+    if (!initialPattern) throw new Error('容量测试层型缺失')
+    initialPattern.placements = [
       { placementId: 'p-1', sequence: 1, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
       { placementId: 'p-2', sequence: 2, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
     ]
@@ -280,7 +285,7 @@ describe('RecipesView', () => {
 
     // 1. 验证即时碰撞干涉告警：两个纸箱同在 (500, 400) 发生干涉重叠
     expect(wrapper.findAll('.box-render-item.is-overlapping')).toHaveLength(2)
-    expect(wrapper.text()).toContain('GEOM-BLOCK · 物理几何与工艺防呆阻断')
+    expect(wrapper.text()).toContain('物理几何与工艺校验需调整')
     expect(wrapper.text()).toContain('发生物理干涉与重叠碰撞')
 
     // 2. 验证单层物理容量上限防呆：达到上限时添加按钮被禁用
@@ -294,7 +299,9 @@ describe('RecipesView', () => {
     await xInput.setValue(1500) // 尝试超出 1400mm 托盘边界
     await flushPromises()
     // 纸箱长 1000mm，中心坐标最大只能为 1400 - 500 = 900
-    const placementObj = wrapper.vm as unknown as { activePattern?: { placements: Array<{ xMm: number; yMm: number }> } }
+    const placementObj = wrapper.vm as unknown as {
+      activePattern?: { placements: Array<{ xMm: number; yMm: number }> }
+    }
     expect(placementObj.activePattern?.placements[0]?.xMm).toBe(900)
   })
 
@@ -303,12 +310,14 @@ describe('RecipesView', () => {
     // 箱2下方被箱1阻挡，但箱2的 labelFace 为 Front (面向下方贴合面)，构成典型的内向贴标违规
     const cartonWithInwardLabel = recipe()
     cartonWithInwardLabel.lifecycle = 'Draft'
-    cartonWithInwardLabel.patterns[0]!.placements = [
+    const inwardPattern = cartonWithInwardLabel.patterns[0]
+    if (!inwardPattern) throw new Error('标签测试层型缺失')
+    inwardPattern.placements = [
       {
         placementId: 'p-1',
         sequence: 1,
         xMm: 700,
-        yMm: 1100,
+        yMm: 100,
         rotation: 'Deg0',
         labelFace: 'Front', // 朝向下边缘外周，合规
       },
@@ -316,7 +325,7 @@ describe('RecipesView', () => {
         placementId: 'p-2',
         sequence: 2,
         xMm: 700,
-        yMm: 1000,
+        yMm: 200,
         rotation: 'Deg0',
         labelFace: 'Front', // 朝向下方箱1内部接触面，违规！
       },
@@ -354,7 +363,9 @@ describe('RecipesView', () => {
     // 3. 选中箱位 #2，验证世界贴标朝向与未朝外警告
     const placementItems = wrapper.findAll('.placement-list > div')
     expect(placementItems.length).toBe(2)
-    await placementItems[1]!.trigger('click')
+    const secondPlacement = placementItems[1]
+    if (!secondPlacement) throw new Error('标签测试箱位缺失')
+    await secondPlacement.trigger('click')
     expect(wrapper.text()).toContain('面向托盘前沿 (-Y)')
     expect(wrapper.text()).toContain('外周标签未朝外')
 

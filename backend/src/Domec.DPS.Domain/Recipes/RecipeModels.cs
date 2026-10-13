@@ -131,7 +131,8 @@ public sealed record RecipeSiteConstraints(
     IReadOnlyList<string> AllowedLabelFaces,
     decimal? MinimumSupportRatio,
     decimal? MaximumCenterOfMassOffsetMm,
-    PalletSpecificationSnapshot? PalletSpecification)
+    PalletSpecificationSnapshot? PalletSpecification,
+    decimal? MinimumBoxGapMm = null)
 {
     public static RecipeSiteConstraints Unconfigured { get; } = new(
         null,
@@ -189,4 +190,5 @@ public sealed record AutoLayoutRequest(
     decimal BoxLengthMm,
     decimal BoxWidthMm,
     decimal GapMm,
-    string LabelFace);
+    string LabelFace,
+    int? TargetBoxesPerLayer = null);

@@ -19,6 +19,8 @@ public static class DeterministicLayoutGenerator
         }
 
         var labelFace = Required(request.LabelFace, "LabelFace", 32);
+        if (request.TargetBoxesPerLayer is < 1 or > 100)
+            throw new DomainRuleException("InvalidTargetBoxesPerLayer", "目标每层箱数必须在 1～100 之间。");
         var candidates = new[]
         {
             Grid("GRID-0", request.PalletLengthMm, request.PalletWidthMm,
@@ -27,11 +29,17 @@ public static class DeterministicLayoutGenerator
                 request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace),
             OrthogonalRows(request, labelFace),
             OrthogonalColumns(request, labelFace),
+            PerimeterRows(request, labelFace),
+            PerimeterColumns(request, labelFace),
         };
 
         return candidates
             .Where(candidate => candidate.Placements.Count > 0)
+            .Where(candidate => request.TargetBoxesPerLayer is null || candidate.Placements.Count >= request.TargetBoxesPerLayer)
+            .Select(candidate => Center(candidate with { Placements = request.TargetBoxesPerLayer is { } target ? candidate.Placements.Take(target).ToArray() : candidate.Placements }, request))
             .OrderByDescending(candidate => candidate.Placements.Count)
+            .ThenBy(candidate => BlankArea(candidate, request))
+            .ThenBy(candidate => CenterOffset(candidate, request))
             .ThenBy(candidate => candidate.Key, StringComparer.Ordinal)
             .ToArray();
     }
@@ -73,7 +81,7 @@ public static class DeterministicLayoutGenerator
         const string key = "ORTHO-ROWS-0-90";
         var primaryRows = Count(request.PalletWidthMm, request.BoxWidthMm, request.GapMm);
         List<BoxPlacement> best = [];
-        for (var split = 1; split < primaryRows; split++)
+        for (var split = 1; split <= primaryRows; split++)
         {
             var placements = new List<BoxPlacement>();
             AddRegion(
@@ -116,7 +124,7 @@ public static class DeterministicLayoutGenerator
         const string key = "ORTHO-COLUMNS-0-90";
         var primaryColumns = Count(request.PalletLengthMm, request.BoxLengthMm, request.GapMm);
         List<BoxPlacement> best = [];
-        for (var split = 1; split < primaryColumns; split++)
+        for (var split = 1; split <= primaryColumns; split++)
         {
             var placements = new List<BoxPlacement>();
             AddRegion(
@@ -185,6 +193,75 @@ public static class DeterministicLayoutGenerator
         }
     }
 
+    private static LayerPattern PerimeterRows(AutoLayoutRequest request, string labelFace)
+    {
+        const string key = "PERIMETER-ROWS";
+        var boxes = new List<BoxPlacement>();
+        var rowWidth = Count(request.PalletLengthMm, request.BoxWidthMm, request.GapMm) * (request.BoxWidthMm + request.GapMm) - request.GapMm;
+        var middleRows = Count(request.PalletWidthMm - 2 * request.BoxLengthMm - 2 * request.GapMm, request.BoxWidthMm, request.GapMm);
+        var middleHeight = middleRows * (request.BoxWidthMm + request.GapMm) - (middleRows > 0 ? request.GapMm : 0);
+        var totalHeight = 2 * request.BoxLengthMm + middleHeight + (middleRows > 0 ? 2 * request.GapMm : request.GapMm);
+        if (totalHeight > request.PalletWidthMm) return new(key, boxes);
+        AddRegion(boxes, key, (request.PalletLengthMm - rowWidth) / 2, 0, rowWidth, request.BoxLengthMm, request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace);
+        if (middleRows > 0)
+        {
+            var middleWidth = Count(request.PalletLengthMm, request.BoxLengthMm, request.GapMm) * (request.BoxLengthMm + request.GapMm) - request.GapMm;
+            AddRegion(boxes, key, (request.PalletLengthMm - middleWidth) / 2, request.BoxLengthMm + request.GapMm, middleWidth, middleHeight, request.BoxLengthMm, request.BoxWidthMm, request.GapMm, BoxRotation.Deg0, labelFace);
+        }
+        AddRegion(boxes, key, (request.PalletLengthMm - rowWidth) / 2, totalHeight - request.BoxLengthMm, rowWidth, request.BoxLengthMm, request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace);
+        return new(key, boxes);
+    }
+
+    private static LayerPattern PerimeterColumns(AutoLayoutRequest request, string labelFace)
+    {
+        var transposed = PerimeterRows(request with { PalletLengthMm = request.PalletWidthMm, PalletWidthMm = request.PalletLengthMm }, labelFace);
+        const string key = "PERIMETER-COLUMNS";
+        return new(key, transposed.Placements.Select(p => p with
+        {
+            PlacementId = DeterministicId(key, p.Sequence), XMm = p.YMm, YMm = p.XMm,
+            Rotation = p.Rotation == BoxRotation.Deg0 ? BoxRotation.Deg90 : BoxRotation.Deg0,
+        }).ToArray());
+    }
+
+    private static decimal BlankArea(LayerPattern pattern, AutoLayoutRequest request)
+    {
+        var boxes = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, request.BoxLengthMm, request.BoxWidthMm)).ToArray();
+        return (boxes.Max(b => b.Right) - boxes.Min(b => b.Left)) * (boxes.Max(b => b.Top) - boxes.Min(b => b.Bottom)) - boxes.Sum(b => b.Area);
+    }
+
+    private static decimal CenterOffset(LayerPattern pattern, AutoLayoutRequest request)
+    {
+        var dx = pattern.Placements.Average(p => p.XMm) - request.PalletLengthMm / 2;
+        var dy = pattern.Placements.Average(p => p.YMm) - request.PalletWidthMm / 2;
+        return dx * dx + dy * dy;
+    }
+
+    private static LayerPattern Center(LayerPattern pattern, AutoLayoutRequest request)
+    {
+        var boxes = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, request.BoxLengthMm, request.BoxWidthMm)).ToArray();
+        var dx = (request.PalletLengthMm - boxes.Max(b => b.Right) - boxes.Min(b => b.Left)) / 2;
+        var dy = (request.PalletWidthMm - boxes.Max(b => b.Top) - boxes.Min(b => b.Bottom)) / 2;
+        return pattern with { Placements = pattern.Placements.Select(p => p with { XMm = p.XMm + dx, YMm = p.YMm + dy }).ToArray() };
+    }
+
+    public static LayerPattern? WithOutwardLabels(LayerPattern pattern, decimal length, decimal width)
+    {
+        var footprints = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, length, width)).ToArray();
+        var placements = new List<BoxPlacement>();
+        for (var i = 0; i < footprints.Length; i++)
+        {
+            var box = pattern.Placements[i];
+            var exposed = RecipeGeometry.ExposedDirections(footprints[i], footprints, i);
+            if (exposed.Count > 0 && !exposed.Contains(RecipeGeometry.LabelDirection(box)))
+            {
+                box = box with { Rotation = (BoxRotation)(((int)box.Rotation + 180) % 360) };
+                if (!exposed.Contains(RecipeGeometry.LabelDirection(box))) return null;
+            }
+            placements.Add(box);
+        }
+        return pattern with { Placements = placements };
+    }
+
     private static int Count(decimal available, decimal footprint, decimal gap) =>
         available <= 0 ? 0 : Math.Max(0, (int)Math.Floor((available + gap) / (footprint + gap)));
 
@@ -228,13 +305,16 @@ public static class RecipeCompiler
         RecipeDefinition definition,
         RecipeDependencySnapshot dependencies,
         RecipeSiteConstraints siteConstraints,
-        string ruleSetVersion)
+        string ruleSetVersion,
+        string? historicalRuleSetVersion = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(dependencies);
         ArgumentNullException.ThrowIfNull(siteConstraints);
         var normalizedRuleSetVersion = Required(ruleSetVersion, "RuleSetVersion", 64);
         var issues = new List<RecipeValidationIssue>();
+        if (historicalRuleSetVersion is not null && historicalRuleSetVersion != normalizedRuleSetVersion)
+            Block(issues, "RecipeRuleSetRevalidationRequired", "publication.ruleSetVersion", "历史发布规则已变化，请创建新修订并重新验证发布。");
 
         ValidateDefinition(definition, issues);
         ValidateDependencies(definition, dependencies, issues);
@@ -246,6 +326,7 @@ public static class RecipeCompiler
 
         var layout = Expand(definition, dependencies.PackagingMaterial.HeightMm, palletLength, palletWidth, issues);
         ValidatePalletLimits(definition, dependencies.PackagingMaterial, layout, siteConstraints, issues);
+        ValidatePhysicalLayout(definition, dependencies.PackagingMaterial, layout, siteConstraints, issues);
 
         var blockingCodes = issues
             .Where(issue => issue.Severity == RecipeValidationSeverity.Blocking)
@@ -450,6 +531,8 @@ public static class RecipeCompiler
             NotEvaluated(issues, "SITE-008", "siteConstraints",
                 "Gripper, label, support and center-of-mass constraints are not frozen.");
         }
+        if (siteConstraints.MinimumBoxGapMm is null)
+            NotEvaluated(issues, "SITE-022", "siteConstraints.minimumBoxGapMm", "最小箱间间隙及抓具释放、退出空间尚未确认。");
         if (siteConstraints.PalletSpecification is null)
         {
             NotEvaluated(issues, "SITE-009", "siteConstraints.palletSpecification",
@@ -516,6 +599,56 @@ public static class RecipeCompiler
             expanded.Count,
             layerCount * boxHeight,
             expanded);
+    }
+
+    private static void ValidatePhysicalLayout(
+        RecipeDefinition definition,
+        PackagingMaterialRevisionSnapshot packaging,
+        ExpandedPalletLayout layout,
+        RecipeSiteConstraints site,
+        List<RecipeValidationIssue> issues)
+    {
+        if (site.MinimumBoxGapMm is < 0 or > 500 || site.MinimumSupportRatio is < 0 or > 1 ||
+            site.MaximumCenterOfMassOffsetMm is < 0)
+        {
+            Block(issues, "InvalidRecipeSiteConstraints", "siteConstraints", "现场间隙、支撑率或重心阈值无效。");
+            return;
+        }
+        foreach (var pattern in definition.Patterns)
+        {
+            var boxes = pattern.Placements.Select(b => RecipeGeometry.Bounds(b, packaging.LengthMm, packaging.WidthMm)).ToArray();
+            for (var i = 0; i < boxes.Length; i++)
+            {
+                if (site.MinimumBoxGapMm is { } gap)
+                    for (var j = i + 1; j < boxes.Length; j++)
+                        if (!RecipeGeometry.Interferes(boxes[i], boxes[j]) && RecipeGeometry.Interferes(boxes[i], boxes[j], gap))
+                            Block(issues, "PlacementGapInsufficient", $"patterns.{pattern.Key}.placements", $"箱位 {pattern.Placements[i].Sequence} 与 {pattern.Placements[j].Sequence} 的间隙不足。");
+                if (site.GripperAndLabelRulesVersion is not null || packaging.LabelFace is not null)
+                {
+                    var exposed = RecipeGeometry.ExposedDirections(boxes[i], boxes, i);
+                    if (exposed.Count > 0 && !exposed.Contains(RecipeGeometry.LabelDirection(pattern.Placements[i])))
+                        Block(issues, "LabelNotOutward", $"patterns.{pattern.Key}.placements[{i}]", "外围箱标签未朝向外周。");
+                }
+            }
+        }
+        var layers = layout.Placements.GroupBy(p => p.LayerNumber).OrderBy(g => g.Key).ToArray();
+        IReadOnlyList<RecipeGeometry.Footprint>? below = null;
+        foreach (var layer in layers)
+        {
+            var boxes = layer.Select(p => RecipeGeometry.Bounds(new BoxPlacement(p.PlacementId, p.LayerSequence, p.XMm, p.YMm, p.Rotation, p.LabelFace), packaging.LengthMm, packaging.WidthMm)).ToArray();
+            if (below is not null && site.MinimumSupportRatio is { } minimum)
+                for (var i = 0; i < boxes.Length; i++)
+                    if (boxes[i].Area > 0 && RecipeGeometry.SupportedArea(boxes[i], below) / boxes[i].Area < minimum)
+                        Block(issues, "PlacementSupportInsufficient", $"layout.layers[{layer.Key}].placements[{i}]", "箱位层间支撑率不足。");
+            if (site.MaximumCenterOfMassOffsetMm is { } maximum)
+            {
+                var dx = layer.Average(p => p.XMm) - layout.NominalPalletLengthMm / 2;
+                var dy = layer.Average(p => p.YMm) - layout.NominalPalletWidthMm / 2;
+                if (dx * dx + dy * dy > maximum * maximum)
+                    Block(issues, "LayerCenterOfMassOffsetExceeded", $"layout.layers[{layer.Key}]", "按同规格箱标称重量计算的层重心偏移超限。");
+            }
+            below = boxes;
+        }
     }
 
     private static void ValidatePalletLimits(
@@ -593,6 +726,7 @@ public static class RecipeCompiler
                 siteConstraints.GripperAndLabelRulesVersion,
                 allowedLabelFaces = siteConstraints.AllowedLabelFaces.Order(StringComparer.Ordinal),
                 siteConstraints.MinimumSupportRatio,
+                siteConstraints.MinimumBoxGapMm,
                 siteConstraints.MaximumCenterOfMassOffsetMm,
                 siteConstraints.PalletSpecification,
             },

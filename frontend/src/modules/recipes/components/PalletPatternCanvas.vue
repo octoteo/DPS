@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import type { LayerPattern, RecipeSaveDraftPayload } from '@/contracts/domain'
-import { getBoxLabelWorldDirection } from '../geometry-rules'
+import { getBoxLabelWorldDirection, getPalletViewport } from '../geometry-rules'
 
 export interface VisualPlacement {
   placementId: string
@@ -26,6 +26,7 @@ export interface LayerPreviewItem {
 const props = defineProps<{
   form: RecipeSaveDraftPayload
   activePatternKey: string
+  contextRevision?: number
   editable: boolean
   hasPackagingMaterial: boolean
   selectedPlacementId: string | null
@@ -58,6 +59,11 @@ const emit = defineEmits<{
 
 // 网格吸附步长（毫米）
 const snapGridMm = ref<number>(10)
+const selectedLayerNumber = ref(1)
+function selectLayer(item: LayerPreviewItem): void {
+  selectedLayerNumber.value = item.layerNumber
+  emit('update:activePatternKey', item.patternKey)
+}
 
 // 是否在 2D 布局箱体上展示长宽高尺寸
 const showDimensions = ref<boolean>(true)
@@ -71,10 +77,12 @@ const nominalPallet = computed(() => ({
 // 画布视图范围常量
 const CANVAS_VIEW_WIDTH = 800
 const CANVAS_VIEW_HEIGHT = 500
-const PALLET_ORIGIN_X = 90
-const PALLET_ORIGIN_Y = 50
-const PALLET_RENDER_WIDTH = 620
-const PALLET_RENDER_HEIGHT = 400
+const viewport = computed(() => getPalletViewport(nominalPallet.value))
+const PALLET_ORIGIN_X = computed(() => viewport.value.originX)
+const scale = computed(() => viewport.value.scale)
+const PALLET_ORIGIN_Y = computed(() => viewport.value.originY)
+const PALLET_RENDER_WIDTH = computed(() => viewport.value.width)
+const PALLET_RENDER_HEIGHT = computed(() => viewport.value.height)
 
 const activePattern = computed(() =>
   props.form.patterns.find((pattern: LayerPattern) => pattern.key === props.activePatternKey),
@@ -92,6 +100,31 @@ let dragging: {
   grabOffsetY: number
 } | null = null
 
+function pointerInSvg(svg: SVGSVGElement, event: PointerEvent): DOMPoint {
+  const matrix = svg.getScreenCTM()
+  return matrix
+    ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    : new DOMPoint()
+}
+
+watch(
+  () => props.contextRevision,
+  () => {
+    selectedLayerNumber.value = 1
+  },
+)
+watch(
+  () => [props.activePatternKey, props.layerPreview.length],
+  () => {
+    if (
+      props.layerPreview.find((layer) => layer.layerNumber === selectedLayerNumber.value)?.patternKey !==
+      props.activePatternKey
+    )
+      selectedLayerNumber.value =
+        props.layerPreview.find((layer) => layer.patternKey === props.activePatternKey)?.layerNumber ?? 1
+  },
+)
+
 function beginDrag(event: PointerEvent, placementId: string): void {
   if (!props.editable) return
   const element = event.currentTarget as SVGGElement
@@ -104,8 +137,7 @@ function beginDrag(event: PointerEvent, placementId: string): void {
   if (bounds.width <= 0 || bounds.height <= 0) return
 
   // 计算当前鼠标在 SVG 虚拟坐标下的位置
-  const mouseSvgX = ((event.clientX - bounds.left) * CANVAS_VIEW_WIDTH) / bounds.width
-  const mouseSvgY = ((event.clientY - bounds.top) * CANVAS_VIEW_HEIGHT) / bounds.height
+  const { x: mouseSvgX, y: mouseSvgY } = pointerInSvg(svg, event)
 
   // 找到当前选中的 boxPlacement
   const targetVisual = props.visualPlacements.find((p) => p.placementId === placementId)
@@ -131,16 +163,15 @@ function handlePointerMove(event: PointerEvent): void {
   const bounds = dragging.svg.getBoundingClientRect()
   if (bounds.width <= 0 || bounds.height <= 0) return
 
-  const mouseSvgX = ((event.clientX - bounds.left) * CANVAS_VIEW_WIDTH) / bounds.width
-  const mouseSvgY = ((event.clientY - bounds.top) * CANVAS_VIEW_HEIGHT) / bounds.height
+  const { x: mouseSvgX, y: mouseSvgY } = pointerInSvg(dragging.svg, event)
 
   // 减去抓取偏移，还原纸箱中心真实 SVG 目标点
   const targetCenterSvgX = mouseSvgX - dragging.grabOffsetX
   const targetCenterSvgY = mouseSvgY - dragging.grabOffsetY
 
   // SVG 坐标映射回毫米坐标
-  let xMm = ((targetCenterSvgX - PALLET_ORIGIN_X) * nominalPallet.value.length) / PALLET_RENDER_WIDTH
-  let yMm = ((targetCenterSvgY - PALLET_ORIGIN_Y) * nominalPallet.value.width) / PALLET_RENDER_HEIGHT
+  let xMm = (targetCenterSvgX - PALLET_ORIGIN_X.value) / scale.value
+  let yMm = (450 - targetCenterSvgY) / scale.value
 
   // 应用网格吸附
   if (snapGridMm.value > 0) {
@@ -288,27 +319,27 @@ function getLabelHighlightLine(box: VisualPlacement): { x1: number; y1: number; 
 // 键盘快捷键监听微调
 function handleKeyDown(event: KeyboardEvent): void {
   if (!props.editable || !selectedPlacement.value) return
-  const step = event.shiftKey ? 10 : (snapGridMm.value > 0 ? snapGridMm.value : 1)
+  const step = event.shiftKey ? 10 : snapGridMm.value > 0 ? snapGridMm.value : 1
 
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
     event.preventDefault()
     let deltaX = 0
     let deltaY = 0
-    if (event.key === 'ArrowUp') deltaY = -step
-    if (event.key === 'ArrowDown') deltaY = step
+    if (event.key === 'ArrowUp') deltaY = step
+    if (event.key === 'ArrowDown') deltaY = -step
     if (event.key === 'ArrowLeft') deltaX = -step
     if (event.key === 'ArrowRight') deltaX = step
 
     emit('update-box-position', {
       placementId: selectedPlacement.value.placementId,
-      xMm: Math.round((Number(selectedPlacement.value.xMm) + deltaX) * 10) / 10,
-      yMm: Math.round((Number(selectedPlacement.value.yMm) + deltaY) * 10) / 10,
+      xMm: Math.round((selectedPlacement.value.xMm + deltaX) * 10) / 10,
+      yMm: Math.round((selectedPlacement.value.yMm + deltaY) * 10) / 10,
     })
   } else if (event.key === 'r' || event.key === 'R') {
     event.preventDefault()
     emit('rotate-selected')
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
-    if ((event.target as HTMLElement)?.tagName !== 'INPUT') {
+    if ((event.target as HTMLElement | null)?.tagName !== 'INPUT') {
       event.preventDefault()
       emit('remove-box', selectedPlacement.value.placementId)
     }
@@ -365,7 +396,7 @@ function handleKeyDown(event: KeyboardEvent): void {
         <button
           type="button"
           class="tool-btn highlight-btn"
-          title="将整层纸箱图案整体对称平移居中至托盘中心（重心居中，符合工业安全规范）"
+          title="整体平移至托盘中心，保留箱间间隙；承托与稳定性需另行校验"
           :disabled="!editable || (activePattern?.placements.length ?? 0) === 0"
           @click="emit('center-pattern')"
         >
@@ -408,7 +439,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 
         <!-- 显示长宽高尺寸开关 -->
         <label class="toggle-label" title="在每个箱体上显示长宽高物理尺寸">
-          <input type="checkbox" v-model="showDimensions" />
+          <input v-model="showDimensions" type="checkbox" />
           <span>显示尺寸</span>
         </label>
       </div>
@@ -447,6 +478,16 @@ function handleKeyDown(event: KeyboardEvent): void {
     </header>
 
     <!-- 2. 层标签页导航（对标 RC3 原型 L1, L2, L3... + 层） -->
+    <p class="shared-pattern-note">
+      当前编辑共享层型，修改会影响第
+      {{
+        layerPreview
+          .filter((item) => item.patternKey === activePatternKey)
+          .map((item) => item.layerNumber)
+          .join('、')
+      }}
+      层。
+    </p>
     <nav class="layer-tabs-strip" aria-label="整托层规则预览">
       <div class="tabs-scroll">
         <button
@@ -454,11 +495,14 @@ function handleKeyDown(event: KeyboardEvent): void {
           :key="item.layerNumber"
           type="button"
           class="layer-tab"
-          :class="{ active: activePatternKey === item.patternKey }"
-          @click="emit('update:activePatternKey', item.patternKey)"
+          :class="{ active: selectedLayerNumber === item.layerNumber }"
+          @click="selectLayer(item)"
         >
           <span class="tab-title">L{{ item.layerNumber }}</span>
-          <span class="tab-meta">{{ item.patternKey === 'PRIMARY' ? '主层' : '交错层' }} · {{ item.boxCount }} 箱</span>
+          <span class="tab-meta"
+            >{{ item.patternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }} ·
+            {{ item.boxCount }} 箱</span
+          >
         </button>
 
         <!-- 快速增加层 / 减少层 -->
@@ -482,7 +526,7 @@ function handleKeyDown(event: KeyboardEvent): void {
         </button>
       </div>
 
-      <div class="layer-helper-actions" v-if="editable && form.layerRule.kind === 'Alternating'">
+      <div v-if="editable && form.layerRule.kind === 'Alternating'" class="layer-helper-actions">
         <button
           type="button"
           class="helper-link-btn"
@@ -555,11 +599,7 @@ function handleKeyDown(event: KeyboardEvent): void {
         <!-- 托盘外框刻度与尺寸标注 -->
         <g class="pallet-rulers">
           <!-- 上方 X 轴尺寸标尺 -->
-          <text
-            :x="PALLET_ORIGIN_X + PALLET_RENDER_WIDTH / 2"
-            :y="PALLET_ORIGIN_Y - 14"
-            class="ruler-label"
-          >
+          <text :x="PALLET_ORIGIN_X + PALLET_RENDER_WIDTH / 2" :y="PALLET_ORIGIN_Y - 14" class="ruler-label">
             X 向 {{ nominalPallet.length }} mm
           </text>
           <!-- 左侧 Y 轴尺寸标尺 -->
@@ -567,15 +607,11 @@ function handleKeyDown(event: KeyboardEvent): void {
             :x="PALLET_ORIGIN_X - 16"
             :y="PALLET_ORIGIN_Y + PALLET_RENDER_HEIGHT / 2"
             class="ruler-label vertical"
-            transform="rotate(-90)"
+            :transform="`rotate(-90 ${PALLET_ORIGIN_X - 16} ${PALLET_ORIGIN_Y + PALLET_RENDER_HEIGHT / 2})`"
           >
             Y 向 {{ nominalPallet.width }} mm
           </text>
-          <!-- 托盘机械原点基准标志 -->
-          <circle :cx="PALLET_ORIGIN_X" :cy="PALLET_ORIGIN_Y" r="4" fill="#0284c7" />
-          <text :x="PALLET_ORIGIN_X + 8" :y="PALLET_ORIGIN_Y + 14" class="origin-tag">原点 (0, 0)</text>
         </g>
-
 
         <!-- 空状态提示（未配置包装物料时展示友好引导） -->
         <g v-if="!hasPackagingMaterial" class="empty-guide-group">
@@ -611,7 +647,14 @@ function handleKeyDown(event: KeyboardEvent): void {
           @pointerdown="beginDrag($event, box.placementId)"
         >
           <!-- 悬浮完整信息提示 -->
-          <title>箱位 B{{ String(box.sequence).padStart(2, '0') }} | 抓取序 #{{ box.sequence }} | 尺寸: {{ packagingDimensions?.length }}×{{ packagingDimensions?.width }}×{{ packagingDimensions?.height ?? '—' }} mm | 坐标: ({{ box.xMm }}, {{ box.yMm }}) mm | 旋转: R{{ getRotationDegree(box.rotation) }}° | 标签面: {{ box.labelFace }}</title>
+          <title>
+            箱位 B{{ String(box.sequence).padStart(2, '0') }} | 抓取序 #{{ box.sequence }} | 尺寸:
+            {{ packagingDimensions?.length }}×{{ packagingDimensions?.width }}×{{
+              packagingDimensions?.height ?? '—'
+            }}
+            mm | 坐标: ({{ box.xMm }}, {{ box.yMm }}) mm | 旋转: R{{ getRotationDegree(box.rotation) }}° |
+            标签面: {{ box.labelFace }}
+          </title>
 
           <!-- 箱体矩形底图 -->
           <rect
@@ -647,18 +690,88 @@ function handleKeyDown(event: KeyboardEvent): void {
               stroke-width="1.2"
             />
             <template v-if="!getLabelSticker(box).isVertical">
-              <line :x1="getLabelSticker(box).x + 4" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 4" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
-              <line :x1="getLabelSticker(box).x + 8" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 8" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="1.4" />
-              <line :x1="getLabelSticker(box).x + 13" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 13" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
-              <line :x1="getLabelSticker(box).x + 17" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 17" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="1.4" />
-              <line :x1="getLabelSticker(box).x + 21" :y1="getLabelSticker(box).y + 2" :x2="getLabelSticker(box).x + 21" :y2="getLabelSticker(box).y + 6" stroke="#0f172a" stroke-width="0.9" />
+              <line
+                :x1="getLabelSticker(box).x + 4"
+                :y1="getLabelSticker(box).y + 2"
+                :x2="getLabelSticker(box).x + 4"
+                :y2="getLabelSticker(box).y + 6"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 8"
+                :y1="getLabelSticker(box).y + 2"
+                :x2="getLabelSticker(box).x + 8"
+                :y2="getLabelSticker(box).y + 6"
+                stroke="#0f172a"
+                stroke-width="1.4"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 13"
+                :y1="getLabelSticker(box).y + 2"
+                :x2="getLabelSticker(box).x + 13"
+                :y2="getLabelSticker(box).y + 6"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 17"
+                :y1="getLabelSticker(box).y + 2"
+                :x2="getLabelSticker(box).x + 17"
+                :y2="getLabelSticker(box).y + 6"
+                stroke="#0f172a"
+                stroke-width="1.4"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 21"
+                :y1="getLabelSticker(box).y + 2"
+                :x2="getLabelSticker(box).x + 21"
+                :y2="getLabelSticker(box).y + 6"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
             </template>
             <template v-else>
-              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 4" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 4" stroke="#0f172a" stroke-width="0.9" />
-              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 8" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 8" stroke="#0f172a" stroke-width="1.4" />
-              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 13" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 13" stroke="#0f172a" stroke-width="0.9" />
-              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 17" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 17" stroke="#0f172a" stroke-width="1.4" />
-              <line :x1="getLabelSticker(box).x + 2" :y1="getLabelSticker(box).y + 21" :x2="getLabelSticker(box).x + 6" :y2="getLabelSticker(box).y + 21" stroke="#0f172a" stroke-width="0.9" />
+              <line
+                :x1="getLabelSticker(box).x + 2"
+                :y1="getLabelSticker(box).y + 4"
+                :x2="getLabelSticker(box).x + 6"
+                :y2="getLabelSticker(box).y + 4"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 2"
+                :y1="getLabelSticker(box).y + 8"
+                :x2="getLabelSticker(box).x + 6"
+                :y2="getLabelSticker(box).y + 8"
+                stroke="#0f172a"
+                stroke-width="1.4"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 2"
+                :y1="getLabelSticker(box).y + 13"
+                :x2="getLabelSticker(box).x + 6"
+                :y2="getLabelSticker(box).y + 13"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 2"
+                :y1="getLabelSticker(box).y + 17"
+                :x2="getLabelSticker(box).x + 6"
+                :y2="getLabelSticker(box).y + 17"
+                stroke="#0f172a"
+                stroke-width="1.4"
+              />
+              <line
+                :x1="getLabelSticker(box).x + 2"
+                :y1="getLabelSticker(box).y + 21"
+                :x2="getLabelSticker(box).x + 6"
+                :y2="getLabelSticker(box).y + 21"
+                stroke="#0f172a"
+                stroke-width="0.9"
+              />
             </template>
           </g>
 
@@ -687,11 +800,10 @@ function handleKeyDown(event: KeyboardEvent): void {
             :y="box.y + box.height / 2 + (box.height >= 44 ? 12 : 10)"
             class="box-dim-text"
           >
-            {{ packagingDimensions.length }}×{{ packagingDimensions.width }}<tspan
-              v-if="packagingDimensions.height && box.height >= 48"
-              :x="box.x + box.width / 2"
-              dy="10"
-            >H{{ packagingDimensions.height }}</tspan>
+            {{ packagingDimensions.length }}×{{ packagingDimensions.width }}
+            <tspan v-if="packagingDimensions.height && box.height >= 48" :x="box.x + box.width / 2" dy="10">
+              H{{ packagingDimensions.height }}
+            </tspan>
           </text>
 
           <!-- 箱体角标：抓取序号与旋转角度 (如 #1 · R0°) -->
@@ -700,33 +812,18 @@ function handleKeyDown(event: KeyboardEvent): void {
           </text>
 
           <!-- 碰撞干涉与边界越界警示角标 -->
-          <g v-if="overlappingIds?.has(box.placementId) || outOfBoundsIds?.has(box.placementId)" class="warning-badge">
-            <circle
-              :cx="box.x + box.width - 10"
-              :cy="box.y + 10"
-              r="7"
-              fill="#dc2626"
-            />
-            <text
-              :x="box.x + box.width - 10"
-              :y="box.y + 13"
-              class="warning-badge-text"
-            >!</text>
+          <g
+            v-if="overlappingIds?.has(box.placementId) || outOfBoundsIds?.has(box.placementId)"
+            class="warning-badge"
+          >
+            <circle :cx="box.x + box.width - 10" :cy="box.y + 10" r="7" fill="#dc2626" />
+            <text :x="box.x + box.width - 10" :y="box.y + 13" class="warning-badge-text">!</text>
           </g>
 
           <!-- 标签朝内警示角标 -->
           <g v-else-if="inwardLabelIds?.has(box.placementId)" class="inward-badge" title="外周纸箱标签未朝外">
-            <circle
-              :cx="box.x + box.width - 10"
-              :cy="box.y + 10"
-              r="7"
-              fill="#eab308"
-            />
-            <text
-              :x="box.x + box.width - 10"
-              :y="box.y + 13"
-              class="warning-badge-text"
-            >⤿</text>
+            <circle :cx="box.x + box.width - 10" :cy="box.y + 10" r="7" fill="#eab308" />
+            <text :x="box.x + box.width - 10" :y="box.y + 13" class="warning-badge-text">⤿</text>
           </g>
 
           <!-- 选中状态中心红准星瞄准线（RC3 原型特征） -->
@@ -757,6 +854,13 @@ function handleKeyDown(event: KeyboardEvent): void {
             />
           </g>
         </g>
+        <g class="coordinate-overlay" pointer-events="none">
+          <circle :cx="PALLET_ORIGIN_X" cy="450" r="4" fill="#0284c7" />
+          <text :x="PALLET_ORIGIN_X" y="478" class="origin-tag">原点 A（0，0）</text>
+          <text :x="PALLET_ORIGIN_X + PALLET_RENDER_WIDTH" y="478" text-anchor="end" class="origin-tag">
+            X → Y ↑
+          </text>
+        </g>
       </svg>
     </div>
 
@@ -767,21 +871,34 @@ function handleKeyDown(event: KeyboardEvent): void {
           托盘：<b>{{ nominalPallet.length }}×{{ nominalPallet.width }} mm</b>
         </span>
         <span class="spec-divider">|</span>
-        <span class="spec-item" v-if="packagingDimensions">
-          纸箱：<b>{{ packagingDimensions.length }}×{{ packagingDimensions.width }}×{{ packagingDimensions.height ?? '—' }} mm</b>
+        <span v-if="packagingDimensions" class="spec-item">
+          纸箱：<b
+            >{{ packagingDimensions.length }}×{{ packagingDimensions.width }}×{{
+              packagingDimensions.height ?? '—'
+            }}
+            mm</b
+          >
         </span>
         <span class="spec-divider">|</span>
-        <span class="spec-item">
-          间距：<b>0 mm</b>
-        </span>
+        <span class="spec-item"> 间距：<b>0 mm</b> </span>
         <span class="spec-divider">|</span>
         <span class="spec-item">
-          当前层：<b>{{ activePatternKey === 'PRIMARY' ? '主层' : '交错层' }}（{{ visualPlacements.length }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b>
+          当前层：<b
+            >{{ activePatternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }}（{{
+              visualPlacements.length
+            }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b
+          >
         </span>
-        <template v-if="(overlappingIds && overlappingIds.size > 0) || (outOfBoundsIds && outOfBoundsIds.size > 0)">
+        <template
+          v-if="(overlappingIds && overlappingIds.size > 0) || (outOfBoundsIds && outOfBoundsIds.size > 0)"
+        >
           <span class="spec-divider">|</span>
           <span class="spec-item danger-indicator">
-            <b>⚠ {{ overlappingIds?.size ? `${overlappingIds.size}箱重叠干涉` : '' }}{{ (overlappingIds?.size && outOfBoundsIds?.size) ? ' · ' : '' }}{{ outOfBoundsIds?.size ? `${outOfBoundsIds.size}箱越界` : '' }}</b>
+            <b
+              >⚠ {{ overlappingIds?.size ? `${overlappingIds.size}箱重叠干涉` : ''
+              }}{{ overlappingIds?.size && outOfBoundsIds?.size ? ' · ' : ''
+              }}{{ outOfBoundsIds?.size ? `${outOfBoundsIds.size}箱越界` : '' }}</b
+            >
           </span>
         </template>
         <template v-if="inwardLabelIds && inwardLabelIds.size > 0">
@@ -858,14 +975,14 @@ function handleKeyDown(event: KeyboardEvent): void {
   transition: all 0.15s;
 }
 
-.tool-btn:hover:not(:disabled) {
-  background: var(--dps-surface-3);
-  border-color: #94a3b8;
-}
-
 .tool-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.tool-btn:hover:not(:disabled) {
+  background: var(--dps-surface-3);
+  border-color: #94a3b8;
 }
 
 .snap-label {
@@ -921,7 +1038,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 .layer-tab.active {
   background: #fef3c7;
   border-color: #d97706;
-  box-shadow: 0 1px 2px rgba(217, 119, 6, 0.1);
+  box-shadow: 0 1px 2px rgb(217 119 6 / 10%);
 }
 
 .layer-tab .tab-title {
@@ -982,7 +1099,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   max-height: 600px;
   background: #fafaf9;
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
   border: 1px solid #cbd5e1;
 }
 
@@ -990,7 +1107,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 .pallet-board-wood {
   stroke: #a16207;
   stroke-width: 2.5;
-  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.12));
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 12%));
 }
 
 .ruler-label {
@@ -998,11 +1115,6 @@ function handleKeyDown(event: KeyboardEvent): void {
   font-weight: 600;
   fill: #64748b;
   text-anchor: middle;
-}
-
-.ruler-label.vertical {
-  transform: rotate(-90deg);
-  transform-origin: 50px 250px;
 }
 
 .origin-tag {
@@ -1039,8 +1151,10 @@ function handleKeyDown(event: KeyboardEvent): void {
   fill: #e0be88;
   stroke: #854d0e;
   stroke-width: 1.5;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1));
-  transition: fill 0.15s, stroke 0.15s;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 10%));
+  transition:
+    fill 0.15s,
+    stroke 0.15s;
 }
 
 .box-render-item:hover .box-rect {
@@ -1089,7 +1203,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 }
 
 .box-label-sticker-group {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 25%));
   pointer-events: none;
 }
 
@@ -1148,7 +1262,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: inline-block;
   width: 12px;
   height: 7px;
-  background: #ffffff;
+  background: #fff;
   border: 1px solid #0284c7;
   border-radius: 1px;
   position: relative;
@@ -1161,13 +1275,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   top: 1px;
   bottom: 1px;
   width: 4px;
-  background: repeating-linear-gradient(
-    90deg,
-    #0f172a,
-    #0f172a 1px,
-    transparent 1px,
-    transparent 2px
-  );
+  background: repeating-linear-gradient(90deg, #0f172a, #0f172a 1px, transparent 1px, transparent 2px);
 }
 
 .legend-chip.warning {
@@ -1183,7 +1291,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   width: 13px;
   height: 13px;
   background: #eab308;
-  color: #ffffff;
+  color: #fff;
   border-radius: 50%;
   font-size: 9px;
   font-weight: 900;
@@ -1248,7 +1356,7 @@ function handleKeyDown(event: KeyboardEvent): void {
 .warning-badge-text {
   font-size: 10px;
   font-weight: 900;
-  fill: #ffffff;
+  fill: #fff;
   text-anchor: middle;
   pointer-events: none;
 }

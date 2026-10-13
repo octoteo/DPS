@@ -368,6 +368,7 @@ const RecipeConstraintSnapshotSchema = z
     gripperAndLabelRulesVersion: nonEmptyText.nullable(),
     allowedLabelFaces: z.array(nonEmptyText),
     minimumSupportRatio: z.number().min(0).max(1).nullable(),
+    minimumBoxGapMm: z.number().min(0).nullable().optional(),
     maximumCenterOfMassOffsetMm: z.number().nonnegative().nullable(),
     palletSpecification: PalletSpecificationSnapshotSchema.nullable(),
   })

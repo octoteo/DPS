@@ -103,6 +103,7 @@ export interface RecipePageRequest extends PageRequest {
 }
 
 export interface RecipeLayoutCandidatesRequest {
+  targetBoxesPerLayer?: number | undefined
   packagingMaterialId: string
   gapMm?: number
   labelFace?: string
@@ -232,6 +233,8 @@ export class QueryClient implements QueryPort {
   async recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse> {
     assertQueryActive('RecipeLayoutCandidates')
     const params = new URLSearchParams({ packagingMaterialId: request.packagingMaterialId })
+    if (request.targetBoxesPerLayer !== undefined)
+      params.set('targetBoxesPerLayer', String(request.targetBoxesPerLayer))
     if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
     if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
     return await this.http.request(

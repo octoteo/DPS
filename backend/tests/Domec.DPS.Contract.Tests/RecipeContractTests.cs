@@ -7,6 +7,17 @@ namespace Domec.DPS.Contract.Tests;
 public sealed class RecipeContractTests
 {
     [Fact]
+    public void Physical_constraints_and_target_count_are_compatible_optional_fields()
+    {
+        var legacy = JsonSerializer.Deserialize<RecipeConstraintSnapshotResponse>(
+            """{"gripperAndLabelRulesVersion":null,"allowedLabelFaces":[],"minimumSupportRatio":null,"maximumCenterOfMassOffsetMm":null,"palletSpecification":null}""", ContractJson.Options);
+        Assert.NotNull(legacy);
+        Assert.Null(legacy.MinimumBoxGapMm);
+        Assert.Null(new AutoLayoutRequest(Guid.NewGuid(), 0, "Right").TargetBoxesPerLayer);
+        Assert.Contains("\"minimumBoxGapMm\":5", JsonSerializer.Serialize(legacy with { MinimumBoxGapMm = 5 }, ContractJson.Options), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Recipe_wire_enums_are_closed_and_explicit()
     {
         Assert.Equal(

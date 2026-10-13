@@ -21,6 +21,13 @@ export interface PalletDimensions {
   width: number
 }
 
+export function getPalletViewport(pallet: PalletDimensions) {
+  const scale = Math.min(620 / pallet.length, 400 / pallet.width)
+  const width = pallet.length * scale
+  const height = pallet.width * scale
+  return { scale, width, height, originX: (800 - width) / 2, originY: 450 - height }
+}
+
 export interface BoxFootprint {
   placementId: string
   sequence: number
@@ -96,10 +103,7 @@ export const DEFAULT_PROCESS_BENCHMARK: ProcessBenchmarkConfig = {
 /**
  * 计算单个箱位在当前旋转角度下的实际包围盒 (AABB)
  */
-export function calculateBoxFootprint(
-  placement: BoxPlacement,
-  dimensions: BoxDimensions,
-): BoxFootprint {
+export function calculateBoxFootprint(placement: BoxPlacement, dimensions: BoxDimensions): BoxFootprint {
   const isRotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
   const footprintLength = isRotated ? dimensions.width : dimensions.length
   const footprintWidth = isRotated ? dimensions.length : dimensions.width
@@ -125,13 +129,12 @@ export type WorldLabelDirection = 'Down' | 'Up' | 'Left' | 'Right'
 /**
  * 计算纸箱在世界托盘坐标系下的实际标签朝向
  */
-export function getBoxLabelWorldDirection(
-  rotation: string,
-  labelFace: string,
-): WorldLabelDirection {
+export function getBoxLabelWorldDirection(rotation: string, labelFace: string): WorldLabelDirection {
   let baseAngle = 180 // Front 向下 (-Y)
-  if (labelFace === 'Back') baseAngle = 0 // Back 向上 (+Y)
-  else if (labelFace === 'Left') baseAngle = 270 // Left 向左 (-X)
+  if (labelFace === 'Back')
+    baseAngle = 0 // Back 向上 (+Y)
+  else if (labelFace === 'Left')
+    baseAngle = 270 // Left 向左 (-X)
   else if (labelFace === 'Right') baseAngle = 90 // Right 向右 (+X)
 
   let rotOffset = 0
@@ -169,7 +172,7 @@ export function deriveRotationForWorldDirection(
   if (desiredWorldDir === 'Up') targetAngle = 0
   else if (desiredWorldDir === 'Right') targetAngle = 90
   else if (desiredWorldDir === 'Down') targetAngle = 180
-  else if (desiredWorldDir === 'Left') targetAngle = 270
+  else targetAngle = 270
 
   const rotOffset = (targetAngle - baseAngle + 360) % 360
   if (rotOffset >= 45 && rotOffset < 135) return 'Deg90'
@@ -188,7 +191,7 @@ export function deriveLabelFaceForWorldDirection(
   let targetAngle = 180
   if (desiredWorldDir === 'Up') targetAngle = 0
   else if (desiredWorldDir === 'Right') targetAngle = 90
-  else if (desiredWorldDir === 'Left') targetAngle = 270
+  else targetAngle = 270
 
   let rotOffset = 0
   if (rotation === 'Deg90') rotOffset = 90
@@ -202,67 +205,19 @@ export function deriveLabelFaceForWorldDirection(
   return 'Left'
 }
 
-/**
- * 判定纸箱在托盘承载面上的外周暴露方向列表
- * 托盘坐标系物理几何映射：
- * - 托盘后沿 (屏幕上方): Y 较小 (靠近 Y=0), 对应世界方向 'Up'
- * - 托盘前沿 (屏幕下方): Y 较大 (靠近 Y=palletWidth), 对应世界方向 'Down'
- * - 托盘左沿 (屏幕左侧): X 较小 (靠近 X=0), 对应世界方向 'Left'
- * - 托盘右沿 (屏幕右侧): X 较大 (靠近 X=palletLength), 对应世界方向 'Right'
- */
+/** 按托盘局部坐标判定外周：Up 为 +Y，Down 为 -Y。 */
 export function getExposedPerimeterDirections(
   box: BoxFootprint,
   allFootprints: BoxFootprint[],
-  _pallet: PalletDimensions = DEFAULT_PALLET,
 ): WorldLabelDirection[] {
+  const other = allFootprints.filter((b) => b.placementId !== box.placementId)
+  const xProjection = (b: BoxFootprint) => b.right > box.left && b.left < box.right
+  const yProjection = (b: BoxFootprint) => b.top > box.bottom && b.bottom < box.top
   const exposed: WorldLabelDirection[] = []
-
-  // 1. 上方 (SVG 顶部 / 托盘后沿, -Y, Up) 是否暴露 (检查是否有邻箱在 box 的上方遮挡)
-  let blockedUp = false
-  for (const other of allFootprints) {
-    if (other.placementId === box.placementId) continue
-    // 若 other 的下边缘位于 box 的上边缘上方或齐平，且 X 轴存在重叠投影
-    if (other.top <= box.bottom + 1 && other.bottom < box.bottom && other.right > box.left + 1 && other.left < box.right - 1) {
-      blockedUp = true
-      break
-    }
-  }
-  if (!blockedUp) exposed.push('Up')
-
-  // 2. 下方 (SVG 底部 / 托盘前沿, +Y, Down) 是否暴露 (检查是否有邻箱在 box 的下方遮挡)
-  let blockedDown = false
-  for (const other of allFootprints) {
-    if (other.placementId === box.placementId) continue
-    // 若 other 的上边缘位于 box 的下边缘下方或齐平，且 X 轴存在重叠投影
-    if (other.bottom >= box.top - 1 && other.top > box.top && other.right > box.left + 1 && other.left < box.right - 1) {
-      blockedDown = true
-      break
-    }
-  }
-  if (!blockedDown) exposed.push('Down')
-
-  // 3. 左侧 (SVG 左侧 / 托盘左沿, -X, Left) 是否暴露 (检查是否有邻箱在 box 的左侧遮挡)
-  let blockedLeft = false
-  for (const other of allFootprints) {
-    if (other.placementId === box.placementId) continue
-    if (other.right <= box.left + 1 && other.left < box.left && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
-      blockedLeft = true
-      break
-    }
-  }
-  if (!blockedLeft) exposed.push('Left')
-
-  // 4. 右侧 (SVG 右侧 / 托盘右沿, +X, Right) 是否暴露 (检查是否有邻箱在 box 的右侧遮挡)
-  let blockedRight = false
-  for (const other of allFootprints) {
-    if (other.placementId === box.placementId) continue
-    if (other.left >= box.right - 1 && other.right > box.right && other.top > box.bottom + 1 && other.bottom < box.top - 1) {
-      blockedRight = true
-      break
-    }
-  }
-  if (!blockedRight) exposed.push('Right')
-
+  if (!other.some((b) => b.bottom >= box.top && xProjection(b))) exposed.push('Up')
+  if (!other.some((b) => b.top <= box.bottom && xProjection(b))) exposed.push('Down')
+  if (!other.some((b) => b.right <= box.left && yProjection(b))) exposed.push('Left')
+  if (!other.some((b) => b.left >= box.right && yProjection(b))) exposed.push('Right')
   return exposed
 }
 
@@ -278,7 +233,7 @@ export function optimizeLabelsOutward(
   return placements.map((p) => {
     const fp = footprints.find((f) => f.placementId === p.placementId)
     if (!fp) return p
-    const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
+    const exposed = getExposedPerimeterDirections(fp, footprints)
     if (exposed.length === 0) return p // 内部箱位
 
     // 当前朝向是否已经朝外
@@ -286,8 +241,8 @@ export function optimizeLabelsOutward(
     if (exposed.includes(currentWorldDir)) return p
 
     // 优先选择与托盘边界最近的外边缘方向
-    const distUp = fp.bottom // 距离托盘上沿 (Y=0) 的距离
-    const distDown = pallet.width - fp.top // 距离托盘下沿 (Y=pallet.width) 的距离
+    const distUp = pallet.width - fp.top // 距离托盘上沿 (Y=0) 的距离
+    const distDown = fp.bottom // 距离托盘下沿 (Y=pallet.width) 的距离
     const distLeft = fp.left // 距离托盘左沿 (X=0) 的距离
     const distRight = pallet.length - fp.right // 距离托盘右沿 (X=pallet.length) 的距离
 
@@ -301,14 +256,15 @@ export function optimizeLabelsOutward(
 
     const candidatePool = sameAspectDirections.length > 0 ? sameAspectDirections : exposed
 
-    let bestDir = candidatePool[0]!
+    let bestDir = candidatePool[0]
+    if (!bestDir) return p
     let minDist = Infinity
     for (const dir of candidatePool) {
       let d = Infinity
       if (dir === 'Down') d = distDown
       else if (dir === 'Up') d = distUp
       else if (dir === 'Left') d = distLeft
-      else if (dir === 'Right') d = distRight
+      else d = distRight
       if (d < minDist) {
         minDist = d
         bestDir = dir
@@ -326,11 +282,7 @@ export function optimizeLabelsOutward(
 /**
  * 判断两个包围盒是否相交重叠 (间隙小于 gapMm)
  */
-export function checkFootprintOverlap(
-  boxA: BoxFootprint,
-  boxB: BoxFootprint,
-  gapMm = 0,
-): boolean {
+export function checkFootprintOverlap(boxA: BoxFootprint, boxB: BoxFootprint, gapMm = 0): boolean {
   // AABB 相交判定: 两轴投影重叠且间隙小于安全阈值
   const xOverlap = boxA.left < boxB.right + gapMm && boxA.right > boxB.left - gapMm
   const yOverlap = boxA.bottom < boxB.top + gapMm && boxA.top > boxB.bottom - gapMm
@@ -345,15 +297,15 @@ export function calculateMaxBoxesPerLayer(
   pallet: PalletDimensions = DEFAULT_PALLET,
 ): number {
   if (!boxDimensions || boxDimensions.length <= 0 || boxDimensions.width <= 0) {
-    return 60 // 默认保底上限
+    return 0 // 尺寸未配置时不猜测容量。
   }
   const palletArea = pallet.length * pallet.width
   const boxArea = boxDimensions.length * boxDimensions.width
-  if (boxArea <= 0) return 60
+  if (boxArea <= 0) return 0
 
-  // 面积上限并允许最多 15% 的容差余量，硬上限 100 箱
-  const theoretical = Math.floor((palletArea / boxArea) * 1.15)
-  return Math.min(100, Math.max(1, theoretical))
+  // 面积只给出理论上界；实际可用数量还必须通过几何校验。
+  const theoretical = Math.floor(palletArea / boxArea)
+  return Math.min(100, Math.max(0, theoretical))
 }
 
 /**
@@ -365,6 +317,7 @@ export function validateLayerGeometry(
   layerCount = 1,
   nominalWeightKg: number | null = null,
   palletOrBenchmark: PalletDimensions | ProcessBenchmarkConfig = DEFAULT_PALLET,
+  expandedTotalBoxes?: number,
 ): GeometryValidationResult {
   const benchmark: ProcessBenchmarkConfig =
     'pallet' in palletOrBenchmark
@@ -419,7 +372,7 @@ export function validateLayerGeometry(
 
   // 2. 检查边界越界 (支持边缘外悬容差 overhangToleranceMm)
   for (const fp of footprints) {
-    const tolerance = 0.5 + overhangToleranceMm
+    const tolerance = overhangToleranceMm
     if (
       fp.left < -tolerance ||
       fp.right > pallet.length + tolerance ||
@@ -432,15 +385,17 @@ export function validateLayerGeometry(
 
   // 3. 检查箱体间碰撞重叠 (如果启用了 blockOverlap)
   if (blockOverlap) {
-    const gapThreshold = -0.5 - (benchmark.boxGapMm ?? 0)
+    const gapThreshold = benchmark.boxGapMm ?? 0
     for (let i = 0; i < footprints.length; i++) {
       for (let j = i + 1; j < footprints.length; j++) {
-        const a = footprints[i]!
-        const b = footprints[j]!
+        const a = footprints[i]
+        if (!a) continue
+        const b = footprints[j]
+        if (!b) continue
         if (checkFootprintOverlap(a, b, gapThreshold)) {
           overlappingIds.add(a.placementId)
           overlappingIds.add(b.placementId)
-          overlapDescriptions.push(`箱位 #${a.sequence} 与 #${b.sequence} 发生重叠碰撞`)
+          overlapDescriptions.push(`箱位 #${String(a.sequence)} 与 #${String(b.sequence)} 发生重叠碰撞`)
         }
       }
     }
@@ -449,13 +404,15 @@ export function validateLayerGeometry(
   // 4. 检查外周纸箱标签朝向是否朝外 (如果启用了 enforceLabelOutward)
   if (enforceLabelOutward) {
     for (const fp of footprints) {
-      const exposed = getExposedPerimeterDirections(fp, footprints, pallet)
+      const exposed = getExposedPerimeterDirections(fp, footprints)
       if (exposed.length === 0) continue // 内部箱位豁免
 
       const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
       if (!exposed.includes(worldDir)) {
         inwardLabelIds.add(fp.placementId)
-        inwardLabelDescriptions.push(`箱位 #${fp.sequence} 处于托盘外周，但标签未朝外（朝向了垛内接触面）`)
+        inwardLabelDescriptions.push(
+          `箱位 #${String(fp.sequence)} 处于托盘外周，但标签未朝外（朝向了垛内接触面）`,
+        )
       }
     }
   }
@@ -465,7 +422,7 @@ export function validateLayerGeometry(
   const totalHeightMm = boxHeight * layerCount
   const isHeightExceeded = totalHeightMm > maxStackHeightMm
 
-  const totalBoxes = currentBoxesCount * layerCount
+  const totalBoxes = expandedTotalBoxes ?? currentBoxesCount * layerCount
   const totalWeightKg = nominalWeightKg !== null ? nominalWeightKg * totalBoxes : null
   const isWeightExceeded = totalWeightKg !== null && totalWeightKg > maxPayloadKg
 
@@ -493,16 +450,10 @@ export function findNextAvailablePosition(
   pallet: PalletDimensions = DEFAULT_PALLET,
   gridStepMm = 10,
 ): { xMm: number; yMm: number; rotation: 'Deg0' | 'Deg90' } | null {
-  const existingFootprints = existingPlacements.map((p) =>
-    calculateBoxFootprint(p, boxDimensions),
-  )
+  const existingFootprints = existingPlacements.map((p) => calculateBoxFootprint(p, boxDimensions))
 
   // 优先尝试 0° 正向摆放
-  const testCandidate = (
-    centerX: number,
-    centerY: number,
-    rotation: 'Deg0' | 'Deg90',
-  ): boolean => {
+  const testCandidate = (centerX: number, centerY: number, rotation: 'Deg0' | 'Deg90'): boolean => {
     const isRot = rotation === 'Deg90'
     const len = isRot ? boxDimensions.width : boxDimensions.length
     const wid = isRot ? boxDimensions.length : boxDimensions.width
@@ -571,14 +522,14 @@ export function findNextAvailablePosition(
 
 /**
  * 将整层纸箱包围盒对称居中平移对齐至托盘几何中心
- * 遵循工业码垛重心居中与防侧翻第一性原理
+ * 仅平移包围盒，不改变箱间间隙，也不证明承托或运输稳定性
  */
 export function centerPatternPlacements(
   placements: BoxPlacement[],
   dimensions: BoxDimensions | null,
   pallet: PalletDimensions = DEFAULT_PALLET,
 ): BoxPlacement[] {
-  if (!placements || placements.length === 0 || !dimensions) return placements ?? []
+  if (placements.length === 0 || !dimensions) return placements
 
   const footprints = placements.map((p) => calculateBoxFootprint(p, dimensions))
   const minX = Math.min(...footprints.map((f) => f.left))

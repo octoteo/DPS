@@ -18,9 +18,11 @@ import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import RecipeLibrarySidebar from './components/RecipeLibrarySidebar.vue'
 import PalletPatternCanvas, { type VisualPlacement } from './components/PalletPatternCanvas.vue'
+import { analyzeRecipeLayout } from './layout-analysis'
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
 import {
   centerPatternPlacements,
+  getPalletViewport,
   findNextAvailablePosition,
   optimizeLabelsOutward,
   validateLayerGeometry,
@@ -48,6 +50,7 @@ const filteredTemplates = computed(() => {
   return RECIPE_TEMPLATES.filter((tpl) => tpl.category === templateCategory.value)
 })
 const activePatternKey = ref('PRIMARY')
+const editorContextRevision = ref(0)
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
 const selectedPlacementId = ref<string | null>(null)
 const dirty = ref(false)
@@ -75,9 +78,7 @@ const primaryPattern = computed(() =>
   form.patterns.find((pattern) => pattern.key === form.layerRule.primaryPatternKey),
 )
 const activePattern = computed(() => form.patterns.find((pattern) => pattern.key === activePatternKey.value))
-const currentEvaluation = computed(() =>
-  dirty.value ? null : (detail.value?.currentEvaluation ?? detail.value?.publication ?? null),
-)
+const currentEvaluation = computed(() => (dirty.value ? null : (detail.value?.currentEvaluation ?? null)))
 const validationIssues = computed(() => currentEvaluation.value?.issues ?? [])
 const totalBoxes = computed(() => {
   if (currentEvaluation.value) return currentEvaluation.value.layout.totalBoxes
@@ -106,9 +107,28 @@ const editable = computed(
   () => detail.value === null || ['Draft', 'ReviewReady', 'Approved'].includes(detail.value.lifecycle),
 )
 const packagingDimensions = computed(() => {
-  const frozen = currentEvaluation.value?.dependencies.packagingMaterial
+  const frozen = (!editable.value ? detail.value?.publication : currentEvaluation.value)?.dependencies
+    .packagingMaterial
   if (frozen) return { length: frozen.lengthMm, width: frozen.widthMm, height: frozen.heightMm }
   return materials.value.find((item) => item.id === form.packagingMaterialId)?.dimensionsMm ?? null
+})
+const physicalConstraints = computed(
+  () => detail.value?.currentEvaluation?.constraints ?? detail.value?.publication?.constraints,
+)
+const designBenchmark = computed<ProcessBenchmarkConfig>(() => {
+  const constraints = physicalConstraints.value
+  const pallet = (!editable.value ? detail.value?.publication?.constraints : constraints)?.palletSpecification
+  return {
+    ...processBenchmark.value,
+    ...(pallet
+      ? {
+          pallet: { length: pallet.usableLengthMm, width: pallet.usableWidthMm },
+          maxStackHeightMm: pallet.maximumHeightMm,
+          maxPayloadKg: pallet.maximumLoadKg,
+        }
+      : {}),
+    boxGapMm: constraints?.minimumBoxGapMm ?? processBenchmark.value.boxGapMm,
+  }
 })
 const geometryValidation = computed(() =>
   validateLayerGeometry(
@@ -116,27 +136,40 @@ const geometryValidation = computed(() =>
     packagingDimensions.value,
     form.layerRule.layerCount,
     form.nominalPackedUnitWeightKg,
-    processBenchmark.value,
+    designBenchmark.value,
+    totalBoxes.value,
   ),
 )
 const visualPlacements = computed<VisualPlacement[]>(() => {
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
-  const palletL = processBenchmark.value.pallet.length || 1400
-  const palletW = processBenchmark.value.pallet.width || 1200
+  const viewport = getPalletViewport(designBenchmark.value.pallet)
+  const scale = viewport.scale
   return (activePattern.value?.placements ?? []).map((placement) => {
     const rotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const length = rotated ? dimensions.width : dimensions.length
     const width = rotated ? dimensions.length : dimensions.width
     return {
       ...placement,
-      x: 95 + ((placement.xMm - length / 2) * 570) / palletL,
-      y: 55 + ((placement.yMm - width / 2) * 370) / palletW,
-      width: (length * 570) / palletL,
-      height: (width * 370) / palletW,
+      x: viewport.originX + (placement.xMm - length / 2) * scale,
+      y: viewport.originY + viewport.height - (placement.yMm + width / 2) * scale,
+      width: length * scale,
+      height: width * scale,
     }
   })
 })
+const layoutAnalysis = computed(() =>
+  analyzeRecipeLayout(
+    form,
+    packagingDimensions.value,
+    {
+      ...designBenchmark.value,
+      boxGapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm,
+    },
+    physicalConstraints.value?.minimumSupportRatio,
+    physicalConstraints.value?.maximumCenterOfMassOffsetMm,
+  ),
+)
 
 onMounted(() => void initialize())
 onBeforeUnmount(() => {
@@ -240,6 +273,7 @@ async function selectRecipe(id: string, parentGeneration?: number): Promise<void
 }
 
 function newRecipe(): void {
+  editorContextRevision.value += 1
   requestGeneration += 1
   selectedId.value = null
   detail.value = null
@@ -256,6 +290,7 @@ function newRecipe(): void {
 }
 
 function applyTemplate(tpl: RecipeTemplateItem): void {
+  editorContextRevision.value += 1
   requestGeneration += 1
   selectedId.value = null
   detail.value = null
@@ -272,6 +307,7 @@ function applyTemplate(tpl: RecipeTemplateItem): void {
 }
 
 function assign(recipe: RecipeVersion): void {
+  editorContextRevision.value += 1
   assigningForm = true
   Object.assign(form, {
     recipeVersionId: recipe.id,
@@ -298,8 +334,11 @@ async function autoLayout(): Promise<void> {
   try {
     const response = await services.query.recipeLayoutCandidates({
       packagingMaterialId: form.packagingMaterialId,
-      gapMm: 0,
-      labelFace: 'Front',
+      gapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
+      ...(activePattern.value?.placements.length
+        ? { targetBoxesPerLayer: activePattern.value.placements.length }
+        : {}),
+      labelFace: materials.value.find((item) => item.id === form.packagingMaterialId)?.labelFace ?? 'Front',
     })
     const candidate = response.candidates[0]
     if (!candidate) throw new Error('Server 未返回可用的确定性布局候选。')
@@ -325,7 +364,7 @@ function addBox(): void {
 
   // 1. 托盘单层物理容量上限防呆 (严禁无限增加纸箱)
   if (geometryValidation.value.isAtCapacity) {
-    error.value = `当前层箱数已达托盘物理承载上限（${geometryValidation.value.maxBoxesPerLayer} 箱），禁止继续添加。`
+    error.value = `当前层箱数已达托盘物理承载上限（${String(geometryValidation.value.maxBoxesPerLayer)} 箱），禁止继续添加。`
     return
   }
 
@@ -392,15 +431,13 @@ function rotateSelected(): void {
   placement.rotation = nextRotation[placement.rotation] ?? 'Deg0'
 }
 
-function handleAlignSelected(
-  mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom',
-): void {
+function handleAlignSelected(mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom'): void {
   const pattern = activePattern.value
   const selected = pattern?.placements.find((item) => item.placementId === selectedPlacementId.value)
   const dimensions = packagingDimensions.value
   if (!selected || !editable.value) return
-  const palletLength = 1400
-  const palletWidth = 1200
+  const palletLength = designBenchmark.value.pallet.length
+  const palletWidth = designBenchmark.value.pallet.width
   const rotated = selected.rotation === 'Deg90' || selected.rotation === 'Deg270'
   const boxLength = dimensions ? (rotated ? dimensions.width : dimensions.length) : 0
   const boxWidth = dimensions ? (rotated ? dimensions.length : dimensions.width) : 0
@@ -446,8 +483,8 @@ function createAlternatingLayer(): void {
   if (form.layerRule.kind !== 'Alternating') {
     setRuleKind('Alternating')
   }
-  const palletLength = 1400
-  const palletWidth = 1200
+  const palletLength = designBenchmark.value.pallet.length
+  const palletWidth = designBenchmark.value.pallet.width
   const primaryPlacements = primaryPattern.value?.placements ?? []
   const rotationAdd180: Record<string, 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'> = {
     Deg0: 'Deg180',
@@ -461,14 +498,7 @@ function createAlternatingLayer(): void {
     xMm: Math.round((palletLength - p.xMm) * 10) / 10,
     yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
     rotation: rotationAdd180[p.rotation] ?? 'Deg0',
-    labelFace:
-      p.labelFace === 'Front'
-        ? 'Back'
-        : p.labelFace === 'Back'
-          ? 'Front'
-          : p.labelFace === 'Left'
-            ? 'Right'
-            : 'Left',
+    labelFace: p.labelFace,
   }))
   let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
   if (!alternate) {
@@ -485,7 +515,7 @@ function handleOptimizeLabelsOutward(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions || pattern.placements.length === 0) return
-  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, processBenchmark.value.pallet)
+  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, designBenchmark.value.pallet)
 }
 
 function handleCenterPattern(): void {
@@ -493,11 +523,7 @@ function handleCenterPattern(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions || pattern.placements.length === 0) return
-  pattern.placements = centerPatternPlacements(
-    pattern.placements,
-    dimensions,
-    processBenchmark.value.pallet,
-  )
+  pattern.placements = centerPatternPlacements(pattern.placements, dimensions, designBenchmark.value.pallet)
   dirty.value = true
 }
 
@@ -510,8 +536,8 @@ function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: num
     const isRot = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const len = isRot ? dimensions.width : dimensions.length
     const wid = isRot ? dimensions.length : dimensions.width
-    const palletL = processBenchmark.value.pallet.length || 1400
-    const palletW = processBenchmark.value.pallet.width || 1200
+    const palletL = designBenchmark.value.pallet.length || 1400
+    const palletW = designBenchmark.value.pallet.width || 1200
     placement.xMm = Math.round(Math.min(palletL - len / 2, Math.max(len / 2, payload.xMm)) * 10) / 10
     placement.yMm = Math.round(Math.min(palletW - wid / 2, Math.max(wid / 2, payload.yMm)) * 10) / 10
   } else {
@@ -758,12 +784,7 @@ function commandStateText(state: string): string {
         <p>工业级托盘码垛图样与层级工艺参数配置</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton
-          variant="default"
-          @click="templateModalOpen = true"
-        >
-          📋 预设模板
-        </IndustrialButton>
+        <IndustrialButton variant="default" @click="templateModalOpen = true"> 📋 预设模板 </IndustrialButton>
         <IndustrialButton
           :disabled="!draftGate.allowed"
           :disabled-reason="draftGate.disabledReason"
@@ -812,6 +833,7 @@ function commandStateText(state: string): string {
       <!-- 2. 中间二维码垛画布组件 -->
       <PalletPatternCanvas
         v-model:active-pattern-key="activePatternKey"
+        :context-revision="editorContextRevision"
         :form="form"
         :editable="editable"
         :has-packaging-material="!!form.packagingMaterialId"
@@ -824,7 +846,7 @@ function commandStateText(state: string): string {
         :inward-label-ids="geometryValidation.inwardLabelIds"
         :is-at-capacity="geometryValidation.isAtCapacity"
         :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
-        :pallet-dimensions="processBenchmark.pallet"
+        :pallet-dimensions="designBenchmark.pallet"
         @add-box="addBox"
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
@@ -854,7 +876,9 @@ function commandStateText(state: string): string {
         :current-evaluation="currentEvaluation"
         :validation-issues="validationIssues"
         :geometry-validation="geometryValidation"
-        :pallet-dimensions="processBenchmark.pallet"
+        :layout-warnings="layoutAnalysis.warnings"
+        :layout-statistics="layoutAnalysis.statistics"
+        :pallet-dimensions="designBenchmark.pallet"
         :layout-candidates="layoutCandidates"
         :draft-gate="draftGate"
         :revision-gate="revisionGate"
@@ -897,7 +921,9 @@ function commandStateText(state: string): string {
         <div class="template-dialog-header">
           <div>
             <h2 id="template-dialog-title" class="template-dialog-title">📋 码垛配方预设模板库</h2>
-            <p class="template-dialog-sub">涵盖客户已确认生产包装规格 A～L 生产基线及典型工业结构，支持一键载入工作区二次创作</p>
+            <p class="template-dialog-sub">
+              涵盖客户已确认生产包装规格 A～L 生产基线及典型工业结构，支持一键载入工作区二次创作
+            </p>
           </div>
           <button
             type="button"
@@ -938,11 +964,7 @@ function commandStateText(state: string): string {
         </div>
 
         <div class="template-cards-grid">
-          <div
-            v-for="tpl in filteredTemplates"
-            :key="tpl.id"
-            class="template-card"
-          >
+          <div v-for="tpl in filteredTemplates" :key="tpl.id" class="template-card">
             <div class="template-card-head">
               <span class="template-code">{{ tpl.code }}</span>
               <span class="template-type">{{ tpl.patternType }}</span>
@@ -970,10 +992,7 @@ function commandStateText(state: string): string {
             </div>
 
             <div class="template-card-foot">
-              <IndustrialButton
-                variant="primary"
-                @click="applyTemplate(tpl)"
-              >
+              <IndustrialButton variant="primary" @click="applyTemplate(tpl)">
                 应用并载入工作区
               </IndustrialButton>
             </div>
@@ -1030,7 +1049,7 @@ function commandStateText(state: string): string {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgb(0 0 0 / 65%);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -1045,7 +1064,7 @@ function commandStateText(state: string): string {
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 35%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1090,7 +1109,7 @@ function commandStateText(state: string): string {
 
 .template-close-btn:hover {
   color: var(--dps-text);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(255 255 255 / 8%);
 }
 
 .template-filter-bar {
@@ -1120,7 +1139,7 @@ function commandStateText(state: string): string {
 }
 
 .filter-pill.active {
-  background: rgba(43, 114, 186, 0.18);
+  background: rgb(43 114 186 / 18%);
   border-color: var(--dps-accent);
   color: var(--dps-accent);
   font-weight: 600;
@@ -1146,7 +1165,7 @@ function commandStateText(state: string): string {
 
 .template-card:hover {
   border-color: var(--dps-accent);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
   transform: translateY(-2px);
 }
 
@@ -1231,9 +1250,9 @@ function commandStateText(state: string): string {
 .template-tag {
   font-size: 11px;
   padding: 2px 7px;
-  background: rgba(43, 114, 186, 0.12);
+  background: rgb(43 114 186 / 12%);
   color: #58a6ff;
-  border: 1px solid rgba(88, 166, 255, 0.25);
+  border: 1px solid rgb(88 166 255 / 25%);
   border-radius: 3px;
 }
 

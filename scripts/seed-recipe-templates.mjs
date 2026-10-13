@@ -91,12 +91,23 @@ async function ensureRecipe(tpl, materials) {
 
   const payload = tpl.buildPayload(materials);
 
+  if (current?.lifecycle === 'Published' || current?.lifecycle === 'NeedsRevalidation') {
+    console.log(`[REVISION_REQUIRED] ${tpl.code} 已有冻结版本；请创建新修订并按当前规则重验，种子脚本不覆盖历史布局。`);
+    return current.id;
+  }
+
   if (!current) {
     console.log(`[CREATE] 创建配方草稿: ${tpl.code} - ${tpl.name}`);
     await cmd('Recipe.SaveDraft', payload, { reason: 'seed-recipe-template' });
     const fresh = await getJson('/api/v1/recipes?page=1&pageSize=100');
     current = fresh.items?.find((r) => r.code === tpl.code);
     if (!current) throw new Error(`创建草稿后未找到配方: ${tpl.code}`);
+  }
+
+  const detail = await getJson(`/api/v1/recipes/${current.id}`);
+  const blocking = detail.currentEvaluation?.issues?.filter((issue) => issue.severity === 'Blocking') || [];
+  if (blocking.length) {
+    throw new Error(`保留名义草稿，禁止自动发布：${blocking.map((issue) => issue.message).join('；')}`);
   }
 
   for (const targetState of ['ReviewReady', 'Approved']) {
