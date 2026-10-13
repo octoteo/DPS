@@ -107,57 +107,49 @@ DPS 界面包含触控屏主台与参数配置面板两类密度需求，严格�
 - 父组件严禁使用 `:deep()` 强行修改子组件内部私有的内部 padding、结构边框；
 - 若组件需要支持紧凑（Compact）与标准触控（Touch）两种尺寸，必须通过明确的组件 Props（如 `size="compact" | "touch"`）暴露 API，保持样式显式可控。
 
-### 3.5 经典案例复盘：NumericKeypadInput 纵向拉伸变形缺陷 (Case Study: The 180px Defect)
+### 3.5 盒模型反模式与防御范式 (Anti-Patterns & Defenses)
 
-> [!WARNING]
-> **真实缺陷回顾（2026-10-13）**：在配方检视面板（`RecipeInspectorPanel`）中，“码垛总层数”与“标称单箱重量”输入框被撑大为高达 **180px~199px** 的巨大正方形方框，输入数值沉底、上方大片空白，且抽屉面板底部被撑出横向滚动条。
+组件封装必须时刻警惕“布局上下文污染（Layout Context Pollution）”。以下为常见排版反模式与标准防御范式对比：
 
-#### 1. 缺陷机理与多米诺骨牌效应 (Mechanism)
-```text
-父容器 .form-field (flex-direction: column)
-   └── 子组件 .numeric-input (NumericKeypadInput.vue)
-          └── 错误样式：flex: 1 1 180px; min-width: 170px;
-                 ├── 致命点 1：在纵向 Flex 下，主轴是 Y 轴，flex-basis: 180px 直接变成组件基准高度 (180px)！
-                 ├── 致命点 2：父容器 align-items: stretch，将内部控制器撑大至 180px 高！
-                 ├── 致命点 3：所在网格行（form-grid）被撑大至 199px，同行元素被迫留白！
-                 └── 致命点 4：min-width: 170px 在 320px 两网格下挤爆宽度，产生非预期横向滚动条！
-```
+#### ❌ 典型反模式 (Bad Practice)
+1. **原子控件根节点声明 Flex 弹性系数**：在通用组件根元素声明 `flex: 1 1 <length>` 或写死 `flex-basis`。
+   - **后果**：一旦父级使用 `flex-direction: column`，`flex-basis` 会从预期的“宽度”突变为“基准高度”，将单行控件撑大为上百像素的方框。
+2. **写死不可压缩的 `min-width`**：在通用组件根元素设置如 `min-width: 170px`。
+   - **后果**：在多列窄网格中直接挤爆父容器，引发非预期的横向滚动条。
 
-#### 2. 测试盲区深度剖析 (Test Blind Spot)
-在本次缺陷发生时，全量单元测试（`pnpm test:unit`，43 个测试文件、240 项测试）**全部通过**。
-- **原因**：Vitest + `@vue/test-utils` 运行在 Node/JSDOM 虚拟环境中，只断言了虚拟 DOM 节点存在性与 `emit('update:modelValue')` 数据流，**完全没有真实浏览器 CSS 渲染引擎、不计算布局树（Layout Tree）与盒模型几何尺寸**；
-- **教训**：**绝不能把单元测试通过等同于界面没有变形**！样式缺陷必须在真实无头浏览器中进行盒模型尺寸测量（Evidence-First）。
-
-#### 3. 错误代码 vs 正确修复对比 (Bad vs Good)
-
-##### ❌ 错误做法 (Bad Practice)：
 ```css
-/* 错误：通用组件根节点强加外部排版假设与弹性系数 */
+/* ❌ 反模式代码：通用组件根节点强加排版假设 */
 .numeric-input {
   position: relative;
   display: inline-flex;
-  flex: 1 1 180px; /* 致命：纵向 flex 下变成高度 180px！ */
-  min-width: 170px; /* 致命：两列窄网格下撑破父容器产生滚动条 */
+  flex: 1 1 180px; /* 违规：在纵向 Flex 容器中会导致高度暴增至 180px */
+  min-width: 170px; /* 违规：在窄网格中撑裂父容器产生滚动条 */
 }
 ```
 
-##### ✅ 正确做法 (Good Practice)：
+#### ✅ 标准防御范式 (Good Practice)
+1. **组件自适应占满**：通用控件根节点仅声明 `width: 100%; min-width: 0;`，将排版弹性与宽度决策权完全让渡给父容器。
+2. **父级统一绑定高度阶梯**：在使用表单项的面板层，统一绑定 `--dps-input-height` (36px) 或 `--dps-touch` (46px)，实现同行控件强对齐。
+
 ```css
-/* 正确：组件根节点只做自适应填充，将排版弹性留给父容器 */
+/* ✅ 标准防御代码：根节点纯净自适应 */
 .numeric-input {
   position: relative;
   display: inline-flex;
   width: 100%;
-  min-width: 0; /* 允许在网格中自由缩放，杜绝撑裂 */
+  min-width: 0; /* 允许在网格中自由弹性自适应，杜绝撑裂 */
 }
 
-/* 在使用它的面板中，统一绑定高度阶梯 (如紧凑级 36px) */
+/* 父级面板统一约束同行高度阶梯 */
 .form-field input,
 .form-field select,
 .form-field :deep(.numeric-input__control) {
   min-height: var(--dps-input-height, 36px);
 }
 ```
+
+> [!NOTE]
+> 关于本反模式引发的实机缺陷多米诺骨牌效应与单元测试盲区深度分析，详见工程复盘报告：[HMI 输入组件纵向拉伸变形与单元测试盲区复盘](docs/reviews/2026-10-13-hmi-component-deformation-postmortem.md)。
 
 ---
 
