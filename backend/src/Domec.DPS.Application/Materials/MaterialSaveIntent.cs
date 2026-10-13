@@ -17,4 +17,5 @@ public sealed record MaterialSaveIntent(
     decimal? TareWeightKg,
     bool EnabledForPalletizing,
     string? Notes,
-    string? Spec = null);
+    string? Spec = null,
+    string? LabelFace = null);

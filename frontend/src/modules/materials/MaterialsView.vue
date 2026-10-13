@@ -151,6 +151,7 @@ async function confirmDeactivate(reason: string): Promise<void> {
     gtin: target.gtin ?? null,
     tareWeightKg: target.tareWeightKg ?? null,
     enabledForPalletizing: target.enabledForPalletizing,
+    labelFace: target.kind === 'Packaging' ? (target.labelFace ?? 'Right') : null,
     notes: target.notes ?? null,
   }
   const generation = ++reconcileGeneration
@@ -212,6 +213,7 @@ async function quickActivate(target: Material): Promise<void> {
     gtin: target.gtin ?? null,
     tareWeightKg: target.tareWeightKg ?? null,
     enabledForPalletizing: target.enabledForPalletizing,
+    labelFace: target.kind === 'Packaging' ? (target.labelFace ?? 'Right') : null,
     notes: target.notes ?? null,
   }
   const generation = ++reconcileGeneration

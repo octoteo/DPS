@@ -120,6 +120,7 @@ function submit(targetStatus: MaterialStatus): void {
     gtin: form.gtin?.trim() || null,
     tareWeightKg: form.kind === 'Packaging' ? form.tareWeightKg : null,
     enabledForPalletizing: form.enabledForPalletizing,
+    labelFace: form.kind === 'Packaging' ? (form.labelFace ?? 'Right') : null,
     notes: form.notes?.trim() || null,
   })
 }
@@ -141,6 +142,7 @@ function empty(): MaterialSavePayload {
     tareWeightKg: null,
     enabledForPalletizing: false,
     notes: null,
+    labelFace: 'Right',
   }
 }
 
@@ -161,6 +163,7 @@ function fromMaterial(material: Material): MaterialSavePayload {
     tareWeightKg: material.tareWeightKg,
     enabledForPalletizing: material.enabledForPalletizing,
     notes: material.notes,
+    labelFace: material.labelFace ?? 'Right',
   }
 }
 </script>
@@ -248,6 +251,15 @@ function fromMaterial(material: Material): MaterialSavePayload {
         <label v-if="packaging">
           <span>空包装自重</span>
           <NumericKeypadInput v-model="form.tareWeightKg" :min="0.001" :max="100000" unit="千克 (kg)" />
+        </label>
+        <label v-if="packaging">
+          <span>出厂物理贴标面 · 流水线唯一基准</span>
+          <DictSelect
+            v-model="form.labelFace"
+            type-code="LabelFace"
+            placeholder="请选择贴标面（默认右侧面）"
+          />
+          <small>自动化流水线同一批次纸箱物理贴标面唯一固定，配方自动继承并统一方向。</small>
         </label>
         <label class="full">
           <span>备注</span>

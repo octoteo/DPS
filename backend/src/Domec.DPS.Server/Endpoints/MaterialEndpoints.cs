@@ -157,7 +157,8 @@ internal static class MaterialEndpoints
         material.Spec,
         material.LengthMm,
         material.WidthMm,
-        material.HeightMm);
+        material.HeightMm,
+        material.LabelFace);
 
     private static MaterialPalletizingEligibilityResponse Eligibility(
         DomainMaterial material,

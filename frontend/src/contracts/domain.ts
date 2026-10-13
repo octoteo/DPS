@@ -18,6 +18,7 @@ export interface Material extends VersionedEntity {
   gtin: string | null
   tareWeightKg: number | null
   enabledForPalletizing: boolean
+  labelFace?: 'Front' | 'Back' | 'Left' | 'Right' | null
   palletizingEligibility: {
     eligible: boolean
     code: string | null
@@ -47,6 +48,7 @@ export interface MaterialSavePayload {
   tareWeightKg: number | null
   enabledForPalletizing: boolean
   notes: string | null
+  labelFace: 'Front' | 'Back' | 'Left' | 'Right' | null
 }
 
 export interface MaterialDeletePayload {
@@ -240,6 +242,7 @@ export interface PackagingMaterialRevisionSnapshot extends MaterialRevisionSnaps
   widthMm: number
   heightMm: number
   enabledForPalletizing: boolean
+  labelFace?: string
 }
 
 export interface CapabilityRevisionSnapshot {

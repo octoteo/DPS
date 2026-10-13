@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0024";
+    public const string CurrentVersion = "0025";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -55,7 +55,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "material_id", "code", "code_normalized", "name", "kind", "status",
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
-                "spec",
+                "spec", "label_face",
             ],
             ["pallets"] =
             [
@@ -1282,6 +1282,17 @@ internal sealed class BusinessDatabaseMigrator(
                 ('01920000-0000-7000-8000-000000000111', 'ProductionEligibilityStatus', '具备生产资格', 'Eligible', 1, 1, 1, 10, '符合当前生产能力要求', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('01920000-0000-7000-8000-000000000112', 'ProductionEligibilityStatus', '不具备资格', 'Ineligible', 1, 1, 1, 20, '不符合当前生产能力要求', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('01920000-0000-7000-8000-000000000113', 'ProductionEligibilityStatus', '待评估', 'NotEvaluated', 1, 1, 1, 30, '尚未评估生产资格', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0025",
+            "Add label_face column to materials table and standardize LabelFace dict labels",
+            """
+            ALTER TABLE materials ADD COLUMN label_face TEXT NULL DEFAULT 'Right';
+            UPDATE materials SET label_face = 'Right' WHERE kind = 'Packaging' AND (label_face IS NULL OR label_face = '');
+            UPDATE sys_dict_data SET label = '右侧面' WHERE type_code = 'LabelFace' AND value = 'Right';
+            UPDATE sys_dict_data SET label = '正面' WHERE type_code = 'LabelFace' AND value = 'Front';
+            UPDATE sys_dict_data SET label = '背面' WHERE type_code = 'LabelFace' AND value = 'Back';
+            UPDATE sys_dict_data SET label = '左侧面' WHERE type_code = 'LabelFace' AND value = 'Left';
             """),
     ];
 

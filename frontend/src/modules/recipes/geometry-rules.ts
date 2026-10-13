@@ -147,7 +147,39 @@ export function getBoxLabelWorldDirection(
 }
 
 /**
- * 根据纸箱当前旋转角与期望的世界朝向，逆向推导纸箱所需要的 labelFace
+ * 根据纸箱出厂物理贴标面与期望的世界外周朝向，推导将标签旋转到该方向所需的最优 BoxRotation
+ * 遵循刚体运动学：
+ * - 当出厂贴标面为 Right (长边右侧面 / baseAngle = 90):
+ *   - 目标朝右 (Right, 90°) -> Deg0
+ *   - 目标朝下 (Down, 180°) -> Deg90
+ *   - 目标朝左 (Left, 270°) -> Deg180
+ *   - 目标朝上 (Up, 0°)     -> Deg270
+ */
+export function deriveRotationForWorldDirection(
+  labelFace: string,
+  desiredWorldDir: WorldLabelDirection,
+): 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270' {
+  let baseAngle = 90 // 默认 Right
+  if (labelFace === 'Back') baseAngle = 0
+  else if (labelFace === 'Left') baseAngle = 270
+  else if (labelFace === 'Front') baseAngle = 180
+  else if (labelFace === 'Right') baseAngle = 90
+
+  let targetAngle = 90
+  if (desiredWorldDir === 'Up') targetAngle = 0
+  else if (desiredWorldDir === 'Right') targetAngle = 90
+  else if (desiredWorldDir === 'Down') targetAngle = 180
+  else if (desiredWorldDir === 'Left') targetAngle = 270
+
+  const rotOffset = (targetAngle - baseAngle + 360) % 360
+  if (rotOffset >= 45 && rotOffset < 135) return 'Deg90'
+  if (rotOffset >= 135 && rotOffset < 225) return 'Deg180'
+  if (rotOffset >= 225 && rotOffset < 315) return 'Deg270'
+  return 'Deg0'
+}
+
+/**
+ * 根据纸箱当前旋转角与期望的世界朝向，逆向推导纸箱所需要的 labelFace (兼容单测与辅助计算)
  */
 export function deriveLabelFaceForWorldDirection(
   rotation: string,
@@ -235,7 +267,7 @@ export function getExposedPerimeterDirections(
 }
 
 /**
- * 一键将所有外周箱位优化为标签朝外
+ * 一键将所有外周箱位优化为姿态旋转朝外 (保持出厂物理贴标面 100% 物理一致，仅调整刚体旋转角)
  */
 export function optimizeLabelsOutward(
   placements: BoxPlacement[],
@@ -259,9 +291,19 @@ export function optimizeLabelsOutward(
     const distLeft = fp.left // 距离托盘左沿 (X=0) 的距离
     const distRight = pallet.length - fp.right // 距离托盘右沿 (X=pallet.length) 的距离
 
-    let bestDir = exposed[0]!
+    // 优先选择保持相同包围盒长宽比的方向 (即 0<->180 或 90<->270，不改变包围盒外形，零碰撞风险)
+    const isCurrentHorizontal = p.rotation === 'Deg0' || p.rotation === 'Deg180'
+    const sameAspectDirections = exposed.filter((dir) => {
+      const rot = deriveRotationForWorldDirection(p.labelFace, dir)
+      const isCandidateHorizontal = rot === 'Deg0' || rot === 'Deg180'
+      return isCandidateHorizontal === isCurrentHorizontal
+    })
+
+    const candidatePool = sameAspectDirections.length > 0 ? sameAspectDirections : exposed
+
+    let bestDir = candidatePool[0]!
     let minDist = Infinity
-    for (const dir of exposed) {
+    for (const dir of candidatePool) {
       let d = Infinity
       if (dir === 'Down') d = distDown
       else if (dir === 'Up') d = distUp
@@ -273,10 +315,10 @@ export function optimizeLabelsOutward(
       }
     }
 
-    const optimalLabelFace = deriveLabelFaceForWorldDirection(p.rotation, bestDir)
+    const optimalRotation = deriveRotationForWorldDirection(p.labelFace, bestDir)
     return {
       ...p,
-      labelFace: optimalLabelFace,
+      rotation: optimalRotation,
     }
   })
 }

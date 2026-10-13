@@ -40,7 +40,8 @@ internal sealed class MaterialSaveCommandExecutor(
                 material = DomainMaterial.Create(Guid.NewGuid(), payload.Code, payload.Name,
                     payload.Kind, payload.Status, payload.LengthMm, payload.WidthMm, payload.HeightMm,
                     payload.UnitOfMeasure, payload.Barcode, payload.Gtin, payload.TareWeightKg,
-                    payload.EnabledForPalletizing, payload.Notes, now, spec: specValue, capabilityValidated: capabilityValidated);
+                    payload.EnabledForPalletizing, payload.Notes, now, spec: specValue, capabilityValidated: capabilityValidated,
+                    labelFace: payload.LabelFace);
             }
             else
             {
@@ -53,7 +54,8 @@ internal sealed class MaterialSaveCommandExecutor(
                 material.Update(payload.Code, payload.Name, payload.Kind, payload.Status,
                     payload.LengthMm, payload.WidthMm, payload.HeightMm, payload.UnitOfMeasure,
                     payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
-                    payload.Notes, now, spec: finalSpec, capabilityValidated: capabilityValidated);
+                    payload.Notes, now, spec: finalSpec, capabilityValidated: capabilityValidated,
+                    labelFace: payload.LabelFace ?? material.LabelFace);
             }
             IReadOnlyList<Domec.DPS.Application.Recipes.RecipeRevalidationWrite> recipeInvalidations =
                 payload.MaterialId is null

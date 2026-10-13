@@ -130,7 +130,8 @@ public sealed record PackagingMaterialRevisionSnapshotResponse(
     decimal LengthMm,
     decimal WidthMm,
     decimal HeightMm,
-    bool EnabledForPalletizing);
+    bool EnabledForPalletizing,
+    string? LabelFace = null);
 
 public sealed record CapabilityRevisionSnapshotResponse(
     Guid ProfileId,

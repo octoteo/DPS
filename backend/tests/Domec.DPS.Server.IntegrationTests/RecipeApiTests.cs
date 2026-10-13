@@ -254,8 +254,8 @@ public sealed class RecipeApiTests
             new LayerPatternPayload(
                 "PRIMARY",
                 [
-                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000001"), 1, 100, 50, BoxRotation.Deg0, "Front"),
-                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000002"), 2, 300, 50, BoxRotation.Deg0, "Front"),
+                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000001"), 1, 100, 50, BoxRotation.Deg0, "Right"),
+                    new BoxPlacementPayload(Guid.Parse("11111111-0000-0000-0000-000000000002"), 2, 300, 50, BoxRotation.Deg0, "Right"),
                 ]),
         ],
         new LayerRulePayload(LayerRuleKind.SinglePatternRepeat, "PRIMARY", null, 2));

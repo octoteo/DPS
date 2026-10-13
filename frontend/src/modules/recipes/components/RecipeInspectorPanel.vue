@@ -420,22 +420,14 @@ const immediateGeometryWarnings = computed(() => {
             </select>
           </label>
           <label>
-            <span>标签朝向面</span>
-            <select
-              :value="selectedBox.labelFace"
-              :disabled="!editable"
-              aria-label="标签面朝向"
-              @change="
-                emit('update-placement', selectedBox.placementId, {
-                  labelFace: ($event.target as HTMLSelectElement).value,
-                })
-              "
-            >
-              <option value="Front">前向</option>
-              <option value="Back">后向</option>
-              <option value="Left">左向</option>
-              <option value="Right">右向</option>
-            </select>
+            <span>出厂贴标面</span>
+            <input
+              type="text"
+              :value="`继承自物料：${selectedBox.labelFace === 'Right' ? '右侧面' : selectedBox.labelFace === 'Front' ? '正面' : selectedBox.labelFace === 'Back' ? '背面' : '左侧面'}`"
+              disabled
+              class="readonly-input"
+              title="自动化流水线同一批次纸箱物理贴标面唯一固定，继承自包装物料主数据"
+            />
           </label>
         </div>
 

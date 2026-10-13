@@ -280,7 +280,8 @@ internal static class RecipeContractMapper
                 compilation.Dependencies.PackagingMaterial.LengthMm,
                 compilation.Dependencies.PackagingMaterial.WidthMm,
                 compilation.Dependencies.PackagingMaterial.HeightMm,
-                compilation.Dependencies.PackagingMaterial.EnabledForPalletizing),
+                compilation.Dependencies.PackagingMaterial.EnabledForPalletizing,
+                compilation.Dependencies.PackagingMaterial.LabelFace),
             new CapabilityRevisionSnapshotResponse(
                 compilation.Dependencies.OperationalCapability.ProfileId,
                 compilation.Dependencies.OperationalCapability.Revision,

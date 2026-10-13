@@ -126,6 +126,7 @@ const materials: Material[] = [
     tareWeightKg: null,
     enabledForPalletizing: false,
     palletizingEligibility: ineligible('MaterialPalletizingNotEnabled'),
+    labelFace: null,
     notes: null,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -146,6 +147,7 @@ const materials: Material[] = [
     barcode: 'SIM-BARCODE-001',
     gtin: null,
     tareWeightKg: 0.8,
+    labelFace: 'Right',
     enabledForPalletizing: true,
     palletizingEligibility: {
       eligible: true,
@@ -2475,6 +2477,7 @@ class SimulatorCommands implements CommandPort {
       barcode: payload.barcode?.trim() || null,
       gtin: payload.gtin?.trim() || null,
       tareWeightKg: payload.kind === 'Packaging' ? payload.tareWeightKg : null,
+      labelFace: payload.kind === 'Packaging' ? (payload.labelFace ?? 'Right') : null,
       enabledForPalletizing: false,
       palletizingEligibility: ineligible('MaterialPalletizingNotEnabled'),
       notes: payload.notes?.trim() || null,
