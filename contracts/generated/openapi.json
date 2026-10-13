@@ -340,81 +340,6 @@
         }
       }
     },
-    "/api/v1/devices": {
-      "get": {
-        "tags": [
-          "Devices"
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "deviceType",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "protocol",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceLedgerPageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
-      }
-    },
     "/api/v1/recipes": {
       "get": {
         "tags": [
@@ -1324,6 +1249,165 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "deviceType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "enabled",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLedgerPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/profiles": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceProfilesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/diagnostics": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiagnosticsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
           },
           "401": {
             "description": "Unauthorized"
@@ -3708,6 +3792,115 @@
           }
         }
       },
+      "DeviceDiagnosticsResponse": {
+        "required": [
+          "deviceId",
+          "name",
+          "deviceType",
+          "protocol",
+          "activeRevision",
+          "configurationSha256",
+          "runtimeState",
+          "quality",
+          "freshness",
+          "connected",
+          "reconnectCount",
+          "consecutiveFailures",
+          "lastHeartbeatUtc",
+          "latencyMs",
+          "lastError",
+          "isSuspended",
+          "latestWriteAudits"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "activeRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "configurationSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "runtimeState": {
+            "type": "string"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/DataQuality"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessState"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "reconnectCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "consecutiveFailures": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastHeartbeatUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "latencyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isSuspended": {
+            "type": "boolean"
+          },
+          "latestWriteAudits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceWriteAuditItem"
+            }
+          }
+        }
+      },
       "DeviceHealthResponse": {
         "required": [
           "deviceId",
@@ -3804,6 +3997,7 @@
           "revision",
           "activeRevision",
           "configurationSha256",
+          "activationPhase",
           "createdAtUtc",
           "updatedAtUtc"
         ],
@@ -3861,6 +4055,9 @@
               "null",
               "string"
             ]
+          },
+          "activationPhase": {
+            "type": "string"
           },
           "createdAtUtc": {
             "type": "string",
@@ -3951,6 +4148,106 @@
           },
           "criticality": {
             "type": "string"
+          }
+        }
+      },
+      "DeviceProfilesResponse": {
+        "required": [
+          "templates"
+        ],
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceProfileTemplate"
+            }
+          }
+        }
+      },
+      "DeviceProfileTemplate": {
+        "required": [
+          "profileId",
+          "deviceType",
+          "protocol",
+          "defaultConnectionJson",
+          "defaultBindingJson",
+          "defaultTimingJson"
+        ],
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "defaultConnectionJson": {
+            "type": "string"
+          },
+          "defaultBindingJson": {
+            "type": "string"
+          },
+          "defaultTimingJson": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeviceWriteAuditItem": {
+        "required": [
+          "auditId",
+          "deviceId",
+          "operationKind",
+          "logicalKey",
+          "valueSummary",
+          "resultTransportStatus",
+          "protocolStatus",
+          "requestedAtUtc",
+          "durationMs"
+        ],
+        "type": "object",
+        "properties": {
+          "auditId": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "operationKind": {
+            "type": "string"
+          },
+          "logicalKey": {
+            "type": "string"
+          },
+          "valueSummary": {
+            "type": "string"
+          },
+          "resultTransportStatus": {
+            "type": "string"
+          },
+          "protocolStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -5033,6 +5330,12 @@
               "string"
             ],
             "format": "double"
+          },
+          "labelFace": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5179,6 +5482,12 @@
             ]
           },
           "spec": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "labelFace": {
             "type": [
               "null",
               "string"
@@ -5360,6 +5669,12 @@
           },
           "enabledForPalletizing": {
             "type": "boolean"
+          },
+          "labelFace": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7945,9 +8260,6 @@
       "name": "Capabilities"
     },
     {
-      "name": "Devices"
-    },
-    {
       "name": "Recipes"
     },
     {
@@ -7970,6 +8282,9 @@
     },
     {
       "name": "Observability"
+    },
+    {
+      "name": "Devices"
     },
     {
       "name": "Batches"
