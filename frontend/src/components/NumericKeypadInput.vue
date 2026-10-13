@@ -163,8 +163,8 @@ onBeforeUnmount(() => {
 .numeric-input {
   position: relative;
   display: inline-flex;
-  flex: 1 1 180px;
-  min-width: 170px;
+  width: 100%;
+  min-width: 0;
 }
 
 .numeric-input.is-disabled {

@@ -699,6 +699,7 @@ const immediateGeometryWarnings = computed(() => {
 
 .form-field input,
 .form-field select {
+  min-height: 36px;
   padding: 5px 8px;
   border: 1px solid var(--dps-border);
   border-radius: 4px;
@@ -706,6 +707,10 @@ const immediateGeometryWarnings = computed(() => {
   font-size: 12px;
   color: var(--dps-text);
   outline: none;
+}
+
+.form-field :deep(.numeric-input__control) {
+  min-height: 36px;
 }
 
 .form-field input:focus,
