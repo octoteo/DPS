@@ -10,6 +10,14 @@ flowchart LR
 
 前端是可重建的操作 Projection，不持有生产事实，不直接访问设备、SQLite 或散落的 endpoint。当前 Contract 与 `ReleaseId` 从 [Contract Manifest](../contracts/contract-manifest.json) 和构建环境读取，不在本文硬编码。
 
+## 设计体系与组件契约
+
+前端 HMI 视觉风格、触控阶梯与排版盒模型严格遵守根目录 [`DESIGN.md`](../DESIGN.md)：
+- **盒模型与排版隔离**：原子通用组件（Button、Input、NumericKeypad 等）根节点严禁声明针对外部容器的排版样式（如 `margin`、`flex-basis` 或写死尺寸）；
+- **高度标尺阶梯**：触控级 `--dps-touch` (46px)、紧凑级 `--dps-input-height` (36px)、致密级 `--dps-control-height-dense` (28px)；同一网格行表单项强制对齐；
+- **防溢出契约**：所有 Flex/Grid 子项必须声明 `min-width: 0`，1024 视口下严禁产生非预期的横向滚动条；
+- **工控操作员不变量**：严禁向操作员暴露技术内部乐观锁版本号（Version），界面文案全量强制规范简体中文。
+
 ## 开发与统一验证
 
 在仓库根目录优先执行：
