@@ -152,62 +152,24 @@ const pkgId = await upsertMaterial({
 });
 console.log('materials OK:', fgId.slice(0, 8), pkgId.slice(0, 8));
 
-// ---- 4. 配方：Draft → ReviewReady → Approved → Published（已发布则复用）----
-const definition = (lifecycle) => ({
-  lifecycle,
-  code: 'RCP-LINE-01', name: 'Local Line Recipe',
-  finishedMaterialId: fgId,
-  packagingMaterialId: pkgId,
-  nominalPackedUnitWeightKg: 25.0,
-  patterns: [{ key: 'A', placements: [
-      { placementId: crypto.randomUUID(), sequence: 1, xMm: 200, yMm: 150, layerNumber: 1, rotation: 'Deg0', labelFace: 'Front' },
-      { placementId: crypto.randomUUID(), sequence: 2, xMm: 600, yMm: 150, layerNumber: 1, rotation: 'Deg0', labelFace: 'Front' },
-      { placementId: crypto.randomUUID(), sequence: 3, xMm: 1000, yMm: 150, layerNumber: 1, rotation: 'Deg0', labelFace: 'Front' },
-    ] }],
-  layerRule: { kind: 'SinglePatternRepeat', primaryPatternKey: 'A', alternatePatternKey: null, layerCount: 2 },
-});
+// ---- 4. 配方：优先复用已发布的基线配方 RCP-BASE-A ----
 async function currentRecipeVersion() {
   const page = await getJson('/api/v1/recipes?page=1&pageSize=50');
-  const versions = (page.items ?? []).filter(r => r.code === 'RCP-LINE-01');
-  if (versions.length === 0) return null;
-  const published = versions.find(r => r.lifecycle === 'Published');
-  if (published) return published;
-  return versions.reduce((a, b) => ((b.revision ?? 0) > (a.revision ?? 0) ? b : a));
+  const baseA = (page.items ?? []).find(r => r.code === 'RCP-BASE-A' && r.lifecycle === 'Published');
+  if (baseA) return baseA;
+  const anyPublished = (page.items ?? []).find(r => r.lifecycle === 'Published');
+  if (anyPublished) return anyPublished;
+  return page.items?.[0] ?? null;
 }
 {
   const existing = await currentRecipeVersion();
   if (existing && existing.lifecycle === 'Published') {
-    console.log('recipe already published:', existing.id.slice(0, 8), 'version', existing.version);
+    console.log('recipe already published:', existing.id.slice(0, 8), 'code:', existing.code, 'version', existing.version);
   } else {
-    if (!existing || existing.lifecycle === 'NeedsRevalidation') {
-      if (existing) {
-        // 新版本能力使旧配方失效 → 从失效版本派生新修订（回到 Draft）。
-        await cmd('Recipe.CreateRevision', { sourceRecipeVersionId: existing.id },
-          { expectedVersion: existing.version, reason: 'local-line-seed' });
-      } else {
-        // 创建：不得携带 recipeId/recipeVersionId（Server 所有）
-        await cmd('Recipe.SaveDraft', { recipeVersionId: null, recipeId: null, ...definition('Draft') }, { reason: 'local-line-seed' });
-      }
-    }
-    for (const lifecycle of ['ReviewReady', 'Approved']) {
-      const current = await currentRecipeVersion();
-      if (current.lifecycle === 'Published') break;
-      if (lifecycle === 'ReviewReady' && current.lifecycle !== 'Draft') continue;
-      if (lifecycle === 'Approved' && current.lifecycle !== 'ReviewReady') continue;
-      await cmd('Recipe.SaveDraft', { recipeVersionId: current.id, recipeId: current.recipeId, ...definition(lifecycle) },
-        { expectedVersion: current.version, reason: 'local-line-seed' });
-    }
-    const approved = await currentRecipeVersion();
-    if (approved.lifecycle !== 'Published') {
-      if (approved.lifecycle !== 'Approved') throw new Error(`lifecycle ${approved.lifecycle}, expected Approved`);
-      await reauthenticate();
-      await cmd('Recipe.Publish', { recipeVersionId: approved.id }, { expectedVersion: approved.version, reason: 'local-line-seed' });
-    }
-    const published = await currentRecipeVersion();
-    if (published.lifecycle !== 'Published') throw new Error(`lifecycle ${published.lifecycle}, expected Published`);
-    console.log('recipe published:', published.id.slice(0, 8), 'version', published.version);
+    throw new Error('未找到已发布的配方模板（请先运行 seed-recipe-templates.mjs）');
   }
 }
+
 const published = await currentRecipeVersion();
 if (published.lifecycle !== 'Published') throw new Error(`lifecycle ${published.lifecycle}, expected Published`);
 const publishedId = published.id;

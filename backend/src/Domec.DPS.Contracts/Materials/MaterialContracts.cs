@@ -27,7 +27,8 @@ public sealed record MaterialResponse(
     string? Spec = null,
     decimal? LengthMm = null,
     decimal? WidthMm = null,
-    decimal? HeightMm = null);
+    decimal? HeightMm = null,
+    string? LabelFace = null);
 
 public sealed record MaterialPageResponse(
     IReadOnlyList<MaterialResponse> Items, int Page, int PageSize, int Total);
@@ -36,7 +37,8 @@ public sealed record MaterialSavePayload(
     Guid? MaterialId, string Code, string Name, MaterialKind Kind, MaterialStatus Status,
     decimal? LengthMm, decimal? WidthMm, decimal? HeightMm, string UnitOfMeasure,
     string? Barcode, string? Gtin, decimal? TareWeightKg, bool EnabledForPalletizing, string? Notes,
-    string? Spec = null);
+    string? Spec = null,
+    string? LabelFace = null);
 
 public sealed record MaterialDeletePayload(Guid MaterialId);
 

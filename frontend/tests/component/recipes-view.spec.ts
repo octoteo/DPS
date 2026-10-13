@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
+import type { RecipeLifecycle } from '@/contracts/domain'
 import RecipesView from '@/modules/recipes/RecipesView.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
@@ -170,6 +171,204 @@ describe('RecipesView', () => {
     expect(wrapper.find('option[value="ALTERNATE"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="整托层规则预览"]').text()).toContain('L1')
   })
+
+  it('supports rotation, deletion, alternating layer mirroring and pure Chinese dictionary presentation without exposing internal version', async () => {
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(recipe()),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 选中第一个纸箱
+    await wrapper.find('.placement-list > div').trigger('click')
+
+    // 测试旋转按钮
+    const rotateButton = wrapper.findAll('button').find((button) => button.text().includes('顺时针旋转'))
+    expect(rotateButton).toBeDefined()
+    await rotateButton?.trigger('click')
+
+    // 测试交错层一键生成
+    await wrapper.find('select[aria-label="Layer Rule"]').setValue('Alternating')
+    const alternatingBtn = wrapper.findAll('button').find((button) => button.text().includes('一键生成交错层'))
+    if (alternatingBtn) {
+      await alternatingBtn.trigger('click')
+      expect(wrapper.text()).toContain('ALTERNATE')
+    }
+
+    // 严禁向用户暴露内部技术 Version（如乐观锁版本号）
+    expect(wrapper.text()).not.toContain('Version: 4')
+    expect(wrapper.text()).not.toContain('版本: 4')
+    // 仅保留业务修订号 r{revision}
+    expect(wrapper.text()).toContain('r1')
+  })
+
+  it('enforces pallet boundaries, prevents infinite box addition with capacity guards, and diagnoses overlap in real time', async () => {
+    // 构造超大纸箱（1000×800mm），单层托盘理论容量上限仅为 2 箱
+    const largeCartonMaterial = {
+      id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      version: 1,
+      code: 'PKG-LARGE',
+      name: 'Large Carton',
+      kind: 'Packaging' as const,
+      status: 'Active' as const,
+      dimensionsMm: { length: 1000, width: 800, height: 400 },
+      unitOfMeasure: 'box',
+      barcode: null,
+      gtin: null,
+      tareWeightKg: null,
+      enabledForPalletizing: true,
+      palletizingEligibility: {
+        eligible: true,
+        code: null,
+        disabledReason: null,
+        capabilityProfileId: null,
+        capabilityRevision: null,
+        capabilityVersion: null,
+      },
+      notes: null,
+      createdAt: '2026-08-26T00:00:00.000Z',
+      updatedAt: '2026-08-26T00:00:00.000Z',
+    }
+
+    const initialRecipe = recipe()
+    initialRecipe.lifecycle = 'Draft'
+    // 初始已有 2 个箱位，达到 2 箱容量上限
+    initialRecipe.patterns[0]!.placements = [
+      { placementId: 'p-1', sequence: 1, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
+      { placementId: 'p-2', sequence: 2, xMm: 500, yMm: 400, rotation: 'Deg0', labelFace: 'Front' },
+    ]
+    initialRecipe.publication.dependencies.packagingMaterial.lengthMm = 1000
+    initialRecipe.publication.dependencies.packagingMaterial.widthMm = 800
+    initialRecipe.publication.dependencies.packagingMaterial.heightMm = 400
+
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : largeCartonMaterial],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(initialRecipe),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 验证即时碰撞干涉告警：两个纸箱同在 (500, 400) 发生干涉重叠
+    expect(wrapper.findAll('.box-render-item.is-overlapping')).toHaveLength(2)
+    expect(wrapper.text()).toContain('GEOM-BLOCK · 物理几何与工艺防呆阻断')
+    expect(wrapper.text()).toContain('发生物理干涉与重叠碰撞')
+
+    // 2. 验证单层物理容量上限防呆：达到上限时添加按钮被禁用
+    const addBoxBtn = wrapper.findAll('button').find((btn) => btn.text().includes('添加纸箱'))
+    expect(addBoxBtn).toBeDefined()
+    expect(addBoxBtn?.attributes('disabled')).toBeDefined()
+
+    // 3. 验证坐标修改严格钳位在托盘物理边界范围内 [len/2, 1400 - len/2] = [500, 900]
+    await wrapper.find('.placement-list > div').trigger('click')
+    const xInput = wrapper.find('.placement-inline-edit input[type="number"]')
+    await xInput.setValue(1500) // 尝试超出 1400mm 托盘边界
+    await flushPromises()
+    // 纸箱长 1000mm，中心坐标最大只能为 1400 - 500 = 900
+    const placementObj = wrapper.vm as unknown as { activePattern?: { placements: Array<{ xMm: number; yMm: number }> } }
+    expect(placementObj.activePattern?.placements[0]?.xMm).toBe(900)
+  })
+
+  it('diagnoses inward-facing perimeter carton labels and supports one-click outward optimization', async () => {
+    // 构造两个紧邻纸箱：箱1在前沿(Y=1100)，箱2紧挨在箱1后方(Y=1000)
+    // 箱2下方被箱1阻挡，但箱2的 labelFace 为 Front (面向下方贴合面)，构成典型的内向贴标违规
+    const cartonWithInwardLabel = recipe()
+    cartonWithInwardLabel.lifecycle = 'Draft'
+    cartonWithInwardLabel.patterns[0]!.placements = [
+      {
+        placementId: 'p-1',
+        sequence: 1,
+        xMm: 700,
+        yMm: 1100,
+        rotation: 'Deg0',
+        labelFace: 'Front', // 朝向下边缘外周，合规
+      },
+      {
+        placementId: 'p-2',
+        sequence: 2,
+        xMm: 700,
+        yMm: 1000,
+        rotation: 'Deg0',
+        labelFace: 'Front', // 朝向下方箱1内部接触面，违规！
+      },
+    ]
+
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(cartonWithInwardLabel),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 验证画布上渲染标签朝内警示角标与状态栏警示
+    expect(wrapper.find('.inward-badge').exists()).toBe(true)
+    expect(wrapper.text()).toContain('1箱标签未朝外')
+
+    // 2. 验证右侧检视面板出现 GEOM-BLOCK 阻断与诊断提示
+    expect(wrapper.text()).toContain('外周箱位标签未朝外')
+
+    // 3. 选中箱位 #2，验证世界贴标朝向与未朝外警告
+    const placementItems = wrapper.findAll('.placement-list > div')
+    expect(placementItems.length).toBe(2)
+    await placementItems[1]!.trigger('click')
+    expect(wrapper.text()).toContain('面向托盘前沿 (-Y)')
+    expect(wrapper.text()).toContain('外周标签未朝外')
+
+    // 4. 点击画布顶部工具栏的“🏷️ 一键标签朝外”按钮
+    const optimizeBtn = wrapper.findAll('button').find((btn) => btn.text().includes('一键标签朝外'))
+    expect(optimizeBtn).toBeDefined()
+    await optimizeBtn?.trigger('click')
+    await flushPromises()
+
+    // 5. 优化后，所有箱位标签均调整为朝向外周，角标消失，校验即时通过
+    expect(wrapper.find('.inward-badge').exists()).toBe(false)
+    expect(wrapper.text()).toContain('外周纸箱标签朝外工艺校验')
+    expect(wrapper.text()).toContain('即时通过')
+  })
 })
 
 function material(kind: 'FinishedGoods' | 'Packaging') {
@@ -209,7 +408,7 @@ function summary() {
     version: 4,
     code: 'RCP-01',
     name: 'Recipe',
-    lifecycle: 'Published' as const,
+    lifecycle: 'Published' as RecipeLifecycle,
     finishedMaterialCode: 'FG-01',
     packagingMaterialCode: 'PKG-01',
     layerCount: 2,

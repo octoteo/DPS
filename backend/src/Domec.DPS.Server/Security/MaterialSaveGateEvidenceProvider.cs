@@ -57,7 +57,8 @@ internal sealed class MaterialSaveGateEvidenceProvider(
                 _ = Material.Create(Guid.NewGuid(), payload.Code, payload.Name, payload.Kind, payload.Status,
                     payload.LengthMm, payload.WidthMm, payload.HeightMm, payload.UnitOfMeasure,
                     payload.Barcode, payload.Gtin, payload.TareWeightKg, payload.EnabledForPalletizing,
-                    payload.Notes, DateTimeOffset.UnixEpoch, spec: specValue, capabilityValidated: capabilityValidated);
+                    payload.Notes, DateTimeOffset.UnixEpoch, spec: specValue, capabilityValidated: capabilityValidated,
+                    labelFace: payload.LabelFace);
             }
             catch (DomainRuleException exception)
             {

@@ -17,6 +17,7 @@ flowchart LR
 |---|---|
 | 主 PRD | [产品需求](product/prd.md) |
 | 功能 PRD | [配方能力](product/features/recipe.md) |
+| 功能 PRD | [纸箱规格与码垛物理约束](product/features/carton-specification.md) |
 | 主 SAD | [系统架构](architecture/sad.md) |
 | 业务架构 | [核心业务](architecture/core-business.md) |
 | 集成架构 | [设备通讯](architecture/device-communication.md) |

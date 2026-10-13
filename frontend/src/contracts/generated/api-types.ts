@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 152
+// Schemas: 156
 
 export type paths = {
   '/api/v1/materials': {
@@ -338,69 +338,6 @@ export type paths = {
           }
           content: {
             'application/json': components['schemas']['CapabilityOverviewResponse']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/devices': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: {
-          page?: number | string
-          pageSize?: number | string
-          deviceType?: string
-          protocol?: string
-        }
-        header?: never
-        path?: never
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['DeviceLedgerPageResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
           }
         }
         /** @description Unauthorized */
@@ -1586,6 +1523,179 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/devices': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          deviceType?: string
+          protocol?: string
+          search?: string
+          keyword?: string
+          enabled?: boolean
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceLedgerPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/devices/profiles': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceProfilesResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/devices/{deviceId}/diagnostics': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          deviceId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceDiagnosticsResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/batches': {
     parameters: {
       query?: never
@@ -2694,6 +2804,30 @@ export type components = {
       realtimeContractVersion: string
       siteConstraints: components['schemas']['DeploymentSettingConstraint'][]
     }
+    DeviceDiagnosticsResponse: {
+      deviceId: string
+      name: string
+      deviceType: string
+      protocol: string
+      /** Format: int32 */
+      activeRevision: null | number | string
+      configurationSha256: null | string
+      runtimeState: string
+      quality: components['schemas']['DataQuality']
+      freshness: components['schemas']['FreshnessState']
+      connected: boolean
+      /** Format: int32 */
+      reconnectCount: number | string
+      /** Format: int32 */
+      consecutiveFailures: number | string
+      /** Format: date-time */
+      lastHeartbeatUtc: null | string
+      /** Format: double */
+      latencyMs: number | string
+      lastError: null | string
+      isSuspended: boolean
+      latestWriteAudits: components['schemas']['DeviceWriteAuditItem'][]
+    }
     DeviceHealthResponse: {
       deviceId: string
       runtimeState: string
@@ -2730,6 +2864,7 @@ export type components = {
       /** Format: int32 */
       activeRevision: null | number | string
       configurationSha256: null | string
+      activationPhase: string
       /** Format: date-time */
       createdAtUtc: string
       /** Format: date-time */
@@ -2755,6 +2890,30 @@ export type components = {
       timingProfile: unknown
       enabled: boolean
       criticality: string
+    }
+    DeviceProfilesResponse: {
+      templates: components['schemas']['DeviceProfileTemplate'][]
+    }
+    DeviceProfileTemplate: {
+      profileId: string
+      deviceType: string
+      protocol: string
+      defaultConnectionJson: string
+      defaultBindingJson: string
+      defaultTimingJson: null | string
+    }
+    DeviceWriteAuditItem: {
+      auditId: string
+      deviceId: string
+      operationKind: string
+      logicalKey: string
+      valueSummary: string
+      resultTransportStatus: string
+      protocolStatus: null | string
+      /** Format: date-time */
+      requestedAtUtc: string
+      /** Format: int64 */
+      durationMs: number | string
     }
     DictDataDeletePayload: {
       /** Format: uuid */
@@ -3017,6 +3176,7 @@ export type components = {
       widthMm?: null | number | string
       /** Format: double */
       heightMm?: null | number | string
+      labelFace?: null | string
     }
     MaterialRevisionSnapshotResponse: {
       /** Format: uuid */
@@ -3051,6 +3211,7 @@ export type components = {
       enabledForPalletizing: boolean
       notes: null | string
       spec?: null | string
+      labelFace?: null | string
     }
     /** @enum {unknown} */
     MaterialStatus: 'Active' | 'Inactive' | 'NeedsMapping'
@@ -3095,6 +3256,7 @@ export type components = {
       /** Format: double */
       heightMm: number | string
       enabledForPalletizing: boolean
+      labelFace?: null | string
     }
     PalletConfirmClearedPayload: {
       palletStationId: string
@@ -4128,6 +4290,26 @@ export type DeploymentSettingsResponse = {
   siteConstraints: DeploymentSettingConstraint[]
 }
 
+export type DeviceDiagnosticsResponse = {
+  deviceId: string
+  name: string
+  deviceType: string
+  protocol: string
+  activeRevision: number | string | null
+  configurationSha256: string | null
+  runtimeState: string
+  quality: DataQuality
+  freshness: FreshnessState
+  connected: boolean
+  reconnectCount: number | string
+  consecutiveFailures: number | string
+  lastHeartbeatUtc: string | null
+  latencyMs: number | string
+  lastError: string | null
+  isSuspended: boolean
+  latestWriteAudits: DeviceWriteAuditItem[]
+}
+
 export type DeviceHealthResponse = {
   deviceId: string
   runtimeState: string
@@ -4160,6 +4342,7 @@ export type DeviceLedgerItem = {
   revision: number | string
   activeRevision: number | string | null
   configurationSha256: string | null
+  activationPhase: string
   createdAtUtc: string
   updatedAtUtc: string
 }
@@ -4182,6 +4365,31 @@ export type DeviceLedgerSavePayload = {
   timingProfile: unknown
   enabled: boolean
   criticality: string
+}
+
+export type DeviceProfilesResponse = {
+  templates: DeviceProfileTemplate[]
+}
+
+export type DeviceProfileTemplate = {
+  profileId: string
+  deviceType: string
+  protocol: string
+  defaultConnectionJson: string
+  defaultBindingJson: string
+  defaultTimingJson: string | null
+}
+
+export type DeviceWriteAuditItem = {
+  auditId: string
+  deviceId: string
+  operationKind: string
+  logicalKey: string
+  valueSummary: string
+  resultTransportStatus: string
+  protocolStatus: string | null
+  requestedAtUtc: string
+  durationMs: number | string
 }
 
 export type DictDataDeletePayload = {
@@ -4400,6 +4608,7 @@ export type MaterialResponse = {
   lengthMm?: number | string | null
   widthMm?: number | string | null
   heightMm?: number | string | null
+  labelFace?: string | null
 }
 
 export type MaterialRevisionSnapshotResponse = {
@@ -4427,6 +4636,7 @@ export type MaterialSavePayload = {
   enabledForPalletizing: boolean
   notes: string | null
   spec?: string | null
+  labelFace?: string | null
 }
 
 export type MaterialStatus = 'Active' | 'Inactive' | 'NeedsMapping'
@@ -4466,6 +4676,7 @@ export type PackagingMaterialRevisionSnapshotResponse = {
   widthMm: number | string
   heightMm: number | string
   enabledForPalletizing: boolean
+  labelFace?: string | null
 }
 
 export type PalletConfirmClearedPayload = {

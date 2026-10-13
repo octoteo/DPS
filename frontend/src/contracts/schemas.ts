@@ -144,6 +144,7 @@ export const MaterialSchema = z
     lengthMm: z.number().positive().nullable().optional(),
     widthMm: z.number().positive().nullable().optional(),
     heightMm: z.number().positive().nullable().optional(),
+    labelFace: z.enum(['Front', 'Back', 'Left', 'Right']).nullable().optional(),
   })
   .strict()
 
@@ -325,6 +326,7 @@ const PackagingMaterialRevisionSnapshotSchema = z
     widthMm: z.number().positive(),
     heightMm: z.number().positive(),
     enabledForPalletizing: z.boolean(),
+    labelFace: z.enum(['Front', 'Back', 'Left', 'Right']).nullable().optional(),
   })
   .strict()
 

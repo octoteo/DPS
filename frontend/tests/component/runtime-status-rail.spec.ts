@@ -49,8 +49,10 @@ describe('RuntimeStatusRail', () => {
     expect(text).toContain('ROBOT 2')
     expect(text).toContain('通信链路')
     expect(text).toContain('数据滞后')
-    expect(text).toContain('S test-release')
-    expect(text).toContain('H test-release')
+    expect(text).toContain('Vtest-release')
+    expect(wrapper.find('.runtime-rail__cell--release').attributes('title')).toBe(
+      'Server test-release; HMI test-release',
+    )
     expect(text).toContain('Line Operator')
     expect(text).toContain('Operator')
     expect(wrapper.get('time').attributes('datetime')).toBe(new Date(timestamp).toISOString())

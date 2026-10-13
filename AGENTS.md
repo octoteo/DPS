@@ -11,6 +11,7 @@
 7. Production build 不得包含 Simulator、演示凭据、CDN、Service Worker 或现场秘密。
 8. LAN HTTP 是已登记偏离 `SEC-RISK-001`；不得将其描述为满足 Web Security P0。
 9. 前端所有业务功能与页面均不得向操作员暴露技术内部 Version（如实体乐观锁版本号、数据快照版本等），版本号仅保留在底座协议与通信中；页面文案强制使用规范简体中文，严禁夹带多余英文字段标签或状态代码。
+10. 前端 HMI 组件与页面必须严格遵守根目录 [`DESIGN.md`](DESIGN.md)；原子通用组件严禁声明污染外部布局的样式（如根级 `flex-basis`、`margin` 或固定尺寸），同一网格行表单项必须绑定统一高度阶梯（36px/46px），严禁出现非预期的横向滚动条或纵向拉伸变形。
 
 ## 2. 事实源与冲突处理
 
@@ -18,7 +19,7 @@
 
 1. 用户最新明确决策。
 2. [主 PRD](docs/product/prd.md)；功能 PRD 只在委托能力域内细化。
-3. [主 SAD](docs/architecture/sad.md) 与 ADR。
+3. [主 SAD](docs/architecture/sad.md) 与 ADR；前端视觉、布局与组件规范以根目录 [`DESIGN.md`](DESIGN.md) 为权威设计事实源。
 4. Contract Schema / Manifest。
 5. 源码、Migration 与测试只作为当前实现证据。
 
@@ -57,7 +58,7 @@ powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
 
 正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程；当前 `eng/evidence.ps1` 尚未支持发布兼容版本与签名参数透传（参见 [发布说明](deploy/README.md)）。Release 验证按发布说明执行统一 `eng/verify.ps1 -Profile Release`；在 `eng/evidence.ps1` 支持发布参数前，不得宣称 Release Work Item 的正式 Evidence 交付已完成，严禁手工拼装成功 Evidence 或以 Full Evidence 替代 Release Evidence。
 
-验证必须覆盖实际受影响行为；编译通过、静态检查通过或测试进程退出码为 `0`，均不得自动等同于业务行为已验证。
+验证必须覆盖实际受影响行为；编译通过、静态检查通过或测试进程退出码为 `0`，均不得自动等同于业务行为已验证。涉及前端页面布局或通用组件的修改，不得将仅验证 DOM 结构/事件发射的单元测试等同于布局正常，必须在无头浏览器中进行真实视口盒模型尺寸与渲染验证，杜绝组件变形与非预期横向滚动条。
 
 不得通过删除、禁用、跳过测试，降低断言、扩大容忍范围或改变测试选择条件来掩盖本次变更导致的失败。
 

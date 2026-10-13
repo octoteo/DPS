@@ -101,6 +101,7 @@ describe('Query Client contract gates', () => {
           notes: null,
           createdAt: '2026-08-12T00:00:00.000Z',
           updatedAt: '2026-08-12T00:01:00.000Z',
+          labelFace: 'Right',
         },
       ],
       page: 2,

@@ -33,7 +33,7 @@ flowchart LR
 | 整托箱位表 | `ExpandedPalletLayout` | 发布时展开并冻结的全托顺序 |
 | 生产资格 | `ProductionEligibility` | 当前能力、物料和现场约束下是否可用于新周期 |
 
-本文件只细化配方能力。跨域身份、托盘周期、Pick/Place 和恢复规则继承[主 PRD](../prd.md)与[核心业务流程](../../architecture/core-business.md)。
+本文件只细化配方能力。跨域身份、托盘周期、Pick/Place 和恢复规则继承[主 PRD](../prd.md)与[核心业务流程](../../architecture/core-business.md)；纸箱规格与托盘物理几何约束遵循[包装纸箱规格与物理约束规范](carton-specification.md)。
 
 ## 中文术语表
 

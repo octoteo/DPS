@@ -16,7 +16,7 @@ publish/
 *.snupkg
 
 # Frontend
-frontend/node_modules/
+**/node_modules/
 frontend/dist/
 frontend/playwright-report/
 frontend/test-results/

@@ -24,6 +24,22 @@ public enum BoxRotation
     Deg270 = 270,
 }
 
+public static class BoxRotationExtensions
+{
+    /// <summary>
+    /// 将正交箱位旋转角映射为四轴码垛机械手 R 轴目标位物理坐标（[-180.0°, +180.0°] 最短就近旋转）。
+    /// Deg270 逆时针映射为 -90.0°，保护吸盘气管与最高节拍。
+    /// </summary>
+    public static double ToTargetCoordR(this BoxRotation rotation) => rotation switch
+    {
+        BoxRotation.Deg0 => 0.0,
+        BoxRotation.Deg90 => 90.0,
+        BoxRotation.Deg180 => 180.0,
+        BoxRotation.Deg270 => -90.0,
+        _ => 0.0,
+    };
+}
+
 public enum RecipeValidationSeverity
 {
     Blocking,
@@ -83,7 +99,8 @@ public sealed record PackagingMaterialRevisionSnapshot(
     decimal LengthMm,
     decimal WidthMm,
     decimal HeightMm,
-    bool EnabledForPalletizing);
+    bool EnabledForPalletizing,
+    string? LabelFace = null);
 
 public sealed record CapabilityRevisionSnapshot(
     Guid ProfileId,

@@ -14,6 +14,7 @@ import {
   formatRailOperatingMode,
   formatRailOperatingState,
 } from '@/utils/formatters'
+import { formatDisplayVersion } from '@/build/release'
 
 type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
@@ -71,6 +72,7 @@ const readinessTitle = computed(() => {
 })
 const serverReleaseId = computed(() => props.bootstrap?.serverReleaseId ?? 'Unknown')
 const releaseLabel = computed(() => `Server ${serverReleaseId.value}; HMI ${props.hmiReleaseId}`)
+const displayVersion = computed(() => formatDisplayVersion(props.hmiReleaseId || serverReleaseId.value))
 const userLabel = computed(() => {
   const roleLabel = props.roles.length > 0 ? props.roles.join(', ') : t('rail.noRole')
   return `${props.displayName} · ${roleLabel}`
@@ -247,10 +249,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 
     <div class="runtime-rail__cell runtime-rail__cell--release" :title="releaseLabel">
       <span class="runtime-rail__label">{{ t('rail.release') }}</span>
-      <span class="runtime-rail__facts mono">
-        <strong class="runtime-rail__value">S {{ serverReleaseId }}</strong>
-        <strong class="runtime-rail__value">H {{ hmiReleaseId }}</strong>
-      </span>
+      <strong class="runtime-rail__value mono">{{ displayVersion }}</strong>
     </div>
 
     <div class="runtime-rail__cell runtime-rail__cell--operator" :title="userLabel">

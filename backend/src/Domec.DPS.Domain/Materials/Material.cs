@@ -33,6 +33,7 @@ public sealed class Material
     public string? Gtin { get; private set; }
     public decimal? TareWeightKg { get; private set; }
     public bool EnabledForPalletizing { get; private set; }
+    public string? LabelFace { get; private set; }
     public string? Notes { get; private set; }
     public long Version { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -55,14 +56,16 @@ public sealed class Material
         string? notes,
         DateTimeOffset now,
         string? spec = null,
-        bool capabilityValidated = false)
+        bool capabilityValidated = false,
+        string? labelFace = null)
     {
         var material = new Material { Id = id, CreatedAt = now, Version = 1 };
         material.Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
             barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: false,
             spec: spec,
             capabilityValidated: capabilityValidated,
-            isUpdate: false);
+            isUpdate: false,
+            labelFace: labelFace);
         return material;
     }
 
@@ -82,13 +85,15 @@ public sealed class Material
         string? notes,
         DateTimeOffset now,
         string? spec = null,
-        bool capabilityValidated = false)
+        bool capabilityValidated = false,
+        string? labelFace = null)
     {
         Apply(code, name, kind, status, lengthMm, widthMm, heightMm, unitOfMeasure,
             barcode, gtin, tareWeightKg, enabledForPalletizing, notes, now, incrementVersion: true,
             spec: spec,
             capabilityValidated: capabilityValidated,
-            isUpdate: true);
+            isUpdate: true,
+            labelFace: labelFace);
     }
 
     public static Material Rehydrate(
@@ -96,12 +101,15 @@ public sealed class Material
         decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
         string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
         string? notes, long version, DateTimeOffset createdAt, DateTimeOffset updatedAt,
-        string? spec = null) => new()
+        string? spec = null, string? labelFace = null) => new()
     {
         Id = id, Code = code, Name = name, Kind = kind, Status = status,
         LengthMm = lengthMm, WidthMm = widthMm, HeightMm = heightMm,
         UnitOfMeasure = unitOfMeasure, Barcode = barcode, Gtin = gtin,
         TareWeightKg = tareWeightKg, EnabledForPalletizing = enabledForPalletizing,
+        LabelFace = string.IsNullOrWhiteSpace(labelFace)
+            ? (kind == MaterialKind.Packaging ? "Right" : null)
+            : labelFace.Trim(),
         Notes = notes, Version = version, CreatedAt = createdAt, UpdatedAt = updatedAt,
         Spec = spec,
     };
@@ -111,7 +119,8 @@ public sealed class Material
         decimal? lengthMm, decimal? widthMm, decimal? heightMm, string unitOfMeasure,
         string? barcode, string? gtin, decimal? tareWeightKg, bool enabledForPalletizing,
         string? notes, DateTimeOffset now, bool incrementVersion,
-        string? spec, bool capabilityValidated, bool isUpdate)
+        string? spec, bool capabilityValidated, bool isUpdate,
+        string? labelFace = null)
     {
         var normalizedCode = Required(code, "MaterialCode", 64).ToUpperInvariant();
         if (isUpdate)
@@ -175,6 +184,20 @@ public sealed class Material
         {
             throw new DomainRuleException("PackagingCapabilityNotConfigured",
                 "EnabledForPalletizing requires Server validation against the Active Operational Capability.");
+        }
+
+        if (kind == MaterialKind.Packaging)
+        {
+            var face = string.IsNullOrWhiteSpace(labelFace) ? "Right" : labelFace.Trim();
+            if (face is not ("Front" or "Back" or "Left" or "Right"))
+            {
+                throw new DomainRuleException("InvalidLabelFace", "LabelFace must be one of Front, Back, Left, Right.");
+            }
+            LabelFace = face;
+        }
+        else
+        {
+            LabelFace = null;
         }
 
         Kind = kind;

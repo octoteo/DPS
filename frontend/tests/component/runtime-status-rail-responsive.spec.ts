@@ -69,7 +69,7 @@ describe('RuntimeStatusRail 响应式与本地化适配', () => {
     expect(text).toContain('ROBOT 2')
     expect(text).toContain('通信链路')
     expect(text).toContain('在线')
-    expect(text).toContain('系统发布')
+    expect(text).toContain('系统版本')
     expect(text).toContain('Administrator')
     expect(text).toContain('Admin')
   })

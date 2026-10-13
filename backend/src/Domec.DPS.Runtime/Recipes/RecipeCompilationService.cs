@@ -65,7 +65,8 @@ internal sealed class RecipeCompilationService(
             packaging.LengthMm!.Value,
             packaging.WidthMm!.Value,
             packaging.HeightMm!.Value,
-            packaging.EnabledForPalletizing),
+            packaging.EnabledForPalletizing,
+            packaging.LabelFace ?? "Right"),
         new CapabilityRevisionSnapshot(
             capability.Id,
             capability.Revision,

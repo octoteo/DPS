@@ -111,7 +111,7 @@ export const enUS = {
     modeState: 'MODE / STATE',
     readiness: 'READINESS',
     signalr: 'SIGNALR',
-    release: 'RELEASE',
+    release: 'VERSION',
     operatorRole: 'OPERATOR / ROLE',
     localTime: 'LOCAL TIME',
     noRole: 'No role',
@@ -213,8 +213,7 @@ export const enUS = {
       'Industrial operation permission matrix with granular isolation for production, devices, and configuration.',
     addRole: '＋ Add Role',
     settingsTitle: 'System & Deployment Settings',
-    settingsSubtitle:
-      'Online editable runtime parameters (high-risk command: re-auth + reason + evidence); deployment parameters read-only.',
+    settingsSubtitle: 'System runtime benchmarks, process tolerances and deployment configuration.',
     runtimeConfigsTitle: 'Runtime Parameters (Online Editable · {count} items)',
     filterByGroupPlaceholder: 'Filter by group (e.g. security)',
     noMatchingConfigs: 'No matching runtime parameters found',
@@ -286,7 +285,7 @@ export const enUS = {
     deploymentUnavailableReason:
       'Viewing deployment settings requires System.Read permission; current account cannot view values.',
     deploymentBoundaryNote:
-      'Deployment settings (process baselines, dispatch strategies, communication and persistence facts) are held in deployment configs; no online write entrypoint is provided. Changes follow controlled procedures. System configs (table above) are modified through the audited command pipeline.',
+      'Deployment parameters are held by configuration files and are read-only at runtime.',
     auditTitle: 'Command Audit Trail',
     auditSubtitle:
       'Read-only lifecycle records of production commands; server paginated; payloads and raw device failure details not displayed.',

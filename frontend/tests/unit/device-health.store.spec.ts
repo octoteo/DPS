@@ -14,7 +14,7 @@ const mockObservability: RuntimeObservability = {
   serviceReady: true,
   operationalReady: true,
   disabledReasons: [],
-  dpsDatabase: { schemaVersion: '0023', writable: true, disabledReason: null },
+  dpsDatabase: { schemaVersion: '0024', writable: true, disabledReason: null },
   identityDatabase: { schemaVersion: 'identity-01', writable: true, disabledReason: null },
   realtimeDelivery: {
     ready: true,

@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0023";
+    public const string CurrentVersion = "0025";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -55,7 +55,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "material_id", "code", "code_normalized", "name", "kind", "status",
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
-                "spec",
+                "spec", "label_face",
             ],
             ["pallets"] =
             [
@@ -1232,6 +1232,67 @@ internal sealed class BusinessDatabaseMigrator(
                 ('CAM-01', '前置二维码相机', 'BarcodeScanner', 'Camera.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":2001}', '{}', 0, 'Normal', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('CAM-02', '后置二维码相机', 'BarcodeScanner', 'Camera.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":2002}', '{}', 0, 'Normal', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('SCALE-01', '动态称重机', 'Scale', 'Scale.V1', 'CustomTcp', '{"host":"TODO_SITE_CONFIRMATION","port":3001}', '{}', 0, 'Normal', '{"pollIntervalMs":1000,"timeoutMs":3000}', 1, NULL, NULL, NULL, NULL, NULL, 'None', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0024",
+            "Add common enabled status and recipe domain dictionaries",
+            """
+            INSERT OR IGNORE INTO sys_dict_types
+                (code, name, is_system, is_closed, order_no, remark, type_instance_id, version, updated_by, updated_at)
+            VALUES
+                ('CommonStatus', '通用状态', 1, 1, 35, '系统公共启用与停用状态（封闭字典）',
+                 '01920000-0000-7000-8000-00000000000c', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('RecipeLifecycle', '配方生命周期', 1, 1, 120, '码垛配方生命周期状态（封闭字典）',
+                 '01920000-0000-7000-8000-00000000000d', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('LayerRuleKind', '层排布规则', 1, 1, 130, '配方层结构展开规则（封闭字典）',
+                 '01920000-0000-7000-8000-00000000000e', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('BoxRotation', '箱体旋转角', 1, 1, 140, '码垛箱位正交旋转角度（封闭字典）',
+                 '01920000-0000-7000-8000-00000000000f', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('LabelFace', '标签朝向', 1, 1, 150, '纸箱标签面朝向（封闭字典）',
+                 '01920000-0000-7000-8000-000000000010', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('ProductionEligibilityStatus', '生产资格状态', 1, 1, 160, '配方生产资格状态（封闭字典）',
+                 '01920000-0000-7000-8000-000000000011', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR IGNORE INTO sys_dict_data
+                (id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('01920000-0000-7000-8000-0000000000c1', 'CommonStatus', '启用', 'Enabled', 1, 1, 1, 10, '已启用', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000c2', 'CommonStatus', '停用', 'Disabled', 1, 1, 1, 20, '已停用', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-0000000000d1', 'RecipeLifecycle', '草稿', 'Draft', 1, 1, 1, 10, '草稿设计中', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000d2', 'RecipeLifecycle', '待复核', 'ReviewReady', 1, 1, 1, 20, '设计完成待复核', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000d3', 'RecipeLifecycle', '已批准', 'Approved', 1, 1, 1, 30, '复核通过可发布', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000d4', 'RecipeLifecycle', '已发布', 'Published', 1, 1, 1, 40, '已发布不可修改', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000d5', 'RecipeLifecycle', '待重新校验', 'NeedsRevalidation', 1, 1, 1, 50, '依赖变更待复验', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000d6', 'RecipeLifecycle', '已停用', 'Disabled', 1, 1, 1, 60, '已停用禁止生产', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-0000000000e1', 'LayerRuleKind', '单层重复', 'SinglePatternRepeat', 1, 1, 1, 10, '各层重复相同层型', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000e2', 'LayerRuleKind', '奇偶层交替', 'Alternating', 1, 1, 1, 20, '奇数层与偶数层交错', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-0000000000f1', 'BoxRotation', '0° (正向)', 'Deg0', 1, 1, 1, 10, '保持正向', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000f2', 'BoxRotation', '90° (右旋)', 'Deg90', 1, 1, 1, 20, '顺时针90度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000f3', 'BoxRotation', '180° (反向)', 'Deg180', 1, 1, 1, 30, '旋转180度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-0000000000f4', 'BoxRotation', '270° (左旋)', 'Deg270', 1, 1, 1, 40, '顺时针270度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-000000000101', 'LabelFace', '前向 (外侧)', 'Front', 1, 1, 1, 10, '标签朝前/外侧', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000102', 'LabelFace', '后向 (内侧)', 'Back', 1, 1, 1, 20, '标签朝后/内侧', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000103', 'LabelFace', '左向', 'Left', 1, 1, 1, 30, '标签朝左', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000104', 'LabelFace', '右向', 'Right', 1, 1, 1, 40, '标签朝右', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+                ('01920000-0000-7000-8000-000000000111', 'ProductionEligibilityStatus', '具备生产资格', 'Eligible', 1, 1, 1, 10, '符合当前生产能力要求', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000112', 'ProductionEligibilityStatus', '不具备资格', 'Ineligible', 1, 1, 1, 20, '不符合当前生产能力要求', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('01920000-0000-7000-8000-000000000113', 'ProductionEligibilityStatus', '待评估', 'NotEvaluated', 1, 1, 1, 30, '尚未评估生产资格', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0025",
+            "Add label_face column to materials table and standardize LabelFace dict labels",
+            """
+            ALTER TABLE materials ADD COLUMN label_face TEXT NULL DEFAULT 'Right';
+            UPDATE materials SET label_face = 'Right' WHERE kind = 'Packaging' AND (label_face IS NULL OR label_face = '');
+            UPDATE sys_dict_data SET label = '右侧面' WHERE type_code = 'LabelFace' AND value = 'Right';
+            UPDATE sys_dict_data SET label = '正面' WHERE type_code = 'LabelFace' AND value = 'Front';
+            UPDATE sys_dict_data SET label = '背面' WHERE type_code = 'LabelFace' AND value = 'Back';
+            UPDATE sys_dict_data SET label = '左侧面' WHERE type_code = 'LabelFace' AND value = 'Left';
             """),
     ];
 

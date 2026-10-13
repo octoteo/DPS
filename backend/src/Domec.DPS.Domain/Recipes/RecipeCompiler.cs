@@ -414,6 +414,12 @@ public static class RecipeCompiler
                     Block(issues, "LabelFaceRequired", $"patterns.{pattern.Key}.placements[{index}].labelFace",
                         "LabelFace is required.");
                 }
+                else if (!string.IsNullOrEmpty(packaging.LabelFace) &&
+                    !string.Equals(current.LabelFace, packaging.LabelFace, StringComparison.OrdinalIgnoreCase))
+                {
+                    Block(issues, "LabelFaceInconsistentWithMaterial", $"patterns.{pattern.Key}.placements[{index}].labelFace",
+                        $"箱位 #{current.Sequence} 的贴标面 '{current.LabelFace}' 与包装箱物料物理贴标面 '{packaging.LabelFace}' 不一致，必须严格保持整批物理一致。");
+                }
                 else if (siteConstraints.GripperAndLabelRulesVersion is not null &&
                     !siteConstraints.AllowedLabelFaces.Contains(current.LabelFace))
                 {
