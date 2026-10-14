@@ -1212,6 +1212,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.6;
   }
