@@ -8,7 +8,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true vite",
+    "dev": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true VITE_ENABLE_CONTRACT_SIMULATOR=true vite",
     "build": "vue-tsc -b && vite build && pnpm check:production",
     "build:draft": "pnpm generate:api-types && cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true pnpm build",
     "preview": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true vite preview",

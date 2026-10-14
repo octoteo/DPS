@@ -292,12 +292,14 @@ const validationStatus = computed(() => {
             aria-label="Active Pattern"
             @change="emit('update:activePatternKey', ($event.target as HTMLSelectElement).value)"
           >
-            <option :value="form.layerRule.primaryPatternKey">主层模式</option>
+            <option :value="form.layerRule.primaryPatternKey">
+              主层（{{ form.layerRule.primaryPatternKey }}）
+            </option>
             <option
               v-if="form.layerRule.kind === 'Alternating'"
-              :value="form.layerRule.alternatePatternKey ?? ''"
+              :value="form.layerRule.alternatePatternKey ?? 'ALTERNATE'"
             >
-              交替层模式
+              交替层（{{ form.layerRule.alternatePatternKey ?? 'ALTERNATE' }}）
             </option>
           </select>
         </label>

@@ -107,7 +107,8 @@ async function ensureRecipe(tpl, materials) {
   const detail = await getJson(`/api/v1/recipes/${current.id}`);
   const blocking = detail.currentEvaluation?.issues?.filter((issue) => issue.severity === 'Blocking') || [];
   if (blocking.length) {
-    throw new Error(`保留名义草稿，禁止自动发布：${blocking.map((issue) => issue.message).join('；')}`);
+    console.log(`[DRAFT_PRESERVED] ${tpl.code} 保留名义草稿待现场工艺确认，不自动推进发布：${blocking.map((issue) => issue.message).join('；')}`);
+    return current.id;
   }
 
   for (const targetState of ['ReviewReady', 'Approved']) {

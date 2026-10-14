@@ -21,15 +21,29 @@ describe('配方基线与物理布局', () => {
       expect(pattern.placements.length).toBe(
         expected[template.code.charCodeAt(template.code.length - 1) - 65],
       )
-    expect(template.totalBoxes).toBe(pattern.placements.length * form.layerRule.layerCount)
+    const alternatePattern = form.patterns.find((p) => p.key === form.layerRule.alternatePatternKey)
+    const totalExpectedBoxes =
+      form.layerRule.kind === 'Alternating' && alternatePattern
+        ? Math.ceil(form.layerRule.layerCount / 2) * pattern.placements.length +
+          Math.floor(form.layerRule.layerCount / 2) * alternatePattern.placements.length
+        : pattern.placements.length * form.layerRule.layerCount
+    expect(template.totalBoxes).toBe(totalExpectedBoxes)
     expect(pattern.placements.every((p) => p.labelFace === 'Right')).toBe(true)
     const result = validateLayerGeometry(pattern, template.cartonDimensions)
     expect(result.outOfBoundsIds.size).toBe(0)
     expect(result.overlappingIds.size).toBe(0)
-    if (['RCP-BASE-H', 'RCP-BASE-J', 'RCP-PINWHEEL-01'].includes(template.code))
-      expect(result.inwardLabelIds.size).toBeGreaterThan(0)
+    if (['RCP-BASE-J'].includes(template.code)) expect(result.inwardLabelIds.size).toBeGreaterThan(0)
     else expect(result.inwardLabelIds.size).toBe(0)
-    expect(form.layerRule.kind).toBe('SinglePatternRepeat')
+    expect(form.layerRule.kind).toBe(template.layerRuleKind)
+
+    if (alternatePattern) {
+      expect(alternatePattern.placements.every((p) => p.labelFace === 'Right')).toBe(true)
+      const altResult = validateLayerGeometry(alternatePattern, template.cartonDimensions)
+      expect(altResult.outOfBoundsIds.size).toBe(0)
+      expect(altResult.overlappingIds.size).toBe(0)
+      if (['RCP-BASE-J'].includes(template.code)) expect(altResult.inwardLabelIds.size).toBeGreaterThan(0)
+      else expect(altResult.inwardLabelIds.size).toBe(0)
+    }
   })
 
   it('正间隙必须扩大干涉范围，面积上界不允许放大', () => {

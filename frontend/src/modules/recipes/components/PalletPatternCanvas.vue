@@ -501,8 +501,9 @@ function handleKeyDown(event: KeyboardEvent): void {
         >
           <span class="tab-title">L{{ item.layerNumber }}</span>
           <span class="tab-meta"
-            >{{ item.patternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }} ·
-            {{ item.boxCount }} 箱</span
+            >{{ item.patternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }} ({{
+              item.patternKey
+            }}) · {{ item.boxCount }} 箱</span
           >
         </button>
 
@@ -887,8 +888,8 @@ function handleKeyDown(event: KeyboardEvent): void {
         <span class="spec-divider">|</span>
         <span class="spec-item">
           当前层：<b
-            >{{ activePatternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }}（{{
-              visualPlacements.length
+            >{{ activePatternKey === form.layerRule.primaryPatternKey ? '主层' : '交替层' }} ·
+            {{ activePatternKey }}（{{ visualPlacements.length
             }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b
           >
         </span>

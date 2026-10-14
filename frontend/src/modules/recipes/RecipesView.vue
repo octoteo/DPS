@@ -8,6 +8,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type {
   AutoLayoutCandidate,
+  BoxRotation,
   Material,
   RecipeLifecycle,
   RecipeSaveDraftPayload,
@@ -478,15 +479,22 @@ function reorderBoxes(): void {
   })
 }
 
+function defaultAlternateKeyFor(primaryKey: string): string {
+  if (primaryKey === 'A') return 'B'
+  if (primaryKey === 'PRIMARY') return 'ALTERNATE'
+  return `${primaryKey}_ALT`
+}
+
 function createAlternatingLayer(): void {
   if (!editable.value) return
   if (form.layerRule.kind !== 'Alternating') {
     setRuleKind('Alternating')
   }
+  const primaryPlacements = primaryPattern.value?.placements ?? []
+  if (primaryPlacements.length === 0) return
   const palletLength = designBenchmark.value.pallet.length
   const palletWidth = designBenchmark.value.pallet.width
-  const primaryPlacements = primaryPattern.value?.placements ?? []
-  const rotationAdd180: Record<string, 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'> = {
+  const rotationAdd180: Record<BoxRotation, BoxRotation> = {
     Deg0: 'Deg180',
     Deg90: 'Deg270',
     Deg180: 'Deg0',
@@ -497,17 +505,18 @@ function createAlternatingLayer(): void {
     sequence: p.sequence,
     xMm: Math.round((palletLength - p.xMm) * 10) / 10,
     yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
-    rotation: rotationAdd180[p.rotation] ?? 'Deg0',
+    rotation: rotationAdd180[p.rotation],
     labelFace: p.labelFace,
   }))
   let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
   if (!alternate) {
-    alternate = { key: 'ALTERNATE', placements: [] }
+    const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+    alternate = { key: nextKey, placements: [] }
     form.patterns.push(alternate)
-    form.layerRule.alternatePatternKey = 'ALTERNATE'
+    form.layerRule.alternatePatternKey = nextKey
   }
   alternate.placements = newPlacements
-  activePatternKey.value = 'ALTERNATE'
+  activePatternKey.value = alternate.key
 }
 
 function handleOptimizeLabelsOutward(): void {
@@ -599,14 +608,20 @@ function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
   }
   let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
   if (!alternate) {
-    alternate = {
-      key: 'ALTERNATE',
-      placements: (primaryPattern.value?.placements ?? []).map((placement) => ({
-        ...placement,
-        placementId: crypto.randomUUID(),
-      })),
+    const existingOther = form.patterns.find((p) => p.key !== form.layerRule.primaryPatternKey)
+    if (existingOther) {
+      alternate = existingOther
+    } else {
+      const altKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+      alternate = {
+        key: altKey,
+        placements: (primaryPattern.value?.placements ?? []).map((placement) => ({
+          ...placement,
+          placementId: crypto.randomUUID(),
+        })),
+      }
+      form.patterns.push(alternate)
     }
-    form.patterns.push(alternate)
   }
   form.layerRule.alternatePatternKey = alternate.key
 }
