@@ -635,19 +635,11 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           <span class="full-text">📑 复合联动视图</span>
           <span class="short-text">复合</span>
         </button>
-        <button
-          type="button"
-          :class="{ active: activeView === 'cards' }"
-          @click="activeView = 'cards'"
-        >
+        <button type="button" :class="{ active: activeView === 'cards' }" @click="activeView = 'cards'">
           <span class="full-text">⚙️ 核心工艺卡片</span>
           <span class="short-text">卡片</span>
         </button>
-        <button
-          type="button"
-          :class="{ active: activeView === 'table' }"
-          @click="activeView = 'table'"
-        >
+        <button type="button" :class="{ active: activeView === 'table' }" @click="activeView = 'table'">
           <span class="full-text">📋 全量参数台账</span>
           <span class="short-text">台账</span>
         </button>
@@ -693,7 +685,9 @@ async function reconcile(commandId: string, generation: number): Promise<Command
                   @click="cardValues[field.code] = cardValues[field.code] === 'true' ? 'false' : 'true'"
                 >
                   <span class="switch-handle" />
-                  <span class="switch-label">{{ cardValues[field.code] === 'true' ? '已启用' : '已关闭' }}</span>
+                  <span class="switch-label">{{
+                    cardValues[field.code] === 'true' ? '已启用' : '已关闭'
+                  }}</span>
                 </button>
               </template>
               <!-- 文本/数值输入控件 -->
@@ -1138,7 +1132,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   flex-wrap: wrap;
 }
 
-
 /* 核心工业卡片网格 */
 .benchmark-cards-grid {
   display: grid;
@@ -1153,8 +1146,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
-  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05));
-  transition: border-color 0.2s, box-shadow 0.2s;
+  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgb(0 0 0 / 5%));
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .industrial-benchmark-card.card--dirty {
@@ -1213,8 +1208,13 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 }
 
 @keyframes pulse-dirty {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
 }
 
 .benchmark-card__tag {

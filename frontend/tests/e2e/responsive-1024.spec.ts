@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import packageJson from '../../package.json' with { type: 'json' }
+
+const hmiVersion = packageJson.version
 
 test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端到端深度验证', () => {
   test('1024x768 视口：关键操作可见、状态轨无省略号截断且业务弹窗全量双语', async ({ page }) => {
@@ -116,7 +119,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(commCell).toBeVisible()
     await expect(commCell.locator('strong')).toHaveText('▲ 版本不兼容')
 
-    // 强断言：设备单元格与 Release 单元格实际出现注入值（先断言目标元素实际出现 Uncertain/Unknown 与长版本号，再检查裁切）
+    // 强断言：设备显示注入状态；软件版本显示 HMI 版本，完整服务端版本保留在诊断提示。
     const plcCell = page.locator('.runtime-rail__cell--device').filter({ hasText: 'PLC' })
     await expect(plcCell).toBeVisible()
     await expect(plcCell.locator('.runtime-rail__value').nth(0)).toContainText('Running')
@@ -124,7 +127,11 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
 
     const releaseCell = page.locator('.runtime-rail__cell--release')
     await expect(releaseCell).toBeVisible()
-    await expect(releaseCell.locator('.runtime-rail__value').nth(0)).toHaveText('S 0.1.0-engineering-build')
+    await expect(releaseCell.locator('.runtime-rail__value')).toHaveText(`V${hmiVersion}`)
+    await expect(releaseCell).toHaveAttribute(
+      'title',
+      `Server 0.1.0-engineering-build; HMI ${hmiVersion}-dev`,
+    )
 
     // 真实防截断扫描：在中文注入极端合法状态后，断言状态轨全量单元格 scrollWidth <= clientWidth + 1
     const extremeZhTruncatedElements = await page.evaluate(() => {
@@ -159,11 +166,15 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(modeCell).toHaveAttribute('title', 'Mode: Automatic · State: Maintenance')
     await expect(commCell.locator('strong')).toHaveText('▲ Version Mismatch')
 
-    // 强断言：英文模式下设备与 Release 同样由 Store 持续驱动生效
+    // 强断言：英文模式下设备与版本诊断仍持续反映 Store 中的注入状态。
     await expect(plcCell).toBeVisible()
     await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
     await expect(releaseCell).toBeVisible()
-    await expect(releaseCell.locator('.runtime-rail__value').nth(0)).toHaveText('S 0.1.0-engineering-build')
+    await expect(releaseCell.locator('.runtime-rail__value')).toHaveText(`V${hmiVersion}`)
+    await expect(releaseCell).toHaveAttribute(
+      'title',
+      `Server 0.1.0-engineering-build; HMI ${hmiVersion}-dev`,
+    )
 
     // 3. 验证顶部栏关键操作在 1024 视口内完全可见且未被溢出裁切
     const lockBtn = page.locator('button.tactile-btn--lock')
@@ -252,7 +263,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(tableHeader.getByText('Current Value', { exact: true })).toBeVisible()
     await expect(tableHeader.getByText('Group', { exact: true })).toBeVisible()
     await expect(tableHeader.getByText('Type', { exact: true })).toBeVisible()
-    await expect(tableHeader.getByText('Version', { exact: true })).toBeVisible()
+    await expect(tableHeader.getByText('Version', { exact: true })).toHaveCount(0)
     await expect(tableHeader.getByText('Remark', { exact: true })).toBeVisible()
     await expect(tableHeader.getByText('Actions', { exact: true })).toBeVisible()
 

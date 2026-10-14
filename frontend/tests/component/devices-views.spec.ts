@@ -1045,8 +1045,10 @@ describe('Devices Views', () => {
     setActivePinia(pinia)
 
     const onSave = vi.fn().mockResolvedValue(undefined)
+    const firstDevice = mockDevices[0]
+    if (!firstDevice) throw new Error('测试设备不能为空')
     const testDevice: DeviceLedgerItem = {
-      ...mockDevices[0]!,
+      ...firstDevice,
       bindingProfile: JSON.stringify({
         profileId: 'GantryRobot.V1.OpcUa',
         points: {

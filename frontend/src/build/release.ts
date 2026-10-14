@@ -16,4 +16,3 @@ export function formatDisplayVersion(releaseId: string = hmiReleaseId): string {
 }
 
 export const displayReleaseVersion = formatDisplayVersion(hmiReleaseId)
-

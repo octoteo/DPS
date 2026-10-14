@@ -13,6 +13,7 @@ flowchart LR
 ## 设计体系与组件契约
 
 前端 HMI 视觉风格、触控阶梯与排版盒模型严格遵守根目录 [`DESIGN.md`](../DESIGN.md)：
+
 - **盒模型与排版隔离**：原子通用组件（Button、Input、NumericKeypad 等）根节点严禁声明针对外部容器的排版样式（如 `margin`、`flex-basis` 或写死尺寸）；
 - **高度标尺阶梯**：触控级 `--dps-touch` (46px)、紧凑级 `--dps-input-height` (36px)、致密级 `--dps-control-height-dense` (28px)；同一网格行表单项强制对齐；
 - **防溢出契约**：所有 Flex/Grid 子项必须声明 `min-width: 0`，1024 视口下严禁产生非预期的横向滚动条；
