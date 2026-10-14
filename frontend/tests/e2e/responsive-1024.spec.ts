@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import packageJson from '../../package.json' with { type: 'json' }
 
-const hmiVersion = packageJson.version
-const hmiReleaseId = process.env.DPS_RELEASE_ID?.trim() || `${hmiVersion}-dev`
+const hmiReleaseId = process.env.DPS_RELEASE_ID?.trim() || `${packageJson.version}-dev`
+const hmiVersion = hmiReleaseId.replace(/-(?:dev|engineering-build)$/, '')
 
 test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端到端深度验证', () => {
   test('1024x768 视口：关键操作可见、状态轨无省略号截断且业务弹窗全量双语', async ({ page }) => {
