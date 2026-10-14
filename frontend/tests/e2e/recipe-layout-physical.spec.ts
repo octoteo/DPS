@@ -74,11 +74,32 @@ test('配方画布：真实比例、原点无遮挡、拖拽往返和共享层�
   await expect(page.locator('.layer-tab.active')).toHaveCount(1)
   await expect(page.locator('.layer-tab.active')).toContainText('L1')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const panels = await page.locator('.recipe-workspace').evaluate((workspace) => {
+    const bounds = workspace.getBoundingClientRect()
+    return Array.from(workspace.children).map((panel) => {
+      const rect = panel.getBoundingClientRect()
+      return {
+        className: panel.className,
+        left: rect.left - bounds.left,
+        right: rect.right - bounds.right,
+        overflow: panel.scrollWidth - panel.clientWidth,
+      }
+    })
+  })
+  expect(panels).toHaveLength(3)
+  for (const panel of panels) {
+    expect(panel.left, panel.className).toBeGreaterThanOrEqual(0)
+    expect(panel.right, panel.className).toBeLessThanOrEqual(0)
+    expect(panel.overflow, panel.className).toBe(0)
+  }
+  await expect(page.locator('.gap-spec')).toHaveText('工艺间隙下限：待现场确认')
+  await page.screenshot({ path: testInfo.outputPath('recipe-base-b.png'), fullPage: true })
   const compact = page.locator('.recipe-inspector .numeric-input--compact .numeric-input__control').first()
+  await compact.scrollIntoViewIfNeeded()
   await expect(compact).toBeVisible()
   expect(await compact.evaluate((element) => element.getBoundingClientRect().height)).toBe(36)
   const select = page.locator('.recipe-inspector .form-field select').first()
   expect(await select.evaluate((element) => element.getBoundingClientRect().height)).toBe(36)
   await expect(page.locator('.validation-status-badge')).toHaveText('待服务端校验')
-  await page.screenshot({ path: testInfo.outputPath('recipe-base-b.png'), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('recipe-inspector.png'), fullPage: true })
 })

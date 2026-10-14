@@ -847,6 +847,7 @@ function commandStateText(state: string): string {
         :is-at-capacity="geometryValidation.isAtCapacity"
         :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
         :pallet-dimensions="designBenchmark.pallet"
+        :minimum-box-gap-mm="physicalConstraints?.minimumBoxGapMm ?? null"
         @add-box="addBox"
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
@@ -1006,8 +1007,9 @@ function commandStateText(state: string): string {
 <style scoped>
 .recipe-page {
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: 12px;
 }
 
@@ -1035,13 +1037,32 @@ function commandStateText(state: string): string {
 }
 
 .recipe-workspace {
+  flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 250px minmax(500px, 1fr) 340px;
+  grid-template-columns: 250px minmax(0, 1fr) 340px;
   overflow: hidden;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 5px;
+}
+
+.recipe-workspace > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (width < 1200px) {
+  .recipe-workspace {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-rows: 560px 560px;
+    overflow-y: auto;
+  }
+
+  .recipe-workspace > .pallet-canvas-workspace {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
 }
 
 /* 预设模板模态对话框 */

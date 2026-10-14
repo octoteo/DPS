@@ -746,11 +746,12 @@ const validationStatus = computed(() => {
 
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
 .form-field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -772,6 +773,8 @@ const validationStatus = computed(() => {
 
 .form-field input,
 .form-field select {
+  width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 5px 8px;
   border: 1px solid var(--dps-border);

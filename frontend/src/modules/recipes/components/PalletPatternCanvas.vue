@@ -34,6 +34,7 @@ const props = defineProps<{
   layerPreview: LayerPreviewItem[]
   packagingDimensions: { length: number; width: number; height?: number } | null
   palletDimensions?: { length: number; width: number }
+  minimumBoxGapMm?: number | null
   outOfBoundsIds?: Set<string>
   overlappingIds?: Set<string>
   inwardLabelIds?: Set<string>
@@ -880,7 +881,9 @@ function handleKeyDown(event: KeyboardEvent): void {
           >
         </span>
         <span class="spec-divider">|</span>
-        <span class="spec-item"> 间距：<b>0 mm</b> </span>
+        <span class="spec-item gap-spec">
+          工艺间隙下限：<b>{{ minimumBoxGapMm == null ? '待现场确认' : `${String(minimumBoxGapMm)} mm` }}</b>
+        </span>
         <span class="spec-divider">|</span>
         <span class="spec-item">
           当前层：<b
@@ -955,6 +958,8 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .toolbar-divider {
@@ -1308,6 +1313,8 @@ function handleKeyDown(event: KeyboardEvent): void {
   border-top: 1px solid var(--dps-border);
   font-size: 11px;
   color: var(--dps-muted);
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .rail-left,
@@ -1315,6 +1322,8 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .spec-divider {

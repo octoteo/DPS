@@ -59,28 +59,34 @@ describe('RecipesView', () => {
     }
   })
 
-  it('renders Server placements and fail-closed eligibility in the pure 2D editor', async () => {
-    const services = {
-      query: {
-        materials: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
-        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
-        recipe: vi.fn().mockResolvedValue(recipe()),
-      },
-      auth: {},
-      commands: {},
-    } as unknown as AppServices
-    const wrapper = mount(RecipesView, {
-      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
-    })
-    await flushPromises()
+  it.each([undefined, 8])(
+    'renders Server placements and fail-closed eligibility with gap %s',
+    async (minimumBoxGapMm) => {
+      const services = {
+        query: {
+          materials: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+          recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+          recipe: vi.fn().mockResolvedValue(recipe(minimumBoxGapMm)),
+        },
+        auth: {},
+        commands: {},
+      } as unknown as AppServices
+      const wrapper = mount(RecipesView, {
+        global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+      })
+      await flushPromises()
 
-    expect(wrapper.text()).toContain('RCP-01 · r1')
-    expect(wrapper.text()).toContain('抓具、标签、支撑率或重心约束尚未确认。')
-    expect(wrapper.text()).toContain('待评估')
-    expect(wrapper.text()).not.toContain('NotEvaluated')
-    expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
-    expect(wrapper.text()).not.toContain('尚未执行 Server Validation')
-  })
+      expect(wrapper.text()).toContain('RCP-01 · r1')
+      expect(wrapper.text()).toContain('抓具、标签、支撑率或重心约束尚未确认。')
+      expect(wrapper.text()).toContain('待评估')
+      expect(wrapper.text()).not.toContain('NotEvaluated')
+      expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
+      expect(wrapper.text()).not.toContain('尚未执行 Server Validation')
+      expect(wrapper.find('.gap-spec').text()).toBe(
+        `工艺间隙下限：${minimumBoxGapMm === undefined ? '待现场确认' : `${String(minimumBoxGapMm)} mm`}`,
+      )
+    },
+  )
 
   it('edits coordinates, selects deterministic candidates and previews alternating layers without 3D', async () => {
     const layoutCandidates = vi.fn().mockResolvedValue({
@@ -432,7 +438,7 @@ function summary() {
   }
 }
 
-function recipe() {
+function recipe(minimumBoxGapMm?: number) {
   const publication = {
     ruleSetVersion: 'recipe-rules/1.0.0',
     dependencies: {
@@ -470,6 +476,7 @@ function recipe() {
       },
     },
     constraints: {
+      ...(minimumBoxGapMm === undefined ? {} : { minimumBoxGapMm }),
       gripperAndLabelRulesVersion: null,
       allowedLabelFaces: [],
       minimumSupportRatio: null,
