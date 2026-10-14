@@ -60,6 +60,7 @@ flowchart LR
 正式验证使用 `powershell -NoProfile -File ./eng/evidence.ps1 -WorkItemId recipe-layout-physical-correction -Profile Full`。
 选择 Full 的依据是 Contract、发布与生产门禁跨层变更，Build 或单测不足以作为正式 Evidence。
 实现提交必须 clean；后续 Evidence Commit 只包含本工作项 evidence.json。日志保留在 ignored artifacts/evidence/。
+当前宿主同时安装 Windows PowerShell 与 PowerShell 7，验证子进程隔离 `PSModulePath` 为当前 Windows PowerShell 的 `$PSHOME/Modules`，避免加载不匹配的 Utility 模块而缺少 `Get-FileHash`。仍使用完整 canonical Evidence 入口及真实 SHA-256 与签名、升级回滚校验。
 
 ## 交付边界
 
