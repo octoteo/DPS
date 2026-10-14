@@ -860,18 +860,20 @@ public sealed class SimulationHttpServerTests
 
         using var process = System.Diagnostics.Process.Start(psi);
         Assert.NotNull(process);
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        var started = false;
 
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            var started = false;
             for (var i = 0; i < 20; i++)
             {
                 await Task.Delay(300);
                 if (process.HasExited)
                 {
-                    var stdout = await process.StandardOutput.ReadToEndAsync();
-                    var stderr = await process.StandardError.ReadToEndAsync();
+                    var stdout = await stdoutTask;
+                    var stderr = await stderrTask;
                     Assert.Fail($"进程提前退出，退出码: {process.ExitCode}\nOut: {stdout}\nErr: {stderr}");
                 }
 
@@ -889,8 +891,6 @@ public sealed class SimulationHttpServerTests
                     // 尚未就绪，继续等待重试
                 }
             }
-
-            Assert.True(started, "模拟器宿主进程在指定 --http-port 下应成功启动并提供 HTTP 服务");
         }
         finally
         {
@@ -900,6 +900,8 @@ public sealed class SimulationHttpServerTests
                 await process.WaitForExitAsync();
             }
         }
+
+        Assert.True(started, $"模拟器宿主进程在指定 --http-port 下应成功启动并提供 HTTP 服务\nOut: {await stdoutTask}\nErr: {await stderrTask}");
     }
 
     [Fact]
