@@ -1,5 +1,16 @@
 import type { RecipeSaveDraftPayload } from '@/contracts/domain'
 
+export interface TemplateMaterialCandidate {
+  id: string
+  code: string
+  kind?: string | undefined
+  enabledForPalletizing?: boolean | undefined
+  dimensionsMm?: { length: number; width: number; height?: number | undefined } | null | undefined
+  lengthMm?: number | null | undefined
+  widthMm?: number | null | undefined
+  heightMm?: number | null | undefined
+}
+
 export interface RecipeTemplateItem {
   id: string
   code: string
@@ -16,7 +27,7 @@ export interface RecipeTemplateItem {
   layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
   finishedMaterialCode: string
   packagingMaterialCode: string
-  buildPayload: (materials: Array<{ id: string; code: string }>) => RecipeSaveDraftPayload
+  buildPayload: (materials: TemplateMaterialCandidate[]) => RecipeSaveDraftPayload
 }
 
 interface TemplateDefinition {
@@ -555,8 +566,20 @@ export const RECIPE_TEMPLATES: RecipeTemplateItem[] = definitions.map((definitio
     lifecycle: 'Draft',
     code: definition.code,
     name: definition.name,
-    finishedMaterialId: materials.find((m) => m.code === definition.finishedMaterialCode)?.id ?? '',
-    packagingMaterialId: materials.find((m) => m.code === definition.packagingMaterialCode)?.id ?? '',
+    finishedMaterialId:
+      materials.find((m) => m.code === definition.finishedMaterialCode)?.id ??
+      materials.find((m) => m.kind === 'FinishedGoods' || m.code.startsWith('FG-'))?.id ??
+      '',
+    packagingMaterialId:
+      materials.find((m) => m.code === definition.packagingMaterialCode)?.id ??
+      materials.find(
+        (m) =>
+          (m.dimensionsMm?.length ?? m.lengthMm) === definition.cartonDimensions.length &&
+          (m.dimensionsMm?.width ?? m.widthMm) === definition.cartonDimensions.width,
+      )?.id ??
+      materials.find((m) => m.kind === 'Packaging' || m.enabledForPalletizing)?.id ??
+      '',
+
     nominalPackedUnitWeightKg: definition.unitWeightKg,
     layerRule: {
       kind: definition.layerRuleKind,

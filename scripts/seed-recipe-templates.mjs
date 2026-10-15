@@ -88,12 +88,38 @@ import { RECIPE_TEMPLATES } from '../frontend/src/modules/recipes/recipe-templat
 async function ensureRecipe(tpl, materials) {
   const existingList = await getJson('/api/v1/recipes?page=1&pageSize=100');
   let current = existingList.items?.find((r) => r.code === tpl.code);
-
   const payload = tpl.buildPayload(materials);
 
+  if (!payload.packagingMaterialId) {
+    const matchByDim = materials.find((m) => m.lengthMm === tpl.cartonDimensions.length && m.widthMm === tpl.cartonDimensions.width);
+    if (matchByDim) payload.packagingMaterialId = matchByDim.id;
+    else if (current?.packagingMaterialId) payload.packagingMaterialId = current.packagingMaterialId;
+  }
+  if (!payload.finishedMaterialId && current?.finishedMaterialId) {
+    payload.finishedMaterialId = current.finishedMaterialId;
+  }
+
   if (current?.lifecycle === 'Published' || current?.lifecycle === 'NeedsRevalidation') {
-    console.log(`[REVISION_REQUIRED] ${tpl.code} 已有冻结版本；请创建新修订并按当前规则重验，种子脚本不覆盖历史布局。`);
-    return current.id;
+    const detail = await getJson(`/api/v1/recipes/${current.id}`);
+    const curPlacements = detail.patterns?.[0]?.placements || [];
+    const tgtPlacements = payload.patterns?.[0]?.placements || [];
+    const isIdentical =
+      curPlacements.length === tgtPlacements.length &&
+      curPlacements.every((p, idx) => {
+        const tp = tgtPlacements[idx];
+        return tp && p.xMm === tp.xMm && p.yMm === tp.yMm && p.rotation === tp.rotation && p.labelFace === tp.labelFace;
+      });
+
+    if (isIdentical) {
+      console.log(`[UP_TO_DATE] ${tpl.code} 已发布版本与最新模板完全一致，复用现有版本。`);
+      return current.id;
+    }
+
+    console.log(`[UPGRADING] ${tpl.code} 检测到历史布局差异，创建新修订进行物理修正...`);
+    await cmd('Recipe.CreateRevision', { sourceRecipeVersionId: current.id }, { expectedVersion: current.version, reason: 'seed-upgrade-outward-correction' });
+    const freshList = await getJson('/api/v1/recipes?page=1&pageSize=100');
+    current = freshList.items?.find((r) => r.code === tpl.code && r.lifecycle === 'Draft');
+    if (!current) throw new Error(`创建修订后未找到 Draft 版本: ${tpl.code}`);
   }
 
   if (!current) {
@@ -103,6 +129,7 @@ async function ensureRecipe(tpl, materials) {
     current = fresh.items?.find((r) => r.code === tpl.code);
     if (!current) throw new Error(`创建草稿后未找到配方: ${tpl.code}`);
   }
+
 
   const detail = await getJson(`/api/v1/recipes/${current.id}`);
   const blocking = detail.currentEvaluation?.issues?.filter((issue) => issue.severity === 'Blocking') || [];
