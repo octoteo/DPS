@@ -95,4 +95,38 @@ describe('配方基线与物理布局', () => {
         .statistics,
     ).toContain('主层与交替层布局相同，没有形成错缝搭接。')
   })
+
+  it('模板列表收敛为 12 套标准基线配方，并具备工艺特征命名与高支撑城堡互锁', () => {
+    expect(RECIPE_TEMPLATES.length).toBe(12)
+    expect(RECIPE_TEMPLATES.every((t) => t.category === 'baseline')).toBe(true)
+    const expectedPrefixes = [
+      '大件风车互锁',
+      '标准九箱正交',
+      '双列风车互锁',
+      '七箱正交错缝',
+      '高密七箱互锁',
+      '超大五箱风车',
+      '中载五箱风车',
+      '长箱正交混排',
+      '双列六箱错位',
+      '九箱矩阵咬合',
+      '重型五箱风车',
+      '高容五箱风车',
+    ]
+    RECIPE_TEMPLATES.forEach((tpl, i) => {
+      expect(tpl.name).toContain(expectedPrefixes[i])
+    })
+
+    // 重点验证 RCP-BASE-H 城堡齿状咬合交替层
+    const rcpH = required(RECIPE_TEMPLATES.find((t) => t.code === 'RCP-BASE-H'))
+    const payload = rcpH.buildPayload([])
+    const analysis = analyzeRecipeLayout(
+      payload,
+      rcpH.cartonDimensions,
+      DEFAULT_PROCESS_BENCHMARK,
+      0.8, // 支撑率阈值 80%
+      5, // 最大偏心 5mm
+    )
+    expect(analysis.warnings.length).toBe(0) // 0 警告
+  })
 })
