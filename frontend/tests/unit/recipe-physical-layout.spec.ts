@@ -96,7 +96,7 @@ describe('配方基线与物理布局', () => {
     ).toContain('主层与交替层布局相同，没有形成错缝搭接。')
   })
 
-  it('模板列表收敛为 12 套标准基线配方，并具备工艺特征命名与高支撑城堡互锁', () => {
+  it('模板列表收敛为 12 套标准基线配方，并具备工艺特征命名与高支撑平齐规整', () => {
     expect(RECIPE_TEMPLATES.length).toBe(12)
     expect(RECIPE_TEMPLATES.every((t) => t.category === 'baseline')).toBe(true)
     const expectedPrefixes = [
@@ -117,7 +117,7 @@ describe('配方基线与物理布局', () => {
       expect(tpl.name).toContain(expectedPrefixes[i])
     })
 
-    // 重点验证 RCP-BASE-H 城堡齿状咬合交替层
+    // 重点验证 RCP-BASE-H 平齐规整交替层
     const rcpH = required(RECIPE_TEMPLATES.find((t) => t.code === 'RCP-BASE-H'))
     const payload = rcpH.buildPayload([])
     const analysis = analyzeRecipeLayout(
