@@ -23,7 +23,7 @@ export interface RecipeTemplateItem {
   layerCount: number
   patternType: string
   tags: string[]
-  category: 'baseline' | 'example'
+  category: 'baseline'
   layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
   finishedMaterialCode: string
   packagingMaterialCode: string
@@ -41,7 +41,7 @@ interface TemplateDefinition {
   layerCount: number
   patternType: string
   tags: string[]
-  category: 'baseline' | 'example'
+  category: 'baseline'
   finishedMaterialCode: string
   packagingMaterialCode: string
   layerRuleKind: 'SinglePatternRepeat' | 'Alternating'

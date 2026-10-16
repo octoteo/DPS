@@ -17,10 +17,7 @@ describe('配方基线与物理布局', () => {
   it.each(RECIPE_TEMPLATES)('$code 保留基线、固有标签面与名义几何', (template) => {
     const form = template.buildPayload([])
     const pattern = required(form.patterns[0])
-    if (template.category === 'baseline')
-      expect(pattern.placements.length).toBe(
-        expected[template.code.charCodeAt(template.code.length - 1) - 65],
-      )
+    expect(pattern.placements.length).toBe(expected[template.code.charCodeAt(template.code.length - 1) - 65])
     const alternatePattern = form.patterns.find((p) => p.key === form.layerRule.alternatePatternKey)
     const totalExpectedBoxes =
       form.layerRule.kind === 'Alternating' && alternatePattern
@@ -98,7 +95,9 @@ describe('配方基线与物理布局', () => {
 
   it('模板列表收敛为 12 套标准基线配方，并具备工艺特征命名与高支撑平齐规整', () => {
     expect(RECIPE_TEMPLATES.length).toBe(12)
-    expect(RECIPE_TEMPLATES.every((t) => t.category === 'baseline')).toBe(true)
+    RECIPE_TEMPLATES.forEach((t) => {
+      expect(t.category).toBe('baseline')
+    })
     const expectedPrefixes = [
       '大件风车互锁',
       '标准九箱正交',

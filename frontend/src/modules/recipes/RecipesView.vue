@@ -45,11 +45,7 @@ const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
 const publishConfirmOpen = ref(false)
 const templateModalOpen = ref(false)
-const templateCategory = ref<'all' | 'baseline' | 'example'>('all')
-const filteredTemplates = computed(() => {
-  if (templateCategory.value === 'all') return RECIPE_TEMPLATES
-  return RECIPE_TEMPLATES.filter((tpl) => tpl.category === templateCategory.value)
-})
+const filteredTemplates = RECIPE_TEMPLATES
 const activePatternKey = ref('PRIMARY')
 const editorContextRevision = ref(0)
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
@@ -938,7 +934,7 @@ function commandStateText(state: string): string {
           <div>
             <h2 id="template-dialog-title" class="template-dialog-title">📋 码垛配方预设模板库</h2>
             <p class="template-dialog-sub">
-              涵盖客户已确认生产包装规格 A～L 生产基线及典型工业结构，支持一键载入工作区二次创作
+              涵盖客户已确认生产包装规格 A～L 标准生产基线（共 12 套），支持一键载入工作区二次创作
             </p>
           </div>
           <button
@@ -948,34 +944,6 @@ function commandStateText(state: string): string {
             @click="templateModalOpen = false"
           >
             ×
-          </button>
-        </div>
-
-        <!-- 模板分类过滤栏 -->
-        <div class="template-filter-bar">
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'all' }"
-            @click="templateCategory = 'all'"
-          >
-            全部模板 ({{ RECIPE_TEMPLATES.length }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'baseline' }"
-            @click="templateCategory = 'baseline'"
-          >
-            ⭐ 生产包装规格基线 A～L (12)
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'example' }"
-            @click="templateCategory = 'example'"
-          >
-            📦 经典结构示例 (4)
           </button>
         </div>
 
@@ -1146,39 +1114,6 @@ function commandStateText(state: string): string {
 .template-close-btn:hover {
   color: var(--dps-text);
   background: rgb(255 255 255 / 8%);
-}
-
-.template-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 24px 12px;
-  border-bottom: 1px solid var(--dps-border);
-}
-
-.filter-pill {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--dps-border);
-  border-radius: 20px;
-  background: var(--dps-surface);
-  color: var(--dps-text-secondary);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.filter-pill:hover {
-  background: var(--dps-surface-subtle);
-  border-color: #94a3b8;
-  color: var(--dps-text);
-}
-
-.filter-pill.active {
-  background: rgb(43 114 186 / 18%);
-  border-color: var(--dps-accent);
-  color: var(--dps-accent);
-  font-weight: 600;
 }
 
 .template-cards-grid {
