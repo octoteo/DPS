@@ -220,6 +220,11 @@ export interface AutoLayoutCandidate {
   key: string
   boxCount: number
   placements: BoxPlacement[]
+  displayName?: string | null | undefined
+  topologyFamily?: string | null | undefined
+  areaUtilizationRatio?: number | null | undefined
+  centerOfMassOffsetMm?: number | null | undefined
+  diagnostics?: string[] | null | undefined
 }
 
 export interface AutoLayoutResponse {

@@ -290,7 +290,12 @@ export const LayerRuleSchema = z
 export const AutoLayoutCandidateSchema = z
   .object({
     key: nonEmptyText,
+    displayName: z.string().nullable().optional(),
+    topologyFamily: z.string().nullable().optional(),
     boxCount: z.number().int().nonnegative(),
+    areaUtilizationRatio: z.number().nullable().optional(),
+    centerOfMassOffsetMm: z.number().nullable().optional(),
+    diagnostics: z.array(z.string()).nullable().optional(),
     placements: z.array(BoxPlacementSchema),
   })
   .strict()

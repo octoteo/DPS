@@ -3,7 +3,7 @@ import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
 import type { AppServices } from '@/app/services'
 import { RECIPE_TEMPLATES } from '@/modules/recipes/recipe-templates'
-import { optimizeLabelsOutward, validateLayerGeometry } from '@/modules/recipes/geometry-rules'
+import { optimizeLabelsOutward } from '@/modules/recipes/geometry-rules'
 import type { RecipeLayoutCandidatesRequest } from '@/api/query-client'
 import type {
   AntiforgeryTokenResponse,
@@ -1861,39 +1861,117 @@ class SimulatorQuery implements QueryPort {
     const packaging = materials.find((material) => material.id === request.packagingMaterialId)
     const dimensions = packaging?.dimensionsMm
     if (!packaging || !dimensions) return Promise.reject(new Error('包装尺寸未配置'))
-    const gap = request.gapMm ?? 0
-    const columns = Math.floor((1400 + gap) / (dimensions.length + gap))
-    const rows = Math.floor((1200 + gap) / (dimensions.width + gap))
-    const count = request.targetBoxesPerLayer ?? columns * rows
-    if (gap < 0 || count < 1 || count > columns * rows)
-      return Promise.reject(new Error('当前箱数与间隙约束下没有可用模拟候选'))
-    const placements = optimizeLabelsOutward(
-      Array.from({ length: count }, (_, index) => ({
-        placementId: `SIM-CANDIDATE-${String(index)}`,
-        sequence: index + 1,
-        xMm: dimensions.length / 2 + (index % columns) * (dimensions.length + gap),
-        yMm: dimensions.width / 2 + Math.floor(index / columns) * (dimensions.width + gap),
-        rotation: 'Deg0',
-        labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
-      })),
-      dimensions,
-    )
-    const validation = validateLayerGeometry({ key: 'GRID-0', placements }, dimensions, 1, null, {
-      pallet: { length: 1400, width: 1200 },
-      boxGapMm: gap,
-    })
-    if (validation.outOfBoundsIds.size || validation.overlappingIds.size || validation.inwardLabelIds.size)
-      return Promise.reject(new Error('模拟候选未满足边界、间隙或标签规则'))
+    const gap = Math.max(0, request.gapMm ?? 0)
+    const palletL = 1400
+    const palletW = 1200
+    const palletArea = palletL * palletW
+    const boxArea = dimensions.length * dimensions.width
+
+    // 候选 1: 横向矩阵 (GRID-0)
+    const cols0 = Math.floor((palletL + gap) / (dimensions.length + gap))
+    const rows0 = Math.floor((palletW + gap) / (dimensions.width + gap))
+    const max0 = cols0 * rows0
+
+    // 候选 2: 纵向矩阵 (GRID-90)
+    const cols90 = Math.floor((palletL + gap) / (dimensions.width + gap))
+    const rows90 = Math.floor((palletW + gap) / (dimensions.length + gap))
+    const max90 = cols90 * rows90
+
+    if (max0 === 0 && max90 === 0) {
+      return Promise.reject(new Error('物料尺寸超出托盘物理边界，无法放置'))
+    }
+
+    const requested = request.targetBoxesPerLayer
+    const diagnostics: string[] = []
+    const candidates: AutoLayoutResponse['candidates'] = []
+
+    const buildGridPlacements = (
+      boxL: number,
+      boxW: number,
+      cols: number,
+      rows: number,
+      targetCount: number,
+      rotation: 'Deg0' | 'Deg90',
+    ) => {
+      const actualCount = Math.min(targetCount, cols * rows)
+      const usedW = cols * boxL + (cols - 1) * gap
+      const usedH = rows * boxW + (rows - 1) * gap
+      const startX = (palletL - usedW) / 2
+      const startY = (palletW - usedH) / 2
+
+      return optimizeLabelsOutward(
+        Array.from({ length: actualCount }, (_, index) => {
+          const c = index % cols
+          const r = Math.floor(index / cols)
+          return {
+            placementId: `SIM-CANDIDATE-${rotation}-${String(index)}`,
+            sequence: index + 1,
+            xMm: startX + c * (boxL + gap) + boxL / 2,
+            yMm: startY + r * (boxW + gap) + boxW / 2,
+            rotation,
+            labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+          }
+        }),
+        dimensions,
+      )
+    }
+
+    if (max0 > 0) {
+      const count0 = requested != null ? Math.min(requested, max0) : max0
+      if (requested != null && requested > max0) {
+        diagnostics.push(
+          `目标箱数 ${String(requested)} 超出标准横向矩阵最大容量，已保底降级为 ${String(count0)} 箱`,
+        )
+      }
+      const placements0 = buildGridPlacements(
+        dimensions.length,
+        dimensions.width,
+        cols0,
+        rows0,
+        count0,
+        'Deg0',
+      )
+      candidates.push({
+        key: 'GRID-0',
+        displayName: '标准横向矩阵',
+        topologyFamily: 'Grid',
+        boxCount: count0,
+        areaUtilizationRatio: Number(((count0 * boxArea) / palletArea).toFixed(4)),
+        centerOfMassOffsetMm: 0,
+        diagnostics: diagnostics.length ? [...diagnostics] : null,
+        placements: placements0,
+      })
+    }
+
+    if (max90 > 0) {
+      const count90 = requested != null ? Math.min(requested, max90) : max90
+      const placements90 = buildGridPlacements(
+        dimensions.width,
+        dimensions.length,
+        cols90,
+        rows90,
+        count90,
+        'Deg90',
+      )
+      candidates.push({
+        key: 'GRID-90',
+        displayName: '标准纵向矩阵',
+        topologyFamily: 'Grid',
+        boxCount: count90,
+        areaUtilizationRatio: Number(((count90 * boxArea) / palletArea).toFixed(4)),
+        centerOfMassOffsetMm: 0,
+        diagnostics:
+          requested != null && requested > max90
+            ? [`目标箱数 ${String(requested)} 超出标准纵向矩阵容量，已保底降级`]
+            : null,
+        placements: placements90,
+      })
+    }
+
     return Promise.resolve({
       packagingMaterialId: packaging.id,
       packagingMaterialVersion: packaging.version,
-      candidates: [
-        {
-          key: 'GRID-0',
-          boxCount: count,
-          placements,
-        },
-      ],
+      candidates,
     })
   }
 

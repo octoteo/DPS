@@ -5,6 +5,8 @@ using Domec.DPS.Domain.Common;
 
 namespace Domec.DPS.Domain.Recipes;
 
+using Domec.DPS.Domain.Recipes.Layout;
+
 public static class DeterministicLayoutGenerator
 {
     public static IReadOnlyList<LayerPattern> Generate(AutoLayoutRequest request)
@@ -21,258 +23,13 @@ public static class DeterministicLayoutGenerator
         var labelFace = Required(request.LabelFace, "LabelFace", 32);
         if (request.TargetBoxesPerLayer is < 1 or > 100)
             throw new DomainRuleException("InvalidTargetBoxesPerLayer", "目标每层箱数必须在 1～100 之间。");
-        var candidates = new[]
-        {
-            Grid("GRID-0", request.PalletLengthMm, request.PalletWidthMm,
-                request.BoxLengthMm, request.BoxWidthMm, request.GapMm, BoxRotation.Deg0, labelFace),
-            Grid("GRID-90", request.PalletLengthMm, request.PalletWidthMm,
-                request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace),
-            OrthogonalRows(request, labelFace),
-            OrthogonalColumns(request, labelFace),
-            PerimeterRows(request, labelFace),
-            PerimeterColumns(request, labelFace),
-        };
 
-        return candidates
-            .Where(candidate => candidate.Placements.Count > 0)
-            .Where(candidate => request.TargetBoxesPerLayer is null || candidate.Placements.Count >= request.TargetBoxesPerLayer)
-            .Select(candidate => Center(candidate with { Placements = request.TargetBoxesPerLayer is { } target ? candidate.Placements.Take(target).ToArray() : candidate.Placements }, request))
-            .OrderByDescending(candidate => candidate.Placements.Count)
-            .ThenBy(candidate => BlankArea(candidate, request))
-            .ThenBy(candidate => CenterOffset(candidate, request))
-            .ThenBy(candidate => candidate.Key, StringComparer.Ordinal)
-            .ToArray();
+        var results = PalletLayoutEngine.Shared.Resolve(request, allowFallback: false);
+        return results.Select(r => r.Pattern).ToArray();
     }
 
-    private static LayerPattern Grid(
-        string key,
-        decimal palletLength,
-        decimal palletWidth,
-        decimal footprintLength,
-        decimal footprintWidth,
-        decimal gap,
-        BoxRotation rotation,
-        string labelFace)
-    {
-        var columns = (int)Math.Floor((palletLength + gap) / (footprintLength + gap));
-        var rows = (int)Math.Floor((palletWidth + gap) / (footprintWidth + gap));
-        var placements = new List<BoxPlacement>(Math.Max(0, rows * columns));
-        var sequence = 1;
-        for (var row = 0; row < rows; row++)
-        {
-            for (var column = 0; column < columns; column++)
-            {
-                placements.Add(new BoxPlacement(
-                    DeterministicId(key, sequence),
-                    sequence,
-                    footprintLength / 2 + column * (footprintLength + gap),
-                    footprintWidth / 2 + row * (footprintWidth + gap),
-                    rotation,
-                    labelFace));
-                sequence++;
-            }
-        }
-
-        return new LayerPattern(key, placements);
-    }
-
-    private static LayerPattern OrthogonalRows(AutoLayoutRequest request, string labelFace)
-    {
-        const string key = "ORTHO-ROWS-0-90";
-        var primaryRows = Count(request.PalletWidthMm, request.BoxWidthMm, request.GapMm);
-        List<BoxPlacement> best = [];
-        for (var split = 1; split <= primaryRows; split++)
-        {
-            var placements = new List<BoxPlacement>();
-            AddRegion(
-                placements,
-                key,
-                0,
-                0,
-                request.PalletLengthMm,
-                split * request.BoxWidthMm + (split - 1) * request.GapMm,
-                request.BoxLengthMm,
-                request.BoxWidthMm,
-                request.GapMm,
-                BoxRotation.Deg0,
-                labelFace);
-            var rotatedStartY = split * (request.BoxWidthMm + request.GapMm);
-            AddRegion(
-                placements,
-                key,
-                0,
-                rotatedStartY,
-                request.PalletLengthMm,
-                request.PalletWidthMm - rotatedStartY,
-                request.BoxWidthMm,
-                request.BoxLengthMm,
-                request.GapMm,
-                BoxRotation.Deg90,
-                labelFace);
-            if (placements.Any(item => item.Rotation == BoxRotation.Deg0) &&
-                placements.Any(item => item.Rotation == BoxRotation.Deg90) &&
-                IsBetter(placements, best))
-            {
-                best = placements;
-            }
-        }
-        return new LayerPattern(key, best);
-    }
-
-    private static LayerPattern OrthogonalColumns(AutoLayoutRequest request, string labelFace)
-    {
-        const string key = "ORTHO-COLUMNS-0-90";
-        var primaryColumns = Count(request.PalletLengthMm, request.BoxLengthMm, request.GapMm);
-        List<BoxPlacement> best = [];
-        for (var split = 1; split <= primaryColumns; split++)
-        {
-            var placements = new List<BoxPlacement>();
-            AddRegion(
-                placements,
-                key,
-                0,
-                0,
-                split * request.BoxLengthMm + (split - 1) * request.GapMm,
-                request.PalletWidthMm,
-                request.BoxLengthMm,
-                request.BoxWidthMm,
-                request.GapMm,
-                BoxRotation.Deg0,
-                labelFace);
-            var rotatedStartX = split * (request.BoxLengthMm + request.GapMm);
-            AddRegion(
-                placements,
-                key,
-                rotatedStartX,
-                0,
-                request.PalletLengthMm - rotatedStartX,
-                request.PalletWidthMm,
-                request.BoxWidthMm,
-                request.BoxLengthMm,
-                request.GapMm,
-                BoxRotation.Deg90,
-                labelFace);
-            if (placements.Any(item => item.Rotation == BoxRotation.Deg0) &&
-                placements.Any(item => item.Rotation == BoxRotation.Deg90) &&
-                IsBetter(placements, best))
-            {
-                best = placements;
-            }
-        }
-        return new LayerPattern(key, best);
-    }
-
-    private static void AddRegion(
-        List<BoxPlacement> placements,
-        string key,
-        decimal originX,
-        decimal originY,
-        decimal regionLength,
-        decimal regionWidth,
-        decimal footprintLength,
-        decimal footprintWidth,
-        decimal gap,
-        BoxRotation rotation,
-        string labelFace)
-    {
-        var columns = Count(regionLength, footprintLength, gap);
-        var rows = Count(regionWidth, footprintWidth, gap);
-        for (var row = 0; row < rows; row++)
-        {
-            for (var column = 0; column < columns; column++)
-            {
-                var sequence = placements.Count + 1;
-                placements.Add(new BoxPlacement(
-                    DeterministicId(key, sequence),
-                    sequence,
-                    originX + footprintLength / 2 + column * (footprintLength + gap),
-                    originY + footprintWidth / 2 + row * (footprintWidth + gap),
-                    rotation,
-                    labelFace));
-            }
-        }
-    }
-
-    private static LayerPattern PerimeterRows(AutoLayoutRequest request, string labelFace)
-    {
-        const string key = "PERIMETER-ROWS";
-        var boxes = new List<BoxPlacement>();
-        var rowWidth = Count(request.PalletLengthMm, request.BoxWidthMm, request.GapMm) * (request.BoxWidthMm + request.GapMm) - request.GapMm;
-        var middleRows = Count(request.PalletWidthMm - 2 * request.BoxLengthMm - 2 * request.GapMm, request.BoxWidthMm, request.GapMm);
-        var middleHeight = middleRows * (request.BoxWidthMm + request.GapMm) - (middleRows > 0 ? request.GapMm : 0);
-        var totalHeight = 2 * request.BoxLengthMm + middleHeight + (middleRows > 0 ? 2 * request.GapMm : request.GapMm);
-        if (totalHeight > request.PalletWidthMm) return new(key, boxes);
-        AddRegion(boxes, key, (request.PalletLengthMm - rowWidth) / 2, 0, rowWidth, request.BoxLengthMm, request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace);
-        if (middleRows > 0)
-        {
-            var middleWidth = Count(request.PalletLengthMm, request.BoxLengthMm, request.GapMm) * (request.BoxLengthMm + request.GapMm) - request.GapMm;
-            AddRegion(boxes, key, (request.PalletLengthMm - middleWidth) / 2, request.BoxLengthMm + request.GapMm, middleWidth, middleHeight, request.BoxLengthMm, request.BoxWidthMm, request.GapMm, BoxRotation.Deg0, labelFace);
-        }
-        AddRegion(boxes, key, (request.PalletLengthMm - rowWidth) / 2, totalHeight - request.BoxLengthMm, rowWidth, request.BoxLengthMm, request.BoxWidthMm, request.BoxLengthMm, request.GapMm, BoxRotation.Deg90, labelFace);
-        return new(key, boxes);
-    }
-
-    private static LayerPattern PerimeterColumns(AutoLayoutRequest request, string labelFace)
-    {
-        var transposed = PerimeterRows(request with { PalletLengthMm = request.PalletWidthMm, PalletWidthMm = request.PalletLengthMm }, labelFace);
-        const string key = "PERIMETER-COLUMNS";
-        return new(key, transposed.Placements.Select(p => p with
-        {
-            PlacementId = DeterministicId(key, p.Sequence), XMm = p.YMm, YMm = p.XMm,
-            Rotation = p.Rotation == BoxRotation.Deg0 ? BoxRotation.Deg90 : BoxRotation.Deg0,
-        }).ToArray());
-    }
-
-    private static decimal BlankArea(LayerPattern pattern, AutoLayoutRequest request)
-    {
-        var boxes = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, request.BoxLengthMm, request.BoxWidthMm)).ToArray();
-        return (boxes.Max(b => b.Right) - boxes.Min(b => b.Left)) * (boxes.Max(b => b.Top) - boxes.Min(b => b.Bottom)) - boxes.Sum(b => b.Area);
-    }
-
-    private static decimal CenterOffset(LayerPattern pattern, AutoLayoutRequest request)
-    {
-        var dx = pattern.Placements.Average(p => p.XMm) - request.PalletLengthMm / 2;
-        var dy = pattern.Placements.Average(p => p.YMm) - request.PalletWidthMm / 2;
-        return dx * dx + dy * dy;
-    }
-
-    private static LayerPattern Center(LayerPattern pattern, AutoLayoutRequest request)
-    {
-        var boxes = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, request.BoxLengthMm, request.BoxWidthMm)).ToArray();
-        var dx = (request.PalletLengthMm - boxes.Max(b => b.Right) - boxes.Min(b => b.Left)) / 2;
-        var dy = (request.PalletWidthMm - boxes.Max(b => b.Top) - boxes.Min(b => b.Bottom)) / 2;
-        return pattern with { Placements = pattern.Placements.Select(p => p with { XMm = p.XMm + dx, YMm = p.YMm + dy }).ToArray() };
-    }
-
-    public static LayerPattern? WithOutwardLabels(LayerPattern pattern, decimal length, decimal width)
-    {
-        var footprints = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, length, width)).ToArray();
-        var placements = new List<BoxPlacement>();
-        for (var i = 0; i < footprints.Length; i++)
-        {
-            var box = pattern.Placements[i];
-            var exposed = RecipeGeometry.ExposedDirections(footprints[i], footprints, i);
-            if (exposed.Count > 0 && !exposed.Contains(RecipeGeometry.LabelDirection(box)))
-            {
-                box = box with { Rotation = (BoxRotation)(((int)box.Rotation + 180) % 360) };
-                if (!exposed.Contains(RecipeGeometry.LabelDirection(box))) return null;
-            }
-            placements.Add(box);
-        }
-        return pattern with { Placements = placements };
-    }
-
-    private static int Count(decimal available, decimal footprint, decimal gap) =>
-        available <= 0 ? 0 : Math.Max(0, (int)Math.Floor((available + gap) / (footprint + gap)));
-
-    private static bool IsBetter(List<BoxPlacement> candidate, List<BoxPlacement> current) =>
-        candidate.Count > current.Count;
-
-    private static Guid DeterministicId(string key, int sequence)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{key}:{sequence}"));
-        return new Guid(bytes.AsSpan(0, 16));
-    }
+    public static LayerPattern? WithOutwardLabels(LayerPattern pattern, decimal length, decimal width) =>
+        PalletLayoutEngine.WithOutwardLabels(pattern, length, width);
 
     private static void RequirePositive(decimal value, string field)
     {
@@ -293,6 +50,7 @@ public static class DeterministicLayoutGenerator
         return normalized;
     }
 }
+
 
 public static class RecipeCompiler
 {

@@ -55,10 +55,28 @@ const emit = defineEmits<{
   'move-box': [placementId: string, offset: -1 | 1]
   'remove-box': [placementId: string]
   'apply-candidate': [candidate: AutoLayoutCandidate]
+  'auto-layout': [targetBoxes?: number]
   'save-as': [lifecycle: RecipeLifecycle]
   'create-revision': [reason: string]
   'update:activePatternKey': [key: string]
 }>()
+
+const targetBoxesInput = ref<number | null>(null)
+
+function handleTriggerAutoLayout(): void {
+  emit('auto-layout', targetBoxesInput.value ?? undefined)
+}
+
+function isCandidateActive(cand: AutoLayoutCandidate): boolean {
+  const current = activePattern.value
+  if (!current) return false
+  if (current.placements.length !== cand.boxCount) return false
+  if (current.placements.length === 0 && cand.boxCount === 0) return true
+  const c0 = cand.placements[0]
+  const cur0 = current.placements[0]
+  if (!c0 || !cur0) return false
+  return Math.abs(c0.xMm - cur0.xMm) < 1 && Math.abs(c0.yMm - cur0.yMm) < 1
+}
 
 const activePattern = computed(() => props.form.patterns.find((p) => p.key === props.activePatternKey))
 
@@ -521,21 +539,65 @@ const validationStatus = computed(() => {
     </section>
 
     <!-- 6. 自动排布候选方案列表 -->
-    <section v-if="layoutCandidates.length" class="section-card">
-      <div class="section-title">确定性自动排布方案</div>
-      <div class="candidates-grid candidate-list">
+    <section v-if="layoutCandidates.length || editable" class="section-card">
+      <div class="section-title">
+        <span>智能自动排布方案</span>
+        <span v-if="layoutCandidates.length" class="candidate-count-tag"
+          >{{ layoutCandidates.length }} 组方案</span
+        >
+      </div>
+
+      <!-- 可选目标箱数与重新求解快捷条 -->
+      <div v-if="editable" class="layout-solver-bar">
+        <label class="solver-input-wrap">
+          <span class="solver-label">指定箱数</span>
+          <input
+            v-model.number="targetBoxesInput"
+            type="number"
+            class="solver-input"
+            placeholder="留空为自动最大化"
+            min="1"
+            :disabled="!editable || !form.packagingMaterialId"
+          />
+        </label>
+        <button
+          type="button"
+          class="solver-btn"
+          :disabled="!editable || !form.packagingMaterialId"
+          @click="handleTriggerAutoLayout"
+        >
+          智能求解
+        </button>
+      </div>
+
+      <div v-if="layoutCandidates.length" class="candidates-grid candidate-list">
         <button
           v-for="cand in layoutCandidates"
           :key="cand.key"
           type="button"
           class="candidate-btn"
+          :class="{ active: isCandidateActive(cand) }"
           :disabled="!editable"
           @click="emit('apply-candidate', cand)"
         >
-          <b class="cand-name">{{ cand.key }}</b>
-          <span class="cand-meta">{{ cand.boxCount }} 箱/层</span>
+          <div class="cand-header">
+            <b class="cand-name">{{ cand.displayName || cand.key }}</b>
+            <span class="cand-badge">{{ cand.boxCount }} 箱/层</span>
+          </div>
+          <div class="cand-metrics">
+            <span v-if="cand.areaUtilizationRatio != null" class="cand-util">
+              利用率 {{ (cand.areaUtilizationRatio * 100).toFixed(1) }}%
+            </span>
+            <span v-if="cand.centerOfMassOffsetMm != null" class="cand-offset">
+              偏心 {{ cand.centerOfMassOffsetMm.toFixed(0) }}mm
+            </span>
+          </div>
+          <div v-if="cand.diagnostics && cand.diagnostics.length" class="cand-diagnostics">
+            <span v-for="(diag, idx) in cand.diagnostics" :key="idx" class="diag-item">{{ diag }}</span>
+          </div>
         </button>
       </div>
+      <div v-else class="empty-candidate-hint">点击上方“智能自动布局”或“智能求解”生成排布方案</div>
     </section>
 
     <!-- 7. 发布校验反馈卡片（对标 RC3 原型【发布校验】） -->
@@ -1009,14 +1071,77 @@ const validationStatus = computed(() => {
 }
 
 /* 自动排布候选 */
+.candidate-count-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dps-primary);
+  background: var(--dps-primary-subtle, #f0f7ff);
+  padding: 1px 6px;
+  border-radius: 10px;
+}
+
+.layout-solver-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.solver-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.solver-label {
+  font-size: 11px;
+  color: var(--dps-muted);
+  white-space: nowrap;
+}
+
+.solver-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  background: var(--dps-surface);
+  color: var(--dps-text);
+  box-sizing: border-box;
+}
+
+.solver-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
+  background: var(--dps-primary, #1890ff);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.15s;
+}
+
+.solver-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .candidates-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
 .candidate-btn {
-  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
   border: 1px solid var(--dps-border);
   border-radius: 4px;
   background: var(--dps-surface);
@@ -1027,18 +1152,71 @@ const validationStatus = computed(() => {
 
 .candidate-btn:hover:not(:disabled) {
   border-color: var(--dps-primary);
-  background: #fff8e6;
+  background: #f0f7ff;
+}
+
+.candidate-btn.active {
+  border-color: var(--dps-primary, #1890ff);
+  background: #e6f4ff;
+  box-shadow: 0 0 0 1px var(--dps-primary, #1890ff);
+}
+
+.cand-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .cand-name {
-  display: block;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--dps-text);
 }
 
-.cand-meta {
-  font-size: 10px;
+.cand-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dps-primary);
+  background: #e6f4ff;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.cand-metrics {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
   color: var(--dps-muted);
+}
+
+.cand-util {
+  color: #107c41;
+  font-weight: 500;
+}
+
+.cand-offset {
+  color: var(--dps-muted);
+}
+
+.cand-diagnostics {
+  margin-top: 2px;
+}
+
+.diag-item {
+  display: inline-block;
+  font-size: 10px;
+  color: #d97706;
+  background: #fffbeb;
+  border: 1px solid #fef3c7;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.empty-candidate-hint {
+  font-size: 11px;
+  color: var(--dps-muted);
+  text-align: center;
+  padding: 10px 0;
 }
 
 /* 发布校验卡片 */

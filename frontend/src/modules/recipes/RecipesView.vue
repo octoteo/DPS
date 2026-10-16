@@ -137,6 +137,12 @@ const geometryValidation = computed(() =>
     totalBoxes.value,
   ),
 )
+const hasMaterialConflict = computed(() => {
+  if (!editable.value) return false
+  const placements = activePattern.value?.placements ?? []
+  if (placements.length === 0) return false
+  return geometryValidation.value.overlappingIds.size > 0 || geometryValidation.value.outOfBoundsIds.size > 0
+})
 const visualPlacements = computed<VisualPlacement[]>(() => {
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
@@ -325,20 +331,19 @@ function assign(recipe: RecipeVersion): void {
   assigningForm = false
 }
 
-async function autoLayout(): Promise<void> {
+async function autoLayout(targetBoxes?: number): Promise<void> {
   if (!form.packagingMaterialId || !editable.value) return
   error.value = null
   try {
+    const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
     const response = await services.query.recipeLayoutCandidates({
       packagingMaterialId: form.packagingMaterialId,
       gapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
-      ...(activePattern.value?.placements.length
-        ? { targetBoxesPerLayer: activePattern.value.placements.length }
-        : {}),
-      labelFace: materials.value.find((item) => item.id === form.packagingMaterialId)?.labelFace ?? 'Front',
+      ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
+      labelFace: pkg?.labelFace ?? 'Front',
     })
     const candidate = response.candidates[0]
-    if (!candidate) throw new Error('Server 未返回可用的确定性布局候选。')
+    if (!candidate) throw new Error('服务端未返回可用的确定性布局方案。')
     layoutCandidates.value = response.candidates
     applyCandidate(candidate)
   } catch (cause) {
@@ -351,6 +356,13 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
   if (!pattern || !editable.value) return
   pattern.placements = structuredClone(candidate.placements)
   selectedPlacementId.value = pattern.placements[0]?.placementId ?? null
+}
+
+function clearPatternPlacements(): void {
+  const pattern = activePattern.value
+  if (!pattern || !editable.value) return
+  pattern.placements = []
+  selectedPlacementId.value = null
 }
 
 function addBox(): void {
@@ -831,6 +843,23 @@ function commandStateText(state: string): string {
     </article>
     <p v-if="error" class="recipe-error" role="alert">{{ error }}</p>
 
+    <!-- 物料规格干涉防呆预警横幅 -->
+    <aside v-if="hasMaterialConflict" class="material-conflict-banner" role="alert">
+      <div class="banner-body">
+        <span class="banner-icon">⚠️</span>
+        <div class="banner-desc">
+          <strong class="banner-title">物料规格变更：已有箱位存在物理干涉或越界</strong>
+          <span class="banner-detail"
+            >检测到当前包装物料规格已变更，已有箱位产生物理碰撞或超出托盘范围。</span
+          >
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="banner-action-btn primary" @click="autoLayout()">一键推荐排布</button>
+        <button type="button" class="banner-action-btn" @click="clearPatternPlacements()">清空当前层</button>
+      </div>
+    </aside>
+
     <div class="recipe-workspace">
       <!-- 1. 左侧配方库列表组件 -->
       <RecipeLibrarySidebar
@@ -902,6 +931,7 @@ function commandStateText(state: string): string {
         @move-box="moveBox"
         @remove-box="removeBox"
         @apply-candidate="applyCandidate"
+        @auto-layout="autoLayout"
         @save-as="saveAs"
         @create-revision="createRevision"
       />
@@ -1233,5 +1263,81 @@ function commandStateText(state: string): string {
 
 .template-card-foot button {
   width: 100%;
+}
+
+/* 物料规格冲突防呆预警横幅 */
+.material-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: #fffbe6;
+  border: 1px solid #ffe58f;
+  border-radius: 6px;
+}
+
+.banner-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.banner-icon {
+  font-size: 18px;
+}
+
+.banner-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d46b08;
+}
+
+.banner-detail {
+  font-size: 12px;
+  color: #8c6b2d;
+}
+
+.banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.banner-action-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--dps-text, #1f2937);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.banner-action-btn:hover {
+  border-color: #d46b08;
+  color: #d46b08;
+}
+
+.banner-action-btn.primary {
+  background: #fa8c16;
+  border-color: #fa8c16;
+  color: #fff;
+}
+
+.banner-action-btn.primary:hover {
+  background: #d46b08;
+  border-color: #d46b08;
 }
 </style>

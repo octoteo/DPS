@@ -106,7 +106,12 @@ public sealed record LayerRuleResponse(
 public sealed record AutoLayoutCandidateResponse(
     string Key,
     int BoxCount,
-    IReadOnlyList<BoxPlacementResponse> Placements);
+    IReadOnlyList<BoxPlacementResponse> Placements,
+    string? DisplayName = null,
+    string? TopologyFamily = null,
+    decimal? AreaUtilizationRatio = null,
+    decimal? CenterOfMassOffsetMm = null,
+    IReadOnlyList<string>? Diagnostics = null);
 
 public sealed record AutoLayoutResponse(
     Guid PackagingMaterialId,

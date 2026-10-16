@@ -138,25 +138,33 @@ internal static class RecipeEndpoints
             });
         }
         var constraints = await constraintSource.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var candidates = DeterministicLayoutGenerator.Generate(new Domec.DPS.Domain.Recipes.AutoLayoutRequest(
-            constraints.PalletSpecification?.UsableLengthMm ?? RecipeCompiler.NominalPalletLengthMm,
-            constraints.PalletSpecification?.UsableWidthMm ?? RecipeCompiler.NominalPalletWidthMm,
-            material.LengthMm.Value,
-            material.WidthMm.Value,
-            Math.Max(gap, constraints.MinimumBoxGapMm ?? 0),
-            material.LabelFace ?? label,
-            targetBoxesPerLayer))
-            .Select(pattern => DeterministicLayoutGenerator.WithOutwardLabels(pattern, material.LengthMm.Value, material.WidthMm.Value))
-            .OfType<LayerPattern>().ToArray();
-        if (candidates.Length == 0)
+        var results = Domec.DPS.Domain.Recipes.Layout.PalletLayoutEngine.Shared.Resolve(
+            new Domec.DPS.Domain.Recipes.AutoLayoutRequest(
+                constraints.PalletSpecification?.UsableLengthMm ?? RecipeCompiler.NominalPalletLengthMm,
+                constraints.PalletSpecification?.UsableWidthMm ?? RecipeCompiler.NominalPalletWidthMm,
+                material.LengthMm.Value,
+                material.WidthMm.Value,
+                Math.Max(gap, constraints.MinimumBoxGapMm ?? 0),
+                material.LabelFace ?? label,
+                targetBoxesPerLayer),
+            allowFallback: false,
+            enforceOutwardLabels: true);
+
+        if (results.Count == 0)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["layout"] = ["当前箱数、间隙与固有标签面约束下没有可用候选，请人工调整并校验。"] });
+
         return Results.Ok(new AutoLayoutResponse(
             material.Id,
             material.Version,
-            candidates.Select(pattern => new AutoLayoutCandidateResponse(
-                pattern.Key,
-                pattern.Placements.Count,
-                pattern.Placements.Select(RecipeContractMapper.Placement).ToArray())).ToArray()));
+            results.Select(r => new AutoLayoutCandidateResponse(
+                r.Pattern.Key,
+                r.Pattern.Placements.Count,
+                r.Pattern.Placements.Select(RecipeContractMapper.Placement).ToArray(),
+                r.Metadata.DisplayName,
+                r.Metadata.Family.ToString(),
+                r.Metadata.AreaUtilizationRatio,
+                r.Metadata.CenterOfMassOffsetMm,
+                r.Metadata.Diagnostics.Count > 0 ? r.Metadata.Diagnostics.ToArray() : null)).ToArray()));
     }
 
     private static async ValueTask<(RecipeCompilationResult? Compilation, string? FailureCode)> TryCompileAsync(
