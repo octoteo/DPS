@@ -1934,7 +1934,7 @@ class SimulatorQuery implements QueryPort {
       candidates.push({
         key: 'GRID-0',
         displayName: '标准横向矩阵',
-        topologyFamily: 'Grid',
+        topologyFamily: 'OrthogonalGrid',
         boxCount: count0,
         areaUtilizationRatio: Number(((count0 * boxArea) / palletArea).toFixed(4)),
         centerOfMassOffsetMm: 0,
@@ -1956,7 +1956,7 @@ class SimulatorQuery implements QueryPort {
       candidates.push({
         key: 'GRID-90',
         displayName: '标准纵向矩阵',
-        topologyFamily: 'Grid',
+        topologyFamily: 'OrthogonalGrid',
         boxCount: count90,
         areaUtilizationRatio: Number(((count90 * boxArea) / palletArea).toFixed(4)),
         centerOfMassOffsetMm: 0,

@@ -107,6 +107,7 @@ export interface RecipeLayoutCandidatesRequest {
   packagingMaterialId: string
   gapMm?: number
   labelFace?: string
+  allowFallback?: boolean | undefined
 }
 
 export interface BatchPageRequest extends PageRequest {
@@ -237,6 +238,7 @@ export class QueryClient implements QueryPort {
       params.set('targetBoxesPerLayer', String(request.targetBoxesPerLayer))
     if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
     if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
+    if (request.allowFallback !== undefined) params.set('allowFallback', String(request.allowFallback))
     return await this.http.request(
       `/api/v1/recipes/layout-candidates?${params.toString()}`,
       AutoLayoutResponseSchema,

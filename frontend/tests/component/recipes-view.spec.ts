@@ -160,6 +160,7 @@ describe('RecipesView', () => {
     expect(layoutCandidates).toHaveBeenCalledWith({
       packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
       gapMm: 0,
+      allowFallback: true,
       labelFace: 'Front',
     })
     expect(wrapper.findAll('.candidate-list button')).toHaveLength(2)
@@ -385,6 +386,98 @@ describe('RecipesView', () => {
     expect(wrapper.find('.inward-badge').exists()).toBe(false)
     expect(wrapper.text()).toContain('外周纸箱标签朝外工艺校验')
     expect(wrapper.text()).toContain('即时通过')
+  })
+
+  it('renders material conflict banner when box placements overlap or exceed boundaries after material change', async () => {
+    const layoutCandidates = vi.fn().mockResolvedValue({
+      packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      packagingMaterialVersion: 1,
+      candidates: [
+        {
+          key: 'GRID-0',
+          displayName: '整齐正交网格',
+          boxCount: 2,
+          placements: [
+            {
+              placementId: 'candidate-1',
+              sequence: 1,
+              xMm: 100,
+              yMm: 50,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+            {
+              placementId: 'candidate-2',
+              sequence: 2,
+              xMm: 300,
+              yMm: 50,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+          ],
+        },
+      ],
+    })
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue({
+          ...recipe(),
+          lifecycle: 'Draft' as RecipeLifecycle,
+          patterns: [
+            {
+              key: 'PRIMARY',
+              placements: [
+                {
+                  placementId: 'p-1',
+                  sequence: 1,
+                  xMm: 100,
+                  yMm: 50,
+                  rotation: 'Deg0' as const,
+                  labelFace: 'Front',
+                },
+                {
+                  placementId: 'p-2',
+                  sequence: 2,
+                  xMm: 105,
+                  yMm: 50,
+                  rotation: 'Deg0' as const,
+                  labelFace: 'Front',
+                },
+              ],
+            },
+          ],
+        }),
+        recipeLayoutCandidates: layoutCandidates,
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 验证防呆横幅出现
+    expect(wrapper.find('.material-conflict-banner').exists()).toBe(true)
+    expect(wrapper.text()).toContain('物料规格变更：已有箱位存在物理干涉或越界')
+
+    // 点击“一键推荐排布”
+    const autoFixBtn = wrapper.find('.material-conflict-banner .banner-action-btn.primary')
+    await autoFixBtn.trigger('click')
+    await flushPromises()
+
+    // 验证调用了 layoutCandidates 求解
+    expect(layoutCandidates).toHaveBeenCalled()
   })
 })
 

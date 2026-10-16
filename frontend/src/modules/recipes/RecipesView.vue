@@ -340,6 +340,7 @@ async function autoLayout(targetBoxes?: number): Promise<void> {
       packagingMaterialId: form.packagingMaterialId,
       gapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
       ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
+      allowFallback: true,
       labelFace: pkg?.labelFace ?? 'Front',
     })
     const candidate = response.candidates[0]
@@ -351,11 +352,44 @@ async function autoLayout(targetBoxes?: number): Promise<void> {
   }
 }
 
+function syncAlternatingLayerFromPrimary(): void {
+  const primaryPlacements = primaryPattern.value?.placements ?? []
+  if (primaryPlacements.length === 0) return
+  const palletLength = designBenchmark.value.pallet.length
+  const palletWidth = designBenchmark.value.pallet.width
+  const rotationAdd180: Record<BoxRotation, BoxRotation> = {
+    Deg0: 'Deg180',
+    Deg90: 'Deg270',
+    Deg180: 'Deg0',
+    Deg270: 'Deg90',
+  }
+  const newPlacements = primaryPlacements.map((p) => ({
+    placementId: crypto.randomUUID(),
+    sequence: p.sequence,
+    xMm: Math.round((palletLength - p.xMm) * 10) / 10,
+    yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
+    rotation: rotationAdd180[p.rotation],
+    labelFace: p.labelFace,
+  }))
+  let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
+  if (!alternate) {
+    const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+    alternate = { key: nextKey, placements: [] }
+    form.patterns.push(alternate)
+    form.layerRule.alternatePatternKey = nextKey
+  }
+  alternate.placements = newPlacements
+}
+
 function applyCandidate(candidate: AutoLayoutCandidate): void {
   const pattern = activePattern.value
   if (!pattern || !editable.value) return
   pattern.placements = structuredClone(candidate.placements)
   selectedPlacementId.value = pattern.placements[0]?.placementId ?? null
+
+  if (form.layerRule.kind === 'Alternating' && pattern.key === form.layerRule.primaryPatternKey) {
+    syncAlternatingLayerFromPrimary()
+  }
 }
 
 function clearPatternPlacements(): void {
@@ -363,6 +397,13 @@ function clearPatternPlacements(): void {
   if (!pattern || !editable.value) return
   pattern.placements = []
   selectedPlacementId.value = null
+
+  if (form.layerRule.kind === 'Alternating' && pattern.key === form.layerRule.primaryPatternKey) {
+    const alternate = form.patterns.find((p) => p.key === form.layerRule.alternatePatternKey)
+    if (alternate) {
+      alternate.placements = []
+    }
+  }
 }
 
 function addBox(): void {
@@ -498,33 +539,10 @@ function createAlternatingLayer(): void {
   if (form.layerRule.kind !== 'Alternating') {
     setRuleKind('Alternating')
   }
-  const primaryPlacements = primaryPattern.value?.placements ?? []
-  if (primaryPlacements.length === 0) return
-  const palletLength = designBenchmark.value.pallet.length
-  const palletWidth = designBenchmark.value.pallet.width
-  const rotationAdd180: Record<BoxRotation, BoxRotation> = {
-    Deg0: 'Deg180',
-    Deg90: 'Deg270',
-    Deg180: 'Deg0',
-    Deg270: 'Deg90',
+  syncAlternatingLayerFromPrimary()
+  if (form.layerRule.alternatePatternKey) {
+    activePatternKey.value = form.layerRule.alternatePatternKey
   }
-  const newPlacements = primaryPlacements.map((p) => ({
-    placementId: crypto.randomUUID(),
-    sequence: p.sequence,
-    xMm: Math.round((palletLength - p.xMm) * 10) / 10,
-    yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
-    rotation: rotationAdd180[p.rotation],
-    labelFace: p.labelFace,
-  }))
-  let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
-  if (!alternate) {
-    const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
-    alternate = { key: nextKey, placements: [] }
-    form.patterns.push(alternate)
-    form.layerRule.alternatePatternKey = nextKey
-  }
-  alternate.placements = newPlacements
-  activePatternKey.value = alternate.key
 }
 
 function handleOptimizeLabelsOutward(): void {
@@ -1312,14 +1330,15 @@ function commandStateText(state: string): string {
 }
 
 .banner-action-btn {
-  height: 32px;
-  padding: 0 12px;
+  height: 36px;
+  padding: 0 14px;
   font-size: 12px;
   font-weight: 500;
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--dps-border, #d9d9d9);
   border-radius: 4px;
-  background: #fff;
+  background: var(--dps-surface, #fff);
   color: var(--dps-text, #1f2937);
+  box-sizing: border-box;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s;

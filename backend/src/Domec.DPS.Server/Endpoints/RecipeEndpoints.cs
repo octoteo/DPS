@@ -115,6 +115,7 @@ internal static class RecipeEndpoints
         decimal? gapMm,
         string? labelFace,
         int? targetBoxesPerLayer,
+        bool? allowFallback,
         IMaterialRepository materialRepository,
         IRecipeConstraintSource constraintSource,
         CancellationToken cancellationToken)
@@ -147,7 +148,7 @@ internal static class RecipeEndpoints
                 Math.Max(gap, constraints.MinimumBoxGapMm ?? 0),
                 material.LabelFace ?? label,
                 targetBoxesPerLayer),
-            allowFallback: false,
+            allowFallback: allowFallback ?? false,
             enforceOutwardLabels: true);
 
         if (results.Count == 0)

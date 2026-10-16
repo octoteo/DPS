@@ -47,7 +47,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
         // 横向长度 L + v * (W + gap) <= palletL
         if (2 * l + gap <= palletW)
         {
-            var maxV = (int)Math.Floor((palletL - l + gap) / (w + gap));
+            var maxV = (int)Math.Floor((palletL - l) / (w + gap));
             if (maxV >= 1)
             {
                 var placements = new List<BoxPlacement>(2 * (maxV + 1));
@@ -124,51 +124,25 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
     private static GeneratedLayoutPattern? GenerateTransposedDiagonalPinwheel(AutoLayoutRequest context)
     {
         const string key = "PINWHEEL-DIAGONAL";
-        var l = context.BoxLengthMm;
-        var w = context.BoxWidthMm;
-        var gap = context.GapMm;
-        var palletL = context.PalletLengthMm;
-        var palletW = context.PalletWidthMm;
+        // 通过对调托盘长宽生成转置风车候选，再通过坐标轴旋转映射 (X <-> Y, Deg0 <-> Deg90)
+        var transposedContext = context with { PalletLengthMm = context.PalletWidthMm, PalletWidthMm = context.PalletLengthMm };
+        var transposed = GenerateDiagonalPinwheel(transposedContext);
+        if (transposed is null) return null;
 
-        // 转置：纵向放竖箱，横向放横箱
-        var maxH = (int)Math.Floor((palletW - l + gap) / (w + gap));
-        if (maxH < 1 || (w + l + gap) > palletL) return null;
-
-        var placements = new List<BoxPlacement>(2 * (maxH + 1));
-        var seq = 1;
-
-        // 底部 1 横 + 顶部 1 横，左侧 maxH 竖 + 右侧 maxH 竖
-        for (var i = 0; i < maxH; i++)
+        var rotatedPlacements = transposed.Pattern.Placements.Select(p => p with
         {
-            placements.Add(new BoxPlacement(
-                LayoutHelper.DeterministicId(key, seq),
-                seq++,
-                l / 2,
-                w / 2 + i * (w + gap),
-                BoxRotation.Deg0,
-                context.LabelFace));
-        }
+            PlacementId = LayoutHelper.DeterministicId(key, p.Sequence),
+            XMm = p.YMm,
+            YMm = p.XMm,
+            Rotation = p.Rotation == BoxRotation.Deg0 ? BoxRotation.Deg90 : BoxRotation.Deg0,
+        }).ToArray();
 
-        var rightX = l + gap + w / 2;
-        for (var i = 0; i < maxH; i++)
-        {
-            placements.Add(new BoxPlacement(
-                LayoutHelper.DeterministicId(key, seq),
-                seq++,
-                rightX,
-                l + gap + w / 2 + i * (w + gap),
-                BoxRotation.Deg90,
-                context.LabelFace));
-        }
-
-        var rawPattern = new LayerPattern(key, placements);
-        if (!LayoutHelper.ValidatePhysics(rawPattern, context)) return null;
-
-        var centered = LayoutHelper.Center(rawPattern, context);
-        var (utilization, offset) = LayoutHelper.CalculateMetrics(centered, context);
+        var pattern = LayoutHelper.Center(new LayerPattern(key, rotatedPlacements), context);
+        if (!LayoutHelper.ValidatePhysics(pattern, context)) return null;
+        var (utilization, offset) = LayoutHelper.CalculateMetrics(pattern, context);
 
         return new GeneratedLayoutPattern(
-            centered,
+            pattern,
             new LayoutCandidateMetadata(
                 key,
                 "对角风车互锁",
@@ -232,23 +206,6 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
             w + gap + l / 2,
             BoxRotation.Deg90,
             context.LabelFace));
-
-        // 5. 检查中心是否还能填心（1 箱）
-        var centerLength = l - w - gap;
-        var centerWidth = l - w - gap;
-        if (centerLength >= w && centerWidth >= w)
-        {
-            // 中心可填放 1 箱
-            var centerX = (l + w + gap) / 2;
-            var centerY = (l + w + gap) / 2;
-            placements.Add(new BoxPlacement(
-                LayoutHelper.DeterministicId(key, seq),
-                seq++,
-                centerX,
-                centerY,
-                centerLength >= l ? BoxRotation.Deg0 : BoxRotation.Deg90,
-                context.LabelFace));
-        }
 
         var rawPattern = new LayerPattern(key, placements);
         if (!LayoutHelper.ValidatePhysics(rawPattern, context)) return null;

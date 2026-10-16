@@ -47,7 +47,7 @@ public sealed class PalletLayoutEngine
             .Where(c => LayoutHelper.ValidatePhysics(c.Pattern, request))
             .ToList();
 
-        // 3. 执行外周标签面自动朝外优化（若开启）
+        // 3. 执行外周标签面自动朝外优化（若开启，采用尽力而为 Best Effort 机制避免误杀）
         List<GeneratedLayoutPattern> workableCandidates;
         if (enforceOutwardLabels)
         {
@@ -68,6 +68,11 @@ public sealed class PalletLayoutEngine
                         },
                     });
                 }
+                else
+                {
+                    // 尽力而为容灾优化：内侧箱位因几何互锁无法全部朝外时，保留原拓扑方案避免整解误杀
+                    labelOptimized.Add(cand);
+                }
             }
             workableCandidates = labelOptimized.Count > 0 ? labelOptimized : rawCandidates;
         }
@@ -77,7 +82,8 @@ public sealed class PalletLayoutEngine
         }
 
         // 4. 高可用保底降级链（Fallback Guarantee）
-        var target = request.TargetBoxesPerLayer;
+        // 若用户指定箱数 <= 0，自动按未指定（自由最大化求解）处理
+        var target = request.TargetBoxesPerLayer is > 0 ? request.TargetBoxesPerLayer : null;
         List<GeneratedLayoutPattern> matched;
 
         if (target is null)
@@ -107,7 +113,7 @@ public sealed class PalletLayoutEngine
                             CenterOfMassOffsetMm = offset,
                         },
                     };
-                }).ToList();
+                }).Where(c => LayoutHelper.ValidatePhysics(c.Pattern, request)).ToList();
             }
             else if (allowFallback)
             {
@@ -137,12 +143,13 @@ public sealed class PalletLayoutEngine
             }
         }
 
-        // 5. 确定性综合排序：
-        // 优先级：箱数降序 > 留白面积升序 > 重心偏移升序 > 策略Key字典序
+        // 5. 确定性综合排序（消除帕累托倒错）：
+        // 优先级：箱数降序 > 利用率降序 > 重心偏移升序 (高抗倾覆稳定性) > 留白面积升序 > 策略Key字典序
         return matched
             .OrderByDescending(c => c.Pattern.Placements.Count)
+            .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
+            .ThenBy(c => c.Metadata.CenterOfMassOffsetMm)
             .ThenBy(c => LayoutHelper.BlankArea(c.Pattern, request))
-            .ThenBy(c => LayoutHelper.CenterOffset(c.Pattern, request))
             .ThenBy(c => c.Metadata.StrategyKey, StringComparer.Ordinal)
             .ToArray();
     }

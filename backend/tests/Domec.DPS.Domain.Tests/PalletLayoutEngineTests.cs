@@ -57,4 +57,39 @@ public sealed class PalletLayoutEngineTests
             Assert.True(c.Metadata.CenterOfMassOffsetMm >= 0);
         });
     }
+
+    [Fact]
+    public void Pinwheel_4Q_with_3to1_aspect_ratio_does_not_collide_and_passes_physics()
+    {
+        // 针对长宽比 3:1 的纸箱 (600×200)，托盘 1400×1200
+        var request = new AutoLayoutRequest(1400m, 1200m, 600m, 200m, 0m, "Front");
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: false);
+
+        var fourQ = Assert.Single(candidates, c => c.Metadata.StrategyKey == "PINWHEEL-4QUADRANT");
+        Assert.Equal(4, fourQ.Pattern.Placements.Count);
+        Assert.True(LayoutHelper.ValidatePhysics(fourQ.Pattern, request));
+    }
+
+    [Fact]
+    public void Target_boxes_zero_or_negative_treated_as_maximize_fill()
+    {
+        // 边界保护：TargetBoxes <= 0 不应抛出异常，而应被视为自动最大化求解
+        var request = new AutoLayoutRequest(1400m, 1200m, 550m, 410m, 0m, "Right", TargetBoxesPerLayer: 0);
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: true);
+
+        Assert.NotEmpty(candidates);
+        Assert.Equal(6, candidates[0].Pattern.Placements.Count);
+    }
+
+    [Fact]
+    public void Label_face_front_best_effort_retains_diagonal_pinwheel_candidate()
+    {
+        // 标签面为默认 Front 时，对角风车内侧长边无法完全朝外，尽力而为容灾优化仍应保留该旗舰方案
+        var request = new AutoLayoutRequest(1400m, 1200m, 550m, 410m, 0m, "Front");
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: true);
+
+        var pinwheel = Assert.Single(candidates, c => c.Metadata.StrategyKey == "PINWHEEL-DIAGONAL");
+        Assert.Equal(6, pinwheel.Pattern.Placements.Count);
+        Assert.True(LayoutHelper.ValidatePhysics(pinwheel.Pattern, request));
+    }
 }

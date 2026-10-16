@@ -72,10 +72,29 @@ function isCandidateActive(cand: AutoLayoutCandidate): boolean {
   if (!current) return false
   if (current.placements.length !== cand.boxCount) return false
   if (current.placements.length === 0 && cand.boxCount === 0) return true
-  const c0 = cand.placements[0]
-  const cur0 = current.placements[0]
-  if (!c0 || !cur0) return false
-  return Math.abs(c0.xMm - cur0.xMm) < 1 && Math.abs(c0.yMm - cur0.yMm) < 1
+  if (current.placements.length !== cand.placements.length) return false
+  return cand.placements.every((cp, i) => {
+    const cur = current.placements[i]
+    if (!cur) return false
+    return Math.abs(cp.xMm - cur.xMm) < 1 && Math.abs(cp.yMm - cur.yMm) < 1 && cp.rotation === cur.rotation
+  })
+}
+
+function formatCandidateName(cand: AutoLayoutCandidate): string {
+  if (cand.displayName && cand.displayName.trim().length > 0) {
+    return cand.displayName
+  }
+  const keyMap: Record<string, string> = {
+    'GRID-0': '整齐正交网格 (0°)',
+    'GRID-90': '整齐正交网格 (90°)',
+    'GUILLOTINE-SPLIT-H': '分块对拼互锁 (横切)',
+    'GUILLOTINE-SPLIT-V': '分块对拼互锁 (纵切)',
+    'PINWHEEL-4Q': '四方回转风车',
+    'PINWHEEL-4QUADRANT': '四方回转风车',
+    'PINWHEEL-DIAGONAL': '对角交错回转',
+    'PERIMETER-FRAME': '回字包围外框',
+  }
+  return keyMap[cand.key] ?? cand.key
 }
 
 const activePattern = computed(() => props.form.patterns.find((p) => p.key === props.activePatternKey))
@@ -581,7 +600,7 @@ const validationStatus = computed(() => {
           @click="emit('apply-candidate', cand)"
         >
           <div class="cand-header">
-            <b class="cand-name">{{ cand.displayName || cand.key }}</b>
+            <b class="cand-name">{{ formatCandidateName(cand) }}</b>
             <span class="cand-badge">{{ cand.boxCount }} 箱/层</span>
           </div>
           <div class="cand-metrics">
@@ -1102,7 +1121,7 @@ const validationStatus = computed(() => {
 
 .solver-input {
   width: 100%;
-  height: 32px;
+  height: 36px;
   padding: 0 8px;
   font-size: 12px;
   border: 1px solid var(--dps-border);
@@ -1113,16 +1132,17 @@ const validationStatus = computed(() => {
 }
 
 .solver-btn {
-  height: 32px;
+  height: 36px;
   padding: 0 12px;
   font-size: 12px;
   font-weight: 500;
   color: #fff;
-  background: var(--dps-primary, #1890ff);
+  background: var(--dps-primary);
   border: none;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
+  box-sizing: border-box;
   transition: opacity 0.15s;
 }
 
@@ -1152,13 +1172,13 @@ const validationStatus = computed(() => {
 
 .candidate-btn:hover:not(:disabled) {
   border-color: var(--dps-primary);
-  background: #f0f7ff;
+  background: var(--dps-primary-subtle, rgb(184 134 11 / 8%));
 }
 
 .candidate-btn.active {
-  border-color: var(--dps-primary, #1890ff);
-  background: #e6f4ff;
-  box-shadow: 0 0 0 1px var(--dps-primary, #1890ff);
+  border-color: var(--dps-primary);
+  background: var(--dps-primary-subtle, rgb(184 134 11 / 12%));
+  box-shadow: 0 0 0 1px var(--dps-primary);
 }
 
 .cand-header {
@@ -1177,7 +1197,7 @@ const validationStatus = computed(() => {
   font-size: 11px;
   font-weight: 500;
   color: var(--dps-primary);
-  background: #e6f4ff;
+  background: var(--dps-primary-subtle, rgb(184 134 11 / 12%));
   padding: 1px 6px;
   border-radius: 3px;
 }
