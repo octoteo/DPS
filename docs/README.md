@@ -23,6 +23,7 @@ flowchart LR
 | 集成架构 | [设备通讯](architecture/device-communication.md) |
 | 架构决策 | [ADR 索引](adr/README.md) |
 | 行业对标 | [工业边缘架构对标](architecture/industrial-edge-benchmarks.md) |
+| 排布规则架构 | [码垛排布引擎核心规则与一等公民规范](architecture/pallet-layout-engine-rules.md) |
 | Contract 策略 | [版本与兼容策略](../contracts/versioning-policy.md) |
 
 ## 工程入口
