@@ -108,6 +108,7 @@ export interface RecipeLayoutCandidatesRequest {
   gapMm?: number
   labelFace?: string
   allowFallback?: boolean | undefined
+  enforceOutwardLabels?: boolean | undefined
 }
 
 export interface BatchPageRequest extends PageRequest {
@@ -239,6 +240,8 @@ export class QueryClient implements QueryPort {
     if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
     if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
     if (request.allowFallback !== undefined) params.set('allowFallback', String(request.allowFallback))
+    if (request.enforceOutwardLabels !== undefined)
+      params.set('enforceOutwardLabels', String(request.enforceOutwardLabels))
     return await this.http.request(
       `/api/v1/recipes/layout-candidates?${params.toString()}`,
       AutoLayoutResponseSchema,

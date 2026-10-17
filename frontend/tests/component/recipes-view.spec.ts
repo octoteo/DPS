@@ -162,6 +162,7 @@ describe('RecipesView', () => {
       gapMm: 0,
       allowFallback: true,
       labelFace: 'Front',
+      enforceOutwardLabels: true,
     })
     expect(wrapper.findAll('.candidate-list button')).toHaveLength(2)
     expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)

@@ -43,6 +43,28 @@ public sealed class PalletLayoutEngineTests
     }
 
     [Fact]
+    public void Box_450x320_when_enforce_outward_labels_prioritizes_zero_inward_candidate()
+    {
+        // 纸箱 450x320，贴标面在短边 Right
+        var request = new AutoLayoutRequest(1400m, 1200m, 450m, 320m, 0m, "Right", null);
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: true);
+
+        Assert.NotEmpty(candidates);
+        var top = candidates[0];
+
+        // 核心验证：当开启 enforceOutwardLabels 时，首选方案必须是 0 缺陷 100% 标签全朝外方案 (8 箱纵向矩阵)
+        var topInward = PalletLayoutEngine.CountInwardPerimeterBoxes(top.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+        Assert.Equal(0, topInward);
+        Assert.Equal(8, top.Pattern.Placements.Count);
+
+        // 备选方案中保留了 9 箱高容积利用率方案 (77.1%)，但排在全朝外方案之后
+        var second = candidates.FirstOrDefault(c => c.Pattern.Placements.Count == 9);
+        Assert.NotNull(second);
+        var secondInward = PalletLayoutEngine.CountInwardPerimeterBoxes(second.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+        Assert.Equal(2, secondInward); // 证实由于长宽比硬约束，9 箱方案有 2 箱在夹缝
+    }
+
+    [Fact]
     public void Fallback_guarantee_gracefully_degrades_when_target_boxes_exceed_physics()
     {
         // 当用户指定了不可能达到的超标箱数（如 550×410 试图放 7 箱或 100 箱）

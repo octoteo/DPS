@@ -144,6 +144,7 @@ const hasMaterialConflict = computed(() => {
   return geometryValidation.value.overlappingIds.size > 0 || geometryValidation.value.outOfBoundsIds.size > 0
 })
 const visualPlacements = computed<VisualPlacement[]>(() => {
+  void editorContextRevision.value
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
   const viewport = getPalletViewport(designBenchmark.value.pallet)
@@ -293,20 +294,24 @@ function newRecipe(): void {
 }
 
 function applyTemplate(tpl: RecipeTemplateItem): void {
-  editorContextRevision.value += 1
-  requestGeneration += 1
-  selectedId.value = null
-  detail.value = null
-  assigningForm = true
-  const payload = tpl.buildPayload(materials.value)
-  Object.assign(form, payload)
-  assigningForm = false
-  dirty.value = true
-  activePatternKey.value = form.layerRule.primaryPatternKey
-  selectedPlacementId.value = null
-  command.value = null
-  error.value = null
-  templateModalOpen.value = false
+  try {
+    editorContextRevision.value += 1
+    requestGeneration += 1
+    selectedId.value = null
+    detail.value = null
+    assigningForm = true
+    const payload = tpl.buildPayload(materials.value)
+    Object.assign(form, payload)
+    assigningForm = false
+    dirty.value = true
+    activePatternKey.value = form.layerRule.primaryPatternKey
+    selectedPlacementId.value = null
+    command.value = null
+    error.value = null
+    templateModalOpen.value = false
+  } catch (err) {
+    console.error('APPLY_TEMPLATE_ERROR:', err)
+  }
 }
 
 function assign(recipe: RecipeVersion): void {
@@ -342,6 +347,7 @@ async function autoLayout(targetBoxes?: number): Promise<void> {
       ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
       allowFallback: true,
       labelFace: pkg?.labelFace ?? 'Front',
+      enforceOutwardLabels: designBenchmark.value.enforceLabelOutward ?? true,
     })
     const candidate = response.candidates[0]
     if (!candidate) throw new Error('服务端未返回可用的确定性布局方案。')
@@ -378,13 +384,22 @@ function syncAlternatingLayerFromPrimary(): void {
     form.patterns.push(alternate)
     form.layerRule.alternatePatternKey = nextKey
   }
-  alternate.placements = newPlacements
+  alternate.placements.splice(0, alternate.placements.length, ...newPlacements)
 }
 
 function applyCandidate(candidate: AutoLayoutCandidate): void {
+  if (!editable.value) return
   const pattern = activePattern.value
-  if (!pattern || !editable.value) return
-  pattern.placements = structuredClone(candidate.placements)
+  if (!pattern) return
+  editorContextRevision.value += 1
+  pattern.placements = candidate.placements.map((p, idx) => ({
+    placementId: p.placementId || crypto.randomUUID(),
+    sequence: p.sequence ?? idx + 1,
+    xMm: p.xMm,
+    yMm: p.yMm,
+    rotation: p.rotation,
+    labelFace: p.labelFace,
+  }))
   selectedPlacementId.value = pattern.placements[0]?.placementId ?? null
 
   if (form.layerRule.kind === 'Alternating' && pattern.key === form.layerRule.primaryPatternKey) {

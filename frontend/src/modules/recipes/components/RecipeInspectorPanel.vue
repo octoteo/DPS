@@ -67,6 +67,10 @@ function handleTriggerAutoLayout(): void {
   emit('auto-layout', targetBoxesInput.value ?? undefined)
 }
 
+function onCandidateClick(cand: AutoLayoutCandidate): void {
+  emit('apply-candidate', cand)
+}
+
 function isCandidateActive(cand: AutoLayoutCandidate): boolean {
   const current = activePattern.value
   if (!current) return false
@@ -597,7 +601,7 @@ const validationStatus = computed(() => {
           class="candidate-btn"
           :class="{ active: isCandidateActive(cand) }"
           :disabled="!editable"
-          @click="emit('apply-candidate', cand)"
+          @click="onCandidateClick(cand)"
         >
           <div class="cand-header">
             <b class="cand-name">{{ formatCandidateName(cand) }}</b>

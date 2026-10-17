@@ -1993,10 +1993,33 @@ class SimulatorQuery implements QueryPort {
       })
     }
 
+    const countInward = (placements: typeof candidates[0]['placements']) => {
+      const fps = placements.map((p) => calculateBoxFootprint(p, dimensions))
+      let inward = 0
+      for (const fp of fps) {
+        const exposed = getExposedPerimeterDirections(fp, fps)
+        if (exposed.length === 0) continue
+        const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
+        if (!exposed.includes(worldDir)) inward++
+      }
+      return inward
+    }
+
+    const enforceOutward = request.enforceOutwardLabels ?? true
+    const sortedCandidates = candidates.sort((a, b) => {
+      if (enforceOutward) {
+        const inwardA = countInward(a.placements)
+        const inwardB = countInward(b.placements)
+        if (inwardA !== inwardB) return inwardA - inwardB // 0 缺陷方案排在第一位
+      }
+      if (b.boxCount !== a.boxCount) return b.boxCount - a.boxCount
+      return (b.areaUtilizationRatio ?? 0) - (a.areaUtilizationRatio ?? 0)
+    })
+
     return Promise.resolve({
       packagingMaterialId: packaging.id,
       packagingMaterialVersion: packaging.version,
-      candidates,
+      candidates: sortedCandidates,
     })
   }
 

@@ -70,8 +70,18 @@ public sealed class PalletLayoutEngine
                 }
                 else
                 {
-                    // 尽力而为容灾优化：内侧箱位因几何互锁无法全部朝外时，保留原拓扑方案避免整解误杀
-                    labelOptimized.Add(cand);
+                    // 尽力而为容灾优化：部分外周箱位因几何长宽比限制无法全部朝外时，尽力翻转可朝外箱位并保留方案
+                    var bestEffortPattern = OptimizeLabelsOutwardBestEffort(cand.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+                    var (util, offset) = LayoutHelper.CalculateMetrics(bestEffortPattern, request);
+                    labelOptimized.Add(cand with
+                    {
+                        Pattern = bestEffortPattern,
+                        Metadata = cand.Metadata with
+                        {
+                            AreaUtilizationRatio = util,
+                            CenterOfMassOffsetMm = offset,
+                        },
+                    });
                 }
             }
             workableCandidates = labelOptimized.Count > 0 ? labelOptimized : rawCandidates;
@@ -144,7 +154,20 @@ public sealed class PalletLayoutEngine
         }
 
         // 5. 确定性综合排序（消除帕累托倒错）：
-        // 优先级：箱数降序 > 利用率降序 > 重心偏移升序 (高抗倾覆稳定性) > 留白面积升序 > 策略Key字典序
+        // 当开启 enforceOutwardLabels 时，外周未朝外箱数升序（0缺陷100%全朝外方案排在第一位）为首要目标；
+        // 随后按：箱数降序 > 利用率降序 > 重心偏移升序 (高抗倾覆稳定性) > 留白面积升序 > 策略Key字典序
+        if (enforceOutwardLabels)
+        {
+            return matched
+                .OrderBy(c => CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm))
+                .ThenByDescending(c => c.Pattern.Placements.Count)
+                .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
+                .ThenBy(c => c.Metadata.CenterOfMassOffsetMm)
+                .ThenBy(c => LayoutHelper.BlankArea(c.Pattern, request))
+                .ThenBy(c => c.Metadata.StrategyKey, StringComparer.Ordinal)
+                .ToArray();
+        }
+
         return matched
             .OrderByDescending(c => c.Pattern.Placements.Count)
             .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
@@ -155,7 +178,51 @@ public sealed class PalletLayoutEngine
     }
 
     /// <summary>
-    /// 标签朝外判定与 180° 自适应翻转优化。
+    /// 计算处于托盘外周且标签未朝外的箱数。
+    /// </summary>
+    public static int CountInwardPerimeterBoxes(LayerPattern pattern, decimal length, decimal width)
+    {
+        var footprints = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, length, width)).ToArray();
+        var inwardCount = 0;
+        for (var i = 0; i < footprints.Length; i++)
+        {
+            var exposed = RecipeGeometry.ExposedDirections(footprints[i], footprints, i);
+            if (exposed.Count > 0 && !exposed.Contains(RecipeGeometry.LabelDirection(pattern.Placements[i])))
+            {
+                inwardCount++;
+            }
+        }
+        return inwardCount;
+    }
+
+    /// <summary>
+    /// 尽力而为外周标签朝外优化：对于可以安全朝外的箱位执行 180° 翻转，无法朝外的箱位安全保留原向。
+    /// </summary>
+    public static LayerPattern OptimizeLabelsOutwardBestEffort(LayerPattern pattern, decimal length, decimal width)
+    {
+        var footprints = pattern.Placements.Select(p => RecipeGeometry.Bounds(p, length, width)).ToArray();
+        var placements = new List<BoxPlacement>(pattern.Placements.Count);
+
+        for (var i = 0; i < footprints.Length; i++)
+        {
+            var box = pattern.Placements[i];
+            var exposed = RecipeGeometry.ExposedDirections(footprints[i], footprints, i);
+            if (exposed.Count > 0 && !exposed.Contains(RecipeGeometry.LabelDirection(box)))
+            {
+                var candidate = box with { Rotation = (BoxRotation)(((int)box.Rotation + 180) % 360) };
+                if (exposed.Contains(RecipeGeometry.LabelDirection(candidate)))
+                {
+                    box = candidate;
+                }
+            }
+            placements.Add(box);
+        }
+
+        return pattern with { Placements = placements };
+    }
+
+    /// <summary>
+    /// 标签朝外严格判定与 180° 自适应翻转优化。若存在任何一个外周箱位无法朝外，则返回 null。
     /// </summary>
     public static LayerPattern? WithOutwardLabels(LayerPattern pattern, decimal length, decimal width)
     {
