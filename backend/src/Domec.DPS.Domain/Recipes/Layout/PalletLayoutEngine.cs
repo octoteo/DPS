@@ -39,6 +39,13 @@ public sealed class PalletLayoutEngine
             return Array.Empty<GeneratedLayoutPattern>();
         }
 
+        // 工控防呆保护：单层理论容量 > 150 箱或单边尺寸 < 50mm 视为异常参数，防止 O(N^2) 算力死锁
+        var theoreticalMax = (request.PalletLengthMm / request.BoxLengthMm) * (request.PalletWidthMm / request.BoxWidthMm);
+        if (request.BoxLengthMm < 50m || request.BoxWidthMm < 50m || theoreticalMax > 150m)
+        {
+            return Array.Empty<GeneratedLayoutPattern>();
+        }
+
         // 2. 调度所有适用策略生成原始候选
         var rawCandidates = _strategies
             .Where(s => s.IsApplicable(request))
@@ -154,12 +161,15 @@ public sealed class PalletLayoutEngine
         }
 
         // 5. 确定性综合排序（消除帕累托倒错）：
-        // 当开启 enforceOutwardLabels 时，外周未朝外箱数升序（0缺陷100%全朝外方案排在第一位）为首要目标；
-        // 随后按：箱数降序 > 利用率降序 > 重心偏移升序 (高抗倾覆稳定性) > 留白面积升序 > 策略Key字典序
+        // 当开启 enforceOutwardLabels 时，引入装载容量容限：仅在候选箱数达到当前可用最大箱数（N >= MaxCount - 1）时，才将朝向作为优先键
         if (enforceOutwardLabels)
         {
+            var maxBoxCount = matched.Count > 0 ? matched.Max(c => c.Pattern.Placements.Count) : 0;
+            var capacityThreshold = Math.Max(1, Math.Min(maxBoxCount - 1, (int)Math.Ceiling(maxBoxCount * 0.8m)));
             return matched
-                .OrderBy(c => CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm))
+                // 容量分层：近满载方案（>= capacityThreshold）优先排在第 0 梯队，避免极低利用率方案反客为主
+                .OrderBy(c => c.Pattern.Placements.Count >= capacityThreshold ? 0 : 1)
+                .ThenBy(c => CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm))
                 .ThenByDescending(c => c.Pattern.Placements.Count)
                 .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
                 .ThenBy(c => c.Metadata.CenterOfMassOffsetMm)

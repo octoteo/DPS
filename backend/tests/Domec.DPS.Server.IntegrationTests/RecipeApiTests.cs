@@ -79,6 +79,12 @@ public sealed class RecipeApiTests
                 .Select(item => item.Key),
             candidates.Candidates.Select(item => item.Key));
 
+        // 验证 targetBoxesPerLayer=0（自动转义为 null 自由最大化求解）与 enforceOutwardLabels=true 透传
+        var candidatesOutward = await editor.GetFromJsonAsync<AutoLayoutResponse>(
+            $"/api/v1/recipes/layout-candidates?packagingMaterialId={dependencies.PackagingId:D}&gapMm=5&labelFace=Front&targetBoxesPerLayer=0&enforceOutwardLabels=true");
+        Assert.NotNull(candidatesOutward);
+        Assert.True(candidatesOutward.Candidates.Count >= 2);
+
         var createId = Guid.NewGuid();
         using (var accepted = await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.RecipeSaveDraft}",

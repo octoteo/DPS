@@ -1886,7 +1886,11 @@ class SimulatorQuery implements QueryPort {
       return Promise.reject(new Error('物料尺寸超出托盘物理边界，无法放置'))
     }
 
-    const requested = request.targetBoxesPerLayer
+    const requested =
+      request.targetBoxesPerLayer && request.targetBoxesPerLayer > 0
+        ? request.targetBoxesPerLayer
+        : undefined
+    const enforceOutward = request.enforceOutwardLabels ?? false
     const candidates: AutoLayoutResponse['candidates'] = []
 
     const buildGridPlacements = (
@@ -1903,38 +1907,20 @@ class SimulatorQuery implements QueryPort {
       const startX = (palletL - usedW) / 2
       const startY = (palletW - usedH) / 2
 
-      return optimizeLabelsOutward(
-        Array.from({ length: actualCount }, (_, index) => {
-          const c = index % cols
-          const r = Math.floor(index / cols)
-          return {
-            placementId: `SIM-CANDIDATE-${rotation}-${String(index)}`,
-            sequence: index + 1,
-            xMm: startX + c * (boxL + gap) + boxL / 2,
-            yMm: startY + r * (boxW + gap) + boxW / 2,
-            rotation,
-            labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
-          }
-        }),
-        dimensions,
-      )
-    }
+      const rawPlacements = Array.from({ length: actualCount }, (_, index) => {
+        const c = index % cols
+        const r = Math.floor(index / cols)
+        return {
+          placementId: `SIM-CANDIDATE-${rotation}-${String(index)}`,
+          sequence: index + 1,
+          xMm: startX + c * (boxL + gap) + boxL / 2,
+          yMm: startY + r * (boxW + gap) + boxW / 2,
+          rotation,
+          labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+        }
+      })
 
-    const evaluateLabelOutward = (placements: (typeof candidates)[0]['placements']) => {
-      const fps = placements.map((p) => calculateBoxFootprint(p, dimensions))
-      let inward = 0
-      let perimeterCount = 0
-      for (const fp of fps) {
-        const exposed = getExposedPerimeterDirections(fp, fps)
-        if (exposed.length === 0) continue
-        perimeterCount++
-        const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
-        if (!exposed.includes(worldDir)) inward++
-      }
-      if (inward === 0) {
-        return `外周标签 100% 全部朝外 (${String(perimeterCount)}/${String(perimeterCount)} 箱)`
-      }
-      return `${String(perimeterCount - inward)}/${String(perimeterCount)} 箱外周朝外 (受纸箱长宽比硬限制，${String(inward)} 箱保持防撞平放)`
+      return enforceOutward ? optimizeLabelsOutward(rawPlacements, dimensions) : rawPlacements
     }
 
     if (max0 > 0) {
@@ -1942,7 +1928,7 @@ class SimulatorQuery implements QueryPort {
       const diags0: string[] = []
       if (requested != null && requested > max0) {
         diags0.push(
-          `目标箱数 ${String(requested)} 超出标准横向矩阵最大容量，已保底降级为 ${String(count0)} 箱`,
+          `指定目标箱数（${String(requested)} 箱）超出托盘物理承载极限，已自动降级为理论最大物理容量排布（${String(count0)} 箱）。`,
         )
       }
       const placements0 = buildGridPlacements(
@@ -1953,7 +1939,6 @@ class SimulatorQuery implements QueryPort {
         count0,
         'Deg0',
       )
-      diags0.push(evaluateLabelOutward(placements0))
       candidates.push({
         key: 'GRID-0',
         displayName: '标准横向矩阵',
@@ -1970,7 +1955,9 @@ class SimulatorQuery implements QueryPort {
       const count90 = requested != null ? Math.min(requested, max90) : max90
       const diags90: string[] = []
       if (requested != null && requested > max90) {
-        diags90.push(`目标箱数 ${String(requested)} 超出标准纵向矩阵容量，已保底降级`)
+        diags90.push(
+          `指定目标箱数（${String(requested)} 箱）超出托盘物理承载极限，已自动降级为理论最大物理容量排布（${String(count90)} 箱）。`,
+        )
       }
       const placements90 = buildGridPlacements(
         dimensions.width,
@@ -1980,7 +1967,6 @@ class SimulatorQuery implements QueryPort {
         count90,
         'Deg90',
       )
-      diags90.push(evaluateLabelOutward(placements90))
       candidates.push({
         key: 'GRID-90',
         displayName: '标准纵向矩阵',
@@ -2005,15 +1991,25 @@ class SimulatorQuery implements QueryPort {
       return inward
     }
 
-    const enforceOutward = request.enforceOutwardLabels ?? true
     const sortedCandidates = candidates.sort((a, b) => {
       if (enforceOutward) {
+        const maxBoxes = candidates.length > 0 ? Math.max(...candidates.map((c) => c.boxCount)) : 0
+        const capacityThreshold = Math.max(1, Math.min(maxBoxes - 1, Math.ceil(maxBoxes * 0.8)))
+        const tierA = a.boxCount >= capacityThreshold ? 0 : 1
+        const tierB = b.boxCount >= capacityThreshold ? 0 : 1
+        if (tierA !== tierB) return tierA - tierB
+
         const inwardA = countInward(a.placements)
         const inwardB = countInward(b.placements)
         if (inwardA !== inwardB) return inwardA - inwardB // 0 缺陷方案排在第一位
       }
       if (b.boxCount !== a.boxCount) return b.boxCount - a.boxCount
-      return (b.areaUtilizationRatio ?? 0) - (a.areaUtilizationRatio ?? 0)
+      if ((b.areaUtilizationRatio ?? 0) !== (a.areaUtilizationRatio ?? 0))
+        return (b.areaUtilizationRatio ?? 0) - (a.areaUtilizationRatio ?? 0)
+      const offsetA = a.centerOfMassOffsetMm ?? 0
+      const offsetB = b.centerOfMassOffsetMm ?? 0
+      if (offsetA !== offsetB) return offsetA - offsetB
+      return a.key.localeCompare(b.key)
     })
 
     return Promise.resolve({

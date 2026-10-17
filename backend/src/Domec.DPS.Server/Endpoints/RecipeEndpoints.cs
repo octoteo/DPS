@@ -116,6 +116,7 @@ internal static class RecipeEndpoints
         string? labelFace,
         int? targetBoxesPerLayer,
         bool? allowFallback,
+        bool? enforceOutwardLabels,
         IMaterialRepository materialRepository,
         IRecipeConstraintSource constraintSource,
         CancellationToken cancellationToken)
@@ -125,7 +126,8 @@ internal static class RecipeEndpoints
         var gap = gapMm ?? 0;
         if (gap is < 0 or > 500) errors["gapMm"] = ["gapMm must be between 0 and 500."];
         var label = labelFace?.Trim() ?? "Front";
-        if (targetBoxesPerLayer is < 1 or > 100) errors["targetBoxesPerLayer"] = ["目标每层箱数必须在 1～100 之间。"];
+        if (targetBoxesPerLayer is < 0 or > 100) errors["targetBoxesPerLayer"] = ["目标每层箱数必须在 1～100 之间（0 表示自动最大化）。"];
+        if (targetBoxesPerLayer == 0) targetBoxesPerLayer = null;
         if (label.Length is 0 or > 32) errors["labelFace"] = ["labelFace must contain 1..32 characters."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
@@ -149,7 +151,7 @@ internal static class RecipeEndpoints
                 material.LabelFace ?? label,
                 targetBoxesPerLayer),
             allowFallback: allowFallback ?? false,
-            enforceOutwardLabels: true);
+            enforceOutwardLabels: enforceOutwardLabels ?? false);
 
         if (results.Count == 0)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["layout"] = ["当前箱数、间隙与固有标签面约束下没有可用候选，请人工调整并校验。"] });

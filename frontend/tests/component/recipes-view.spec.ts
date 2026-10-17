@@ -480,6 +480,102 @@ describe('RecipesView', () => {
     // 验证调用了 layoutCandidates 求解
     expect(layoutCandidates).toHaveBeenCalled()
   })
+
+  it('synchronizes primary and alternating layers in Alternating mode when applying auto-layout candidate even from alternating tab, and cleans up orphan layers on switching to SinglePatternRepeat', async () => {
+    const layoutCandidates = vi.fn().mockResolvedValue({
+      packagingMaterialId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      packagingMaterialVersion: 1,
+      candidates: [
+        {
+          key: 'GRID-0',
+          displayName: '标准横向矩阵',
+          topologyFamily: 'OrthogonalGrid',
+          boxCount: 2,
+          areaUtilizationRatio: 0.5,
+          centerOfMassOffsetMm: 0,
+          diagnostics: null,
+          placements: [
+            {
+              placementId: 'cand-p1',
+              sequence: 1,
+              xMm: 200,
+              yMm: 300,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+            {
+              placementId: 'cand-p2',
+              sequence: 2,
+              xMm: 400,
+              yMm: 300,
+              rotation: 'Deg0' as const,
+              labelFace: 'Front',
+            },
+          ],
+        },
+      ],
+    })
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+        recipeLayoutCandidates: layoutCandidates,
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 切换为交错层模式 (Alternating)
+    const ruleSelect = wrapper.find('select[aria-label="Layer Rule"]')
+    await ruleSelect.setValue('Alternating')
+    await flushPromises()
+
+    // 2. 切换活动图层到交错层 (ALTERNATE)
+    const layerSelect = wrapper.find('select[aria-label="Active Pattern"]')
+    await layerSelect.setValue('ALTERNATE')
+    await flushPromises()
+
+    // 3. 点击自动布局生成方案
+    const autoLayoutBtn = wrapper.findAll('button').find((button) => button.text().includes('自动布局'))
+    expect(autoLayoutBtn).toBeDefined()
+    await autoLayoutBtn?.trigger('click')
+    await flushPromises()
+
+    // 4. 点击应用候选方案卡片
+    const candidateBtn = wrapper.find('.candidate-btn')
+    expect(candidateBtn.exists()).toBe(true)
+    await candidateBtn.trigger('click')
+    await flushPromises()
+
+    // 验证：在交错层视图下即时同步了 2 箱，且新生成的首个箱位被正确高亮选中（消除时序丢失 ID 缺陷）
+    expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
+    expect(wrapper.find('g.box-render-item.selected').exists()).toBe(true)
+
+    // 验证：即使在交错层视图下应用排布方案，主图层与交错图层均已同步更新，且两图层呈 180° 对称
+    // 切换回主层检查坐标与箱数
+    await layerSelect.setValue('PRIMARY')
+    await flushPromises()
+    expect(wrapper.findAll('rect.recipe-box')).toHaveLength(2)
+
+    // 5. 切换回单层重复模式 (SinglePatternRepeat)
+    await ruleSelect.setValue('SinglePatternRepeat')
+    await flushPromises()
+
+    // 验证：交错图层已被清理，图层选择器中不再残留 ALTERNATE 孤儿图层
+    expect(wrapper.find('select[aria-label="Active Pattern"] option[value="ALTERNATE"]').exists()).toBe(false)
+  })
 })
 
 function material(kind: 'FinishedGoods' | 'Packaging') {

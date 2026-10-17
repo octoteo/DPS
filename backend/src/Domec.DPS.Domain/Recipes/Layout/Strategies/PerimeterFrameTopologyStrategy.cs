@@ -31,7 +31,8 @@ public sealed class PerimeterFrameTopologyStrategy : ILayoutTopologyStrategy
         var middleHeight = middleRows * (context.BoxWidthMm + context.GapMm) - (middleRows > 0 ? context.GapMm : 0);
         var totalHeight = 2 * context.BoxLengthMm + middleHeight + (middleRows > 0 ? 2 * context.GapMm : context.GapMm);
 
-        if (totalHeight > context.PalletWidthMm || rowWidth <= 0) return null;
+        // 当 middleRows <= 0 时，该方案退化为上下两行普通网格，居中后与 GRID-90 100% 坐标重复，直接剔除无效冗余
+        if (middleRows <= 0 || totalHeight > context.PalletWidthMm || rowWidth <= 0) return null;
 
         AddRegion(boxes, key, (context.PalletLengthMm - rowWidth) / 2, 0, rowWidth, context.BoxLengthMm, context.BoxWidthMm, context.BoxLengthMm, context.GapMm, BoxRotation.Deg90, context.LabelFace);
         if (middleRows > 0)

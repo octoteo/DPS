@@ -91,11 +91,15 @@ function formatCandidateName(cand: AutoLayoutCandidate): string {
   const keyMap: Record<string, string> = {
     'GRID-0': '整齐正交网格 (0°)',
     'GRID-90': '整齐正交网格 (90°)',
+    'ORTHO-ROWS-0-90': '横向二分正交',
+    'ORTHO-COLUMNS-0-90': '纵向二分正交',
     'GUILLOTINE-SPLIT-H': '分块对拼互锁 (横切)',
     'GUILLOTINE-SPLIT-V': '分块对拼互锁 (纵切)',
     'PINWHEEL-4Q': '四方回转风车',
     'PINWHEEL-4QUADRANT': '四方回转风车',
     'PINWHEEL-DIAGONAL': '对角交错回转',
+    'PERIMETER-ROWS': '工字外周环绕',
+    'PERIMETER-COLUMNS': '双侧外周环绕',
     'PERIMETER-FRAME': '回字包围外框',
   }
   return keyMap[cand.key] ?? cand.key
@@ -1115,6 +1119,7 @@ const validationStatus = computed(() => {
   align-items: center;
   gap: 6px;
   flex: 1;
+  min-width: 0;
 }
 
 .solver-label {

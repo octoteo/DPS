@@ -138,10 +138,35 @@ const geometryValidation = computed(() =>
   ),
 )
 const hasMaterialConflict = computed(() => {
-  if (!editable.value) return false
-  const placements = activePattern.value?.placements ?? []
-  if (placements.length === 0) return false
-  return geometryValidation.value.overlappingIds.size > 0 || geometryValidation.value.outOfBoundsIds.size > 0
+  if (!editable.value || !packagingDimensions.value) return false
+  const activeHasConflict =
+    (activePattern.value?.placements.length ?? 0) > 0 &&
+    (geometryValidation.value.overlappingIds.size > 0 ||
+      geometryValidation.value.outOfBoundsIds.size > 0)
+  if (activeHasConflict) return true
+
+  // 若处于交错层模式，还需检查另一图层是否存在冲突
+  if (form.layerRule.kind === 'Alternating') {
+    const otherKey =
+      activePatternKey.value === form.layerRule.primaryPatternKey
+        ? form.layerRule.alternatePatternKey
+        : form.layerRule.primaryPatternKey
+    const otherPattern = form.patterns.find((p) => p.key === otherKey)
+    if (otherPattern && otherPattern.placements.length > 0) {
+      const otherValidation = validateLayerGeometry(
+        otherPattern,
+        packagingDimensions.value,
+        form.layerRule.layerCount,
+        form.nominalPackedUnitWeightKg,
+        designBenchmark.value,
+        totalBoxes.value,
+      )
+      if (otherValidation.overlappingIds.size > 0 || otherValidation.outOfBoundsIds.size > 0) {
+        return true
+      }
+    }
+  }
+  return false
 })
 const visualPlacements = computed<VisualPlacement[]>(() => {
   void editorContextRevision.value
@@ -326,9 +351,15 @@ function assign(recipe: RecipeVersion): void {
     finishedMaterialId: recipe.finishedMaterialId,
     packagingMaterialId: recipe.packagingMaterialId,
     nominalPackedUnitWeightKg: recipe.nominalPackedUnitWeightKg,
-    patterns: structuredClone(recipe.patterns),
+    patterns:
+      recipe.layerRule.kind === 'SinglePatternRepeat'
+        ? structuredClone(recipe.patterns).filter((p) => p.key === recipe.layerRule.primaryPatternKey)
+        : structuredClone(recipe.patterns),
     layerRule: structuredClone(recipe.layerRule),
   })
+  if (form.layerRule.kind === 'SinglePatternRepeat') {
+    form.layerRule.alternatePatternKey = null
+  }
   activePatternKey.value = recipe.layerRule.primaryPatternKey
   layoutCandidates.value = []
   selectedPlacementId.value = null
@@ -389,10 +420,16 @@ function syncAlternatingLayerFromPrimary(): void {
 
 function applyCandidate(candidate: AutoLayoutCandidate): void {
   if (!editable.value) return
-  const pattern = activePattern.value
-  if (!pattern) return
   editorContextRevision.value += 1
-  pattern.placements = candidate.placements.map((p, idx) => ({
+
+  // 在交错层模式下，排布方案始终以主图层为基准应用，随后同步至交错图层
+  const targetPattern =
+    (form.layerRule.kind === 'Alternating'
+      ? form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
+      : activePattern.value) ?? activePattern.value
+  if (!targetPattern) return
+
+  targetPattern.placements = candidate.placements.map((p, idx) => ({
     placementId: p.placementId || crypto.randomUUID(),
     sequence: p.sequence ?? idx + 1,
     xMm: p.xMm,
@@ -400,11 +437,13 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
     rotation: p.rotation,
     labelFace: p.labelFace,
   }))
-  selectedPlacementId.value = pattern.placements[0]?.placementId ?? null
 
-  if (form.layerRule.kind === 'Alternating' && pattern.key === form.layerRule.primaryPatternKey) {
+  if (form.layerRule.kind === 'Alternating') {
     syncAlternatingLayerFromPrimary()
   }
+
+  // 必须在交错层同步更新后设置当前选中箱位，确保交错层视图下的首个新箱位 ID 有效对应
+  selectedPlacementId.value = activePattern.value?.placements[0]?.placementId ?? null
 }
 
 function clearPatternPlacements(): void {
@@ -645,6 +684,8 @@ function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
   if (kind === 'SinglePatternRepeat') {
     form.layerRule.alternatePatternKey = null
     activePatternKey.value = form.layerRule.primaryPatternKey
+    // 清理无用的交错图层，防止残留在 form.patterns 中被服务端编译器作为独立图层强校验并阻断发布
+    form.patterns = form.patterns.filter((p) => p.key === form.layerRule.primaryPatternKey)
     return
   }
   let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
@@ -665,6 +706,7 @@ function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
     }
   }
   form.layerRule.alternatePatternKey = alternate.key
+  syncAlternatingLayerFromPrimary()
 }
 
 async function saveAs(lifecycle: RecipeLifecycle): Promise<void> {
@@ -678,6 +720,10 @@ async function saveAs(lifecycle: RecipeLifecycle): Promise<void> {
     recipeVersionId: detail.value?.id ?? null,
     recipeId: null,
     lifecycle,
+  }
+  if (payload.layerRule.kind === 'SinglePatternRepeat') {
+    payload.patterns = payload.patterns.filter((p) => p.key === payload.layerRule.primaryPatternKey)
+    payload.layerRule.alternatePatternKey = null
   }
   await submitAndReconcile('Recipe.SaveDraft', payload, detail.value?.version, null, payload.code)
 }
@@ -1306,8 +1352,8 @@ function commandStateText(state: string): string {
   gap: 12px;
   padding: 10px 16px;
   margin-bottom: 12px;
-  background: #fffbe6;
-  border: 1px solid #ffe58f;
+  background: color-mix(in srgb, var(--dps-warning, #f0a04b) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dps-warning, #f0a04b) 35%, transparent);
   border-radius: 6px;
 }
 

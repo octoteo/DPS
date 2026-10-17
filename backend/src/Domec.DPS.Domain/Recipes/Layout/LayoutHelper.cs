@@ -28,7 +28,8 @@ public static class LayoutHelper
         var dy = (request.PalletWidthMm - boxes.Max(b => b.Top) - boxes.Min(b => b.Bottom)) / 2;
         return pattern with
         {
-            Placements = pattern.Placements.Select(p => p with { XMm = Math.Round(p.XMm + dx, 1), YMm = Math.Round(p.YMm + dy, 1) }).ToArray(),
+            // 保持 decimal 高精度直接平移，严禁粗糙四舍五入造成相邻箱位间距缩水与物理相交
+            Placements = pattern.Placements.Select(p => p with { XMm = p.XMm + dx, YMm = p.YMm + dy }).ToArray(),
         };
     }
 
@@ -57,7 +58,8 @@ public static class LayoutHelper
         {
             for (var j = i + 1; j < footprints.Length; j++)
             {
-                if (RecipeGeometry.Interferes(footprints[i], footprints[j], request.GapMm - 0.05m))
+                // 统一零容差判定标准，杜绝排布引擎放行而发布编译器阻断的分裂现象
+                if (RecipeGeometry.Interferes(footprints[i], footprints[j], request.GapMm))
                 {
                     return false;
                 }

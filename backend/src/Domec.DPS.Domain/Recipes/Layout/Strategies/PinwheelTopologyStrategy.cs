@@ -34,7 +34,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
     /// 上层：左侧 1 横（顶部对齐） + 右侧 v 竖
     /// 上下两层在 Y 轴完全分界（下层 Y <= L，上层 Y >= L + gap），几何上绝对零干涉零碰撞。
     /// </summary>
-    private static GeneratedLayoutPattern? GenerateDiagonalPinwheel(AutoLayoutRequest context)
+    private static GeneratedLayoutPattern? GenerateDiagonalPinwheel(AutoLayoutRequest context, bool isTransposed = false)
     {
         const string key = "PINWHEEL-DIAGONAL";
         var l = context.BoxLengthMm;
@@ -117,8 +117,13 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
             }
         }
 
-        // 尝试转置形态（纵向与横向轴对调）
-        return GenerateTransposedDiagonalPinwheel(context);
+        // 仅在初始非转置状态下允许尝试一次转置形态，严防双向无终止尾递归引发 StackOverflowException
+        if (!isTransposed)
+        {
+            return GenerateTransposedDiagonalPinwheel(context);
+        }
+
+        return null;
     }
 
     private static GeneratedLayoutPattern? GenerateTransposedDiagonalPinwheel(AutoLayoutRequest context)
@@ -126,7 +131,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
         const string key = "PINWHEEL-DIAGONAL";
         // 通过对调托盘长宽生成转置风车候选，再通过坐标轴旋转映射 (X <-> Y, Deg0 <-> Deg90)
         var transposedContext = context with { PalletLengthMm = context.PalletWidthMm, PalletWidthMm = context.PalletLengthMm };
-        var transposed = GenerateDiagonalPinwheel(transposedContext);
+        var transposed = GenerateDiagonalPinwheel(transposedContext, isTransposed: true);
         if (transposed is null) return null;
 
         var rotatedPlacements = transposed.Pattern.Placements.Select(p => p with

@@ -37,9 +37,20 @@ public static class RecipeGeometry
         return result;
     }
 
-    public static int LabelDirection(BoxPlacement box) =>
-        ((box.LabelFace.ToLowerInvariant() switch { "back" => 0, "right" => 1, "front" => 2, "left" => 3, _ => -100 })
-        + (int)box.Rotation / 90 + 4) % 4;
+    public static int LabelDirection(BoxPlacement box)
+    {
+        if (box is null) return -1;
+        var baseDir = box.LabelFace?.Trim().ToLowerInvariant() switch
+        {
+            "back" => 0,
+            "right" => 1,
+            "front" => 2,
+            "left" => 3,
+            _ => -1,
+        };
+        if (baseDir < 0) return -1;
+        return ((baseDir + (int)box.Rotation / 90) % 4 + 4) % 4;
+    }
 
     public static decimal SupportedArea(Footprint box, IReadOnlyList<Footprint> below)
     {
