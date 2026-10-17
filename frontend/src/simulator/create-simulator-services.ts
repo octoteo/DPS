@@ -3,7 +3,12 @@ import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
 import type { AppServices } from '@/app/services'
 import { RECIPE_TEMPLATES } from '@/modules/recipes/recipe-templates'
-import { optimizeLabelsOutward } from '@/modules/recipes/geometry-rules'
+import {
+  optimizeLabelsOutward,
+  calculateBoxFootprint,
+  getExposedPerimeterDirections,
+  getBoxLabelWorldDirection,
+} from '@/modules/recipes/geometry-rules'
 import type { RecipeLayoutCandidatesRequest } from '@/api/query-client'
 import type {
   AntiforgeryTokenResponse,
@@ -1882,7 +1887,6 @@ class SimulatorQuery implements QueryPort {
     }
 
     const requested = request.targetBoxesPerLayer
-    const diagnostics: string[] = []
     const candidates: AutoLayoutResponse['candidates'] = []
 
     const buildGridPlacements = (
@@ -1916,10 +1920,28 @@ class SimulatorQuery implements QueryPort {
       )
     }
 
+    const evaluateLabelOutward = (placements: (typeof candidates)[0]['placements']) => {
+      const fps = placements.map((p) => calculateBoxFootprint(p, dimensions))
+      let inward = 0
+      let perimeterCount = 0
+      for (const fp of fps) {
+        const exposed = getExposedPerimeterDirections(fp, fps)
+        if (exposed.length === 0) continue
+        perimeterCount++
+        const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
+        if (!exposed.includes(worldDir)) inward++
+      }
+      if (inward === 0) {
+        return `外周标签 100% 全部朝外 (${String(perimeterCount)}/${String(perimeterCount)} 箱)`
+      }
+      return `${String(perimeterCount - inward)}/${String(perimeterCount)} 箱外周朝外 (受纸箱长宽比硬限制，${String(inward)} 箱保持防撞平放)`
+    }
+
     if (max0 > 0) {
       const count0 = requested != null ? Math.min(requested, max0) : max0
+      const diags0: string[] = []
       if (requested != null && requested > max0) {
-        diagnostics.push(
+        diags0.push(
           `目标箱数 ${String(requested)} 超出标准横向矩阵最大容量，已保底降级为 ${String(count0)} 箱`,
         )
       }
@@ -1931,6 +1953,7 @@ class SimulatorQuery implements QueryPort {
         count0,
         'Deg0',
       )
+      diags0.push(evaluateLabelOutward(placements0))
       candidates.push({
         key: 'GRID-0',
         displayName: '标准横向矩阵',
@@ -1938,13 +1961,17 @@ class SimulatorQuery implements QueryPort {
         boxCount: count0,
         areaUtilizationRatio: Number(((count0 * boxArea) / palletArea).toFixed(4)),
         centerOfMassOffsetMm: 0,
-        diagnostics: diagnostics.length ? [...diagnostics] : null,
+        diagnostics: diags0.length ? diags0 : null,
         placements: placements0,
       })
     }
 
     if (max90 > 0) {
       const count90 = requested != null ? Math.min(requested, max90) : max90
+      const diags90: string[] = []
+      if (requested != null && requested > max90) {
+        diags90.push(`目标箱数 ${String(requested)} 超出标准纵向矩阵容量，已保底降级`)
+      }
       const placements90 = buildGridPlacements(
         dimensions.width,
         dimensions.length,
@@ -1953,6 +1980,7 @@ class SimulatorQuery implements QueryPort {
         count90,
         'Deg90',
       )
+      diags90.push(evaluateLabelOutward(placements90))
       candidates.push({
         key: 'GRID-90',
         displayName: '标准纵向矩阵',
@@ -1960,10 +1988,7 @@ class SimulatorQuery implements QueryPort {
         boxCount: count90,
         areaUtilizationRatio: Number(((count90 * boxArea) / palletArea).toFixed(4)),
         centerOfMassOffsetMm: 0,
-        diagnostics:
-          requested != null && requested > max90
-            ? [`目标箱数 ${String(requested)} 超出标准纵向矩阵容量，已保底降级`]
-            : null,
+        diagnostics: diags90.length ? diags90 : null,
         placements: placements90,
       })
     }
