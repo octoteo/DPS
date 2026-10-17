@@ -29,6 +29,20 @@ public sealed class PalletLayoutEngineTests
     }
 
     [Fact]
+    public void Box_450x320_resolves_clean_candidates()
+    {
+        var request = new AutoLayoutRequest(1400m, 1200m, 450m, 320m, 0m, "Front", null);
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: false);
+
+        Assert.NotEmpty(candidates);
+        // 验证候选集合的所有方案都严格无碰撞无越界
+        foreach (var c in candidates)
+        {
+            Assert.True(LayoutHelper.ValidatePhysics(c.Pattern, request), $"方案 {c.Metadata.StrategyKey} 发生物理干涉或越界！");
+        }
+    }
+
+    [Fact]
     public void Fallback_guarantee_gracefully_degrades_when_target_boxes_exceed_physics()
     {
         // 当用户指定了不可能达到的超标箱数（如 550×410 试图放 7 箱或 100 箱）

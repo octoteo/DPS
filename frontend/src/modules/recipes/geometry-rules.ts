@@ -246,7 +246,7 @@ export function optimizeLabelsOutward(
     const distLeft = fp.left // 距离托盘左沿 (X=0) 的距离
     const distRight = pallet.length - fp.right // 距离托盘右沿 (X=pallet.length) 的距离
 
-    // 优先选择保持相同包围盒长宽比的方向 (即 0<->180 或 90<->270，不改变包围盒外形，零碰撞风险)
+    // 必须保持相同包围盒长宽比的方向 (即 0<->180 或 90<->270，不改变包围盒外形，零碰撞风险)
     const isCurrentHorizontal = p.rotation === 'Deg0' || p.rotation === 'Deg180'
     const sameAspectDirections = exposed.filter((dir) => {
       const rot = deriveRotationForWorldDirection(p.labelFace, dir)
@@ -254,8 +254,16 @@ export function optimizeLabelsOutward(
       return isCandidateHorizontal === isCurrentHorizontal
     })
 
-    const candidatePool = sameAspectDirections.length > 0 ? sameAspectDirections : exposed
+    // 非正方形纸箱严禁 90° 刚体旋转，否则长宽颠倒将破坏排布间隙引发严重干涉与越界；
+    // 无法在保持长宽比的前提下朝外时，必须尽力而为保留原姿态。
+    const isSquare = Math.abs(boxDimensions.length - boxDimensions.width) < 0.01
+    const candidatePool = isSquare
+      ? sameAspectDirections.length > 0
+        ? sameAspectDirections
+        : exposed
+      : sameAspectDirections
 
+    if (candidatePool.length === 0) return p
     let bestDir = candidatePool[0]
     if (!bestDir) return p
     let minDist = Infinity

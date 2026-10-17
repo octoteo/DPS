@@ -88,4 +88,38 @@ describe('geometry-rules (码垛物理几何与标签朝向规则)', () => {
 
     expect(resAfter.inwardLabelIds.size).toBe(0) // 优化后 0 缺陷
   })
+
+  it('preserves aspect ratio for rectangular boxes and prevents 90-deg rotation overlap', () => {
+    // 3x3 紧密矩阵 (纸箱 450x320，贴标面在短边 Right)
+    const rectBoxDims = { length: 450, width: 320, height: 260 }
+    const rawPlacements: BoxPlacement[] = []
+    let seq = 1
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        rawPlacements.push({
+          placementId: `b-${String(seq)}`,
+          sequence: seq++,
+          xMm: 250 + c * 450,
+          yMm: 280 + r * 320,
+          rotation: 'Deg0',
+          labelFace: 'Right',
+        })
+      }
+    }
+
+    const optimized = optimizeLabelsOutward(rawPlacements, rectBoxDims, palletDims)
+
+    // 中间一列的箱子 (b-2, b-5, b-8) 左右均被邻居包围，唯二暴露方向为 Up/Down
+    // 由于短边横放时无法朝向 Up/Down，算法严禁将其 90° 旋转导致变竖自撞，必须保持 Deg0
+    const b2 = optimized.find((p) => p.placementId === 'b-2')
+    const b8 = optimized.find((p) => p.placementId === 'b-8')
+    expect(b2?.rotation).toBe('Deg0')
+    expect(b8?.rotation).toBe('Deg0')
+
+    // 验证几何防碰撞：优化后全层 0 重叠干涉，0 越界
+    const pattern: LayerPattern = { key: 'PRIMARY', placements: optimized }
+    const res = validateLayerGeometry(pattern, rectBoxDims, 1, 10, { pallet: palletDims })
+    expect(res.overlappingIds.size).toBe(0)
+    expect(res.outOfBoundsIds.size).toBe(0)
+  })
 })
