@@ -81,6 +81,23 @@ public sealed class RecipeContractTests
         Assert.Contains("\"contentHash\":\"ABCDEF\"", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AutoLayoutCandidateResponse_exposes_paired_interlocking_properties()
+    {
+        AssertProperties<AutoLayoutCandidateResponse>(
+            ("Key", typeof(string)),
+            ("DisplayName", typeof(string)),
+            ("TopologyFamily", typeof(string)),
+            ("BoxCount", typeof(int)),
+            ("AreaUtilizationRatio", typeof(decimal?)),
+            ("CenterOfMassOffsetMm", typeof(decimal?)),
+            ("Diagnostics", typeof(IReadOnlyList<string>)),
+            ("Placements", typeof(IReadOnlyList<BoxPlacementResponse>)),
+            ("AlternatePlacements", typeof(IReadOnlyList<BoxPlacementResponse>)),
+            ("InterlockingRatio", typeof(decimal?)),
+            ("InterlockingDescription", typeof(string)));
+    }
+
     private static void AssertProperties<T>(params (string Name, Type Type)[] expected)
     {
         var actual = typeof(T)

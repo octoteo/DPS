@@ -43,11 +43,14 @@ public sealed record LayoutCandidateMetadata(
     IReadOnlyList<string> Diagnostics);
 
 /// <summary>
-/// 带有工艺元数据的图层排布模式。
+/// 带有工艺元数据与成对互锁图样的图层排布模式。
 /// </summary>
 public sealed record GeneratedLayoutPattern(
     LayerPattern Pattern,
-    LayoutCandidateMetadata Metadata);
+    LayoutCandidateMetadata Metadata,
+    LayerPattern? AlternatePattern = null,
+    decimal? InterlockingRatio = null,
+    string? InterlockingDescription = null);
 
 /// <summary>
 /// 码垛图层排布拓扑算子接口。

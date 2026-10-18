@@ -74,14 +74,18 @@ function onCandidateClick(cand: AutoLayoutCandidate): void {
 function isCandidateActive(cand: AutoLayoutCandidate): boolean {
   const current = activePattern.value
   if (!current) return false
-  if (current.placements.length !== cand.boxCount) return false
   if (current.placements.length === 0 && cand.boxCount === 0) return true
-  if (current.placements.length !== cand.placements.length) return false
-  return cand.placements.every((cp, i) => {
-    const cur = current.placements[i]
-    if (!cur) return false
-    return Math.abs(cp.xMm - cur.xMm) < 1 && Math.abs(cp.yMm - cur.yMm) < 1 && cp.rotation === cur.rotation
-  })
+  const matches = (target: typeof cand.placements) => {
+    if (current.placements.length !== target.length) return false
+    return target.every((cp, i) => {
+      const cur = current.placements[i]
+      if (!cur) return false
+      return Math.abs(cp.xMm - cur.xMm) < 1 && Math.abs(cp.yMm - cur.yMm) < 1 && cp.rotation === cur.rotation
+    })
+  }
+  if (matches(cand.placements)) return true
+  if (cand.alternatePlacements && matches(cand.alternatePlacements)) return true
+  return false
 }
 
 function formatCandidateName(cand: AutoLayoutCandidate): string {
@@ -618,6 +622,25 @@ const validationStatus = computed(() => {
             <span v-if="cand.centerOfMassOffsetMm != null" class="cand-offset">
               偏心 {{ cand.centerOfMassOffsetMm.toFixed(0) }}mm
             </span>
+            <span
+              v-if="cand.interlockingRatio != null"
+              class="cand-interlock"
+              :class="{
+                'seam-warning': cand.interlockingRatio <= 0,
+                'weak-warning': cand.interlockingRatio > 0 && cand.interlockingRatio < 0.3,
+              }"
+            >
+              {{
+                cand.interlockingRatio <= 0
+                  ? '直立通缝 0.0%'
+                  : cand.interlockingRatio < 0.3
+                    ? `弱搭接 ${(cand.interlockingRatio * 100).toFixed(1)}%`
+                    : `错缝互锁 ${(cand.interlockingRatio * 100).toFixed(1)}%`
+              }}
+            </span>
+          </div>
+          <div v-if="cand.interlockingDescription" class="cand-interlock-desc">
+            {{ cand.interlockingDescription }}
           </div>
           <div v-if="cand.diagnostics && cand.diagnostics.length" class="cand-diagnostics">
             <span v-for="(diag, idx) in cand.diagnostics" :key="idx" class="diag-item">{{ diag }}</span>
@@ -1177,6 +1200,8 @@ const validationStatus = computed(() => {
   text-align: left;
   cursor: pointer;
   transition: all 0.15s;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .candidate-btn:hover:not(:disabled) {
@@ -1194,12 +1219,18 @@ const validationStatus = computed(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .cand-name {
   font-size: 12px;
   font-weight: 600;
   color: var(--dps-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .cand-badge {
@@ -1213,9 +1244,11 @@ const validationStatus = computed(() => {
 
 .cand-metrics {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   font-size: 11px;
   color: var(--dps-muted);
+  min-width: 0;
 }
 
 .cand-util {
@@ -1225,6 +1258,29 @@ const validationStatus = computed(() => {
 
 .cand-offset {
   color: var(--dps-muted);
+}
+
+.cand-interlock {
+  color: #0369a1;
+  font-weight: 500;
+}
+
+.cand-interlock.seam-warning {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.cand-interlock.weak-warning {
+  color: #d97706;
+  font-weight: 600;
+}
+
+.cand-interlock-desc {
+  font-size: 10px;
+  color: var(--dps-muted);
+  margin-top: 2px;
+  line-height: 1.3;
+  word-break: break-word;
 }
 
 .cand-diagnostics {

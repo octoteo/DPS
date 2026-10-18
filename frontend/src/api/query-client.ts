@@ -12,6 +12,7 @@ import type {
   RecipeLifecycle,
   RecipeSummary,
   RecipeVersion,
+  LayerRuleKind,
 } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import type {
@@ -107,6 +108,7 @@ export interface RecipeLayoutCandidatesRequest {
   packagingMaterialId: string
   gapMm?: number
   labelFace?: string
+  layerRuleKind?: LayerRuleKind | undefined
   allowFallback?: boolean | undefined
   enforceOutwardLabels?: boolean | undefined
 }
@@ -239,6 +241,7 @@ export class QueryClient implements QueryPort {
       params.set('targetBoxesPerLayer', String(request.targetBoxesPerLayer))
     if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
     if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
+    if (request.layerRuleKind?.trim()) params.set('layerRuleKind', request.layerRuleKind.trim())
     if (request.allowFallback !== undefined) params.set('allowFallback', String(request.allowFallback))
     if (request.enforceOutwardLabels !== undefined)
       params.set('enforceOutwardLabels', String(request.enforceOutwardLabels))

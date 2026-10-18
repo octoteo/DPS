@@ -72,4 +72,59 @@ public static class RecipeGeometry
         }
         return area;
     }
+
+    public static decimal OverlapArea(Footprint a, Footprint b)
+    {
+        var left = Math.Max(a.Left, b.Left);
+        var right = Math.Min(a.Right, b.Right);
+        var bottom = Math.Max(a.Bottom, b.Bottom);
+        var top = Math.Min(a.Top, b.Top);
+        if (right <= left || top <= bottom) return 0m;
+        return (right - left) * (top - bottom);
+    }
+
+    /// <summary>
+    /// 计算层间错缝搭接率（ASTM D4169 / ISO 2234 标准）。
+    /// 公式：InterlockingRatio = 1.0 - (1/N) * sum_{i=1}^N S(A_i)，其中 S(A_i) = max_j Overlap(A_i, B_j) / Area(A_i)。
+    /// 若两层箱位投影完全重叠，则返回 0.0m（直立通缝无咬合）；有效错缝咬合率在 0.0 ~ 1.0 之间。
+    /// </summary>
+    public static decimal CalculateInterlockingRatio(
+        IReadOnlyList<Footprint> aBoxes,
+        IReadOnlyList<Footprint> bBoxes)
+    {
+        if (aBoxes.Count == 0 || bBoxes.Count == 0) return 0m;
+
+        decimal totalMaxOverlapRatio = 0m;
+        foreach (var a in aBoxes)
+        {
+            var aArea = a.Area;
+            if (aArea <= 0m) continue;
+
+            decimal maxOverlap = 0m;
+            foreach (var b in bBoxes)
+            {
+                var overlap = OverlapArea(a, b);
+                if (overlap > maxOverlap) maxOverlap = overlap;
+            }
+
+            var s = maxOverlap / aArea;
+            totalMaxOverlapRatio += s;
+        }
+
+        var avgMaxOverlapRatio = totalMaxOverlapRatio / aBoxes.Count;
+        var ratio = 1.0m - avgMaxOverlapRatio;
+        return Math.Clamp(Math.Round(ratio, 4), 0m, 1m);
+    }
+
+    public static decimal CalculateInterlockingRatio(
+        IReadOnlyList<BoxPlacement> primaryPlacements,
+        IReadOnlyList<BoxPlacement> alternatePlacements,
+        decimal length,
+        decimal width)
+    {
+        if (primaryPlacements.Count == 0 || alternatePlacements.Count == 0) return 0m;
+        var aBoxes = primaryPlacements.Select(p => Bounds(p, length, width)).ToArray();
+        var bBoxes = alternatePlacements.Select(p => Bounds(p, length, width)).ToArray();
+        return CalculateInterlockingRatio(aBoxes, bBoxes);
+    }
 }

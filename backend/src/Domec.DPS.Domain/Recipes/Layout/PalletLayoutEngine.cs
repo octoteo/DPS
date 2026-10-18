@@ -54,49 +54,135 @@ public sealed class PalletLayoutEngine
             .Where(c => LayoutHelper.ValidatePhysics(c.Pattern, request))
             .ToList();
 
-        // 3. 执行外周标签面自动朝外优化（若开启，采用尽力而为 Best Effort 机制避免误杀）
-        List<GeneratedLayoutPattern> workableCandidates;
-        if (enforceOutwardLabels)
+        // 2.1 当为交替层规则时，执行成对互锁图样补全（Cross-Strategy Pairing 保底）
+        if (request.LayerRuleKind == LayerRuleKind.Alternating)
         {
-            var labelOptimized = new List<GeneratedLayoutPattern>();
-            foreach (var cand in rawCandidates)
+            for (var i = 0; i < rawCandidates.Count; i++)
             {
-                var optimizedPattern = WithOutwardLabels(cand.Pattern, request.BoxLengthMm, request.BoxWidthMm);
-                if (optimizedPattern is not null)
+                var cand = rawCandidates[i];
+
+                // 单箱物理极限：单层仅能放置 1 箱时，物理上无纵横缝隙可供搭接，优雅降级为直立柱通缝
+                if (cand.Pattern.Placements.Count <= 1)
                 {
-                    var (util, offset) = LayoutHelper.CalculateMetrics(optimizedPattern, request);
-                    labelOptimized.Add(cand with
+                    cand = cand with
                     {
-                        Pattern = optimizedPattern,
-                        Metadata = cand.Metadata with
-                        {
-                            AreaUtilizationRatio = util,
-                            CenterOfMassOffsetMm = offset,
-                        },
-                    });
+                        AlternatePattern = cand.Pattern,
+                        InterlockingRatio = 0.0m,
+                        InterlockingDescription = "直立柱通缝（无错缝咬合）",
+                    };
+                    rawCandidates[i] = cand;
+                    continue;
                 }
-                else
+
+                if (cand.AlternatePattern is null || (cand.InterlockingRatio ?? 0m) < 0.30m)
                 {
-                    // 尽力而为容灾优化：部分外周箱位因几何长宽比限制无法全部朝外时，尽力翻转可朝外箱位并保留方案
-                    var bestEffortPattern = OptimizeLabelsOutwardBestEffort(cand.Pattern, request.BoxLengthMm, request.BoxWidthMm);
-                    var (util, offset) = LayoutHelper.CalculateMetrics(bestEffortPattern, request);
-                    labelOptimized.Add(cand with
-                    {
-                        Pattern = bestEffortPattern,
-                        Metadata = cand.Metadata with
+                    // 在同一候选集中寻找箱数相同且错缝率最高的目标候选作为交替层
+                    var bestPartner = rawCandidates
+                        .Where(p => p.Pattern.Placements.Count == cand.Pattern.Placements.Count &&
+                                    p.Metadata.StrategyKey != cand.Metadata.StrategyKey)
+                        .Select(p => new
                         {
-                            AreaUtilizationRatio = util,
-                            CenterOfMassOffsetMm = offset,
-                        },
-                    });
+                            Partner = p,
+                            Ratio = RecipeGeometry.CalculateInterlockingRatio(
+                                cand.Pattern.Placements,
+                                p.Pattern.Placements,
+                                request.BoxLengthMm,
+                                request.BoxWidthMm),
+                        })
+                        .OrderByDescending(x => x.Ratio)
+                        .FirstOrDefault();
+
+                    if (bestPartner is not null && bestPartner.Ratio > (cand.InterlockingRatio ?? 0m) && bestPartner.Ratio > 0.0m)
+                    {
+                        var desc = bestPartner.Ratio >= 0.30m
+                            ? $"成对互锁对偶 ({bestPartner.Partner.Metadata.DisplayName})"
+                            : $"跨策略配对弱咬合 ({bestPartner.Partner.Metadata.DisplayName})";
+                        cand = cand with
+                        {
+                            AlternatePattern = bestPartner.Partner.Pattern,
+                            InterlockingRatio = bestPartner.Ratio,
+                            InterlockingDescription = desc,
+                        };
+                    }
+                }
+
+                // 物理真实验证守卫：若经过所有算子与跨策略配对后，搭接率仍归零或无交替层，如实标记直立柱通缝
+                if (cand.AlternatePattern is null || (cand.InterlockingRatio ?? 0m) <= 0.0m)
+                {
+                    cand = cand with
+                    {
+                        AlternatePattern = cand.AlternatePattern ?? cand.Pattern,
+                        InterlockingRatio = 0.0m,
+                        InterlockingDescription = "直立柱通缝（无错缝咬合）",
+                    };
+                }
+
+                rawCandidates[i] = cand;
+            }
+        }
+
+        // 3. 执行外周标签面自动朝外优化与免干涉放料时序生成
+        var processedCandidates = new List<GeneratedLayoutPattern>(rawCandidates.Count);
+        foreach (var cand in rawCandidates)
+        {
+            var primaryPattern = cand.Pattern;
+            if (enforceOutwardLabels)
+            {
+                primaryPattern = WithOutwardLabels(cand.Pattern, request.BoxLengthMm, request.BoxWidthMm) ??
+                                 OptimizeLabelsOutwardBestEffort(cand.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+            }
+            primaryPattern = LayoutHelper.SortCollisionFreeSequence(primaryPattern, request);
+
+            LayerPattern? altPattern = null;
+            if (cand.AlternatePattern is not null)
+            {
+                altPattern = cand.AlternatePattern;
+                if (enforceOutwardLabels)
+                {
+                    altPattern = WithOutwardLabels(altPattern, request.BoxLengthMm, request.BoxWidthMm) ??
+                                 OptimizeLabelsOutwardBestEffort(altPattern, request.BoxLengthMm, request.BoxWidthMm);
+                }
+                altPattern = LayoutHelper.SortCollisionFreeSequence(altPattern, request);
+            }
+
+            var (util, offset) = LayoutHelper.CalculateMetrics(primaryPattern, request);
+            decimal? ratio = altPattern is not null
+                ? RecipeGeometry.CalculateInterlockingRatio(primaryPattern.Placements, altPattern.Placements, request.BoxLengthMm, request.BoxWidthMm)
+                : cand.InterlockingRatio;
+
+            var desc = cand.InterlockingDescription;
+            if (request.LayerRuleKind == LayerRuleKind.Alternating)
+            {
+                if (primaryPattern.Placements.Count <= 1 || (ratio ?? 0m) <= 0.0m)
+                {
+                    ratio = 0.0m;
+                    desc = "直立柱通缝（无错缝咬合）";
+                }
+                else if ((ratio ?? 0m) < 0.30m && desc != null && desc.Contains("互锁"))
+                {
+                    desc = desc.Replace("互锁", "弱咬合");
+                }
+                else if ((ratio ?? 0m) >= 0.30m && desc != null && desc.Contains("弱咬合"))
+                {
+                    desc = desc.Replace("弱咬合", "互锁");
                 }
             }
-            workableCandidates = labelOptimized.Count > 0 ? labelOptimized : rawCandidates;
+
+            processedCandidates.Add(cand with
+            {
+                Pattern = primaryPattern,
+                AlternatePattern = altPattern,
+                InterlockingRatio = ratio,
+                InterlockingDescription = desc,
+                Metadata = cand.Metadata with
+                {
+                    AreaUtilizationRatio = util,
+                    CenterOfMassOffsetMm = offset,
+                },
+            });
         }
-        else
-        {
-            workableCandidates = rawCandidates;
-        }
+
+        var workableCandidates = processedCandidates;
 
         // 4. 高可用保底降级链（Fallback Guarantee）
         // 若用户指定箱数 <= 0，自动按未指定（自由最大化求解）处理
@@ -115,22 +201,67 @@ public sealed class PalletLayoutEngine
             var eligible = workableCandidates.Where(c => c.Pattern.Placements.Count >= target.Value).ToList();
             if (eligible.Count > 0)
             {
-                // 若候选箱数大于 target，截取前 target 箱并重新居中
+                // 若候选箱数大于 target，截取前 target 箱并重新居中与排序
                 matched = eligible.Select(c =>
                 {
                     if (c.Pattern.Placements.Count == target.Value) return c;
-                    var truncated = LayoutHelper.Center(c.Pattern with { Placements = c.Pattern.Placements.Take(target.Value).ToArray() }, request);
-                    var (util, offset) = LayoutHelper.CalculateMetrics(truncated, request);
+                    var truncatedPrimary = LayoutHelper.Center(c.Pattern with { Placements = c.Pattern.Placements.Take(target.Value).ToArray() }, request);
+                    truncatedPrimary = LayoutHelper.SortCollisionFreeSequence(truncatedPrimary, request);
+
+                    LayerPattern? truncatedAlt = null;
+                    if (c.AlternatePattern is not null)
+                    {
+                        truncatedAlt = LayoutHelper.Center(c.AlternatePattern with { Placements = c.AlternatePattern.Placements.Take(target.Value).ToArray() }, request);
+                        truncatedAlt = LayoutHelper.SortCollisionFreeSequence(truncatedAlt, request);
+                    }
+
+                    var (util, offset) = LayoutHelper.CalculateMetrics(truncatedPrimary, request);
+                    decimal? ratio;
+                    string? truncDesc;
+
+                    if (target.Value <= 1)
+                    {
+                        truncatedAlt = truncatedPrimary;
+                        ratio = 0.0m;
+                        truncDesc = "直立柱通缝（无错缝咬合）";
+                    }
+                    else
+                    {
+                        ratio = truncatedAlt is not null
+                            ? RecipeGeometry.CalculateInterlockingRatio(truncatedPrimary.Placements, truncatedAlt.Placements, request.BoxLengthMm, request.BoxWidthMm)
+                            : c.InterlockingRatio;
+
+                        truncDesc = c.InterlockingDescription;
+                        if (request.LayerRuleKind == LayerRuleKind.Alternating)
+                        {
+                            if ((ratio ?? 0m) <= 0.0m)
+                            {
+                                truncDesc = "直立柱通缝（无错缝咬合）";
+                            }
+                            else if ((ratio ?? 0m) < 0.30m && truncDesc != null && truncDesc.Contains("互锁"))
+                            {
+                                truncDesc = truncDesc.Replace("互锁", "弱咬合");
+                            }
+                            else if ((ratio ?? 0m) >= 0.30m && truncDesc != null && truncDesc.Contains("弱咬合"))
+                            {
+                                truncDesc = truncDesc.Replace("弱咬合", "互锁");
+                            }
+                        }
+                    }
+
                     return c with
                     {
-                        Pattern = truncated,
+                        Pattern = truncatedPrimary,
+                        AlternatePattern = truncatedAlt,
+                        InterlockingRatio = ratio,
+                        InterlockingDescription = truncDesc,
                         Metadata = c.Metadata with
                         {
                             AreaUtilizationRatio = util,
                             CenterOfMassOffsetMm = offset,
                         },
                     };
-                }).Where(c => LayoutHelper.ValidatePhysics(c.Pattern, request)).ToList();
+                }).Where(c => LayoutHelper.ValidatePhysics(c.Pattern, request) && (c.AlternatePattern == null || LayoutHelper.ValidatePhysics(c.AlternatePattern, request))).ToList();
             }
             else if (allowFallback)
             {
@@ -161,7 +292,31 @@ public sealed class PalletLayoutEngine
         }
 
         // 5. 确定性综合排序（消除帕累托倒错）：
-        // 当开启 enforceOutwardLabels 时，引入装载容量容限：仅在候选箱数达到当前可用最大箱数（N >= MaxCount - 1）时，才将朝向作为优先键
+        if (request.LayerRuleKind == LayerRuleKind.Alternating)
+        {
+            var maxBoxCount = matched.Count > 0 ? matched.Max(c => c.Pattern.Placements.Count) : 0;
+            var capacityThreshold = Math.Max(1, Math.Min(maxBoxCount - 1, (int)Math.Ceiling(maxBoxCount * 0.8m)));
+            return matched
+                // 1. 容量分层：近满载方案优先排在第 0 梯队
+                .OrderBy(c => c.Pattern.Placements.Count >= capacityThreshold ? 0 : 1)
+                // 2. 错缝搭接率门限（>= 30% 优先）
+                .ThenBy(c => (c.InterlockingRatio ?? 0m) >= 0.30m ? 0 : 1)
+                // 3. 错缝搭接率降序
+                .ThenByDescending(c => c.InterlockingRatio ?? 0m)
+                // 4. 外周未朝外箱数（主层与交替层之和）升序
+                .ThenBy(c => CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm) +
+                             (c.AlternatePattern != null ? CountInwardPerimeterBoxes(c.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm) : 0))
+                // 5. 箱数降序
+                .ThenByDescending(c => c.Pattern.Placements.Count)
+                // 6. 面积利用率降序
+                .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
+                // 7. 偏心距与空白面积
+                .ThenBy(c => c.Metadata.CenterOfMassOffsetMm)
+                .ThenBy(c => LayoutHelper.BlankArea(c.Pattern, request))
+                .ThenBy(c => c.Metadata.StrategyKey, StringComparer.Ordinal)
+                .ToArray();
+        }
+
         if (enforceOutwardLabels)
         {
             var maxBoxCount = matched.Count > 0 ? matched.Max(c => c.Pattern.Placements.Count) : 0;

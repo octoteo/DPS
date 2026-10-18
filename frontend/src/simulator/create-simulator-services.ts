@@ -9,6 +9,7 @@ import {
   getExposedPerimeterDirections,
   getBoxLabelWorldDirection,
 } from '@/modules/recipes/geometry-rules'
+import { calculateInterlockingRatio } from '@/modules/recipes/layout-analysis'
 import type { RecipeLayoutCandidatesRequest } from '@/api/query-client'
 import type {
   AntiforgeryTokenResponse,
@@ -29,6 +30,7 @@ import type {
   CapabilityProfile,
   CapabilitySaveDraftPayload,
   AutoLayoutResponse,
+  BoxPlacement,
   Material,
   MaterialDetail,
   MaterialDeletePayload,
@@ -1977,6 +1979,114 @@ class SimulatorQuery implements QueryPort {
         diagnostics: diags90.length ? diags90 : null,
         placements: placements90,
       })
+    }
+
+    if (request.layerRuleKind === 'Alternating') {
+      for (const cand of candidates) {
+        if (cand.boxCount <= 1 || cand.placements.length <= 1) {
+          cand.alternatePlacements = cand.placements
+          cand.interlockingRatio = 0
+          cand.interlockingDescription = '直立柱通缝（无错缝咬合）'
+          continue
+        }
+
+        const peer = candidates.find((c) => c.key !== cand.key && c.boxCount === cand.boxCount)
+        let bestAlt = peer ? peer.placements.map((p, idx) => ({ ...p, placementId: `SIM-ALT-${String(idx)}` })) : null
+        let bestRatio = 0
+        let bestDesc = '直立柱通缝（无错缝咬合）'
+
+        const fpsA = cand.placements.map((p) => calculateBoxFootprint(p, dimensions))
+        if (bestAlt) {
+          const fpsB = bestAlt.map((p) => calculateBoxFootprint(p, dimensions))
+          bestRatio = calculateInterlockingRatio(fpsA, fpsB)
+          if (bestRatio >= 0.3) {
+            bestDesc = `正交 90° 成对互锁，错缝咬合率 ${(bestRatio * 100).toFixed(1)}%`
+          } else if (bestRatio > 0) {
+            bestDesc = `对偶交替弱咬合，错缝搭接率 ${(bestRatio * 100).toFixed(1)}%`
+          }
+        }
+
+        // 若正交旋转搭接率低于 30%（如正方形纸箱 ratio 为 0），尝试砌砖错位平移（无碰撞双轴求解）
+        if (bestRatio < 0.3) {
+          const isGrid0 = cand.key === 'GRID-0'
+          const cols = isGrid0 ? cols0 : cols90
+          const rows = isGrid0 ? rows0 : rows90
+          const boxL = isGrid0 ? dimensions.length : dimensions.width
+          const boxW = isGrid0 ? dimensions.width : dimensions.length
+          const rot: 'Deg0' | 'Deg90' = isGrid0 ? 'Deg0' : 'Deg90'
+
+          if (cols > 0 && rows > 0 && cols * rows > 1) {
+            const usedL = cols * boxL + (cols - 1) * gap
+            const slackX = Math.max(0, palletL - usedL)
+            const usedW = rows * boxW + (rows - 1) * gap
+            const slackY = Math.max(0, palletW - usedW)
+
+            // 1. 尝试 X 轴交替平移
+            if (slackX >= 1.0) {
+              const placementsX: BoxPlacement[] = []
+              let seqX = 1
+              for (let r = 0; r < rows; r++) {
+                const rowStartX = rows > 1 ? (r % 2 === 1 ? slackX : 0) : slackX
+                const rowStartY = slackY / 2
+                for (let c = 0; c < cols; c++) {
+                  placementsX.push({
+                    placementId: `SIM-ALT-${String(seqX)}`,
+                    sequence: seqX++,
+                    xMm: rowStartX + boxL / 2 + c * (boxL + gap),
+                    yMm: rowStartY + boxW / 2 + r * (boxW + gap),
+                    rotation: rot,
+                    labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+                  })
+                }
+              }
+              const fpsX = placementsX.map((p) => calculateBoxFootprint(p, dimensions))
+              const ratioX = calculateInterlockingRatio(fpsA, fpsX)
+              if (ratioX > bestRatio) {
+                bestAlt = placementsX
+                bestRatio = ratioX
+                bestDesc =
+                  ratioX >= 0.3
+                    ? `砌砖平移错位互锁，错缝咬合率 ${(ratioX * 100).toFixed(1)}%`
+                    : `砌砖平移弱咬合，错缝搭接率 ${(ratioX * 100).toFixed(1)}%`
+              }
+            }
+
+            // 2. 尝试 Y 轴交替平移
+            if (slackY >= 1.0) {
+              const placementsY: BoxPlacement[] = []
+              let seqY = 1
+              for (let r = 0; r < rows; r++) {
+                const rowStartX = slackX / 2
+                for (let c = 0; c < cols; c++) {
+                  const colStartY = cols > 1 ? (c % 2 === 1 ? slackY : 0) : slackY
+                  placementsY.push({
+                    placementId: `SIM-ALT-${String(seqY)}`,
+                    sequence: seqY++,
+                    xMm: rowStartX + boxL / 2 + c * (boxL + gap),
+                    yMm: colStartY + boxW / 2 + r * (boxW + gap),
+                    rotation: rot,
+                    labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+                  })
+                }
+              }
+              const fpsY = placementsY.map((p) => calculateBoxFootprint(p, dimensions))
+              const ratioY = calculateInterlockingRatio(fpsA, fpsY)
+              if (ratioY > bestRatio) {
+                bestAlt = placementsY
+                bestRatio = ratioY
+                bestDesc =
+                  ratioY >= 0.3
+                    ? `砌砖平移错位互锁，错缝咬合率 ${(ratioY * 100).toFixed(1)}%`
+                    : `砌砖平移弱咬合，错缝搭接率 ${(ratioY * 100).toFixed(1)}%`
+              }
+            }
+          }
+        }
+
+        cand.alternatePlacements = bestAlt ?? cand.placements
+        cand.interlockingRatio = bestRatio
+        cand.interlockingDescription = bestDesc
+      }
     }
 
     const countInward = (placements: typeof candidates[0]['placements']) => {

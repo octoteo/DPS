@@ -441,6 +441,7 @@ export type paths = {
           gapMm?: number | string
           labelFace?: string
           targetBoxesPerLayer?: number | string
+          layerRuleKind?: string
         }
         header?: never
         path?: never
@@ -2342,6 +2343,10 @@ export type components = {
       /** Format: int32 */
       boxCount: number | string
       placements: components['schemas']['BoxPlacementResponse'][]
+      alternatePlacements?: null | components['schemas']['BoxPlacementResponse'][]
+      /** Format: double */
+      interlockingRatio?: null | number | string
+      interlockingDescription?: null | string
     }
     AutoLayoutResponse: {
       /** Format: uuid */
@@ -3919,6 +3924,9 @@ export type AutoLayoutCandidateResponse = {
   key: string
   boxCount: number | string
   placements: BoxPlacementResponse[]
+  alternatePlacements?: BoxPlacementResponse[] | null
+  interlockingRatio?: number | string | null
+  interlockingDescription?: string | null
 }
 
 export type AutoLayoutResponse = {

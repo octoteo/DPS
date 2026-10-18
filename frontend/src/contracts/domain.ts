@@ -220,6 +220,9 @@ export interface AutoLayoutCandidate {
   key: string
   boxCount: number
   placements: BoxPlacement[]
+  alternatePlacements?: BoxPlacement[] | null | undefined
+  interlockingRatio?: number | null | undefined
+  interlockingDescription?: string | null | undefined
   displayName?: string | null | undefined
   topologyFamily?: string | null | undefined
   areaUtilizationRatio?: number | null | undefined

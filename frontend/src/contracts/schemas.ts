@@ -297,6 +297,9 @@ export const AutoLayoutCandidateSchema = z
     centerOfMassOffsetMm: z.number().nullable().optional(),
     diagnostics: z.array(z.string()).nullable().optional(),
     placements: z.array(BoxPlacementSchema),
+    alternatePlacements: z.array(BoxPlacementSchema).nullable().optional(),
+    interlockingRatio: z.number().nullable().optional(),
+    interlockingDescription: z.string().nullable().optional(),
   })
   .strict()
 

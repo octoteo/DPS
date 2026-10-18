@@ -191,4 +191,5 @@ public sealed record AutoLayoutRequest(
     decimal BoxWidthMm,
     decimal GapMm,
     string LabelFace,
-    int? TargetBoxesPerLayer = null);
+    int? TargetBoxesPerLayer = null,
+    LayerRuleKind LayerRuleKind = LayerRuleKind.SinglePatternRepeat);

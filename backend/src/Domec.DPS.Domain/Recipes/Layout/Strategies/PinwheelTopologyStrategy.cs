@@ -104,6 +104,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
                 {
                     var centered = LayoutHelper.Center(rawPattern, context);
                     var (utilization, offset) = LayoutHelper.CalculateMetrics(centered, context);
+                    var (altPattern, ratio, desc) = GenerateMirroredAlternate(centered, context, "对角风车镜像反演互锁");
                     return new GeneratedLayoutPattern(
                         centered,
                         new LayoutCandidateMetadata(
@@ -112,7 +113,10 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
                             LayoutTopologyFamily.PinwheelInterlock,
                             utilization,
                             offset,
-                            Array.Empty<string>()));
+                            Array.Empty<string>()),
+                        altPattern,
+                        ratio,
+                        desc);
                 }
             }
         }
@@ -146,6 +150,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
         if (!LayoutHelper.ValidatePhysics(pattern, context)) return null;
         var (utilization, offset) = LayoutHelper.CalculateMetrics(pattern, context);
 
+        var (altPattern, ratio, desc) = GenerateMirroredAlternate(pattern, context, "对角风车镜像反演互锁");
         return new GeneratedLayoutPattern(
             pattern,
             new LayoutCandidateMetadata(
@@ -154,7 +159,10 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
                 LayoutTopologyFamily.PinwheelInterlock,
                 utilization,
                 offset,
-                Array.Empty<string>()));
+                Array.Empty<string>()),
+            altPattern,
+            ratio,
+            desc);
     }
 
     /// <summary>
@@ -218,6 +226,7 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
         var centered = LayoutHelper.Center(rawPattern, context);
         var (utilization, offset) = LayoutHelper.CalculateMetrics(centered, context);
 
+        var (altPattern, ratio, desc) = GenerateMirroredAlternate(centered, context, "四方风车镜像反演互锁");
         return new GeneratedLayoutPattern(
             centered,
             new LayoutCandidateMetadata(
@@ -226,6 +235,33 @@ public sealed class PinwheelTopologyStrategy : ILayoutTopologyStrategy
                 LayoutTopologyFamily.PinwheelInterlock,
                 utilization,
                 offset,
-                Array.Empty<string>()));
+                Array.Empty<string>()),
+            altPattern,
+            ratio,
+            desc);
+    }
+
+    private static (LayerPattern? AltPattern, decimal? Ratio, string? Desc) GenerateMirroredAlternate(
+        LayerPattern primary,
+        AutoLayoutRequest context,
+        string description)
+    {
+        if (context.LayerRuleKind != LayerRuleKind.Alternating) return (null, null, null);
+
+        var altKey = primary.Key + "-ALT";
+        var mirroredPlacements = primary.Placements.Select(p => p with
+        {
+            PlacementId = LayoutHelper.DeterministicId(altKey, p.Sequence),
+            XMm = context.PalletLengthMm - p.XMm,
+            YMm = p.YMm,
+        }).ToArray();
+
+        var altPattern = LayoutHelper.Center(new LayerPattern(altKey, mirroredPlacements), context);
+        if (!LayoutHelper.ValidatePhysics(altPattern, context)) return (null, null, null);
+
+        var ratio = RecipeGeometry.CalculateInterlockingRatio(primary.Placements, altPattern.Placements, context.BoxLengthMm, context.BoxWidthMm);
+        if (ratio <= 0.0m) return (null, null, null);
+        var desc = ratio >= 0.30m ? description : description.Replace("互锁", "弱咬合");
+        return (altPattern, ratio, desc);
     }
 }

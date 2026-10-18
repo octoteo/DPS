@@ -378,6 +378,7 @@ async function autoLayout(targetBoxes?: number): Promise<void> {
       ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
       allowFallback: true,
       labelFace: pkg?.labelFace ?? 'Front',
+      ...(form.layerRule.kind === 'Alternating' ? { layerRuleKind: 'Alternating' } : {}),
       enforceOutwardLabels: designBenchmark.value.enforceLabelOutward ?? true,
     })
     const candidate = response.candidates[0]
@@ -422,24 +423,50 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
   if (!editable.value) return
   editorContextRevision.value += 1
 
-  // 在交错层模式下，排布方案始终以主图层为基准应用，随后同步至交错图层
-  const targetPattern =
-    (form.layerRule.kind === 'Alternating'
-      ? form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
-      : activePattern.value) ?? activePattern.value
-  if (!targetPattern) return
-
-  targetPattern.placements = candidate.placements.map((p, idx) => ({
-    placementId: p.placementId || crypto.randomUUID(),
-    sequence: p.sequence ?? idx + 1,
-    xMm: p.xMm,
-    yMm: p.yMm,
-    rotation: p.rotation,
-    labelFace: p.labelFace,
-  }))
-
+  // 在交错层模式下，如果存在成对求解出的交替层排布方案 (alternatePlacements)，分别应用至主图层与交错图层
   if (form.layerRule.kind === 'Alternating') {
-    syncAlternatingLayerFromPrimary()
+    const primary = form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
+    if (primary) {
+      primary.placements = candidate.placements.map((p, idx) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence ?? idx + 1,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    }
+    let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
+    if (!alternate) {
+      const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+      alternate = { key: nextKey, placements: [] }
+      form.patterns.push(alternate)
+      form.layerRule.alternatePatternKey = nextKey
+    }
+    if (candidate.alternatePlacements && candidate.alternatePlacements.length > 0) {
+      alternate.placements = candidate.alternatePlacements.map((p, idx) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence ?? idx + 1,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    } else {
+      syncAlternatingLayerFromPrimary()
+    }
+  } else {
+    const targetPattern = activePattern.value
+    if (targetPattern) {
+      targetPattern.placements = candidate.placements.map((p, idx) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence ?? idx + 1,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    }
   }
 
   // 必须在交错层同步更新后设置当前选中箱位，确保交错层视图下的首个新箱位 ID 有效对应

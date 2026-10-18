@@ -83,7 +83,8 @@ public sealed record AutoLayoutRequest(
     Guid PackagingMaterialId,
     decimal GapMm,
     string LabelFace,
-    int? TargetBoxesPerLayer = null);
+    int? TargetBoxesPerLayer = null,
+    LayerRuleKind LayerRuleKind = LayerRuleKind.SinglePatternRepeat);
 
 public sealed record BoxPlacementResponse(
     Guid PlacementId,
@@ -111,7 +112,10 @@ public sealed record AutoLayoutCandidateResponse(
     string? TopologyFamily = null,
     decimal? AreaUtilizationRatio = null,
     decimal? CenterOfMassOffsetMm = null,
-    IReadOnlyList<string>? Diagnostics = null);
+    IReadOnlyList<string>? Diagnostics = null,
+    IReadOnlyList<BoxPlacementResponse>? AlternatePlacements = null,
+    decimal? InterlockingRatio = null,
+    string? InterlockingDescription = null);
 
 public sealed record AutoLayoutResponse(
     Guid PackagingMaterialId,

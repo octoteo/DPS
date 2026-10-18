@@ -5,6 +5,7 @@ using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
 using Domec.DPS.Domain.Recipes;
+using Microsoft.AspNetCore.Mvc;
 using ContractRecipes = Domec.DPS.Contracts.Recipes;
 using DomainRecipeLifecycle = Domec.DPS.Domain.Recipes.RecipeLifecycle;
 
@@ -117,6 +118,7 @@ internal static class RecipeEndpoints
         int? targetBoxesPerLayer,
         bool? allowFallback,
         bool? enforceOutwardLabels,
+        [FromQuery] ContractRecipes.LayerRuleKind? layerRuleKind,
         IMaterialRepository materialRepository,
         IRecipeConstraintSource constraintSource,
         CancellationToken cancellationToken)
@@ -141,6 +143,10 @@ internal static class RecipeEndpoints
             });
         }
         var constraints = await constraintSource.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var domainLayerRuleKind = layerRuleKind == ContractRecipes.LayerRuleKind.Alternating
+            ? Domec.DPS.Domain.Recipes.LayerRuleKind.Alternating
+            : Domec.DPS.Domain.Recipes.LayerRuleKind.SinglePatternRepeat;
+
         var results = Domec.DPS.Domain.Recipes.Layout.PalletLayoutEngine.Shared.Resolve(
             new Domec.DPS.Domain.Recipes.AutoLayoutRequest(
                 constraints.PalletSpecification?.UsableLengthMm ?? RecipeCompiler.NominalPalletLengthMm,
@@ -149,7 +155,8 @@ internal static class RecipeEndpoints
                 material.WidthMm.Value,
                 Math.Max(gap, constraints.MinimumBoxGapMm ?? 0),
                 material.LabelFace ?? label,
-                targetBoxesPerLayer),
+                targetBoxesPerLayer,
+                domainLayerRuleKind),
             allowFallback: allowFallback ?? false,
             enforceOutwardLabels: enforceOutwardLabels ?? false);
 
@@ -167,7 +174,10 @@ internal static class RecipeEndpoints
                 r.Metadata.Family.ToString(),
                 r.Metadata.AreaUtilizationRatio,
                 r.Metadata.CenterOfMassOffsetMm,
-                r.Metadata.Diagnostics.Count > 0 ? r.Metadata.Diagnostics.ToArray() : null)).ToArray()));
+                r.Metadata.Diagnostics.Count > 0 ? r.Metadata.Diagnostics.ToArray() : null,
+                r.AlternatePattern?.Placements.Select(RecipeContractMapper.Placement).ToArray(),
+                r.InterlockingRatio,
+                r.InterlockingDescription)).ToArray()));
     }
 
     private static async ValueTask<(RecipeCompilationResult? Compilation, string? FailureCode)> TryCompileAsync(

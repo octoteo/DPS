@@ -27,6 +27,8 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
         const string key = "ORTHO-ROWS-0-90";
         var primaryRows = LayoutHelper.Count(context.PalletWidthMm, context.BoxWidthMm, context.GapMm);
         List<BoxPlacement> best = [];
+        var bestSplit = 0;
+        decimal bestRotatedStartY = 0m;
 
         for (var split = 1; split <= primaryRows; split++)
         {
@@ -63,6 +65,8 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
                 placements.Count > best.Count)
             {
                 best = placements;
+                bestSplit = split;
+                bestRotatedStartY = rotatedStartY;
             }
         }
 
@@ -70,6 +74,59 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
 
         var centered = LayoutHelper.Center(new LayerPattern(key, best), context);
         var (utilization, offset) = LayoutHelper.CalculateMetrics(centered, context);
+
+        LayerPattern? altPattern = null;
+        decimal? interlockingRatio = null;
+        string? interlockingDesc = null;
+
+        if (context.LayerRuleKind == LayerRuleKind.Alternating && bestSplit > 0)
+        {
+            var altPlacements = new List<BoxPlacement>();
+            var rotatedHeight = context.PalletWidthMm - bestRotatedStartY;
+            // 底部放置 Deg90 区域
+            AddRegion(
+                altPlacements,
+                key + "-ALT",
+                0,
+                0,
+                context.PalletLengthMm,
+                rotatedHeight,
+                context.BoxWidthMm,
+                context.BoxLengthMm,
+                context.GapMm,
+                BoxRotation.Deg90,
+                context.LabelFace);
+
+            var topStartY = rotatedHeight + context.GapMm;
+            // 顶部放置 Deg0 区域
+            AddRegion(
+                altPlacements,
+                key + "-ALT",
+                0,
+                topStartY,
+                context.PalletLengthMm,
+                context.PalletWidthMm - topStartY,
+                context.BoxLengthMm,
+                context.BoxWidthMm,
+                context.GapMm,
+                BoxRotation.Deg0,
+                context.LabelFace);
+
+            if (altPlacements.Count == best.Count)
+            {
+                var centeredAlt = LayoutHelper.Center(new LayerPattern(key + "-ALT", altPlacements), context);
+                if (LayoutHelper.ValidatePhysics(centeredAlt, context))
+                {
+                    var ratio = RecipeGeometry.CalculateInterlockingRatio(centered.Placements, centeredAlt.Placements, context.BoxLengthMm, context.BoxWidthMm);
+                    if (ratio > 0.0m)
+                    {
+                        altPattern = centeredAlt;
+                        interlockingRatio = ratio;
+                        interlockingDesc = ratio >= 0.30m ? "横向二分对偶置换互锁" : "横向二分置换弱咬合";
+                    }
+                }
+            }
+        }
 
         return new GeneratedLayoutPattern(
             centered,
@@ -79,7 +136,10 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
                 LayoutTopologyFamily.GuillotineCut,
                 utilization,
                 offset,
-                Array.Empty<string>()));
+                Array.Empty<string>()),
+            altPattern,
+            interlockingRatio,
+            interlockingDesc);
     }
 
     private static GeneratedLayoutPattern? GenerateOrthogonalColumns(AutoLayoutRequest context)
@@ -87,6 +147,8 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
         const string key = "ORTHO-COLUMNS-0-90";
         var primaryColumns = LayoutHelper.Count(context.PalletLengthMm, context.BoxLengthMm, context.GapMm);
         List<BoxPlacement> best = [];
+        var bestSplit = 0;
+        decimal bestRotatedStartX = 0m;
 
         for (var split = 1; split <= primaryColumns; split++)
         {
@@ -123,6 +185,8 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
                 placements.Count > best.Count)
             {
                 best = placements;
+                bestSplit = split;
+                bestRotatedStartX = rotatedStartX;
             }
         }
 
@@ -130,6 +194,59 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
 
         var centered = LayoutHelper.Center(new LayerPattern(key, best), context);
         var (utilization, offset) = LayoutHelper.CalculateMetrics(centered, context);
+
+        LayerPattern? altPattern = null;
+        decimal? interlockingRatio = null;
+        string? interlockingDesc = null;
+
+        if (context.LayerRuleKind == LayerRuleKind.Alternating && bestSplit > 0)
+        {
+            var altPlacements = new List<BoxPlacement>();
+            var rotatedWidth = context.PalletLengthMm - bestRotatedStartX;
+            // 左侧放置 Deg90 区域
+            AddRegion(
+                altPlacements,
+                key + "-ALT",
+                0,
+                0,
+                rotatedWidth,
+                context.PalletWidthMm,
+                context.BoxWidthMm,
+                context.BoxLengthMm,
+                context.GapMm,
+                BoxRotation.Deg90,
+                context.LabelFace);
+
+            var rightStartX = rotatedWidth + context.GapMm;
+            // 右侧放置 Deg0 区域
+            AddRegion(
+                altPlacements,
+                key + "-ALT",
+                rightStartX,
+                0,
+                context.PalletLengthMm - rightStartX,
+                context.PalletWidthMm,
+                context.BoxLengthMm,
+                context.BoxWidthMm,
+                context.GapMm,
+                BoxRotation.Deg0,
+                context.LabelFace);
+
+            if (altPlacements.Count == best.Count)
+            {
+                var centeredAlt = LayoutHelper.Center(new LayerPattern(key + "-ALT", altPlacements), context);
+                if (LayoutHelper.ValidatePhysics(centeredAlt, context))
+                {
+                    var ratio = RecipeGeometry.CalculateInterlockingRatio(centered.Placements, centeredAlt.Placements, context.BoxLengthMm, context.BoxWidthMm);
+                    if (ratio > 0.0m)
+                    {
+                        altPattern = centeredAlt;
+                        interlockingRatio = ratio;
+                        interlockingDesc = ratio >= 0.30m ? "纵向二分对偶置换互锁" : "纵向二分置换弱咬合";
+                    }
+                }
+            }
+        }
 
         return new GeneratedLayoutPattern(
             centered,
@@ -139,7 +256,10 @@ public sealed class GuillotineCutTopologyStrategy : ILayoutTopologyStrategy
                 LayoutTopologyFamily.GuillotineCut,
                 utilization,
                 offset,
-                Array.Empty<string>()));
+                Array.Empty<string>()),
+            altPattern,
+            interlockingRatio,
+            interlockingDesc);
     }
 
     private static void AddRegion(

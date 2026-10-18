@@ -16,10 +16,92 @@ public sealed class PerimeterFrameTopologyStrategy : ILayoutTopologyStrategy
     public IEnumerable<GeneratedLayoutPattern> Generate(AutoLayoutRequest context)
     {
         var rowsPattern = GeneratePerimeterRows(context);
-        if (rowsPattern is not null) yield return rowsPattern;
-
         var colsPattern = GeneratePerimeterColumns(context);
+
+        if (context.LayerRuleKind == LayerRuleKind.Alternating)
+        {
+            var canPairDual = rowsPattern is not null && colsPattern is not null &&
+                              rowsPattern.Pattern.Placements.Count == colsPattern.Pattern.Placements.Count;
+
+            decimal ratioRows = 0m, ratioCols = 0m;
+            if (canPairDual)
+            {
+                ratioRows = RecipeGeometry.CalculateInterlockingRatio(rowsPattern!.Pattern.Placements, colsPattern!.Pattern.Placements, context.BoxLengthMm, context.BoxWidthMm);
+                ratioCols = RecipeGeometry.CalculateInterlockingRatio(colsPattern!.Pattern.Placements, rowsPattern!.Pattern.Placements, context.BoxLengthMm, context.BoxWidthMm);
+            }
+
+            if (canPairDual && ratioRows > 0m && ratioCols > 0m)
+            {
+                rowsPattern = rowsPattern! with
+                {
+                    AlternatePattern = colsPattern!.Pattern,
+                    InterlockingRatio = ratioRows,
+                    InterlockingDescription = ratioRows >= 0.30m ? "外周环绕对偶互锁" : "外周环绕对偶弱咬合",
+                };
+
+                colsPattern = colsPattern! with
+                {
+                    AlternatePattern = rowsPattern!.Pattern,
+                    InterlockingRatio = ratioCols,
+                    InterlockingDescription = ratioCols >= 0.30m ? "外周环绕对偶互锁" : "外周环绕对偶弱咬合",
+                };
+            }
+            else
+            {
+                if (rowsPattern is not null)
+                {
+                    var alt = GenerateMirroredAlternate(rowsPattern.Pattern, context, "工字环绕镜像互锁");
+                    if (alt.AltPattern is not null)
+                    {
+                        rowsPattern = rowsPattern with
+                        {
+                            AlternatePattern = alt.AltPattern,
+                            InterlockingRatio = alt.Ratio,
+                            InterlockingDescription = alt.Desc,
+                        };
+                    }
+                }
+
+                if (colsPattern is not null)
+                {
+                    var alt = GenerateMirroredAlternate(colsPattern.Pattern, context, "双侧环绕镜像互锁");
+                    if (alt.AltPattern is not null)
+                    {
+                        colsPattern = colsPattern with
+                        {
+                            AlternatePattern = alt.AltPattern,
+                            InterlockingRatio = alt.Ratio,
+                            InterlockingDescription = alt.Desc,
+                        };
+                    }
+                }
+            }
+        }
+
+        if (rowsPattern is not null) yield return rowsPattern;
         if (colsPattern is not null) yield return colsPattern;
+    }
+
+    private static (LayerPattern? AltPattern, decimal? Ratio, string? Desc) GenerateMirroredAlternate(
+        LayerPattern primary,
+        AutoLayoutRequest context,
+        string description)
+    {
+        var altKey = primary.Key + "-ALT";
+        var mirroredPlacements = primary.Placements.Select(p => p with
+        {
+            PlacementId = LayoutHelper.DeterministicId(altKey, p.Sequence),
+            XMm = context.PalletLengthMm - p.XMm,
+            YMm = p.YMm,
+        }).ToArray();
+
+        var altPattern = LayoutHelper.Center(new LayerPattern(altKey, mirroredPlacements), context);
+        if (!LayoutHelper.ValidatePhysics(altPattern, context)) return (null, null, null);
+
+        var ratio = RecipeGeometry.CalculateInterlockingRatio(primary.Placements, altPattern.Placements, context.BoxLengthMm, context.BoxWidthMm);
+        if (ratio <= 0.0m) return (null, null, null);
+        var desc = ratio >= 0.30m ? description : description.Replace("互锁", "弱咬合");
+        return (altPattern, ratio, desc);
     }
 
     private static GeneratedLayoutPattern? GeneratePerimeterRows(AutoLayoutRequest context)

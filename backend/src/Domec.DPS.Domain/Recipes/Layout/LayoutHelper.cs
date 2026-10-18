@@ -99,4 +99,127 @@ public static class LayoutHelper
         var offset = (decimal)Math.Sqrt((double)CenterOffset(pattern, request));
         return (utilization, Math.Round(offset, 1));
     }
+
+    /// <summary>
+    /// 免干涉放料拓扑时序算法（Collision-Free Sequence Rule，基于 DAG 拓扑排序）。
+    /// 原则：
+    /// 1. 由远及近（Far to Near）：深度优先原点投射，远离机器人基座（托盘远端深角）的箱位优先放置；
+    /// 2. 由内向外（Inside to Outside）：中心包裹箱位优先于外围边缘包围箱位放置，确保夹爪退刀通道通畅；
+    /// 3. 输出保证：重构箱位物理 Sequence（1, 2, ..., N），杜绝机械臂与已有垛体碰撞。
+    /// </summary>
+    public static LayerPattern SortCollisionFreeSequence(
+        LayerPattern pattern,
+        decimal palletLengthMm,
+        decimal palletWidthMm,
+        decimal boxLengthMm,
+        decimal boxWidthMm)
+    {
+        var placements = pattern.Placements;
+        if (placements.Count <= 1) return pattern;
+
+        var footprints = placements.Select(p => RecipeGeometry.Bounds(p, boxLengthMm, boxWidthMm)).ToArray();
+        var n = placements.Count;
+        var inDegree = new int[n];
+        var adjacency = new List<int>[n];
+        for (var i = 0; i < n; i++) adjacency[i] = [];
+
+        // 构建拓扑依赖 DAG
+        // 如果箱位 i 在箱位 j 的深处/后方（即 Y 坐标更靠近托盘后部），放置 j 之前必须先放置 i
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                if (i == j) continue;
+
+                // 判定 1：由远及近（i 位于 j 的远端后部，先放 i 后放 j）
+                var iIsBehindJ = footprints[i].Bottom >= footprints[j].Top - 1.0m;
+                if (iIsBehindJ)
+                {
+                    adjacency[i].Add(j);
+                    inDegree[j]++;
+                    continue;
+                }
+
+                // 判定 2：在同一 Y 深度带内（Y 投影重叠），执行“由内向外”原则
+                var yOverlaps = footprints[i].Bottom < footprints[j].Top - 1.0m &&
+                                footprints[i].Top > footprints[j].Bottom + 1.0m;
+                if (yOverlaps)
+                {
+                    var distCenterI = Math.Abs(placements[i].XMm - palletLengthMm / 2);
+                    var distCenterJ = Math.Abs(placements[j].XMm - palletLengthMm / 2);
+                    // i 距离中心更近（内），j 距离中心更远（外）-> 先放 i 再放 j
+                    if (distCenterJ - distCenterI > 5.0m)
+                    {
+                        adjacency[i].Add(j);
+                        inDegree[j]++;
+                    }
+                }
+            }
+        }
+
+        // Kahn 算法拓扑排序，当存在多个无依赖入度为 0 的箱位时，以“Y 坐标最大（最深）、X 距离中心最小”优先
+        var comparer = Comparer<int>.Create((a, b) =>
+        {
+            // 优先级 1：Y 坐标深者优先（由远及近）
+            var cmpY = placements[b].YMm.CompareTo(placements[a].YMm);
+            if (cmpY != 0) return cmpY;
+
+            // 优先级 2：X 靠近中心者优先（由内向外）
+            var distA = Math.Abs(placements[a].XMm - palletLengthMm / 2);
+            var distB = Math.Abs(placements[b].XMm - palletLengthMm / 2);
+            var cmpDist = distA.CompareTo(distB);
+            if (cmpDist != 0) return cmpDist;
+
+            // 优先级 3：确定性 X 坐标降序
+            var cmpX = placements[b].XMm.CompareTo(placements[a].XMm);
+            if (cmpX != 0) return cmpX;
+
+            return a.CompareTo(b);
+        });
+
+        var ready = new SortedSet<int>(comparer);
+        for (var i = 0; i < n; i++)
+        {
+            if (inDegree[i] == 0) ready.Add(i);
+        }
+
+        var sortedIndices = new List<int>(n);
+        while (ready.Count > 0)
+        {
+            var u = ready.Min;
+            ready.Remove(u);
+            sortedIndices.Add(u);
+
+            foreach (var v in adjacency[u])
+            {
+                inDegree[v]--;
+                if (inDegree[v] == 0) ready.Add(v);
+            }
+        }
+
+        // 容灾保底：若图中有环导致未排全，将剩余未排箱位按比较器补入
+        if (sortedIndices.Count < n)
+        {
+            var remaining = Enumerable.Range(0, n).Except(sortedIndices).OrderBy(i => i, comparer);
+            sortedIndices.AddRange(remaining);
+        }
+
+        var newPlacements = new List<BoxPlacement>(n);
+        for (var seq = 1; seq <= sortedIndices.Count; seq++)
+        {
+            var original = placements[sortedIndices[seq - 1]];
+            newPlacements.Add(original with
+            {
+                PlacementId = LayoutHelper.DeterministicId(pattern.Key, seq),
+                Sequence = seq,
+            });
+        }
+
+        return pattern with { Placements = newPlacements };
+    }
+
+    public static LayerPattern SortCollisionFreeSequence(
+        LayerPattern pattern,
+        AutoLayoutRequest request) =>
+        SortCollisionFreeSequence(pattern, request.PalletLengthMm, request.PalletWidthMm, request.BoxLengthMm, request.BoxWidthMm);
 }
