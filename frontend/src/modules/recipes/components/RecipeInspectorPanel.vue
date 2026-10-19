@@ -40,6 +40,7 @@ const props = defineProps<{
   layoutCandidates: AutoLayoutCandidate[]
   draftGate: CommandGateDecision
   revisionGate: CommandGateDecision
+  hasMaterialConflict?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   ]
   'move-box': [placementId: string, offset: -1 | 1]
   'remove-box': [placementId: string]
+  'clear-placements': []
   'apply-candidate': [candidate: AutoLayoutCandidate]
   'auto-layout': [targetBoxes?: number]
   'save-as': [lifecycle: RecipeLifecycle]
@@ -302,6 +304,27 @@ const validationStatus = computed(() => {
             </option>
           </select>
         </label>
+
+        <!-- 物料规格干涉防呆预警 (收敛于右侧参数面板，保持主工作区与2D画布尺寸恒定稳定) -->
+        <div v-if="hasMaterialConflict" class="material-conflict-banner" role="alert">
+          <div class="banner-body">
+            <span class="banner-icon">⚠️</span>
+            <div class="banner-desc">
+              <strong class="banner-title">物料规格变更：已有箱位存在物理干涉或越界</strong>
+              <span class="banner-detail"
+                >检测到当前包装物料规格已变更，已有箱位产生物理碰撞或超出托盘范围。</span
+              >
+            </div>
+          </div>
+          <div class="banner-actions">
+            <button type="button" class="banner-action-btn primary" @click="emit('auto-layout')">
+              一键推荐排布
+            </button>
+            <button type="button" class="banner-action-btn" @click="emit('clear-placements')">
+              清空当前层
+            </button>
+          </div>
+        </div>
 
         <label class="form-field">
           <span class="field-label">码垛总层数 <span class="required">*</span></span>
@@ -1436,5 +1459,83 @@ const validationStatus = computed(() => {
   border-radius: 4px;
   border: 1px solid #bbf7d0;
   font-size: 11px;
+}
+
+/* 物料规格干涉防呆预警卡片 (内嵌于右侧参数面板，消除顶层横幅挤压工作区高度) */
+.material-conflict-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--dps-warning, #f0a04b) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dps-warning, #f0a04b) 35%, transparent);
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.banner-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.banner-icon {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.banner-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.banner-detail {
+  font-size: 11px;
+  color: var(--dps-text-secondary);
+  line-height: 1.4;
+}
+
+.banner-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.banner-action-btn {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  background: var(--dps-surface);
+  color: var(--dps-text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.banner-action-btn:hover {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.banner-action-btn.primary {
+  background: #d97706;
+  border-color: #d97706;
+  color: #fff;
+}
+
+.banner-action-btn.primary:hover {
+  background: #b45309;
+  border-color: #b45309;
 }
 </style>
