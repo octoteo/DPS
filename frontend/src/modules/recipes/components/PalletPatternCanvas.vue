@@ -479,6 +479,16 @@ function handleKeyDown(event: KeyboardEvent): void {
     </header>
 
     <!-- 2. 层标签页导航（对标 RC3 原型 L1, L2, L3... + 层） -->
+    <p class="shared-pattern-note">
+      当前编辑共享层型，修改会影响第
+      {{
+        layerPreview
+          .filter((item) => item.patternKey === activePatternKey)
+          .map((item) => item.layerNumber)
+          .join('、')
+      }}
+      层。
+    </p>
     <nav class="layer-tabs-strip" aria-label="整托层规则预览">
       <div class="tabs-scroll">
         <button
@@ -518,25 +528,8 @@ function handleKeyDown(event: KeyboardEvent): void {
         </button>
       </div>
 
-      <div class="layer-helper-actions">
-        <span
-          class="shared-pattern-note"
-          :title="`当前编辑共享层型，修改会影响第 ${layerPreview
-            .filter((item) => item.patternKey === activePatternKey)
-            .map((item) => item.layerNumber)
-            .join('、')} 层。`"
-        >
-          当前层型影响第
-          {{
-            layerPreview
-              .filter((item) => item.patternKey === activePatternKey)
-              .map((item) => item.layerNumber)
-              .join('、')
-          }}
-          层
-        </span>
+      <div v-if="editable && form.layerRule.kind === 'Alternating'" class="layer-helper-actions">
         <button
-          v-if="editable && form.layerRule.kind === 'Alternating'"
           type="button"
           class="helper-link-btn"
           title="将当前层型旋转180度复制为交错层"
@@ -954,22 +947,11 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  padding: 0 12px;
+  padding: 6px 12px;
   background: var(--dps-surface-2);
   border-bottom: 1px solid var(--dps-border);
   gap: 8px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  box-sizing: border-box;
-}
-
-.canvas-toolbar::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
 }
 
 .toolbar-left,
@@ -977,8 +959,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -1032,14 +1013,9 @@ function handleKeyDown(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 42px;
-  min-height: 42px;
-  max-height: 42px;
-  padding: 0 12px;
+  padding: 4px 12px;
   background: var(--dps-surface-3);
   border-bottom: 1px solid var(--dps-border);
-  flex-wrap: nowrap;
-  box-sizing: border-box;
 }
 
 .tabs-scroll {
@@ -1047,27 +1023,6 @@ function handleKeyDown(event: KeyboardEvent): void {
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  scrollbar-width: none;
-  flex: 1;
-  min-width: 0;
-}
-
-.tabs-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.layer-helper-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  margin-left: 12px;
-}
-
-.shared-pattern-note {
-  font-size: 11px;
-  color: var(--dps-muted);
-  white-space: nowrap;
 }
 
 .layer-tab {
@@ -1349,58 +1304,31 @@ function handleKeyDown(event: KeyboardEvent): void {
   line-height: 1;
 }
 
-/* 底部状态条 (单行绝对锁定，严禁任何内容溢出或换行挤压视口) */
+/* 底部状态条 */
 .canvas-status-rail {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 32px;
-  min-height: 32px;
-  max-height: 32px;
-  padding: 0 12px;
+  padding: 6px 12px;
   background: var(--dps-surface-2);
   border-top: 1px solid var(--dps-border);
   font-size: 11px;
   color: var(--dps-muted);
-  flex-wrap: nowrap;
-  overflow: hidden;
-  white-space: nowrap;
-  box-sizing: border-box;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.rail-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  min-width: 0;
-  flex-shrink: 1;
-}
-
-.rail-left::-webkit-scrollbar {
-  display: none;
-}
-
+.rail-left,
 .rail-right {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: nowrap;
-  flex-shrink: 0;
-}
-
-.spec-item {
-  white-space: nowrap;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .spec-divider {
   color: var(--dps-border);
-  flex-shrink: 0;
 }
 
 .spec-item b {
@@ -1409,13 +1337,6 @@ function handleKeyDown(event: KeyboardEvent): void {
 
 .key-tip {
   color: var(--dps-muted);
-  white-space: nowrap;
-}
-
-@media (width < 1440px) {
-  .key-tip {
-    display: none;
-  }
 }
 
 .coord-mode-tag {
@@ -1426,8 +1347,6 @@ function handleKeyDown(event: KeyboardEvent): void {
   font-family: var(--dps-font-mono, monospace);
   color: #0369a1;
   font-weight: 600;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 /* 几何干涉与碰撞防呆警示样式 */
@@ -1453,28 +1372,12 @@ function handleKeyDown(event: KeyboardEvent): void {
 }
 
 .danger-indicator {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  border-radius: 3px;
   color: #dc2626 !important;
   font-weight: 700;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .warning-indicator {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 3px;
   color: #d97706 !important;
   font-weight: 700;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 </style>
