@@ -305,7 +305,9 @@ describe('配方基线与物理布局', () => {
     )
 
     expect(
-      analysis.statistics.some((s) => s.includes('单箱排布物理上无法形成跨缝咬合，为直立柱通缝（错缝搭接率 0.0%）')),
+      analysis.statistics.some((s) =>
+        s.includes('单箱排布物理上无法形成跨缝咬合，为直立柱通缝（错缝搭接率 0.0%）'),
+      ),
     ).toBe(true)
   })
 })

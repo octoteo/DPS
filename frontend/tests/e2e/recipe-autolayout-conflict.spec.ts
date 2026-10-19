@@ -14,7 +14,7 @@ test('配方物料变更引发干涉后，一键推荐排布能自适应生成�
         }
       }
     ).__dps_runtime_store__
-    if (store?.snapshot && store?.bootstrap) {
+    if (store.snapshot && store.bootstrap) {
       store.snapshot.operatingMode = 'Manual'
       store.snapshot.runtimeState = 'Maintenance'
       store.bootstrap.runtimeState = 'Maintenance'
@@ -86,7 +86,7 @@ test('交错层视图下排布主从自动同步，从交错层切回单层后�
         }
       }
     ).__dps_runtime_store__
-    if (store?.snapshot && store?.bootstrap) {
+    if (store.snapshot && store.bootstrap) {
       store.snapshot.operatingMode = 'Manual'
       store.snapshot.runtimeState = 'Maintenance'
       store.bootstrap.runtimeState = 'Maintenance'

@@ -120,13 +120,9 @@ export function analyzeRecipeLayout(
         if (ratio <= 0) {
           statistics.push('主层与交替层未形成有效错缝咬合（错缝搭接率 0.0%）。')
         } else if (ratio < 0.3) {
-          statistics.push(
-            `主层与交替层布局不同；当前错缝搭接率仅为 ${ratioPercent}%，咬合效果较弱。`,
-          )
+          statistics.push(`主层与交替层布局不同；当前错缝搭接率仅为 ${ratioPercent}%，咬合效果较弱。`)
         } else {
-          statistics.push(
-            `主层与交替层布局不同；错缝互锁搭接良好，咬合率达到 ${ratioPercent}%。`,
-          )
+          statistics.push(`主层与交替层布局不同；错缝互锁搭接良好，咬合率达到 ${ratioPercent}%。`)
         }
       }
     } else {
@@ -155,10 +151,7 @@ export function boxOverlapArea(a: BoxFootprint, b: BoxFootprint): number {
  * 公式：InterlockingRatio = 1.0 - (1/N) * sum_{i=1}^N S(A_i)，其中 S(A_i) = max_j Overlap(A_i, B_j) / Area(A_i)。
  * 若两层箱位投影完全重叠，则返回 0.0（直立通缝无咬合）；有效错缝咬合率在 0.0 ~ 1.0 之间。
  */
-export function calculateInterlockingRatio(
-  aBoxes: BoxFootprint[],
-  bBoxes: BoxFootprint[],
-): number {
+export function calculateInterlockingRatio(aBoxes: BoxFootprint[], bBoxes: BoxFootprint[]): number {
   if (aBoxes.length === 0 || bBoxes.length === 0) return 0
   let totalMaxOverlapRatio = 0
   for (const a of aBoxes) {

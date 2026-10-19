@@ -1281,7 +1281,7 @@ const validationStatus = computed(() => {
   color: var(--dps-muted);
   margin-top: 2px;
   line-height: 1.3;
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .cand-diagnostics {

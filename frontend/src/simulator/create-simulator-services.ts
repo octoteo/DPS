@@ -1889,9 +1889,7 @@ class SimulatorQuery implements QueryPort {
     }
 
     const requested =
-      request.targetBoxesPerLayer && request.targetBoxesPerLayer > 0
-        ? request.targetBoxesPerLayer
-        : undefined
+      request.targetBoxesPerLayer && request.targetBoxesPerLayer > 0 ? request.targetBoxesPerLayer : undefined
     const enforceOutward = request.enforceOutwardLabels ?? false
     const candidates: AutoLayoutResponse['candidates'] = []
 
@@ -2092,7 +2090,10 @@ class SimulatorQuery implements QueryPort {
             placements: primaryPlacements,
             alternatePlacements: altPlacements,
             interlockingRatio: ratio,
-            interlockingDescription: ratio >= 0.3 ? `工字正交错动互锁，错缝咬合率 ${(ratio * 100).toFixed(1)}%` : `工字正交错动弱咬合，错缝搭接率 ${(ratio * 100).toFixed(1)}%`,
+            interlockingDescription:
+              ratio >= 0.3
+                ? `工字正交错动互锁，错缝咬合率 ${(ratio * 100).toFixed(1)}%`
+                : `工字正交错动弱咬合，错缝搭接率 ${(ratio * 100).toFixed(1)}%`,
           })
         }
       }
@@ -2102,7 +2103,10 @@ class SimulatorQuery implements QueryPort {
       for (const cand of candidates) {
         if (cand.alternatePlacements && cand.interlockingRatio != null) {
           if (enforceOutward) {
-            cand.alternatePlacements = optimizeLabelsOutward(cand.alternatePlacements, dimensions, { length: palletL, width: palletW })
+            cand.alternatePlacements = optimizeLabelsOutward(cand.alternatePlacements, dimensions, {
+              length: palletL,
+              width: palletW,
+            })
           }
           continue
         }
@@ -2115,7 +2119,9 @@ class SimulatorQuery implements QueryPort {
         }
 
         const peer = candidates.find((c) => c.key !== cand.key && c.boxCount === cand.boxCount)
-        let bestAlt = peer ? peer.placements.map((p, idx) => ({ ...p, placementId: `SIM-ALT-${String(idx)}` })) : null
+        let bestAlt = peer
+          ? peer.placements.map((p, idx) => ({ ...p, placementId: `SIM-ALT-${String(idx)}` }))
+          : null
         let bestRatio = 0
         let bestDesc = '直立柱通缝（无错缝咬合）'
 

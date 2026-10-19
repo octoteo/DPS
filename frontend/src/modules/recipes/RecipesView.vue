@@ -141,8 +141,7 @@ const hasMaterialConflict = computed(() => {
   if (!editable.value || !packagingDimensions.value) return false
   const activeHasConflict =
     (activePattern.value?.placements.length ?? 0) > 0 &&
-    (geometryValidation.value.overlappingIds.size > 0 ||
-      geometryValidation.value.outOfBoundsIds.size > 0)
+    (geometryValidation.value.overlappingIds.size > 0 || geometryValidation.value.outOfBoundsIds.size > 0)
   if (activeHasConflict) return true
 
   // 若处于交错层模式，还需检查另一图层是否存在冲突
@@ -427,9 +426,9 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
   if (form.layerRule.kind === 'Alternating') {
     const primary = form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
     if (primary) {
-      primary.placements = candidate.placements.map((p, idx) => ({
+      primary.placements = candidate.placements.map((p) => ({
         placementId: p.placementId || crypto.randomUUID(),
-        sequence: p.sequence ?? idx + 1,
+        sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
         rotation: p.rotation,
@@ -444,9 +443,9 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
       form.layerRule.alternatePatternKey = nextKey
     }
     if (candidate.alternatePlacements && candidate.alternatePlacements.length > 0) {
-      alternate.placements = candidate.alternatePlacements.map((p, idx) => ({
+      alternate.placements = candidate.alternatePlacements.map((p) => ({
         placementId: p.placementId || crypto.randomUUID(),
-        sequence: p.sequence ?? idx + 1,
+        sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
         rotation: p.rotation,
@@ -458,9 +457,9 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
   } else {
     const targetPattern = activePattern.value
     if (targetPattern) {
-      targetPattern.placements = candidate.placements.map((p, idx) => ({
+      targetPattern.placements = candidate.placements.map((p) => ({
         placementId: p.placementId || crypto.randomUUID(),
-        sequence: p.sequence ?? idx + 1,
+        sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
         rotation: p.rotation,

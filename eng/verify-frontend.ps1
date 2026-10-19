@@ -30,6 +30,18 @@ try {
     [System.Environment]::SetEnvironmentVariable('DPS_ALLOW_DRAFT_CONTRACT', 'true', 'Process')
     [System.Environment]::SetEnvironmentVariable('DPS_ARTIFACT_CLASS', 'Development', 'Process')
 
+    function Clear-DpsE2EPort {
+        try {
+            $connections = Get-NetTCPConnection -LocalPort 4173 -State Listen -ErrorAction SilentlyContinue
+            if ($connections) {
+                $pids = $connections | Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { $_ -gt 4 }
+                if ($pids) {
+                    Stop-Process -Id $pids -Force -ErrorAction SilentlyContinue
+                }
+            }
+        } catch { }
+    }
+
     Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'typecheck')
     if ($Mode -eq 'Full') {
         Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'lint')
@@ -37,11 +49,18 @@ try {
         Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'format:check')
         Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'test:unit')
         Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'test:integration')
-        Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'test:e2e')
+        Clear-DpsE2EPort
+        try {
+            Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'test:e2e')
+        }
+        finally {
+            Clear-DpsE2EPort
+        }
     }
     Invoke-DpsNative 'corepack' @($pnpm, '--dir', $frontendRoot, 'build')
 }
 finally {
+    Clear-DpsE2EPort
     foreach ($name in $previous.Keys) {
         [System.Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
     }
