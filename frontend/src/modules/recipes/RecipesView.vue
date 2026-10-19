@@ -1124,6 +1124,7 @@ function commandStateText(state: string): string {
 
 <style scoped>
 .recipe-page {
+  position: relative;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -1370,17 +1371,40 @@ function commandStateText(state: string): string {
   width: 100%;
 }
 
-/* 物料规格冲突防呆预警横幅 */
+/* 物料规格冲突防呆预警悬浮横幅 (脱离文档流，保证 2D 画布视口绝对稳定零缩放) */
 .material-conflict-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  width: max-content;
+  max-width: min(840px, calc(100% - 32px));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  margin-bottom: 12px;
-  background: color-mix(in srgb, var(--dps-warning, #f0a04b) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dps-warning, #f0a04b) 35%, transparent);
+  gap: 16px;
+  padding: 8px 16px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
   border-radius: 6px;
+  box-shadow:
+    0 8px 20px rgb(0 0 0 / 12%),
+    0 2px 6px rgb(0 0 0 / 6%);
+  box-sizing: border-box;
+  animation: banner-drop-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes banner-drop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .banner-body {
