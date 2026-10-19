@@ -23,6 +23,7 @@ import { analyzeRecipeLayout } from './layout-analysis'
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
 import {
   centerPatternPlacements,
+  formatPatternPlacements,
   getPalletViewport,
   findNextAvailablePosition,
   optimizeLabelsOutward,
@@ -654,6 +655,30 @@ function handleCenterPattern(): void {
   dirty.value = true
 }
 
+function handleClearCurrentPattern(): void {
+  const pattern = activePattern.value
+  if (!pattern || !editable.value) return
+  if (pattern.placements.length === 0) return
+  if (!window.confirm('确定要清空当前层的所有纸箱吗？')) return
+  pattern.placements = []
+  selectedPlacementId.value = null
+  dirty.value = true
+}
+
+function handleFormatLayout(): void {
+  if (!editable.value) return
+  const pattern = activePattern.value
+  const dimensions = packagingDimensions.value
+  if (!pattern || !dimensions || pattern.placements.length === 0) return
+  pattern.placements = formatPatternPlacements(
+    pattern.placements,
+    dimensions,
+    designBenchmark.value.pallet,
+    physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
+  )
+  dirty.value = true
+}
+
 function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: number }): void {
   const pattern = activePattern.value
   const placement = pattern?.placements.find((item) => item.placementId === payload.placementId)
@@ -1010,6 +1035,8 @@ function commandStateText(state: string): string {
         @rotate-selected="rotateSelected"
         @align-selected="handleAlignSelected"
         @center-pattern="handleCenterPattern"
+        @clear-pattern="handleClearCurrentPattern"
+        @format-layout="handleFormatLayout"
         @reorder-boxes="reorderBoxes"
         @create-alternating-layer="createAlternatingLayer"
         @auto-layout="autoLayout"

@@ -56,6 +56,8 @@ const emit = defineEmits<{
   'select-placement': [id: string | null]
   'update-box-position': [payload: { placementId: string; xMm: number; yMm: number }]
   'update-layer-count': [count: number]
+  'clear-pattern': []
+  'format-layout': []
 }>()
 
 // 网格吸附步长（毫米）
@@ -391,6 +393,17 @@ function handleKeyDown(event: KeyboardEvent): void {
           删除箱位 (Del)
         </IndustrialButton>
 
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || (activePattern?.placements.length ?? 0) === 0"
+          :disabled-reason="!editable ? '当前配方不可编辑。' : '当前层暂无纸箱。'"
+          title="清空当前编辑图样的所有纸箱"
+          @click="emit('clear-pattern')"
+        >
+          🗑️ 清空当前层
+        </IndustrialButton>
+
         <div class="toolbar-divider" />
 
         <!-- 对齐与居中工具 -->
@@ -446,6 +459,17 @@ function handleKeyDown(event: KeyboardEvent): void {
       </div>
 
       <div class="toolbar-right">
+        <IndustrialButton
+          variant="ghost"
+          size="small"
+          :disabled="!editable || (activePattern?.placements.length ?? 0) === 0"
+          :disabled-reason="!editable ? '当前配方不可编辑。' : '当前层暂无纸箱。'"
+          title="保持当前排布拓扑，自动消除纸箱间隙微小错位、网格严丝合缝紧凑贴合并整层居中"
+          @click="emit('format-layout')"
+        >
+          ✨ 格式化布局
+        </IndustrialButton>
+
         <IndustrialButton
           variant="ghost"
           size="small"

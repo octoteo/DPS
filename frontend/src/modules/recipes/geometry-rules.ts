@@ -556,3 +556,218 @@ export function centerPatternPlacements(
     yMm: Math.round((p.yMm + offsetY) * 10) / 10,
   }))
 }
+
+/**
+ * 获取纸箱在当前旋转状态下的物理外形在托盘坐标系中的 X 与 Y 方向实际跨度 (mm)
+ * - spanX: 沿托盘 X 轴 (Length) 方向占用的实际宽度
+ * - spanY: 沿托盘 Y 轴 (Width) 方向占用的实际长度
+ */
+export function getPlacementSpan(
+  placement: BoxPlacement,
+  dimensions: BoxDimensions,
+): { spanX: number; spanY: number } {
+  const isRotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
+  return {
+    spanX: isRotated ? dimensions.width : dimensions.length,
+    spanY: isRotated ? dimensions.length : dimensions.width,
+  }
+}
+
+/**
+ * 格式化与自动规整排布 (Format / Tidy Layout)
+ * 保持用户手动摆放纸箱的旋转角度与相对拓扑分布（行列关系），
+ * 自动消除微小缝隙与不对齐，使纸箱严丝合缝、列对齐行平齐，
+ * 并自动各列居中对称、整层居中、外周标签朝外优化及免干涉抓取拓扑时序重编。
+ */
+export function formatPatternPlacements(
+  placements: BoxPlacement[],
+  dimensions: BoxDimensions | null,
+  pallet: PalletDimensions = DEFAULT_PALLET,
+  targetGapMm = 0,
+): BoxPlacement[] {
+  if (placements.length <= 1 || !dimensions) {
+    return centerPatternPlacements(placements, dimensions, pallet)
+  }
+
+  // 1. 获取每个箱位的物理跨度与外框
+  interface FormattedBoxItem {
+    placement: BoxPlacement
+    spanX: number
+    spanY: number
+    xMm: number
+    yMm: number
+  }
+
+  const items: FormattedBoxItem[] = placements.map((p) => {
+    const span = getPlacementSpan(p, dimensions)
+    return {
+      placement: p,
+      spanX: span.spanX,
+      spanY: span.spanY,
+      xMm: p.xMm,
+      yMm: p.yMm,
+    }
+  })
+
+  // 2. 尝试将箱位沿 X 轴聚类成若干“列 (Columns)”
+  const sortedByX = [...items].sort((a, b) => a.xMm - b.xMm)
+  const columns: FormattedBoxItem[][] = []
+
+  for (const item of sortedByX) {
+    let bestCol: FormattedBoxItem[] | null = null
+    let minDiff = Infinity
+    for (const col of columns) {
+      const avgX = col.reduce((sum, i) => sum + i.xMm, 0) / col.length
+      const diff = Math.abs(item.xMm - avgX)
+      const firstSpanX = col[0]?.spanX ?? item.spanX
+      const avgSpanX = (firstSpanX + item.spanX) / 2
+      if (diff < avgSpanX * 0.4 && diff < minDiff) {
+        minDiff = diff
+        bestCol = col
+      }
+    }
+    if (bestCol) {
+      bestCol.push(item)
+    } else {
+      columns.push([item])
+    }
+  }
+
+  // 尝试将箱位沿 Y 轴聚类成若干“行 (Rows)”
+  const sortedByY = [...items].sort((a, b) => a.yMm - b.yMm)
+  const rows: FormattedBoxItem[][] = []
+
+  for (const item of sortedByY) {
+    let bestRow: FormattedBoxItem[] | null = null
+    let minDiff = Infinity
+    for (const row of rows) {
+      const avgY = row.reduce((sum, i) => sum + i.yMm, 0) / row.length
+      const diff = Math.abs(item.yMm - avgY)
+      const firstSpanY = row[0]?.spanY ?? item.spanY
+      const avgSpanY = (firstSpanY + item.spanY) / 2
+      if (diff < avgSpanY * 0.4 && diff < minDiff) {
+        minDiff = diff
+        bestRow = row
+      }
+    }
+    if (bestRow) {
+      bestRow.push(item)
+    } else {
+      rows.push([item])
+    }
+  }
+
+  // 3. 计算组内方差以决定是列主导还是行主导
+  const colVariance = columns.reduce((sum, col) => {
+    const avg = col.reduce((s, i) => s + i.xMm, 0) / col.length
+    return sum + col.reduce((s, i) => s + Math.pow(i.xMm - avg, 2), 0)
+  }, 0)
+
+  const rowVariance = rows.reduce((sum, row) => {
+    const avg = row.reduce((s, i) => s + i.yMm, 0) / row.length
+    return sum + row.reduce((s, i) => s + Math.pow(i.yMm - avg, 2), 0)
+  }, 0)
+
+  // 若列内方差更小（对齐度更佳）且列数 >= 2，则采用列主导；否则采用行主导
+  const useColumnMode = columns.length >= 2 && (colVariance <= rowVariance || rows.length < 2)
+  const formattedPlacements: BoxPlacement[] = []
+
+  if (useColumnMode) {
+    // 按每列平均 X 坐标严格从左到右排序
+    columns.sort((a, b) => {
+      const avgA = a.reduce((s, i) => s + i.xMm, 0) / a.length
+      const avgB = b.reduce((s, i) => s + i.xMm, 0) / b.length
+      return avgA - avgB
+    })
+
+    // 按列格式化：
+    // 计算每列总高度 (沿 Y 轴)
+    const colHeights = columns.map((col) =>
+      col.reduce((sum, item, idx) => sum + item.spanY + (idx > 0 ? targetGapMm : 0), 0),
+    )
+    const maxHeight = Math.max(...colHeights, 0)
+
+    let runningLeft = 0
+    for (let c = 0; c < columns.length; c++) {
+      const col = columns[c]
+      if (!col) continue
+      col.sort((a, b) => a.yMm - b.yMm)
+      const colWidth = Math.max(...col.map((item) => item.spanX), 0)
+      const colHeight = colHeights[c] ?? 0
+      const colOffsetY = (maxHeight - colHeight) / 2 // 各列内部上下对称居中
+
+      let runningY = colOffsetY
+      for (const item of col) {
+        const newX = runningLeft + colWidth / 2
+        const newY = runningY + item.spanY / 2
+
+        formattedPlacements.push({
+          ...item.placement,
+          xMm: Math.round(newX * 10) / 10,
+          yMm: Math.round(newY * 10) / 10,
+        })
+
+        runningY += item.spanY + targetGapMm
+      }
+
+      runningLeft += colWidth + targetGapMm
+    }
+  } else {
+    // 按每行平均 Y 坐标严格从下到上排序
+    rows.sort((a, b) => {
+      const avgA = a.reduce((s, i) => s + i.yMm, 0) / a.length
+      const avgB = b.reduce((s, i) => s + i.yMm, 0) / b.length
+      return avgA - avgB
+    })
+
+    // 按行格式化：
+    // 计算每行总宽度 (沿 X 轴)
+    const rowWidths = rows.map((row) =>
+      row.reduce((sum, item, idx) => sum + item.spanX + (idx > 0 ? targetGapMm : 0), 0),
+    )
+    const maxWidth = Math.max(...rowWidths, 0)
+
+    let runningBottom = 0
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r]
+      if (!row) continue
+      row.sort((a, b) => a.xMm - b.xMm)
+      const rowHeight = Math.max(...row.map((item) => item.spanY), 0)
+      const rowWidth = rowWidths[r] ?? 0
+      const rowOffsetX = (maxWidth - rowWidth) / 2 // 各行内部左右对称居中
+
+      let runningX = rowOffsetX
+      for (const item of row) {
+        const newX = runningX + item.spanX / 2
+        const newY = runningBottom + rowHeight / 2
+
+        formattedPlacements.push({
+          ...item.placement,
+          xMm: Math.round(newX * 10) / 10,
+          yMm: Math.round(newY * 10) / 10,
+        })
+
+        runningX += item.spanX + targetGapMm
+      }
+
+      runningBottom += rowHeight + targetGapMm
+    }
+  }
+
+  // 3. 将格式化规整后的包围盒对称平移至托盘几何中心
+  const centered = centerPatternPlacements(formattedPlacements, dimensions, pallet)
+
+  // 4. 外周标签自动调整为朝外
+  const withLabels = optimizeLabelsOutward(centered, dimensions, pallet)
+
+  // 5. 免干涉抓取拓扑排序（由远及近：Y 轴降序、X 轴升序）
+  const sorted = [...withLabels].sort((a, b) => {
+    if (Math.abs(b.yMm - a.yMm) > 1) return b.yMm - a.yMm
+    return a.xMm - b.xMm
+  })
+
+  return sorted.map((p, idx) => ({
+    ...p,
+    sequence: idx + 1,
+  }))
+}

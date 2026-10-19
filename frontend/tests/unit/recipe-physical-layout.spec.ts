@@ -9,6 +9,7 @@ import { analyzeRecipeLayout, calculateInterlockingRatio } from '@/modules/recip
 import {
   calculateMaxBoxesPerLayer,
   DEFAULT_PROCESS_BENCHMARK,
+  formatPatternPlacements,
   validateLayerGeometry,
 } from '@/modules/recipes/geometry-rules'
 
@@ -309,5 +310,118 @@ describe('配方基线与物理布局', () => {
         s.includes('单箱排布物理上无法形成跨缝咬合，为直立柱通缝（错缝搭接率 0.0%）'),
       ),
     ).toBe(true)
+  })
+
+  it('formatPatternPlacements 能够对手动设计的工字型混排进行一键格式化消除缝隙并居中', () => {
+    const dimensions = { length: 450, width: 320, height: 260 }
+    const pallet = { length: 1400, width: 1200 }
+
+    // 模拟用户手动拖拽产生的工字型混排（左 3 横，中 2 竖，右 3 横），带有微小缝隙和错位
+    const manualPlacements = [
+      // 左侧列：3 个横放 (Deg0, spanX 450, spanY 320)
+      {
+        placementId: 'L1',
+        sequence: 1,
+        xMm: 312,
+        yMm: 258,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+      {
+        placementId: 'L2',
+        sequence: 2,
+        xMm: 318,
+        yMm: 585,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+      {
+        placementId: 'L3',
+        sequence: 3,
+        xMm: 314,
+        yMm: 910,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+      // 中间列：2 个竖放 (Deg90, spanX 320, spanY 450)
+      {
+        placementId: 'M1',
+        sequence: 4,
+        xMm: 705,
+        yMm: 420,
+        rotation: 'Deg90' as const,
+        labelFace: 'Right' as const,
+      },
+      {
+        placementId: 'M2',
+        sequence: 5,
+        xMm: 698,
+        yMm: 885,
+        rotation: 'Deg90' as const,
+        labelFace: 'Right' as const,
+      },
+      // 右侧列：3 个横放 (Deg0, spanX 450, spanY 320)
+      {
+        placementId: 'R1',
+        sequence: 6,
+        xMm: 1092,
+        yMm: 265,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+      {
+        placementId: 'R2',
+        sequence: 7,
+        xMm: 1088,
+        yMm: 590,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+      {
+        placementId: 'R3',
+        sequence: 8,
+        xMm: 1095,
+        yMm: 915,
+        rotation: 'Deg0' as const,
+        labelFace: 'Right' as const,
+      },
+    ]
+
+    const formatted = formatPatternPlacements(manualPlacements, dimensions, pallet, 0)
+
+    expect(formatted.length).toBe(8)
+    // 重新排序 sequence 应为 1~8
+    expect(formatted.map((p) => p.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+
+    // 几何校验：零越界、零干涉碰撞
+    const validation = validateLayerGeometry({ key: 'TEST', placements: formatted }, dimensions, 1, null, {
+      ...DEFAULT_PROCESS_BENCHMARK,
+      pallet,
+    })
+    expect(validation.outOfBoundsIds.size).toBe(0)
+    expect(validation.overlappingIds.size).toBe(0)
+
+    // 验证对称居中性：左列与右列关于托盘 X 轴中心 (700mm) 对称
+    const leftCol = formatted.filter((p) => p.placementId.startsWith('L'))
+    const rightCol = formatted.filter((p) => p.placementId.startsWith('R'))
+    const midCol = formatted.filter((p) => p.placementId.startsWith('M'))
+
+    // 同一列的 X 坐标严格相同（消除错位）
+    expect(new Set(leftCol.map((p) => p.xMm)).size).toBe(1)
+    expect(new Set(rightCol.map((p) => p.xMm)).size).toBe(1)
+    expect(new Set(midCol.map((p) => p.xMm)).size).toBe(1)
+
+    // 中间列严格位于 700mm 中心线
+    expect(required(midCol[0]).xMm).toBe(700)
+
+    // 左列与右列与中心距离绝对相等
+    const leftDistance = 700 - required(leftCol[0]).xMm
+    const rightDistance = required(rightCol[0]).xMm - 700
+    expect(leftDistance).toBeCloseTo(rightDistance, 1)
+
+    // 验证列内各箱 Y 轴紧密贴合且无缝隙 (箱长 320mm)
+    const sortedLeftY = leftCol.map((p) => p.yMm).sort((a, b) => a - b)
+    expect(required(sortedLeftY[1]) - required(sortedLeftY[0])).toBeCloseTo(320, 1)
+    expect(required(sortedLeftY[2]) - required(sortedLeftY[1])).toBeCloseTo(320, 1)
   })
 })
