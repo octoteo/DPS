@@ -361,9 +361,8 @@ describe('RecipesView', () => {
     })
     await flushPromises()
 
-    // 1. 验证画布上渲染标签朝内警示角标与状态栏警示
+    // 1. 验证画布上渲染标签朝内警示角标 (底栏保持静态纯洁不呈现动态告警)
     expect(wrapper.find('.inward-badge').exists()).toBe(true)
-    expect(wrapper.text()).toContain('1箱标签未朝外')
 
     // 2. 验证右侧检视面板出现 GEOM-BLOCK 阻断与诊断提示
     expect(wrapper.text()).toContain('外周箱位标签未朝外')

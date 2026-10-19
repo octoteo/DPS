@@ -893,12 +893,6 @@ function handleKeyDown(event: KeyboardEvent): void {
             }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b
           >
         </span>
-        <template v-if="inwardLabelIds && inwardLabelIds.size > 0">
-          <span class="spec-divider">|</span>
-          <span class="spec-item warning-indicator">
-            <b>⚠ {{ inwardLabelIds.size }}箱标签未朝外</b>
-          </span>
-        </template>
       </div>
       <div class="rail-right">
         <div class="canvas-legend-rail" title="条码标签与外周状态指示">
@@ -1357,15 +1351,5 @@ function handleKeyDown(event: KeyboardEvent): void {
   fill: #fff;
   text-anchor: middle;
   pointer-events: none;
-}
-
-.danger-indicator {
-  color: #dc2626 !important;
-  font-weight: 700;
-}
-
-.warning-indicator {
-  color: #d97706 !important;
-  font-weight: 700;
 }
 </style>
