@@ -103,6 +103,7 @@ function formatCandidateName(cand: AutoLayoutCandidate): string {
     'PINWHEEL-4QUADRANT': '四方回转风车',
     'PINWHEEL-DIAGONAL': '对角交错回转',
     'PERIMETER-ROWS': '工字外周环绕',
+    'PERIMETER-FRAME-H': '工字横向环绕',
     'PERIMETER-COLUMNS': '双侧外周环绕',
     'PERIMETER-FRAME': '回字包围外框',
   }

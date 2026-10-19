@@ -92,17 +92,48 @@ public sealed class PalletLayoutEngine
                         .OrderByDescending(x => x.Ratio)
                         .FirstOrDefault();
 
-                    if (bestPartner is not null && bestPartner.Ratio > (cand.InterlockingRatio ?? 0m) && bestPartner.Ratio > 0.0m)
+                    if (bestPartner is not null && bestPartner.Ratio > 0.0m)
                     {
-                        var desc = bestPartner.Ratio >= 0.30m
-                            ? $"成对互锁对偶 ({bestPartner.Partner.Metadata.DisplayName})"
-                            : $"跨策略配对弱咬合 ({bestPartner.Partner.Metadata.DisplayName})";
-                        cand = cand with
+                        var shouldReplace = false;
+                        if (cand.AlternatePattern is null || (cand.InterlockingRatio ?? 0m) <= 0.0m)
                         {
-                            AlternatePattern = bestPartner.Partner.Pattern,
-                            InterlockingRatio = bestPartner.Ratio,
-                            InterlockingDescription = desc,
-                        };
+                            shouldReplace = true;
+                        }
+                        else if (enforceOutwardLabels)
+                        {
+                            // 在标签朝外一等公民下，优先选择未朝外箱数更少的交替层，严禁劣质配对破坏 100% 全朝外
+                            var curAltOptimized = OptimizeLabelsOutwardBestEffort(cand.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm);
+                            var curInward = CountInwardPerimeterBoxes(curAltOptimized, request.BoxLengthMm, request.BoxWidthMm);
+
+                            var newAltOptimized = OptimizeLabelsOutwardBestEffort(bestPartner.Partner.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+                            var newInward = CountInwardPerimeterBoxes(newAltOptimized, request.BoxLengthMm, request.BoxWidthMm);
+
+                            if (newInward < curInward)
+                            {
+                                shouldReplace = true;
+                            }
+                            else if (newInward == curInward && bestPartner.Ratio > (cand.InterlockingRatio ?? 0m))
+                            {
+                                shouldReplace = true;
+                            }
+                        }
+                        else if (bestPartner.Ratio > (cand.InterlockingRatio ?? 0m))
+                        {
+                            shouldReplace = true;
+                        }
+
+                        if (shouldReplace)
+                        {
+                            var desc = bestPartner.Ratio >= 0.30m
+                                ? $"成对互锁对偶 ({bestPartner.Partner.Metadata.DisplayName})"
+                                : $"跨策略配对弱咬合 ({bestPartner.Partner.Metadata.DisplayName})";
+                            cand = cand with
+                            {
+                                AlternatePattern = bestPartner.Partner.Pattern,
+                                InterlockingRatio = bestPartner.Ratio,
+                                InterlockingDescription = desc,
+                            };
+                        }
                     }
                 }
 
@@ -291,7 +322,7 @@ public sealed class PalletLayoutEngine
             }
         }
 
-        // 5. 确定性综合排序（消除帕累托倒错）：
+        // 5. 确定性综合排序（消除帕累托倒错，外周标签朝外与层排布规则同为一等公民）：
         if (request.LayerRuleKind == LayerRuleKind.Alternating)
         {
             var maxBoxCount = matched.Count > 0 ? matched.Max(c => c.Pattern.Placements.Count) : 0;
@@ -299,18 +330,25 @@ public sealed class PalletLayoutEngine
             return matched
                 // 1. 容量分层：近满载方案优先排在第 0 梯队
                 .OrderBy(c => c.Pattern.Placements.Count >= capacityThreshold ? 0 : 1)
-                // 2. 错缝搭接率门限（>= 30% 优先）
+                // 2. 标签朝外零缺陷优先门限（当 enforceOutwardLabels 开启时，双层 100% 全朝外方案优先排在第 0 梯队）
+                .ThenBy(c => enforceOutwardLabels
+                    ? ((CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm) +
+                        (c.AlternatePattern != null ? CountInwardPerimeterBoxes(c.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm) : 0)) == 0 ? 0 : 1)
+                    : 0)
+                // 3. 错缝搭接率门限（>= 30% 优先）
                 .ThenBy(c => (c.InterlockingRatio ?? 0m) >= 0.30m ? 0 : 1)
-                // 3. 错缝搭接率降序
+                // 4. 外周未朝外箱数（主层与交替层之和）升序（一等公民严格落实）
+                .ThenBy(c => enforceOutwardLabels
+                    ? (CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm) +
+                       (c.AlternatePattern != null ? CountInwardPerimeterBoxes(c.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm) : 0))
+                    : 0)
+                // 5. 错缝搭接率降序
                 .ThenByDescending(c => c.InterlockingRatio ?? 0m)
-                // 4. 外周未朝外箱数（主层与交替层之和）升序
-                .ThenBy(c => CountInwardPerimeterBoxes(c.Pattern, request.BoxLengthMm, request.BoxWidthMm) +
-                             (c.AlternatePattern != null ? CountInwardPerimeterBoxes(c.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm) : 0))
-                // 5. 箱数降序
+                // 6. 箱数降序
                 .ThenByDescending(c => c.Pattern.Placements.Count)
-                // 6. 面积利用率降序
+                // 7. 面积利用率降序
                 .ThenByDescending(c => c.Metadata.AreaUtilizationRatio)
-                // 7. 偏心距与空白面积
+                // 8. 偏心距与空白面积
                 .ThenBy(c => c.Metadata.CenterOfMassOffsetMm)
                 .ThenBy(c => LayoutHelper.BlankArea(c.Pattern, request))
                 .ThenBy(c => c.Metadata.StrategyKey, StringComparer.Ordinal)

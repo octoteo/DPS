@@ -1981,8 +1981,132 @@ class SimulatorQuery implements QueryPort {
       })
     }
 
+    // 3. 工字横向边框环绕策略 (PERIMETER-FRAME-H)：上下横放，中间竖放
+    if (dimensions.length !== dimensions.width) {
+      const edgeL = dimensions.length
+      const edgeW = dimensions.width
+      const midL = dimensions.width
+      const midW = dimensions.length
+
+      const edgeCols = Math.floor((palletL + gap) / (edgeL + gap))
+      const midCols = Math.floor((palletL + gap) / (midL + gap))
+      const midRows = Math.floor((palletW - 2 * edgeW - gap) / (midW + gap))
+      const midH = midRows * (midW + gap) - (midRows > 0 ? gap : 0)
+      const totalH = 2 * edgeW + midH + (midRows > 0 ? 2 * gap : gap)
+
+      if (edgeCols > 0 && midCols > 0 && midRows > 0 && totalH <= palletW) {
+        const countH = edgeCols * 2 + midCols * midRows
+        if (requested == null || countH <= requested) {
+          const rowSlackX = Math.max(0, palletL - (edgeCols * edgeL + (edgeCols - 1) * gap))
+          const midSlackX = Math.max(0, palletL - (midCols * midL + (midCols - 1) * gap))
+          const slackY = Math.max(0, palletW - totalH)
+
+          const primaryPlacements: BoxPlacement[] = []
+          let seq = 1
+          // 底部行
+          for (let c = 0; c < edgeCols; c++) {
+            primaryPlacements.push({
+              placementId: `SIM-PFH-${String(seq)}`,
+              sequence: seq++,
+              xMm: edgeL / 2 + c * (edgeL + gap),
+              yMm: edgeW / 2,
+              rotation: 'Deg0',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+          // 中间行
+          for (let r = 0; r < midRows; r++) {
+            for (let c = 0; c < midCols; c++) {
+              const rot = c === midCols - 1 ? 'Deg270' : 'Deg90'
+              primaryPlacements.push({
+                placementId: `SIM-PFH-${String(seq)}`,
+                sequence: seq++,
+                xMm: midL / 2 + c * (midL + gap),
+                yMm: edgeW + gap + midW / 2 + r * (midW + gap),
+                rotation: rot,
+                labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+              })
+            }
+          }
+          // 顶部行
+          for (let c = 0; c < edgeCols; c++) {
+            primaryPlacements.push({
+              placementId: `SIM-PFH-${String(seq)}`,
+              sequence: seq++,
+              xMm: rowSlackX + edgeL / 2 + c * (edgeL + gap),
+              yMm: palletW - edgeW / 2,
+              rotation: 'Deg180',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+
+          const altPlacements: BoxPlacement[] = []
+          let aSeq = 1
+          // 交替层：反向错动
+          for (let c = 0; c < edgeCols; c++) {
+            altPlacements.push({
+              placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+              sequence: aSeq++,
+              xMm: rowSlackX + edgeL / 2 + c * (edgeL + gap),
+              yMm: edgeW / 2,
+              rotation: 'Deg0',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+          for (let r = 0; r < midRows; r++) {
+            for (let c = 0; c < midCols; c++) {
+              const rot = c === midCols - 1 ? 'Deg270' : 'Deg90'
+              altPlacements.push({
+                placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+                sequence: aSeq++,
+                xMm: midSlackX + midL / 2 + c * (midL + gap),
+                yMm: edgeW + gap + slackY + midW / 2 + r * (midW + gap),
+                rotation: rot,
+                labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+              })
+            }
+          }
+          for (let c = 0; c < edgeCols; c++) {
+            altPlacements.push({
+              placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+              sequence: aSeq++,
+              xMm: edgeL / 2 + c * (edgeL + gap),
+              yMm: palletW - edgeW / 2,
+              rotation: 'Deg180',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+
+          const fpsA = primaryPlacements.map((p) => calculateBoxFootprint(p, dimensions))
+          const fpsB = altPlacements.map((p) => calculateBoxFootprint(p, dimensions))
+          const ratio = calculateInterlockingRatio(fpsA, fpsB)
+
+          candidates.push({
+            key: 'PERIMETER-FRAME-H',
+            displayName: '工字横向环绕',
+            topologyFamily: 'PerimeterFrame',
+            boxCount: countH,
+            areaUtilizationRatio: Number(((countH * boxArea) / palletArea).toFixed(4)),
+            centerOfMassOffsetMm: 0,
+            diagnostics: null,
+            placements: primaryPlacements,
+            alternatePlacements: altPlacements,
+            interlockingRatio: ratio,
+            interlockingDescription: ratio >= 0.3 ? `工字正交错动互锁，错缝咬合率 ${(ratio * 100).toFixed(1)}%` : `工字正交错动弱咬合，错缝搭接率 ${(ratio * 100).toFixed(1)}%`,
+          })
+        }
+      }
+    }
+
     if (request.layerRuleKind === 'Alternating') {
       for (const cand of candidates) {
+        if (cand.alternatePlacements && cand.interlockingRatio != null) {
+          if (enforceOutward) {
+            cand.alternatePlacements = optimizeLabelsOutward(cand.alternatePlacements, dimensions, { length: palletL, width: palletW })
+          }
+          continue
+        }
+
         if (cand.boxCount <= 1 || cand.placements.length <= 1) {
           cand.alternatePlacements = cand.placements
           cand.interlockingRatio = 0
@@ -2006,7 +2130,7 @@ class SimulatorQuery implements QueryPort {
           }
         }
 
-        // 若正交旋转搭接率低于 30%（如正方形纸箱 ratio 为 0），尝试砌砖错位平移（无碰撞双轴求解）
+        // 若正交旋转搭接率低于 30%（如正方形纸箱 ratio 为 0），尝试无悬空的安全砌砖错位
         if (bestRatio < 0.3) {
           const isGrid0 = cand.key === 'GRID-0'
           const cols = isGrid0 ? cols0 : cols90
@@ -2021,7 +2145,7 @@ class SimulatorQuery implements QueryPort {
             const usedW = rows * boxW + (rows - 1) * gap
             const slackY = Math.max(0, palletW - usedW)
 
-            // 1. 尝试 X 轴交替平移
+            // 仅在无单列悬空风险的前提下平移
             if (slackX >= 1.0) {
               const placementsX: BoxPlacement[] = []
               let seqX = 1
@@ -2050,46 +2174,23 @@ class SimulatorQuery implements QueryPort {
                     : `砌砖平移弱咬合，错缝搭接率 ${(ratioX * 100).toFixed(1)}%`
               }
             }
-
-            // 2. 尝试 Y 轴交替平移
-            if (slackY >= 1.0) {
-              const placementsY: BoxPlacement[] = []
-              let seqY = 1
-              for (let r = 0; r < rows; r++) {
-                const rowStartX = slackX / 2
-                for (let c = 0; c < cols; c++) {
-                  const colStartY = cols > 1 ? (c % 2 === 1 ? slackY : 0) : slackY
-                  placementsY.push({
-                    placementId: `SIM-ALT-${String(seqY)}`,
-                    sequence: seqY++,
-                    xMm: rowStartX + boxL / 2 + c * (boxL + gap),
-                    yMm: colStartY + boxW / 2 + r * (boxW + gap),
-                    rotation: rot,
-                    labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
-                  })
-                }
-              }
-              const fpsY = placementsY.map((p) => calculateBoxFootprint(p, dimensions))
-              const ratioY = calculateInterlockingRatio(fpsA, fpsY)
-              if (ratioY > bestRatio) {
-                bestAlt = placementsY
-                bestRatio = ratioY
-                bestDesc =
-                  ratioY >= 0.3
-                    ? `砌砖平移错位互锁，错缝咬合率 ${(ratioY * 100).toFixed(1)}%`
-                    : `砌砖平移弱咬合，错缝搭接率 ${(ratioY * 100).toFixed(1)}%`
-              }
-            }
           }
         }
 
-        cand.alternatePlacements = bestAlt ?? cand.placements
+        let finalAlt = bestAlt ?? cand.placements
+        // 关键加固：交替层必须强制执行外周标签朝外优化，落实一等公民铁律
+        if (enforceOutward) {
+          finalAlt = optimizeLabelsOutward(finalAlt, dimensions, { length: palletL, width: palletW })
+        }
+
+        cand.alternatePlacements = finalAlt
         cand.interlockingRatio = bestRatio
         cand.interlockingDescription = bestDesc
       }
     }
 
-    const countInward = (placements: typeof candidates[0]['placements']) => {
+    const countInward = (placements?: BoxPlacement[] | null) => {
+      if (!placements || placements.length === 0) return 0
       const fps = placements.map((p) => calculateBoxFootprint(p, dimensions))
       let inward = 0
       for (const fp of fps) {
@@ -2102,17 +2203,44 @@ class SimulatorQuery implements QueryPort {
     }
 
     const sortedCandidates = candidates.sort((a, b) => {
-      if (enforceOutward) {
-        const maxBoxes = candidates.length > 0 ? Math.max(...candidates.map((c) => c.boxCount)) : 0
-        const capacityThreshold = Math.max(1, Math.min(maxBoxes - 1, Math.ceil(maxBoxes * 0.8)))
+      const maxBoxes = candidates.length > 0 ? Math.max(...candidates.map((c) => c.boxCount)) : 0
+      const capacityThreshold = Math.max(1, Math.min(maxBoxes - 1, Math.ceil(maxBoxes * 0.8)))
+
+      if (request.layerRuleKind === 'Alternating') {
+        const tierA = a.boxCount >= capacityThreshold ? 0 : 1
+        const tierB = b.boxCount >= capacityThreshold ? 0 : 1
+        if (tierA !== tierB) return tierA - tierB
+
+        if (enforceOutward) {
+          const inwardA = countInward(a.placements) + countInward(a.alternatePlacements)
+          const inwardB = countInward(b.placements) + countInward(b.alternatePlacements)
+          const isZeroA = inwardA === 0 ? 0 : 1
+          const isZeroB = inwardB === 0 ? 0 : 1
+          if (isZeroA !== isZeroB) return isZeroA - isZeroB // 0 缺陷全朝外方案严格优先
+        }
+
+        const stableA = (a.interlockingRatio ?? 0) >= 0.3 ? 0 : 1
+        const stableB = (b.interlockingRatio ?? 0) >= 0.3 ? 0 : 1
+        if (stableA !== stableB) return stableA - stableB
+
+        if (enforceOutward) {
+          const inwardA = countInward(a.placements) + countInward(a.alternatePlacements)
+          const inwardB = countInward(b.placements) + countInward(b.alternatePlacements)
+          if (inwardA !== inwardB) return inwardA - inwardB
+        }
+
+        if ((b.interlockingRatio ?? 0) !== (a.interlockingRatio ?? 0))
+          return (b.interlockingRatio ?? 0) - (a.interlockingRatio ?? 0)
+      } else if (enforceOutward) {
         const tierA = a.boxCount >= capacityThreshold ? 0 : 1
         const tierB = b.boxCount >= capacityThreshold ? 0 : 1
         if (tierA !== tierB) return tierA - tierB
 
         const inwardA = countInward(a.placements)
         const inwardB = countInward(b.placements)
-        if (inwardA !== inwardB) return inwardA - inwardB // 0 缺陷方案排在第一位
+        if (inwardA !== inwardB) return inwardA - inwardB
       }
+
       if (b.boxCount !== a.boxCount) return b.boxCount - a.boxCount
       if ((b.areaUtilizationRatio ?? 0) !== (a.areaUtilizationRatio ?? 0))
         return (b.areaUtilizationRatio ?? 0) - (a.areaUtilizationRatio ?? 0)

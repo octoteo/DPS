@@ -604,4 +604,34 @@ public sealed class PalletLayoutEngineTests
         Assert.Equal(0.0m, top3.InterlockingRatio);
         Assert.Equal("直立柱通缝（无错缝咬合）", top3.InterlockingDescription);
     }
+
+    [Fact]
+    public void Sim_pkg_001_450x320_alternating_enforce_outward_prioritizes_high_stability_and_zero_inward()
+    {
+        // 物料 SIM-PKG-001 (450x320x260)，贴标面 Front，托盘 1400x1200，交替层排布规则
+        var request = new AutoLayoutRequest(1400m, 1200m, 450m, 320m, 0m, "Front", null, LayerRuleKind.Alternating);
+        var candidates = PalletLayoutEngine.Shared.Resolve(request, allowFallback: true, enforceOutwardLabels: true);
+
+        Assert.NotEmpty(candidates);
+        var top = candidates[0];
+
+        // 核心一等公民验证 1：首选方案必须具备层间有效错缝咬合 (搭接率 > 20%，杜绝直立通缝)
+        Assert.NotNull(top.AlternatePattern);
+        Assert.NotNull(top.InterlockingRatio);
+        Assert.True(top.InterlockingRatio.Value > 0.20m, $"错缝搭接率过低: {top.InterlockingRatio.Value}，策略: {top.Metadata.StrategyKey}");
+
+        // 核心一等公民验证 2：当开启 enforceOutwardLabels 时，首选方案的双层外周未朝外箱数必须严格为 0 (100% 全朝外)
+        var primaryInward = PalletLayoutEngine.CountInwardPerimeterBoxes(top.Pattern, request.BoxLengthMm, request.BoxWidthMm);
+        var altInward = PalletLayoutEngine.CountInwardPerimeterBoxes(top.AlternatePattern, request.BoxLengthMm, request.BoxWidthMm);
+        Assert.Equal(0, primaryInward);
+        Assert.Equal(0, altInward);
+
+        // 核心容积验证 3：10 箱高满载 (85.7% 面积利用率)
+        Assert.Equal(10, top.Pattern.Placements.Count);
+        Assert.Equal(10, top.AlternatePattern.Placements.Count);
+
+        // 验证物理无干涉
+        Assert.True(LayoutHelper.ValidatePhysics(top.Pattern, request));
+        Assert.True(LayoutHelper.ValidatePhysics(top.AlternatePattern, request));
+    }
 }
