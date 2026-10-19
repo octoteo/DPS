@@ -511,16 +511,29 @@ function addBox(): void {
     return
   }
 
+  // 4. 获取当前包装物料的固有贴标面（优先继承自主数据，保证与物料规则及智能排布一致）
+  const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
+  const frozenPkg = (!editable.value ? detail.value?.publication : currentEvaluation.value)?.dependencies
+    .packagingMaterial
+  const inherentLabelFace = pkg?.labelFace ?? frozenPkg?.labelFace ?? 'Front'
+
   error.value = null
+  const newPlacementId = crypto.randomUUID()
   pattern.placements.push({
-    placementId: crypto.randomUUID(),
+    placementId: newPlacementId,
     sequence: pattern.placements.length + 1,
     xMm: position.xMm,
     yMm: position.yMm,
     rotation: position.rotation,
-    labelFace: 'Front',
+    labelFace: inherentLabelFace,
   })
-  selectedPlacementId.value = pattern.placements.at(-1)?.placementId ?? null
+
+  // 5. 外周标签朝外自适应优化：若新加入纸箱处于外周且启用了防呆守卫，自动对齐朝外
+  if (designBenchmark.value.enforceLabelOutward ?? true) {
+    pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, designBenchmark.value.pallet)
+  }
+
+  selectedPlacementId.value = newPlacementId
 }
 
 function removeBox(placementId: string): void {
@@ -948,6 +961,23 @@ function commandStateText(state: string): string {
     </article>
     <p v-if="error" class="recipe-error" role="alert">{{ error }}</p>
 
+    <!-- 物料规格干涉防呆预警横幅 -->
+    <aside v-if="hasMaterialConflict" class="material-conflict-banner" role="alert">
+      <div class="banner-body">
+        <span class="banner-icon">⚠️</span>
+        <div class="banner-desc">
+          <strong class="banner-title">物料规格变更：已有箱位存在物理干涉或越界</strong>
+          <span class="banner-detail"
+            >检测到当前包装物料规格已变更，已有箱位产生物理碰撞或超出托盘范围。</span
+          >
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="banner-action-btn primary" @click="autoLayout()">一键推荐排布</button>
+        <button type="button" class="banner-action-btn" @click="clearPatternPlacements()">清空当前层</button>
+      </div>
+    </aside>
+
     <div class="recipe-workspace">
       <!-- 1. 左侧配方库列表组件 -->
       <RecipeLibrarySidebar
@@ -1011,7 +1041,6 @@ function commandStateText(state: string): string {
         :layout-candidates="layoutCandidates"
         :draft-gate="draftGate"
         :revision-gate="revisionGate"
-        :has-material-conflict="hasMaterialConflict"
         @set-rule-kind="setRuleKind"
         @update-field="updateField"
         @update-layer-count="updateLayerCount"
@@ -1021,7 +1050,6 @@ function commandStateText(state: string): string {
         @remove-box="removeBox"
         @apply-candidate="applyCandidate"
         @auto-layout="autoLayout"
-        @clear-placements="clearPatternPlacements"
         @save-as="saveAs"
         @create-revision="createRevision"
       />
@@ -1353,5 +1381,82 @@ function commandStateText(state: string): string {
 
 .template-card-foot button {
   width: 100%;
+}
+
+/* 物料规格冲突防呆预警横幅 */
+.material-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--dps-warning, #f0a04b) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dps-warning, #f0a04b) 35%, transparent);
+  border-radius: 6px;
+}
+
+.banner-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.banner-icon {
+  font-size: 18px;
+}
+
+.banner-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d46b08;
+}
+
+.banner-detail {
+  font-size: 12px;
+  color: #8c6b2d;
+}
+
+.banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.banner-action-btn {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--dps-border, #d9d9d9);
+  border-radius: 4px;
+  background: var(--dps-surface, #fff);
+  color: var(--dps-text, #1f2937);
+  box-sizing: border-box;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.banner-action-btn:hover {
+  border-color: #d46b08;
+  color: #d46b08;
+}
+
+.banner-action-btn.primary {
+  background: #fa8c16;
+  border-color: #fa8c16;
+  color: #fff;
+}
+
+.banner-action-btn.primary:hover {
+  background: #d46b08;
+  border-color: #d46b08;
 }
 </style>

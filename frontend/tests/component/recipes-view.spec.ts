@@ -576,9 +576,68 @@ describe('RecipesView', () => {
     // 验证：交错图层已被清理，图层选择器中不再残留 ALTERNATE 孤儿图层
     expect(wrapper.find('select[aria-label="Active Pattern"] option[value="ALTERNATE"]').exists()).toBe(false)
   })
+
+  it('inherits labelFace from packaging material when manually adding box and adapts rotation to face outward', async () => {
+    const draftRecipe = recipe(undefined, 'Right')
+    draftRecipe.lifecycle = 'Draft'
+    const pattern = draftRecipe.patterns[0]
+    if (!pattern) throw new Error('层型缺失')
+    pattern.placements = []
+
+    const services = {
+      query: {
+        materials: vi.fn().mockImplementation(({ kind }: { kind: string }) =>
+          Promise.resolve({
+            items: [kind === 'FinishedGoods' ? material('FinishedGoods') : material('Packaging', 'Right')],
+            page: 1,
+            pageSize: 200,
+            total: 1,
+          }),
+        ),
+        recipes: vi.fn().mockResolvedValue({ items: [summary()], page: 1, pageSize: 200, total: 1 }),
+        recipe: vi.fn().mockResolvedValue(draftRecipe),
+      },
+      auth: {},
+      commands: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(RecipesView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 点击“添加纸箱”按钮
+    const addBoxBtn = wrapper.findAll('button').find((btn) => btn.text().includes('添加纸箱'))
+    expect(addBoxBtn).toBeDefined()
+    expect(addBoxBtn?.attributes('disabled')).toBeUndefined()
+    await addBoxBtn?.trigger('click')
+    await flushPromises()
+
+    // 2. 验证：层型中成功添加了 1 个箱位
+    const vm = wrapper.vm as unknown as {
+      activePattern?: { placements: Array<{ placementId: string; labelFace: string; rotation: string; xMm: number; yMm: number }> }
+    }
+    const placements = vm.activePattern?.placements ?? []
+    expect(placements).toHaveLength(1)
+
+    // 3. 验证：出厂贴标面严格继承自包装物料的 Right（右侧面），不再错误硬编码为 Front
+    const newBox = placements[0]
+    expect(newBox).toBeDefined()
+    expect(newBox?.labelFace).toBe('Right')
+
+    // 4. 验证：右侧检查面板中的出厂贴标面展示“继承自物料：右侧面”
+    expect(wrapper.find('input[title*="自动化流水线同一批次纸箱物理贴标面唯一固定"]').attributes('value')).toBe(
+      '继承自物料：右侧面',
+    )
+
+    // 5. 验证：外周标签已自适应朝外（无外周标签未朝外警告）
+    expect(wrapper.text()).not.toContain('外周箱位标签未朝外')
+    expect(wrapper.find('.world-tag-ok').exists()).toBe(true)
+    expect(wrapper.find('.world-tag-ok').text()).toContain('标签朝向外周')
+  })
 })
 
-function material(kind: 'FinishedGoods' | 'Packaging') {
+function material(kind: 'FinishedGoods' | 'Packaging', labelFace?: string) {
   const packaging = kind === 'Packaging'
   return {
     id: packaging ? 'dddddddd-dddd-dddd-dddd-dddddddddddd' : 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -593,6 +652,7 @@ function material(kind: 'FinishedGoods' | 'Packaging') {
     gtin: null,
     tareWeightKg: null,
     enabledForPalletizing: packaging,
+    labelFace: packaging ? (labelFace ?? null) : null,
     palletizingEligibility: {
       eligible: packaging,
       code: null,
@@ -628,7 +688,7 @@ function summary() {
   }
 }
 
-function recipe(minimumBoxGapMm?: number) {
+function recipe(minimumBoxGapMm?: number, labelFace?: string) {
   const publication = {
     ruleSetVersion: 'recipe-rules/1.0.0',
     dependencies: {
@@ -650,6 +710,7 @@ function recipe(minimumBoxGapMm?: number) {
         lengthMm: 200,
         widthMm: 100,
         heightMm: 50,
+        labelFace: labelFace ?? 'Front',
         enabledForPalletizing: true,
       },
       operationalCapability: {
