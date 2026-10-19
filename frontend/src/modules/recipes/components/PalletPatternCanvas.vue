@@ -893,18 +893,6 @@ function handleKeyDown(event: KeyboardEvent): void {
             }}{{ maxBoxesPerLayer ? ` / ${maxBoxesPerLayer}` : '' }} 箱）</b
           >
         </span>
-        <template
-          v-if="(overlappingIds && overlappingIds.size > 0) || (outOfBoundsIds && outOfBoundsIds.size > 0)"
-        >
-          <span class="spec-divider">|</span>
-          <span class="spec-item danger-indicator">
-            <b
-              >⚠ {{ overlappingIds?.size ? `${overlappingIds.size}箱重叠干涉` : ''
-              }}{{ overlappingIds?.size && outOfBoundsIds?.size ? ' · ' : ''
-              }}{{ outOfBoundsIds?.size ? `${outOfBoundsIds.size}箱越界` : '' }}</b
-            >
-          </span>
-        </template>
         <template v-if="inwardLabelIds && inwardLabelIds.size > 0">
           <span class="spec-divider">|</span>
           <span class="spec-item warning-indicator">

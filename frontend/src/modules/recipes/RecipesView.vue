@@ -513,8 +513,7 @@ function addBox(): void {
 
   // 4. 获取当前包装物料的固有贴标面（优先继承自主数据，保证与物料规则及智能排布一致）
   const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
-  const frozenPkg = (!editable.value ? detail.value?.publication : currentEvaluation.value)?.dependencies
-    .packagingMaterial
+  const frozenPkg = currentEvaluation.value?.dependencies.packagingMaterial
   const inherentLabelFace = pkg?.labelFace ?? frozenPkg?.labelFace ?? 'Front'
 
   error.value = null
@@ -1137,6 +1136,7 @@ function commandStateText(state: string): string {
 
 <style scoped>
 .recipe-page {
+  position: relative;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -1383,57 +1383,95 @@ function commandStateText(state: string): string {
   width: 100%;
 }
 
-/* 物料规格冲突防呆预警横幅 */
+/* 物料规格冲突防呆预警悬浮横幅 (脱离文档流，保证 2D 画布视口绝对恒定，同时定位于页头居中区间绝不遮挡工作区按钮) */
 .material-conflict-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  width: max-content;
+  max-width: min(720px, calc(100% - 560px));
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
-  margin-bottom: 12px;
-  background: color-mix(in srgb, var(--dps-warning, #f0a04b) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dps-warning, #f0a04b) 35%, transparent);
+  padding: 0 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
   border-radius: 6px;
+  box-shadow:
+    0 4px 14px rgb(0 0 0 / 10%),
+    0 1px 3px rgb(0 0 0 / 5%);
+  box-sizing: border-box;
+  animation: banner-drop-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes banner-drop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .banner-body {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .banner-icon {
-  font-size: 18px;
+  font-size: 16px;
+  flex-shrink: 0;
 }
 
 .banner-desc {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .banner-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   color: #d46b08;
+  white-space: nowrap;
 }
 
 .banner-detail {
-  font-size: 12px;
+  font-size: 11px;
   color: #8c6b2d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (width < 1360px) {
+  .banner-detail {
+    display: none;
+  }
 }
 
 .banner-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .banner-action-btn {
-  height: 36px;
-  padding: 0 14px;
-  font-size: 12px;
-  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
   border: 1px solid var(--dps-border, #d9d9d9);
   border-radius: 4px;
   background: var(--dps-surface, #fff);

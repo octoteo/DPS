@@ -615,7 +615,15 @@ describe('RecipesView', () => {
 
     // 2. 验证：层型中成功添加了 1 个箱位
     const vm = wrapper.vm as unknown as {
-      activePattern?: { placements: Array<{ placementId: string; labelFace: string; rotation: string; xMm: number; yMm: number }> }
+      activePattern?: {
+        placements: Array<{
+          placementId: string
+          labelFace: string
+          rotation: string
+          xMm: number
+          yMm: number
+        }>
+      }
     }
     const placements = vm.activePattern?.placements ?? []
     expect(placements).toHaveLength(1)
@@ -626,9 +634,9 @@ describe('RecipesView', () => {
     expect(newBox?.labelFace).toBe('Right')
 
     // 4. 验证：右侧检查面板中的出厂贴标面展示“继承自物料：右侧面”
-    expect(wrapper.find('input[title*="自动化流水线同一批次纸箱物理贴标面唯一固定"]').attributes('value')).toBe(
-      '继承自物料：右侧面',
-    )
+    expect(
+      wrapper.find('input[title*="自动化流水线同一批次纸箱物理贴标面唯一固定"]').attributes('value'),
+    ).toBe('继承自物料：右侧面')
 
     // 5. 验证：外周标签已自适应朝外（无外周标签未朝外警告）
     expect(wrapper.text()).not.toContain('外周箱位标签未朝外')
