@@ -432,6 +432,83 @@ public sealed class PalletizerM4EmpiricalChallengerTests
             await safetyService.ConfirmResetAsync(invalidStation, true));
     }
 
+    [Fact]
+    public async Task StationMatrix_And_Forklift_EmpiricallyVerifies_MixedNon20Stations_HighConcurrency_StressHarness()
+    {
+        var channel = new ChallengerMockDeviceWriteChannel();
+        var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "PLC-01" });
+        var services = new ServiceCollection();
+        var provider = services.BuildServiceProvider();
+        using var synchronizer = new PalletStationMatrixSynchronizer(
+            provider, channel, options, NullLogger<PalletStationMatrixSynchronizer>.Instance);
+        await synchronizer.SyncAllStationsAsync();
+
+        var safetyService = new ForkliftOfflineSafetyService(
+            synchronizer, channel, options, NullLogger<ForkliftOfflineSafetyService>.Instance);
+
+        var non20Stations = new[]
+        {
+            "P01", "P02", "P03", "P04", "P20",
+            "ST-99", "ST-00", "CUSTOM_LINE_#01",
+            "特殊字符-@#$%", "工位_中文_100",
+            "   ", "", null!
+        };
+
+        var allRobotStations = PalletStationIndexMap.AllStationIds.ToArray();
+
+        // 构造高并发混部调用：50 个并发任务，每个执行 20 轮迭代（共 1000 次操作），高频交替访问 20 机器人工位与非 20 工位
+        var tasks = Enumerable.Range(0, 50).Select(async taskId =>
+        {
+            for (var cycle = 0; cycle < 20; cycle++)
+            {
+                // 1. 测试非 20 工位的矩阵同步防御（绝不能抛出 ArgumentOutOfRangeException，且不破坏内部锁）
+                var nonStation = non20Stations[(taskId + cycle) % non20Stations.Length];
+
+                await synchronizer.SyncStationDeltaAsync(nonStation);
+                await synchronizer.SyncStationDeltaAsync(nonStation, currentBox: 5, currentLayer: 2);
+                await synchronizer.UpdateStationStatusAsync(nonStation, inService: false);
+                await synchronizer.ResetStationCountersAsync(nonStation);
+
+                // 2. 测试非 20 工位的叉车安全服务查询（必须安全放行，不抛出异常）
+                var inService = safetyService.IsStationInService(nonStation);
+                Assert.True(inService);
+
+                var canEnter = safetyService.CanRobotEnterStation(nonStation);
+                Assert.True(canEnter);
+
+                var targetValid = safetyService.ValidatePlacementTarget(nonStation);
+                Assert.True(targetValid.IsValid);
+                Assert.Equal(PalletizerErrorCodes.Success, targetValid.ErrorCode);
+
+                // 验证直接强制查询非 20 工位生命周期状态时严格按照契约抛出 ArgumentOutOfRangeException
+                if (!string.IsNullOrWhiteSpace(nonStation))
+                {
+                    Assert.Throws<ArgumentOutOfRangeException>(() => safetyService.GetStationState(nonStation));
+                }
+
+                // 3. 测试 20 机器人工位的正常并发推进
+                var robotStation = allRobotStations[(taskId + cycle) % allRobotStations.Length];
+                await synchronizer.SyncStationDeltaAsync(robotStation, currentBox: cycle + 1, currentLayer: (cycle % 3) + 1);
+
+                var robotInService = safetyService.IsStationInService(robotStation);
+                Assert.True(robotInService);
+            }
+        }).ToList();
+
+        await Task.WhenAll(tasks);
+
+        // 验证并发压测后，20 工位矩阵状态依然健康一致，未发生内存错乱或死锁
+        var snapshot = synchronizer.GetMatrixSnapshot();
+        Assert.Equal(21, snapshot.Codes.Length);
+        Assert.Equal(21, snapshot.Statuses.Length);
+        for (var i = 1; i <= 20; i++)
+        {
+            Assert.True(snapshot.Statuses[i]);
+            Assert.True(snapshot.CurrentBoxes[i] > 0);
+            Assert.True(snapshot.CurrentLayers[i] > 0);
+        }
+    }
+
     // =========================================================================
     // Mock 辅助装置
     // =========================================================================

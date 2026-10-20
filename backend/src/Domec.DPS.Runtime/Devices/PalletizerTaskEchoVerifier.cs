@@ -130,6 +130,30 @@ public static class PalletizerTaskEchoVerifier
     }
 
     /// <summary>
+    /// 安全转换双精度浮点数为高精度 decimal，严密防御 IEEE 754 异常值 (NaN / Infinity) 与数值溢出 (F-06)。
+    /// </summary>
+    public static bool TrySafeToDecimal(double value, out decimal result)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value) ||
+            value > (double)decimal.MaxValue || value < (double)decimal.MinValue)
+        {
+            result = 0m;
+            return false;
+        }
+
+        result = (decimal)value;
+        return true;
+    }
+
+    /// <summary>
+    /// 安全转换双精度浮点数为 decimal，遇异常值返回默认回退值。
+    /// </summary>
+    public static decimal SafeToDecimal(double value, decimal fallback = 0m)
+    {
+        return TrySafeToDecimal(value, out var result) ? result : fallback;
+    }
+
+    /// <summary>
     /// 全量 19 项参数通用严格比对（包含双精度浮点重载）。
     /// </summary>
     public static EchoVerificationResult VerifyAll19Parameters(
@@ -144,13 +168,29 @@ public static class PalletizerTaskEchoVerifier
         EchoParameters echoed,
         decimal toleranceMm = DefaultCoordinateToleranceMm)
     {
+        if (!TrySafeToDecimal(pickX, out var dPickX) ||
+            !TrySafeToDecimal(pickY, out var dPickY) ||
+            !TrySafeToDecimal(pickZ, out var dPickZ) ||
+            !TrySafeToDecimal(pickR, out var dPickR) ||
+            !TrySafeToDecimal(prePlaceX, out var dPrePlaceX) ||
+            !TrySafeToDecimal(prePlaceY, out var dPrePlaceY) ||
+            !TrySafeToDecimal(prePlaceZ, out var dPrePlaceZ) ||
+            !TrySafeToDecimal(prePlaceR, out var dPrePlaceR) ||
+            !TrySafeToDecimal(targetX, out var dTargetX) ||
+            !TrySafeToDecimal(targetY, out var dTargetY) ||
+            !TrySafeToDecimal(targetZ, out var dTargetZ) ||
+            !TrySafeToDecimal(targetR, out var dTargetR))
+        {
+            return EchoVerificationResult.Failure("任务下发坐标包含非法或溢出浮点值 (NaN/Infinity)");
+        }
+
         var sent = new EchoParameters(
             commandId,
             boxCode,
             palletCode,
-            (decimal)pickX, (decimal)pickY, (decimal)pickZ, (decimal)pickR,
-            (decimal)prePlaceX, (decimal)prePlaceY, (decimal)prePlaceZ, (decimal)prePlaceR,
-            (decimal)targetX, (decimal)targetY, (decimal)targetZ, (decimal)targetR,
+            dPickX, dPickY, dPickZ, dPickR,
+            dPrePlaceX, dPrePlaceY, dPrePlaceZ, dPrePlaceR,
+            dTargetX, dTargetY, dTargetZ, dTargetR,
             targetLayer, targetBox, totalLayers, totalBoxes,
             suctionCups);
 

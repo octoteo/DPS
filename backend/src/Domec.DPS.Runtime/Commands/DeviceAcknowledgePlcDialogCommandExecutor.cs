@@ -131,13 +131,13 @@ public sealed class DeviceAcknowledgePlcDialogCommandExecutor : ICommandExecutor
                 // 500ms 脉冲时间到期
             }
 
-            // 5. 复位按钮为低电平 (脉冲后沿)
-            var writeLow = await _channel.WritePointAsync(plcDeviceId, targetBtnPoint, false, command.Id, cancellationToken).ConfigureAwait(false);
-            pulseActive = false;
+            // 5. 复位按钮为低电平 (脉冲后沿，使用全新 CommandId 杜绝底层驱动幂等过滤，仅在成功后解除 pulseActive 状态)
+            var writeLow = await _channel.WritePointAsync(plcDeviceId, targetBtnPoint, false, Guid.NewGuid(), cancellationToken).ConfigureAwait(false);
             if (writeLow.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
             {
                 return CommandExecutionResult.Failed(writeLow.TransportStatus.ToString(), writeLow.ProtocolStatus ?? "复位弹窗确认低电平脉冲失败。");
             }
+            pulseActive = false;
 
             // 6. 通知协调器完成操作员响应
             _dialogCoordinator.CompleteOperatorResponse(normalizedArea, confirmed);
@@ -148,10 +148,10 @@ public sealed class DeviceAcknowledgePlcDialogCommandExecutor : ICommandExecutor
         {
             if (pulseActive)
             {
-                // 异常兜底：确保按钮不会保持高电平锁死
+                // 异常兜底：确保按钮不会保持高电平锁死，使用全新 CommandId 保底拉低
                 try
                 {
-                    await _channel.WritePointAsync(plcDeviceId, targetBtnPoint, false, command.Id, CancellationToken.None).ConfigureAwait(false);
+                    await _channel.WritePointAsync(plcDeviceId, targetBtnPoint, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch
                 {

@@ -75,6 +75,9 @@ internal sealed class DeviceStartJogCommandExecutor(
             return CommandExecutionResult.Failed(rJog.TransportStatus.ToString(), rJog.ProtocolStatus ?? "点动下发失败。");
         }
 
+        // F-01: 注册服务端点动安全看门狗租约（默认 3000ms），防止客户端断网失联造成飞车撞机
+        JogWatchdogCoordinator.Register(robotId, channel);
+
         return CommandExecutionResult.Completed();
     }
 
@@ -177,6 +180,9 @@ internal sealed class DeviceStopJogCommandExecutor(
         {
             return CommandExecutionResult.Failed("InvalidRobotId", $"未知机械手/工区标识 '{robotId}'。");
         }
+
+        // F-01: 客户端主动停止点动，立即取消服务端看门狗超时任务
+        JogWatchdogCoordinator.Cancel(robotId);
 
         var result = await channel.ResetAllJogBitsAsync(robotId, command.Id, cancellationToken).ConfigureAwait(false);
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)

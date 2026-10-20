@@ -156,15 +156,22 @@ function handlePressEnd(axis: AxisDefinition, direction: 'Positive' | 'Negative'
   if (event) event.preventDefault()
   if (activeJog.value?.axis === axis.name && activeJog.value.direction === direction) {
     activeJog.value = null
-    emit('stop-jog', { axis: axis.name })
+    // 寸动（Step-Jog）模式下为单次脉冲步进，松手不发送 StopJog 截断 PLC 步进插补
+    if (!isStepJog.value) {
+      emit('stop-jog', { axis: axis.name })
+    }
   }
 }
 
 function handleGlobalStopAll(): void {
   if (activeJog.value) {
     const axis = activeJog.value.axis
+    const wasStepJog = isStepJog.value
     activeJog.value = null
-    emit('stop-jog', { axis })
+    // 若此前是寸动触发，失焦/抬起时同样不发送 StopJog 截断
+    if (!wasStepJog) {
+      emit('stop-jog', { axis })
+    }
   }
 }
 
@@ -313,7 +320,10 @@ onBeforeUnmount(() => {
               'jog-btn--active': activeJog?.axis === axis.name && activeJog?.direction === 'Positive',
             }"
             :disabled="!canExecuteJog(axis, 'Positive')"
-            :title="getButtonDisabledReason(axis, 'Positive') ?? '长按触发正向运转，松开立即停止'"
+            :title="
+              getButtonDisabledReason(axis, 'Positive') ??
+              (isStepJog ? '单次点击触发寸动步进位移' : '长按触发正向运转，松开立即停止')
+            "
             @mousedown="handlePressStart(axis, 'Positive', $event)"
             @mouseup="handlePressEnd(axis, 'Positive', $event)"
             @mouseleave="handlePressEnd(axis, 'Positive', $event)"
@@ -323,7 +333,7 @@ onBeforeUnmount(() => {
           >
             <span class="jog-dir-symbol mono">+</span>
             <span class="jog-action-text">
-              {{ isStepJog ? `寸动正向 (+${stepDistanceMm}mm)` : '长按正转 (JOG+)' }}
+              {{ isStepJog ? `寸动正向 (+${stepDistanceMm}mm)` : '长按正向点动' }}
             </span>
           </button>
 
@@ -334,7 +344,10 @@ onBeforeUnmount(() => {
               'jog-btn--active': activeJog?.axis === axis.name && activeJog?.direction === 'Negative',
             }"
             :disabled="!canExecuteJog(axis, 'Negative')"
-            :title="getButtonDisabledReason(axis, 'Negative') ?? '长按触发反向运转，松开立即停止'"
+            :title="
+              getButtonDisabledReason(axis, 'Negative') ??
+              (isStepJog ? '单次点击触发寸动步进位移' : '长按触发反向运转，松开立即停止')
+            "
             @mousedown="handlePressStart(axis, 'Negative', $event)"
             @mouseup="handlePressEnd(axis, 'Negative', $event)"
             @mouseleave="handlePressEnd(axis, 'Negative', $event)"
@@ -344,7 +357,7 @@ onBeforeUnmount(() => {
           >
             <span class="jog-dir-symbol mono">−</span>
             <span class="jog-action-text">
-              {{ isStepJog ? `寸动反向 (-${stepDistanceMm}mm)` : '长按反转 (JOG−)' }}
+              {{ isStepJog ? `寸动反向 (-${stepDistanceMm}mm)` : '长按反向点动' }}
             </span>
           </button>
         </div>
