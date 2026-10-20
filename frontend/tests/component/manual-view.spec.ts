@@ -1,0 +1,377 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { appServicesKey } from '@/app/service-key'
+import ManualView from '@/modules/manual/ManualView.vue'
+import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
+import { PERMISSIONS } from '@/security/permissions'
+import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
+
+describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / Feature 18)', () => {
+  let pinia: ReturnType<typeof createPinia>
+  let mockSubmit: ReturnType<typeof vi.fn>
+  let mockServices: any
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+
+    const session = useSessionStore()
+    session.replaceUser({
+      userId: 'test-eng-1',
+      userName: 'engineer',
+      displayName: '现场调试工程师',
+      roles: ['Engineer'],
+      permissions: [
+        PERMISSIONS.deviceControl,
+        PERMISSIONS.calibrationEdit,
+        PERMISSIONS.alarmAcknowledge,
+        PERMISSIONS.productionRead,
+      ],
+      requiresPasswordChange: false,
+      sessionLocked: false,
+      sessionExpiresAt: null,
+      recentReauthenticationUntil: null,
+    })
+
+    const runtime = useRuntimeStore()
+    runtime.clientState = 'Live'
+    runtime.bootstrap = makeBootstrap({
+      runtimeState: 'Ready',
+      operationalReady: true,
+      currentUser: session.user,
+    })
+    runtime.snapshot = makeSnapshot({
+      operatingMode: 'Manual',
+      runtimeState: 'Ready',
+      operationalReady: true,
+    })
+
+    mockSubmit = vi.fn().mockResolvedValue({
+      commandId: 'cmd-test-1',
+      correlationId: 'cor-1',
+      currentState: 'Accepted',
+      acceptedAt: new Date().toISOString(),
+      version: 1,
+      duplicate: false,
+    })
+
+    mockServices = {
+      commands: {
+        submit: mockSubmit,
+      },
+      queries: {},
+    }
+  })
+
+  function mountView() {
+    return mount(ManualView, {
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: mockServices,
+        },
+      },
+    })
+  }
+
+  it('renders title, zone switcher and initial A-zone axes (X1, Y1, Z1, R1)', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('四轴双区码垛机械手手动维护控制台')
+    expect(wrapper.text()).toContain('A区 · 1号机械手')
+    expect(wrapper.text()).toContain('B区 · 2号机械手')
+
+    // 默认 A 区显示 X1, Y1, Z1, R1
+    expect(wrapper.text()).toContain('X1')
+    expect(wrapper.text()).toContain('Y1')
+    expect(wrapper.text()).toContain('Z1')
+    expect(wrapper.text()).toContain('R1')
+  })
+
+  it('switches zone to B: changes axes to X2, Y2, Z2, R2 and robot target to Robot2', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const zoneButtons = wrapper.findAll('.zone-btn')
+    const bZoneBtn = zoneButtons.find((btn) => btn.text().includes('B区'))
+    expect(bZoneBtn).toBeDefined()
+
+    await bZoneBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('X2')
+    expect(wrapper.text()).toContain('Y2')
+    expect(wrapper.text()).toContain('Z2')
+    expect(wrapper.text()).toContain('R2')
+  })
+
+  it('Hold-to-Jog: mousedown triggers StartJog, mouseup/mouseleave triggers StopJog without latching', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 查找 X1 正向点动按键
+    const jogBtns = wrapper.findAll('.jog-btn--positive')
+    expect(jogBtns.length).toBeGreaterThan(0)
+    const xPositiveBtn = jogBtns[0]!
+
+    // 1. mousedown 触发 StartJog
+    await xPositiveBtn.trigger('mousedown')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.StartJog',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          axis: 'X1',
+          direction: 'Positive',
+          isStepJog: false,
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 2. mouseup 触发 StopJog
+    await xPositiveBtn.trigger('mouseup')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.StopJog',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          axis: 'X1',
+        }),
+      }),
+    )
+
+    // 3. mouseleave 也安全触发 StopJog
+    await xPositiveBtn.trigger('mousedown')
+    await xPositiveBtn.trigger('mouseleave')
+    expect(mockSubmit).toHaveBeenLastCalledWith(
+      'Device.StopJog',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          axis: 'X1',
+        }),
+      }),
+    )
+  })
+
+  it('switches between continuous jog and inching step mode, and applies step distance', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const inchBtn = wrapper.findAll('.seg-pill-btn').find((btn) => btn.text().includes('寸动步进'))
+    expect(inchBtn).toBeDefined()
+    await inchBtn!.trigger('click')
+    await flushPromises()
+
+    // 验证寸动步长选项出现
+    expect(wrapper.text()).toContain('10mm')
+    const step10Btn = wrapper.findAll('.step-val-btn').find((btn) => btn.text().includes('10mm'))
+    expect(step10Btn).toBeDefined()
+    await step10Btn!.trigger('click')
+
+    // 按下点动按键，下发携带 isStepJog = true 及 stepDistanceMm = 10
+    const jogBtns = wrapper.findAll('.jog-btn--positive')
+    await jogBtns[0]!.trigger('mousedown')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.StartJog',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          isStepJog: true,
+          stepDistanceMm: 10,
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('controls 3 suction cups: single, double, full combinations and blowoff release', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 查找单吸盘1组合按钮
+    const singleCupBtn = wrapper.findAll('.combo-btn').find((btn) => btn.text().includes('单吸盘 1'))
+    expect(singleCupBtn).toBeDefined()
+    await singleCupBtn!.trigger('click')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.SetSuction',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          suctionCups: 1,
+          action: 'Vacuum',
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 查找双吸盘1+2
+    const doubleCupBtn = wrapper.findAll('.combo-btn').find((btn) => btn.text().includes('双吸盘 1+2'))
+    expect(doubleCupBtn).toBeDefined()
+    await doubleCupBtn!.trigger('click')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.SetSuction',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          suctionCups: 3,
+          action: 'Vacuum',
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 查找三吸盘全开
+    const allCupBtn = wrapper.findAll('.combo-btn').find((btn) => btn.text().includes('三吸盘全开'))
+    expect(allCupBtn).toBeDefined()
+    await allCupBtn!.trigger('click')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.SetSuction',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          suctionCups: 7,
+          action: 'Vacuum',
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 查找全组破空释放
+    const releaseBtn = wrapper.findAll('.combo-btn').find((btn) => btn.text().includes('全组破空释放'))
+    expect(releaseBtn).toBeDefined()
+    await releaseBtn!.trigger('click')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.SetSuction',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          suctionCups: 7,
+          action: 'Release',
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('executes MDI absolute positioning and safe park actions', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 一键读取当前坐标为目标
+    const copyBtn = wrapper.find('.copy-actual-btn')
+    expect(copyBtn.exists()).toBe(true)
+    await copyBtn.trigger('click')
+
+    // 执行多轴绝对定位
+    const execBtn = wrapper.find('.execute-pos-btn')
+    expect(execBtn.exists()).toBe(true)
+    await execBtn.trigger('click')
+    await flushPromises()
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.ManualPosition',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          targetZ: 850,
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 一键回待料位
+    const parkBtn = wrapper.findAll('.action-card-btn').find((btn) => btn.text().includes('一键安全回待料位'))
+    expect(parkBtn).toBeDefined()
+    await parkBtn!.trigger('click')
+    await flushPromises()
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.Park',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          safeHeightZ: 850,
+        }),
+      }),
+      expect.anything(),
+    )
+
+    // 一键回原点
+    const homeBtn = wrapper.findAll('.action-card-btn').find((btn) => btn.text().includes('一键回机械零点'))
+    expect(homeBtn).toBeDefined()
+    await homeBtn!.trigger('click')
+    await flushPromises()
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.Home',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          safeHeightZ: 850,
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('pallet station grid: provides confirm, offline toggle, and clear with secondary modal', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 工位 A101
+    expect(wrapper.text()).toContain('A101')
+
+    // 点击人工清托，弹出二次确认弹窗
+    const clearBtn = wrapper.findAll('.st-action-btn--clear')[0]!
+    await clearBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.clear-modal-box').exists()).toBe(true)
+    expect(wrapper.text()).toContain('人工清托二次确认')
+
+    // 点击确认清托
+    const confirmClearBtn = wrapper
+      .findAll('.industrial-button')
+      .find((b) => b.text().includes('确认清托重置'))
+    expect(confirmClearBtn).toBeDefined()
+    await confirmClearBtn!.trigger('click')
+    await flushPromises()
+
+    // 弹窗关闭
+    expect(wrapper.find('.clear-modal-box').exists()).toBe(false)
+  })
+
+  it('disables motion controls when global E-Stop is triggered', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 点击全机急停
+    const estopBtn = wrapper.find('.estop-head-btn')
+    await estopBtn.trigger('click')
+    await flushPromises()
+
+    // 验证 StopJog 被立即调用切断动力
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.StopJog',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+        }),
+      }),
+    )
+
+    // 验证点动按钮被禁用
+    const jogBtns = wrapper.findAll('.jog-btn')
+    for (const btn of jogBtns) {
+      expect(btn.attributes('disabled')).toBeDefined()
+    }
+  })
+
+  it('strictly adheres to pure Simplified Chinese and contains ZERO internal version texts', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const fullText = wrapper.text()
+    // 不应有未经翻译的技术英文标识
+    expect(fullText).not.toMatch(/\b(Hold to Jog|Vacuum|Blowoff|Axis)\b/i)
+    // 绝无内部乐观锁版本泄露
+    expect(fullText).not.toMatch(/(?:实体版本|乐观锁版本|Version|Ver\.)\s*[:：]?\s*\d+/i)
+  })
+})

@@ -35,9 +35,11 @@ import type {
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
 } from '@/contracts/production'
+import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
   BootstrapResponseSchema,
   AutoLayoutResponseSchema,
+  CalibrationSnapshotResponseSchema,
   CapabilityOverviewSchema,
   CommandAuditItemSchema,
   DeploymentSettingsSchema,
@@ -160,6 +162,7 @@ export interface QueryPort {
   deviceLedger(request?: DeviceLedgerPageRequest): Promise<DeviceLedgerPageResponse>
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
+  calibrationOverview(): Promise<CalibrationSnapshotResponse>
 }
 
 export class QueryClient implements QueryPort {
@@ -393,6 +396,11 @@ export class QueryClient implements QueryPort {
       `/api/v1/devices/${encodeURIComponent(deviceId)}/diagnostics${query}`,
       DeviceDiagnosticsResponseSchema,
     )
+  }
+
+  async calibrationOverview(): Promise<CalibrationSnapshotResponse> {
+    assertQueryActive('CalibrationOverview')
+    return await this.http.request('/api/v1/calibration', CalibrationSnapshotResponseSchema)
   }
 }
 

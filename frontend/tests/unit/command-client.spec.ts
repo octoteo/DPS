@@ -81,10 +81,10 @@ describe('Command Client idempotency', () => {
     const client = createClient(http)
 
     await expect(
-      client.submit('Device.StartJog', {
-        commandId: 'CMD-JOG-1',
+      client.submit('Device.ControlledWrite', {
+        commandId: 'CMD-WRITE-1',
         clientTimestamp: '2026-08-11T00:00:00.000Z',
-        payload: { axis: 'X', direction: 1 },
+        payload: { deviceId: 'Robot1', pointName: 'TargetCoordX', value: 100 },
       }),
     ).rejects.toMatchObject({
       problem: { code: 'CommandNotImplemented' },

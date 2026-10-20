@@ -9,6 +9,7 @@ const DevSimulationDock: Component | null = isDev
 import type { SupportedLocale } from '@/i18n'
 import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
+import PlcAlarmModal from '@/components/PlcAlarmModal.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
 import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
 import WorkstationLockOverlay from '@/components/WorkstationLockOverlay.vue'
@@ -359,6 +360,7 @@ async function lock(): Promise<void> {
     />
   </main>
   <WorkstationLockOverlay v-if="session.locked" />
+  <PlcAlarmModal />
   <DevSimulationDock v-if="isDev" />
 </template>
 

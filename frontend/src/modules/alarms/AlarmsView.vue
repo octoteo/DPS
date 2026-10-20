@@ -4,7 +4,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const runtime = useRuntimeStore()
-const disabledReason = 'Alarm Acknowledge Command Contract 尚未冻结。'
+const disabledReason = '报警确认指令契约尚未开放。'
 </script>
 
 <template>
@@ -12,7 +12,7 @@ const disabledReason = 'Alarm Acknowledge Command Contract 尚未冻结。'
     <header class="page-head">
       <div>
         <h1>报警中心</h1>
-        <p>当前仅展示 Server Alarm Projection。</p>
+        <p>当前仅展示服务端报警投影。</p>
       </div>
     </header>
     <section class="stack">
@@ -21,18 +21,19 @@ const disabledReason = 'Alarm Acknowledge Command Contract 尚未冻结。'
         :key="alarm.alarmId"
         class="card card__body alarm-card"
       >
-        <StatusTag :tone="alarm.severity === 'Critical' ? 'danger' : 'warning'" :label="alarm.severity" />
+        <StatusTag
+          :tone="alarm.severity === 'Critical' ? 'danger' : 'warning'"
+          :label="alarm.severity === 'Critical' ? '严重停机' : '一般警告'"
+        />
         <div>
           <strong>{{ alarm.code }}</strong>
           <p>{{ alarm.message }}</p>
-          <small class="mono"
-            >{{ alarm.raisedAt }} · {{ alarm.acknowledged ? 'Acknowledged' : 'Active' }}</small
-          >
+          <small class="mono">{{ alarm.raisedAt }} · {{ alarm.acknowledged ? '已确认' : '活动中' }}</small>
         </div>
         <IndustrialButton disabled :disabled-reason="disabledReason"> 确认报警 </IndustrialButton>
       </article>
       <article v-if="!runtime.snapshot?.activeAlarms.length" class="card empty-state">
-        当前没有活动报警，或 Runtime Snapshot 不可用。
+        当前没有活动报警，或运行快照不可用。
       </article>
     </section>
   </div>

@@ -318,6 +318,13 @@ public sealed class BoxFlow
         Version++;
     }
 
+    /// <summary>根据纸箱几何尺寸与实测/名义重量，决策吸盘开启数量 (1~3)。</summary>
+    public int DecideSuctionCups() =>
+        PalletKinematics.DecideSuctionCups(
+            Recipe?.PackagingMaterialLengthMm ?? 0m,
+            Recipe?.PackagingMaterialWidthMm ?? 0m,
+            WeightKg ?? Recipe?.NominalPackedUnitWeightKg ?? 0m);
+
     public static BoxFlow Rehydrate(
         string id,
         Guid? batchId,

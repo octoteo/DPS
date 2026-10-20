@@ -1173,6 +1173,17 @@ export const SystemDictUpdatedSchema = z
   })
   .strict()
 
+export const PlcDialogChangedSchema = z
+  .object({
+    area: nonEmptyText,
+    dialogCode: nonEmptyText,
+    dialogType: nonEmptyText,
+    dialogMessage: nonEmptyText,
+    isRequested: z.boolean(),
+    changedAt: timestamp,
+  })
+  .strict()
+
 export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelopeMetadata,
@@ -1213,6 +1224,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('SystemDictUpdated'),
     data: SystemDictUpdatedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('PlcDialogChanged'),
+    data: PlcDialogChangedSchema,
   }),
 ])
 
@@ -1287,4 +1303,46 @@ export const DeviceDiagnosticsResponseSchema = z.object({
   lastError: z.string().nullable(),
   isSuspended: z.boolean(),
   latestWriteAudits: z.array(DeviceWriteAuditItemSchema),
+})
+
+export const PalletStationCalibrationResponseSchema = z.object({
+  stationId: nonEmptyText,
+  area: z.enum(['A', 'B']),
+  stationIndex: z.number().int(),
+  originX: z.number(),
+  originY: z.number(),
+  originZ: z.number(),
+  originR: z.number(),
+  version: version,
+  updatedAt: timestamp,
+  updatedBy: z.string().nullable(),
+  notes: z.string().nullable(),
+})
+
+export const PickPointCalibrationResponseSchema = z.object({
+  area: z.enum(['A', 'B']),
+  pickX: z.number(),
+  pickY: z.number(),
+  pickZ: z.number(),
+  pickR: z.number(),
+  version: version,
+  updatedAt: timestamp,
+  updatedBy: z.string().nullable(),
+  notes: z.string().nullable(),
+})
+
+export const CalibrationSnapshotResponseSchema = z.object({
+  stations: z.array(PalletStationCalibrationResponseSchema),
+  pickPoints: z.array(PickPointCalibrationResponseSchema),
+  timestamp: timestamp,
+})
+
+export const CalibrationSavePayloadSchema = z.object({
+  targetType: z.enum(['Station', 'PickPoint']),
+  targetId: nonEmptyText,
+  x: z.number(),
+  y: z.number(),
+  z: z.number(),
+  r: z.number(),
+  notes: z.string().nullable().optional(),
 })

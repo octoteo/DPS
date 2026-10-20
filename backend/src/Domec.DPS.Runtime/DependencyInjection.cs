@@ -7,6 +7,7 @@ using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Inspection;
+using Domec.DPS.Runtime.Production;
 using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Realtime;
 using Domec.DPS.Runtime.Recipes;
@@ -66,7 +67,10 @@ public static class DependencyInjection
             provider.GetService<IDeviceIo>() is { } deviceIo
                 ? new DeviceIoSideEffectDispatcher(deviceIo)
                 : new UnavailableDeviceSideEffectDispatcher());
+        services.TryAddSingleton<IDeviceWriteChannel>(provider =>
+            new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));
         services.AddSingleton<InspectionOrchestrationWorker>();
+        services.AddSingleton<PalletizerOrchestrationWorker>();
         services.AddSingleton<ISideEffectResultObserver>(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
         services.AddSingleton<IWeightJudgmentPolicyProvider, ConfiguredWeightJudgmentPolicyProvider>();
         services.AddSingleton<IRoutingPolicyProvider, ConfiguredRoutingPolicyProvider>();
@@ -78,6 +82,18 @@ public static class DependencyInjection
         services.AddHostedService<CommandExecutionWorker>();
         services.AddHostedService<DeviceSideEffectDispatchWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());
+        services.AddHostedService(provider => provider.GetRequiredService<PalletizerOrchestrationWorker>());
+        services.AddSingleton<PalletStationMatrixSynchronizer>();
+        services.AddSingleton<IPalletStationMatrixSynchronizer>(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
+        services.AddHostedService(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
+        services.AddHostedService<PalletizerWatchdogService>();
+        services.AddSingleton<PalletizerAlarmParserService>();
+        services.AddSingleton<IPalletizerAlarmParserService>(provider => provider.GetRequiredService<PalletizerAlarmParserService>());
+        services.AddHostedService(provider => provider.GetRequiredService<PalletizerAlarmParserService>());
+        services.AddSingleton<PlcDialogCoordinator>();
+        services.AddSingleton<IPlcDialogCoordinator>(provider => provider.GetRequiredService<PlcDialogCoordinator>());
+        services.AddHostedService(provider => provider.GetRequiredService<PlcDialogCoordinator>());
+        services.AddSingleton<ForkliftOfflineSafetyService>();
         services.AddHostedService<StartupReconcileWorker>();
         services.AddSingleton<RealtimeDeliveryHealthState>();
         services.AddSingleton<IRealtimeDeliveryHealthReader>(
@@ -161,6 +177,15 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, ControlLeaseReleaseCommandExecutor>();
         services.AddSingleton<ICommandExecutor, ControlLeaseForceTakeoverCommandExecutor>();
         services.AddSingleton<ICommandExecutor, RemoteControlSetEnabledCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, CalibrationSaveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceStartJogCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceStopJogCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceSetSuctionCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceManualPositionCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceHomeCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceParkCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceCalibrateCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceAcknowledgePlcDialogCommandExecutor>();
         return services;
     }
 }

@@ -63,6 +63,12 @@ import type {
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
+import type {
+  CalibrationSnapshotResponse,
+  CalibrationSavePayload,
+  PalletStationCalibrationResponse,
+  PickPointCalibrationResponse,
+} from '@/contracts/calibration'
 import { setDictQueryPort } from '@/stores/dict.store'
 import { setDeviceHealthQueryPort } from '@/stores/device-health.store'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
@@ -85,6 +91,9 @@ const permissions = [
   PERMISSIONS.batchRead,
   PERMISSIONS.deviceRead,
   PERMISSIONS.deviceDebug,
+  PERMISSIONS.deviceControl,
+  PERMISSIONS.calibrationRead,
+  PERMISSIONS.calibrationEdit,
   PERMISSIONS.alarmRead,
   PERMISSIONS.traceRead,
   PERMISSIONS.reportRead,
@@ -92,6 +101,53 @@ const permissions = [
   PERMISSIONS.systemRead,
   PERMISSIONS.systemConfigure,
   PERMISSIONS.capabilityActivate,
+]
+
+const simulatedStations: PalletStationCalibrationResponse[] = Array.from({ length: 20 }, (_, index) => {
+  const isAreaA = index < 10
+  const area = isAreaA ? 'A' : 'B'
+  const num = (index % 10) + 1
+  const stationId = `${area}1${String(num).padStart(2, '0')}`
+  const x = isAreaA ? 1000 + num * 150 : 2500 + num * 150
+  const y = isAreaA ? 800 : -800
+  return {
+    stationId,
+    area,
+    stationIndex: 100 + num,
+    originX: x,
+    originY: y,
+    originZ: 0,
+    originR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: `${area}区${stationId}工位标定基准`,
+  }
+})
+
+const simulatedPickPoints: PickPointCalibrationResponse[] = [
+  {
+    area: 'A',
+    pickX: 500,
+    pickY: 1200,
+    pickZ: 300,
+    pickR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: 'A区进料输送线抓取点基准',
+  },
+  {
+    area: 'B',
+    pickX: 500,
+    pickY: -1200,
+    pickZ: 300,
+    pickR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: 'B区进料输送线抓取点基准',
+  },
 ]
 
 const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
@@ -3185,6 +3241,14 @@ class SimulatorQuery implements QueryPort {
       ],
     })
   }
+
+  calibrationOverview(): Promise<CalibrationSnapshotResponse> {
+    return Promise.resolve({
+      stations: [...simulatedStations],
+      pickPoints: [...simulatedPickPoints],
+      timestamp,
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -3260,6 +3324,8 @@ class SimulatorCommands implements CommandPort {
         )
       if (commandType === 'Capability.Activate')
         this.activateCapability(request.payload as CapabilityActivatePayload, request.expectedVersion)
+      if (commandType === 'Calibration.Save')
+        this.applyCalibration(request.payload as CalibrationSavePayload, request.expectedVersion)
       status.state = 'Completed'
       status.version += 1
       status.updatedAt = timestamp
@@ -3275,6 +3341,34 @@ class SimulatorCommands implements CommandPort {
     const status = this.statuses.get(commandId)
     if (!status) return Promise.reject(new Error(`Unknown command ${commandId}`))
     return Promise.resolve(status)
+  }
+
+  private applyCalibration(payload: CalibrationSavePayload, expectedVersion: number | undefined): void {
+    if (payload.targetType === 'Station') {
+      const station = simulatedStations.find((s) => s.stationId === payload.targetId)
+      if (!station) return
+      if (expectedVersion !== undefined && station.version !== expectedVersion) return
+      station.originX = payload.x
+      station.originY = payload.y
+      station.originZ = payload.z
+      station.originR = payload.r
+      station.version += 1
+      station.updatedAt = timestamp
+      station.updatedBy = '操作员'
+      if (payload.notes !== undefined) station.notes = payload.notes
+    } else {
+      const pickPoint = simulatedPickPoints.find((p) => p.area === payload.targetId)
+      if (!pickPoint) return
+      if (expectedVersion !== undefined && pickPoint.version !== expectedVersion) return
+      pickPoint.pickX = payload.x
+      pickPoint.pickY = payload.y
+      pickPoint.pickZ = payload.z
+      pickPoint.pickR = payload.r
+      pickPoint.version += 1
+      pickPoint.updatedAt = timestamp
+      pickPoint.updatedBy = '操作员'
+      if (payload.notes !== undefined) pickPoint.notes = payload.notes
+    }
   }
 
   private applyMaterial(payload: MaterialSavePayload, expectedVersion: number | undefined): void {

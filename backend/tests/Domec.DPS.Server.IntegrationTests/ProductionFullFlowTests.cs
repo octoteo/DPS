@@ -446,8 +446,8 @@ internal sealed class ScriptedDeviceSideEffectDispatcher(bool unprovableTaskWrit
     {
         cancellationToken.ThrowIfCancellationRequested();
         var unprovable = unprovableTaskWrites &&
-            (string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal) ||
-             string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePlaceTask", StringComparison.Ordinal));
+            (string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal) || string.Equals(dispatch.OperationKey, "PalletizerRobot.V1:Operation.WritePickTask", StringComparison.Ordinal) ||
+             string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePlaceTask", StringComparison.Ordinal) || string.Equals(dispatch.OperationKey, "PalletizerRobot.V1:Operation.WritePlaceTask", StringComparison.Ordinal));
         return ValueTask.FromResult(new SideEffectDispatchResult(
             Guid.NewGuid(),
             dispatch.DispatchId,

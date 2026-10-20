@@ -36,6 +36,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
             ControlLeaseNotification controlLease => ControlLeaseEnvelope(controlLease),
             SystemDictUpdatedNotification dict => DictEnvelope(dict),
+            PlcDialogNotification dialog => PlcDialogEnvelope(dialog),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -161,5 +162,19 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.TypeInstanceId,
             notification.Version,
             notification.Action,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<PlcDialogChanged> PlcDialogEnvelope(PlcDialogNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new PlcDialogChanged(
+            notification.Area,
+            notification.DialogCode,
+            notification.DialogType,
+            notification.DialogMessage,
+            notification.IsRequested,
             notification.OccurredAt));
 }

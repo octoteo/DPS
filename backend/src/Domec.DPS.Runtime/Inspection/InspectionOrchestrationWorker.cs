@@ -89,9 +89,12 @@ internal sealed class InspectionOrchestrationWorker(
         {
             return;
         }
-        if (result.Outcome == SideEffectOutcome.DispatchedButUnknown &&
-            (string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal) ||
-             string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePlaceTask", StringComparison.Ordinal)))
+        var isPickTask = string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal) ||
+                         string.Equals(dispatch.OperationKey, "PalletizerRobot.V1:Operation.WritePickTask", StringComparison.Ordinal);
+        var isPlaceTask = string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePlaceTask", StringComparison.Ordinal) ||
+                          string.Equals(dispatch.OperationKey, "PalletizerRobot.V1:Operation.WritePlaceTask", StringComparison.Ordinal);
+
+        if (result.Outcome == SideEffectOutcome.DispatchedButUnknown && (isPickTask || isPlaceTask))
         {
             // PLZ-008：任务写 PLC 不可证明 → 任务标记 Unknown，等待 R8 对账，不自动重发。
             var unknownPayload = JsonSerializer.Deserialize<RobotTaskPayload>(dispatch.PayloadJson, JsonOptions);
@@ -99,7 +102,7 @@ internal sealed class InspectionOrchestrationWorker(
             if (unknownPayload is { TaskId: not null } && inspectionRepository is not null &&
                 await inspectionRepository.MarkRobotTaskUnknownAsync(
                     unknownPayload.TaskId.Value,
-                    string.Equals(dispatch.OperationKey, "PlcHandshake.V1:Operation.WritePickTask", StringComparison.Ordinal),
+                    isPickTask,
                     result.Detail ?? "dispatch outcome unknown",
                     new RuntimeEventCursor("inspection-direct-writes", 0, 0),
                     CancellationToken.None).ConfigureAwait(false))

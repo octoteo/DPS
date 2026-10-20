@@ -33,7 +33,7 @@ public sealed class InProcOpcUaServer : IAsyncLifetime
         PkiRoot = Path.Combine(Path.GetTempPath(), $"dps-opcua-server-{Guid.NewGuid():N}");
     }
 
-    public int Port { get; }
+    public int Port { get; private set; }
 
     public string PkiRoot { get; }
 
@@ -94,6 +94,42 @@ public sealed class InProcOpcUaServer : IAsyncLifetime
 
     private ApplicationInstance? _instance;
     private async Task StartAsync(CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            try
+            {
+                await StartCoreAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (attempt < 5 && IsSocketBindConflict(ex))
+            {
+                await StopAsync().ConfigureAwait(false);
+                Port = FindFreePort();
+                await Task.Delay(100 * attempt, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static bool IsSocketBindConflict(Exception ex)
+    {
+        for (var cur = ex; cur != null; cur = cur.InnerException)
+        {
+            if (cur is SocketException se && (se.SocketErrorCode == SocketError.AddressAlreadyInUse || se.SocketErrorCode == SocketError.AccessDenied))
+            {
+                return true;
+            }
+            if (cur.Message.Contains("Socket", StringComparison.OrdinalIgnoreCase) ||
+                cur.Message.Contains("bind", StringComparison.OrdinalIgnoreCase) ||
+                cur.Message.Contains("address", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private async Task StartCoreAsync(CancellationToken cancellationToken)
     {
         var configuration = new ApplicationConfiguration
         {

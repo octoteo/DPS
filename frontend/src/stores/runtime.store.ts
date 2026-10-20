@@ -17,6 +17,14 @@ interface RuntimeState {
   recoveryProjectionRevision: number
   controlLeaseProjectionRevision: number
   diagnosticsDrawerOpen: boolean
+  activePlcDialog: {
+    area: string
+    dialogCode: string
+    dialogType: string
+    dialogMessage: string
+    isRequested: boolean
+    changedAt: string
+  } | null
 }
 
 export const useRuntimeStore = defineStore('runtime', {
@@ -33,6 +41,7 @@ export const useRuntimeStore = defineStore('runtime', {
     recoveryProjectionRevision: 0,
     controlLeaseProjectionRevision: 0,
     diagnosticsDrawerOpen: false,
+    activePlcDialog: null,
   }),
   getters: {
     live: (state) => state.clientState === 'Live',
@@ -155,11 +164,22 @@ export const useRuntimeStore = defineStore('runtime', {
         this.controlLeaseProjectionRevision += 1
       } else if (envelope.type === 'SystemDictUpdated') {
         useDictStore().handleSystemDictUpdated(envelope.data)
+      } else if (envelope.type === 'PlcDialogChanged') {
+        if (envelope.data.isRequested) {
+          this.activePlcDialog = envelope.data
+        } else if (this.activePlcDialog?.area === envelope.data.area) {
+          this.activePlcDialog = null
+        }
       } else {
         this.palletProjectionRevision += 1
       }
       this.snapshot = next
       return true
+    },
+    dismissPlcDialog(area?: string): void {
+      if (!area || this.activePlcDialog?.area === area) {
+        this.activePlcDialog = null
+      }
     },
   },
 })

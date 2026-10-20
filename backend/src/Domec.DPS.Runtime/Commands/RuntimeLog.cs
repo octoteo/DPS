@@ -103,4 +103,32 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1020, LogLevel.Critical, "Device '{deviceId}' failed to recover candidate in CommitDecided phase: {reason}; operation gate remains suspended (fail-closed)")]
     public static partial void DeviceActivationRecoveryCandidateFailed(ILogger logger, string deviceId, string? reason);
+
+    [LoggerMessage(1021, LogLevel.Error, "PLC rejected task for {robotId}: {description} (code {errorCode}, replyCmd {replyCmd})")]
+    public static partial void PalletizerTaskRejected(ILogger logger, string robotId, string description, int errorCode, int replyCmd);
+
+    [LoggerMessage(1022, LogLevel.Error, "Echo mismatch for {robotId}: {reason}")]
+    public static partial void PalletizerEchoMismatch(ILogger logger, string robotId, string reason);
+
+    [LoggerMessage(1023, LogLevel.Information, "Echo verification passed for {robotId}, advancing to Executing")]
+    public static partial void PalletizerEchoPassed(ILogger logger, string robotId);
+
+    [LoggerMessage(1024, LogLevel.Information, "PLC reported TaskStatus {status} ({statusName}) for {robotId}")]
+    public static partial void PalletizerTaskStatusDone(ILogger logger, int status, string statusName, string robotId);
+
+    [LoggerMessage(1025, LogLevel.Warning, "PLC reported TaskStatus 30 (PickFailed) for {robotId}: {description}")]
+    public static partial void PalletizerTaskStatusFailed(ILogger logger, string robotId, string description);
+
+    [LoggerMessage(1026, LogLevel.Warning, "PLC alert on {robotId}: {description} (code {errorCode})")]
+    public static partial void PalletizerAlert(ILogger logger, string robotId, string description, int errorCode);
+
+    [LoggerMessage(1027, LogLevel.Warning, "PalletizerOrchestrationWorker observe error, retrying in 3 seconds")]
+    public static partial void PalletizerObserveError(ILogger logger, Exception exception);
+
+    [LoggerMessage(1028, LogLevel.Warning, "No submitted active task found for {robotId} upon ReplyRequest")]
+    public static partial void PalletizerNoActiveTask(ILogger logger, string robotId);
+
+    [LoggerMessage(1029, LogLevel.Debug, "Reset Request signal to false for {zone}")]
+    public static partial void PalletizerRequestReset(ILogger logger, string zone);
 }
+

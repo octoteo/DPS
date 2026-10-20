@@ -7,6 +7,8 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Production;
 using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Runtime.Commands;
@@ -91,7 +93,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IRoutingPolicyProvider routingPolicyProvider,
     IOptions<InspectionRuntimeOptions> runtimeOptions,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IPalletStationCalibrationRepository? calibrationRepository = null,
+    IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null,
+    ForkliftOfflineSafetyService? forkliftSafetyService = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -609,7 +614,27 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
         var expectedFlowVersion = flow.Version;
         flow.BeginPicking(UtcNow());
-        var task = PickTask.Create(Guid.NewGuid(), flow.Id, area.Value, robotId, intent.Seq, UtcNow());
+
+        var baseline = calibrationRepository != null
+            ? await calibrationRepository.GetPickBaselineAsync(area.Value, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        var pickCoord = baseline != null
+            ? baseline.Coordinates
+            : (area.Value == PalletRoute.Upper
+                ? new SpatialPoint4D(1200m, 300m, 850m, 0m)
+                : new SpatialPoint4D(1200m, -300m, 850m, 0m));
+
+        var suctionCups = flow.DecideSuctionCups();
+        var task = PickTask.Create(
+            Guid.NewGuid(),
+            flow.Id,
+            area.Value,
+            robotId,
+            intent.Seq,
+            pickCoord,
+            suctionCups,
+            UtcNow());
         var taskSeq = await inspectionRepository.TryCommitPickRequestAsync(task, flow, expectedFlowVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (taskSeq == 0)
         {
@@ -708,8 +733,29 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
+        var stationCalib = calibrationRepository != null
+            ? await calibrationRepository.GetByStationAsync(target.Value.Station.Id, cancellationToken).ConfigureAwait(false)
+            : null;
+        var origin = stationCalib?.Origin ?? new StationOrigin(0m, 0m, 0m, 0m);
+        var kinematics = PalletKinematics.CalculatePlacement(origin, target.Value.Position, PalletKinematics.DefaultSafeDeltaZ);
+        var suctionCups = task.SuctionCups;
+        var totalLayers = flow.Recipe?.LayerCount ?? 0;
+        var totalBoxes = flow.Recipe?.TotalBoxes ?? 0;
+
         var placeTask = PlaceTask.Create(
-            Guid.NewGuid(), flow.Id, area.Value, robotId, target.Value.Station.Id, target.Value.Position, UtcNow());
+            Guid.NewGuid(),
+            flow.Id,
+            area.Value,
+            robotId,
+            target.Value.Station.Id,
+            target.Value.Position,
+            kinematics.PrePlaceCoord,
+            kinematics.TargetCoord,
+            suctionCups,
+            UtcNow(),
+            target.Value.Station.Id,
+            totalLayers,
+            totalBoxes);
         var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
         var placeExpectedFlowVersion = heldFlow.Version;
         heldFlow.BeginPlacing(UtcNow());
@@ -808,12 +854,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             station, expectedStationVersion,
             flow, expectedFlowVersion,
             intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+
+        if (placed && stationMatrixSynchronizer is not null)
+        {
+            await stationMatrixSynchronizer.SyncStationDeltaAsync(task.PalletStationId, cancellationToken).ConfigureAwait(false);
+        }
+
         return placed ? CommandExecutionResult.Completed() : CommandExecutionResult.Completed();
     }
 
     /// <summary>
     /// 重规划（PLZ-005）：遍历 Active 工位当前周期，按固定区域层映射（Upper=Layer2/Lower=Layer1）
-    /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 工位天然被排除。
+    /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 及换托离线工位天然被排除。
     /// </summary>
     private async ValueTask<(PalletStation Station, PalletPositionSnapshot Position)?> SelectPlacementAsync(
         PalletRoute area, CancellationToken cancellationToken)
@@ -824,6 +876,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             .Where(item => item.State == PalletStationState.Active && item.CurrentCycle is not null)
             .OrderBy(item => item.Id, StringComparer.Ordinal))
         {
+            if (forkliftSafetyService is not null && PalletStationIndexMap.TryGetIndex(station.Id, out _) && !forkliftSafetyService.CanRobotEnterStation(station.Id))
+            {
+                continue;
+            }
             var cycle = station.CurrentCycle!;
             var position = cycle.Recipe.Positions
                 .Where(item => item.LayerNumber == layerNumber)
@@ -844,13 +900,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         command,
         "Inspection.PickTaskWriteback",
         PlcDeviceId,
-        "PlcHandshake.V1:Operation.WritePickTask",
+        "PalletizerRobot.V1:Operation.WritePickTask",
         JsonSerializer.Serialize(new
         {
             taskId = task.Id,
             taskSeq,
             barcode = task.Barcode,
             area = task.Area.ToString(),
+            pickCoordX = task.PickCoordX,
+            pickCoordY = task.PickCoordY,
+            pickCoordZ = task.PickCoordZ,
+            pickCoordR = task.PickCoordR,
+            suctionCups = task.SuctionCups,
         }, JsonOptions));
 
     private ProductionSideEffectPlan WritePlaceTaskPlan(
@@ -860,15 +921,29 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         command,
         "Inspection.PlaceTaskWriteback",
         PlcDeviceId,
-        "PlcHandshake.V1:Operation.WritePlaceTask",
+        "PalletizerRobot.V1:Operation.WritePlaceTask",
         JsonSerializer.Serialize(new
         {
             taskId = task.Id,
             taskSeq,
             barcode = task.Barcode,
             stationId = task.PalletStationId,
+            palletCode = task.PalletCode ?? task.PalletStationId,
             placementId = task.PlacementId,
             route = task.Area.ToString(),
+            prePlaceCoordX = task.PrePlaceCoordX,
+            prePlaceCoordY = task.PrePlaceCoordY,
+            prePlaceCoordZ = task.PrePlaceCoordZ,
+            prePlaceCoordR = task.PrePlaceCoordR,
+            targetCoordX = task.TargetCoordX,
+            targetCoordY = task.TargetCoordY,
+            targetCoordZ = task.TargetCoordZ,
+            targetCoordR = task.TargetCoordR,
+            targetLayer = task.TargetLayer,
+            targetBox = task.TargetBox,
+            totalLayers = task.TotalLayers,
+            totalBoxes = task.TotalBoxes,
+            suctionCups = task.SuctionCups,
         }, JsonOptions));
 
     private async ValueTask<CommandExecutionResult> RejectPickRequestAsync(

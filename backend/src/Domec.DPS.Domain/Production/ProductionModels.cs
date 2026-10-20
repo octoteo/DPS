@@ -105,7 +105,10 @@ public sealed record RecipeProductionSnapshot(
     decimal? NominalPackedUnitWeightKg,
     string ContentHash,
     string RuleSetVersion,
-    IReadOnlyList<PalletPositionSnapshot> Positions)
+    IReadOnlyList<PalletPositionSnapshot> Positions,
+    decimal PackagingMaterialLengthMm = 0m,
+    decimal PackagingMaterialWidthMm = 0m,
+    decimal PackagingMaterialHeightMm = 0m)
 {
     public static RecipeProductionSnapshot Capture(RecipeVersion recipe)
     {
@@ -159,7 +162,10 @@ public sealed record RecipeProductionSnapshot(
                 position.YMm,
                 position.ZMm,
                 position.Rotation,
-                position.LabelFace)).ToArray());
+                position.LabelFace)).ToArray(),
+            dependencies.PackagingMaterial.LengthMm,
+            dependencies.PackagingMaterial.WidthMm,
+            dependencies.PackagingMaterial.HeightMm);
     }
 }
 

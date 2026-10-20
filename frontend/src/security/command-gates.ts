@@ -244,38 +244,92 @@ const COMMAND_POLICY_DEFINITIONS = {
     MANUAL_ENGINEERING_STATES,
     { requiresReason: true, requiresOperationalReady: false },
   ),
-  'Device.StartJog': highRisk(PERMISSIONS.deviceControl, ['Manual'], MANUAL_ENGINEERING_STATES, {
+  'Device.StartJog': command(
+    PERMISSIONS.deviceControl,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresGoodFreshDeviceEvidence: true,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Device.StopJog': command(PERMISSIONS.deviceControl, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresLiveProjection: false,
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
+  'Device.Home': command(PERMISSIONS.deviceControl, 'High', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
     requiresGoodFreshDeviceEvidence: true,
     requiresTargetStateEvidence: true,
   }),
-  'Device.StopJog': command(
+  'Device.Park': command(PERMISSIONS.deviceControl, 'High', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
+    requiresGoodFreshDeviceEvidence: true,
+    requiresTargetStateEvidence: true,
+  }),
+  'Device.SetSuction': command(
     PERMISSIONS.deviceControl,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresGoodFreshDeviceEvidence: true,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Device.ManualPosition': command(
+    PERMISSIONS.deviceControl,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresGoodFreshDeviceEvidence: true,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Device.Calibrate': command(
+    PERMISSIONS.calibrationEdit,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Device.AcknowledgePlcDialog': command(
+    PERMISSIONS.alarmAcknowledge,
     'Standard',
-    'PlannedDisabled',
+    'Active',
     ALL_MODES,
     ALL_RUNTIME_STATES,
     {
-      requiresLiveProjection: false,
+      requiresReason: false,
+      requiresExpectedVersion: false,
       requiresOperationalReady: false,
+      requiresGoodFreshDeviceEvidence: false,
       requiresTargetStateEvidence: false,
     },
   ),
-  'Device.Home': highRisk(PERMISSIONS.deviceControl, ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresGoodFreshDeviceEvidence: true,
-    requiresTargetStateEvidence: true,
-  }),
-  'Device.Park': highRisk(PERMISSIONS.deviceControl, ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresGoodFreshDeviceEvidence: true,
-    requiresTargetStateEvidence: true,
-  }),
   'Device.ControlledWrite': highRisk(PERMISSIONS.deviceControl, ['Manual'], MANUAL_ENGINEERING_STATES, {
     requiresGoodFreshDeviceEvidence: true,
     requiresTargetStateEvidence: true,
   }),
-  'Calibration.Save': highRisk(PERMISSIONS.calibrationEdit, ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: true,
-  }),
+  'Calibration.Save': command(
+    PERMISSIONS.calibrationEdit,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
   'Alarm.Acknowledge': command(
     PERMISSIONS.alarmAcknowledge,
     'Standard',

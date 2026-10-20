@@ -174,6 +174,13 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictTypeSaveGateE
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictTypeDeleteGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictDataSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DictDataDeleteGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CalibrationSaveGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceStartJogGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceHomeGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceParkGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceSetSuctionGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceManualPositionGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceCalibrateGateEvidenceProvider>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -305,6 +312,7 @@ app.MapProductionEndpoints();
 app.MapTraceSystemEndpoints();
 app.MapSystemConfigEndpoints();
 app.MapDictEndpoints();
+app.MapCalibrationEndpoints();
 app.MapDpsHealthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/dps", options =>
     {

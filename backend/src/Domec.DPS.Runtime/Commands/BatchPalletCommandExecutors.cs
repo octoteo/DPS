@@ -6,6 +6,8 @@ using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Production;
 
 namespace Domec.DPS.Runtime.Commands;
 
@@ -150,7 +152,8 @@ internal sealed class PalletStartCycleCommandExecutor(
     IProductionRepository productionRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : BatchPalletCommandExecutorBase(
+    TimeProvider timeProvider,
+    IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null) : BatchPalletCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.PalletStartCycle;
@@ -184,6 +187,12 @@ internal sealed class PalletStartCycleCommandExecutor(
             station.StartCycle(Guid.NewGuid(), recipe, batch, command.ActorUserId, TimeProvider.GetUtcNow(), expected);
             await ProductionRepository.StartPalletCycleAsync(station, expected, NextCursor(), cancellationToken)
                 .ConfigureAwait(false);
+
+            if (stationMatrixSynchronizer is not null)
+            {
+                await stationMatrixSynchronizer.SyncStationDeltaAsync(station.Id, cancellationToken).ConfigureAwait(false);
+            }
+
             return CommandExecutionResult.Completed();
         }
         catch (Exception exception) when (exception is JsonException or DomainRuleException)
@@ -197,7 +206,9 @@ internal sealed class PalletRequestClearCommandExecutor(
     IProductionRepository productionRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : BatchPalletCommandExecutorBase(
+    TimeProvider timeProvider,
+    IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null,
+    ForkliftOfflineSafetyService? forkliftSafetyService = null) : BatchPalletCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.PalletRequestClear;
@@ -220,6 +231,16 @@ internal sealed class PalletRequestClearCommandExecutor(
                 expected);
             await ProductionRepository.UpdatePalletStationAsync(station, expected, NextCursor(), cancellationToken)
                 .ConfigureAwait(false);
+
+            if (PalletStationIndexMap.TryGetIndex(station.Id, out _))
+            {
+                forkliftSafetyService?.RequestOffline(station.Id, command.Reason);
+                if (stationMatrixSynchronizer is not null)
+                {
+                    await stationMatrixSynchronizer.UpdateStationStatusAsync(station.Id, false, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             return CommandExecutionResult.Completed();
         }
         catch (Exception exception) when (exception is JsonException or DomainRuleException)
@@ -233,7 +254,9 @@ internal sealed class PalletConfirmClearedCommandExecutor(
     IProductionRepository productionRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : BatchPalletCommandExecutorBase(
+    TimeProvider timeProvider,
+    IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null,
+    ForkliftOfflineSafetyService? forkliftSafetyService = null) : BatchPalletCommandExecutorBase(
         productionRepository, recipeRepository, versionClock, timeProvider), ISingleWriterCommandExecutor
 {
     public string CommandType => CommandTypes.PalletConfirmCleared;
@@ -257,6 +280,16 @@ internal sealed class PalletConfirmClearedCommandExecutor(
                 expected);
             await ProductionRepository.UpdatePalletStationAsync(station, expected, NextCursor(), cancellationToken)
                 .ConfigureAwait(false);
+
+            if (PalletStationIndexMap.TryGetIndex(station.Id, out _))
+            {
+                if (stationMatrixSynchronizer is not null)
+                {
+                    await stationMatrixSynchronizer.ResetStationCountersAsync(station.Id, cancellationToken).ConfigureAwait(false);
+                }
+                forkliftSafetyService?.ResetStationLifecycle(station.Id, ForkliftStationLifecycleState.InService);
+            }
+
             return CommandExecutionResult.Completed();
         }
         catch (Exception exception) when (exception is JsonException or DomainRuleException)

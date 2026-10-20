@@ -23,17 +23,31 @@ public sealed class PickTask
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? FinishedAt { get; private set; }
 
+    public decimal PickCoordX { get; private set; }
+    public decimal PickCoordY { get; private set; }
+    public decimal PickCoordZ { get; private set; }
+    public decimal PickCoordR { get; private set; }
+    public int SuctionCups { get; private set; } = 1;
+
+    public SpatialPoint4D PickCoord => new(PickCoordX, PickCoordY, PickCoordZ, PickCoordR);
+
     public static PickTask Create(
         Guid id,
         string barcode,
         PalletRoute area,
         string robotId,
         long pickReqSeq,
+        SpatialPoint4D pickCoord,
+        int suctionCups,
         DateTimeOffset now)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(robotId))
         {
             throw new DomainRuleException("InvalidRobotTaskIdentity", "PickTask requires a Barcode and a RobotId.");
+        }
+        if (suctionCups is < 1 or > 3)
+        {
+            throw new DomainRuleException("InvalidSuctionCups", $"SuctionCups must be between 1 and 3, got {suctionCups}.");
         }
         return new PickTask
         {
@@ -42,12 +56,26 @@ public sealed class PickTask
             Area = area,
             RobotId = robotId.Trim(),
             PickReqSeq = pickReqSeq,
+            PickCoordX = pickCoord.X,
+            PickCoordY = pickCoord.Y,
+            PickCoordZ = pickCoord.Z,
+            PickCoordR = pickCoord.R,
+            SuctionCups = suctionCups,
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
     }
+
+    public static PickTask Create(
+        Guid id,
+        string barcode,
+        PalletRoute area,
+        string robotId,
+        long pickReqSeq,
+        DateTimeOffset now) =>
+        Create(id, barcode, area, robotId, pickReqSeq, SpatialPoint4D.Zero, 1, now);
 
     /// <summary>任务写 PLC 时分配提交序号并进入 Submitted。</summary>
     public void MarkSubmitted(long taskSeq, DateTimeOffset now)
@@ -128,7 +156,27 @@ public sealed class PickTask
         string? failureDetail,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? finishedAt) => new()
+        DateTimeOffset? finishedAt) =>
+        Rehydrate(id, barcode, area, robotId, pickReqSeq, taskSeq, status, version, failureDetail, createdAt, updatedAt, finishedAt, 0m, 0m, 0m, 0m, 1);
+
+    public static PickTask Rehydrate(
+        Guid id,
+        string barcode,
+        PalletRoute area,
+        string robotId,
+        long pickReqSeq,
+        long taskSeq,
+        RobotTaskStatus status,
+        long version,
+        string? failureDetail,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt,
+        DateTimeOffset? finishedAt,
+        decimal pickCoordX,
+        decimal pickCoordY,
+        decimal pickCoordZ,
+        decimal pickCoordR,
+        int suctionCups) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -142,6 +190,11 @@ public sealed class PickTask
         CreatedAt = createdAt,
         UpdatedAt = updatedAt,
         FinishedAt = finishedAt,
+        PickCoordX = pickCoordX,
+        PickCoordY = pickCoordY,
+        PickCoordZ = pickCoordZ,
+        PickCoordR = pickCoordR,
+        SuctionCups = suctionCups,
     };
 }
 
@@ -169,6 +222,28 @@ public sealed class PlaceTask
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? FinishedAt { get; private set; }
 
+    public decimal PrePlaceCoordX { get; private set; }
+    public decimal PrePlaceCoordY { get; private set; }
+    public decimal PrePlaceCoordZ { get; private set; }
+    public decimal PrePlaceCoordR { get; private set; }
+
+    public decimal TargetCoordX { get; private set; }
+    public decimal TargetCoordY { get; private set; }
+    public decimal TargetCoordZ { get; private set; }
+    public decimal TargetCoordR { get; private set; }
+
+    public int SuctionCups { get; private set; } = 1;
+    public string? PalletCode { get; private set; }
+    public int TotalLayers { get; private set; }
+    public int TotalBoxes { get; private set; }
+    public int LayerSequence { get; private set; }
+
+    public int TargetLayer => LayerNumber;
+    public int TargetBox => LayerSequence > 0 ? LayerSequence : GlobalSequence;
+
+    public SpatialPoint4D PrePlaceCoord => new(PrePlaceCoordX, PrePlaceCoordY, PrePlaceCoordZ, PrePlaceCoordR);
+    public SpatialPoint4D TargetCoord => new(TargetCoordX, TargetCoordY, TargetCoordZ, TargetCoordR);
+
     public static PlaceTask Create(
         Guid id,
         string barcode,
@@ -176,7 +251,13 @@ public sealed class PlaceTask
         string robotId,
         string palletStationId,
         PalletPositionSnapshot position,
-        DateTimeOffset now)
+        SpatialPoint4D prePlaceCoord,
+        SpatialPoint4D targetCoord,
+        int suctionCups,
+        DateTimeOffset now,
+        string? palletCode = null,
+        int totalLayers = 0,
+        int totalBoxes = 0)
     {
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(palletStationId))
         {
@@ -189,6 +270,11 @@ public sealed class PlaceTask
                 "RobotDomainViolation",
                 $"Robot for {area} may only place Layer {expectedLayer}; got Layer {position.LayerNumber}.");
         }
+        if (suctionCups is < 1 or > 3)
+        {
+            throw new DomainRuleException("InvalidSuctionCups", $"SuctionCups must be between 1 and 3, got {suctionCups}.");
+        }
+
         return new PlaceTask
         {
             Id = id,
@@ -198,13 +284,36 @@ public sealed class PlaceTask
             PalletStationId = palletStationId.Trim(),
             GlobalSequence = position.GlobalSequence,
             LayerNumber = position.LayerNumber,
+            LayerSequence = position.LayerSequence,
             PlacementId = position.PlacementId,
+            PrePlaceCoordX = prePlaceCoord.X,
+            PrePlaceCoordY = prePlaceCoord.Y,
+            PrePlaceCoordZ = prePlaceCoord.Z,
+            PrePlaceCoordR = prePlaceCoord.R,
+            TargetCoordX = targetCoord.X,
+            TargetCoordY = targetCoord.Y,
+            TargetCoordZ = targetCoord.Z,
+            TargetCoordR = targetCoord.R,
+            SuctionCups = suctionCups,
+            PalletCode = palletCode?.Trim(),
+            TotalLayers = totalLayers,
+            TotalBoxes = totalBoxes,
             Status = RobotTaskStatus.Planned,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
     }
+
+    public static PlaceTask Create(
+        Guid id,
+        string barcode,
+        PalletRoute area,
+        string robotId,
+        string palletStationId,
+        PalletPositionSnapshot position,
+        DateTimeOffset now) =>
+        Create(id, barcode, area, robotId, palletStationId, position, SpatialPoint4D.Zero, SpatialPoint4D.Zero, 1, now);
 
     public void MarkSubmitted(long taskSeq, DateTimeOffset now)
     {
@@ -285,7 +394,40 @@ public sealed class PlaceTask
         string? failureDetail,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? finishedAt) => new()
+        DateTimeOffset? finishedAt) =>
+        Rehydrate(
+            id, barcode, area, robotId, palletStationId, globalSequence, layerNumber, placementId,
+            taskSeq, status, version, failureDetail, createdAt, updatedAt, finishedAt,
+            0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 1, null, 0, 0);
+
+    public static PlaceTask Rehydrate(
+        Guid id,
+        string barcode,
+        PalletRoute area,
+        string robotId,
+        string palletStationId,
+        int globalSequence,
+        int layerNumber,
+        Guid placementId,
+        long taskSeq,
+        RobotTaskStatus status,
+        long version,
+        string? failureDetail,
+        DateTimeOffset createdAt,
+        DateTimeOffset updatedAt,
+        DateTimeOffset? finishedAt,
+        decimal prePlaceCoordX,
+        decimal prePlaceCoordY,
+        decimal prePlaceCoordZ,
+        decimal prePlaceCoordR,
+        decimal targetCoordX,
+        decimal targetCoordY,
+        decimal targetCoordZ,
+        decimal targetCoordR,
+        int suctionCups,
+        string? palletCode,
+        int totalLayers,
+        int totalBoxes) => new()
     {
         Id = id,
         Barcode = barcode,
@@ -302,5 +444,17 @@ public sealed class PlaceTask
         CreatedAt = createdAt,
         UpdatedAt = updatedAt,
         FinishedAt = finishedAt,
+        PrePlaceCoordX = prePlaceCoordX,
+        PrePlaceCoordY = prePlaceCoordY,
+        PrePlaceCoordZ = prePlaceCoordZ,
+        PrePlaceCoordR = prePlaceCoordR,
+        TargetCoordX = targetCoordX,
+        TargetCoordY = targetCoordY,
+        TargetCoordZ = targetCoordZ,
+        TargetCoordR = targetCoordR,
+        SuctionCups = suctionCups,
+        PalletCode = palletCode,
+        TotalLayers = totalLayers,
+        TotalBoxes = totalBoxes,
     };
 }
