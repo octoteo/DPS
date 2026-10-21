@@ -538,14 +538,17 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 工业 LCD 实时坐标显示屏 */
+/* 工业 LCD 实时坐标显示屏（浅色/深色双主题自适应） */
 .lcd-display-frame {
-  background: #151b26;
-  border: 2px solid #232d3d;
-  border-radius: 6px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: var(--dps-radius, 4px);
   padding: 10px 14px;
   box-sizing: border-box;
-  box-shadow: inset 0 2px 8px rgb(0 0 0 / 60%);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 8%);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
 .lcd-screen {
@@ -556,8 +559,8 @@ onBeforeUnmount(() => {
 
 .lcd-label {
   font-size: 10px;
-  font-weight: 600;
-  color: #64748b;
+  font-weight: 700;
+  color: var(--dps-muted);
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -572,15 +575,19 @@ onBeforeUnmount(() => {
 .lcd-number {
   font-size: 26px;
   font-weight: 800;
-  color: #00d2ff;
+  color: var(--dps-info);
   letter-spacing: 0.04em;
-  text-shadow: 0 0 10px rgb(0 210 255 / 40%);
+  font-family: var(--dps-font-mono);
+}
+
+html[data-theme='dark'] .lcd-number {
+  text-shadow: 0 0 8px color-mix(in srgb, var(--dps-info) 45%, transparent);
 }
 
 .lcd-unit {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  color: #94a3b8;
+  color: var(--dps-muted);
   font-family: var(--dps-font-mono);
 }
 
@@ -624,11 +631,11 @@ onBeforeUnmount(() => {
   width: 8px;
   height: 14px;
   background: var(--dps-primary);
-  border: 1px solid #fff;
+  border: 1px solid var(--dps-surface);
   border-radius: 2px;
   transform: translateX(-50%);
   z-index: 2;
-  box-shadow: 0 0 4px rgb(0 0 0 / 40%);
+  box-shadow: 0 0 4px rgb(0 0 0 / 25%);
 }
 
 .cursor-needle--alarm {

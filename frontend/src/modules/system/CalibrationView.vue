@@ -850,22 +850,28 @@ onMounted(() => {
   align-items: baseline;
   gap: 6px;
   padding: 4px 10px;
-  background: #151b26;
-  border: 1px solid #232d3d;
-  border-radius: 4px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  transition: all 120ms ease;
 }
 
 .coord-axis {
   font-size: 11px;
   font-weight: 700;
-  color: #64748b;
+  color: var(--dps-muted);
   font-family: var(--dps-font-mono);
 }
 
 .coord-val {
   font-size: 13px;
   font-weight: 750;
-  color: #00d2ff;
+  color: var(--dps-info);
+  font-family: var(--dps-font-mono);
+}
+
+html[data-theme='dark'] .coord-val {
+  text-shadow: 0 0 6px color-mix(in srgb, var(--dps-info) 40%, transparent);
 }
 
 /* 标定内容双栏网格 */
@@ -1161,7 +1167,7 @@ onMounted(() => {
   border-radius: 6px;
   width: 100%;
   max-width: 520px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 40%);
+  box-shadow: var(--dps-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1172,7 +1178,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  background: var(--dps-surface-2);
+  background: linear-gradient(var(--dps-surface), var(--dps-surface-2));
   border-bottom: 1px solid var(--dps-border);
 }
 

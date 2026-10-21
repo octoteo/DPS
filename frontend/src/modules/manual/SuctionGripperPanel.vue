@@ -357,14 +357,18 @@ const allActive = computed(() => cups.value.every((c) => c.isVacuumActive))
 }
 
 .gauge-box {
-  background: #111720;
-  border: 1px solid #1f2937;
-  border-radius: 4px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: var(--dps-radius, 4px);
   padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   box-sizing: border-box;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 8%);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
 .pressure-display {
@@ -376,17 +380,21 @@ const allActive = computed(() => cups.value.every((c) => c.isVacuumActive))
 .pressure-num {
   font-size: 20px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--dps-muted);
+  font-family: var(--dps-font-mono);
 }
 
 .pressure-num--vacuum {
-  color: #10b981;
-  text-shadow: 0 0 8px rgb(16 185 129 / 40%);
+  color: var(--dps-success);
+}
+
+html[data-theme='dark'] .pressure-num--vacuum {
+  text-shadow: 0 0 8px color-mix(in srgb, var(--dps-success) 45%, transparent);
 }
 
 .pressure-unit {
   font-size: 12px;
-  color: #64748b;
+  color: var(--dps-muted);
   font-family: var(--dps-font-mono);
 }
 
@@ -400,17 +408,20 @@ const allActive = computed(() => cups.value.every((c) => c.isVacuumActive))
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #334155;
+  background: var(--dps-border-strong);
+  border: 1px solid var(--dps-border);
 }
 
 .vacuum-led--active {
-  background: #10b981;
-  box-shadow: 0 0 8px #10b981;
+  background: var(--dps-success);
+  border-color: var(--dps-success);
+  box-shadow: 0 0 6px var(--dps-success);
 }
 
 .vacuum-led--blowing {
-  background: #f59e0b;
-  box-shadow: 0 0 8px #f59e0b;
+  background: var(--dps-warning);
+  border-color: var(--dps-warning);
+  box-shadow: 0 0 6px var(--dps-warning);
   animation: blink-blow 300ms infinite;
 }
 
@@ -427,7 +438,8 @@ const allActive = computed(() => cups.value.every((c) => c.isVacuumActive))
 
 .gauge-status-text {
   font-size: 11px;
-  color: #e2e8f0;
+  font-weight: 600;
+  color: var(--dps-text);
 }
 
 /* 46px 触控阶梯按钮 */
@@ -463,16 +475,17 @@ const allActive = computed(() => cups.value.every((c) => c.isVacuumActive))
 }
 
 .suction-btn--vacuum.suction-btn--active {
-  background: #065f46;
-  border-color: #10b981;
-  color: #a7f3d0;
-  box-shadow: 0 0 8px rgb(16 185 129 / 35%);
+  background: color-mix(in srgb, var(--dps-success) 16%, var(--dps-surface));
+  border-color: var(--dps-success);
+  color: var(--dps-success);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-success) 35%, transparent);
 }
 
 .suction-btn--blow.suction-btn--active {
-  background: #78350f;
-  border-color: #f59e0b;
-  color: #fde68a;
+  background: color-mix(in srgb, var(--dps-warning) 16%, var(--dps-surface));
+  border-color: var(--dps-warning);
+  color: var(--dps-warning);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-warning) 35%, transparent);
 }
 
 .mono {

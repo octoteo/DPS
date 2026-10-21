@@ -299,8 +299,8 @@ const modeText = computed(() => {
 }
 
 .btn-dot--active {
-  background: #a7f3d0;
-  box-shadow: 0 0 6px #10b981;
+  background: var(--dps-success);
+  box-shadow: 0 0 6px var(--dps-success);
 }
 
 .mono {

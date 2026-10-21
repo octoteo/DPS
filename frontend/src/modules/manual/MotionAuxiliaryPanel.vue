@@ -335,7 +335,8 @@ function handleHome(): void {
 .dps-input:focus {
   outline: none;
   border-color: var(--dps-primary);
-  background: #fff;
+  background: var(--dps-surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 25%, transparent);
 }
 
 .dps-input:disabled {

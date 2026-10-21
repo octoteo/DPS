@@ -453,8 +453,9 @@ function statusChinese(status: string): string {
 }
 
 .st-status-badge--offline {
-  background: #334155;
-  color: #94a3b8;
+  background: var(--dps-surface-3);
+  color: var(--dps-muted);
+  border: 1px solid var(--dps-border);
 }
 
 .st-indicators-row {
@@ -499,8 +500,8 @@ function statusChinese(status: string): string {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #334155;
-  border: 1px solid rgb(0 0 0 / 20%);
+  background: var(--dps-surface-3);
+  border: 1px solid var(--dps-border-strong);
 }
 
 .lamp--green.lamp--on {
@@ -519,8 +520,8 @@ function statusChinese(status: string): string {
 }
 
 .lamp--button.lamp--on {
-  background: #38bdf8;
-  box-shadow: 0 0 6px #38bdf8;
+  background: var(--dps-info);
+  box-shadow: 0 0 6px var(--dps-info);
 }
 
 .st-progress-box {
@@ -595,8 +596,9 @@ function statusChinese(status: string): string {
 }
 
 .st-action-btn--is-offline {
-  background: #334155;
-  color: #e2e8f0;
+  background: var(--dps-surface-3);
+  color: var(--dps-muted);
+  border-color: var(--dps-border);
 }
 
 /* 二次确认弹窗 */
@@ -618,7 +620,7 @@ function statusChinese(status: string): string {
   border-radius: 6px;
   width: 100%;
   max-width: 440px;
-  box-shadow: 0 10px 25px rgb(0 0 0 / 40%);
+  box-shadow: var(--dps-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -629,7 +631,7 @@ function statusChinese(status: string): string {
   align-items: center;
   gap: 8px;
   padding: 14px 16px;
-  background: color-mix(in srgb, var(--dps-danger) 10%, var(--dps-surface));
+  background: linear-gradient(var(--dps-surface), var(--dps-surface-2));
   border-bottom: 1px solid var(--dps-border);
 }
 
