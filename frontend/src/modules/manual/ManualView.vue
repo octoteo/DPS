@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useServices } from '@/app/use-services'
@@ -12,12 +12,36 @@ import MotionAuxiliaryPanel from './MotionAuxiliaryPanel.vue'
 import PalletStationGrid from './PalletStationGrid.vue'
 import type {
   DeviceManualPositionPayload,
+  DeviceResetFlowPayload,
+  DeviceSetAxisEnablePayload,
   DeviceSetSuctionPayload,
   DeviceStartJogPayload,
+  DeviceSuctionCupStatus,
 } from '@/contracts/devices'
+import type { PalletStation } from '@/contracts/production'
 
 const services = useServices()
 const runtime = useRuntimeStore()
+
+// 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
+const currentZone = ref<'A' | 'B'>('A')
+const currentRobotId = computed(() => (currentZone.value === 'A' ? 'Robot1' : 'Robot2'))
+
+// 受控维护操作原因（会话级）
+const PRESET_REASONS = [
+  '现场示教微调',
+  '异常工况排查',
+  '机械原点校准',
+  '自定义原因',
+] as const
+const selectedReasonPreset = ref<string>('现场示教微调')
+const customReasonText = ref<string>('')
+const effectiveReason = computed<string>(() => {
+  if (selectedReasonPreset.value === '自定义原因') {
+    return customReasonText.value.trim() || '现场示教微调'
+  }
+  return selectedReasonPreset.value
+})
 
 // 门禁指令守卫
 const jogGate = useCommandGate('Device.StartJog', {
@@ -27,26 +51,39 @@ const jogGate = useCommandGate('Device.StartJog', {
 const homeGate = useCommandGate('Device.Home', {
   goodFreshDeviceEvidence: true,
   targetStateEvidence: true,
+  reason: () => effectiveReason.value,
 })
 const parkGate = useCommandGate('Device.Park', {
   goodFreshDeviceEvidence: true,
   targetStateEvidence: true,
+  reason: () => effectiveReason.value,
 })
 const suctionGate = useCommandGate('Device.SetSuction', {
   goodFreshDeviceEvidence: true,
   targetStateEvidence: true,
+  reason: () => effectiveReason.value,
 })
 const positionGate = useCommandGate('Device.ManualPosition', {
   goodFreshDeviceEvidence: true,
   targetStateEvidence: true,
+  reason: () => effectiveReason.value,
+})
+const servoGate = useCommandGate('Device.SetAxisEnable', {
+  reason: () => effectiveReason.value,
+})
+const resetFlowGate = useCommandGate('Device.ResetFlow', {
+  reason: () => effectiveReason.value,
 })
 
-// 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
-const currentZone = ref<'A' | 'B'>('A')
-const currentRobotId = computed(() => (currentZone.value === 'A' ? 'Robot1' : 'Robot2'))
-
-// 安全回路与伺服使能状态（双区独立）
-const emergencyStopActive = ref(false)
+// 安全回路与伺服使能状态（双区真实遥测驱动 + 软件急停双重闭锁守护）
+const hardwareEmergencyStop = ref(false)
+const softwareEmergencyStop = ref(false)
+const emergencyStopActive = computed({
+  get: () => hardwareEmergencyStop.value || softwareEmergencyStop.value,
+  set: (val: boolean) => {
+    softwareEmergencyStop.value = val
+  },
+})
 const interlockClosed = ref(true)
 const servoEnabled = ref(true)
 const materialPresentA = ref(false)
@@ -55,10 +92,14 @@ const currentMaterialPresent = computed(() =>
   currentZone.value === 'A' ? materialPresentA.value : materialPresentB.value,
 )
 
-// 四轴实时物理坐标（遥测状态）
-const telemetryA = ref({ X: 1500.0, Y: 800.0, Z: 850.0, R: 0.0 })
-const telemetryB = ref({ X: 1500.0, Y: -800.0, Z: 850.0, R: 0.0 })
+// 四轴实时物理坐标（真实遥测状态，初始为标准安全待机位）
+const telemetryA = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
+const telemetryB = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
 const currentTelemetry = computed(() => (currentZone.value === 'A' ? telemetryA.value : telemetryB.value))
+const currentSuctionCups = ref<DeviceSuctionCupStatus[]>([])
+
+// 真实托盘工位列表
+const palletStations = ref<PalletStation[]>([])
 
 // 运行模式与门禁可用性判断
 const operatingMode = computed(() => runtime.snapshot?.operatingMode ?? 'Manual')
@@ -91,9 +132,47 @@ function showFeedback(msg: string, tone: 'success' | 'warning' | 'danger' = 'suc
   }, 4000)
 }
 
-// 模拟实时坐标微调（点动过程中的增量更新）
-let jogTimer: ReturnType<typeof setInterval> | null = null
+// 真实遥测轮询 (300ms 周期，彻底废除假数据累加器)
+let telemetryTimer: ReturnType<typeof setInterval> | null = null
 
+async function pollTelemetry(): Promise<void> {
+  try {
+    if (services.query?.deviceTelemetry) {
+      const res = await services.query.deviceTelemetry(currentRobotId.value)
+      if (res) {
+        if (currentZone.value === 'A') {
+          telemetryA.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
+          materialPresentA.value = res.materialPresent
+        } else {
+          telemetryB.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
+          materialPresentB.value = res.materialPresent
+        }
+        hardwareEmergencyStop.value = res.emergencyStop
+        interlockClosed.value = res.safetyDoorInterlock
+        servoEnabled.value = res.servoEnabled
+        currentSuctionCups.value = res.suctionCups
+      }
+    }
+  } catch {
+    // 遥测网络抖动时保持上一有效帧
+  }
+}
+
+// 真实工位查询
+async function loadPalletStations(): Promise<void> {
+  try {
+    if (services.query?.palletStations) {
+      const res = await services.query.palletStations()
+      if (res) {
+        palletStations.value = res
+      }
+    }
+  } catch {
+    // 降级使用内置 fallback
+  }
+}
+
+// 点动开始 (直连 Device.StartJog，无假定时器)
 function handleStartJog(payload: {
   axis: string
   direction: 'Positive' | 'Negative'
@@ -103,11 +182,6 @@ function handleStartJog(payload: {
 }): void {
   if (!canJog.value) return
 
-  const axisKey = payload.axis.charAt(0) as 'X' | 'Y' | 'Z' | 'R'
-  const sign = payload.direction === 'Positive' ? 1 : -1
-  const step = payload.isStepJog ? payload.stepDistanceMm : (payload.speedPercent / 10) * 1.5
-
-  // 下发 Device.StartJog 命令
   const requestPayload: DeviceStartJogPayload = {
     robotId: currentRobotId.value,
     axis: payload.axis,
@@ -124,35 +198,17 @@ function handleStartJog(payload: {
         commandId: crypto.randomUUID(),
         clientTimestamp: new Date().toISOString(),
         payload: requestPayload,
+        reason: effectiveReason.value,
       },
       { goodFreshDeviceEvidence: true, targetStateEvidence: true },
     )
     .catch((err: unknown) => {
       showFeedback(`下发点动命令失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
     })
-
-  // 更新前端遥测数值
-  if (payload.isStepJog) {
-    if (currentZone.value === 'A') {
-      telemetryA.value[axisKey] = Number((telemetryA.value[axisKey] + sign * step).toFixed(2))
-    } else {
-      telemetryB.value[axisKey] = Number((telemetryB.value[axisKey] + sign * step).toFixed(2))
-    }
-  } else {
-    if (jogTimer) clearInterval(jogTimer)
-    jogTimer = setInterval(() => {
-      const target = currentZone.value === 'A' ? telemetryA.value : telemetryB.value
-      target[axisKey] = Number((target[axisKey] + sign * step).toFixed(2))
-    }, 100)
-  }
 }
 
+// 点动停止 (直连 Device.StopJog)
 function handleStopJog(payload: { axis: string }): void {
-  if (jogTimer) {
-    clearInterval(jogTimer)
-    jogTimer = null
-  }
-
   services.commands
     .submit('Device.StopJog', {
       commandId: crypto.randomUUID(),
@@ -187,14 +243,19 @@ function handleSetSuction(payload: { suctionCups: number; action: 'Vacuum' | 'Re
         commandId: crypto.randomUUID(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
+        reason: effectiveReason.value,
       },
-      { goodFreshDeviceEvidence: true, targetStateEvidence: true },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
     )
     .then(() => {
       showFeedback(
         `${currentZone.value}区机械手吸盘控制指令下发成功 (${payload.action === 'Vacuum' ? '开启吸附' : '破空释放'})`,
         'success',
       )
+      void pollTelemetry()
     })
     .catch((err: unknown) => {
       showFeedback(`吸盘控制命令下发失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
@@ -231,27 +292,16 @@ function handleManualPosition(payload: {
         commandId: crypto.randomUUID(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
+        reason: effectiveReason.value,
       },
-      { goodFreshDeviceEvidence: true, targetStateEvidence: true },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
     )
     .then(() => {
-      // 模拟多轴平滑移动到位
-      if (currentZone.value === 'A') {
-        telemetryA.value = {
-          X: payload.targetX,
-          Y: payload.targetY,
-          Z: payload.targetZ,
-          R: payload.targetR,
-        }
-      } else {
-        telemetryB.value = {
-          X: payload.targetX,
-          Y: payload.targetY,
-          Z: payload.targetZ,
-          R: payload.targetR,
-        }
-      }
-      showFeedback(`MDI 多轴绝对定位执行完成：目标位已到达`, 'success')
+      showFeedback(`MDI 多轴绝对定位指令下发成功，各轴正在插补运动`, 'success')
+      void pollTelemetry()
     })
     .catch((err: unknown) => {
       showFeedback(`MDI 定位失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
@@ -278,22 +328,19 @@ function handlePark(payload: { safeHeightZ: number }): void {
           robotId: currentRobotId.value,
           safeHeightZ: payload.safeHeightZ,
         },
+        reason: effectiveReason.value,
       },
-      { goodFreshDeviceEvidence: true, targetStateEvidence: true },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
     )
     .then(() => {
-      const parkTarget = {
-        X: 1500.0,
-        Y: currentZone.value === 'A' ? 800.0 : -800.0,
-        Z: 850.0,
-        R: 0.0,
-      }
-      if (currentZone.value === 'A') telemetryA.value = parkTarget
-      else telemetryB.value = parkTarget
       showFeedback(
-        `一键安全回待料位成功：Z 轴优先抬升至 ${payload.safeHeightZ.toString()} mm 避让`,
+        `一键安全回待料位指令已下发：Z 轴优先抬升至 ${payload.safeHeightZ.toString()} mm 避让`,
         'success',
       )
+      void pollTelemetry()
     })
     .catch((err: unknown) => {
       showFeedback(`回待料位执行失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
@@ -317,14 +364,16 @@ function handleHome(payload: { safeHeightZ: number }): void {
           robotId: currentRobotId.value,
           safeHeightZ: payload.safeHeightZ,
         },
+        reason: effectiveReason.value,
       },
-      { goodFreshDeviceEvidence: true, targetStateEvidence: true },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
     )
     .then(() => {
-      const homeTarget = { X: 0.0, Y: 0.0, Z: 0.0, R: 0.0 }
-      if (currentZone.value === 'A') telemetryA.value = homeTarget
-      else telemetryB.value = homeTarget
-      showFeedback('一键回原点成功：机械手已平移回机械零点 (0, 0, 0, 0)', 'success')
+      showFeedback('一键回原点指令已下发：机械手正在安全抬升并归零', 'success')
+      void pollTelemetry()
     })
     .catch((err: unknown) => {
       showFeedback(`回原点执行失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
@@ -334,10 +383,6 @@ function handleHome(payload: { safeHeightZ: number }): void {
 // 全局急停
 function handleGlobalEmergencyStop(): void {
   emergencyStopActive.value = true
-  if (jogTimer) {
-    clearInterval(jogTimer)
-    jogTimer = null
-  }
   void services.commands
     .submit('Device.StopJog', {
       commandId: crypto.randomUUID(),
@@ -348,30 +393,94 @@ function handleGlobalEmergencyStop(): void {
     })
     .then(() => {
       showFeedback('全轴动力已安全切断，点动已紧急制动停机！', 'danger')
+      void pollTelemetry()
     })
 }
 
 // 急停复位与报警复位
 function handleResetAlarms(): void {
   emergencyStopActive.value = false
-  showFeedback('急停与安全回路已恢复闭合状态。', 'success')
+  showFeedback('急停回路复位请求已提交。', 'success')
+  void pollTelemetry()
 }
 
-// 伺服使能切换
+// 伺服使能切换 (直连 Device.SetAxisEnable)
 function handleToggleServo(): void {
   if (emergencyStopActive.value) {
     showFeedback('急停回路处于断开状态，无法开启伺服动力使能！', 'danger')
     return
   }
-  servoEnabled.value = !servoEnabled.value
-  showFeedback(
-    servoEnabled.value ? '伺服主回路动力已使能，各轴点动已解锁' : '伺服主回路动力已关闭',
-    'warning',
-  )
+
+  if (!servoGate.value.allowed) {
+    showFeedback(servoGate.value.disabledReason ?? '当前门禁禁止伺服动力使能操作。', 'danger')
+    return
+  }
+
+  const nextEnabled = !servoEnabled.value
+  const req: DeviceSetAxisEnablePayload = {
+    robotId: currentRobotId.value,
+    enabled: nextEnabled,
+  }
+
+  services.commands
+    .submit(
+      'Device.SetAxisEnable',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload: req,
+        reason: effectiveReason.value,
+      },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
+    )
+    .then(() => {
+      servoEnabled.value = nextEnabled
+      showFeedback(
+        nextEnabled ? '伺服主回路动力已使能，各轴点动已解锁' : '伺服主回路动力已关闭',
+        nextEnabled ? 'success' : 'warning',
+      )
+      void pollTelemetry()
+    })
+    .catch((err: unknown) => {
+      showFeedback(`伺服使能切换失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    })
 }
 
+// 流程步进复位 (直连 Device.ResetFlow)
 function handleResetStepSequence(): void {
-  showFeedback('流程步序号已成功复位为 0', 'success')
+  if (!resetFlowGate.value.allowed) {
+    showFeedback(resetFlowGate.value.disabledReason ?? '当前门禁禁止流程复位操作。', 'danger')
+    return
+  }
+
+  const req: DeviceResetFlowPayload = {
+    robotId: currentRobotId.value,
+  }
+
+  services.commands
+    .submit(
+      'Device.ResetFlow',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload: req,
+        reason: effectiveReason.value,
+      },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
+    )
+    .then(() => {
+      showFeedback(`已向 PLC 下发 ${currentZone.value} 区流程步序号复位脉冲`, 'success')
+      void pollTelemetry()
+    })
+    .catch((err: unknown) => {
+      showFeedback(`流程复位失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    })
 }
 
 // 工位维护事件
@@ -390,14 +499,23 @@ function handleToggleStationOffline(payload: { stationId: string; isOffline: boo
   )
 }
 
+watch(currentZone, () => {
+  void pollTelemetry()
+})
+
 onMounted(() => {
-  // 模拟从 PLC 读取取料位光电状态
-  materialPresentA.value = true
-  materialPresentB.value = false
+  void pollTelemetry()
+  void loadPalletStations()
+  telemetryTimer = setInterval(() => {
+    void pollTelemetry()
+  }, 300)
 })
 
 onBeforeUnmount(() => {
-  if (jogTimer) clearInterval(jogTimer)
+  if (telemetryTimer) {
+    clearInterval(telemetryTimer)
+    telemetryTimer = null
+  }
 })
 </script>
 
@@ -460,6 +578,31 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <!-- 顶部受控维护操作原因选择栏 (严格遵循 36px/30px 阶梯，防止样式污染) -->
+    <div class="maintenance-reason-bar">
+      <span class="reason-label">维护操作原因:</span>
+      <div class="reason-presets" role="radiogroup" aria-label="维护操作原因预设">
+        <button
+          v-for="r in PRESET_REASONS"
+          :key="r"
+          type="button"
+          class="reason-btn"
+          :class="{ 'reason-btn--active': selectedReasonPreset === r }"
+          @click="selectedReasonPreset = r"
+        >
+          {{ r }}
+        </button>
+      </div>
+      <input
+        v-if="selectedReasonPreset === '自定义原因'"
+        v-model="customReasonText"
+        type="text"
+        class="custom-reason-input"
+        placeholder="请输入具体的现场维护操作事由..."
+        maxlength="64"
+      />
+    </div>
+
     <!-- 工业操作反馈提示条 -->
     <div
       v-if="feedbackMessage"
@@ -508,6 +651,7 @@ onBeforeUnmount(() => {
           :zone="currentZone"
           :disabled="!servoEnabled || emergencyStopActive"
           :disabled-reason="jogDisabledReason"
+          :suction-cups="currentSuctionCups"
           @set-suction="handleSetSuction"
         />
       </section>
@@ -533,6 +677,7 @@ onBeforeUnmount(() => {
           :zone="currentZone"
           :disabled="emergencyStopActive"
           :disabled-reason="emergencyStopActive ? '急停状态下工位控制已锁定' : null"
+          :stations-data="palletStations"
           @confirm-station="handleStationConfirm"
           @clear-station="handleStationClear"
           @toggle-offline="handleToggleStationOffline"
@@ -699,5 +844,73 @@ onBeforeUnmount(() => {
 
 .manual-section--full {
   width: 100%;
+}
+
+/* 顶部维护原因栏 */
+.maintenance-reason-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  padding: 6px 12px;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+}
+
+.reason-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dps-muted);
+  white-space: nowrap;
+}
+
+.reason-presets {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.reason-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--dps-border);
+  background: var(--dps-surface);
+  color: var(--dps-text);
+  cursor: pointer;
+  transition: all 120ms ease;
+  white-space: nowrap;
+}
+
+.reason-btn:hover {
+  border-color: var(--dps-primary);
+}
+
+.reason-btn--active {
+  background: var(--dps-primary);
+  border-color: var(--dps-primary);
+  color: #fff;
+}
+
+.custom-reason-input {
+  height: 30px;
+  min-width: 200px;
+  flex: 1;
+  padding: 0 10px;
+  font-size: 12px;
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  background: var(--dps-surface);
+  color: var(--dps-text);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.custom-reason-input:focus {
+  border-color: var(--dps-primary);
 }
 </style>

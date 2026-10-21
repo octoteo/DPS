@@ -246,7 +246,7 @@ const COMMAND_POLICY_DEFINITIONS = {
   ),
   'Device.StartJog': command(
     PERMISSIONS.deviceControl,
-    'High',
+    'Elevated',
     'Active',
     ['Manual'],
     MANUAL_ENGINEERING_STATES,
@@ -261,10 +261,12 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresTargetStateEvidence: false,
   }),
   'Device.Home': command(PERMISSIONS.deviceControl, 'High', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
+    requiresExpectedVersion: false,
     requiresGoodFreshDeviceEvidence: true,
     requiresTargetStateEvidence: true,
   }),
   'Device.Park': command(PERMISSIONS.deviceControl, 'High', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
+    requiresExpectedVersion: false,
     requiresGoodFreshDeviceEvidence: true,
     requiresTargetStateEvidence: true,
   }),
@@ -275,6 +277,7 @@ const COMMAND_POLICY_DEFINITIONS = {
     ['Manual'],
     MANUAL_ENGINEERING_STATES,
     {
+      requiresExpectedVersion: false,
       requiresGoodFreshDeviceEvidence: true,
       requiresTargetStateEvidence: true,
     },
@@ -286,8 +289,31 @@ const COMMAND_POLICY_DEFINITIONS = {
     ['Manual'],
     MANUAL_ENGINEERING_STATES,
     {
+      requiresExpectedVersion: false,
       requiresGoodFreshDeviceEvidence: true,
       requiresTargetStateEvidence: true,
+    },
+  ),
+  'Device.SetAxisEnable': command(
+    PERMISSIONS.deviceControl,
+    'Elevated',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresReason: true,
+      requiresOperationalReady: false,
+    },
+  ),
+  'Device.ResetFlow': command(
+    PERMISSIONS.deviceControl,
+    'Elevated',
+    'Active',
+    ['Manual'],
+    ['Ready', 'Paused', 'Faulted', 'Maintenance'],
+    {
+      requiresReason: true,
+      requiresOperationalReady: false,
     },
   ),
   'Device.Calibrate': command(

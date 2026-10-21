@@ -462,3 +462,90 @@ internal sealed class DeviceCalibrateCommandExecutor(
         }
     }
 }
+
+/// <summary>
+/// 伺服动力使能执行器 (Device.SetAxisEnable)。
+/// </summary>
+internal sealed class DeviceSetAxisEnableCommandExecutor(
+    IDeviceWriteChannel channel) : ICommandExecutor
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.DeviceSetAxisEnable;
+
+    public async ValueTask<CommandExecutionResult> ExecuteAsync(
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<DeviceSetAxisEnableIntent>(command.PayloadJson, JsonOptions);
+        var robotId = payload?.RobotId ?? "Robot1";
+
+        if (!DeviceWriteChannel.IsRobotA(robotId) && !DeviceWriteChannel.IsRobotB(robotId))
+        {
+            return CommandExecutionResult.Failed("InvalidRobotId", $"未知机械手/工区标识 '{robotId}'。");
+        }
+
+        bool enabled = payload?.Enabled ?? true;
+        if (enabled && await channel.IsEmergencyStopActiveAsync(robotId, cancellationToken).ConfigureAwait(false))
+        {
+            return CommandExecutionResult.Failed("EmergencyStopActive", "急停回路处于动作断开状态，无法开启伺服使能。");
+        }
+
+        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
+        var targetDevice = DeviceWriteChannel.NormalizeRobotKey(robotId);
+        var enablePoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BAxisEnable
+            : PalletizerRobotProfile.ManualControl.AAxisEnable;
+
+        var result = await channel.WritePointAsync(targetDevice, enablePoint, enabled, command.Id, cancellationToken).ConfigureAwait(false);
+        if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return CommandExecutionResult.Failed(result.TransportStatus.ToString(), result.ProtocolStatus ?? "伺服使能状态写入失败。");
+        }
+
+        return CommandExecutionResult.Completed();
+    }
+}
+
+/// <summary>
+/// 流程步进复位执行器 (Device.ResetFlow)。
+/// </summary>
+internal sealed class DeviceResetFlowCommandExecutor(
+    IDeviceWriteChannel channel) : ICommandExecutor
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.DeviceResetFlow;
+
+    public async ValueTask<CommandExecutionResult> ExecuteAsync(
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<DeviceResetFlowIntent>(command.PayloadJson, JsonOptions);
+        var robotId = payload?.RobotId ?? "Robot1";
+
+        if (!DeviceWriteChannel.IsRobotA(robotId) && !DeviceWriteChannel.IsRobotB(robotId))
+        {
+            return CommandExecutionResult.Failed("InvalidRobotId", $"未知机械手/工区标识 '{robotId}'。");
+        }
+
+        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
+        var targetDevice = DeviceWriteChannel.NormalizeRobotKey(robotId);
+        var flowResetPoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BFlowReset
+            : PalletizerRobotProfile.ManualControl.AFlowReset;
+
+        var rSet = await channel.WritePointAsync(targetDevice, flowResetPoint, true, command.Id, cancellationToken).ConfigureAwait(false);
+        if (rSet.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return CommandExecutionResult.Failed(rSet.TransportStatus.ToString(), rSet.ProtocolStatus ?? "流程复位脉冲触发失败。");
+        }
+
+        // 脉冲下跳沿复位
+        await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        await channel.WritePointAsync(targetDevice, flowResetPoint, false, command.Id, cancellationToken).ConfigureAwait(false);
+
+        return CommandExecutionResult.Completed();
+    }
+}
+

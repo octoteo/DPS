@@ -76,3 +76,35 @@ public sealed record DeviceProfileTemplate(
     string DefaultConnectionJson,
     string DefaultBindingJson,
     string? DefaultTimingJson);
+
+/// <summary>码垛机械手吸盘组状态。</summary>
+public sealed record DeviceSuctionCupStatus(
+    int CupIndex,
+    bool SuctionActive,
+    bool BreakActive,
+    bool VacuumOk);
+
+/// <summary>设备实时遥测数据响应（真实四轴物理坐标、安全连锁与执行器反馈）。</summary>
+public sealed record DeviceTelemetryResponse(
+    string DeviceId,
+    string RobotId,
+    double ActualX,
+    double ActualY,
+    double ActualZ,
+    double ActualR,
+    double TargetX,
+    double TargetY,
+    double TargetZ,
+    double TargetR,
+    bool EmergencyStop,
+    bool SafetyDoorInterlock,
+    bool ServoEnabled,
+    bool FlowReset,
+    bool MaterialPresent,
+    bool InMotion,
+    bool InPosition,
+    bool Error,
+    int ErrorCode,
+    IReadOnlyList<DeviceSuctionCupStatus> SuctionCups,
+    DateTimeOffset SampledAtUtc);
+

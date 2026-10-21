@@ -26,7 +26,10 @@ describe('Device Command Gates Verification (Milestone 6 / R2)', () => {
       expect(policy.commandType).toBe('Device.StartJog')
       expect(policy.permission).toBe(PERMISSIONS.deviceControl)
       expect(policy.implementation).toBe('Active')
-      expect(policy.riskLevel).toBe('High')
+      expect(policy.riskLevel).toBe('Elevated')
+      expect(policy.requiresRecentReauthentication).toBe(false)
+      expect(policy.requiresReason).toBe(false)
+      expect(policy.requiresExpectedVersion).toBe(false)
       expect(policy.allowedOperatingModes).toEqual(['Manual'])
       expect(policy.allowedRuntimeStates).toEqual(['Ready', 'Paused', 'Maintenance'])
       expect(policy.requiresGoodFreshDeviceEvidence).toBe(true)
@@ -192,4 +195,39 @@ describe('Device Command Gates Verification (Milestone 6 / R2)', () => {
       expect(autoDecision.allowed).toBe(true)
     })
   })
+
+  describe('Device.SetAxisEnable and Device.ResetFlow Policies', () => {
+    it('enforces Elevated risk and reason requirement on SetAxisEnable', () => {
+      const policy = COMMAND_POLICIES['Device.SetAxisEnable']
+      expect(policy.commandType).toBe('Device.SetAxisEnable')
+      expect(policy.riskLevel).toBe('Elevated')
+      expect(policy.requiresReason).toBe(true)
+      expect(policy.requiresExpectedVersion).toBe(false)
+      expect(policy.allowedOperatingModes).toEqual(['Manual'])
+
+      const decision = evaluateCommandGate(policy, baseDeviceContext, 'Submit')
+      expect(decision.allowed).toBe(true)
+
+      const noReason = evaluateCommandGate(policy, { ...baseDeviceContext, reason: '' }, 'Submit')
+      expect(noReason.allowed).toBe(false)
+      expect(noReason.code).toBe('CommandReasonRequired')
+    })
+
+    it('enforces Elevated risk and reason requirement on ResetFlow in Faulted state', () => {
+      const policy = COMMAND_POLICIES['Device.ResetFlow']
+      expect(policy.commandType).toBe('Device.ResetFlow')
+      expect(policy.riskLevel).toBe('Elevated')
+      expect(policy.requiresReason).toBe(true)
+      expect(policy.requiresExpectedVersion).toBe(false)
+      expect(policy.allowedRuntimeStates).toContain('Faulted')
+
+      const decision = evaluateCommandGate(
+        policy,
+        { ...baseDeviceContext, runtimeState: 'Faulted' },
+        'Submit',
+      )
+      expect(decision.allowed).toBe(true)
+    })
+  })
 })
+

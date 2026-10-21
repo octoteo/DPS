@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
-import type { PalletStationState } from '@/contracts/production'
+import type { PalletStationState, PalletStation } from '@/contracts/production'
 
 export interface StationViewModel {
   stationId: string
@@ -25,11 +25,13 @@ const props = withDefaults(
     zone?: 'A' | 'B'
     disabled?: boolean
     disabledReason?: string | null
+    stationsData?: PalletStation[]
   }>(),
   {
     zone: 'A',
     disabled: false,
     disabledReason: null,
+    stationsData: () => [],
   },
 )
 
@@ -42,31 +44,62 @@ const emit = defineEmits<{
 // 视图筛选：当前工区 vs 全部 20 工位
 const showAllStations = ref(false)
 
-// 20 工位初始模型 (A101~A110, B101~B110)
+// 20 工位物理槽位初始化 (A101~A110, B101~B110)
 const stations = ref<StationViewModel[]>(
   Array.from({ length: 20 }, (_, idx) => {
     const isA = idx < 10
     const area = isA ? 'A' : 'B'
     const num = (idx % 10) + 1
     const stationId = `${area}1${String(num).padStart(2, '0')}`
-    const isEven = num % 2 === 0
     return {
       stationId,
       area,
-      palletPresent: true,
-      palletCode: `P-${stationId}-001`,
-      status: isEven ? 'Active' : num === 5 ? 'Full' : 'Empty',
-      currentLayer: isEven ? 3 : num === 5 ? 5 : 0,
-      totalLayers: 5,
-      currentBox: isEven ? 24 : num === 5 ? 40 : 0,
-      totalBoxes: 40,
-      greenLight: isEven,
-      redLight: num === 5,
+      palletPresent: false,
+      palletCode: '',
+      status: 'Empty',
+      currentLayer: 0,
+      totalLayers: 0,
+      currentBox: 0,
+      totalBoxes: 0,
+      greenLight: false,
+      redLight: false,
       buzzer: false,
-      buttonLight: !isEven,
+      buttonLight: false,
       isOffline: false,
     }
   }),
+)
+
+watch(
+  () => props.stationsData,
+  (newVal) => {
+    if (!newVal || newVal.length === 0) return
+    newVal.forEach((ps) => {
+      const target = stations.value.find(
+        (s) => s.stationId.toUpperCase() === ps.palletStationId.toUpperCase(),
+      )
+      if (target) {
+        target.status = ps.state
+        target.isOffline = ps.state === 'Blocked'
+        if (ps.currentCycle) {
+          target.palletCode = ps.currentCycle.palletCycleId
+          target.palletPresent = true
+          target.currentLayer = ps.currentCycle.currentLayer ?? 0
+          target.totalLayers = ps.currentCycle.recipe?.layerCount ?? 0
+          target.currentBox = ps.currentCycle.totalPlacedCount ?? 0
+          target.totalBoxes = ps.currentCycle.recipe?.totalBoxes ?? 0
+        } else {
+          target.palletCode = ''
+          target.palletPresent = false
+          target.currentLayer = 0
+          target.totalLayers = 0
+          target.currentBox = 0
+          target.totalBoxes = 0
+        }
+      }
+    })
+  },
+  { deep: true, immediate: true },
 )
 
 // 过滤后的工位列表
@@ -87,6 +120,10 @@ function confirmClear(): void {
   const id = clearingStation.value.stationId
   clearingStation.value.currentLayer = 0
   clearingStation.value.currentBox = 0
+  clearingStation.value.totalLayers = 0
+  clearingStation.value.totalBoxes = 0
+  clearingStation.value.palletCode = ''
+  clearingStation.value.palletPresent = false
   clearingStation.value.status = 'Empty'
   clearingStation.value.greenLight = false
   clearingStation.value.redLight = false

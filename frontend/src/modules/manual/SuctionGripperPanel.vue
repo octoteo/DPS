@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { DeviceSuctionCupStatus } from '@/contracts/devices'
 
 interface SuctionCupState {
   id: number
@@ -17,17 +18,42 @@ const props = withDefaults(
     zone?: 'A' | 'B'
     disabled?: boolean
     disabledReason?: string | null
+    suctionCups?: DeviceSuctionCupStatus[]
   }>(),
   {
     zone: 'A',
     disabled: false,
     disabledReason: null,
+    suctionCups: () => [],
   },
 )
 
 const emit = defineEmits<{
   'set-suction': [payload: { suctionCups: number; action: 'Vacuum' | 'Release' }]
 }>()
+
+watch(
+  () => props.suctionCups,
+  (newVal) => {
+    if (!newVal || newVal.length === 0) return
+    newVal.forEach((status) => {
+      const target = cups.value.find((c) => c.id === status.cupIndex)
+      if (target) {
+        target.isVacuumActive = status.suctionActive
+        target.isBlowing = status.breakActive
+        target.vacuumReached = status.vacuumOk
+        if (status.vacuumOk) {
+          target.pressureKpa = -85.0
+        } else if (status.breakActive) {
+          target.pressureKpa = 5.0
+        } else {
+          target.pressureKpa = -2.0
+        }
+      }
+    })
+  },
+  { deep: true, immediate: true },
+)
 
 // 3 组吸盘状态（吸盘1、吸盘2、吸盘3）
 const cups = ref<SuctionCupState[]>([
@@ -63,52 +89,30 @@ const cups = ref<SuctionCupState[]>([
   },
 ])
 
-// 动作触发
+watch(
+  () => props.zone,
+  (newZone) => {
+    cups.value.forEach((cup) => {
+      const offset = (cup.id - 1) * 2
+      cup.address = newZone === 'A' ? `%Q6.${offset}/%Q6.${offset + 1}` : `%Q16.${offset}/%Q16.${offset + 1}`
+    })
+  },
+  { immediate: true },
+)
+
+// 动作触发（直连真实命令，无本地虚假定时器与状态伪造）
 function triggerVacuum(cup: SuctionCupState): void {
   if (props.disabled) return
-  cup.isVacuumActive = true
-  cup.isBlowing = false
-  cup.pressureKpa = -82.5
-  cup.vacuumReached = true
   emit('set-suction', { suctionCups: cup.mask, action: 'Vacuum' })
 }
 
 function triggerRelease(cup: SuctionCupState): void {
   if (props.disabled) return
-  cup.isVacuumActive = false
-  cup.isBlowing = true
-  cup.pressureKpa = 5.0
-  cup.vacuumReached = false
   emit('set-suction', { suctionCups: cup.mask, action: 'Release' })
-
-  // 吹气 600ms 后自动关闭复位为常压
-  setTimeout(() => {
-    cup.isBlowing = false
-    cup.pressureKpa = -2.0
-  }, 600)
 }
 
 function triggerCombo(mask: number, action: 'Vacuum' | 'Release'): void {
   if (props.disabled) return
-  cups.value.forEach((c) => {
-    if ((c.mask & mask) > 0) {
-      if (action === 'Vacuum') {
-        c.isVacuumActive = true
-        c.isBlowing = false
-        c.pressureKpa = -84.0
-        c.vacuumReached = true
-      } else {
-        c.isVacuumActive = false
-        c.isBlowing = true
-        c.pressureKpa = 5.0
-        c.vacuumReached = false
-        setTimeout(() => {
-          c.isBlowing = false
-          c.pressureKpa = -2.0
-        }, 600)
-      }
-    }
-  })
   emit('set-suction', { suctionCups: mask, action })
 }
 

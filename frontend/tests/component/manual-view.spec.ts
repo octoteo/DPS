@@ -11,6 +11,7 @@ import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
 describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / Feature 18)', () => {
   let pinia: ReturnType<typeof createPinia>
   let mockSubmit: ReturnType<typeof vi.fn>
+  let mockQuery: any
   let mockServices: any
 
   beforeEach(() => {
@@ -57,11 +58,42 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       duplicate: false,
     })
 
+    mockQuery = {
+      deviceTelemetry: vi.fn().mockResolvedValue({
+        deviceId: 'Robot1',
+        robotId: 'Robot1',
+        actualX: 1250.5,
+        actualY: 450.0,
+        actualZ: 850.0,
+        actualR: 90.0,
+        targetX: 1250.5,
+        targetY: 450.0,
+        targetZ: 850.0,
+        targetR: 90.0,
+        emergencyStop: false,
+        safetyDoorInterlock: true,
+        servoEnabled: true,
+        flowReset: false,
+        materialPresent: false,
+        inMotion: false,
+        inPosition: true,
+        error: false,
+        errorCode: 0,
+        suctionCups: [
+          { cupIndex: 1, suctionActive: false, breakActive: false, vacuumOk: false },
+          { cupIndex: 2, suctionActive: false, breakActive: false, vacuumOk: false },
+          { cupIndex: 3, suctionActive: false, breakActive: false, vacuumOk: false },
+        ],
+        sampledAtUtc: new Date().toISOString(),
+      }),
+      palletStations: vi.fn().mockResolvedValue([]),
+    }
+
     mockServices = {
       commands: {
         submit: mockSubmit,
       },
-      queries: {},
+      query: mockQuery,
     }
   })
 
@@ -362,6 +394,102 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     for (const btn of jogBtns) {
       expect(btn.attributes('disabled')).toBeDefined()
     }
+  })
+
+  it('submits StartJog with session maintenance reason', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const jogBtns = wrapper.findAll('.jog-btn--positive')
+    await jogBtns[0]!.trigger('mousedown')
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.StartJog',
+      expect.objectContaining({
+        reason: '现场示教微调',
+        payload: expect.objectContaining({
+          axis: 'X1',
+          direction: 'Positive',
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('toggles servo axis enable via Device.SetAxisEnable and carries reason', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const servoBtn = wrapper.find('.servo-toggle-btn')
+    expect(servoBtn.exists()).toBe(true)
+    await servoBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.SetAxisEnable',
+      expect.objectContaining({
+        reason: '现场示教微调',
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          enabled: false,
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('resets flow sequence via Device.ResetFlow and carries reason', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const resetStepBtn = wrapper.find('.reset-step-btn')
+    expect(resetStepBtn.exists()).toBe(true)
+    await resetStepBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.ResetFlow',
+      expect.objectContaining({
+        reason: '现场示教微调',
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('polls telemetry and reflects material present and real coordinates in UI', async () => {
+    mockQuery.deviceTelemetry.mockResolvedValueOnce({
+      deviceId: 'Robot1',
+      robotId: 'Robot1',
+      actualX: 1888.8,
+      actualY: 666.6,
+      actualZ: 999.9,
+      actualR: 45.0,
+      targetX: 1888.8,
+      targetY: 666.6,
+      targetZ: 999.9,
+      targetR: 45.0,
+      emergencyStop: false,
+      safetyDoorInterlock: true,
+      servoEnabled: true,
+      flowReset: false,
+      materialPresent: true,
+      inMotion: false,
+      inPosition: true,
+      error: false,
+      errorCode: 0,
+      suctionCups: [],
+      sampledAtUtc: new Date().toISOString(),
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('A区取料位有箱')
+    expect(wrapper.text()).toContain('1888.8')
+    expect(wrapper.text()).toContain('666.6')
   })
 
   it('strictly adheres to pure Simplified Chinese and contains ZERO internal version texts', async () => {

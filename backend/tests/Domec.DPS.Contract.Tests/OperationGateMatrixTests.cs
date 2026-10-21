@@ -98,7 +98,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(47, active.Count);
+        Assert.Equal(49, active.Count);
         Assert.Contains(CommandTypes.DeviceAcknowledgePlcDialog, active.Keys);
         Assert.Contains(CommandTypes.DeviceStartJog, active.Keys);
         Assert.Contains(CommandTypes.DeviceStopJog, active.Keys);
@@ -106,6 +106,8 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.DevicePark, active.Keys);
         Assert.Contains(CommandTypes.DeviceSetSuction, active.Keys);
         Assert.Contains(CommandTypes.DeviceManualPosition, active.Keys);
+        Assert.Contains(CommandTypes.DeviceSetAxisEnable, active.Keys);
+        Assert.Contains(CommandTypes.DeviceResetFlow, active.Keys);
         Assert.Contains(CommandTypes.DeviceCalibrate, active.Keys);
         Assert.Contains(CommandTypes.CalibrationSave, active.Keys);
         Assert.Contains(CommandTypes.UserDisable, active.Keys);

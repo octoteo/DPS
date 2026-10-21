@@ -633,6 +633,96 @@ public sealed class DeviceControlEmpiricalChallengeTests
         Assert.Contains("PLC node access denied", resMdi.FailureDetail);
     }
 
+    // =========================================================================
+    // 7. Device.SetAxisEnable 伺服使能与急停阻断
+    // =========================================================================
+
+    [Fact]
+    public async Task SetAxisEnable_WritesCorrectEnablePoints_ForRobot1AndRobot2()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetAxisEnableCommandExecutor(channel);
+
+        // Robot1 Enable
+        var cmd1 = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot1", true)));
+        var res1 = await executor.ExecuteAsync(cmd1, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res1.FinalState);
+        var ptA = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable);
+        Assert.True(ptA.Value);
+
+        // Robot2 Disable
+        var cmd2 = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot2", false)));
+        var res2 = await executor.ExecuteAsync(cmd2, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res2.FinalState);
+        var ptB = await channel.ReadPointAsync("Robot2", PalletizerRobotProfile.ManualControl.BAxisEnable);
+        Assert.False(ptB.Value);
+    }
+
+    [Fact]
+    public async Task SetAxisEnable_BlocksEnabling_WhenEmergencyStopIsActive()
+    {
+        var channel = new DeviceWriteChannel();
+        // 模拟急停回路处于动作断开状态
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+
+        var executor = new DeviceSetAxisEnableCommandExecutor(channel);
+        var cmd = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot1", true)));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
+        Assert.Equal("EmergencyStopActive", res.FailureCode);
+    }
+
+    [Fact]
+    public async Task SetAxisEnable_RejectsInvalidRobotId()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetAxisEnableCommandExecutor(channel);
+
+        var cmd = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot999", true)));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
+        Assert.Equal("InvalidRobotId", res.FailureCode);
+    }
+
+    // =========================================================================
+    // 8. Device.ResetFlow 流程复位脉冲
+    // =========================================================================
+
+    [Fact]
+    public async Task ResetFlow_TriggersPulse_ForRobot1AndRobot2()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceResetFlowCommandExecutor(channel);
+
+        var cmd1 = CreateCommand(CommandTypes.DeviceResetFlow, JsonSerializer.Serialize(new DeviceResetFlowIntent("Robot1")));
+        var res1 = await executor.ExecuteAsync(cmd1, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res1.FinalState);
+        // 执行完毕后，脉冲已回到 false
+        var ptA = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AFlowReset);
+        Assert.False(ptA.Value);
+
+        var cmd2 = CreateCommand(CommandTypes.DeviceResetFlow, JsonSerializer.Serialize(new DeviceResetFlowIntent("Robot2")));
+        var res2 = await executor.ExecuteAsync(cmd2, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res2.FinalState);
+        var ptB = await channel.ReadPointAsync("Robot2", PalletizerRobotProfile.ManualControl.BFlowReset);
+        Assert.False(ptB.Value);
+    }
+
+    [Fact]
+    public async Task ResetFlow_RejectsInvalidRobotId()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceResetFlowCommandExecutor(channel);
+
+        var cmd = CreateCommand(CommandTypes.DeviceResetFlow, JsonSerializer.Serialize(new DeviceResetFlowIntent("InvalidBot")));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
+        Assert.Equal("InvalidRobotId", res.FailureCode);
+    }
+
     private static ProductionCommand CreateCommand(string commandType, string payloadJson)
     {
         var cmd = ProductionCommand.Create(

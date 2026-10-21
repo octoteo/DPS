@@ -47,6 +47,8 @@ describe('Command gate catalog', () => {
       'Device.Park',
       'Device.SetSuction',
       'Device.ManualPosition',
+      'Device.SetAxisEnable',
+      'Device.ResetFlow',
       'Device.Calibrate',
       'Device.AcknowledgePlcDialog',
       'Calibration.Save',

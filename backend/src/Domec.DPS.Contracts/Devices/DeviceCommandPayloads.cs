@@ -70,3 +70,17 @@ public sealed record DeviceAcknowledgePlcDialogPayload(
     string Area = "Upper",
     bool Confirmed = true,
     string? Reason = null);
+
+/// <summary>
+/// 伺服动力使能控制命令负载 (Device.SetAxisEnable)。
+/// </summary>
+public sealed record DeviceSetAxisEnablePayload(
+    string RobotId = "Robot1",
+    bool Enabled = true);
+
+/// <summary>
+/// 流程步进复位控制命令负载 (Device.ResetFlow)。
+/// </summary>
+public sealed record DeviceResetFlowPayload(
+    string RobotId = "Robot1");
+

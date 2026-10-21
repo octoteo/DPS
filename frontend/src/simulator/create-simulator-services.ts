@@ -63,6 +63,7 @@ import type {
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
+import type { DeviceTelemetryResponse } from '@/contracts/devices'
 import type {
   CalibrationSnapshotResponse,
   CalibrationSavePayload,
@@ -3239,6 +3240,36 @@ class SimulatorQuery implements QueryPort {
           durationMs: 8,
         },
       ],
+    })
+  }
+
+  deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse> {
+    return Promise.resolve({
+      deviceId,
+      robotId: deviceId,
+      actualX: 0.0,
+      actualY: 0.0,
+      actualZ: 0.0,
+      actualR: 0.0,
+      targetX: 0.0,
+      targetY: 0.0,
+      targetZ: 0.0,
+      targetR: 0.0,
+      emergencyStop: false,
+      safetyDoorInterlock: true,
+      servoEnabled: true,
+      flowReset: false,
+      materialPresent: false,
+      inMotion: false,
+      inPosition: true,
+      error: false,
+      errorCode: 0,
+      suctionCups: [
+        { cupIndex: 1, suctionActive: false, breakActive: false, vacuumOk: false },
+        { cupIndex: 2, suctionActive: false, breakActive: false, vacuumOk: false },
+        { cupIndex: 3, suctionActive: false, breakActive: false, vacuumOk: false },
+      ],
+      sampledAtUtc: timestamp,
     })
   }
 

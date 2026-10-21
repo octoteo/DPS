@@ -57,3 +57,44 @@ export interface DeviceAcknowledgePlcDialogPayload {
   confirmed?: boolean
   reason?: string | null
 }
+
+export interface DeviceSetAxisEnablePayload {
+  robotId?: string
+  enabled?: boolean
+}
+
+export interface DeviceResetFlowPayload {
+  robotId?: string
+}
+
+export interface DeviceSuctionCupStatus {
+  cupIndex: number
+  suctionActive: boolean
+  breakActive: boolean
+  vacuumOk: boolean
+}
+
+export interface DeviceTelemetryResponse {
+  deviceId: string
+  robotId: string
+  actualX: number
+  actualY: number
+  actualZ: number
+  actualR: number
+  targetX: number
+  targetY: number
+  targetZ: number
+  targetR: number
+  emergencyStop: boolean
+  safetyDoorInterlock: boolean
+  servoEnabled: boolean
+  flowReset: boolean
+  materialPresent: boolean
+  inMotion: boolean
+  inPosition: boolean
+  error: boolean
+  errorCode: number
+  suctionCups: DeviceSuctionCupStatus[]
+  sampledAtUtc: string
+}
+

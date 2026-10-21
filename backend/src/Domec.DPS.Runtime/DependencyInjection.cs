@@ -186,6 +186,8 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, DeviceParkCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceCalibrateCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceAcknowledgePlcDialogCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceSetAxisEnableCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceResetFlowCommandExecutor>();
         return services;
     }
 }

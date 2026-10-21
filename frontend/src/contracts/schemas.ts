@@ -1346,3 +1346,35 @@ export const CalibrationSavePayloadSchema = z.object({
   r: z.number(),
   notes: z.string().nullable().optional(),
 })
+
+export const DeviceSuctionCupStatusSchema = z.object({
+  cupIndex: z.number().int(),
+  suctionActive: z.boolean(),
+  breakActive: z.boolean(),
+  vacuumOk: z.boolean(),
+})
+
+export const DeviceTelemetryResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  robotId: nonEmptyText,
+  actualX: z.number(),
+  actualY: z.number(),
+  actualZ: z.number(),
+  actualR: z.number(),
+  targetX: z.number(),
+  targetY: z.number(),
+  targetZ: z.number(),
+  targetR: z.number(),
+  emergencyStop: z.boolean(),
+  safetyDoorInterlock: z.boolean(),
+  servoEnabled: z.boolean(),
+  flowReset: z.boolean(),
+  materialPresent: z.boolean(),
+  inMotion: z.boolean(),
+  inPosition: z.boolean(),
+  error: z.boolean(),
+  errorCode: z.number().int(),
+  suctionCups: z.array(DeviceSuctionCupStatusSchema),
+  sampledAtUtc: timestamp,
+})
+

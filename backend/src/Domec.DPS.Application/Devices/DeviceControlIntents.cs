@@ -70,3 +70,17 @@ public sealed record DeviceAcknowledgePlcDialogIntent(
     string Area = "Upper",
     bool Confirmed = true,
     string? Reason = null);
+
+/// <summary>
+/// 伺服动力使能控制命令意图 (Device.SetAxisEnable)。
+/// </summary>
+public sealed record DeviceSetAxisEnableIntent(
+    string RobotId = "Robot1",
+    bool Enabled = true);
+
+/// <summary>
+/// 流程步进复位控制命令意图 (Device.ResetFlow)。
+/// </summary>
+public sealed record DeviceResetFlowIntent(
+    string RobotId = "Robot1");
+

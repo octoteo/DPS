@@ -40,6 +40,8 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData(CommandTypes.DevicePark)]
     [InlineData(CommandTypes.DeviceSetSuction)]
     [InlineData(CommandTypes.DeviceManualPosition)]
+    [InlineData(CommandTypes.DeviceSetAxisEnable)]
+    [InlineData(CommandTypes.DeviceResetFlow)]
     public void GateEvaluator_RejectsWhenDeviceControlPermissionMissing(string commandType)
     {
         Assert.True(Catalog.TryGet(commandType, out var policy));
@@ -80,6 +82,10 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData(CommandTypes.DeviceManualPosition, "Unknown")]
     [InlineData(CommandTypes.DeviceCalibrate, "Automatic")]
     [InlineData(CommandTypes.DeviceCalibrate, "Unknown")]
+    [InlineData(CommandTypes.DeviceSetAxisEnable, "Automatic")]
+    [InlineData(CommandTypes.DeviceSetAxisEnable, "Unknown")]
+    [InlineData(CommandTypes.DeviceResetFlow, "Automatic")]
+    [InlineData(CommandTypes.DeviceResetFlow, "Unknown")]
     public void GateEvaluator_RejectsNonManualOperatingModes_ForHighRiskDeviceCommands(
         string commandType, string operatingMode)
     {
@@ -123,6 +129,11 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData(CommandTypes.DeviceSetSuction, "Stopping")]
     [InlineData(CommandTypes.DeviceManualPosition, "Faulted")]
     [InlineData(CommandTypes.DeviceManualPosition, "Stopping")]
+    [InlineData(CommandTypes.DeviceSetAxisEnable, "Faulted")]
+    [InlineData(CommandTypes.DeviceSetAxisEnable, "Stopping")]
+    [InlineData(CommandTypes.DeviceResetFlow, "Stopping")]
+    [InlineData(CommandTypes.DeviceResetFlow, "Initializing")]
+    [InlineData(CommandTypes.DeviceResetFlow, "Unknown")]
     public void GateEvaluator_RejectsDisallowedRuntimeStates_ForHighRiskDeviceCommands(
         string commandType, string runtimeState)
     {
@@ -159,6 +170,17 @@ public sealed class DeviceControlGateSecurityChallengeTests
         Assert.True(Catalog.TryGet(CommandTypes.DeviceStopJog, out var policy));
 
         var context = ValidManualContext with { RuntimeState = runtimeState };
+        var decision = CommandGateEvaluator.Evaluate(policy, context);
+
+        Assert.True(decision.Allowed);
+    }
+
+    [Fact]
+    public void GateEvaluator_AllowsResetFlow_InFaultedState_ForFaultRecovery()
+    {
+        Assert.True(Catalog.TryGet(CommandTypes.DeviceResetFlow, out var policy));
+
+        var context = ValidManualContext with { RuntimeState = "Faulted" };
         var decision = CommandGateEvaluator.Evaluate(policy, context);
 
         Assert.True(decision.Allowed);

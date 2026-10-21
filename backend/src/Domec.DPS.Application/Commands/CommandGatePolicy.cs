@@ -50,6 +50,8 @@ public static partial class CommandTypes
     public const string DeviceManualPosition = "Device.ManualPosition";
     public const string DeviceCalibrate = "Device.Calibrate";
     public const string DeviceAcknowledgePlcDialog = "Device.AcknowledgePlcDialog";
+    public const string DeviceSetAxisEnable = "Device.SetAxisEnable";
+    public const string DeviceResetFlow = "Device.ResetFlow";
 }
 
 public enum CommandRiskLevel
