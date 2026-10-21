@@ -16,6 +16,7 @@ export const enUS = {
     authority: 'Control Authority',
     recovery: 'Recovery Actions',
     manual: 'Manual Control',
+    calibration: 'Calibration',
     diagnostics: 'Device Diagnostics',
     observability: 'Observability',
     system: 'System Management',
