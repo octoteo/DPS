@@ -251,6 +251,22 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
                     OnAlarmCleared?.Invoke(removed);
                     LogAlarmCleared(_logger, removed.Code, removed.Description);
                 }
+
+                // 同步持久化状态：硬件信号自愈消除，将数据库中的活动记录复位归档，杜绝孤儿活动数据
+                var existing = await _alarmStore.FindAsync(alarmId, ct).ConfigureAwait(false);
+                if (existing is not null && existing.State != AlarmStates.Reset)
+                {
+                    var (snapshotVer, streamSeq) = _versionClock.Advance();
+                    var cursor = new RuntimeEventCursor(_versionClock.ServerEpoch, snapshotVer, streamSeq);
+                    var resetRecord = existing with
+                    {
+                        State = AlarmStates.Reset,
+                        ResetAt = _timeProvider.GetUtcNow(),
+                        ResetBy = "PLC-HARDWARE-AUTO-CLEARED",
+                        Version = existing.Version + 1
+                    };
+                    await _alarmStore.UpdateAsync(resetRecord, existing.Version, cursor, ct).ConfigureAwait(false);
+                }
             }
         }
     }

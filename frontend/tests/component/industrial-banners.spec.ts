@@ -140,6 +140,8 @@ describe('Industrial state banners', () => {
             message: 'Robot emergency stop active',
             raisedAt: '2026-08-11T01:02:03.000Z',
             acknowledged: false,
+            source: 'ROBOT-01',
+            version: 1,
           },
         ],
       }),

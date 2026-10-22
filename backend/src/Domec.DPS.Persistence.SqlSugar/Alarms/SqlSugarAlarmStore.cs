@@ -91,6 +91,49 @@ internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
         return entities.Select(ToRecord).ToArray();
     }
 
+    public async ValueTask<IReadOnlyList<AlarmRecord>> QueryHistoryAsync(AlarmHistoryQuery query, CancellationToken cancellationToken)
+    {
+        var q = client.Queryable<AlarmEntity>();
+
+        if (!string.IsNullOrWhiteSpace(query.Severity))
+        {
+            q = q.Where(item => item.Severity == query.Severity);
+        }
+        if (!string.IsNullOrWhiteSpace(query.Source))
+        {
+            q = q.Where(item => item.Source == query.Source);
+        }
+        if (!string.IsNullOrWhiteSpace(query.State))
+        {
+            q = q.Where(item => item.State == query.State);
+        }
+        if (!string.IsNullOrWhiteSpace(query.Keyword))
+        {
+            var kw = query.Keyword.Trim();
+            q = q.Where(item => item.AlarmId.Contains(kw) || item.Code.Contains(kw) || item.Message.Contains(kw));
+        }
+        if (query.StartTime.HasValue)
+        {
+            var startIso = query.StartTime.Value.ToString("O");
+            q = q.Where(item => string.Compare(item.RaisedAt, startIso, StringComparison.Ordinal) >= 0);
+        }
+        if (query.EndTime.HasValue)
+        {
+            var endIso = query.EndTime.Value.ToString("O");
+            q = q.Where(item => string.Compare(item.RaisedAt, endIso, StringComparison.Ordinal) <= 0);
+        }
+
+        var limit = query.Limit <= 0 ? 100 : Math.Min(query.Limit, 500);
+        var entities = await q
+            .OrderByDescending(item => item.RaisedAt)
+            .OrderBy(item => item.AlarmId)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entities.Select(ToRecord).ToArray();
+    }
+
     public async ValueTask UpdateAsync(AlarmRecord alarm, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
         // 乐观并发：WHERE version = expectedVersion；竞争失败由调用方按冲突处理。

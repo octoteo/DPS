@@ -1033,8 +1033,10 @@ export const AlarmProjectionSchema = z.object({
   severity: nonEmptyText,
   code: nonEmptyText,
   message: z.string(),
+  source: z.string().default(''),
   raisedAt: timestamp,
   acknowledged: z.boolean(),
+  version: z.number().int().nonnegative().default(1),
 })
 
 export const RuntimeSnapshotSchema = z
@@ -1378,3 +1380,5 @@ export const DeviceTelemetryResponseSchema = z.object({
   sampledAtUtc: timestamp,
 })
 
+
+export const AlarmHistoryResponseSchema = z.array(AlarmProjectionSchema)

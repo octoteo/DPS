@@ -84,8 +84,10 @@ public sealed record AlarmProjectionResponse(
     string Severity,
     string Code,
     string Message,
+    string Source,
     DateTimeOffset RaisedAt,
-    bool Acknowledged);
+    bool Acknowledged,
+    long Version);
 
 public sealed record RealtimeEnvelope<T>(
     string ServerEpoch,

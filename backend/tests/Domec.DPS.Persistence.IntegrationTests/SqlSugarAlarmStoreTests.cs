@@ -174,4 +174,33 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
             ExpectedTwoAlarmIds.Order(StringComparer.Ordinal),
             active.Select(item => item.AlarmId).Order(StringComparer.Ordinal).ToArray());
     }
+
+    [Fact]
+    public async Task QueryHistoryAsyncReturnsFilteredResults()
+    {
+        var (store, _) = await CreateAsync();
+        await store.RaiseAsync(ActiveAlarm("ALM-H1", "ERR-01") with { Severity = "Critical", Source = "ROBOT-A" }, Cursor(1), CancellationToken.None);
+        await store.RaiseAsync(ActiveAlarm("ALM-H2", "WARN-02") with { Severity = "Warning", Source = "ROBOT-B" }, Cursor(2), CancellationToken.None);
+        await store.RaiseAsync(ActiveAlarm("ALM-H3", "INFO-03") with { Severity = "Info", Source = "ROBOT-A" }, Cursor(3), CancellationToken.None);
+
+        // 1. 过滤 Severity = Critical
+        var res1 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Severity: "Critical"), CancellationToken.None);
+        Assert.Single(res1);
+        Assert.Equal("ALM-H1", res1[0].AlarmId);
+
+        // 2. 过滤 Source = ROBOT-A
+        var res2 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Source: "ROBOT-A"), CancellationToken.None);
+        Assert.Equal(2, res2.Count);
+        Assert.Contains(res2, x => x.AlarmId == "ALM-H1");
+        Assert.Contains(res2, x => x.AlarmId == "ALM-H3");
+
+        // 3. 关键词过滤 "WARN"
+        var res3 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Keyword: "WARN"), CancellationToken.None);
+        Assert.Single(res3);
+        Assert.Equal("ALM-H2", res3[0].AlarmId);
+
+        // 4. Limit 测试
+        var res4 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Limit: 2), CancellationToken.None);
+        Assert.Equal(2, res4.Count);
+    }
 }

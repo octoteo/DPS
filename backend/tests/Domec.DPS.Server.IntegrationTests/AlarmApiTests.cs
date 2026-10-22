@@ -293,4 +293,26 @@ public sealed class AlarmApiTests
         Assert.Equal("SideEffectUnknown", first.GetProperty("code").GetString());
         Assert.False(first.GetProperty("acknowledged").GetBoolean());
     }
+
+    [Fact]
+    public async Task History_endpoint_returns_filtered_alarms()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        await SeedAlarmAsync(factory, "ALM-HIST-1");
+        var client = await CreateOperatorClientAsync(
+            factory, "alarm-hist-operator", "Alarm-Hist-Operator-Passw0rd!",
+            includeAlarmAcknowledge: false, includeAlarmReset: false);
+
+        // 1. 无参全量查询
+        var doc = await client.GetFromJsonAsync<JsonElement>("/api/v1/alarms/history");
+        Assert.Equal(JsonValueKind.Array, doc.ValueKind);
+        Assert.True(doc.GetArrayLength() >= 1);
+
+        // 2. 匹配查询
+        var filteredDoc = await client.GetFromJsonAsync<JsonElement>("/api/v1/alarms/history?keyword=ALM-HIST-1");
+        Assert.Equal(JsonValueKind.Array, filteredDoc.ValueKind);
+        Assert.Equal(1, filteredDoc.GetArrayLength());
+        Assert.Equal("ALM-HIST-1", filteredDoc[0].GetProperty("alarmId").GetString());
+        Assert.Equal("PLC-01", filteredDoc[0].GetProperty("source").GetString());
+    }
 }

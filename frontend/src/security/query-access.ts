@@ -18,6 +18,7 @@ export const QUERY_POLICIES = {
   RuntimeSnapshot: query('/api/v1/runtime/snapshot', PERMISSIONS.productionRead, 'Active', true, 'None'),
   CommandStatus: query('/api/v1/commands/{commandId}', null, 'Active', true, 'None'),
   CommandAuditHistory: query('/api/v1/audit/commands', PERMISSIONS.auditRead, 'Active', true, 'Server'),
+  AlarmHistory: query('/api/v1/alarms/history', PERMISSIONS.productionRead, 'Active', true, 'Server'),
   RuntimeObservability: query(
     '/api/v1/observability/runtime',
     PERMISSIONS.deviceRead,

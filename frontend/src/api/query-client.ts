@@ -14,7 +14,7 @@ import type {
   RecipeVersion,
   LayerRuleKind,
 } from '@/contracts/domain'
-import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
+import type { BootstrapResponse, RuntimeSnapshot, AlarmProjection, AlarmHistoryRequest } from '@/contracts/runtime'
 import type {
   Batch,
   BatchStatus,
@@ -38,6 +38,7 @@ import type {
 import type { DeviceTelemetryResponse } from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
+  AlarmHistoryResponseSchema,
   BootstrapResponseSchema,
   AutoLayoutResponseSchema,
   CalibrationSnapshotResponseSchema,
@@ -133,6 +134,7 @@ export interface SystemConfigPageRequest extends PageRequest {
 }
 
 export interface QueryPort {
+  alarmHistory(request?: AlarmHistoryRequest): Promise<AlarmProjection[]>
   bootstrap(): Promise<BootstrapResponse>
   runtimeSnapshot(): Promise<RuntimeSnapshot>
   materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
@@ -170,6 +172,23 @@ export interface QueryPort {
 
 export class QueryClient implements QueryPort {
   constructor(private readonly http: HttpPort) {}
+
+  async alarmHistory(request: AlarmHistoryRequest = {}): Promise<AlarmProjection[]> {
+    assertQueryActive('AlarmHistory')
+    const params = new URLSearchParams()
+    if (request.severity?.trim()) params.set('severity', request.severity.trim())
+    if (request.source?.trim()) params.set('source', request.source.trim())
+    if (request.state?.trim()) params.set('state', request.state.trim())
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    if (request.startTime?.trim()) params.set('startTime', request.startTime.trim())
+    if (request.endTime?.trim()) params.set('endTime', request.endTime.trim())
+    if (request.limit) params.set('limit', String(request.limit))
+    const queryStr = params.toString()
+    return await this.http.request(
+      queryStr ? `/api/v1/alarms/history?${queryStr}` : '/api/v1/alarms/history',
+      AlarmHistoryResponseSchema,
+    )
+  }
 
   async bootstrap(): Promise<BootstrapResponse> {
     assertQueryActive('Bootstrap')
