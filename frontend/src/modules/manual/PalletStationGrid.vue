@@ -73,7 +73,7 @@ const stations = ref<StationViewModel[]>(
 watch(
   () => props.stationsData,
   (newVal) => {
-    if (!newVal || newVal.length === 0) return
+    if (newVal.length === 0) return
     newVal.forEach((ps) => {
       const target = stations.value.find(
         (s) => s.stationId.toUpperCase() === ps.palletStationId.toUpperCase(),
@@ -84,10 +84,10 @@ watch(
         if (ps.currentCycle) {
           target.palletCode = ps.currentCycle.palletCycleId
           target.palletPresent = true
-          target.currentLayer = ps.currentCycle.currentLayer ?? 0
-          target.totalLayers = ps.currentCycle.recipe?.layerCount ?? 0
-          target.currentBox = ps.currentCycle.totalPlacedCount ?? 0
-          target.totalBoxes = ps.currentCycle.recipe?.totalBoxes ?? 0
+          target.currentLayer = ps.currentCycle.currentLayer
+          target.totalLayers = ps.currentCycle.recipe.layerCount
+          target.currentBox = ps.currentCycle.totalPlacedCount
+          target.totalBoxes = ps.currentCycle.recipe.totalBoxes
         } else {
           target.palletCode = ''
           target.palletPresent = false

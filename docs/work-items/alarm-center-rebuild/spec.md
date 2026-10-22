@@ -36,7 +36,10 @@ stateDiagram-v2
 
 - **确认（Acknowledged）**：操作员知悉故障，不消除硬件故障事实。
 - **复位（Reset）**：仅允许对已确认的报警执行（未确认直接复位由门禁 `AlarmNotAcknowledged` 拦截），复位为终态，从活动快照消失。
-- **硬件自愈（Hardware Cleared）**：底层 PLC 信号从 1 恢复为 0 时，解析服务必须同步更新持久化存储。
+- **硬件自愈（Hardware Cleared）与安全防线**：
+  - Warning 工艺预警（kind != "Stop"）：PLC 信号低电平时自动自愈归档（标记 `ResetBy = "PLC-HARDWARE-AUTO-CLEARED"`）；
+  - Stop 严重停机联锁（kind == "Stop"）：硬件低电平仅代表电气条件恢复，严禁自动复位，必须保持活动状态等待操作员现场知悉并在 HMI 进行二次认证复位（`Alarm.Reset`）。
+- **二次发生防失显（Reactivate）**：同一点位故障在复位终态后若再次发生，存储层自动将其重新激活为 Active，版本递增并清空历史复位时间，杜绝生产失显事故。
 
 ---
 
@@ -86,4 +89,6 @@ stateDiagram-v2
 - [x] 复位操作正确弹出二次认证，携带 `expectedVersion` 且被后端成功受理。
 - [x] 顶部红色强提示报警横幅在报警消除后彻底解除。
 - [x] 界面无任何内部技术 Version 泄漏，文案全中文，通过视口盒模型尺寸校验（无多余横向滚动条）。
+- [x] 契约矩阵一致性对齐：补齐 `contracts/operation-gate-matrix.json` 的 `AlarmHistory` 查询策略。
+- [x] 闭环二次发生防失显与硬件停机安全防线，测试全量 PASS。
 - [x] 通过 Profile 验证并生成正式 Evidence。

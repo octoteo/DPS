@@ -53,6 +53,7 @@
     { "path": "/forbidden", "permission": null, "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "IdentityFlow" }
   ],
   "queryPolicies": [
+    { "queryType": "AlarmHistory", "method": "GET", "path": "/api/v1/alarms/history", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "Server" },
     { "queryType": "Bootstrap", "method": "GET", "path": "/api/v1/bootstrap", "permission": null, "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "RuntimeSnapshot", "method": "GET", "path": "/api/v1/runtime/snapshot", "permission": "Production.Read", "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },
     { "queryType": "CommandStatus", "method": "GET", "path": "/api/v1/commands/{commandId}", "permission": null, "implementation": "Active", "allowsOperationalNotReady": true, "pagination": "None" },

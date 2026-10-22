@@ -87,7 +87,12 @@ public sealed record AlarmProjectionResponse(
     string Source,
     DateTimeOffset RaisedAt,
     bool Acknowledged,
-    long Version);
+    long Version,
+    string State = "Active",
+    DateTimeOffset? AcknowledgedAt = null,
+    string? AcknowledgedBy = null,
+    DateTimeOffset? ResetAt = null,
+    string? ResetBy = null);
 
 public sealed record RealtimeEnvelope<T>(
     string ServerEpoch,

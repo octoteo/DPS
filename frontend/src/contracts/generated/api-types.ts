@@ -2330,6 +2330,16 @@ export type components = {
       /** Format: date-time */
       raisedAt: string
       acknowledged: boolean
+      /** Format: int64 */
+      version: number
+      source: string
+      state?: string
+      /** Format: date-time */
+      acknowledgedAt?: string | null
+      acknowledgedBy?: string | null
+      /** Format: date-time */
+      resetAt?: string | null
+      resetBy?: string | null
     }
     AlarmResetPayload: {
       alarmId: string
@@ -3909,6 +3919,13 @@ export type AlarmProjectionResponse = {
   message: string
   raisedAt: string
   acknowledged: boolean
+  version: number
+  source: string
+  state?: string
+  acknowledgedAt?: string
+  acknowledgedBy?: string
+  resetAt?: string
+  resetBy?: string
 }
 
 export type AlarmResetPayload = {

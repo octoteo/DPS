@@ -14,7 +14,12 @@ import type {
   RecipeVersion,
   LayerRuleKind,
 } from '@/contracts/domain'
-import type { BootstrapResponse, RuntimeSnapshot, AlarmProjection, AlarmHistoryRequest } from '@/contracts/runtime'
+import type {
+  BootstrapResponse,
+  RuntimeSnapshot,
+  AlarmProjection,
+  AlarmHistoryRequest,
+} from '@/contracts/runtime'
 import type {
   Batch,
   BatchStatus,

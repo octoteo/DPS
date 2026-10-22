@@ -97,4 +97,3 @@ export interface DeviceTelemetryResponse {
   suctionCups: DeviceSuctionCupStatus[]
   sampledAtUtc: string
 }
-

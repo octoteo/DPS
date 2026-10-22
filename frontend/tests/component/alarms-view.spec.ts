@@ -198,7 +198,7 @@ describe('AlarmsView.vue 报警中心原型规范与交互闭环', () => {
     expect(wrapper.text()).not.toContain('版本号')
   })
 
-    it('多维过滤联动：输入关键字并切换严重级别时触发 QueryPort alarmHistory 查询', async () => {
+  it('多维过滤联动：输入关键字并切换严重级别时触发 QueryPort alarmHistory 查询', async () => {
     const wrapper = mount(AlarmsView)
     const kwInput = wrapper.find('input[placeholder*="搜索报警码"]')
     expect(kwInput.exists()).toBe(true)
@@ -211,4 +211,4 @@ describe('AlarmsView.vue 报警中心原型规范与交互闭环', () => {
       }),
     )
   })
-});
+})

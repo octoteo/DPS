@@ -21,7 +21,29 @@ public sealed class PalletizerAlarmParserServiceTests
 
         public ValueTask RaiseAsync(AlarmRecord alarm, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
-            Alarms.TryAdd(alarm.AlarmId, alarm);
+            Alarms.AddOrUpdate(
+                alarm.AlarmId,
+                alarm,
+                (_, existing) =>
+                {
+                    if (existing.State != AlarmStates.Reset)
+                    {
+                        return existing;
+                    }
+                    return existing with
+                    {
+                        Severity = alarm.Severity,
+                        Message = alarm.Message,
+                        Source = alarm.Source,
+                        RaisedAt = alarm.RaisedAt,
+                        AcknowledgedAt = null,
+                        AcknowledgedBy = null,
+                        ResetAt = null,
+                        ResetBy = null,
+                        State = AlarmStates.Active,
+                        Version = existing.Version + 1,
+                    };
+                });
             return ValueTask.CompletedTask;
         }
 
@@ -105,55 +127,80 @@ public sealed class PalletizerAlarmParserServiceTests
     }
 
     [Fact]
-    public async Task ScanAlarms_RisingAndFallingEdge_SynchronizesStoreCorrectly()
+    public async Task ScanAlarms_WarningAlarms_AutoResetOnFallingEdge()
     {
-        // 1. Arrange
         var channel = new MockDeviceChannel();
         var store = new TestAlarmStore();
         var clock = new RuntimeVersionClock();
         var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "ROBOT-01" });
         using var parser = new PalletizerAlarmParserService(
-            channel,
-            store,
-            clock,
-            options,
-            NullLogger<PalletizerAlarmParserService>.Instance);
+            channel, store, clock, options, NullLogger<PalletizerAlarmParserService>.Instance);
 
-        // 2. 模拟上升沿：A区第 100 位停机报警触发 (STOP-A-100)
+        // 1. 上升沿：A区 Warning 报警触发 (WARN-A-05)
+        var bitsRising = new bool[50];
+        bitsRising[5] = true;
+        channel.SetPointValue(PalletizerRobotProfile.Status.AWarningAlarms, bitsRising);
+        await parser.ScanAlarmsAsync(CancellationToken.None);
+
+        var alarmId = "ALM-PLC-A-WARNING-005";
+        var raised = await store.FindAsync(alarmId, CancellationToken.None);
+        Assert.NotNull(raised);
+        Assert.Equal(AlarmStates.Active, raised.State);
+        Assert.Equal("Warning", raised.Severity);
+
+        // 2. 下降沿：Warning 报警随硬件低电平自动自愈归档
+        var bitsFalling = new bool[50];
+        channel.SetPointValue(PalletizerRobotProfile.Status.AWarningAlarms, bitsFalling);
+        await parser.ScanAlarmsAsync(CancellationToken.None);
+
+        var cleared = await store.FindAsync(alarmId, CancellationToken.None);
+        Assert.NotNull(cleared);
+        Assert.Equal(AlarmStates.Reset, cleared.State);
+        Assert.Equal("PLC-HARDWARE-AUTO-CLEARED", cleared.ResetBy);
+        Assert.Equal(2, cleared.Version);
+    }
+
+    [Fact]
+    public async Task ScanAlarms_StopAlarms_AutoResetOnHardwareFallingEdge_AndReactivateOnNextRisingEdge()
+    {
+        var channel = new MockDeviceChannel();
+        var store = new TestAlarmStore();
+        var clock = new RuntimeVersionClock();
+        var options = Options.Create(new InspectionRuntimeOptions { PlcDeviceId = "ROBOT-01" });
+        using var parser = new PalletizerAlarmParserService(
+            channel, store, clock, options, NullLogger<PalletizerAlarmParserService>.Instance);
+
+        // 1. 上升沿：A区停机报警触发 (STOP-A-100)
         var bitsRising = new bool[101];
         bitsRising[100] = true;
         channel.SetPointValue(PalletizerRobotProfile.Status.AStopAlarms, bitsRising);
-
         await parser.ScanAlarmsAsync(CancellationToken.None);
 
-        // 3. 验证上升沿：已持久化至 store，状态为 Active，版本为 1
         var alarmId = "ALM-PLC-A-STOP-100";
-        var raisedAlarm = await store.FindAsync(alarmId, CancellationToken.None);
-        Assert.NotNull(raisedAlarm);
-        Assert.Equal("STOP-A-100", raisedAlarm.Code);
-        Assert.Equal("Critical", raisedAlarm.Severity);
-        Assert.Equal(AlarmStates.Active, raisedAlarm.State);
-        Assert.Equal(1, raisedAlarm.Version);
+        var raised = await store.FindAsync(alarmId, CancellationToken.None);
+        Assert.NotNull(raised);
+        Assert.Equal(AlarmStates.Active, raised.State);
+        Assert.Equal("Critical", raised.Severity);
 
-        var activeList = await store.ListActiveAsync(50, CancellationToken.None);
-        Assert.Single(activeList);
-        Assert.Equal("STOP-A-100", activeList[0].Code);
-
-        // 4. 模拟下降沿：10秒后 PLC 硬件点位全区恢复为 false (0)
-        var bitsFalling = new bool[101]; // 全 false
+        // 2. 下降沿：硬件电平恢复为 0，触发自动自愈归档
+        var bitsFalling = new bool[101];
         channel.SetPointValue(PalletizerRobotProfile.Status.AStopAlarms, bitsFalling);
-
         await parser.ScanAlarmsAsync(CancellationToken.None);
 
-        // 5. 验证下降沿：持久层 store 必须自动同步推进为 Reset 终态，从活动快照消失！
-        var clearedAlarm = await store.FindAsync(alarmId, CancellationToken.None);
-        Assert.NotNull(clearedAlarm);
-        Assert.Equal(AlarmStates.Reset, clearedAlarm.State);
-        Assert.Equal("PLC-HARDWARE-AUTO-CLEARED", clearedAlarm.ResetBy);
-        Assert.Equal(2, clearedAlarm.Version);
+        var cleared = await store.FindAsync(alarmId, CancellationToken.None);
+        Assert.NotNull(cleared);
+        Assert.Equal(AlarmStates.Reset, cleared.State);
+        Assert.Equal("PLC-HARDWARE-AUTO-CLEARED", cleared.ResetBy);
 
-        // 活动快照必须为空，彻底解除死锁！
-        var activeAfterFalling = await store.ListActiveAsync(50, CancellationToken.None);
-        Assert.Empty(activeAfterFalling);
+        // 3. 再次发生同一点位故障（二次上升沿） -> 必须重新激活 (Reactivate)，防止生产失显
+        channel.SetPointValue(PalletizerRobotProfile.Status.AStopAlarms, bitsRising);
+        await parser.ScanAlarmsAsync(CancellationToken.None);
+
+        var reactivated = await store.FindAsync(alarmId, CancellationToken.None);
+        Assert.NotNull(reactivated);
+        Assert.Equal(AlarmStates.Active, reactivated.State);
+        Assert.True(reactivated.Version > cleared.Version);
+        Assert.Null(reactivated.ResetAt);
+        Assert.Null(reactivated.ResetBy);
     }
 }

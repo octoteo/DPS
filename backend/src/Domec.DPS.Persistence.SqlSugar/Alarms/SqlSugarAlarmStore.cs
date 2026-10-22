@@ -50,10 +50,42 @@ internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
 {
     public async ValueTask RaiseAsync(AlarmRecord alarm, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
-        // 幂等 Raise：AlarmId 确定性派生，重复 Raise 静默忽略（报警事实不变）。
+        // 幂等与二次触发判断：
+        // 1. 若报警尚在活动中（Active 或 Acknowledged），重复 Raise 幂等忽略；
+        // 2. 若报警此前已处于 Reset 终态，则同一硬件点位再次发生故障时，必须重新激活（Reactivate）！
         var existing = await FindAsync(alarm.AlarmId, cancellationToken).ConfigureAwait(false);
         if (existing is not null)
         {
+            if (existing.State != AlarmStates.Reset)
+            {
+                return;
+            }
+
+            await client.Ado.ExecuteCommandAsync(
+                @"UPDATE alarms 
+                  SET severity = @severity, 
+                      message = @message, 
+                      source = @source, 
+                      raised_at = @raisedAt, 
+                      acknowledged_at = NULL, 
+                      acknowledged_by = NULL, 
+                      reset_at = NULL, 
+                      reset_by = NULL, 
+                      state = @state, 
+                      version = @newVersion 
+                  WHERE alarm_id = @alarmId AND version = @expectedVersion",
+                new List<SugarParameter>
+                {
+                    new("@severity", alarm.Severity),
+                    new("@message", alarm.Message),
+                    new("@source", alarm.Source),
+                    new("@raisedAt", alarm.RaisedAt.ToString("O")),
+                    new("@state", AlarmStates.Active),
+                    new("@newVersion", existing.Version + 1),
+                    new("@alarmId", alarm.AlarmId),
+                    new("@expectedVersion", existing.Version),
+                },
+                cancellationToken).ConfigureAwait(false);
             return;
         }
 

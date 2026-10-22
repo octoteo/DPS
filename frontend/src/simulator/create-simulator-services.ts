@@ -43,7 +43,13 @@ import type {
   RecipeSummary,
   RecipeVersion,
 } from '@/contracts/domain'
-import type { BootstrapResponse, CommandProjection, RuntimeSnapshot, AlarmProjection, AlarmHistoryRequest } from '@/contracts/runtime'
+import type {
+  BootstrapResponse,
+  CommandProjection,
+  RuntimeSnapshot,
+  AlarmProjection,
+  AlarmHistoryRequest,
+} from '@/contracts/runtime'
 import type {
   Batch,
   BatchSummary,
@@ -1771,6 +1777,7 @@ class SimulatorQuery implements QueryPort {
   constructor(private readonly state: SimulatorState) {}
 
   alarmHistory(_request?: AlarmHistoryRequest): Promise<AlarmProjection[]> {
+    void _request
     return Promise.resolve([])
   }
 

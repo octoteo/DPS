@@ -157,7 +157,12 @@ async function handleConfirmReset(reason: string) {
     showFeedback(`报警 ${alarm.code} 已成功复位并归档`, 'success')
     void loadHistory()
   } catch (err: unknown) {
-    resetError.value = err instanceof Error ? err.message : String(err)
+    const rawMsg = err instanceof Error ? err.message : String(err)
+    if (rawMsg.includes('Version mismatch') || rawMsg.includes('concurrency')) {
+      resetError.value = '复位失败：该报警状态已被其他操作员或系统变更，请刷新后重试。'
+    } else {
+      resetError.value = `复位失败：${rawMsg}`
+    }
   }
 }
 
@@ -175,6 +180,21 @@ function closeDetail() {
   selectedAlarm.value = null
 }
 
+function handleAcknowledgeAndClose(alarm: AlarmProjection) {
+  void handleAcknowledge(alarm)
+  closeDetail()
+}
+
+function handleResetAndClose(alarm: AlarmProjection) {
+  openResetDialog(alarm)
+  closeDetail()
+}
+
+function handleLocateAndClose(alarm: AlarmProjection) {
+  handleLocate(alarm)
+  closeDetail()
+}
+
 function getAdvice(code: string, severity: string): string {
   if (code.startsWith('STOP-A-') || code.startsWith('STOP-B-')) {
     return '该故障属于安全联锁停机。请现场排查急停回路、机械干涉或伺服驱动报警，排除故障后在手动模式下确认并复位。'
@@ -183,6 +203,12 @@ function getAdvice(code: string, severity: string): string {
     return '属于严重级别故障，设备已处于互锁保护状态。请按现场电气接线图排查故障源并知会当班工程师。'
   }
   return '属于预防性工艺/通信预警，请检查物料间隙、传感器对光与网络通信质量。'
+}
+
+function formatResetMethod(resetBy?: string | null): string {
+  if (!resetBy) return '-'
+  if (resetBy === 'PLC-HARDWARE-AUTO-CLEARED') return '硬件自愈'
+  return `人工复位 (${resetBy})`
 }
 
 // ===== 产线定位联动 =====
@@ -203,14 +229,38 @@ const filterTime = ref('今日')
 const filterState = ref('全部')
 const filterKeyword = ref('')
 
+function calculateStartTime(range: string): string | undefined {
+  const now = new Date()
+  if (range === '今日') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    return start.toISOString()
+  }
+  if (range === '本周') {
+    const day = now.getDay() || 7
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + 1)
+    return start.toISOString()
+  }
+  if (range === '本月') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1)
+    return start.toISOString()
+  }
+  return undefined
+}
+
 async function loadHistory(): Promise<void> {
   historyLoading.value = true
   try {
     historyAlarms.value = await services.query.alarmHistory({
-      severity: filterSeverity.value !== '全部' ? (filterSeverity.value === '严重停机' ? 'Critical' : 'Warning') : undefined,
+      severity:
+        filterSeverity.value !== '全部'
+          ? filterSeverity.value === '严重停机'
+            ? 'Critical'
+            : 'Warning'
+          : undefined,
       source: filterDevice.value !== '全部' ? filterDevice.value : undefined,
       state: filterState.value !== '全部' ? (filterState.value === '已复位' ? 'Reset' : 'Active') : undefined,
       keyword: filterKeyword.value.trim() || undefined,
+      startTime: calculateStartTime(filterTime.value),
       limit: 100,
     })
   } catch {
@@ -268,9 +318,7 @@ function handleExport() {
         <IndustrialButton :disabled="activeAlarms.length === 0" @click="handleExport">
           导出记录
         </IndustrialButton>
-        <IndustrialButton @click="loadHistory">
-          刷新
-        </IndustrialButton>
+        <IndustrialButton @click="loadHistory"> 刷新 </IndustrialButton>
       </div>
     </header>
 
@@ -304,7 +352,7 @@ function handleExport() {
       <div class="card-head">
         <div class="card-title-group">
           <h2>活动报警</h2>
-          <span class="sub-badge">Alarm Always Wins</span>
+          <span class="sub-badge">实时活动</span>
         </div>
         <span class="grow"></span>
         <span :class="['led', unacknowledgedCount > 0 ? 'danger' : 'success']">
@@ -338,11 +386,19 @@ function handleExport() {
                   :label="alarm.severity === 'Critical' ? '严重停机' : '一般警告'"
                 />
               </td>
-              <td><span class="mono bold">{{ alarm.code }}</span></td>
+              <td>
+                <span class="mono bold">{{ alarm.code }}</span>
+              </td>
               <td>{{ alarm.message }}</td>
-              <td><span class="mono">{{ alarm.source || 'ROBOT-01' }}</span></td>
-              <td><span class="mono time-col">{{ alarm.raisedAt.slice(0, 19).replace('T', ' ') }}</span></td>
-              <td><span class="mono">{{ formatDuration(alarm.raisedAt) }}</span></td>
+              <td>
+                <span class="mono">{{ alarm.source || 'ROBOT-01' }}</span>
+              </td>
+              <td>
+                <span class="mono time-col">{{ alarm.raisedAt.slice(0, 19).replace('T', ' ') }}</span>
+              </td>
+              <td>
+                <span class="mono">{{ formatDuration(alarm.raisedAt) }}</span>
+              </td>
               <td>
                 <span :class="['status-pill', alarm.acknowledged ? 'pill-success' : 'pill-danger']">
                   {{ alarm.acknowledged ? '已确认' : '未确认' }}
@@ -359,27 +415,16 @@ function handleExport() {
                   >
                     确认
                   </IndustrialButton>
-                  <IndustrialButton
-                    v-else
-                    tone="danger"
-                    size="small"
-                    @click="openResetDialog(alarm)"
-                  >
+                  <IndustrialButton v-else tone="danger" size="small" @click="openResetDialog(alarm)">
                     复位
                   </IndustrialButton>
-                  <IndustrialButton size="small" @click="handleLocate(alarm)">
-                    定位
-                  </IndustrialButton>
-                  <IndustrialButton size="small" @click="openDetail(alarm)">
-                    详情
-                  </IndustrialButton>
+                  <IndustrialButton size="small" @click="handleLocate(alarm)"> 定位 </IndustrialButton>
+                  <IndustrialButton size="small" @click="openDetail(alarm)"> 详情 </IndustrialButton>
                 </div>
               </td>
             </tr>
             <tr v-if="activeAlarms.length === 0">
-              <td colspan="8" class="empty-cell">
-                当前没有活动报警，产线设备处于安全就绪状态。
-              </td>
+              <td colspan="8" class="empty-cell">当前没有活动报警，产线设备处于安全就绪状态。</td>
             </tr>
           </tbody>
         </table>
@@ -391,7 +436,7 @@ function handleExport() {
       <div class="card-head">
         <h2>历史报警归档</h2>
         <span class="grow"></span>
-        <span class="meta-note">仅展示已归档记录</span>
+        <span class="meta-note">展示全生命周期归档记录</span>
       </div>
 
       <!-- 多维过滤工具栏 -->
@@ -432,11 +477,7 @@ function handleExport() {
         </div>
         <div class="filter-item search-item">
           <label>关键词</label>
-          <input
-            v-model="filterKeyword"
-            class="form-control"
-            placeholder="搜索报警码或描述..."
-          />
+          <input v-model="filterKeyword" class="form-control" placeholder="搜索报警码或描述..." />
         </div>
       </div>
 
@@ -450,8 +491,8 @@ function handleExport() {
               <th style="width: 130px">设备</th>
               <th style="width: 180px">发生时间</th>
               <th style="width: 110px">生命周期</th>
-              <th style="width: 120px">复位方式</th>
-              <th style="width: 120px">操作</th>
+              <th style="width: 150px">复位方式/人</th>
+              <th style="width: 100px">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -462,20 +503,26 @@ function handleExport() {
                   :label="alarm.severity === 'Critical' ? '严重停机' : '一般警告'"
                 />
               </td>
-              <td><span class="mono">{{ alarm.code }}</span></td>
+              <td>
+                <span class="mono">{{ alarm.code }}</span>
+              </td>
               <td>{{ alarm.message }}</td>
-              <td><span class="mono">{{ alarm.source || 'ROBOT-01' }}</span></td>
-              <td><span class="mono time-col">{{ alarm.raisedAt.slice(0, 19).replace('T', ' ') }}</span></td>
               <td>
-                <span class="status-pill pill-success">已恢复</span>
+                <span class="mono">{{ alarm.source || 'ROBOT-01' }}</span>
               </td>
               <td>
-                <small class="mono text-muted">自动自愈/排故</small>
+                <span class="mono time-col">{{ alarm.raisedAt.slice(0, 19).replace('T', ' ') }}</span>
               </td>
               <td>
-                <IndustrialButton size="small" @click="openDetail(alarm)">
-                  详情
-                </IndustrialButton>
+                <span :class="['status-pill', alarm.state === 'Reset' ? 'pill-success' : 'pill-danger']">
+                  {{ alarm.state === 'Reset' ? '已复位' : '活动中' }}
+                </span>
+              </td>
+              <td>
+                <span class="mono" style="font-size: 12px">{{ formatResetMethod(alarm.resetBy) }}</span>
+              </td>
+              <td>
+                <IndustrialButton size="small" @click="openDetail(alarm)"> 详情 </IndustrialButton>
               </td>
             </tr>
             <tr v-if="historyAlarms.length === 0">
@@ -534,6 +581,14 @@ function handleExport() {
           <dd class="mono">{{ formatDuration(selectedAlarm.raisedAt) }}</dd>
           <dt>确认状态</dt>
           <dd>{{ selectedAlarm.acknowledged ? '已由操作员知悉确认' : '未确认 (待知悉)' }}</dd>
+          <template v-if="selectedAlarm.state === 'Reset'">
+            <dt>复位状态</dt>
+            <dd>已复位归档</dd>
+            <dt>复位方式</dt>
+            <dd class="mono">{{ formatResetMethod(selectedAlarm.resetBy) }}</dd>
+            <dt v-if="selectedAlarm.resetAt">复位时间</dt>
+            <dd v-if="selectedAlarm.resetAt" class="mono">{{ selectedAlarm.resetAt }}</dd>
+          </template>
           <dt>处置建议</dt>
           <dd class="advice-box">{{ getAdvice(selectedAlarm.code, selectedAlarm.severity) }}</dd>
         </dl>
@@ -542,20 +597,18 @@ function handleExport() {
           <IndustrialButton
             v-if="!selectedAlarm.acknowledged"
             tone="primary"
-            @click="handleAcknowledge(selectedAlarm); closeDetail()"
+            @click="handleAcknowledgeAndClose(selectedAlarm)"
           >
             确认该报警
           </IndustrialButton>
           <IndustrialButton
-            v-else
+            v-else-if="selectedAlarm.state !== 'Reset'"
             tone="danger"
-            @click="openResetDialog(selectedAlarm); closeDetail()"
+            @click="handleResetAndClose(selectedAlarm)"
           >
             复位该报警
           </IndustrialButton>
-          <IndustrialButton @click="handleLocate(selectedAlarm); closeDetail()">
-            定位对应设备
-          </IndustrialButton>
+          <IndustrialButton @click="handleLocateAndClose(selectedAlarm)"> 定位对应设备 </IndustrialButton>
         </div>
       </div>
     </aside>
@@ -590,15 +643,15 @@ function handleExport() {
 }
 
 .feedback-banner.success {
-  background: #e8f5e9;
-  color: #2e7d32;
-  border: 1px solid #c8e6c9;
+  background: var(--dps-success-bg, #e8f5e9);
+  color: var(--dps-success-text, #2e7d32);
+  border: 1px solid var(--dps-success-border, #c8e6c9);
 }
 
 .feedback-banner.danger {
-  background: #ffebee;
-  color: #c62828;
-  border: 1px solid #ffcdd2;
+  background: var(--dps-danger-bg, #ffebee);
+  color: var(--dps-danger-text, #c62828);
+  border: 1px solid var(--dps-danger-border, #ffcdd2);
 }
 
 /* 4 大 KPI 仪表盘 */
@@ -659,8 +712,8 @@ function handleExport() {
   font-size: 12px;
   padding: 2px 6px;
   border-radius: 3px;
-  background: #fff3e0;
-  color: #e65100;
+  background: var(--dps-warning-bg, #fff3e0);
+  color: var(--dps-warning-text, #e65100);
   font-weight: 500;
 }
 
@@ -735,13 +788,13 @@ function handleExport() {
 }
 
 .pill-danger {
-  background: #ffebee;
-  color: #d32f2f;
+  background: var(--dps-danger-bg, #ffebee);
+  color: var(--dps-danger-text, #d32f2f);
 }
 
 .pill-success {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--dps-success-bg, #e8f5e9);
+  color: var(--dps-success-text, #2e7d32);
 }
 
 .time-col {
@@ -783,7 +836,8 @@ function handleExport() {
   border: 1px solid var(--border, #ccc);
   border-radius: 4px;
   font-size: 13px;
-  background: #fff;
+  background: var(--dps-surface, #fff);
+  color: var(--dps-text, inherit);
 }
 
 .search-item {
@@ -801,7 +855,8 @@ function handleExport() {
   right: 0;
   bottom: 0;
   width: 440px;
-  background: #fff;
+  background: var(--dps-surface, #fff);
+  color: var(--dps-text, inherit);
   box-shadow: -4px 0 16px rgb(0 0 0 / 15%);
   z-index: 1000;
   display: flex;
@@ -826,7 +881,7 @@ function handleExport() {
   border: none;
   font-size: 18px;
   cursor: pointer;
-  color: #888;
+  color: var(--text-muted, #888);
 }
 
 .drawer-body {
@@ -840,9 +895,9 @@ function handleExport() {
 .drawer-banner {
   padding: 12px;
   border-radius: 4px;
-  background: #fff3e0;
-  color: #d84315;
-  border: 1px solid #ffe0b2;
+  background: var(--dps-warning-bg, #fff3e0);
+  color: var(--dps-warning-text, #d84315);
+  border: 1px solid var(--dps-warning-border, #ffe0b2);
 }
 
 .detail-kv {
@@ -863,10 +918,10 @@ function handleExport() {
 
 .advice-box {
   padding: 8px 10px;
-  background: #f5f5f5;
+  background: var(--dps-surface-subtle, #f5f5f5);
   border-radius: 4px;
   line-height: 1.5;
-  color: #333;
+  color: var(--dps-text, #333);
 }
 
 .drawer-actions {

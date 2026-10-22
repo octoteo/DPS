@@ -203,4 +203,34 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
         var res4 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Limit: 2), CancellationToken.None);
         Assert.Equal(2, res4.Count);
     }
+
+    [Fact]
+    public async Task RaiseAfterResetReactivatesTheAlarm()
+    {
+        var (store, _) = await CreateAsync();
+        await store.RaiseAsync(ActiveAlarm("ALM-RE-1"), Cursor(1), CancellationToken.None);
+        var alarm = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+        Assert.Equal(AlarmStates.Active, alarm.State);
+        Assert.Equal(1, alarm.Version);
+
+        // 复位至 Reset
+        var ack = alarm with { State = AlarmStates.Acknowledged, Version = alarm.Version + 1 };
+        await store.UpdateAsync(ack, alarm.Version, Cursor(2), CancellationToken.None);
+        var reset = ack with { State = AlarmStates.Reset, ResetAt = Now, ResetBy = "op", Version = ack.Version + 1 };
+        await store.UpdateAsync(reset, ack.Version, Cursor(3), CancellationToken.None);
+
+        var finalReset = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+        Assert.Equal(AlarmStates.Reset, finalReset.State);
+        Assert.Equal(3, finalReset.Version);
+
+        // 同一点位再次发生报警 -> 必须重新激活为 Active，版本推进
+        await store.RaiseAsync(ActiveAlarm("ALM-RE-1", "ERR-REOCCUR") with { Message = "故障二次复发" }, Cursor(4), CancellationToken.None);
+        var reactivated = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+
+        Assert.Equal(AlarmStates.Active, reactivated.State);
+        Assert.Equal(4, reactivated.Version);
+        Assert.Equal("故障二次复发", reactivated.Message);
+        Assert.Null(reactivated.ResetAt);
+        Assert.Null(reactivated.ResetBy);
+    }
 }

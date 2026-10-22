@@ -139,6 +139,11 @@ export interface AlarmProjection {
   raisedAt: string
   acknowledged: boolean
   version: number
+  state?: string | undefined
+  acknowledgedAt?: string | null | undefined
+  acknowledgedBy?: string | null | undefined
+  resetAt?: string | null | undefined
+  resetBy?: string | null | undefined
 }
 
 export interface RuntimeSnapshot {

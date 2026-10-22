@@ -1037,6 +1037,11 @@ export const AlarmProjectionSchema = z.object({
   raisedAt: timestamp,
   acknowledged: z.boolean(),
   version: z.number().int().nonnegative().default(1),
+  state: z.string().optional(),
+  acknowledgedAt: timestamp.nullable().optional(),
+  acknowledgedBy: z.string().nullable().optional(),
+  resetAt: timestamp.nullable().optional(),
+  resetBy: z.string().nullable().optional(),
 })
 
 export const RuntimeSnapshotSchema = z
@@ -1379,6 +1384,5 @@ export const DeviceTelemetryResponseSchema = z.object({
   suctionCups: z.array(DeviceSuctionCupStatusSchema),
   sampledAtUtc: timestamp,
 })
-
 
 export const AlarmHistoryResponseSchema = z.array(AlarmProjectionSchema)
