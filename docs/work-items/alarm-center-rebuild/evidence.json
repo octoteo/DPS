@@ -1,0 +1,36 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "alarm-center-rebuild",
+    "testedCommit":  "0442bf0a33d4feaa75c394d654e6732186d58d59",
+    "capturedAtUtc":  "2026-10-22T07:30:13.1530149Z",
+    "cleanWorktree":  true,
+    "profile":  "Build",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS-worktrees\\alarm-center-rebuild\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-center-rebuild-20261022T072916Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS-worktrees\\alarm-center-rebuild\\eng\\verify-backend.ps1 Build",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-center-rebuild-20261022T072916Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS-worktrees\\alarm-center-rebuild\\eng\\verify-frontend.ps1 Build 0.1.0-engineering-build 3.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/alarm-center-rebuild-20261022T072916Z/verify.log"
+                    }
+                ]
+}
