@@ -131,7 +131,7 @@ public sealed partial class PlcDialogCoordinator : BackgroundService, IPlcDialog
 
     private async Task CheckDialogRequestsAsync(CancellationToken ct)
     {
-        string plcId = _options.Value?.PlcDeviceId ?? "PLC-01";
+        string plcId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
 
         try
         {

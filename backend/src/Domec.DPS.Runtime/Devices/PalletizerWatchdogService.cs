@@ -67,7 +67,7 @@ public sealed partial class PalletizerWatchdogService : BackgroundService
                     nextVal = 1;
                 }
 
-                var plcDeviceId = _options.Value?.PlcDeviceId ?? "PLC-01";
+                var plcDeviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
                 var result = await _channel.WritePointAsync(
                     plcDeviceId,
                     PalletizerRobotProfile.Host.Heartbeat,

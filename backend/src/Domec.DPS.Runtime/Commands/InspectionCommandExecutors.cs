@@ -29,6 +29,9 @@ public sealed class InspectionRuntimeOptions
 
     /// <summary>Inspection 编排 Worker 总开关；设备台账未登记 PLC 前可关闭以避免恢复轮询噪音。</summary>
     public bool OrchestrationEnabled { get; set; } = true;
+
+    /// <summary>码垛机器人设备身份（默认 ROBOT-01，对应 PalletizerRobotProfile 挂载点位）。</summary>
+    public string RobotDeviceId { get; set; } = "ROBOT-01";
 }
 
 /// <summary>版本化重量判定策略配置（SITE-001）。任一字段缺失时判定 fail-closed。</summary>

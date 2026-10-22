@@ -28,12 +28,7 @@ const currentZone = ref<'A' | 'B'>('A')
 const currentRobotId = computed(() => (currentZone.value === 'A' ? 'Robot1' : 'Robot2'))
 
 // 受控维护操作原因（会话级）
-const PRESET_REASONS = [
-  '现场示教微调',
-  '异常工况排查',
-  '机械原点校准',
-  '自定义原因',
-] as const
+const PRESET_REASONS = ['现场示教微调', '异常工况排查', '机械原点校准', '自定义原因'] as const
 const selectedReasonPreset = ref<string>('现场示教微调')
 const customReasonText = ref<string>('')
 const effectiveReason = computed<string>(() => {
@@ -137,9 +132,9 @@ let telemetryTimer: ReturnType<typeof setInterval> | null = null
 
 async function pollTelemetry(): Promise<void> {
   try {
-    if (services.query?.deviceTelemetry) {
+    {
       const res = await services.query.deviceTelemetry(currentRobotId.value)
-      if (res) {
+      {
         if (currentZone.value === 'A') {
           telemetryA.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
           materialPresentA.value = res.materialPresent
@@ -161,9 +156,9 @@ async function pollTelemetry(): Promise<void> {
 // 真实工位查询
 async function loadPalletStations(): Promise<void> {
   try {
-    if (services.query?.palletStations) {
+    {
       const res = await services.query.palletStations()
-      if (res) {
+      {
         palletStations.value = res
       }
     }

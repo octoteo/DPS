@@ -10,6 +10,13 @@ internal sealed partial class DeviceWriteChannel(
     IDeviceIo? deviceIo = null,
     ILogger<DeviceWriteChannel>? logger = null) : IDeviceWriteChannel
 {
+    private static readonly DeviceIoOptions TelemetryReadOptions = new()
+    {
+        ReadMode = ReadMode.PreferCache,
+        MaxDataAge = TimeSpan.FromSeconds(2),
+        Timeout = TimeSpan.FromSeconds(3)
+    };
+
     private readonly ConcurrentDictionary<string, object> _points = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (decimal X, decimal Y, decimal Z, decimal R)> _positions = new(StringComparer.OrdinalIgnoreCase);
 
@@ -80,7 +87,7 @@ internal sealed partial class DeviceWriteChannel(
         {
             try
             {
-                return await deviceIo.ReadAsync(new DeviceId(deviceId), point, cancellationToken).ConfigureAwait(false);
+                return await deviceIo.ReadAsync(new DeviceId(deviceId), point, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -164,7 +171,7 @@ internal sealed partial class DeviceWriteChannel(
         {
             try
             {
-                var val = await deviceIo.ReadAsync(new DeviceId(targetDevice), esPoint, cancellationToken).ConfigureAwait(false);
+                var val = await deviceIo.ReadAsync(new DeviceId(targetDevice), esPoint, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
                 return val.Value;
             }
             catch (Exception ex)
@@ -198,10 +205,10 @@ internal sealed partial class DeviceWriteChannel(
             try
             {
                 var dev = new DeviceId(targetDevice);
-                var x = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualX, cancellationToken).ConfigureAwait(false);
-                var y = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualY, cancellationToken).ConfigureAwait(false);
-                var z = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualZ, cancellationToken).ConfigureAwait(false);
-                var r = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualR, cancellationToken).ConfigureAwait(false);
+                var x = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualX, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var y = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualY, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var z = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualZ, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var r = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualR, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
 
                 return ((decimal)x.Value, (decimal)y.Value, (decimal)z.Value, (decimal)r.Value);
             }
@@ -433,7 +440,7 @@ internal sealed partial class DeviceWriteChannel(
     }
 
     internal static string NormalizeRobotKey(string? robotId) =>
-        IsRobotB(robotId) ? "Robot2" : "Robot1";
+        IsRobotB(robotId) ? "ROBOT-02" : "ROBOT-01";
 
     [LoggerMessage(1030, LogLevel.Warning, "Failed to write point {PointKey} via IDeviceIo; returning transport fault result.")]
     private static partial void LogWritePointFailed(ILogger logger, Exception ex, string pointKey);

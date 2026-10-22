@@ -35,7 +35,7 @@ const emit = defineEmits<{
 watch(
   () => props.suctionCups,
   (newVal) => {
-    if (!newVal || newVal.length === 0) return
+    if (newVal.length === 0) return
     newVal.forEach((status) => {
       const target = cups.value.find((c) => c.id === status.cupIndex)
       if (target) {
@@ -94,7 +94,10 @@ watch(
   (newZone) => {
     cups.value.forEach((cup) => {
       const offset = (cup.id - 1) * 2
-      cup.address = newZone === 'A' ? `%Q6.${offset}/%Q6.${offset + 1}` : `%Q16.${offset}/%Q16.${offset + 1}`
+      cup.address =
+        newZone === 'A'
+          ? `%Q6.${String(offset)}/%Q6.${String(offset + 1)}`
+          : `%Q16.${String(offset)}/%Q16.${String(offset + 1)}`
     })
   },
   { immediate: true },

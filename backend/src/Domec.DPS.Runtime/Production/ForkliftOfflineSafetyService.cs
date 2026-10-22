@@ -172,7 +172,7 @@ public sealed partial class ForkliftOfflineSafetyService
         // 2. 点亮现场工位按钮绿灯，指示叉车允许进入
         if (_channel is not null)
         {
-            var plc = _options?.Value?.PlcDeviceId ?? "PLC-01";
+            var plc = _options?.Value?.RobotDeviceId ?? "ROBOT-01";
             var lightPoint = PalletStationIndexMap.GetButtonGreenLightPoint(norm);
             await _channel.WritePointAsync(plc, lightPoint, true, Guid.NewGuid(), cancellationToken).ConfigureAwait(false);
         }
@@ -266,7 +266,7 @@ public sealed partial class ForkliftOfflineSafetyService
         // 2. 熄灭工位按钮绿灯
         if (_channel is not null)
         {
-            var plc = _options?.Value?.PlcDeviceId ?? "PLC-01";
+            var plc = _options?.Value?.RobotDeviceId ?? "ROBOT-01";
             var lightPoint = PalletStationIndexMap.GetButtonGreenLightPoint(norm);
             await _channel.WritePointAsync(plc, lightPoint, false, Guid.NewGuid(), cancellationToken).ConfigureAwait(false);
         }

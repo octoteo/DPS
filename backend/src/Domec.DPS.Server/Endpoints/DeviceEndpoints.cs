@@ -336,7 +336,7 @@ internal static class DeviceEndpoints
 
         var response = new DeviceTelemetryResponse(
             DeviceId: deviceId,
-            RobotId: targetDevice,
+            RobotId: robotId,
             ActualX: (double)pos.X,
             ActualY: (double)pos.Y,
             ActualZ: (double)pos.Z,
@@ -381,5 +381,5 @@ internal static class DeviceEndpoints
     }
 
     private static string NormalizeRobotKey(string? robotId) =>
-        IsRobotB(robotId) ? "Robot2" : "Robot1";
+        IsRobotB(robotId) ? "ROBOT-02" : "ROBOT-01";
 }

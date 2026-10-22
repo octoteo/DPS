@@ -297,7 +297,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
 
     private async Task WriteSnapshotToPlcAsync(StationMatrixSnapshot snapshot, CancellationToken cancellationToken)
     {
-        var plcDeviceId = _options.Value?.PlcDeviceId ?? "PLC-01";
+        var plcDeviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
         var cmd = Guid.NewGuid();
 
         // 批量向 PLC 上位机读写区同步 6 组 21 元素数组

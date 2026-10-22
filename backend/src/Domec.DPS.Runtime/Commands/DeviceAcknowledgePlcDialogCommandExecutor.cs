@@ -77,7 +77,7 @@ public sealed class DeviceAcknowledgePlcDialogCommandExecutor : ICommandExecutor
         }
 
         string normalizedArea = isAreaB ? "Lower" : "Upper";
-        string plcDeviceId = _options.Value?.PlcDeviceId ?? "PLC-01";
+        string plcDeviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
 
         // 2. 防抖校验 (满足 T2_R6_04)
         if (!_dialogCoordinator.TryBeginPulse(normalizedArea))

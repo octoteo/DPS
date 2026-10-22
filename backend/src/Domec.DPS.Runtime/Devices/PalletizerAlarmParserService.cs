@@ -154,7 +154,7 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
     /// </summary>
     public async Task ScanAlarmsAsync(CancellationToken ct)
     {
-        string plcId = _options.Value?.PlcDeviceId ?? "PLC-01";
+        string plcId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
 
         try
         {
@@ -228,7 +228,7 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
                     code,
                     severity,
                     desc,
-                    _options.Value?.PlcDeviceId ?? "PLC-01",
+                    _options.Value?.RobotDeviceId ?? "ROBOT-01",
                     parsed.RaisedAt,
                     null, null, null, null,
                     AlarmStates.Active,
@@ -243,13 +243,29 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
             }
             else if (!curr && prev)
             {
-                // 下降沿：报警消除
+                // 下降沿：硬件信号恢复为正常低电平，触发报警清除并同步自愈归档
                 prevBits[i] = false;
                 string alarmId = $"ALM-PLC-{areaLetter}-{kind.ToUpperInvariant()}-{i:D3}";
+
                 if (_activeAlarms.TryRemove(alarmId, out var removed))
                 {
                     OnAlarmCleared?.Invoke(removed);
                     LogAlarmCleared(_logger, removed.Code, removed.Description);
+                }
+
+                var existing = await _alarmStore.FindAsync(alarmId, ct).ConfigureAwait(false);
+                if (existing is not null && existing.State != AlarmStates.Reset)
+                {
+                    var (snapshotVer, streamSeq) = _versionClock.Advance();
+                    var cursor = new RuntimeEventCursor(_versionClock.ServerEpoch, snapshotVer, streamSeq);
+                    var resetRecord = existing with
+                    {
+                        State = AlarmStates.Reset,
+                        ResetAt = _timeProvider.GetUtcNow(),
+                        ResetBy = "PLC-HARDWARE-AUTO-CLEARED",
+                        Version = existing.Version + 1
+                    };
+                    await _alarmStore.UpdateAsync(resetRecord, existing.Version, cursor, ct).ConfigureAwait(false);
                 }
             }
         }
