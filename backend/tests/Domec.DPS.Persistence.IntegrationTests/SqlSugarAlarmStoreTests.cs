@@ -174,4 +174,63 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
             ExpectedTwoAlarmIds.Order(StringComparer.Ordinal),
             active.Select(item => item.AlarmId).Order(StringComparer.Ordinal).ToArray());
     }
+
+    [Fact]
+    public async Task QueryHistoryAsyncReturnsFilteredResults()
+    {
+        var (store, _) = await CreateAsync();
+        await store.RaiseAsync(ActiveAlarm("ALM-H1", "ERR-01") with { Severity = "Critical", Source = "ROBOT-A" }, Cursor(1), CancellationToken.None);
+        await store.RaiseAsync(ActiveAlarm("ALM-H2", "WARN-02") with { Severity = "Warning", Source = "ROBOT-B" }, Cursor(2), CancellationToken.None);
+        await store.RaiseAsync(ActiveAlarm("ALM-H3", "INFO-03") with { Severity = "Info", Source = "ROBOT-A" }, Cursor(3), CancellationToken.None);
+
+        // 1. 过滤 Severity = Critical
+        var res1 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Severity: "Critical"), CancellationToken.None);
+        Assert.Single(res1);
+        Assert.Equal("ALM-H1", res1[0].AlarmId);
+
+        // 2. 过滤 Source = ROBOT-A
+        var res2 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Source: "ROBOT-A"), CancellationToken.None);
+        Assert.Equal(2, res2.Count);
+        Assert.Contains(res2, x => x.AlarmId == "ALM-H1");
+        Assert.Contains(res2, x => x.AlarmId == "ALM-H3");
+
+        // 3. 关键词过滤 "WARN"
+        var res3 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Keyword: "WARN"), CancellationToken.None);
+        Assert.Single(res3);
+        Assert.Equal("ALM-H2", res3[0].AlarmId);
+
+        // 4. Limit 测试
+        var res4 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Limit: 2), CancellationToken.None);
+        Assert.Equal(2, res4.Count);
+    }
+
+    [Fact]
+    public async Task RaiseAfterResetReactivatesTheAlarm()
+    {
+        var (store, _) = await CreateAsync();
+        await store.RaiseAsync(ActiveAlarm("ALM-RE-1"), Cursor(1), CancellationToken.None);
+        var alarm = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+        Assert.Equal(AlarmStates.Active, alarm.State);
+        Assert.Equal(1, alarm.Version);
+
+        // 复位至 Reset
+        var ack = alarm with { State = AlarmStates.Acknowledged, Version = alarm.Version + 1 };
+        await store.UpdateAsync(ack, alarm.Version, Cursor(2), CancellationToken.None);
+        var reset = ack with { State = AlarmStates.Reset, ResetAt = Now, ResetBy = "op", Version = ack.Version + 1 };
+        await store.UpdateAsync(reset, ack.Version, Cursor(3), CancellationToken.None);
+
+        var finalReset = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+        Assert.Equal(AlarmStates.Reset, finalReset.State);
+        Assert.Equal(3, finalReset.Version);
+
+        // 同一点位再次发生报警 -> 必须重新激活为 Active，版本推进
+        await store.RaiseAsync(ActiveAlarm("ALM-RE-1", "ERR-REOCCUR") with { Message = "故障二次复发" }, Cursor(4), CancellationToken.None);
+        var reactivated = (await store.FindAsync("ALM-RE-1", CancellationToken.None))!;
+
+        Assert.Equal(AlarmStates.Active, reactivated.State);
+        Assert.Equal(4, reactivated.Version);
+        Assert.Equal("故障二次复发", reactivated.Message);
+        Assert.Null(reactivated.ResetAt);
+        Assert.Null(reactivated.ResetBy);
+    }
 }

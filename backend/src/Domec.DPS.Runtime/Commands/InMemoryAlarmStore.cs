@@ -28,6 +28,44 @@ internal sealed class InMemoryAlarmStore : IAlarmStore
                 .Take(limit)
                 .ToArray());
 
+    public ValueTask<IReadOnlyList<AlarmRecord>> QueryHistoryAsync(AlarmHistoryQuery query, CancellationToken cancellationToken)
+    {
+        var items = _alarms.Values.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(query.Severity))
+        {
+            items = items.Where(alarm => alarm.Severity == query.Severity);
+        }
+        if (!string.IsNullOrWhiteSpace(query.Source))
+        {
+            items = items.Where(alarm => alarm.Source == query.Source);
+        }
+        if (!string.IsNullOrWhiteSpace(query.State))
+        {
+            items = items.Where(alarm => alarm.State == query.State);
+        }
+        if (!string.IsNullOrWhiteSpace(query.Keyword))
+        {
+            var kw = query.Keyword.Trim();
+            items = items.Where(alarm => alarm.AlarmId.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                                         alarm.Code.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                                         alarm.Message.Contains(kw, StringComparison.OrdinalIgnoreCase));
+        }
+        if (query.StartTime.HasValue)
+        {
+            items = items.Where(alarm => alarm.RaisedAt >= query.StartTime.Value);
+        }
+        if (query.EndTime.HasValue)
+        {
+            items = items.Where(alarm => alarm.RaisedAt <= query.EndTime.Value);
+        }
+
+        var limit = query.Limit <= 0 ? 100 : Math.Min(query.Limit, 500);
+        return ValueTask.FromResult<IReadOnlyList<AlarmRecord>>(
+            items.OrderByDescending(alarm => alarm.RaisedAt)
+                .Take(limit)
+                .ToArray());
+    }
+
     public ValueTask UpdateAsync(AlarmRecord alarm, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
         _alarms[alarm.AlarmId] = alarm;

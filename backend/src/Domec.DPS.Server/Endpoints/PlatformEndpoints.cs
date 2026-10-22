@@ -34,6 +34,11 @@ internal static partial class PlatformEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.ProductionRead);
+        group.MapGet("/alarms/history", GetAlarmHistoryAsync)
+            .Produces<AlarmProjectionResponse[]>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.ProductionRead);
         return endpoints;
     }
 
@@ -157,9 +162,46 @@ internal static partial class PlatformEndpoints
                     alarm.Severity,
                     alarm.Code,
                     alarm.Message,
+                    alarm.Source,
                     alarm.RaisedAt,
-                    Acknowledged: alarm.State == AlarmStates.Acknowledged))
+                    Acknowledged: alarm.State == AlarmStates.Acknowledged,
+                    alarm.Version))
                 .ToArray()));
+    }
+
+    private static async Task<IResult> GetAlarmHistoryAsync(
+        IAlarmStore alarmStore,
+        HttpRequest request,
+        CancellationToken cancellationToken)
+    {
+        var severity = request.Query["severity"].ToString();
+        var source = request.Query["source"].ToString();
+        var state = request.Query["state"].ToString();
+        var keyword = request.Query["keyword"].ToString();
+        DateTimeOffset? startTime = DateTimeOffset.TryParse(request.Query["startTime"], out var st) ? st : null;
+        DateTimeOffset? endTime = DateTimeOffset.TryParse(request.Query["endTime"], out var et) ? et : null;
+        int limit = int.TryParse(request.Query["limit"], out var lim) ? lim : 100;
+
+        var records = await alarmStore.QueryHistoryAsync(
+            new AlarmHistoryQuery(
+                string.IsNullOrWhiteSpace(severity) ? null : severity,
+                string.IsNullOrWhiteSpace(source) ? null : source,
+                string.IsNullOrWhiteSpace(state) ? null : state,
+                string.IsNullOrWhiteSpace(keyword) ? null : keyword,
+                startTime,
+                endTime,
+                limit),
+            cancellationToken).ConfigureAwait(false);
+
+        return TypedResults.Ok(records.Select(alarm => new AlarmProjectionResponse(
+            alarm.AlarmId,
+            alarm.Severity,
+            alarm.Code,
+            alarm.Message,
+            alarm.Source,
+            alarm.RaisedAt,
+            alarm.State == AlarmStates.Acknowledged,
+            alarm.Version)).ToArray());
     }
 
     private static async Task<CurrentUserResponse?> CreateCurrentUserAsync(

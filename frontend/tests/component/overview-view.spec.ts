@@ -133,6 +133,8 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
           message: '托盘离位预警',
           raisedAt: '2026-09-08T08:20:00Z',
           acknowledged: false,
+          source: 'ROBOT-01',
+          version: 1,
         },
       ],
     })

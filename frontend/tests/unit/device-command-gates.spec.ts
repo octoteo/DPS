@@ -230,4 +230,3 @@ describe('Device Command Gates Verification (Milestone 6 / R2)', () => {
     })
   })
 })
-

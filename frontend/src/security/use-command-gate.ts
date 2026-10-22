@@ -19,9 +19,7 @@ export function useCommandGate(
   return computed(() => {
     const rawReason = typeof evidence.reason === 'function' ? evidence.reason() : evidence.reason
     const rawExpectedVersion =
-      typeof evidence.expectedVersion === 'function'
-        ? evidence.expectedVersion()
-        : evidence.expectedVersion
+      typeof evidence.expectedVersion === 'function' ? evidence.expectedVersion() : evidence.expectedVersion
     const baseContext = currentCommandGateContext()
     return evaluateCommandGate(COMMAND_POLICIES[commandType], {
       ...baseContext,

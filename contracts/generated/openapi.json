@@ -119,14 +119,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -182,14 +182,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -303,14 +303,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -526,14 +526,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -732,16 +732,6 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -757,6 +747,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1425,14 +1425,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -1936,7 +1936,9 @@
           "code",
           "message",
           "raisedAt",
-          "acknowledged"
+          "acknowledged",
+          "version",
+          "source"
         ],
         "type": "object",
         "properties": {
@@ -1958,6 +1960,34 @@
           },
           "acknowledged": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "acknowledgedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "resetAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "resetBy": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -4183,9 +4213,9 @@
           "protocol": {
             "type": "string"
           },
-          "connectionProfile": { },
-          "bindingProfile": { },
-          "timingProfile": { },
+          "connectionProfile": {},
+          "bindingProfile": {},
+          "timingProfile": {},
           "enabled": {
             "type": "boolean"
           },
@@ -4857,7 +4887,7 @@
           }
         }
       },
-      "JsonElement": { },
+      "JsonElement": {},
       "LayerPatternResponse": {
         "required": [
           "key",

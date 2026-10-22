@@ -135,8 +135,15 @@ export interface AlarmProjection {
   severity: string
   code: string
   message: string
+  source: string
   raisedAt: string
   acknowledged: boolean
+  version: number
+  state?: string | undefined
+  acknowledgedAt?: string | null | undefined
+  acknowledgedBy?: string | null | undefined
+  resetAt?: string | null | undefined
+  resetBy?: string | null | undefined
 }
 
 export interface RuntimeSnapshot {
@@ -173,4 +180,14 @@ export interface ControlLeaseChanged {
   remoteControlEnabled: boolean | null
   heartbeatTimeoutSeconds: number
   changedAt: string
+}
+
+export interface AlarmHistoryRequest {
+  severity?: string | undefined
+  source?: string | undefined
+  state?: string | undefined
+  keyword?: string | undefined
+  startTime?: string | undefined
+  endTime?: string | undefined
+  limit?: number | undefined
 }

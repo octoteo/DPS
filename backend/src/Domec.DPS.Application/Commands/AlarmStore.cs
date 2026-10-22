@@ -26,6 +26,16 @@ public sealed record AlarmRecord(
     string State,
     long Version);
 
+/// <summary>历史报警多维查询过滤参数。</summary>
+public sealed record AlarmHistoryQuery(
+    string? Severity = null,
+    string? Source = null,
+    string? State = null,
+    string? Keyword = null,
+    DateTimeOffset? StartTime = null,
+    DateTimeOffset? EndTime = null,
+    int Limit = 100);
+
 /// <summary>
 /// 报警事实存储。Raise 按 AlarmId 幂等（同一 AlarmId 重复 Raise 忽略）；
 /// Update 以乐观版本推进（Acknowledged/Reset 各推进一次）。
@@ -40,4 +50,8 @@ public interface IAlarmStore
     ValueTask<IReadOnlyList<AlarmRecord>> ListActiveAsync(int limit, CancellationToken cancellationToken);
 
     ValueTask UpdateAsync(AlarmRecord alarm, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+
+    /// <summary>历史报警多维分页查询。</summary>
+    ValueTask<IReadOnlyList<AlarmRecord>> QueryHistoryAsync(AlarmHistoryQuery query, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IReadOnlyList<AlarmRecord>>([]);
 }
