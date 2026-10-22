@@ -68,7 +68,7 @@ onMounted(() => {
 
 const dataTypeOptions = computed<DictOption[]>(() => {
   const dictItems = dictStore.getOptions('PointDataType')
-  if (dictItems && dictItems.length > 0) {
+  if (dictItems.length > 0) {
     return dictItems.map((item) => ({ value: item.value, label: item.label }))
   }
   return FALLBACK_DATA_TYPE_OPTIONS
@@ -76,7 +76,7 @@ const dataTypeOptions = computed<DictOption[]>(() => {
 
 const accessModeOptions = computed<DictOption[]>(() => {
   const dictItems = dictStore.getOptions('PointAccessMode')
-  if (dictItems && dictItems.length > 0) {
+  if (dictItems.length > 0) {
     return dictItems.map((item) => ({ value: item.value, label: item.label }))
   }
   return FALLBACK_ACCESS_MODE_OPTIONS
@@ -752,7 +752,8 @@ function switchBindingMode(mode: 'visual' | 'json'): void {
       parseBindingToVisual(rawBindingJson.value)
       validationError.value = null
     } catch {
-      validationError.value = '底层绑定配置文件（Binding Profile）格式错误，非有效 JSON，请先在 JSON 模式中修复。'
+      validationError.value =
+        '底层绑定配置文件（Binding Profile）格式错误，非有效 JSON，请先在 JSON 模式中修复。'
       return
     }
   }
@@ -761,7 +762,7 @@ function switchBindingMode(mode: 'visual' | 'json'): void {
 
 let rowIdSeed = 0
 function generateRowId(): string {
-  return `pt_row_${++rowIdSeed}_${Date.now().toString(36)}`
+  return `pt_row_${String(++rowIdSeed)}_${Date.now().toString(36)}`
 }
 
 function handleKeyRename(pt: VisualPointItem, newKeyInput?: string): void {
@@ -805,15 +806,21 @@ function handleKeyRename(pt: VisualPointItem, newKeyInput?: string): void {
     }
     const pts = bindingObj.points as Record<string, unknown>
     const currentEntry = pts[oldKey]
-    delete pts[oldKey]
+    Reflect.deleteProperty(pts, oldKey)
 
     if (currentEntry !== undefined) {
       if (typeof currentEntry === 'object' && currentEntry !== null) {
         pts[newKey] = currentEntry
       } else {
+        const nodeId =
+          typeof currentEntry === 'string'
+            ? currentEntry
+            : typeof currentEntry === 'number' || typeof currentEntry === 'boolean'
+              ? String(currentEntry)
+              : 'null'
         pts[newKey] = {
           name: pt.name,
-          nodeId: String(currentEntry),
+          nodeId,
           dataType: pt.dataType,
           accessMode: pt.accessMode,
         }
@@ -905,7 +912,11 @@ function syncVisualPointAddress(key: string, newAddress: string): void {
         pts[key] = { kind: 'Point', name: target?.name ?? key, nodeId: newAddress }
       } else if (protocol.value === 'ModbusTcp') {
         const num = Number(newAddress)
-        pts[key] = { kind: 'Point', name: target?.name ?? key, address: !isNaN(num) && newAddress.trim() !== '' ? num : newAddress }
+        pts[key] = {
+          kind: 'Point',
+          name: target?.name ?? key,
+          address: !isNaN(num) && newAddress.trim() !== '' ? num : newAddress,
+        }
       } else {
         pts[key] = { kind: 'Point', name: target?.name ?? key, source: newAddress }
       }
@@ -997,17 +1008,17 @@ function syncVisualPointAccessMode(key: string, newAccessMode: string): void {
 
 function addNewPoint(): void {
   let counter = visualPoints.value.length + 1
-  let newKey = `CustomPoint_${counter}`
+  let newKey = `CustomPoint_${String(counter)}`
   while (visualPoints.value.some((pt) => pt.key === newKey)) {
     counter++
-    newKey = `CustomPoint_${counter}`
+    newKey = `CustomPoint_${String(counter)}`
   }
 
   const newRow: VisualPointItem = {
     _rowId: generateRowId(),
     _originalKey: newKey,
     key: newKey,
-    name: `自定义点位 ${counter}`,
+    name: `自定义点位 ${String(counter)}`,
     address: '',
     dataType: 'Int32',
     accessMode: 'ReadWrite',
@@ -1043,7 +1054,7 @@ function removePoint(key: string): void {
     const bindingObj = (JSON.parse(rawBindingJson.value) || {}) as Record<string, unknown>
     if (bindingObj.points && typeof bindingObj.points === 'object') {
       const pts = bindingObj.points as Record<string, unknown>
-      delete pts[key]
+      Reflect.deleteProperty(pts, key)
       rawBindingJson.value = JSON.stringify(bindingObj, null, 2)
     }
   } catch {
@@ -1064,7 +1075,7 @@ function parseBindingToVisual(jsonStr: string): void {
     const obj = JSON.parse(jsonStr) as Record<string, unknown>
     const pts = (obj.points && typeof obj.points === 'object' ? obj.points : {}) as Record<
       string,
-      Record<string, unknown> | string
+      Record<string, unknown> | string | null
     >
     const currentProfileId = deviceProfile.value
     const profileMetas = KNOWN_PROFILE_POINT_METAS[currentProfileId] ?? {}
@@ -1083,7 +1094,7 @@ function parseBindingToVisual(jsonStr: string): void {
 
       if (typeof v === 'string') {
         node = v
-      } else if (v && typeof v === 'object') {
+      } else if (v !== null && typeof v === 'object') {
         node = v.nodeId ?? v.address ?? v.sourceKey ?? v.source
         if (typeof v.name === 'string' && v.name.trim().length > 0) nameVal = v.name
         else if (typeof v.description === 'string' && v.description.trim().length > 0) nameVal = v.description
@@ -1677,7 +1688,9 @@ function handleSave(): void {
               </div>
               <div class="toolbar-actions">
                 <span class="point-count-badge">
-                  共 {{ visualPoints.length }} 项<template v-if="pointSearchQuery">（筛选出 {{ filteredVisualPoints.length }} 项）</template>
+                  共 {{ visualPoints.length }} 项<template v-if="pointSearchQuery"
+                    >（筛选出 {{ filteredVisualPoints.length }} 项）</template
+                  >
                 </span>
                 <IndustrialButton
                   type="button"
@@ -1769,7 +1782,9 @@ function handleSave(): void {
                       <select
                         :value="pt.accessMode"
                         class="dps-select dps-select--sm mode-select"
-                        @change="syncVisualPointAccessMode(pt.key, ($event.target as HTMLSelectElement).value)"
+                        @change="
+                          syncVisualPointAccessMode(pt.key, ($event.target as HTMLSelectElement).value)
+                        "
                       >
                         <option v-for="opt in accessModeOptions" :key="opt.value" :value="opt.value">
                           {{ opt.label }}
@@ -2240,7 +2255,7 @@ function handleSave(): void {
 }
 
 .row-delete-btn:hover {
-  background: var(--dps-danger-bg, rgba(239, 68, 68, 0.1));
+  background: var(--dps-danger-bg, rgb(239 68 68 / 10%));
   border-color: var(--dps-danger, #ef4444);
 }
 

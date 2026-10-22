@@ -220,6 +220,14 @@ export interface AutoLayoutCandidate {
   key: string
   boxCount: number
   placements: BoxPlacement[]
+  alternatePlacements?: BoxPlacement[] | null | undefined
+  interlockingRatio?: number | null | undefined
+  interlockingDescription?: string | null | undefined
+  displayName?: string | null | undefined
+  topologyFamily?: string | null | undefined
+  areaUtilizationRatio?: number | null | undefined
+  centerOfMassOffsetMm?: number | null | undefined
+  diagnostics?: string[] | null | undefined
 }
 
 export interface AutoLayoutResponse {
@@ -276,6 +284,7 @@ export interface RecipeConstraintSnapshot {
   gripperAndLabelRulesVersion: string | null
   allowedLabelFaces: string[]
   minimumSupportRatio: number | null
+  minimumBoxGapMm?: number | null | undefined
   maximumCenterOfMassOffsetMm: number | null
   palletSpecification: PalletSpecificationSnapshot | null
 }

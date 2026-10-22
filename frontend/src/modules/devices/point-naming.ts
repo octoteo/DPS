@@ -314,11 +314,7 @@ function parseByStructureRules(key: string): string | null {
  * @param customName 用户在配置中显式指定的自定义名称
  * @returns 规范的中文业务名称
  */
-export function resolvePointChineseName(
-  pointKey: string,
-  profileId?: string,
-  customName?: string,
-): string {
+export function resolvePointChineseName(pointKey: string, profileId?: string, customName?: string): string {
   // 1. 若已有用户自定义显式配置的中文名称，且不等于点位 Key 自身，则优先采用
   if (customName && typeof customName === 'string' && customName.trim().length > 0) {
     const trimmed = customName.trim()

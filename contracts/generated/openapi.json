@@ -448,6 +448,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "targetBoxesPerLayer",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "layerRuleKind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1992,6 +2011,30 @@
             "items": {
               "$ref": "#/components/schemas/BoxPlacementResponse"
             }
+          },
+          "alternatePlacements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BoxPlacementResponse"
+            }
+          },
+          "interlockingRatio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "interlockingDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6625,6 +6668,15 @@
                 "$ref": "#/components/schemas/PalletSpecificationSnapshotResponse"
               }
             ]
+          },
+          "minimumBoxGapMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

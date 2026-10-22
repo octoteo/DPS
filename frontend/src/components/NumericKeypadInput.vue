@@ -9,6 +9,7 @@ const props = withDefaults(
     unit?: string
     disabled?: boolean
     placeholder?: string
+    density?: 'touch' | 'compact'
   }>(),
   {
     min: -Infinity,
@@ -16,6 +17,7 @@ const props = withDefaults(
     unit: '',
     disabled: false,
     placeholder: '请输入数值',
+    density: 'touch',
   },
 )
 
@@ -117,7 +119,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="numeric-input" :class="{ 'is-disabled': disabled }">
+  <div
+    ref="rootRef"
+    class="numeric-input"
+    :class="{ 'is-disabled': disabled, 'numeric-input--compact': density === 'compact' }"
+  >
     <div class="numeric-input__control">
       <input
         type="text"
@@ -204,6 +210,16 @@ onBeforeUnmount(() => {
 .numeric-input__control input::placeholder {
   color: var(--dps-muted);
   font: 12px var(--dps-font-body);
+}
+
+.numeric-input--compact .numeric-input__control {
+  min-height: var(--dps-input-height, 36px);
+  height: var(--dps-input-height, 36px);
+}
+
+.numeric-input--compact .numeric-input__control input {
+  min-height: 0;
+  height: 100%;
 }
 
 .numeric-input__unit {

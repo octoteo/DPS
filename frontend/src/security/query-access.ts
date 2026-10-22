@@ -88,6 +88,14 @@ export const QUERY_POLICIES = {
     true,
     'None',
   ),
+  CalibrationOverview: query('/api/v1/calibration', PERMISSIONS.calibrationRead, 'Active', true, 'None'),
+  DeviceTelemetry: query(
+    '/api/v1/devices/{deviceId}/telemetry',
+    PERMISSIONS.deviceRead,
+    'Active',
+    true,
+    'None',
+  ),
 } as const satisfies Record<string, Omit<QueryAccessPolicy, 'queryType'>>
 
 export type QueryType = keyof typeof QUERY_POLICIES

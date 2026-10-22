@@ -2,6 +2,15 @@ import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
 import type { AppServices } from '@/app/services'
+import { RECIPE_TEMPLATES } from '@/modules/recipes/recipe-templates'
+import {
+  optimizeLabelsOutward,
+  calculateBoxFootprint,
+  getExposedPerimeterDirections,
+  getBoxLabelWorldDirection,
+} from '@/modules/recipes/geometry-rules'
+import { calculateInterlockingRatio } from '@/modules/recipes/layout-analysis'
+import type { RecipeLayoutCandidatesRequest } from '@/api/query-client'
 import type {
   AntiforgeryTokenResponse,
   ChangePasswordRequest,
@@ -21,6 +30,7 @@ import type {
   CapabilityProfile,
   CapabilitySaveDraftPayload,
   AutoLayoutResponse,
+  BoxPlacement,
   Material,
   MaterialDetail,
   MaterialDeletePayload,
@@ -53,6 +63,13 @@ import type {
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
+import type { DeviceTelemetryResponse } from '@/contracts/devices'
+import type {
+  CalibrationSnapshotResponse,
+  CalibrationSavePayload,
+  PalletStationCalibrationResponse,
+  PickPointCalibrationResponse,
+} from '@/contracts/calibration'
 import { setDictQueryPort } from '@/stores/dict.store'
 import { setDeviceHealthQueryPort } from '@/stores/device-health.store'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
@@ -75,6 +92,9 @@ const permissions = [
   PERMISSIONS.batchRead,
   PERMISSIONS.deviceRead,
   PERMISSIONS.deviceDebug,
+  PERMISSIONS.deviceControl,
+  PERMISSIONS.calibrationRead,
+  PERMISSIONS.calibrationEdit,
   PERMISSIONS.alarmRead,
   PERMISSIONS.traceRead,
   PERMISSIONS.reportRead,
@@ -82,6 +102,53 @@ const permissions = [
   PERMISSIONS.systemRead,
   PERMISSIONS.systemConfigure,
   PERMISSIONS.capabilityActivate,
+]
+
+const simulatedStations: PalletStationCalibrationResponse[] = Array.from({ length: 20 }, (_, index) => {
+  const isAreaA = index < 10
+  const area = isAreaA ? 'A' : 'B'
+  const num = (index % 10) + 1
+  const stationId = `${area}1${String(num).padStart(2, '0')}`
+  const x = isAreaA ? 1000 + num * 150 : 2500 + num * 150
+  const y = isAreaA ? 800 : -800
+  return {
+    stationId,
+    area,
+    stationIndex: 100 + num,
+    originX: x,
+    originY: y,
+    originZ: 0,
+    originR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: `${area}区${stationId}工位标定基准`,
+  }
+})
+
+const simulatedPickPoints: PickPointCalibrationResponse[] = [
+  {
+    area: 'A',
+    pickX: 500,
+    pickY: 1200,
+    pickZ: 300,
+    pickR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: 'A区进料输送线抓取点基准',
+  },
+  {
+    area: 'B',
+    pickX: 500,
+    pickY: -1200,
+    pickZ: 300,
+    pickR: 0,
+    version: 1,
+    updatedAt: timestamp,
+    updatedBy: '系统初始化',
+    notes: 'B区进料输送线抓取点基准',
+  },
 ]
 
 const pallets: Pallet[] = Array.from({ length: 20 }, (_, index) => {
@@ -183,84 +250,12 @@ const recipes: RecipeSummary[] = [
     updatedAt: timestamp,
   },
   {
-    id: 'SIM-RCP-STD-INTERLOCK-V1',
-    recipeId: 'SIM-RCP-STD-INTERLOCK',
-    revision: 1,
-    version: 1,
-    code: 'RCP-STD-INTERLOCK',
-    name: '标准砖砌交错垛模板',
-    lifecycle: 'Published',
-    finishedMaterialCode: 'SIM-FG-001',
-    packagingMaterialCode: 'PKG-LINE',
-    layerCount: 4,
-    boxesPerLayer: 10,
-    totalBoxes: 40,
-    nominalPackedUnitWeightKg: 20,
-    productionEligibility: { status: 'Eligible', reasonCodes: [] },
-    contentHash: 'sim-hash-std-interlock',
-    updatedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-PINWHEEL-V1',
-    recipeId: 'SIM-RCP-PINWHEEL-01',
-    revision: 1,
-    version: 1,
-    code: 'RCP-PINWHEEL-01',
-    name: '长箱正交矩阵垛模板',
-    lifecycle: 'Published',
-    finishedMaterialCode: 'SIM-FG-001',
-    packagingMaterialCode: 'PACK-H',
-    layerCount: 4,
-    boxesPerLayer: 10,
-    totalBoxes: 40,
-    nominalPackedUnitWeightKg: 12,
-    productionEligibility: { status: 'Eligible', reasonCodes: [] },
-    contentHash: 'sim-hash-pinwheel',
-    updatedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-HEAVY-LOAD-V1',
-    recipeId: 'SIM-RCP-HEAVY-LOAD',
-    revision: 1,
-    version: 1,
-    code: 'RCP-HEAVY-LOAD',
-    name: '重载大件对齐垛模板',
-    lifecycle: 'Published',
-    finishedMaterialCode: 'SIM-FG-001',
-    packagingMaterialCode: 'XMSU7BZ',
-    layerCount: 3,
-    boxesPerLayer: 4,
-    totalBoxes: 12,
-    nominalPackedUnitWeightKg: 25,
-    productionEligibility: { status: 'Eligible', reasonCodes: [] },
-    contentHash: 'sim-hash-heavy-load',
-    updatedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-VOL-INTERLOCK-V1',
-    recipeId: 'SIM-RCP-VOL-INTERLOCK',
-    revision: 1,
-    version: 1,
-    code: 'RCP-VOL-INTERLOCK',
-    name: '高容积交替互锁垛模板',
-    lifecycle: 'Published',
-    finishedMaterialCode: 'SIM-FG-001',
-    packagingMaterialCode: 'XMSU8BZ',
-    layerCount: 4,
-    boxesPerLayer: 8,
-    totalBoxes: 32,
-    nominalPackedUnitWeightKg: 15,
-    productionEligibility: { status: 'Eligible', reasonCodes: [] },
-    contentHash: 'sim-hash-vol-interlock',
-    updatedAt: timestamp,
-  },
-  {
     id: 'SIM-RCP-BASE-A-V1',
     recipeId: 'SIM-RCP-BASE-A',
     revision: 1,
     version: 1,
     code: 'RCP-BASE-A',
-    name: '基线A-550×410×380 (30箱/5层)',
+    name: '大件风车互锁-550×410（30箱/5层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'XMSU7BZ',
@@ -278,7 +273,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-B',
-    name: '基线B-420×285×330 (54箱/6层)',
+    name: '标准九箱正交-420×285（54箱/6层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'XMSU8BZ',
@@ -296,7 +291,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-C',
-    name: '基线C-523×275×315 (60箱/6层)',
+    name: '双列风车互锁-523×275（60箱/6层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'XMSU9BZ',
@@ -314,7 +309,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-D',
-    name: '基线D-540×360×465 (28箱/4层)',
+    name: '七箱正交错缝-540×360（28箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-D',
@@ -332,7 +327,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-E',
-    name: '基线E-540×360×425 (35箱/5层)',
+    name: '高密七箱互锁-540×360（35箱/5层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-E',
@@ -350,7 +345,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-F',
-    name: '基线F-693×455×525 (20箱/4层)',
+    name: '超大五箱风车-693×455（20箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-F',
@@ -368,7 +363,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-G',
-    name: '基线G-693×455×425 (25箱/5层)',
+    name: '中载五箱风车-693×455（25箱/5层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-G',
@@ -386,7 +381,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-H',
-    name: '基线H-500×240×210 (120箱/10层)',
+    name: '长箱正交混排-500×240（120箱/10层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-H',
@@ -404,7 +399,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-I',
-    name: '基线I-615×375×520 (24箱/4层)',
+    name: '双列六箱错位-615×375（24箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-I',
@@ -422,7 +417,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-J',
-    name: '基线J-450×370×455 (36箱/4层)',
+    name: '九箱矩阵咬合-450×370（36箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-J',
@@ -440,7 +435,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-K',
-    name: '基线K-693×455×455 (20箱/4层)',
+    name: '重型五箱风车-693×455（20箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-K',
@@ -458,7 +453,7 @@ const recipes: RecipeSummary[] = [
     revision: 1,
     version: 1,
     code: 'RCP-BASE-L',
-    name: '基线L-693×455×500 (20箱/4层)',
+    name: '高容五箱风车-693×455（20箱/4层）',
     lifecycle: 'Published',
     finishedMaterialCode: 'SIM-FG-001',
     packagingMaterialCode: 'PACK-L',
@@ -515,170 +510,6 @@ const recipeVersions: RecipeVersion[] = [
     publishedAt: timestamp,
   },
   {
-    id: 'SIM-RCP-STD-INTERLOCK-V1',
-    recipeId: 'SIM-RCP-STD-INTERLOCK',
-    revision: 1,
-    version: 1,
-    code: 'RCP-STD-INTERLOCK',
-    name: '标准砖砌交错垛模板',
-    lifecycle: 'Published',
-    finishedMaterialId: 'SIM-MAT-FG-001',
-    packagingMaterialId: 'SIM-MAT-PKG-001',
-    nominalPackedUnitWeightKg: 20,
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { placementId: 'SIM-PLC-STD-1', sequence: 1, xMm: 200, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-STD-2', sequence: 2, xMm: 600, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-STD-3', sequence: 3, xMm: 1000, yMm: 150, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-STD-4', sequence: 4, xMm: 200, yMm: 450, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-STD-5', sequence: 5, xMm: 600, yMm: 450, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-STD-6', sequence: 6, xMm: 1000, yMm: 450, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-STD-7', sequence: 7, xMm: 150, yMm: 800, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-STD-8', sequence: 8, xMm: 450, yMm: 800, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-STD-9', sequence: 9, xMm: 750, yMm: 800, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-STD-10', sequence: 10, xMm: 1050, yMm: 800, rotation: 'Deg90', labelFace: 'Right' },
-        ],
-      },
-    ],
-    layerRule: {
-      kind: 'Alternating',
-      primaryPatternKey: 'A',
-      alternatePatternKey: 'A',
-      layerCount: 4,
-    },
-    publication: null,
-    currentEvaluation: null,
-    createdBy: 'simulator',
-    publishedBy: 'simulator',
-    publishReason: 'Simulator fixture',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    publishedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-PINWHEEL-V1',
-    recipeId: 'SIM-RCP-PINWHEEL-01',
-    revision: 1,
-    version: 1,
-    code: 'RCP-PINWHEEL-01',
-    name: '长箱正交矩阵垛模板',
-    lifecycle: 'Published',
-    finishedMaterialId: 'SIM-MAT-FG-001',
-    packagingMaterialId: 'SIM-MAT-PKG-001',
-    nominalPackedUnitWeightKg: 12,
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { placementId: 'SIM-PLC-PIN-1', sequence: 1, xMm: 120, yMm: 250, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-PIN-2', sequence: 2, xMm: 360, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-PIN-3', sequence: 3, xMm: 600, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-PIN-4', sequence: 4, xMm: 840, yMm: 250, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-PIN-5', sequence: 5, xMm: 1080, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-PIN-6', sequence: 6, xMm: 120, yMm: 750, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-PIN-7', sequence: 7, xMm: 360, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-PIN-8', sequence: 8, xMm: 600, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-PIN-9', sequence: 9, xMm: 840, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-PIN-10', sequence: 10, xMm: 1080, yMm: 750, rotation: 'Deg90', labelFace: 'Right' },
-        ],
-      },
-    ],
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 4,
-    },
-    publication: null,
-    currentEvaluation: null,
-    createdBy: 'simulator',
-    publishedBy: 'simulator',
-    publishReason: 'Simulator fixture',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    publishedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-HEAVY-LOAD-V1',
-    recipeId: 'SIM-RCP-HEAVY-LOAD',
-    revision: 1,
-    version: 1,
-    code: 'RCP-HEAVY-LOAD',
-    name: '重载大件对齐垛模板',
-    lifecycle: 'Published',
-    finishedMaterialId: 'SIM-MAT-FG-001',
-    packagingMaterialId: 'SIM-MAT-PKG-001',
-    nominalPackedUnitWeightKg: 25,
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { placementId: 'SIM-PLC-HVY-1', sequence: 1, xMm: 325, yMm: 295, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-HVY-2', sequence: 2, xMm: 875, yMm: 295, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-HVY-3', sequence: 3, xMm: 325, yMm: 705, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-HVY-4', sequence: 4, xMm: 875, yMm: 705, rotation: 'Deg0', labelFace: 'Back' },
-        ],
-      },
-    ],
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 3,
-    },
-    publication: null,
-    currentEvaluation: null,
-    createdBy: 'simulator',
-    publishedBy: 'simulator',
-    publishReason: 'Simulator fixture',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    publishedAt: timestamp,
-  },
-  {
-    id: 'SIM-RCP-VOL-INTERLOCK-V1',
-    recipeId: 'SIM-RCP-VOL-INTERLOCK',
-    revision: 1,
-    version: 1,
-    code: 'RCP-VOL-INTERLOCK',
-    name: '高容积交替互锁垛模板',
-    lifecycle: 'Published',
-    finishedMaterialId: 'SIM-MAT-FG-001',
-    packagingMaterialId: 'SIM-MAT-PKG-001',
-    nominalPackedUnitWeightKg: 15,
-    patterns: [
-      {
-        key: 'A',
-        placements: [
-          { placementId: 'SIM-PLC-VOL-1', sequence: 1, xMm: 250, yMm: 180, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-VOL-2', sequence: 2, xMm: 670, yMm: 180, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-VOL-3', sequence: 3, xMm: 1030, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-VOL-4', sequence: 4, xMm: 250, yMm: 465, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-VOL-5', sequence: 5, xMm: 670, yMm: 465, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-VOL-6', sequence: 6, xMm: 1030, yMm: 670, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-VOL-7', sequence: 7, xMm: 250, yMm: 750, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-VOL-8', sequence: 8, xMm: 670, yMm: 750, rotation: 'Deg0', labelFace: 'Back' },
-        ],
-      },
-    ],
-    layerRule: {
-      kind: 'SinglePatternRepeat',
-      primaryPatternKey: 'A',
-      alternatePatternKey: null,
-      layerCount: 4,
-    },
-    publication: null,
-    currentEvaluation: null,
-    createdBy: 'simulator',
-    publishedBy: 'simulator',
-    publishReason: 'Simulator fixture',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    publishedAt: timestamp,
-  },
-  {
     id: 'SIM-RCP-BASE-A-V1',
     recipeId: 'SIM-RCP-BASE-A',
     revision: 1,
@@ -693,12 +524,54 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-A-1', sequence: 1, xMm: 290, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-A-2', sequence: 2, xMm: 700, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-A-3', sequence: 3, xMm: 1110, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-A-4', sequence: 4, xMm: 290, yMm: 875, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-A-5', sequence: 5, xMm: 700, yMm: 875, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-A-6', sequence: 6, xMm: 1110, yMm: 875, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-A-1',
+            sequence: 1,
+            xMm: 290,
+            yMm: 325,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-A-2',
+            sequence: 2,
+            xMm: 700,
+            yMm: 325,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-A-3',
+            sequence: 3,
+            xMm: 1110,
+            yMm: 325,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-A-4',
+            sequence: 4,
+            xMm: 290,
+            yMm: 875,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-A-5',
+            sequence: 5,
+            xMm: 700,
+            yMm: 875,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-A-6',
+            sequence: 6,
+            xMm: 1110,
+            yMm: 875,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -732,15 +605,78 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-B-1', sequence: 1, xMm: 280, yMm: 315, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-B-2', sequence: 2, xMm: 700, yMm: 315, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-B-3', sequence: 3, xMm: 1120, yMm: 315, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-B-4', sequence: 4, xMm: 280, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-B-5', sequence: 5, xMm: 700, yMm: 600, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-B-6', sequence: 6, xMm: 1120, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-B-7', sequence: 7, xMm: 280, yMm: 885, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-B-8', sequence: 8, xMm: 700, yMm: 885, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-B-9', sequence: 9, xMm: 1120, yMm: 885, rotation: 'Deg0', labelFace: 'Right' },
+          {
+            placementId: 'SIM-PLC-BASE-B-1',
+            sequence: 1,
+            xMm: 280,
+            yMm: 315,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-2',
+            sequence: 2,
+            xMm: 700,
+            yMm: 315,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-3',
+            sequence: 3,
+            xMm: 1120,
+            yMm: 315,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-4',
+            sequence: 4,
+            xMm: 280,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-5',
+            sequence: 5,
+            xMm: 700,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-6',
+            sequence: 6,
+            xMm: 1120,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-7',
+            sequence: 7,
+            xMm: 280,
+            yMm: 885,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-8',
+            sequence: 8,
+            xMm: 700,
+            yMm: 885,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-B-9',
+            sequence: 9,
+            xMm: 1120,
+            yMm: 885,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
         ],
       },
     ],
@@ -774,16 +710,86 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-C-1', sequence: 1, xMm: 150, yMm: 338.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-C-2', sequence: 2, xMm: 425, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-C-3', sequence: 3, xMm: 700, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-C-4', sequence: 4, xMm: 975, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-C-5', sequence: 5, xMm: 1250, yMm: 338.5, rotation: 'Deg90', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-C-6', sequence: 6, xMm: 150, yMm: 861.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-C-7', sequence: 7, xMm: 425, yMm: 861.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-C-8', sequence: 8, xMm: 700, yMm: 861.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-C-9', sequence: 9, xMm: 975, yMm: 861.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-C-10', sequence: 10, xMm: 1250, yMm: 861.5, rotation: 'Deg90', labelFace: 'Back' },
+          {
+            placementId: 'SIM-PLC-BASE-C-1',
+            sequence: 1,
+            xMm: 150,
+            yMm: 338.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-2',
+            sequence: 2,
+            xMm: 425,
+            yMm: 338.5,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-3',
+            sequence: 3,
+            xMm: 700,
+            yMm: 338.5,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-4',
+            sequence: 4,
+            xMm: 975,
+            yMm: 338.5,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-5',
+            sequence: 5,
+            xMm: 1250,
+            yMm: 338.5,
+            rotation: 'Deg90',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-6',
+            sequence: 6,
+            xMm: 150,
+            yMm: 861.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-7',
+            sequence: 7,
+            xMm: 425,
+            yMm: 861.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-8',
+            sequence: 8,
+            xMm: 700,
+            yMm: 861.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-9',
+            sequence: 9,
+            xMm: 975,
+            yMm: 861.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-C-10',
+            sequence: 10,
+            xMm: 1250,
+            yMm: 861.5,
+            rotation: 'Deg90',
+            labelFace: 'Back',
+          },
         ],
       },
     ],
@@ -817,13 +823,62 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-D-1', sequence: 1, xMm: 340, yMm: 240, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-D-2', sequence: 2, xMm: 340, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-D-3', sequence: 3, xMm: 340, yMm: 960, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-D-4', sequence: 4, xMm: 790, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-D-5', sequence: 5, xMm: 1150, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-D-6', sequence: 6, xMm: 790, yMm: 870, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-D-7', sequence: 7, xMm: 1150, yMm: 870, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-D-1',
+            sequence: 1,
+            xMm: 340,
+            yMm: 240,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-2',
+            sequence: 2,
+            xMm: 340,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-3',
+            sequence: 3,
+            xMm: 340,
+            yMm: 960,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-4',
+            sequence: 4,
+            xMm: 790,
+            yMm: 330,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-5',
+            sequence: 5,
+            xMm: 1150,
+            yMm: 330,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-6',
+            sequence: 6,
+            xMm: 790,
+            yMm: 870,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-D-7',
+            sequence: 7,
+            xMm: 1150,
+            yMm: 870,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -857,13 +912,62 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-E-1', sequence: 1, xMm: 340, yMm: 240, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-E-2', sequence: 2, xMm: 340, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-E-3', sequence: 3, xMm: 340, yMm: 960, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-E-4', sequence: 4, xMm: 790, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-E-5', sequence: 5, xMm: 1150, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-E-6', sequence: 6, xMm: 790, yMm: 870, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-E-7', sequence: 7, xMm: 1150, yMm: 870, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-E-1',
+            sequence: 1,
+            xMm: 340,
+            yMm: 240,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-2',
+            sequence: 2,
+            xMm: 340,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-3',
+            sequence: 3,
+            xMm: 340,
+            yMm: 960,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-4',
+            sequence: 4,
+            xMm: 790,
+            yMm: 330,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-5',
+            sequence: 5,
+            xMm: 1150,
+            yMm: 330,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-6',
+            sequence: 6,
+            xMm: 790,
+            yMm: 870,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-E-7',
+            sequence: 7,
+            xMm: 1150,
+            yMm: 870,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -897,11 +1001,46 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-F-1', sequence: 1, xMm: 353.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-F-2', sequence: 2, xMm: 1046.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-F-3', sequence: 3, xMm: 234.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-F-4', sequence: 4, xMm: 689.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-F-5', sequence: 5, xMm: 1144.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-F-1',
+            sequence: 1,
+            xMm: 353.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-F-2',
+            sequence: 2,
+            xMm: 1046.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-F-3',
+            sequence: 3,
+            xMm: 234.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-F-4',
+            sequence: 4,
+            xMm: 689.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-F-5',
+            sequence: 5,
+            xMm: 1144.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -935,11 +1074,46 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-G-1', sequence: 1, xMm: 353.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-G-2', sequence: 2, xMm: 1046.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-G-3', sequence: 3, xMm: 234.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-G-4', sequence: 4, xMm: 689.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-G-5', sequence: 5, xMm: 1144.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-G-1',
+            sequence: 1,
+            xMm: 353.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-G-2',
+            sequence: 2,
+            xMm: 1046.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-G-3',
+            sequence: 3,
+            xMm: 234.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-G-4',
+            sequence: 4,
+            xMm: 689.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-G-5',
+            sequence: 5,
+            xMm: 1144.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -973,18 +1147,102 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-H-1', sequence: 1, xMm: 330, yMm: 120, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-H-2', sequence: 2, xMm: 830, yMm: 120, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-H-3', sequence: 3, xMm: 330, yMm: 360, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-H-4', sequence: 4, xMm: 830, yMm: 360, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-H-5', sequence: 5, xMm: 330, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-H-6', sequence: 6, xMm: 830, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-H-7', sequence: 7, xMm: 330, yMm: 840, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-H-8', sequence: 8, xMm: 830, yMm: 840, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-H-9', sequence: 9, xMm: 330, yMm: 1080, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-H-10', sequence: 10, xMm: 830, yMm: 1080, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-H-11', sequence: 11, xMm: 1200, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-H-12', sequence: 12, xMm: 1200, yMm: 750, rotation: 'Deg90', labelFace: 'Back' },
+          {
+            placementId: 'SIM-PLC-BASE-H-1',
+            sequence: 1,
+            xMm: 330,
+            yMm: 120,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-2',
+            sequence: 2,
+            xMm: 830,
+            yMm: 120,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-3',
+            sequence: 3,
+            xMm: 330,
+            yMm: 360,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-4',
+            sequence: 4,
+            xMm: 830,
+            yMm: 360,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-5',
+            sequence: 5,
+            xMm: 330,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-6',
+            sequence: 6,
+            xMm: 830,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-7',
+            sequence: 7,
+            xMm: 330,
+            yMm: 840,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-8',
+            sequence: 8,
+            xMm: 830,
+            yMm: 840,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-9',
+            sequence: 9,
+            xMm: 330,
+            yMm: 1080,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-10',
+            sequence: 10,
+            xMm: 830,
+            yMm: 1080,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-11',
+            sequence: 11,
+            xMm: 1200,
+            yMm: 250,
+            rotation: 'Deg90',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-H-12',
+            sequence: 12,
+            xMm: 1200,
+            yMm: 750,
+            rotation: 'Deg90',
+            labelFace: 'Back',
+          },
         ],
       },
     ],
@@ -1018,12 +1276,54 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-I-1', sequence: 1, xMm: 392.5, yMm: 225, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-I-2', sequence: 2, xMm: 1007.5, yMm: 225, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-I-3', sequence: 3, xMm: 392.5, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-I-4', sequence: 4, xMm: 1007.5, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-I-5', sequence: 5, xMm: 392.5, yMm: 975, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-I-6', sequence: 6, xMm: 1007.5, yMm: 975, rotation: 'Deg0', labelFace: 'Back' },
+          {
+            placementId: 'SIM-PLC-BASE-I-1',
+            sequence: 1,
+            xMm: 392.5,
+            yMm: 225,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-I-2',
+            sequence: 2,
+            xMm: 1007.5,
+            yMm: 225,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-I-3',
+            sequence: 3,
+            xMm: 392.5,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-I-4',
+            sequence: 4,
+            xMm: 1007.5,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-I-5',
+            sequence: 5,
+            xMm: 392.5,
+            yMm: 975,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-I-6',
+            sequence: 6,
+            xMm: 1007.5,
+            yMm: 975,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
         ],
       },
     ],
@@ -1057,15 +1357,78 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-J-1', sequence: 1, xMm: 250, yMm: 230, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-J-2', sequence: 2, xMm: 700, yMm: 230, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-J-3', sequence: 3, xMm: 1150, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-J-4', sequence: 4, xMm: 250, yMm: 600, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-J-5', sequence: 5, xMm: 700, yMm: 600, rotation: 'Deg0', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-J-6', sequence: 6, xMm: 1150, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-J-7', sequence: 7, xMm: 250, yMm: 970, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-J-8', sequence: 8, xMm: 700, yMm: 970, rotation: 'Deg0', labelFace: 'Back' },
-          { placementId: 'SIM-PLC-BASE-J-9', sequence: 9, xMm: 1150, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+          {
+            placementId: 'SIM-PLC-BASE-J-1',
+            sequence: 1,
+            xMm: 250,
+            yMm: 230,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-2',
+            sequence: 2,
+            xMm: 700,
+            yMm: 230,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-3',
+            sequence: 3,
+            xMm: 1150,
+            yMm: 230,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-4',
+            sequence: 4,
+            xMm: 250,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-5',
+            sequence: 5,
+            xMm: 700,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-6',
+            sequence: 6,
+            xMm: 1150,
+            yMm: 600,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-7',
+            sequence: 7,
+            xMm: 250,
+            yMm: 970,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-8',
+            sequence: 8,
+            xMm: 700,
+            yMm: 970,
+            rotation: 'Deg0',
+            labelFace: 'Back',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-J-9',
+            sequence: 9,
+            xMm: 1150,
+            yMm: 970,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
         ],
       },
     ],
@@ -1099,11 +1462,46 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-K-1', sequence: 1, xMm: 353.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-K-2', sequence: 2, xMm: 1046.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-K-3', sequence: 3, xMm: 234.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-K-4', sequence: 4, xMm: 689.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-K-5', sequence: 5, xMm: 1144.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-K-1',
+            sequence: 1,
+            xMm: 353.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-K-2',
+            sequence: 2,
+            xMm: 1046.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-K-3',
+            sequence: 3,
+            xMm: 234.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-K-4',
+            sequence: 4,
+            xMm: 689.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-K-5',
+            sequence: 5,
+            xMm: 1144.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -1137,11 +1535,46 @@ const recipeVersions: RecipeVersion[] = [
       {
         key: 'A',
         placements: [
-          { placementId: 'SIM-PLC-BASE-L-1', sequence: 1, xMm: 353.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-L-2', sequence: 2, xMm: 1046.5, yMm: 253.5, rotation: 'Deg0', labelFace: 'Right' },
-          { placementId: 'SIM-PLC-BASE-L-3', sequence: 3, xMm: 234.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Front' },
-          { placementId: 'SIM-PLC-BASE-L-4', sequence: 4, xMm: 689.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
-          { placementId: 'SIM-PLC-BASE-L-5', sequence: 5, xMm: 1144.5, yMm: 827.5, rotation: 'Deg90', labelFace: 'Left' },
+          {
+            placementId: 'SIM-PLC-BASE-L-1',
+            sequence: 1,
+            xMm: 353.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-L-2',
+            sequence: 2,
+            xMm: 1046.5,
+            yMm: 253.5,
+            rotation: 'Deg0',
+            labelFace: 'Right',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-L-3',
+            sequence: 3,
+            xMm: 234.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Front',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-L-4',
+            sequence: 4,
+            xMm: 689.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
+          {
+            placementId: 'SIM-PLC-BASE-L-5',
+            sequence: 5,
+            xMm: 1144.5,
+            yMm: 827.5,
+            rotation: 'Deg90',
+            labelFace: 'Left',
+          },
         ],
       },
     ],
@@ -1161,6 +1594,66 @@ const recipeVersions: RecipeVersion[] = [
     publishedAt: timestamp,
   },
 ]
+
+// 开发夹具与默认模板使用同一来源；名义设计不能冒充已发布生产事实。
+for (const template of RECIPE_TEMPLATES) {
+  const basePackaging = materials.find((material) => material.kind === 'Packaging')
+  const baseFinished = materials.find((material) => material.kind === 'FinishedGoods')
+  if (!basePackaging || !baseFinished) continue
+  let finished = materials.find((material) => material.code === template.finishedMaterialCode)
+  if (!finished) {
+    finished = {
+      ...structuredClone(baseFinished),
+      id: `SIM-MAT-${template.finishedMaterialCode}`,
+      code: template.finishedMaterialCode,
+      name: '模拟基线成品',
+    }
+    materials.push(finished)
+  }
+  let packaging = materials.find((material) => material.code === template.packagingMaterialCode)
+  if (!packaging) {
+    packaging = {
+      ...structuredClone(basePackaging),
+      id: `SIM-MAT-${template.packagingMaterialCode}`,
+      code: template.packagingMaterialCode,
+      name: template.cartonSpec,
+      dimensionsMm: template.cartonDimensions,
+      labelFace: 'Right',
+    }
+    materials.push(packaging)
+  }
+  const version = recipeVersions.find((recipe) => recipe.code === template.code)
+  const summary = recipes.find((recipe) => recipe.code === template.code)
+  if (!version || !summary) continue
+  const payload = template.buildPayload([
+    { id: finished.id, code: template.finishedMaterialCode },
+    { id: packaging.id, code: template.packagingMaterialCode },
+  ])
+  Object.assign(version, {
+    name: template.name,
+    lifecycle: 'Draft',
+    finishedMaterialId: finished.id,
+    packagingMaterialId: packaging.id,
+    nominalPackedUnitWeightKg: template.unitWeightKg,
+    patterns: payload.patterns,
+    layerRule: payload.layerRule,
+    publication: null,
+    currentEvaluation: null,
+    publishedAt: null,
+    publishedBy: null,
+    publishReason: null,
+  })
+  Object.assign(summary, {
+    name: template.name,
+    lifecycle: 'Draft',
+    packagingMaterialCode: packaging.code,
+    layerCount: template.layerCount,
+    boxesPerLayer: payload.patterns[0]?.placements.length ?? 0,
+    totalBoxes: template.totalBoxes,
+    totalHeightMm: template.layerCount * template.cartonDimensions.height,
+    productionEligibility: { status: 'NotEvaluated', reasonCodes: ['SIMULATOR_NOT_PRODUCTION', 'SITE-022'] },
+  })
+}
 
 const capabilityProfiles: CapabilityProfile[] = []
 
@@ -1428,17 +1921,402 @@ class SimulatorQuery implements QueryPort {
     return Promise.resolve(structuredClone(recipe))
   }
 
-  recipeLayoutCandidates(): Promise<AutoLayoutResponse> {
+  recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse> {
+    const packaging = materials.find((material) => material.id === request.packagingMaterialId)
+    const dimensions = packaging?.dimensionsMm
+    if (!packaging || !dimensions) return Promise.reject(new Error('包装尺寸未配置'))
+    const gap = Math.max(0, request.gapMm ?? 0)
+    const palletL = 1400
+    const palletW = 1200
+    const palletArea = palletL * palletW
+    const boxArea = dimensions.length * dimensions.width
+
+    // 候选 1: 横向矩阵 (GRID-0)
+    const cols0 = Math.floor((palletL + gap) / (dimensions.length + gap))
+    const rows0 = Math.floor((palletW + gap) / (dimensions.width + gap))
+    const max0 = cols0 * rows0
+
+    // 候选 2: 纵向矩阵 (GRID-90)
+    const cols90 = Math.floor((palletL + gap) / (dimensions.width + gap))
+    const rows90 = Math.floor((palletW + gap) / (dimensions.length + gap))
+    const max90 = cols90 * rows90
+
+    if (max0 === 0 && max90 === 0) {
+      return Promise.reject(new Error('物料尺寸超出托盘物理边界，无法放置'))
+    }
+
+    const requested =
+      request.targetBoxesPerLayer && request.targetBoxesPerLayer > 0 ? request.targetBoxesPerLayer : undefined
+    const enforceOutward = request.enforceOutwardLabels ?? false
+    const candidates: AutoLayoutResponse['candidates'] = []
+
+    const buildGridPlacements = (
+      boxL: number,
+      boxW: number,
+      cols: number,
+      rows: number,
+      targetCount: number,
+      rotation: 'Deg0' | 'Deg90',
+    ) => {
+      const actualCount = Math.min(targetCount, cols * rows)
+      const usedW = cols * boxL + (cols - 1) * gap
+      const usedH = rows * boxW + (rows - 1) * gap
+      const startX = (palletL - usedW) / 2
+      const startY = (palletW - usedH) / 2
+
+      const rawPlacements = Array.from({ length: actualCount }, (_, index) => {
+        const c = index % cols
+        const r = Math.floor(index / cols)
+        return {
+          placementId: `SIM-CANDIDATE-${rotation}-${String(index)}`,
+          sequence: index + 1,
+          xMm: startX + c * (boxL + gap) + boxL / 2,
+          yMm: startY + r * (boxW + gap) + boxW / 2,
+          rotation,
+          labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+        }
+      })
+
+      return enforceOutward ? optimizeLabelsOutward(rawPlacements, dimensions) : rawPlacements
+    }
+
+    if (max0 > 0) {
+      const count0 = requested != null ? Math.min(requested, max0) : max0
+      const diags0: string[] = []
+      if (requested != null && requested > max0) {
+        diags0.push(
+          `指定目标箱数（${String(requested)} 箱）超出托盘物理承载极限，已自动降级为理论最大物理容量排布（${String(count0)} 箱）。`,
+        )
+      }
+      const placements0 = buildGridPlacements(
+        dimensions.length,
+        dimensions.width,
+        cols0,
+        rows0,
+        count0,
+        'Deg0',
+      )
+      candidates.push({
+        key: 'GRID-0',
+        displayName: '标准横向矩阵',
+        topologyFamily: 'OrthogonalGrid',
+        boxCount: count0,
+        areaUtilizationRatio: Number(((count0 * boxArea) / palletArea).toFixed(4)),
+        centerOfMassOffsetMm: 0,
+        diagnostics: diags0.length ? diags0 : null,
+        placements: placements0,
+      })
+    }
+
+    if (max90 > 0) {
+      const count90 = requested != null ? Math.min(requested, max90) : max90
+      const diags90: string[] = []
+      if (requested != null && requested > max90) {
+        diags90.push(
+          `指定目标箱数（${String(requested)} 箱）超出托盘物理承载极限，已自动降级为理论最大物理容量排布（${String(count90)} 箱）。`,
+        )
+      }
+      const placements90 = buildGridPlacements(
+        dimensions.width,
+        dimensions.length,
+        cols90,
+        rows90,
+        count90,
+        'Deg90',
+      )
+      candidates.push({
+        key: 'GRID-90',
+        displayName: '标准纵向矩阵',
+        topologyFamily: 'OrthogonalGrid',
+        boxCount: count90,
+        areaUtilizationRatio: Number(((count90 * boxArea) / palletArea).toFixed(4)),
+        centerOfMassOffsetMm: 0,
+        diagnostics: diags90.length ? diags90 : null,
+        placements: placements90,
+      })
+    }
+
+    // 3. 工字横向边框环绕策略 (PERIMETER-FRAME-H)：上下横放，中间竖放
+    if (dimensions.length !== dimensions.width) {
+      const edgeL = dimensions.length
+      const edgeW = dimensions.width
+      const midL = dimensions.width
+      const midW = dimensions.length
+
+      const edgeCols = Math.floor((palletL + gap) / (edgeL + gap))
+      const midCols = Math.floor((palletL + gap) / (midL + gap))
+      const midRows = Math.floor((palletW - 2 * edgeW - gap) / (midW + gap))
+      const midH = midRows * (midW + gap) - (midRows > 0 ? gap : 0)
+      const totalH = 2 * edgeW + midH + (midRows > 0 ? 2 * gap : gap)
+
+      if (edgeCols > 0 && midCols > 0 && midRows > 0 && totalH <= palletW) {
+        const countH = edgeCols * 2 + midCols * midRows
+        if (requested == null || countH <= requested) {
+          const rowSlackX = Math.max(0, palletL - (edgeCols * edgeL + (edgeCols - 1) * gap))
+          const midSlackX = Math.max(0, palletL - (midCols * midL + (midCols - 1) * gap))
+          const slackY = Math.max(0, palletW - totalH)
+
+          const primaryPlacements: BoxPlacement[] = []
+          let seq = 1
+          // 底部行
+          for (let c = 0; c < edgeCols; c++) {
+            primaryPlacements.push({
+              placementId: `SIM-PFH-${String(seq)}`,
+              sequence: seq++,
+              xMm: edgeL / 2 + c * (edgeL + gap),
+              yMm: edgeW / 2,
+              rotation: 'Deg0',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+          // 中间行
+          for (let r = 0; r < midRows; r++) {
+            for (let c = 0; c < midCols; c++) {
+              const rot = c === midCols - 1 ? 'Deg270' : 'Deg90'
+              primaryPlacements.push({
+                placementId: `SIM-PFH-${String(seq)}`,
+                sequence: seq++,
+                xMm: midL / 2 + c * (midL + gap),
+                yMm: edgeW + gap + midW / 2 + r * (midW + gap),
+                rotation: rot,
+                labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+              })
+            }
+          }
+          // 顶部行
+          for (let c = 0; c < edgeCols; c++) {
+            primaryPlacements.push({
+              placementId: `SIM-PFH-${String(seq)}`,
+              sequence: seq++,
+              xMm: rowSlackX + edgeL / 2 + c * (edgeL + gap),
+              yMm: palletW - edgeW / 2,
+              rotation: 'Deg180',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+
+          const altPlacements: BoxPlacement[] = []
+          let aSeq = 1
+          // 交替层：反向错动
+          for (let c = 0; c < edgeCols; c++) {
+            altPlacements.push({
+              placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+              sequence: aSeq++,
+              xMm: rowSlackX + edgeL / 2 + c * (edgeL + gap),
+              yMm: edgeW / 2,
+              rotation: 'Deg0',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+          for (let r = 0; r < midRows; r++) {
+            for (let c = 0; c < midCols; c++) {
+              const rot = c === midCols - 1 ? 'Deg270' : 'Deg90'
+              altPlacements.push({
+                placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+                sequence: aSeq++,
+                xMm: midSlackX + midL / 2 + c * (midL + gap),
+                yMm: edgeW + gap + slackY + midW / 2 + r * (midW + gap),
+                rotation: rot,
+                labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+              })
+            }
+          }
+          for (let c = 0; c < edgeCols; c++) {
+            altPlacements.push({
+              placementId: `SIM-PFH-ALT-${String(aSeq)}`,
+              sequence: aSeq++,
+              xMm: edgeL / 2 + c * (edgeL + gap),
+              yMm: palletW - edgeW / 2,
+              rotation: 'Deg180',
+              labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+            })
+          }
+
+          const fpsA = primaryPlacements.map((p) => calculateBoxFootprint(p, dimensions))
+          const fpsB = altPlacements.map((p) => calculateBoxFootprint(p, dimensions))
+          const ratio = calculateInterlockingRatio(fpsA, fpsB)
+
+          candidates.push({
+            key: 'PERIMETER-FRAME-H',
+            displayName: '工字横向环绕',
+            topologyFamily: 'PerimeterFrame',
+            boxCount: countH,
+            areaUtilizationRatio: Number(((countH * boxArea) / palletArea).toFixed(4)),
+            centerOfMassOffsetMm: 0,
+            diagnostics: null,
+            placements: primaryPlacements,
+            alternatePlacements: altPlacements,
+            interlockingRatio: ratio,
+            interlockingDescription:
+              ratio >= 0.3
+                ? `工字正交错动互锁，错缝咬合率 ${(ratio * 100).toFixed(1)}%`
+                : `工字正交错动弱咬合，错缝搭接率 ${(ratio * 100).toFixed(1)}%`,
+          })
+        }
+      }
+    }
+
+    if (request.layerRuleKind === 'Alternating') {
+      for (const cand of candidates) {
+        if (cand.alternatePlacements && cand.interlockingRatio != null) {
+          if (enforceOutward) {
+            cand.alternatePlacements = optimizeLabelsOutward(cand.alternatePlacements, dimensions, {
+              length: palletL,
+              width: palletW,
+            })
+          }
+          continue
+        }
+
+        if (cand.boxCount <= 1 || cand.placements.length <= 1) {
+          cand.alternatePlacements = cand.placements
+          cand.interlockingRatio = 0
+          cand.interlockingDescription = '直立柱通缝（无错缝咬合）'
+          continue
+        }
+
+        const peer = candidates.find((c) => c.key !== cand.key && c.boxCount === cand.boxCount)
+        let bestAlt = peer
+          ? peer.placements.map((p, idx) => ({ ...p, placementId: `SIM-ALT-${String(idx)}` }))
+          : null
+        let bestRatio = 0
+        let bestDesc = '直立柱通缝（无错缝咬合）'
+
+        const fpsA = cand.placements.map((p) => calculateBoxFootprint(p, dimensions))
+        if (bestAlt) {
+          const fpsB = bestAlt.map((p) => calculateBoxFootprint(p, dimensions))
+          bestRatio = calculateInterlockingRatio(fpsA, fpsB)
+          if (bestRatio >= 0.3) {
+            bestDesc = `正交 90° 成对互锁，错缝咬合率 ${(bestRatio * 100).toFixed(1)}%`
+          } else if (bestRatio > 0) {
+            bestDesc = `对偶交替弱咬合，错缝搭接率 ${(bestRatio * 100).toFixed(1)}%`
+          }
+        }
+
+        // 若正交旋转搭接率低于 30%（如正方形纸箱 ratio 为 0），尝试无悬空的安全砌砖错位
+        if (bestRatio < 0.3) {
+          const isGrid0 = cand.key === 'GRID-0'
+          const cols = isGrid0 ? cols0 : cols90
+          const rows = isGrid0 ? rows0 : rows90
+          const boxL = isGrid0 ? dimensions.length : dimensions.width
+          const boxW = isGrid0 ? dimensions.width : dimensions.length
+          const rot: 'Deg0' | 'Deg90' = isGrid0 ? 'Deg0' : 'Deg90'
+
+          if (cols > 0 && rows > 0 && cols * rows > 1) {
+            const usedL = cols * boxL + (cols - 1) * gap
+            const slackX = Math.max(0, palletL - usedL)
+            const usedW = rows * boxW + (rows - 1) * gap
+            const slackY = Math.max(0, palletW - usedW)
+
+            // 仅在无单列悬空风险的前提下平移
+            if (slackX >= 1.0) {
+              const placementsX: BoxPlacement[] = []
+              let seqX = 1
+              for (let r = 0; r < rows; r++) {
+                const rowStartX = rows > 1 ? (r % 2 === 1 ? slackX : 0) : slackX
+                const rowStartY = slackY / 2
+                for (let c = 0; c < cols; c++) {
+                  placementsX.push({
+                    placementId: `SIM-ALT-${String(seqX)}`,
+                    sequence: seqX++,
+                    xMm: rowStartX + boxL / 2 + c * (boxL + gap),
+                    yMm: rowStartY + boxW / 2 + r * (boxW + gap),
+                    rotation: rot,
+                    labelFace: packaging.labelFace ?? request.labelFace ?? 'Front',
+                  })
+                }
+              }
+              const fpsX = placementsX.map((p) => calculateBoxFootprint(p, dimensions))
+              const ratioX = calculateInterlockingRatio(fpsA, fpsX)
+              if (ratioX > bestRatio) {
+                bestAlt = placementsX
+                bestRatio = ratioX
+                bestDesc =
+                  ratioX >= 0.3
+                    ? `砌砖平移错位互锁，错缝咬合率 ${(ratioX * 100).toFixed(1)}%`
+                    : `砌砖平移弱咬合，错缝搭接率 ${(ratioX * 100).toFixed(1)}%`
+              }
+            }
+          }
+        }
+
+        let finalAlt = bestAlt ?? cand.placements
+        // 关键加固：交替层必须强制执行外周标签朝外优化，落实一等公民铁律
+        if (enforceOutward) {
+          finalAlt = optimizeLabelsOutward(finalAlt, dimensions, { length: palletL, width: palletW })
+        }
+
+        cand.alternatePlacements = finalAlt
+        cand.interlockingRatio = bestRatio
+        cand.interlockingDescription = bestDesc
+      }
+    }
+
+    const countInward = (placements?: BoxPlacement[] | null) => {
+      if (!placements || placements.length === 0) return 0
+      const fps = placements.map((p) => calculateBoxFootprint(p, dimensions))
+      let inward = 0
+      for (const fp of fps) {
+        const exposed = getExposedPerimeterDirections(fp, fps)
+        if (exposed.length === 0) continue
+        const worldDir = getBoxLabelWorldDirection(fp.rotation, fp.labelFace)
+        if (!exposed.includes(worldDir)) inward++
+      }
+      return inward
+    }
+
+    const sortedCandidates = candidates.sort((a, b) => {
+      const maxBoxes = candidates.length > 0 ? Math.max(...candidates.map((c) => c.boxCount)) : 0
+      const capacityThreshold = Math.max(1, Math.min(maxBoxes - 1, Math.ceil(maxBoxes * 0.8)))
+
+      if (request.layerRuleKind === 'Alternating') {
+        const tierA = a.boxCount >= capacityThreshold ? 0 : 1
+        const tierB = b.boxCount >= capacityThreshold ? 0 : 1
+        if (tierA !== tierB) return tierA - tierB
+
+        if (enforceOutward) {
+          const inwardA = countInward(a.placements) + countInward(a.alternatePlacements)
+          const inwardB = countInward(b.placements) + countInward(b.alternatePlacements)
+          const isZeroA = inwardA === 0 ? 0 : 1
+          const isZeroB = inwardB === 0 ? 0 : 1
+          if (isZeroA !== isZeroB) return isZeroA - isZeroB // 0 缺陷全朝外方案严格优先
+        }
+
+        const stableA = (a.interlockingRatio ?? 0) >= 0.3 ? 0 : 1
+        const stableB = (b.interlockingRatio ?? 0) >= 0.3 ? 0 : 1
+        if (stableA !== stableB) return stableA - stableB
+
+        if (enforceOutward) {
+          const inwardA = countInward(a.placements) + countInward(a.alternatePlacements)
+          const inwardB = countInward(b.placements) + countInward(b.alternatePlacements)
+          if (inwardA !== inwardB) return inwardA - inwardB
+        }
+
+        if ((b.interlockingRatio ?? 0) !== (a.interlockingRatio ?? 0))
+          return (b.interlockingRatio ?? 0) - (a.interlockingRatio ?? 0)
+      } else if (enforceOutward) {
+        const tierA = a.boxCount >= capacityThreshold ? 0 : 1
+        const tierB = b.boxCount >= capacityThreshold ? 0 : 1
+        if (tierA !== tierB) return tierA - tierB
+
+        const inwardA = countInward(a.placements)
+        const inwardB = countInward(b.placements)
+        if (inwardA !== inwardB) return inwardA - inwardB
+      }
+
+      if (b.boxCount !== a.boxCount) return b.boxCount - a.boxCount
+      if ((b.areaUtilizationRatio ?? 0) !== (a.areaUtilizationRatio ?? 0))
+        return (b.areaUtilizationRatio ?? 0) - (a.areaUtilizationRatio ?? 0)
+      const offsetA = a.centerOfMassOffsetMm ?? 0
+      const offsetB = b.centerOfMassOffsetMm ?? 0
+      if (offsetA !== offsetB) return offsetA - offsetB
+      return a.key.localeCompare(b.key)
+    })
+
     return Promise.resolve({
-      packagingMaterialId: 'SIM-MAT-PKG-001',
-      packagingMaterialVersion: 1,
-      candidates: [
-        {
-          key: 'GRID-0',
-          boxCount: 1,
-          placements: structuredClone(recipeVersions[0]?.patterns[0]?.placements ?? []),
-        },
-      ],
+      packagingMaterialId: packaging.id,
+      packagingMaterialVersion: packaging.version,
+      candidates: sortedCandidates,
     })
   }
 
@@ -2364,6 +3242,44 @@ class SimulatorQuery implements QueryPort {
       ],
     })
   }
+
+  deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse> {
+    return Promise.resolve({
+      deviceId,
+      robotId: deviceId,
+      actualX: 0.0,
+      actualY: 0.0,
+      actualZ: 0.0,
+      actualR: 0.0,
+      targetX: 0.0,
+      targetY: 0.0,
+      targetZ: 0.0,
+      targetR: 0.0,
+      emergencyStop: false,
+      safetyDoorInterlock: true,
+      servoEnabled: true,
+      flowReset: false,
+      materialPresent: false,
+      inMotion: false,
+      inPosition: true,
+      error: false,
+      errorCode: 0,
+      suctionCups: [
+        { cupIndex: 1, suctionActive: false, breakActive: false, vacuumOk: false },
+        { cupIndex: 2, suctionActive: false, breakActive: false, vacuumOk: false },
+        { cupIndex: 3, suctionActive: false, breakActive: false, vacuumOk: false },
+      ],
+      sampledAtUtc: timestamp,
+    })
+  }
+
+  calibrationOverview(): Promise<CalibrationSnapshotResponse> {
+    return Promise.resolve({
+      stations: [...simulatedStations],
+      pickPoints: [...simulatedPickPoints],
+      timestamp,
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -2439,6 +3355,8 @@ class SimulatorCommands implements CommandPort {
         )
       if (commandType === 'Capability.Activate')
         this.activateCapability(request.payload as CapabilityActivatePayload, request.expectedVersion)
+      if (commandType === 'Calibration.Save')
+        this.applyCalibration(request.payload as CalibrationSavePayload, request.expectedVersion)
       status.state = 'Completed'
       status.version += 1
       status.updatedAt = timestamp
@@ -2454,6 +3372,34 @@ class SimulatorCommands implements CommandPort {
     const status = this.statuses.get(commandId)
     if (!status) return Promise.reject(new Error(`Unknown command ${commandId}`))
     return Promise.resolve(status)
+  }
+
+  private applyCalibration(payload: CalibrationSavePayload, expectedVersion: number | undefined): void {
+    if (payload.targetType === 'Station') {
+      const station = simulatedStations.find((s) => s.stationId === payload.targetId)
+      if (!station) return
+      if (expectedVersion !== undefined && station.version !== expectedVersion) return
+      station.originX = payload.x
+      station.originY = payload.y
+      station.originZ = payload.z
+      station.originR = payload.r
+      station.version += 1
+      station.updatedAt = timestamp
+      station.updatedBy = '操作员'
+      if (payload.notes !== undefined) station.notes = payload.notes
+    } else {
+      const pickPoint = simulatedPickPoints.find((p) => p.area === payload.targetId)
+      if (!pickPoint) return
+      if (expectedVersion !== undefined && pickPoint.version !== expectedVersion) return
+      pickPoint.pickX = payload.x
+      pickPoint.pickY = payload.y
+      pickPoint.pickZ = payload.z
+      pickPoint.pickR = payload.r
+      pickPoint.version += 1
+      pickPoint.updatedAt = timestamp
+      pickPoint.updatedBy = '操作员'
+      if (payload.notes !== undefined) pickPoint.notes = payload.notes
+    }
   }
 
   private applyMaterial(payload: MaterialSavePayload, expectedVersion: number | undefined): void {

@@ -510,7 +510,63 @@ public sealed class OpcUaDeviceSimulator : IAsyncDisposable
     {
         var zoneALoop = RunPalletizerZoneLoopAsync("A区", cancellationToken);
         var zoneBLoop = RunPalletizerZoneLoopAsync("B区", cancellationToken);
-        await Task.WhenAll(zoneALoop, zoneBLoop).ConfigureAwait(false);
+        var dialogLoop = RunPalletizerDialogMonitorLoopAsync(cancellationToken);
+        await Task.WhenAll(zoneALoop, zoneBLoop, dialogLoop).ConfigureAwait(false);
+    }
+
+    private async Task RunPalletizerDialogMonitorLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var manager = NodeManager;
+            if (manager is null)
+            {
+                continue;
+            }
+
+            // Check A区 Confirm/Cancel
+            var aConfirm = manager.GetVariableValue("PLC状态变量.A区报警弹窗是按钮") as bool? ?? false;
+            var aCancel = manager.GetVariableValue("PLC状态变量.A区报警弹窗否按钮") as bool? ?? false;
+            if (aConfirm)
+            {
+                manager.SetVariable("PLC状态变量.A区报警弹窗", false);
+                manager.SetVariable("PLC状态变量.A区停机报警", new bool[101]);
+                manager.SetVariable("PLC状态变量.A区报警弹窗是按钮", false);
+                SimulationLog.OpcUaScript(_logger, DeviceId, "A区 收到弹窗确认按钮脉冲，已清除弹窗与停机报警");
+            }
+            else if (aCancel)
+            {
+                manager.SetVariable("PLC状态变量.A区报警弹窗", false);
+                manager.SetVariable("PLC状态变量.A区报警弹窗否按钮", false);
+                SimulationLog.OpcUaScript(_logger, DeviceId, "A区 收到弹窗取消按钮脉冲，已关闭弹窗维持停机保护");
+            }
+
+            // Check B区 Confirm/Cancel
+            var bConfirm = manager.GetVariableValue("PLC状态变量.B区报警弹窗是按钮") as bool? ?? false;
+            var bCancel = manager.GetVariableValue("PLC状态变量.B区报警弹窗否按钮") as bool? ?? false;
+            if (bConfirm)
+            {
+                manager.SetVariable("PLC状态变量.B区报警弹窗", false);
+                manager.SetVariable("PLC状态变量.B区停机报警", new bool[101]);
+                manager.SetVariable("PLC状态变量.B区报警弹窗是按钮", false);
+                SimulationLog.OpcUaScript(_logger, DeviceId, "B区 收到弹窗确认按钮脉冲，已清除弹窗与停机报警");
+            }
+            else if (bCancel)
+            {
+                manager.SetVariable("PLC状态变量.B区报警弹窗", false);
+                manager.SetVariable("PLC状态变量.B区报警弹窗否按钮", false);
+                SimulationLog.OpcUaScript(_logger, DeviceId, "B区 收到弹窗取消按钮脉冲，已关闭弹窗维持停机保护");
+            }
+        }
     }
 
     private async Task RunPalletizerZoneLoopAsync(string zone, CancellationToken cancellationToken)

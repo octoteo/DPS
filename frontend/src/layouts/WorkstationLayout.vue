@@ -9,6 +9,7 @@ const DevSimulationDock: Component | null = isDev
 import type { SupportedLocale } from '@/i18n'
 import { useRouter } from 'vue-router'
 import AlarmBanner from '@/components/AlarmBanner.vue'
+import PlcAlarmModal from '@/components/PlcAlarmModal.vue'
 import RecoveryBanner from '@/components/RecoveryBanner.vue'
 import RuntimeStatusRail from '@/components/RuntimeStatusRail.vue'
 import WorkstationLockOverlay from '@/components/WorkstationLockOverlay.vue'
@@ -68,6 +69,8 @@ const ICON_PATHS: Record<string, string> = {
     'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
   manual:
     'M13 1.07V9h7c.55 0 1 .45 1 1v6c0 2.76-2.24 5-5 5H8c-2.76 0-5-2.24-5-5V7c0-.55.45-1 1-1h5V1.07c0-.59.48-1.07 1.07-1.07h1.86c.59 0 1.07.48 1.07 1.07z',
+  calibration:
+    'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 17.93V18a1 1 0 0 0-2 0v1.93A8 8 0 0 1 4.07 13H6a1 1 0 0 0 0-2H4.07A8 8 0 0 1 11 4.07V6a1 1 0 0 0 2 0V4.07A8 8 0 0 1 19.93 11H18a1 1 0 0 0 0 2h1.93A8 8 0 0 1 13 19.93zM12 8a4 4 0 1 0 4 4 4 4 0 0 0-4-4zm0 6a2 2 0 1 1 2-2 2 2 0 0 1-2 2z',
   diagnostics:
     'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z',
   observability:
@@ -109,6 +112,7 @@ const engineeringNav = computed<NavigationItem[]>(() => [
   { to: '/control-authority', icon: 'authority', label: t('nav.authority') },
   { to: '/system/recovery', icon: 'recovery', label: t('nav.recovery') },
   { to: '/manual', icon: 'manual', label: t('nav.manual') },
+  { to: '/system/calibration', icon: 'calibration', label: t('nav.calibration') },
   { to: '/diagnostics', icon: 'diagnostics', label: t('nav.diagnostics') },
   { to: '/observability', icon: 'observability', label: t('nav.observability') },
 ])
@@ -359,6 +363,7 @@ async function lock(): Promise<void> {
     />
   </main>
   <WorkstationLockOverlay v-if="session.locked" />
+  <PlcAlarmModal />
   <DevSimulationDock v-if="isDev" />
 </template>
 

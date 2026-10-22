@@ -12,6 +12,7 @@ import type {
   RecipeLifecycle,
   RecipeSummary,
   RecipeVersion,
+  LayerRuleKind,
 } from '@/contracts/domain'
 import type { BootstrapResponse, RuntimeSnapshot } from '@/contracts/runtime'
 import type {
@@ -34,9 +35,12 @@ import type {
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
 } from '@/contracts/production'
+import type { DeviceTelemetryResponse } from '@/contracts/devices'
+import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
   BootstrapResponseSchema,
   AutoLayoutResponseSchema,
+  CalibrationSnapshotResponseSchema,
   CapabilityOverviewSchema,
   CommandAuditItemSchema,
   DeploymentSettingsSchema,
@@ -45,6 +49,7 @@ import {
   DeviceLedgerPageResponseSchema,
   DeviceProfilesResponseSchema,
   DeviceDiagnosticsResponseSchema,
+  DeviceTelemetryResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -103,9 +108,13 @@ export interface RecipePageRequest extends PageRequest {
 }
 
 export interface RecipeLayoutCandidatesRequest {
+  targetBoxesPerLayer?: number | undefined
   packagingMaterialId: string
   gapMm?: number
   labelFace?: string
+  layerRuleKind?: LayerRuleKind | undefined
+  allowFallback?: boolean | undefined
+  enforceOutwardLabels?: boolean | undefined
 }
 
 export interface BatchPageRequest extends PageRequest {
@@ -155,6 +164,8 @@ export interface QueryPort {
   deviceLedger(request?: DeviceLedgerPageRequest): Promise<DeviceLedgerPageResponse>
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
+  deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
+  calibrationOverview(): Promise<CalibrationSnapshotResponse>
 }
 
 export class QueryClient implements QueryPort {
@@ -232,8 +243,14 @@ export class QueryClient implements QueryPort {
   async recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse> {
     assertQueryActive('RecipeLayoutCandidates')
     const params = new URLSearchParams({ packagingMaterialId: request.packagingMaterialId })
+    if (request.targetBoxesPerLayer !== undefined)
+      params.set('targetBoxesPerLayer', String(request.targetBoxesPerLayer))
     if (request.gapMm !== undefined) params.set('gapMm', String(request.gapMm))
     if (request.labelFace?.trim()) params.set('labelFace', request.labelFace.trim())
+    if (request.layerRuleKind?.trim()) params.set('layerRuleKind', request.layerRuleKind.trim())
+    if (request.allowFallback !== undefined) params.set('allowFallback', String(request.allowFallback))
+    if (request.enforceOutwardLabels !== undefined)
+      params.set('enforceOutwardLabels', String(request.enforceOutwardLabels))
     return await this.http.request(
       `/api/v1/recipes/layout-candidates?${params.toString()}`,
       AutoLayoutResponseSchema,
@@ -382,6 +399,19 @@ export class QueryClient implements QueryPort {
       `/api/v1/devices/${encodeURIComponent(deviceId)}/diagnostics${query}`,
       DeviceDiagnosticsResponseSchema,
     )
+  }
+
+  async deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse> {
+    assertQueryActive('DeviceTelemetry')
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry`,
+      DeviceTelemetryResponseSchema,
+    )
+  }
+
+  async calibrationOverview(): Promise<CalibrationSnapshotResponse> {
+    assertQueryActive('CalibrationOverview')
+    return await this.http.request('/api/v1/calibration', CalibrationSnapshotResponseSchema)
   }
 }
 

@@ -6,6 +6,7 @@ using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Devices;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Runtime.Devices;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Domec.DPS.Server.Endpoints;
@@ -40,6 +41,13 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceDebug);
+
+        group.MapGet("/{deviceId}/telemetry", GetTelemetryAsync)
+            .Produces<DeviceTelemetryResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceRead);
 
         return endpoints;
     }
@@ -222,4 +230,156 @@ internal static class DeviceEndpoints
             operations = new Dictionary<string, object>()
         });
     }
+
+    private static async Task<IResult> GetTelemetryAsync(
+        string deviceId,
+        IDeviceWriteChannel channel,
+        IDeviceLedgerRepository repository,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var robotId = deviceId;
+        bool isRobotA = IsRobotA(robotId);
+        bool isRobotB = IsRobotB(robotId);
+
+        if (!isRobotA && !isRobotB)
+        {
+            var draft = await repository.FindAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            if (draft is null)
+            {
+                return Results.NotFound(new ProblemDetails
+                {
+                    Title = "Device not found",
+                    Detail = $"Device '{deviceId}' does not exist in ledger.",
+                    Status = StatusCodes.Status404NotFound
+                });
+            }
+
+            if (!string.Equals(draft.DeviceType, "Robot", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.BadRequest(new ProblemDetails
+                {
+                    Title = "Invalid device type",
+                    Detail = $"Device '{deviceId}' is of type '{draft.DeviceType}', not 'Robot'.",
+                    Status = StatusCodes.Status400BadRequest
+                });
+            }
+
+            isRobotB = draft.DeviceId.Contains('2') ||
+                       draft.DeviceId.Contains('B', StringComparison.OrdinalIgnoreCase) ||
+                       draft.Name.Contains('B', StringComparison.OrdinalIgnoreCase) ||
+                       draft.Name.Contains('2');
+            robotId = isRobotB ? "Robot2" : "Robot1";
+        }
+
+        var targetDevice = NormalizeRobotKey(robotId);
+
+        var pos = await channel.GetCurrentPositionAsync(targetDevice, cancellationToken).ConfigureAwait(false);
+        bool es = await channel.IsEmergencyStopActiveAsync(targetDevice, cancellationToken).ConfigureAwait(false);
+
+        var interlockPoint = isRobotB
+            ? PalletizerRobotProfile.IOBInput.Interlock
+            : PalletizerRobotProfile.IOAInput.Interlock;
+        var interlockVal = await channel.ReadPointAsync(targetDevice, interlockPoint, cancellationToken).ConfigureAwait(false);
+
+        var enablePoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BAxisEnable
+            : PalletizerRobotProfile.ManualControl.AAxisEnable;
+        var enableVal = await channel.ReadPointAsync(targetDevice, enablePoint, cancellationToken).ConfigureAwait(false);
+
+        var flowResetPoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BFlowReset
+            : PalletizerRobotProfile.ManualControl.AFlowReset;
+        var flowResetVal = await channel.ReadPointAsync(targetDevice, flowResetPoint, cancellationToken).ConfigureAwait(false);
+
+        var materialPresentPoint = isRobotB
+            ? PalletizerRobotProfile.IOBInput.MaterialPresent
+            : PalletizerRobotProfile.IOAInput.MaterialPresent;
+        var materialPresentVal = await channel.ReadPointAsync(targetDevice, materialPresentPoint, cancellationToken).ConfigureAwait(false);
+
+        var targetXPoint = isRobotB ? PalletizerRobotProfile.ManualControl.BTargetCoordX : PalletizerRobotProfile.ManualControl.ATargetCoordX;
+        var targetYPoint = isRobotB ? PalletizerRobotProfile.ManualControl.BTargetCoordY : PalletizerRobotProfile.ManualControl.ATargetCoordY;
+        var targetZPoint = isRobotB ? PalletizerRobotProfile.ManualControl.BTargetCoordZ : PalletizerRobotProfile.ManualControl.ATargetCoordZ;
+        var targetRPoint = isRobotB ? PalletizerRobotProfile.ManualControl.BTargetCoordR : PalletizerRobotProfile.ManualControl.ATargetCoordR;
+
+        var tx = await channel.ReadPointAsync(targetDevice, targetXPoint, cancellationToken).ConfigureAwait(false);
+        var ty = await channel.ReadPointAsync(targetDevice, targetYPoint, cancellationToken).ConfigureAwait(false);
+        var tz = await channel.ReadPointAsync(targetDevice, targetZPoint, cancellationToken).ConfigureAwait(false);
+        var tr = await channel.ReadPointAsync(targetDevice, targetRPoint, cancellationToken).ConfigureAwait(false);
+
+        var v1Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBVacuum1 : PalletizerRobotProfile.ManualControl.RobotAVacuum1;
+        var bv1Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum1 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum1;
+        var v2Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBVacuum2 : PalletizerRobotProfile.ManualControl.RobotAVacuum2;
+        var bv2Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum2 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum2;
+        var v3Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBVacuum3 : PalletizerRobotProfile.ManualControl.RobotAVacuum3;
+        var bv3Point = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum3 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum3;
+
+        var v1 = await channel.ReadPointAsync(targetDevice, v1Point, cancellationToken).ConfigureAwait(false);
+        var bv1 = await channel.ReadPointAsync(targetDevice, bv1Point, cancellationToken).ConfigureAwait(false);
+        var v2 = await channel.ReadPointAsync(targetDevice, v2Point, cancellationToken).ConfigureAwait(false);
+        var bv2 = await channel.ReadPointAsync(targetDevice, bv2Point, cancellationToken).ConfigureAwait(false);
+        var v3 = await channel.ReadPointAsync(targetDevice, v3Point, cancellationToken).ConfigureAwait(false);
+        var bv3 = await channel.ReadPointAsync(targetDevice, bv3Point, cancellationToken).ConfigureAwait(false);
+
+        var suctionCups = new List<DeviceSuctionCupStatus>
+        {
+            new(1, v1.Value, bv1.Value, v1.Value && !bv1.Value),
+            new(2, v2.Value, bv2.Value, v2.Value && !bv2.Value),
+            new(3, v3.Value, bv3.Value, v3.Value && !bv3.Value)
+        };
+
+        double dx = Math.Abs((double)pos.X - tx.Value);
+        double dy = Math.Abs((double)pos.Y - ty.Value);
+        double dz = Math.Abs((double)pos.Z - tz.Value);
+        double dr = Math.Abs((double)pos.R - tr.Value);
+        bool inPosition = dx <= 0.5 && dy <= 0.5 && dz <= 0.5 && dr <= 0.5;
+
+        var response = new DeviceTelemetryResponse(
+            DeviceId: deviceId,
+            RobotId: robotId,
+            ActualX: (double)pos.X,
+            ActualY: (double)pos.Y,
+            ActualZ: (double)pos.Z,
+            ActualR: (double)pos.R,
+            TargetX: tx.Value,
+            TargetY: ty.Value,
+            TargetZ: tz.Value,
+            TargetR: tr.Value,
+            EmergencyStop: es,
+            SafetyDoorInterlock: interlockVal.Value,
+            ServoEnabled: enableVal.Value,
+            FlowReset: flowResetVal.Value,
+            MaterialPresent: materialPresentVal.Value,
+            InMotion: !inPosition && enableVal.Value && !es,
+            InPosition: inPosition,
+            Error: es,
+            ErrorCode: es ? 1001 : 0,
+            SuctionCups: suctionCups,
+            SampledAtUtc: timeProvider.GetUtcNow());
+
+        return Results.Ok(response);
+    }
+
+    private static bool IsRobotA(string? robotId)
+    {
+        if (string.IsNullOrWhiteSpace(robotId)) return false;
+        var r = robotId.Trim();
+        return r.Equals("Robot1", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("A", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Upper", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("R1", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsRobotB(string? robotId)
+    {
+        if (string.IsNullOrWhiteSpace(robotId)) return false;
+        var r = robotId.Trim();
+        return r.Equals("Robot2", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("B", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Lower", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("R2", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeRobotKey(string? robotId) =>
+        IsRobotB(robotId) ? "ROBOT-02" : "ROBOT-01";
 }

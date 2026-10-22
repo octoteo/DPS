@@ -133,7 +133,7 @@ public sealed class BoxFlowInspectionTests
         var packagingId = Guid.NewGuid();
         var placements = Enumerable.Range(1, 2)
             .Select(sequence => new BoxPlacement(
-                Guid.NewGuid(), sequence, 200m + ((sequence - 1) * 450m), 150m, BoxRotation.Deg0, "Front"))
+                Guid.NewGuid(), sequence, 700m + (sequence - 1.5m) * 450m, 600m, BoxRotation.Deg0, "Front"))
             .ToArray();
         var definition = new RecipeDefinition(
             $"RCP-{Guid.NewGuid():N}",
@@ -150,8 +150,8 @@ public sealed class BoxFlowInspectionTests
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 2, 3, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
-        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1");
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
+        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion);
         Assert.True(
             compilation.Eligibility.Status == ProductionEligibilityStatus.Eligible,
             string.Join("; ", compilation.Issues.Select(issue => $"{issue.Code}:{issue.Path}")));

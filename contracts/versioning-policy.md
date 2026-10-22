@@ -140,7 +140,7 @@ Snapshot 与 Hub 必须使用“先连接并缓冲”或 `afterStreamSeq` Replay
 
 ## 现场事实合同（SITE Contract）
 
-现场事实使用 `SITE-001..SITE-021`，安全偏离使用 `SEC-RISK-*`，环境证据使用 `ENV-*`。未知值保持 `TODO_SITE_CONFIRMATION`、`Unconfigured` 或 `Unknown`。
+现场事实使用 `SITE-001..SITE-022`，安全偏离使用 `SEC-RISK-*`，环境证据使用 `ENV-*`。未知值保持 `TODO_SITE_CONFIRMATION`、`Unconfigured` 或 `Unknown`。
 
 演示 IP、Port、NodeId、重量、公差、坐标与厂商命令不得成为 Production Default。现场事实变化必须形成新版本、配置 Snapshot/Hash、Binding 校验和受影响测试。
 

@@ -22,7 +22,9 @@ using Domec.DPS.Persistence.SqlSugar.Migrations;
 using Domec.DPS.Persistence.SqlSugar.Pallets;
 using Domec.DPS.Persistence.SqlSugar.Production;
 using Domec.DPS.Persistence.SqlSugar.Recipes;
+using Domec.DPS.Persistence.SqlSugar.Repositories;
 using Domec.DPS.Persistence.SqlSugar.SystemConfigs;
+using Domec.DPS.Domain.Production;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -83,6 +85,7 @@ public static class DependencyInjection
         services.AddSingleton<IInspectionRepository, SqlSugarInspectionRepository>();
         services.AddSingleton<IRecoveryRepository, SqlSugarRecoveryRepository>();
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();
+        services.AddSingleton<IPalletStationCalibrationRepository, SqlSugarPalletStationCalibrationRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
         services.AddSingleton<IDeviceWriteAuditReader>(static provider =>
             provider.GetRequiredService<IDeviceWriteAuditRecorder>() is SqlSugarDeviceWriteAuditRecorder recorder

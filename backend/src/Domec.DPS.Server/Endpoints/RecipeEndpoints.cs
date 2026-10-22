@@ -5,6 +5,7 @@ using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Materials;
 using Domec.DPS.Domain.Recipes;
+using Microsoft.AspNetCore.Mvc;
 using ContractRecipes = Domec.DPS.Contracts.Recipes;
 using DomainRecipeLifecycle = Domec.DPS.Domain.Recipes.RecipeLifecycle;
 
@@ -114,7 +115,12 @@ internal static class RecipeEndpoints
         Guid packagingMaterialId,
         decimal? gapMm,
         string? labelFace,
+        int? targetBoxesPerLayer,
+        bool? allowFallback,
+        bool? enforceOutwardLabels,
+        [FromQuery] ContractRecipes.LayerRuleKind? layerRuleKind,
         IMaterialRepository materialRepository,
+        IRecipeConstraintSource constraintSource,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
@@ -122,6 +128,8 @@ internal static class RecipeEndpoints
         var gap = gapMm ?? 0;
         if (gap is < 0 or > 500) errors["gapMm"] = ["gapMm must be between 0 and 500."];
         var label = labelFace?.Trim() ?? "Front";
+        if (targetBoxesPerLayer is < 0 or > 100) errors["targetBoxesPerLayer"] = ["目标每层箱数必须在 1～100 之间（0 表示自动最大化）。"];
+        if (targetBoxesPerLayer == 0) targetBoxesPerLayer = null;
         if (label.Length is 0 or > 32) errors["labelFace"] = ["labelFace must contain 1..32 characters."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
@@ -134,20 +142,42 @@ internal static class RecipeEndpoints
                 ["packagingMaterialId"] = ["An existing Packaging Material with complete dimensions is required."],
             });
         }
-        var candidates = DeterministicLayoutGenerator.Generate(new Domec.DPS.Domain.Recipes.AutoLayoutRequest(
-            RecipeCompiler.NominalPalletLengthMm,
-            RecipeCompiler.NominalPalletWidthMm,
-            material.LengthMm.Value,
-            material.WidthMm.Value,
-            gap,
-            label));
+        var constraints = await constraintSource.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var domainLayerRuleKind = layerRuleKind == ContractRecipes.LayerRuleKind.Alternating
+            ? Domec.DPS.Domain.Recipes.LayerRuleKind.Alternating
+            : Domec.DPS.Domain.Recipes.LayerRuleKind.SinglePatternRepeat;
+
+        var results = Domec.DPS.Domain.Recipes.Layout.PalletLayoutEngine.Shared.Resolve(
+            new Domec.DPS.Domain.Recipes.AutoLayoutRequest(
+                constraints.PalletSpecification?.UsableLengthMm ?? RecipeCompiler.NominalPalletLengthMm,
+                constraints.PalletSpecification?.UsableWidthMm ?? RecipeCompiler.NominalPalletWidthMm,
+                material.LengthMm.Value,
+                material.WidthMm.Value,
+                Math.Max(gap, constraints.MinimumBoxGapMm ?? 0),
+                material.LabelFace ?? label,
+                targetBoxesPerLayer,
+                domainLayerRuleKind),
+            allowFallback: allowFallback ?? false,
+            enforceOutwardLabels: enforceOutwardLabels ?? false);
+
+        if (results.Count == 0)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["layout"] = ["当前箱数、间隙与固有标签面约束下没有可用候选，请人工调整并校验。"] });
+
         return Results.Ok(new AutoLayoutResponse(
             material.Id,
             material.Version,
-            candidates.Select(pattern => new AutoLayoutCandidateResponse(
-                pattern.Key,
-                pattern.Placements.Count,
-                pattern.Placements.Select(RecipeContractMapper.Placement).ToArray())).ToArray()));
+            results.Select(r => new AutoLayoutCandidateResponse(
+                r.Pattern.Key,
+                r.Pattern.Placements.Count,
+                r.Pattern.Placements.Select(RecipeContractMapper.Placement).ToArray(),
+                r.Metadata.DisplayName,
+                r.Metadata.Family.ToString(),
+                r.Metadata.AreaUtilizationRatio,
+                r.Metadata.CenterOfMassOffsetMm,
+                r.Metadata.Diagnostics.Count > 0 ? r.Metadata.Diagnostics.ToArray() : null,
+                r.AlternatePattern?.Placements.Select(RecipeContractMapper.Placement).ToArray(),
+                r.InterlockingRatio,
+                r.InterlockingDescription)).ToArray()));
     }
 
     private static async ValueTask<(RecipeCompilationResult? Compilation, string? FailureCode)> TryCompileAsync(
@@ -157,7 +187,10 @@ internal static class RecipeEndpoints
     {
         try
         {
-            return (await compilationService.CompileAsync(recipe.Definition, cancellationToken).ConfigureAwait(false), null);
+            var current = await compilationService.CompileAsync(recipe.Definition, cancellationToken).ConfigureAwait(false);
+            if (recipe.Publication is { } publication && publication.RuleSetVersion != current.RuleSetVersion)
+                current = RecipeCompiler.Compile(recipe.Definition, current.Dependencies, current.SiteConstraints, current.RuleSetVersion, publication.RuleSetVersion);
+            return (current, null);
         }
         catch (DomainRuleException exception)
         {
@@ -305,7 +338,8 @@ internal static class RecipeContractMapper
                     compilation.SiteConstraints.PalletSpecification.UsableLengthMm,
                     compilation.SiteConstraints.PalletSpecification.UsableWidthMm,
                     compilation.SiteConstraints.PalletSpecification.MaximumHeightMm,
-                    compilation.SiteConstraints.PalletSpecification.MaximumLoadKg)),
+                    compilation.SiteConstraints.PalletSpecification.MaximumLoadKg),
+            compilation.SiteConstraints.MinimumBoxGapMm),
         new ExpandedPalletLayoutResponse(
             compilation.Layout.NominalPalletLengthMm,
             compilation.Layout.NominalPalletWidthMm,

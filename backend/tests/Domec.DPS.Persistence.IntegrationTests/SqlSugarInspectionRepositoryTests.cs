@@ -350,8 +350,8 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             packagingId,
             10m,
             [new LayerPattern("A", [
-                new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front"),
-                new BoxPlacement(Guid.NewGuid(), 2, 650, 150, BoxRotation.Deg0, "Front")])],
+                new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 925, 600, BoxRotation.Deg0, "Front")])],
             new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-01", "Finished", "FinishedGoods", "Active"),
@@ -360,14 +360,14 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
         var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "engineer", Now);
         await repository.SaveDraftAsync(recipe, null, Cursor(900), CancellationToken.None);
         recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, Now);
         await repository.SaveDraftAsync(recipe, 1, Cursor(901), CancellationToken.None);
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, Now);
         await repository.SaveDraftAsync(recipe, 2, Cursor(902), CancellationToken.None);
-        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1"), "publisher", "verified", Now);
+        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion), "publisher", "verified", Now);
         await repository.PublishAsync(recipe, 3, Cursor(903), CancellationToken.None);
         return recipe;
     }
@@ -431,8 +431,8 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             packagingId,
             10m,
             [new LayerPattern("A", [
-                new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front"),
-                new BoxPlacement(Guid.NewGuid(), 2, 650, 150, BoxRotation.Deg0, "Front")])],
+                new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 925, 600, BoxRotation.Deg0, "Front")])],
             new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-01", "Finished", "FinishedGoods", "Active"),
@@ -441,8 +441,8 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
-        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1");
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
+        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion);
         var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "engineer", Now);
         recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, Now);
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, Now);

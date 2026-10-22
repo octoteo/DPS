@@ -1,5 +1,16 @@
 import type { RecipeSaveDraftPayload } from '@/contracts/domain'
 
+export interface TemplateMaterialCandidate {
+  id: string
+  code: string
+  kind?: string | undefined
+  enabledForPalletizing?: boolean | undefined
+  dimensionsMm?: { length: number; width: number; height?: number | undefined } | null | undefined
+  lengthMm?: number | null | undefined
+  widthMm?: number | null | undefined
+  heightMm?: number | null | undefined
+}
+
 export interface RecipeTemplateItem {
   id: string
   code: string
@@ -12,813 +23,538 @@ export interface RecipeTemplateItem {
   layerCount: number
   patternType: string
   tags: string[]
-  category: 'baseline' | 'example'
+  category: 'baseline'
+  layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
   finishedMaterialCode: string
   packagingMaterialCode: string
-  buildPayload: (materials: Array<{ id: string; code: string }>) => RecipeSaveDraftPayload
+  buildPayload: (materials: TemplateMaterialCandidate[]) => RecipeSaveDraftPayload
 }
 
-export const RECIPE_TEMPLATES: RecipeTemplateItem[] = [
+interface TemplateDefinition {
+  code: string
+  name: string
+  description: string
+  cartonSpec: string
+  cartonDimensions: { length: number; width: number; height: number }
+  unitWeightKg: number
+  totalBoxes: number
+  layerCount: number
+  patternType: string
+  tags: string[]
+  category: 'baseline'
+  finishedMaterialCode: string
+  packagingMaterialCode: string
+  layerRuleKind: 'SinglePatternRepeat' | 'Alternating'
+  placements: Array<{
+    xMm: number
+    yMm: number
+    rotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+    labelFace: 'Right'
+  }>
+  alternatePlacements?: Array<{
+    xMm: number
+    yMm: number
+    rotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+    labelFace: 'Right'
+  }>
+}
+
+// 名义设计数据遵循工控物理规范，单层重复与奇偶互锁明确区分，外周标签朝向托盘立面。
+const definitions: TemplateDefinition[] = [
+  // 1. 基线 A: 550x410x380 (30箱/5层, 6箱/层)
   {
-    id: "tpl-rcp-base-a",
-    code: "RCP-BASE-A",
-    name: "基线A-550×410×380 (30箱/5层)",
-    description: "客户已确认生产包装规格基线 A。单层 6 箱，总高 1900 mm，标重 21.39 kg/箱，整托载荷 641.7 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "550 × 410 × 380 mm",
-    cartonDimensions: {"length":550,"width":410,"height":380},
+    code: 'RCP-BASE-A',
+    name: '大件风车互锁-550×410（30箱/5层）',
+    description:
+      '大件规格基线，每层 6 箱，共 5 层。对角错位横纵风车互锁咬合，消除贯通通缝，外周标签朝向托盘外立面。',
+    cartonSpec: '550 × 410 × 380 mm',
+    cartonDimensions: { length: 550, width: 410, height: 380 },
     unitWeightKg: 21.39,
     totalBoxes: 30,
     layerCount: 5,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线A","30箱/垛","5层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "XMSU7BZ",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "XMSU7BZ")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-A",
-        name: "基线A-550×410×380 (30箱/5层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 21.39,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 5,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 290, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 1110, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 290, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 700, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 1110, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['30箱/垛', '5层', '重心居中'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'XMSU7BZ',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 290, yMm: 945, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 770, yMm: 875, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1180, yMm: 875, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 220, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 630, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1110, yMm: 255, rotation: 'Deg0', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 220, yMm: 875, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 630, yMm: 875, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1110, yMm: 945, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 290, yMm: 255, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 770, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1180, yMm: 325, rotation: 'Deg90', labelFace: 'Right' },
+    ],
   },
+
+  // 2. 基线 B: 420x285x330 (54箱/6层, 9箱/层, 奇偶交替互锁)
   {
-    id: "tpl-rcp-base-b",
-    code: "RCP-BASE-B",
-    name: "基线B-420×285×330 (48箱/6层·中间留空)",
-    description: "客户生产包装规格基线 B 重构。单层 8 箱回字居中中空垛，中心留空，总高 1980 mm，整托载荷 840.0 kg。100% 标签朝外无视线死角。",
-    cartonSpec: "420 × 285 × 330 mm",
-    cartonDimensions: {"length":420,"width":285,"height":330},
+    code: 'RCP-BASE-B',
+    name: '标准九箱正交-420×285（54箱/6层）',
+    description:
+      '经典工业九箱正交规格基线，每层 9 箱，共 6 层。奇偶层 180° 宏观分区对调互锁，外周标签 100% 朝外。',
+    cartonSpec: '420 × 285 × 330 mm',
+    cartonDimensions: { length: 420, width: 285, height: 330 },
     unitWeightKg: 17.5,
-    totalBoxes: 48,
+    totalBoxes: 54,
     layerCount: 6,
-    patternType: "客户基线 / 回字中空",
-    tags: ["基线B","48箱/垛","6层","中间留空","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "XMSU8BZ",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "XMSU8BZ")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-B",
-        name: "基线B-420×285×330 (48箱/6层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 17.5,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 6,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 415, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 985, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 210, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1190, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 415, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 700, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 985, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['54箱/垛', '6层', 'A/B互锁', '标签朝外'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'XMSU8BZ',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 205, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 490, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 775, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 205, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 490, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 775, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1127.5, yMm: 315, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1127.5, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1127.5, yMm: 885, rotation: 'Deg0', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1195, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 910, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 625, yMm: 810, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1195, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 910, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 625, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 272.5, yMm: 885, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 272.5, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 272.5, yMm: 315, rotation: 'Deg180', labelFace: 'Right' },
+    ],
   },
+
+  // 3. 基线 C: 523x275x315 (60箱/6层, 10箱/层)
   {
-    id: "tpl-rcp-base-c",
-    code: "RCP-BASE-C",
-    name: "基线C-523×275×315 (60箱/6层)",
-    description: "客户已确认生产包装规格基线 C。单层 10 箱，总高 1890 mm，标重 29 kg/箱，整托载荷 1740.0 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "523 × 275 × 315 mm",
-    cartonDimensions: {"length":523,"width":275,"height":315},
-    unitWeightKg: 29,
+    code: 'RCP-BASE-C',
+    name: '双列风车互锁-523×275（60箱/6层）',
+    description:
+      '高密重载规格基线，每层 10 箱，共 6 层。上下双列十字风车互锁咬合，双列交替搭接，外周标签朝外。',
+    cartonSpec: '523 × 275 × 315 mm',
+    cartonDimensions: { length: 523, width: 275, height: 315 },
+    unitWeightKg: 29.0,
     totalBoxes: 60,
     layerCount: 6,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线C","60箱/垛","6层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "XMSU9BZ",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "XMSU9BZ")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-C",
-        name: "基线C-523×275×315 (60箱/6层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 29,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 6,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 150, yMm: 338.5, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 425, yMm: 338.5, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 700, yMm: 338.5, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 975, yMm: 338.5, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1250, yMm: 338.5, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 150, yMm: 861.5, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 425, yMm: 861.5, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 700, yMm: 861.5, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 9, xMm: 975, yMm: 861.5, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 10, xMm: 1250, yMm: 861.5, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['60箱/垛', '6层', '重载高密'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-C',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 150, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 425, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 700, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 975, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1250, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 150, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 425, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 975, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1250, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 287.5, yMm: 1012.5, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 287.5, yMm: 737.5, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 686.5, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 961.5, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1236.5, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 163.5, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 438.5, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 713.5, yMm: 338.5, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1112.5, yMm: 462.5, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1112.5, yMm: 187.5, rotation: 'Deg0', labelFace: 'Right' },
+    ],
   },
+
+  // 4. 基线 D: 540x360x465 (28箱/4层, 7箱/层, 奇偶交替互锁)
   {
-    id: "tpl-rcp-base-d",
-    code: "RCP-BASE-D",
-    name: "基线D-540×360×465 (28箱/4层)",
-    description: "客户已确认生产包装规格基线 D。单层 7 箱，总高 1860 mm，标重 19.825 kg/箱，整托载荷 555.1 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "540 × 360 × 465 mm",
-    cartonDimensions: {"length":540,"width":360,"height":465},
+    code: 'RCP-BASE-D',
+    name: '七箱正交错缝-540×360（28箱/4层）',
+    description: '工业七箱正交规格基线，每层 7 箱，共 4 层。奇偶层 180° 宏观交错互锁咬合，抗倾覆稳定性高。',
+    cartonSpec: '540 × 360 × 465 mm',
+    cartonDimensions: { length: 540, width: 360, height: 465 },
     unitWeightKg: 19.825,
     totalBoxes: 28,
     layerCount: 4,
-    patternType: "客户基线 / 居中互锁",
-    tags: ["基线D","28箱/垛","4层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-D",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-D")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-D",
-        name: "基线D-540×360×465 (28箱/4层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 19.825,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 340, yMm: 240, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 340, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 790, yMm: 330, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1150, yMm: 330, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 790, yMm: 870, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 1150, yMm: 870, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['28箱/垛', '4层', 'A/B互锁'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-D',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 340, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 340, yMm: 240, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 790, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1150, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 790, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1150, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1060, yMm: 240, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1060, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1060, yMm: 960, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 610, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 250, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 610, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 250, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 5. 基线 E: 540x360x425 (35箱/5层, 7箱/层, 奇偶交替互锁)
   {
-    id: "tpl-rcp-base-e",
-    code: "RCP-BASE-E",
-    name: "基线E-540×360×425 (35箱/5层)",
-    description: "客户已确认生产包装规格基线 E。单层 7 箱，总高 2125 mm，标重 21.96 kg/箱，整托载荷 768.6 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "540 × 360 × 425 mm",
-    cartonDimensions: {"length":540,"width":360,"height":425},
+    code: 'RCP-BASE-E',
+    name: '高密七箱互锁-540×360（35箱/5层）',
+    description: '高密七箱规格基线，每层 7 箱，共 5 层。奇偶层交替错位互锁，承载均匀。',
+    cartonSpec: '540 × 360 × 425 mm',
+    cartonDimensions: { length: 540, width: 360, height: 425 },
     unitWeightKg: 21.96,
     totalBoxes: 35,
     layerCount: 5,
-    patternType: "客户基线 / 居中互锁",
-    tags: ["基线E","35箱/垛","5层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-E",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-E")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-E",
-        name: "基线E-540×360×425 (35箱/5层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 21.96,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 5,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 340, yMm: 240, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 340, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 790, yMm: 330, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1150, yMm: 330, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 790, yMm: 870, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 1150, yMm: 870, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['35箱/垛', '5层', 'A/B互锁'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-E',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 340, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 340, yMm: 240, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 790, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 1150, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 790, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1150, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1060, yMm: 240, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1060, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1060, yMm: 960, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 610, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 250, yMm: 330, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 610, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 250, yMm: 870, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 6. 基线 F: 693x455x525 (20箱/4层, 5箱/层)
   {
-    id: "tpl-rcp-base-f",
-    code: "RCP-BASE-F",
-    name: "基线F-693×455×525 (20箱/4层)",
-    description: "客户已确认生产包装规格基线 F。单层 5 箱，总高 2100 mm，标重 26.57 kg/箱，整托载荷 531.4 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "693 × 455 × 525 mm",
-    cartonDimensions: {"length":693,"width":455,"height":525},
+    code: 'RCP-BASE-F',
+    name: '超大五箱风车-693×455（20箱/4层）',
+    description:
+      '超大件重型规格基线，每层 5 箱，共 4 层。大件奇偶层 180° 十字旋转风车互锁，标签朝向托盘外周。',
+    cartonSpec: '693 × 455 × 525 mm',
+    cartonDimensions: { length: 693, width: 455, height: 525 },
     unitWeightKg: 26.57,
     totalBoxes: 20,
     layerCount: 4,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线F","20箱/垛","4层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-F",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-F")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-F",
-        name: "基线F-693×455×525 (20箱/4层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 26.57,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 245, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 700, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1155, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 十字互锁',
+    tags: ['20箱/垛', '4层', '大箱风车'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-F',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1046.5, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 245, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1155, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1155, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 700, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 245, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 7. 基线 G: 693x455x425 (25箱/5层, 5箱/层)
   {
-    id: "tpl-rcp-base-g",
-    code: "RCP-BASE-G",
-    name: "基线G-693×455×425 (25箱/5层)",
-    description: "客户已确认生产包装规格基线 G。单层 5 箱，总高 2125 mm，标重 13.375 kg/箱，整托载荷 334.4 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "693 × 455 × 425 mm",
-    cartonDimensions: {"length":693,"width":455,"height":425},
+    code: 'RCP-BASE-G',
+    name: '中载五箱风车-693×455（25箱/5层）',
+    description: '大件五层规格基线，每层 5 箱，共 5 层。大件奇偶层 180° 十字旋转风车互锁，标签朝向托盘外周。',
+    cartonSpec: '693 × 455 × 425 mm',
+    cartonDimensions: { length: 693, width: 455, height: 425 },
     unitWeightKg: 13.375,
     totalBoxes: 25,
     layerCount: 5,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线G","25箱/垛","5层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-G",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-G")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-G",
-        name: "基线G-693×455×425 (25箱/5层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 13.375,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 5,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 245, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 700, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1155, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 十字互锁',
+    tags: ['25箱/垛', '5层', '大箱风车'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-G',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1046.5, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 245, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1155, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1155, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 700, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 245, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 8. 基线 H: 500x240x210 (120箱/10层, 12箱/层, 100% 外周标签朝外)
   {
-    id: "tpl-rcp-base-h",
-    code: "RCP-BASE-H",
-    name: "基线H-500×240×210 (100箱/10层·中间留空)",
-    description: "客户生产包装规格基线 H 重构。单层 10 箱对开通风中空垛，中心留空 200mm 通风道，总高 2100 mm。100% 标签朝向托盘外立面。",
-    cartonSpec: "500 × 240 × 210 mm",
-    cartonDimensions: {"length":500,"width":240,"height":210},
-    unitWeightKg: 23,
-    totalBoxes: 100,
+    code: 'RCP-BASE-H',
+    name: '长箱正交混排-500×240（120箱/10层）',
+    description:
+      '长条箱对开紧凑规格基线，每层 12 箱，共 10 层。两翼平齐对开，中间双立柱居中平齐，四边规整平齐无凹凸，外周标签 100% 朝外，适配整垛缠绕固化工艺。',
+    cartonSpec: '500 × 240 × 210 mm',
+    cartonDimensions: { length: 500, width: 240, height: 210 },
+    unitWeightKg: 23.0,
+    totalBoxes: 120,
     layerCount: 10,
-    patternType: "客户基线 / 对开通风",
-    tags: ["基线H","100箱/垛","10层","中间留空","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-H",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-H")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-H",
-        name: "基线H-500×240×210 (100箱/10层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 23,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 10,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 220, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 460, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 700, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 940, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1180, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 220, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 460, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 700, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 9, xMm: 940, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 10, xMm: 1180, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '标准正交 / 规整平齐',
+    tags: ['120箱/垛', '10层', '重载高密', '标签全朝外'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-H',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 330, yMm: 120, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 360, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 840, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 1080, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1070, yMm: 120, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 360, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 840, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 1080, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 700, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 950, rotation: 'Deg270', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 330, yMm: 120, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 360, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 840, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 330, yMm: 1080, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1070, yMm: 120, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 360, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 840, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1070, yMm: 1080, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 700, yMm: 250, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 950, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 9. 基线 I: 615x375x520 (24箱/4层, 6箱/层)
   {
-    id: "tpl-rcp-base-i",
-    code: "RCP-BASE-I",
-    name: "基线I-615×375×520 (24箱/4层)",
-    description: "客户已确认生产包装规格基线 I。单层 6 箱，总高 2080 mm，标重 15.175 kg/箱，整托载荷 364.2 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "615 × 375 × 520 mm",
-    cartonDimensions: {"length":615,"width":375,"height":520},
+    code: 'RCP-BASE-I',
+    name: '双列六箱错位-615×375（24箱/4层）',
+    description: '双列大件规格基线，每层 6 箱，共 4 层。双列正交奇偶上下错缝咬合，标签朝外。',
+    cartonSpec: '615 × 375 × 520 mm',
+    cartonDimensions: { length: 615, width: 375, height: 520 },
     unitWeightKg: 15.175,
     totalBoxes: 24,
     layerCount: 4,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线I","24箱/垛","4层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-I",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-I")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-I",
-        name: "基线I-615×375×520 (24箱/4层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 15.175,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 392.5, yMm: 225, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 1007.5, yMm: 225, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 392.5, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 1007.5, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 392.5, yMm: 975, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 1007.5, yMm: 975, rotation: 'Deg0', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错缝互锁',
+    tags: ['24箱/垛', '4层', '重心居中'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-I',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 392.5, yMm: 975, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 975, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 392.5, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 392.5, yMm: 225, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 225, rotation: 'Deg0', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 392.5, yMm: 1005, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 945, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 392.5, yMm: 630, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 570, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 392.5, yMm: 255, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1007.5, yMm: 195, rotation: 'Deg0', labelFace: 'Right' },
+    ],
   },
+
+  // 10. 基线 J: 450x370x455 (36箱/4层, 9箱/层)
   {
-    id: "tpl-rcp-base-j",
-    code: "RCP-BASE-J",
-    name: "基线J-450×370×455 (32箱/4层·中间留空)",
-    description: "客户生产包装规格基线 J 重构。单层 8 箱回字居中中空垛，中心留空，总高 1820 mm，整托载荷 387.5 kg。100% 标签朝外无视线死角。",
-    cartonSpec: "450 × 370 × 455 mm",
-    cartonDimensions: {"length":450,"width":370,"height":455},
+    code: 'RCP-BASE-J',
+    name: '九箱矩阵咬合-450×370（36箱/4层）',
+    description: '九箱规格基线，每层 9 箱，共 4 层。3×3 矩阵奇偶层错缝咬合搭接，标签朝向保持工艺基准。',
+    cartonSpec: '450 × 370 × 455 mm',
+    cartonDimensions: { length: 450, width: 370, height: 455 },
     unitWeightKg: 12.11,
-    totalBoxes: 32,
+    totalBoxes: 36,
     layerCount: 4,
-    patternType: "客户基线 / 回字中空",
-    tags: ["基线J","32箱/垛","4层","中间留空","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-J",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-J")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-J",
-        name: "基线J-450×370×455 (32箱/4层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 12.11,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 225, yMm: 185, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 225, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 1175, yMm: 185, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 225, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1175, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 225, yMm: 1015, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 700, yMm: 975, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 1175, yMm: 1015, rotation: 'Deg0', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 错位排布',
+    tags: ['36箱/垛', '4层', '规格基线', '现场工艺待复核'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-J',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 250, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 700, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1150, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 250, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 700, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1150, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 250, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 700, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1150, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 230, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 680, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1130, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 250, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 700, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1150, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 270, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 720, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 1170, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+    ],
   },
+
+  // 11. 基线 K: 693x455x455 (20箱/4层, 5箱/层)
   {
-    id: "tpl-rcp-base-k",
-    code: "RCP-BASE-K",
-    name: "基线K-693×455×455 (20箱/4层)",
-    description: "客户已确认生产包装规格基线 K。单层 5 箱，总高 1820 mm，标重 19.27 kg/箱，整托载荷 385.4 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "693 × 455 × 455 mm",
-    cartonDimensions: {"length":693,"width":455,"height":455},
+    code: 'RCP-BASE-K',
+    name: '重型五箱风车-693×455（20箱/4层）',
+    description: '重载大件规格基线，每层 5 箱，共 4 层。大件奇偶层 180° 十字旋转风车互锁，标签朝向托盘外周。',
+    cartonSpec: '693 × 455 × 455 mm',
+    cartonDimensions: { length: 693, width: 455, height: 455 },
     unitWeightKg: 19.27,
     totalBoxes: 20,
     layerCount: 4,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线K","20箱/垛","4层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-K",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-K")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-K",
-        name: "基线K-693×455×455 (20箱/4层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 19.27,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 245, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 700, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1155, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 十字互锁',
+    tags: ['20箱/垛', '4层', '大箱风车'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-K',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1046.5, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 245, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1155, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1155, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 700, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 245, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
+
+  // 12. 基线 L: 693x455x500 (20箱/4层, 5箱/层)
   {
-    id: "tpl-rcp-base-l",
-    code: "RCP-BASE-L",
-    name: "基线L-693×455×500 (20箱/4层)",
-    description: "客户已确认生产包装规格基线 L。单层 5 箱，总高 2000 mm，标重 18.334 kg/箱，整托载荷 366.7 kg。居中对称码垛，全外周标签朝外。",
-    cartonSpec: "693 × 455 × 500 mm",
-    cartonDimensions: {"length":693,"width":455,"height":500},
+    code: 'RCP-BASE-L',
+    name: '高容五箱风车-693×455（20箱/4层）',
+    description: '高容大件规格基线，每层 5 箱，共 4 层。大件奇偶层 180° 十字旋转风车互锁，标签朝向托盘外周。',
+    cartonSpec: '693 × 455 × 500 mm',
+    cartonDimensions: { length: 693, width: 455, height: 500 },
     unitWeightKg: 18.334,
     totalBoxes: 20,
     layerCount: 4,
-    patternType: "客户基线 / 居中对齐",
-    tags: ["基线L","20箱/垛","4层","重心居中","全外周朝外"],
-    category: "baseline",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-L",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-L")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-BASE-L",
-        name: "基线L-693×455×500 (20箱/4层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 18.334,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 4,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 245, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 700, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1155, yMm: 846.67, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
-  },
-  {
-    id: "tpl-rcp-std-interlock",
-    code: "RCP-STD-INTERLOCK",
-    name: "标准砖砌交错垛模板 (48箱/6层·中间留空)",
-    description: "通用标准箱砖砌回字垛模板。单层 8 箱居中中空垛，中心留空通风，100% 标签朝外。",
-    cartonSpec: "400 × 300 × 250 mm",
-    cartonDimensions: {"length":400,"width":300,"height":250},
-    unitWeightKg: 15,
-    totalBoxes: 48,
-    layerCount: 6,
-    patternType: "经典工业 / 砖砌回字",
-    tags: ["通用标准","48箱/垛","6层","中间留空","全外周朝外"],
-    category: "example",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PKG-LINE",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PKG-LINE")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-STD-INTERLOCK",
-        name: "标准砖砌交错垛模板 (48箱/6层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 15,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 6,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 400, yMm: 200, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 200, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 1000, yMm: 200, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 200, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1200, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 400, yMm: 1000, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 700, yMm: 1000, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 1000, yMm: 1000, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
-  },
-  {
-    id: "tpl-rcp-pinwheel-01",
-    code: "RCP-PINWHEEL-01",
-    name: "长箱正交矩阵垛模板 (100箱/10层·中间留空)",
-    description: "长箱对开通风中空垛模板。单层 10 箱对开通风中空垛，中心留空，100% 标签朝外。",
-    cartonSpec: "500 × 240 × 210 mm",
-    cartonDimensions: {"length":500,"width":240,"height":210},
-    unitWeightKg: 20,
-    totalBoxes: 100,
-    layerCount: 10,
-    patternType: "经典工业 / 长箱对开",
-    tags: ["通用标准","100箱/垛","10层","中间留空","全外周朝外"],
-    category: "example",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "PACK-H",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "PACK-H")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-PINWHEEL-01",
-        name: "长箱正交矩阵垛模板 (100箱/10层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 20,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 10,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 220, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 460, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 700, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 940, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1180, yMm: 250, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 220, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 460, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 700, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 9, xMm: 940, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 10, xMm: 1180, yMm: 950, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
-  },
-  {
-    id: "tpl-rcp-heavy-load",
-    code: "RCP-HEAVY-LOAD",
-    name: "重载大件对齐垛模板 (30箱/5层)",
-    description: "重载大件对齐垛模板。单层 6 箱居中对称码垛，全外周标签朝外。",
-    cartonSpec: "550 × 410 × 380 mm",
-    cartonDimensions: {"length":550,"width":410,"height":380},
-    unitWeightKg: 25,
-    totalBoxes: 30,
-    layerCount: 5,
-    patternType: "经典工业 / 重载对齐",
-    tags: ["通用标准","30箱/垛","5层","重心居中","全外周朝外"],
-    category: "example",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "XMSU7BZ",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "XMSU7BZ")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-HEAVY-LOAD",
-        name: "重载大件对齐垛模板 (30箱/5层)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 25,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 5,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 290, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 1110, yMm: 325, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 290, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 700, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 1110, yMm: 875, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
-  },
-  {
-    id: "tpl-rcp-vol-interlock",
-    code: "RCP-VOL-INTERLOCK",
-    name: "高容积交替互锁垛模板 (48箱/6层·中间留空)",
-    description: "高容积回字居中中空垛模板。单层 8 箱回字中空垛，中心留空，100% 标签朝外。",
-    cartonSpec: "420 × 285 × 330 mm",
-    cartonDimensions: {"length":420,"width":285,"height":330},
-    unitWeightKg: 18,
-    totalBoxes: 48,
-    layerCount: 6,
-    patternType: "经典工业 / 高容积回字",
-    tags: ["通用标准","48箱/垛","6层","中间留空","全外周朝外"],
-    category: "example",
-    finishedMaterialCode: "FG-LINE",
-    packagingMaterialCode: "XMSU8BZ",
-    buildPayload: (materials) => {
-      const fg = materials.find((m) => m.code === "FG-LINE")?.id || materials.find((m) => m.code.startsWith('FG-'))?.id || ''
-      const pkg = materials.find((m) => m.code === "XMSU8BZ")?.id || ''
-      return {
-        recipeVersionId: null,
-        recipeId: null,
-        lifecycle: 'Draft',
-        code: "RCP-VOL-INTERLOCK",
-        name: "高容积交替互锁垛模板 (48箱/6层·中间留空)",
-        finishedMaterialId: fg,
-        packagingMaterialId: pkg,
-        nominalPackedUnitWeightKg: 18,
-        layerRule: {
-          kind: 'SinglePatternRepeat',
-          primaryPatternKey: 'A',
-          alternatePatternKey: null,
-          layerCount: 6,
-        },
-        patterns: [
-          {
-            key: 'A',
-            placements: [
-              { placementId: crypto.randomUUID(), sequence: 1, xMm: 415, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 2, xMm: 700, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 3, xMm: 985, yMm: 210, rotation: 'Deg270', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 4, xMm: 210, yMm: 600, rotation: 'Deg180', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 5, xMm: 1190, yMm: 600, rotation: 'Deg0', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 6, xMm: 415, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 7, xMm: 700, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-              { placementId: crypto.randomUUID(), sequence: 8, xMm: 985, yMm: 990, rotation: 'Deg90', labelFace: 'Right' },
-            ],
-          },
-        ],
-      }
-    },
+    patternType: '奇偶交替 / 十字互锁',
+    tags: ['20箱/垛', '4层', '大箱风车'],
+    category: 'baseline',
+    finishedMaterialCode: 'FG-LINE',
+    packagingMaterialCode: 'PACK-L',
+    layerRuleKind: 'Alternating',
+    placements: [
+      { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1046.5, yMm: 970, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 245, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 700, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+      { xMm: 1155, yMm: 353.33, rotation: 'Deg90', labelFace: 'Right' },
+    ],
+    alternatePlacements: [
+      { xMm: 1046.5, yMm: 230, rotation: 'Deg0', labelFace: 'Right' },
+      { xMm: 353.5, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
+      { xMm: 1155, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 700, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+      { xMm: 245, yMm: 846.67, rotation: 'Deg270', labelFace: 'Right' },
+    ],
   },
 ]
+
+export const RECIPE_TEMPLATES: RecipeTemplateItem[] = definitions.map((definition) => ({
+  ...definition,
+  id: `tpl-${definition.code.toLowerCase()}`,
+  tags: [...definition.tags],
+  buildPayload: (materials) => ({
+    recipeVersionId: null,
+    recipeId: null,
+    lifecycle: 'Draft',
+    code: definition.code,
+    name: definition.name,
+    finishedMaterialId:
+      materials.find((m) => m.code === definition.finishedMaterialCode)?.id ??
+      materials.find((m) => m.kind === 'FinishedGoods' || m.code.startsWith('FG-'))?.id ??
+      '',
+    packagingMaterialId:
+      materials.find((m) => m.code === definition.packagingMaterialCode)?.id ??
+      materials.find(
+        (m) =>
+          (m.dimensionsMm?.length ?? m.lengthMm) === definition.cartonDimensions.length &&
+          (m.dimensionsMm?.width ?? m.widthMm) === definition.cartonDimensions.width,
+      )?.id ??
+      materials.find((m) => m.kind === 'Packaging' || m.enabledForPalletizing)?.id ??
+      '',
+
+    nominalPackedUnitWeightKg: definition.unitWeightKg,
+    layerRule: {
+      kind: definition.layerRuleKind,
+      primaryPatternKey: 'A',
+      alternatePatternKey: definition.alternatePlacements ? 'B' : null,
+      layerCount: definition.layerCount,
+    },
+    patterns: [
+      {
+        key: 'A',
+        placements: definition.placements.map((p, i) => ({
+          ...p,
+          sequence: i + 1,
+          placementId: crypto.randomUUID(),
+        })),
+      },
+      ...(definition.alternatePlacements
+        ? [
+            {
+              key: 'B',
+              placements: definition.alternatePlacements.map((p, i) => ({
+                ...p,
+                sequence: i + 1,
+                placementId: crypto.randomUUID(),
+              })),
+            },
+          ]
+        : []),
+    ],
+  }),
+}))

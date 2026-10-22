@@ -17,7 +17,7 @@ const alarm = computed(() => (runtime.clientState === 'Live' ? runtime.criticalA
   >
     <span class="critical-banner__icon" aria-hidden="true">⚠</span>
     <span class="critical-banner__copy">
-      <span class="critical-banner__signal mono">CRITICAL ALARM · {{ alarm.code }}</span>
+      <span class="critical-banner__signal mono">严重停机报警 · {{ alarm.code }}</span>
       <strong>{{ alarm.message }}</strong>
       <time class="mono" :datetime="alarm.raisedAt">{{ alarm.raisedAt }}</time>
     </span>

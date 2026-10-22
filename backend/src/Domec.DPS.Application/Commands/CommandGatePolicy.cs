@@ -1,6 +1,6 @@
 namespace Domec.DPS.Application.Commands;
 
-public static class CommandTypes
+public static partial class CommandTypes
 {
     public const string SystemPing = "System.Ping";
     public const string MaterialSave = "Material.Save";
@@ -41,6 +41,17 @@ public static class CommandTypes
     public const string DictTypeDelete = "DictType.Delete";
     public const string DictDataSave = "DictData.Save";
     public const string DictDataDelete = "DictData.Delete";
+    public const string CalibrationSave = "Calibration.Save";
+    public const string DeviceStartJog = "Device.StartJog";
+    public const string DeviceStopJog = "Device.StopJog";
+    public const string DeviceHome = "Device.Home";
+    public const string DevicePark = "Device.Park";
+    public const string DeviceSetSuction = "Device.SetSuction";
+    public const string DeviceManualPosition = "Device.ManualPosition";
+    public const string DeviceCalibrate = "Device.Calibrate";
+    public const string DeviceAcknowledgePlcDialog = "Device.AcknowledgePlcDialog";
+    public const string DeviceSetAxisEnable = "Device.SetAxisEnable";
+    public const string DeviceResetFlow = "Device.ResetFlow";
 }
 
 public enum CommandRiskLevel

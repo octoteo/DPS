@@ -163,11 +163,11 @@ public sealed class TcpSessionTests
     [Fact]
     public async Task 连接被拒绝_抛ConnectionFailed()
     {
-        // 占用一个端口后立即释放，让该端口大概率无监听。
-        var probe = new TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        // 保留独占绑定但不监听，防止并行测试复用已释放端口。
+        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        probe.ExclusiveAddressUse = true;
+        probe.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        var port = Assert.IsType<System.Net.IPEndPoint>(probe.LocalEndPoint).Port;
 
         await using var session = new TcpSession();
         var ex = await Assert.ThrowsAsync<DeviceIoException>(

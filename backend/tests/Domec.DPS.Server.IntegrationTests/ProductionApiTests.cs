@@ -17,6 +17,35 @@ namespace Domec.DPS.Server.IntegrationTests;
 public sealed class ProductionApiTests
 {
     [Fact]
+    public async Task New_production_bindings_reject_old_rule_snapshots_and_preserve_history()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
+        });
+        var recipe = await SeedPublishedRecipeAsync(factory, "recipe-rules/1.0.0");
+        const string user = "old-rule-planner"; const string password = "Old-Rule-Planner-Passw0rd!";
+        await factory.SeedOperatorAsync(user, password, includeBatchRead: true, includeBatchEdit: true, includePalletRead: true, includePalletChange: true);
+        using var client = Client(factory); await LoginAsync(client, user, password); await SetAntiforgeryAsync(client);
+        using var batch = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.BatchCreate}", Request(Guid.NewGuid(), null, null, new BatchCreatePayload("OLD-RULE", recipe.Id, 100, "Manual")));
+        Assert.Equal(HttpStatusCode.Conflict, batch.StatusCode);
+        using var batchProblem = JsonDocument.Parse(await batch.Content.ReadAsStringAsync());
+        Assert.Equal("RecipeRuleSetRevalidationRequired", batchProblem.RootElement.GetProperty("code").GetString());
+        var station = await client.GetFromJsonAsync<PalletStationResponse>("/api/v1/pallet-stations/P01");
+        using var cycle = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.PalletStartCycle}", Request(Guid.NewGuid(), station!.StateVersion, null, new PalletStartCyclePayload("P01", recipe.Id, null)));
+        Assert.Equal(HttpStatusCode.Conflict, cycle.StatusCode);
+        using var cycleProblem = JsonDocument.Parse(await cycle.Content.ReadAsStringAsync());
+        Assert.Equal("RecipeRuleSetRevalidationRequired", cycleProblem.RootElement.GetProperty("code").GetString());
+        var batches = await client.GetFromJsonAsync<BatchPageResponse>("/api/v1/batches");
+        Assert.Empty(batches!.Items);
+        using var scope = factory.Services.CreateScope();
+        var persisted = await scope.ServiceProvider.GetRequiredService<IRecipeRepository>().FindAsync(recipe.Id, CancellationToken.None);
+        Assert.Equal(recipe.ContentHash, persisted!.ContentHash);
+        Assert.Equal("recipe-rules/1.0.0", persisted.Publication!.RuleSetVersion);
+    }
+
+    [Fact]
     public async Task Batch_and_pallet_commands_publish_authoritative_query_projections()
     {
         using var factory = new DpsWebApplicationFactory(services =>
@@ -108,7 +137,7 @@ public sealed class ProductionApiTests
         Assert.Equal("PalletClearDeviceEvidenceUnavailable", problem.GetProperty("code").GetString());
     }
 
-    private static async Task<RecipeVersion> SeedPublishedRecipeAsync(DpsWebApplicationFactory factory)
+    private static async Task<RecipeVersion> SeedPublishedRecipeAsync(DpsWebApplicationFactory factory, string? ruleSetVersion = null)
     {
         using var scope = factory.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IRecipeRepository>();
@@ -122,7 +151,7 @@ public sealed class ProductionApiTests
             finishedId,
             packagingId,
             10m,
-            [new LayerPattern("A", [new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front")])],
+            [new LayerPattern("A", [new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front")])],
             new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 2));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-API", "Finished", "FinishedGoods", "Active"),
@@ -131,14 +160,14 @@ public sealed class ProductionApiTests
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
         var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "test", now);
         await repository.SaveDraftAsync(recipe, null, Cursor(clock), CancellationToken.None);
         recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, now);
         await repository.SaveDraftAsync(recipe, 1, Cursor(clock), CancellationToken.None);
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, now);
         await repository.SaveDraftAsync(recipe, 2, Cursor(clock), CancellationToken.None);
-        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1"),
+        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, ruleSetVersion ?? RecipeGeometry.RuleSetVersion),
             "test", "verified", now);
         await repository.PublishAsync(recipe, 3, Cursor(clock), CancellationToken.None);
         return recipe;

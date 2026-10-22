@@ -71,7 +71,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Persistence:Identity:BusyTimeoutSeconds"] = "5",
                 ["Release:ServerReleaseId"] = "test-release",
                 ["Release:HmiReleaseId"] = "test-release",
-                ["Release:ApiContractVersion"] = "3.0.0-candidate",
+                ["Release:ApiContractVersion"] = "3.1.0-candidate",
                 ["Release:RealtimeContractVersion"] = "2.1.0-candidate",
                 ["Runtime:ProductionQueueCapacity"] = "32",
                 ["Runtime:ExecutionQueueCapacity"] = "8",
@@ -130,7 +130,9 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeRoleManage = false,
         bool includeUserManage = false,
         bool includeAlarmAcknowledge = false,
-        bool includeAlarmReset = false)
+        bool includeAlarmReset = false,
+        bool includeCalibrationRead = false,
+        bool includeCalibrationEdit = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -146,7 +148,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
             $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}" +
-            $"{Convert.ToInt32(includeAlarmAcknowledge)}{Convert.ToInt32(includeAlarmReset)}";
+            $"{Convert.ToInt32(includeAlarmAcknowledge)}{Convert.ToInt32(includeAlarmReset)}" +
+            $"{Convert.ToInt32(includeCalibrationRead)}{Convert.ToInt32(includeCalibrationEdit)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -296,7 +299,6 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     role,
                     new Claim(Permissions.ClaimType, Permissions.UserManage)));
             }
-        }
 
             if (includeAlarmAcknowledge)
             {
@@ -311,6 +313,21 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     role,
                     new Claim(Permissions.ClaimType, Permissions.AlarmReset)));
             }
+
+            if (includeCalibrationRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.CalibrationRead)));
+            }
+
+            if (includeCalibrationEdit)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.CalibrationEdit)));
+            }
+        }
 
         var user = await userManager.FindByNameAsync(userName);
         if (user is null)

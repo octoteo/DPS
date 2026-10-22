@@ -251,8 +251,8 @@ public sealed class RobotTaskApiTests
             packagingId,
             10m,
             [new LayerPattern("A", [
-                new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front"),
-                new BoxPlacement(Guid.NewGuid(), 2, 650, 150, BoxRotation.Deg0, "Front")])],
+                new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 925, 600, BoxRotation.Deg0, "Front")])],
             new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 2));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-API", "Finished", "FinishedGoods", "Active"),
@@ -261,8 +261,8 @@ public sealed class RobotTaskApiTests
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
-        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1");
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
+        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion);
         var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "test", DateTimeOffset.UtcNow);
         recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, DateTimeOffset.UtcNow);
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, DateTimeOffset.UtcNow);
@@ -281,8 +281,8 @@ public sealed class RobotTaskApiTests
             packagingId,
             10m,
             [new LayerPattern("A", [
-                new BoxPlacement(Guid.NewGuid(), 1, 200, 150, BoxRotation.Deg0, "Front"),
-                new BoxPlacement(Guid.NewGuid(), 2, 650, 150, BoxRotation.Deg0, "Front")])],
+                new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 925, 600, BoxRotation.Deg0, "Front")])],
             new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 2));
         var dependencies = new RecipeDependencySnapshot(
             new MaterialRevisionSnapshot(finishedId, 1, "FG-API", "Finished", "FinishedGoods", "Active"),
@@ -291,7 +291,7 @@ public sealed class RobotTaskApiTests
             new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
         var constraints = new RecipeSiteConstraints(
             "gripper-rules/1", ["Front"], 0.5m, 500m,
-            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000));
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
         var now = DateTimeOffset.UtcNow;
         var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "test", now);
         await repository.SaveDraftAsync(recipe, null, CursorSeed(), CancellationToken.None);
@@ -299,7 +299,7 @@ public sealed class RobotTaskApiTests
         await repository.SaveDraftAsync(recipe, 1, CursorSeed(), CancellationToken.None);
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, now);
         await repository.SaveDraftAsync(recipe, 2, CursorSeed(), CancellationToken.None);
-        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, "recipe-rules/1"),
+        recipe.Publish(RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion),
             "publisher", "verified", now);
         await repository.PublishAsync(recipe, 3, CursorSeed(), CancellationToken.None);
         return recipe;

@@ -8,6 +8,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type {
   AutoLayoutCandidate,
+  BoxRotation,
   Material,
   RecipeLifecycle,
   RecipeSaveDraftPayload,
@@ -18,9 +19,12 @@ import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import RecipeLibrarySidebar from './components/RecipeLibrarySidebar.vue'
 import PalletPatternCanvas, { type VisualPlacement } from './components/PalletPatternCanvas.vue'
+import { analyzeRecipeLayout } from './layout-analysis'
 import RecipeInspectorPanel from './components/RecipeInspectorPanel.vue'
 import {
   centerPatternPlacements,
+  formatPatternPlacements,
+  getPalletViewport,
   findNextAvailablePosition,
   optimizeLabelsOutward,
   validateLayerGeometry,
@@ -42,12 +46,9 @@ const error = ref<string | null>(null)
 const command = ref<CommandStatus | null>(null)
 const publishConfirmOpen = ref(false)
 const templateModalOpen = ref(false)
-const templateCategory = ref<'all' | 'baseline' | 'example'>('all')
-const filteredTemplates = computed(() => {
-  if (templateCategory.value === 'all') return RECIPE_TEMPLATES
-  return RECIPE_TEMPLATES.filter((tpl) => tpl.category === templateCategory.value)
-})
+const filteredTemplates = RECIPE_TEMPLATES
 const activePatternKey = ref('PRIMARY')
+const editorContextRevision = ref(0)
 const layoutCandidates = ref<AutoLayoutCandidate[]>([])
 const selectedPlacementId = ref<string | null>(null)
 const dirty = ref(false)
@@ -75,9 +76,7 @@ const primaryPattern = computed(() =>
   form.patterns.find((pattern) => pattern.key === form.layerRule.primaryPatternKey),
 )
 const activePattern = computed(() => form.patterns.find((pattern) => pattern.key === activePatternKey.value))
-const currentEvaluation = computed(() =>
-  dirty.value ? null : (detail.value?.currentEvaluation ?? detail.value?.publication ?? null),
-)
+const currentEvaluation = computed(() => (dirty.value ? null : (detail.value?.currentEvaluation ?? null)))
 const validationIssues = computed(() => currentEvaluation.value?.issues ?? [])
 const totalBoxes = computed(() => {
   if (currentEvaluation.value) return currentEvaluation.value.layout.totalBoxes
@@ -106,9 +105,28 @@ const editable = computed(
   () => detail.value === null || ['Draft', 'ReviewReady', 'Approved'].includes(detail.value.lifecycle),
 )
 const packagingDimensions = computed(() => {
-  const frozen = currentEvaluation.value?.dependencies.packagingMaterial
+  const frozen = (!editable.value ? detail.value?.publication : currentEvaluation.value)?.dependencies
+    .packagingMaterial
   if (frozen) return { length: frozen.lengthMm, width: frozen.widthMm, height: frozen.heightMm }
   return materials.value.find((item) => item.id === form.packagingMaterialId)?.dimensionsMm ?? null
+})
+const physicalConstraints = computed(
+  () => detail.value?.currentEvaluation?.constraints ?? detail.value?.publication?.constraints,
+)
+const designBenchmark = computed<ProcessBenchmarkConfig>(() => {
+  const constraints = physicalConstraints.value
+  const pallet = (!editable.value ? detail.value?.publication?.constraints : constraints)?.palletSpecification
+  return {
+    ...processBenchmark.value,
+    ...(pallet
+      ? {
+          pallet: { length: pallet.usableLengthMm, width: pallet.usableWidthMm },
+          maxStackHeightMm: pallet.maximumHeightMm,
+          maxPayloadKg: pallet.maximumLoadKg,
+        }
+      : {}),
+    boxGapMm: constraints?.minimumBoxGapMm ?? processBenchmark.value.boxGapMm,
+  }
 })
 const geometryValidation = computed(() =>
   validateLayerGeometry(
@@ -116,27 +134,71 @@ const geometryValidation = computed(() =>
     packagingDimensions.value,
     form.layerRule.layerCount,
     form.nominalPackedUnitWeightKg,
-    processBenchmark.value,
+    designBenchmark.value,
+    totalBoxes.value,
   ),
 )
+const hasMaterialConflict = computed(() => {
+  if (!editable.value || !packagingDimensions.value) return false
+  const activeHasConflict =
+    (activePattern.value?.placements.length ?? 0) > 0 &&
+    (geometryValidation.value.overlappingIds.size > 0 || geometryValidation.value.outOfBoundsIds.size > 0)
+  if (activeHasConflict) return true
+
+  // 若处于交错层模式，还需检查另一图层是否存在冲突
+  if (form.layerRule.kind === 'Alternating') {
+    const otherKey =
+      activePatternKey.value === form.layerRule.primaryPatternKey
+        ? form.layerRule.alternatePatternKey
+        : form.layerRule.primaryPatternKey
+    const otherPattern = form.patterns.find((p) => p.key === otherKey)
+    if (otherPattern && otherPattern.placements.length > 0) {
+      const otherValidation = validateLayerGeometry(
+        otherPattern,
+        packagingDimensions.value,
+        form.layerRule.layerCount,
+        form.nominalPackedUnitWeightKg,
+        designBenchmark.value,
+        totalBoxes.value,
+      )
+      if (otherValidation.overlappingIds.size > 0 || otherValidation.outOfBoundsIds.size > 0) {
+        return true
+      }
+    }
+  }
+  return false
+})
 const visualPlacements = computed<VisualPlacement[]>(() => {
+  void editorContextRevision.value
   const dimensions = packagingDimensions.value
   if (!dimensions) return []
-  const palletL = processBenchmark.value.pallet.length || 1400
-  const palletW = processBenchmark.value.pallet.width || 1200
+  const viewport = getPalletViewport(designBenchmark.value.pallet)
+  const scale = viewport.scale
   return (activePattern.value?.placements ?? []).map((placement) => {
     const rotated = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const length = rotated ? dimensions.width : dimensions.length
     const width = rotated ? dimensions.length : dimensions.width
     return {
       ...placement,
-      x: 95 + ((placement.xMm - length / 2) * 570) / palletL,
-      y: 55 + ((placement.yMm - width / 2) * 370) / palletW,
-      width: (length * 570) / palletL,
-      height: (width * 370) / palletW,
+      x: viewport.originX + (placement.xMm - length / 2) * scale,
+      y: viewport.originY + viewport.height - (placement.yMm + width / 2) * scale,
+      width: length * scale,
+      height: width * scale,
     }
   })
 })
+const layoutAnalysis = computed(() =>
+  analyzeRecipeLayout(
+    form,
+    packagingDimensions.value,
+    {
+      ...designBenchmark.value,
+      boxGapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm,
+    },
+    physicalConstraints.value?.minimumSupportRatio,
+    physicalConstraints.value?.maximumCenterOfMassOffsetMm,
+  ),
+)
 
 onMounted(() => void initialize())
 onBeforeUnmount(() => {
@@ -240,6 +302,7 @@ async function selectRecipe(id: string, parentGeneration?: number): Promise<void
 }
 
 function newRecipe(): void {
+  editorContextRevision.value += 1
   requestGeneration += 1
   selectedId.value = null
   detail.value = null
@@ -256,22 +319,28 @@ function newRecipe(): void {
 }
 
 function applyTemplate(tpl: RecipeTemplateItem): void {
-  requestGeneration += 1
-  selectedId.value = null
-  detail.value = null
-  assigningForm = true
-  const payload = tpl.buildPayload(materials.value)
-  Object.assign(form, payload)
-  assigningForm = false
-  dirty.value = true
-  activePatternKey.value = form.layerRule.primaryPatternKey
-  selectedPlacementId.value = null
-  command.value = null
-  error.value = null
-  templateModalOpen.value = false
+  try {
+    editorContextRevision.value += 1
+    requestGeneration += 1
+    selectedId.value = null
+    detail.value = null
+    assigningForm = true
+    const payload = tpl.buildPayload(materials.value)
+    Object.assign(form, payload)
+    assigningForm = false
+    dirty.value = true
+    activePatternKey.value = form.layerRule.primaryPatternKey
+    selectedPlacementId.value = null
+    command.value = null
+    error.value = null
+    templateModalOpen.value = false
+  } catch (err) {
+    console.error('APPLY_TEMPLATE_ERROR:', err)
+  }
 }
 
 function assign(recipe: RecipeVersion): void {
+  editorContextRevision.value += 1
   assigningForm = true
   Object.assign(form, {
     recipeVersionId: recipe.id,
@@ -282,9 +351,15 @@ function assign(recipe: RecipeVersion): void {
     finishedMaterialId: recipe.finishedMaterialId,
     packagingMaterialId: recipe.packagingMaterialId,
     nominalPackedUnitWeightKg: recipe.nominalPackedUnitWeightKg,
-    patterns: structuredClone(recipe.patterns),
+    patterns:
+      recipe.layerRule.kind === 'SinglePatternRepeat'
+        ? structuredClone(recipe.patterns).filter((p) => p.key === recipe.layerRule.primaryPatternKey)
+        : structuredClone(recipe.patterns),
     layerRule: structuredClone(recipe.layerRule),
   })
+  if (form.layerRule.kind === 'SinglePatternRepeat') {
+    form.layerRule.alternatePatternKey = null
+  }
   activePatternKey.value = recipe.layerRule.primaryPatternKey
   layoutCandidates.value = []
   selectedPlacementId.value = null
@@ -292,17 +367,22 @@ function assign(recipe: RecipeVersion): void {
   assigningForm = false
 }
 
-async function autoLayout(): Promise<void> {
+async function autoLayout(targetBoxes?: number): Promise<void> {
   if (!form.packagingMaterialId || !editable.value) return
   error.value = null
   try {
+    const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
     const response = await services.query.recipeLayoutCandidates({
       packagingMaterialId: form.packagingMaterialId,
-      gapMm: 0,
-      labelFace: 'Front',
+      gapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
+      ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
+      allowFallback: true,
+      labelFace: pkg?.labelFace ?? 'Front',
+      ...(form.layerRule.kind === 'Alternating' ? { layerRuleKind: 'Alternating' } : {}),
+      enforceOutwardLabels: designBenchmark.value.enforceLabelOutward ?? true,
     })
     const candidate = response.candidates[0]
-    if (!candidate) throw new Error('Server 未返回可用的确定性布局候选。')
+    if (!candidate) throw new Error('服务端未返回可用的确定性布局方案。')
     layoutCandidates.value = response.candidates
     applyCandidate(candidate)
   } catch (cause) {
@@ -310,11 +390,101 @@ async function autoLayout(): Promise<void> {
   }
 }
 
+function syncAlternatingLayerFromPrimary(): void {
+  const primaryPlacements = primaryPattern.value?.placements ?? []
+  if (primaryPlacements.length === 0) return
+  const palletLength = designBenchmark.value.pallet.length
+  const palletWidth = designBenchmark.value.pallet.width
+  const rotationAdd180: Record<BoxRotation, BoxRotation> = {
+    Deg0: 'Deg180',
+    Deg90: 'Deg270',
+    Deg180: 'Deg0',
+    Deg270: 'Deg90',
+  }
+  const newPlacements = primaryPlacements.map((p) => ({
+    placementId: crypto.randomUUID(),
+    sequence: p.sequence,
+    xMm: Math.round((palletLength - p.xMm) * 10) / 10,
+    yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
+    rotation: rotationAdd180[p.rotation],
+    labelFace: p.labelFace,
+  }))
+  let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
+  if (!alternate) {
+    const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+    alternate = { key: nextKey, placements: [] }
+    form.patterns.push(alternate)
+    form.layerRule.alternatePatternKey = nextKey
+  }
+  alternate.placements.splice(0, alternate.placements.length, ...newPlacements)
+}
+
 function applyCandidate(candidate: AutoLayoutCandidate): void {
+  if (!editable.value) return
+  editorContextRevision.value += 1
+
+  // 在交错层模式下，如果存在成对求解出的交替层排布方案 (alternatePlacements)，分别应用至主图层与交错图层
+  if (form.layerRule.kind === 'Alternating') {
+    const primary = form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
+    if (primary) {
+      primary.placements = candidate.placements.map((p) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    }
+    let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
+    if (!alternate) {
+      const nextKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+      alternate = { key: nextKey, placements: [] }
+      form.patterns.push(alternate)
+      form.layerRule.alternatePatternKey = nextKey
+    }
+    if (candidate.alternatePlacements && candidate.alternatePlacements.length > 0) {
+      alternate.placements = candidate.alternatePlacements.map((p) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    } else {
+      syncAlternatingLayerFromPrimary()
+    }
+  } else {
+    const targetPattern = activePattern.value
+    if (targetPattern) {
+      targetPattern.placements = candidate.placements.map((p) => ({
+        placementId: p.placementId || crypto.randomUUID(),
+        sequence: p.sequence,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        rotation: p.rotation,
+        labelFace: p.labelFace,
+      }))
+    }
+  }
+
+  // 必须在交错层同步更新后设置当前选中箱位，确保交错层视图下的首个新箱位 ID 有效对应
+  selectedPlacementId.value = activePattern.value?.placements[0]?.placementId ?? null
+}
+
+function clearPatternPlacements(): void {
   const pattern = activePattern.value
   if (!pattern || !editable.value) return
-  pattern.placements = structuredClone(candidate.placements)
-  selectedPlacementId.value = pattern.placements[0]?.placementId ?? null
+  pattern.placements = []
+  selectedPlacementId.value = null
+
+  if (form.layerRule.kind === 'Alternating' && pattern.key === form.layerRule.primaryPatternKey) {
+    const alternate = form.patterns.find((p) => p.key === form.layerRule.alternatePatternKey)
+    if (alternate) {
+      alternate.placements = []
+    }
+  }
 }
 
 function addBox(): void {
@@ -325,7 +495,7 @@ function addBox(): void {
 
   // 1. 托盘单层物理容量上限防呆 (严禁无限增加纸箱)
   if (geometryValidation.value.isAtCapacity) {
-    error.value = `当前层箱数已达托盘物理承载上限（${geometryValidation.value.maxBoxesPerLayer} 箱），禁止继续添加。`
+    error.value = `当前层箱数已达托盘物理承载上限（${String(geometryValidation.value.maxBoxesPerLayer)} 箱），禁止继续添加。`
     return
   }
 
@@ -342,16 +512,28 @@ function addBox(): void {
     return
   }
 
+  // 4. 获取当前包装物料的固有贴标面（优先继承自主数据，保证与物料规则及智能排布一致）
+  const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
+  const frozenPkg = currentEvaluation.value?.dependencies.packagingMaterial
+  const inherentLabelFace = pkg?.labelFace ?? frozenPkg?.labelFace ?? 'Front'
+
   error.value = null
+  const newPlacementId = crypto.randomUUID()
   pattern.placements.push({
-    placementId: crypto.randomUUID(),
+    placementId: newPlacementId,
     sequence: pattern.placements.length + 1,
     xMm: position.xMm,
     yMm: position.yMm,
     rotation: position.rotation,
-    labelFace: 'Front',
+    labelFace: inherentLabelFace,
   })
-  selectedPlacementId.value = pattern.placements.at(-1)?.placementId ?? null
+
+  // 5. 外周标签朝外自适应优化：若新加入纸箱处于外周且启用了防呆守卫，自动对齐朝外
+  if (designBenchmark.value.enforceLabelOutward ?? true) {
+    pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, designBenchmark.value.pallet)
+  }
+
+  selectedPlacementId.value = newPlacementId
 }
 
 function removeBox(placementId: string): void {
@@ -392,15 +574,13 @@ function rotateSelected(): void {
   placement.rotation = nextRotation[placement.rotation] ?? 'Deg0'
 }
 
-function handleAlignSelected(
-  mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom',
-): void {
+function handleAlignSelected(mode: 'center-x' | 'center-y' | 'left' | 'top' | 'right' | 'bottom'): void {
   const pattern = activePattern.value
   const selected = pattern?.placements.find((item) => item.placementId === selectedPlacementId.value)
   const dimensions = packagingDimensions.value
   if (!selected || !editable.value) return
-  const palletLength = 1400
-  const palletWidth = 1200
+  const palletLength = designBenchmark.value.pallet.length
+  const palletWidth = designBenchmark.value.pallet.width
   const rotated = selected.rotation === 'Deg90' || selected.rotation === 'Deg270'
   const boxLength = dimensions ? (rotated ? dimensions.width : dimensions.length) : 0
   const boxWidth = dimensions ? (rotated ? dimensions.length : dimensions.width) : 0
@@ -441,43 +621,21 @@ function reorderBoxes(): void {
   })
 }
 
+function defaultAlternateKeyFor(primaryKey: string): string {
+  if (primaryKey === 'A') return 'B'
+  if (primaryKey === 'PRIMARY') return 'ALTERNATE'
+  return `${primaryKey}_ALT`
+}
+
 function createAlternatingLayer(): void {
   if (!editable.value) return
   if (form.layerRule.kind !== 'Alternating') {
     setRuleKind('Alternating')
   }
-  const palletLength = 1400
-  const palletWidth = 1200
-  const primaryPlacements = primaryPattern.value?.placements ?? []
-  const rotationAdd180: Record<string, 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'> = {
-    Deg0: 'Deg180',
-    Deg90: 'Deg270',
-    Deg180: 'Deg0',
-    Deg270: 'Deg90',
+  syncAlternatingLayerFromPrimary()
+  if (form.layerRule.alternatePatternKey) {
+    activePatternKey.value = form.layerRule.alternatePatternKey
   }
-  const newPlacements = primaryPlacements.map((p) => ({
-    placementId: crypto.randomUUID(),
-    sequence: p.sequence,
-    xMm: Math.round((palletLength - p.xMm) * 10) / 10,
-    yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
-    rotation: rotationAdd180[p.rotation] ?? 'Deg0',
-    labelFace:
-      p.labelFace === 'Front'
-        ? 'Back'
-        : p.labelFace === 'Back'
-          ? 'Front'
-          : p.labelFace === 'Left'
-            ? 'Right'
-            : 'Left',
-  }))
-  let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
-  if (!alternate) {
-    alternate = { key: 'ALTERNATE', placements: [] }
-    form.patterns.push(alternate)
-    form.layerRule.alternatePatternKey = 'ALTERNATE'
-  }
-  alternate.placements = newPlacements
-  activePatternKey.value = 'ALTERNATE'
 }
 
 function handleOptimizeLabelsOutward(): void {
@@ -485,7 +643,7 @@ function handleOptimizeLabelsOutward(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions || pattern.placements.length === 0) return
-  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, processBenchmark.value.pallet)
+  pattern.placements = optimizeLabelsOutward(pattern.placements, dimensions, designBenchmark.value.pallet)
 }
 
 function handleCenterPattern(): void {
@@ -493,10 +651,30 @@ function handleCenterPattern(): void {
   const pattern = activePattern.value
   const dimensions = packagingDimensions.value
   if (!pattern || !dimensions || pattern.placements.length === 0) return
-  pattern.placements = centerPatternPlacements(
+  pattern.placements = centerPatternPlacements(pattern.placements, dimensions, designBenchmark.value.pallet)
+  dirty.value = true
+}
+
+function handleClearCurrentPattern(): void {
+  const pattern = activePattern.value
+  if (!pattern || !editable.value) return
+  if (pattern.placements.length === 0) return
+  if (!window.confirm('确定要清空当前层的所有纸箱吗？')) return
+  pattern.placements = []
+  selectedPlacementId.value = null
+  dirty.value = true
+}
+
+function handleFormatLayout(): void {
+  if (!editable.value) return
+  const pattern = activePattern.value
+  const dimensions = packagingDimensions.value
+  if (!pattern || !dimensions || pattern.placements.length === 0) return
+  pattern.placements = formatPatternPlacements(
     pattern.placements,
     dimensions,
-    processBenchmark.value.pallet,
+    designBenchmark.value.pallet,
+    physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
   )
   dirty.value = true
 }
@@ -510,8 +688,8 @@ function updateBoxPosition(payload: { placementId: string; xMm: number; yMm: num
     const isRot = placement.rotation === 'Deg90' || placement.rotation === 'Deg270'
     const len = isRot ? dimensions.width : dimensions.length
     const wid = isRot ? dimensions.length : dimensions.width
-    const palletL = processBenchmark.value.pallet.length || 1400
-    const palletW = processBenchmark.value.pallet.width || 1200
+    const palletL = designBenchmark.value.pallet.length || 1400
+    const palletW = designBenchmark.value.pallet.width || 1200
     placement.xMm = Math.round(Math.min(palletL - len / 2, Math.max(len / 2, payload.xMm)) * 10) / 10
     placement.yMm = Math.round(Math.min(palletW - wid / 2, Math.max(wid / 2, payload.yMm)) * 10) / 10
   } else {
@@ -569,20 +747,29 @@ function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
   if (kind === 'SinglePatternRepeat') {
     form.layerRule.alternatePatternKey = null
     activePatternKey.value = form.layerRule.primaryPatternKey
+    // 清理无用的交错图层，防止残留在 form.patterns 中被服务端编译器作为独立图层强校验并阻断发布
+    form.patterns = form.patterns.filter((p) => p.key === form.layerRule.primaryPatternKey)
     return
   }
   let alternate = form.patterns.find((pattern) => pattern.key === form.layerRule.alternatePatternKey)
   if (!alternate) {
-    alternate = {
-      key: 'ALTERNATE',
-      placements: (primaryPattern.value?.placements ?? []).map((placement) => ({
-        ...placement,
-        placementId: crypto.randomUUID(),
-      })),
+    const existingOther = form.patterns.find((p) => p.key !== form.layerRule.primaryPatternKey)
+    if (existingOther) {
+      alternate = existingOther
+    } else {
+      const altKey = defaultAlternateKeyFor(form.layerRule.primaryPatternKey)
+      alternate = {
+        key: altKey,
+        placements: (primaryPattern.value?.placements ?? []).map((placement) => ({
+          ...placement,
+          placementId: crypto.randomUUID(),
+        })),
+      }
+      form.patterns.push(alternate)
     }
-    form.patterns.push(alternate)
   }
   form.layerRule.alternatePatternKey = alternate.key
+  syncAlternatingLayerFromPrimary()
 }
 
 async function saveAs(lifecycle: RecipeLifecycle): Promise<void> {
@@ -596,6 +783,10 @@ async function saveAs(lifecycle: RecipeLifecycle): Promise<void> {
     recipeVersionId: detail.value?.id ?? null,
     recipeId: null,
     lifecycle,
+  }
+  if (payload.layerRule.kind === 'SinglePatternRepeat') {
+    payload.patterns = payload.patterns.filter((p) => p.key === payload.layerRule.primaryPatternKey)
+    payload.layerRule.alternatePatternKey = null
   }
   await submitAndReconcile('Recipe.SaveDraft', payload, detail.value?.version, null, payload.code)
 }
@@ -758,12 +949,7 @@ function commandStateText(state: string): string {
         <p>工业级托盘码垛图样与层级工艺参数配置</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton
-          variant="default"
-          @click="templateModalOpen = true"
-        >
-          📋 预设模板
-        </IndustrialButton>
+        <IndustrialButton variant="default" @click="templateModalOpen = true"> 📋 预设模板 </IndustrialButton>
         <IndustrialButton
           :disabled="!draftGate.allowed"
           :disabled-reason="draftGate.disabledReason"
@@ -799,6 +985,23 @@ function commandStateText(state: string): string {
     </article>
     <p v-if="error" class="recipe-error" role="alert">{{ error }}</p>
 
+    <!-- 物料规格干涉防呆预警横幅 -->
+    <aside v-if="hasMaterialConflict" class="material-conflict-banner" role="alert">
+      <div class="banner-body">
+        <span class="banner-icon">⚠️</span>
+        <div class="banner-desc">
+          <strong class="banner-title">物料规格变更：已有箱位存在物理干涉或越界</strong>
+          <span class="banner-detail"
+            >检测到当前包装物料规格已变更，已有箱位产生物理碰撞或超出托盘范围。</span
+          >
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="banner-action-btn primary" @click="autoLayout()">一键推荐排布</button>
+        <button type="button" class="banner-action-btn" @click="clearPatternPlacements()">清空当前层</button>
+      </div>
+    </aside>
+
     <div class="recipe-workspace">
       <!-- 1. 左侧配方库列表组件 -->
       <RecipeLibrarySidebar
@@ -812,6 +1015,7 @@ function commandStateText(state: string): string {
       <!-- 2. 中间二维码垛画布组件 -->
       <PalletPatternCanvas
         v-model:active-pattern-key="activePatternKey"
+        :context-revision="editorContextRevision"
         :form="form"
         :editable="editable"
         :has-packaging-material="!!form.packagingMaterialId"
@@ -824,12 +1028,15 @@ function commandStateText(state: string): string {
         :inward-label-ids="geometryValidation.inwardLabelIds"
         :is-at-capacity="geometryValidation.isAtCapacity"
         :max-boxes-per-layer="geometryValidation.maxBoxesPerLayer"
-        :pallet-dimensions="processBenchmark.pallet"
+        :pallet-dimensions="designBenchmark.pallet"
+        :minimum-box-gap-mm="physicalConstraints?.minimumBoxGapMm ?? null"
         @add-box="addBox"
         @remove-box="removeBox"
         @rotate-selected="rotateSelected"
         @align-selected="handleAlignSelected"
         @center-pattern="handleCenterPattern"
+        @clear-pattern="handleClearCurrentPattern"
+        @format-layout="handleFormatLayout"
         @reorder-boxes="reorderBoxes"
         @create-alternating-layer="createAlternatingLayer"
         @auto-layout="autoLayout"
@@ -854,7 +1061,9 @@ function commandStateText(state: string): string {
         :current-evaluation="currentEvaluation"
         :validation-issues="validationIssues"
         :geometry-validation="geometryValidation"
-        :pallet-dimensions="processBenchmark.pallet"
+        :layout-warnings="layoutAnalysis.warnings"
+        :layout-statistics="layoutAnalysis.statistics"
+        :pallet-dimensions="designBenchmark.pallet"
         :layout-candidates="layoutCandidates"
         :draft-gate="draftGate"
         :revision-gate="revisionGate"
@@ -866,6 +1075,7 @@ function commandStateText(state: string): string {
         @move-box="moveBox"
         @remove-box="removeBox"
         @apply-candidate="applyCandidate"
+        @auto-layout="autoLayout"
         @save-as="saveAs"
         @create-revision="createRevision"
       />
@@ -897,7 +1107,9 @@ function commandStateText(state: string): string {
         <div class="template-dialog-header">
           <div>
             <h2 id="template-dialog-title" class="template-dialog-title">📋 码垛配方预设模板库</h2>
-            <p class="template-dialog-sub">涵盖客户已确认生产包装规格 A～L 生产基线及典型工业结构，支持一键载入工作区二次创作</p>
+            <p class="template-dialog-sub">
+              涵盖客户已确认生产包装规格 A～L 标准生产基线（共 12 套），支持一键载入工作区二次创作
+            </p>
           </div>
           <button
             type="button"
@@ -909,40 +1121,8 @@ function commandStateText(state: string): string {
           </button>
         </div>
 
-        <!-- 模板分类过滤栏 -->
-        <div class="template-filter-bar">
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'all' }"
-            @click="templateCategory = 'all'"
-          >
-            全部模板 ({{ RECIPE_TEMPLATES.length }})
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'baseline' }"
-            @click="templateCategory = 'baseline'"
-          >
-            ⭐ 生产包装规格基线 A～L (12)
-          </button>
-          <button
-            type="button"
-            class="filter-pill"
-            :class="{ active: templateCategory === 'example' }"
-            @click="templateCategory = 'example'"
-          >
-            📦 经典结构示例 (4)
-          </button>
-        </div>
-
         <div class="template-cards-grid">
-          <div
-            v-for="tpl in filteredTemplates"
-            :key="tpl.id"
-            class="template-card"
-          >
+          <div v-for="tpl in filteredTemplates" :key="tpl.id" class="template-card">
             <div class="template-card-head">
               <span class="template-code">{{ tpl.code }}</span>
               <span class="template-type">{{ tpl.patternType }}</span>
@@ -970,10 +1150,7 @@ function commandStateText(state: string): string {
             </div>
 
             <div class="template-card-foot">
-              <IndustrialButton
-                variant="primary"
-                @click="applyTemplate(tpl)"
-              >
+              <IndustrialButton variant="primary" @click="applyTemplate(tpl)">
                 应用并载入工作区
               </IndustrialButton>
             </div>
@@ -986,9 +1163,11 @@ function commandStateText(state: string): string {
 
 <style scoped>
 .recipe-page {
+  position: relative;
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: 12px;
 }
 
@@ -1016,13 +1195,32 @@ function commandStateText(state: string): string {
 }
 
 .recipe-workspace {
+  flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 250px minmax(500px, 1fr) 340px;
+  grid-template-columns: 250px minmax(0, 1fr) 340px;
   overflow: hidden;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 5px;
+}
+
+.recipe-workspace > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (width < 1200px) {
+  .recipe-workspace {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-rows: 560px 560px;
+    overflow-y: auto;
+  }
+
+  .recipe-workspace > .pallet-canvas-workspace {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
 }
 
 /* 预设模板模态对话框 */
@@ -1030,7 +1228,7 @@ function commandStateText(state: string): string {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgb(0 0 0 / 65%);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -1045,7 +1243,7 @@ function commandStateText(state: string): string {
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 35%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1090,40 +1288,7 @@ function commandStateText(state: string): string {
 
 .template-close-btn:hover {
   color: var(--dps-text);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.template-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 24px 12px;
-  border-bottom: 1px solid var(--dps-border);
-}
-
-.filter-pill {
-  padding: 6px 14px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--dps-border);
-  border-radius: 20px;
-  background: var(--dps-surface);
-  color: var(--dps-text-secondary);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.filter-pill:hover {
-  background: var(--dps-surface-subtle);
-  border-color: #94a3b8;
-  color: var(--dps-text);
-}
-
-.filter-pill.active {
-  background: rgba(43, 114, 186, 0.18);
-  border-color: var(--dps-accent);
-  color: var(--dps-accent);
-  font-weight: 600;
+  background: rgb(255 255 255 / 8%);
 }
 
 .template-cards-grid {
@@ -1146,7 +1311,7 @@ function commandStateText(state: string): string {
 
 .template-card:hover {
   border-color: var(--dps-accent);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
   transform: translateY(-2px);
 }
 
@@ -1231,9 +1396,9 @@ function commandStateText(state: string): string {
 .template-tag {
   font-size: 11px;
   padding: 2px 7px;
-  background: rgba(43, 114, 186, 0.12);
+  background: rgb(43 114 186 / 12%);
   color: #58a6ff;
-  border: 1px solid rgba(88, 166, 255, 0.25);
+  border: 1px solid rgb(88 166 255 / 25%);
   border-radius: 3px;
 }
 
@@ -1243,5 +1408,120 @@ function commandStateText(state: string): string {
 
 .template-card-foot button {
   width: 100%;
+}
+
+/* 物料规格冲突防呆预警悬浮横幅 (脱离文档流，保证 2D 画布视口绝对恒定，同时定位于页头居中区间绝不遮挡工作区按钮) */
+.material-conflict-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  width: max-content;
+  max-width: min(720px, calc(100% - 560px));
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  box-shadow:
+    0 4px 14px rgb(0 0 0 / 10%),
+    0 1px 3px rgb(0 0 0 / 5%);
+  box-sizing: border-box;
+  animation: banner-drop-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes banner-drop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.banner-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.banner-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.banner-desc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.banner-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #d46b08;
+  white-space: nowrap;
+}
+
+.banner-detail {
+  font-size: 11px;
+  color: #8c6b2d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (width < 1360px) {
+  .banner-detail {
+    display: none;
+  }
+}
+
+.banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.banner-action-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--dps-border, #d9d9d9);
+  border-radius: 4px;
+  background: var(--dps-surface, #fff);
+  color: var(--dps-text, #1f2937);
+  box-sizing: border-box;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.banner-action-btn:hover {
+  border-color: #d46b08;
+  color: #d46b08;
+}
+
+.banner-action-btn.primary {
+  background: #fa8c16;
+  border-color: #fa8c16;
+  color: #fff;
+}
+
+.banner-action-btn.primary:hover {
+  background: #d46b08;
+  border-color: #d46b08;
 }
 </style>

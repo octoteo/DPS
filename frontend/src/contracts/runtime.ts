@@ -1,5 +1,6 @@
 import type { CurrentUserResponse } from './auth'
 import type { DataQuality, FreshnessState, OperatingMode, RuntimeState } from './common'
+export type { OperatingMode } from './common'
 import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
 import type {
   BatchStatus,

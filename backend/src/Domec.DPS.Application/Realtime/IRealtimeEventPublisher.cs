@@ -148,3 +148,20 @@ public sealed record SystemDictUpdatedNotification(
         SnapshotVersion,
         StreamSequence);
 
+/// <summary>
+/// PLC 模态报警弹窗实时通知（Feature 16）。
+/// </summary>
+public sealed record PlcDialogNotification(
+    string Area,
+    string DialogCode,
+    string DialogType,
+    string DialogMessage,
+    bool IsRequested,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "PlcDialogChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);
+

@@ -13,7 +13,7 @@
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
-    "contractVersion": "3.0.0-candidate",
+    "contractVersion": "3.1.0-candidate",
     "generatedOpenApi": "generated/openapi.json"
   },
   "realtime": {
@@ -89,7 +89,7 @@
     "identityDb": "unfrozen"
   },
   "siteContract": {
-    "canonicalIds": "SITE-001..SITE-021",
+    "canonicalIds": "SITE-001..SITE-022",
     "status": "TODO_SITE_CONFIRMATION",
     "tbcRegister": "tbc-register.json"
   },

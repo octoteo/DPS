@@ -16,6 +16,7 @@ export const zhCN = {
     authority: '终端控制权',
     recovery: '恢复处置',
     manual: '手动控制',
+    calibration: '标定管理',
     diagnostics: '设备诊断',
     observability: '通信观测',
     system: '系统管理',

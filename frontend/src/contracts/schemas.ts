@@ -290,8 +290,16 @@ export const LayerRuleSchema = z
 export const AutoLayoutCandidateSchema = z
   .object({
     key: nonEmptyText,
+    displayName: z.string().nullable().optional(),
+    topologyFamily: z.string().nullable().optional(),
     boxCount: z.number().int().nonnegative(),
+    areaUtilizationRatio: z.number().nullable().optional(),
+    centerOfMassOffsetMm: z.number().nullable().optional(),
+    diagnostics: z.array(z.string()).nullable().optional(),
     placements: z.array(BoxPlacementSchema),
+    alternatePlacements: z.array(BoxPlacementSchema).nullable().optional(),
+    interlockingRatio: z.number().nullable().optional(),
+    interlockingDescription: z.string().nullable().optional(),
   })
   .strict()
 
@@ -368,6 +376,7 @@ const RecipeConstraintSnapshotSchema = z
     gripperAndLabelRulesVersion: nonEmptyText.nullable(),
     allowedLabelFaces: z.array(nonEmptyText),
     minimumSupportRatio: z.number().min(0).max(1).nullable(),
+    minimumBoxGapMm: z.number().min(0).nullable().optional(),
     maximumCenterOfMassOffsetMm: z.number().nonnegative().nullable(),
     palletSpecification: PalletSpecificationSnapshotSchema.nullable(),
   })
@@ -1164,6 +1173,17 @@ export const SystemDictUpdatedSchema = z
   })
   .strict()
 
+export const PlcDialogChangedSchema = z
+  .object({
+    area: nonEmptyText,
+    dialogCode: nonEmptyText,
+    dialogType: nonEmptyText,
+    dialogMessage: nonEmptyText,
+    isRequested: z.boolean(),
+    changedAt: timestamp,
+  })
+  .strict()
+
 export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelopeMetadata,
@@ -1204,6 +1224,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('SystemDictUpdated'),
     data: SystemDictUpdatedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('PlcDialogChanged'),
+    data: PlcDialogChangedSchema,
   }),
 ])
 
@@ -1279,3 +1304,77 @@ export const DeviceDiagnosticsResponseSchema = z.object({
   isSuspended: z.boolean(),
   latestWriteAudits: z.array(DeviceWriteAuditItemSchema),
 })
+
+export const PalletStationCalibrationResponseSchema = z.object({
+  stationId: nonEmptyText,
+  area: z.enum(['A', 'B']),
+  stationIndex: z.number().int(),
+  originX: z.number(),
+  originY: z.number(),
+  originZ: z.number(),
+  originR: z.number(),
+  version: version,
+  updatedAt: timestamp,
+  updatedBy: z.string().nullable(),
+  notes: z.string().nullable(),
+})
+
+export const PickPointCalibrationResponseSchema = z.object({
+  area: z.enum(['A', 'B']),
+  pickX: z.number(),
+  pickY: z.number(),
+  pickZ: z.number(),
+  pickR: z.number(),
+  version: version,
+  updatedAt: timestamp,
+  updatedBy: z.string().nullable(),
+  notes: z.string().nullable(),
+})
+
+export const CalibrationSnapshotResponseSchema = z.object({
+  stations: z.array(PalletStationCalibrationResponseSchema),
+  pickPoints: z.array(PickPointCalibrationResponseSchema),
+  timestamp: timestamp,
+})
+
+export const CalibrationSavePayloadSchema = z.object({
+  targetType: z.enum(['Station', 'PickPoint']),
+  targetId: nonEmptyText,
+  x: z.number(),
+  y: z.number(),
+  z: z.number(),
+  r: z.number(),
+  notes: z.string().nullable().optional(),
+})
+
+export const DeviceSuctionCupStatusSchema = z.object({
+  cupIndex: z.number().int(),
+  suctionActive: z.boolean(),
+  breakActive: z.boolean(),
+  vacuumOk: z.boolean(),
+})
+
+export const DeviceTelemetryResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  robotId: nonEmptyText,
+  actualX: z.number(),
+  actualY: z.number(),
+  actualZ: z.number(),
+  actualR: z.number(),
+  targetX: z.number(),
+  targetY: z.number(),
+  targetZ: z.number(),
+  targetR: z.number(),
+  emergencyStop: z.boolean(),
+  safetyDoorInterlock: z.boolean(),
+  servoEnabled: z.boolean(),
+  flowReset: z.boolean(),
+  materialPresent: z.boolean(),
+  inMotion: z.boolean(),
+  inPosition: z.boolean(),
+  error: z.boolean(),
+  errorCode: z.number().int(),
+  suctionCups: z.array(DeviceSuctionCupStatusSchema),
+  sampledAtUtc: timestamp,
+})
+

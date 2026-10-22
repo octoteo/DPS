@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/tbc-register.schema.json",
   "schemaVersion": "1.0.0",
-  "registerVersion": "1.3.0",
-  "updatedAt": "2026-09-09",
+  "registerVersion": "1.4.0",
+  "updatedAt": "2026-10-13",
   "items": [
     {
       "id": "SITE-001",
@@ -684,6 +684,32 @@
         "Oscar.Data.SqlClient 4.0.4 许可证或供应商书面授权",
         "法务/采购批准记录",
         "零 UNKNOWN 的许可证清单"
+      ]
+    },
+    {
+      "id": "SITE-022",
+      "type": "SiteInput",
+      "title": "码垛箱间间隙、抓具退出空间与 H/J 基线标签工艺复核",
+      "status": "Open",
+      "canonicalSource": {
+        "path": "docs/product/features/carton-specification.md",
+        "anchor": "间隙、留空与层间承托"
+      },
+      "affectedCapabilities": [
+        "RecipeValidation",
+        "Robot"
+      ],
+      "configurationKeys": [
+        "Recipes.SiteConstraints.MinimumBoxGapMm",
+        "Recipes.SiteConstraints.MinimumSupportRatio",
+        "Recipes.SiteConstraints.MaximumCenterOfMassOffsetMm"
+      ],
+      "failClosedBehavior": "未确认规则为 NotEvaluated，标签或承托违规为 Ineligible；禁止新周期，不改变历史冻结布局。",
+      "releaseImpact": "BlocksProduction",
+      "evidenceRequirements": [
+        "现场确认的最小间隙与抓具释放、退出空间",
+        "H/J 保留基线箱数的标签与承托验收",
+        "现场约束版本与正负测试"
       ]
     }
   ]

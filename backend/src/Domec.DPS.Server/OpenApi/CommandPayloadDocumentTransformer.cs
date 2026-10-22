@@ -1,12 +1,14 @@
 using System.Text.Json.Nodes;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Contracts.Calibration;
 using Domec.DPS.Contracts.Capabilities;
 using Domec.DPS.Contracts.Materials;
 using Domec.DPS.Contracts.Pallets;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.System;
+using Domec.DPS.Contracts.Devices;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -89,6 +91,24 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(DictDataSavePayload), null, cancellationToken).ConfigureAwait(false);
         var dictDataDeletePayload = await context.GetOrCreateSchemaAsync(
             typeof(DictDataDeletePayload), null, cancellationToken).ConfigureAwait(false);
+        var calibrationSavePayload = await context.GetOrCreateSchemaAsync(
+            typeof(CalibrationSavePayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceStartJogPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceStartJogPayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceStopJogPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceStopJogPayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceSetSuctionPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceSetSuctionPayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceManualPositionPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceManualPositionPayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceHomePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceHomePayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceParkPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceParkPayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceCalibratePayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceCalibratePayload), null, cancellationToken).ConfigureAwait(false);
+        var deviceAcknowledgePlcDialogPayload = await context.GetOrCreateSchemaAsync(
+            typeof(DeviceAcknowledgePlcDialogPayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
@@ -122,6 +142,15 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["DictTypeDeletePayload"] = dictTypeDeletePayload;
         document.Components.Schemas["DictDataSavePayload"] = dictDataSavePayload;
         document.Components.Schemas["DictDataDeletePayload"] = dictDataDeletePayload;
+        document.Components.Schemas["CalibrationSavePayload"] = calibrationSavePayload;
+        document.Components.Schemas["DeviceStartJogPayload"] = deviceStartJogPayload;
+        document.Components.Schemas["DeviceStopJogPayload"] = deviceStopJogPayload;
+        document.Components.Schemas["DeviceSetSuctionPayload"] = deviceSetSuctionPayload;
+        document.Components.Schemas["DeviceManualPositionPayload"] = deviceManualPositionPayload;
+        document.Components.Schemas["DeviceHomePayload"] = deviceHomePayload;
+        document.Components.Schemas["DeviceParkPayload"] = deviceParkPayload;
+        document.Components.Schemas["DeviceCalibratePayload"] = deviceCalibratePayload;
+        document.Components.Schemas["DeviceAcknowledgePlcDialogPayload"] = deviceAcknowledgePlcDialogPayload;
         document.Extensions ??= new Dictionary<string, IOpenApiExtension>();
         document.Extensions["x-dps-command-payloads"] = new JsonNodeExtension(new JsonObject
         {
@@ -156,6 +185,15 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.DictTypeDelete] = "#/components/schemas/DictTypeDeletePayload",
             [CommandTypes.DictDataSave] = "#/components/schemas/DictDataSavePayload",
             [CommandTypes.DictDataDelete] = "#/components/schemas/DictDataDeletePayload",
+            [CommandTypes.CalibrationSave] = "#/components/schemas/CalibrationSavePayload",
+            [CommandTypes.DeviceStartJog] = "#/components/schemas/DeviceStartJogPayload",
+            [CommandTypes.DeviceStopJog] = "#/components/schemas/DeviceStopJogPayload",
+            [CommandTypes.DeviceSetSuction] = "#/components/schemas/DeviceSetSuctionPayload",
+            [CommandTypes.DeviceManualPosition] = "#/components/schemas/DeviceManualPositionPayload",
+            [CommandTypes.DeviceHome] = "#/components/schemas/DeviceHomePayload",
+            [CommandTypes.DevicePark] = "#/components/schemas/DeviceParkPayload",
+            [CommandTypes.DeviceCalibrate] = "#/components/schemas/DeviceCalibratePayload",
+            [CommandTypes.DeviceAcknowledgePlcDialog] = "#/components/schemas/DeviceAcknowledgePlcDialogPayload",
         });
     }
 }

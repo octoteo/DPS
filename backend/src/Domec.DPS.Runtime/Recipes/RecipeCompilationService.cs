@@ -13,7 +13,7 @@ internal sealed class RecipeCompilationService(
     ICapabilityRepository capabilityRepository,
     IRecipeConstraintSource constraintSource) : IRecipeCompilationService
 {
-    public const string RuleSetVersion = "recipe-rules/1.0.0";
+    public const string RuleSetVersion = RecipeGeometry.RuleSetVersion;
 
     public async ValueTask<RecipeCompilationResult> CompileAsync(
         RecipeDefinition definition,

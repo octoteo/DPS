@@ -701,10 +701,7 @@ const configuredPoints = computed<DiagnosticPointItem[]>(() => {
         (k.endsWith('Seq') ? 'UInt32' : k.includes('Barcode') || k.includes('Code') ? 'String' : 'String')
       // 权限：优先取 Profile，若未定义则安全回退为只读（ReadOnly），严禁默认 ReadWrite
       const mode = meta?.accessMode ?? v.accessMode ?? v.AccessMode ?? 'ReadOnly'
-      const ptCustomName =
-        typeof v === 'object' && v !== null && 'name' in v && typeof (v as Record<string, unknown>).name === 'string'
-          ? ((v as Record<string, unknown>).name as string)
-          : undefined
+      const ptCustomName = typeof v.name === 'string' ? v.name : undefined
       const ptName = resolvePointChineseName(k, devProfile, ptCustomName)
 
       return {

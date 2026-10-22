@@ -41,9 +41,9 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
                 "PlcHandshake.V1:Operation.WriteRoutingResult" => await WriteRoutingResultAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
-                "PlcHandshake.V1:Operation.WritePickTask" => await WritePickTaskAsync(
+                "PlcHandshake.V1:Operation.WritePickTask" or "PalletizerRobot.V1:Operation.WritePickTask" => await WritePickTaskAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
-                "PlcHandshake.V1:Operation.WritePlaceTask" => await WritePlaceTaskAsync(
+                "PlcHandshake.V1:Operation.WritePlaceTask" or "PalletizerRobot.V1:Operation.WritePlaceTask" => await WritePlaceTaskAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
                 _ => NotDispatched(dispatch, $"Unsupported side-effect operation key '{dispatch.OperationKey}'.", "UnsupportedOperationKey"),
             };
@@ -355,20 +355,51 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         {
             return NotDispatched(dispatch, "Pick task writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
         }
-        var barcodeWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        if (barcodeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+
+        if (!string.IsNullOrEmpty(payload.RejectReason))
         {
-            return FromTransport(dispatch, barcodeWrite.TransportStatus, $"Pick task writeback aborted after barcode write status {barcodeWrite.TransportStatus}.", barcodeWrite.ProtocolStatus, barcodeWrite.FaultKind);
+            var rejectWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskSeq, payload.TaskSeq, context, evidence, cancellationToken).ConfigureAwait(false);
+            return rejectWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                ? Succeeded(dispatch, rejectWrite.ProtocolStatus, null)
+                : FromTransport(dispatch, rejectWrite.TransportStatus, $"Pick task reject write ended with status {rejectWrite.TransportStatus}.", rejectWrite.ProtocolStatus, rejectWrite.FaultKind);
         }
-        var areaWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        if (areaWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+
+        // 写入既有 PLC 握手点位（保证向下兼容）
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskBarcode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskArea, payload.Area ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskSeq, payload.TaskSeq, context, evidence, cancellationToken).ConfigureAwait(false);
+
+        // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
+        var isAreaA = string.Equals(payload.Area, "Upper", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(payload.Area, "A", StringComparison.OrdinalIgnoreCase);
+
+        DeviceWriteResult reqWrite;
+        if (isAreaA)
         {
-            return FromTransport(dispatch, areaWrite.TransportStatus, $"Pick task writeback aborted after area write status {areaWrite.TransportStatus}.", areaWrite.ProtocolStatus, areaWrite.FaultKind);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.CommandId, 5, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordX, (double)payload.PickCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordY, (double)payload.PickCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordZ, (double)payload.PickCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PickCoordR, (double)payload.PickCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
+            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
         }
-        var seqWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PickTaskSeq, payload.TaskSeq, context, evidence, cancellationToken).ConfigureAwait(false);
-        return seqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            ? Succeeded(dispatch, seqWrite.ProtocolStatus, null)
-            : FromTransport(dispatch, seqWrite.TransportStatus, $"Pick task commit-marker write ended with status {seqWrite.TransportStatus}.", seqWrite.ProtocolStatus, seqWrite.FaultKind);
+        else
+        {
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.CommandId, 5, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordX, (double)payload.PickCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordY, (double)payload.PickCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordZ, (double)payload.PickCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PickCoordR, (double)payload.PickCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
+            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
+        }
+
+        return reqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            ? Succeeded(dispatch, reqWrite.ProtocolStatus, null)
+            : FromTransport(dispatch, reqWrite.TransportStatus, $"Pick task commit-marker write ended with status {reqWrite.TransportStatus}.", reqWrite.ProtocolStatus, reqWrite.FaultKind);
     }
 
     private async ValueTask<SideEffectDispatchResult> WritePlaceTaskAsync(
@@ -383,30 +414,98 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         {
             return NotDispatched(dispatch, "Place task writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
         }
-        var stationWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId, context, evidence, cancellationToken).ConfigureAwait(false);
-        if (stationWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+
+        // 写入既有 PLC 握手点位（保证向下兼容）
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskStationId, payload.StationId, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+        await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskSeq, payload.TaskSeq, context, evidence, cancellationToken).ConfigureAwait(false);
+
+        // 写入 PalletizerRobot.V1 专用 494 点位 (TaskA 或 TaskB)
+        var isAreaA = string.Equals(payload.Route, "Upper", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(payload.Route, "A", StringComparison.OrdinalIgnoreCase);
+
+        var palletCode = payload.PalletCode ?? payload.StationId ?? string.Empty;
+        DeviceWriteResult reqWrite;
+        if (isAreaA)
         {
-            return FromTransport(dispatch, stationWrite.TransportStatus, $"Place task writeback aborted after station write status {stationWrite.TransportStatus}.", stationWrite.ProtocolStatus, stationWrite.FaultKind);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.CommandId, 15, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordX, (double)payload.PrePlaceCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordY, (double)payload.PrePlaceCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PrePlaceCoordR, (double)payload.PrePlaceCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordX, (double)payload.TargetCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordY, (double)payload.TargetCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordZ, (double)payload.TargetCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetCoordR, (double)payload.TargetCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.PalletCode, palletCode, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetLayer, payload.TargetLayer, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TargetBox, payload.TargetBox, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TotalLayers, payload.TotalLayers, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.TotalBoxes, payload.TotalBoxes, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
+            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskA.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
         }
-        var placementWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskPlacement, payload.PlacementId ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        if (placementWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        else
         {
-            return FromTransport(dispatch, placementWrite.TransportStatus, $"Place task writeback aborted after placement write status {placementWrite.TransportStatus}.", placementWrite.ProtocolStatus, placementWrite.FaultKind);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.CommandId, 15, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordX, (double)payload.PrePlaceCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordY, (double)payload.PrePlaceCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordZ, (double)payload.PrePlaceCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PrePlaceCoordR, (double)payload.PrePlaceCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordX, (double)payload.TargetCoordX, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordY, (double)payload.TargetCoordY, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordZ, (double)payload.TargetCoordZ, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetCoordR, (double)payload.TargetCoordR, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.BoxCode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.PalletCode, palletCode, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetLayer, payload.TargetLayer, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TargetBox, payload.TargetBox, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TotalLayers, payload.TotalLayers, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.TotalBoxes, payload.TotalBoxes, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.SuctionCups, payload.SuctionCups, context, evidence, cancellationToken).ConfigureAwait(false);
+            reqWrite = await WriteDeviceAsync(device, PalletizerRobotProfile.TaskB.Request, true, context, evidence, cancellationToken).ConfigureAwait(false);
         }
-        var routeWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskRoute, payload.Route ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
-        if (routeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-        {
-            return FromTransport(dispatch, routeWrite.TransportStatus, $"Place task writeback aborted after route write status {routeWrite.TransportStatus}.", routeWrite.ProtocolStatus, routeWrite.FaultKind);
-        }
-        var seqWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.PlaceTaskSeq, payload.TaskSeq, context, evidence, cancellationToken).ConfigureAwait(false);
-        return seqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            ? Succeeded(dispatch, seqWrite.ProtocolStatus, null)
-            : FromTransport(dispatch, seqWrite.TransportStatus, $"Place task commit-marker write ended with status {seqWrite.TransportStatus}.", seqWrite.ProtocolStatus, seqWrite.FaultKind);
+
+        return reqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            ? Succeeded(dispatch, reqWrite.ProtocolStatus, null)
+            : FromTransport(dispatch, reqWrite.TransportStatus, $"Place task commit-marker write ended with status {reqWrite.TransportStatus}.", reqWrite.ProtocolStatus, reqWrite.FaultKind);
     }
 
-    private sealed record PickTaskWritebackPayload(Guid TaskId, long TaskSeq, string? Barcode, string? Area, string? RejectReason);
+    private sealed record PickTaskWritebackPayload(
+        Guid TaskId,
+        long TaskSeq,
+        string? Barcode,
+        string? Area,
+        string? RejectReason,
+        decimal PickCoordX = 0m,
+        decimal PickCoordY = 0m,
+        decimal PickCoordZ = 0m,
+        decimal PickCoordR = 0m,
+        int SuctionCups = 1);
 
-    private sealed record PlaceTaskWritebackPayload(Guid TaskId, long TaskSeq, string? Barcode, string? StationId, string? PlacementId, string? Route);
+    private sealed record PlaceTaskWritebackPayload(
+        Guid TaskId,
+        long TaskSeq,
+        string? Barcode,
+        string? StationId,
+        string? PlacementId,
+        string? Route,
+        string? PalletCode = null,
+        decimal PrePlaceCoordX = 0m,
+        decimal PrePlaceCoordY = 0m,
+        decimal PrePlaceCoordZ = 0m,
+        decimal PrePlaceCoordR = 0m,
+        decimal TargetCoordX = 0m,
+        decimal TargetCoordY = 0m,
+        decimal TargetCoordZ = 0m,
+        decimal TargetCoordR = 0m,
+        int TargetLayer = 0,
+        int TargetBox = 0,
+        int TotalLayers = 0,
+        int TotalBoxes = 0,
+        int SuctionCups = 1);
 
     private sealed record RoutingWritebackPayload(long ResultSeq, string? Route, string? Barcode, string? RejectReason);
 
