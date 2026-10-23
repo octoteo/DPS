@@ -311,11 +311,13 @@ internal sealed class KioskSupervisor(
         {
             FileName = edgePath,
             UseShellExecute = false,
-            CreateNoWindow = true,
         };
-        startInfo.ArgumentList.Add($"--kiosk={options.ApplicationUri.AbsoluteUri}");
+        startInfo.ArgumentList.Add("--kiosk");
+        startInfo.ArgumentList.Add(options.ApplicationUri.AbsoluteUri);
         startInfo.ArgumentList.Add("--edge-kiosk-type=fullscreen");
         startInfo.ArgumentList.Add("--no-first-run");
+        startInfo.ArgumentList.Add("--no-default-browser-check");
+        startInfo.ArgumentList.Add("--disable-fre");
         startInfo.ArgumentList.Add("--disable-features=Translate");
         startInfo.ArgumentList.Add($"--user-data-dir={options.ProfileDirectory}");
 

@@ -387,10 +387,14 @@ try {
         $shortcut.Description = "Domec DPS 工控触控全屏启动器"
         $shortcut.Save()
 
-        # 同时在公共桌面创建快捷方式，方便操作员随时手动重新打开全屏 HMI
-        $commonDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
-        if (Test-Path $commonDesktop) {
-            $desktopShortcutPath = Join-Path $commonDesktop "Domec DPS 触控屏.lnk"
+        # 同时在公共桌面与当前用户桌面创建快捷方式，方便操作员随时手动重新打开全屏 HMI
+        $desktopDirs = @(
+            [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop),
+            [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
+        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) } | Select-Object -Unique
+
+        foreach ($dDir in $desktopDirs) {
+            $desktopShortcutPath = Join-Path $dDir "Domec DPS 触控屏.lnk"
             $desktopShortcut = $wshShell.CreateShortcut($desktopShortcutPath)
             $desktopShortcut.TargetPath = $kioskExe
             $desktopShortcut.Arguments = "--url http://127.0.0.1:$Port/"
@@ -399,7 +403,7 @@ try {
             $desktopShortcut.Save()
         }
 
-        Write-HostColor "  ✓ 已在公共开机启动项与桌面注册 Kiosk 全屏快捷方式: $shortcutPath" Green
+        Write-HostColor "  ✓ 已在开机启动项与操作员桌面注册 Kiosk 全屏快捷方式: $shortcutPath" Green
     } else {
         Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
     }
