@@ -441,7 +441,8 @@
         "deploy",
         "eng",
         "scripts/Sign-Release.ps1",
-        "scripts/Verify-Release.ps1"
+        "scripts/Verify-Release.ps1",
+        "frontend/src/modules/system/UpgradeView.vue"
       ],
       "verificationEvidence": [
         "backend/tests",
@@ -450,7 +451,8 @@
         "frontend/tests",
         "system-tests",
         "system-tests/crash-point/FT-008-upgrade-interruption.ps1",
-        "eng/check-production-capabilities.ps1"
+        "eng/check-production-capabilities.ps1",
+        "frontend/tests/component/upgrade-view.spec.ts"
       ],
       "tbcIds": [
         "SITE-012",

@@ -22,7 +22,7 @@ export const ROUTE_ACCESS = {
   '/inspections': policy(PERMISSIONS.inspectionRead, true, true, 'ReadProjection'),
   '/control-authority': policy(PERMISSIONS.productionControl, true, true, 'ReadProjection'),
   '/devices': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
-  '/manual': policy(PERMISSIONS.deviceControl, true, false, 'PlaceholderDisabled'),
+  '/manual': policy(PERMISSIONS.deviceControl, true, false, 'ReadProjection'),
   '/diagnostics': policy(PERMISSIONS.deviceDebug, true, true, 'ReadProjection'),
   '/observability': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
   '/alarms': policy(PERMISSIONS.alarmRead, true, true, 'ReadProjection'),

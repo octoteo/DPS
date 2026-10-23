@@ -74,6 +74,28 @@ pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
 
 代码签名步骤见 [Authenticode Runbook](windows/code-signing-runbook.md)。目标机可先执行 `Domec.DPS.Updater verify-upgrade-package`，它校验外置 Trust Anchor、signed Manifest、完整 Hash inventory、ProductId、来源/目标 ReleaseId 兼容性、ContractVersion、Server/HMI ReleaseId 和 PE Authenticode；该命令只验证，不安装。`SEC-RISK-001` 允许的 LAN HTTP 偏离必须持续披露，默认配置不得开放未知 Host。
 
+## 一体机一键智能部署（推荐现场实施）
+
+为降低现场手工执行多道指令的出错风险，发布包提供全自动一键部署套件：
+
+### 1. 一键部署流程
+1. 将离线安装包（含 `server/`、`tools/`、`deploy/`）接入工控一体机；
+2. 右键管理员运行 `deploy/windows/一键部署.bat`（或在 PowerShell 中执行 `deploy/windows/Install-DpsHost.ps1`）；
+3. 脚本自动完成：
+   - 系统环境预检（.NET 10 Runtime、Edge、端口冲突）；
+   - DataRoot 创建与严格 Windows ACL 权限加固；
+   - 程序解压与释放至 `C:\Program Files\Domec\DPS\current`；
+   - 数据库架构初始化与初始安全管理员凭据引导；
+   - 注册 Windows Service `Domec DPS Server` 并配置故障自愈守护策略；
+   - 配置公共启动项中 `Domec.DPS.KioskLauncher` 触控全屏守护快捷方式；
+   - 轮询后台 `/health/service-ready`，就绪后输出绿色报告并自动打开全屏 HMI。
+
+### 2. 一键卸载与重置
+现场若需干净重置环境，右键管理员运行 `deploy/windows/一键卸载.bat`（或执行 `Uninstall-DpsHost.ps1`）：
+- 自动停止并注销 Windows 后台服务与守护进程；
+- 移除开机自启动快捷方式；
+- 自动安全归档现有数据库备份后清理程序目录。
+
 ## 受控离线升级与回滚
 
 安装目录采用 `InstallRoot/current` 作为 Windows Service 与 Kiosk 的当前程序根；DataRoot、现场配置、Trust Anchor 和 Recovery Backup 必须位于可替换程序目录之外。Updater 必须从受信 U 盘或稳定管理目录运行，不能从 `InstallRoot/current` 自我替换。

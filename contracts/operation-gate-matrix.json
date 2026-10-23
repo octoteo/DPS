@@ -31,7 +31,7 @@
     { "path": "/inspections", "permission": "Inspection.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/control-authority", "permission": "Production.Control", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/devices", "permission": "Device.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
-    { "path": "/manual", "permission": "Device.Control", "requiresAuth": true, "allowsOperationalNotReady": false, "implementation": "PlaceholderDisabled" },
+    { "path": "/manual", "permission": "Device.Control", "requiresAuth": true, "allowsOperationalNotReady": false, "implementation": "ReadProjection" },
     { "path": "/diagnostics", "permission": "Device.Debug", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/observability", "permission": "Device.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/alarms", "permission": "Alarm.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },

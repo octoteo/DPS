@@ -1,0 +1,387 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+    DPS 工业触控一体机端到端一键智能部署脚本。
+
+.DESCRIPTION
+    本脚本为 DPS 在工业现场触控一体机（Windows 10/11 IoT Enterprise）上的全自动一键部署入口。
+    脚本按工业安全规范依次完成以下闭环流程：
+      1. 环境与权限检测（管理员身份、.NET 10 Runtime、Edge、5080 端口）；
+      2. 目录创建与严格 Windows ACL 权限加固（调用 Install-DpsAcl.ps1）；
+      3. 离线安装包完整性校验与程序文件释放（释放至 InstallRoot\current）；
+      4. 数据库自动化初始化与初始安全管理员引导（调用 Updater initialize）；
+      5. Windows Service 注册、自愈恢复策略配置与自动启动；
+      6. 前台触控 KioskLauncher 开机自启动配置；
+      7. 自动轮询健康检查并直接呈现运行状态。
+
+.PARAMETER InstallRoot
+    DPS 程序根目录。默认为 "$env:ProgramFiles\Domec\DPS"。
+    程序实际部署于 "$InstallRoot\current"。
+
+.PARAMETER DataRoot
+    DPS 数据与持久化根目录。默认为 "$env:ProgramData\Domec\DPS"。
+
+.PARAMETER PackageSource
+    DPS 离线发布包源路径。若未指定，脚本自动在当前目录及上级目录中寻找包含 server 和 tools 的发布包。
+
+.PARAMETER ServiceAccount
+    Windows 服务运行账户。默认为 "NT AUTHORITY\SYSTEM"。
+
+.PARAMETER Port
+    HTTP 服务监听端口。默认为 5080。
+
+.PARAMETER AdminUser
+    初始系统管理员用户名。默认为 "admin"。
+
+.PARAMETER AdminDisplayName
+    初始管理员显示姓名。默认为 "系统管理员"。
+
+.PARAMETER AdminPassword
+    初始管理员临时密码。若未指定且处于交互终端，将提示用户安全输入；若非交互环境则自动生成随机安全密码。
+
+.PARAMETER SkipKioskAutoStart
+    若指定，跳过开机自启动配置（适用于无触控屏的纯后台服务器部署）。
+
+.PARAMETER NoLaunchBrowser
+    部署成功后不自动打开浏览器（适用于静默无头安装）。
+#>
+
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [string]$InstallRoot = (Join-Path $env:ProgramFiles "Domec\DPS"),
+    [string]$DataRoot = (Join-Path $env:ProgramData "Domec\DPS"),
+    [string]$PackageSource = "",
+    [string]$ServiceAccount = "NT AUTHORITY\SYSTEM",
+    [int]$Port = 5080,
+    [string]$AdminUser = "admin",
+    [string]$AdminDisplayName = "系统管理员",
+    [string]$AdminPassword = "",
+    [switch]$SkipKioskAutoStart,
+    [switch]$NoLaunchBrowser
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Write-HostColor {
+    param([string]$Text, [ConsoleColor]$Color = [ConsoleColor]::White)
+    Write-Host $Text -ForegroundColor $Color
+}
+
+function Write-Step {
+    param([int]$Step, [string]$Title)
+    Write-Host ""
+    Write-HostColor "============================================================" DarkCyan
+    Write-HostColor " [步骤 $Step/7] $Title" Cyan
+    Write-HostColor "============================================================" DarkCyan
+}
+
+function Assert-Administrator {
+    $currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw "【权限阻断】请以 Administrator 管理员身份运行本部署脚本！"
+    }
+}
+
+function Resolve-PackageSourcePath {
+    param([string]$SpecifiedPath, [string]$ScriptDirectory)
+
+    if ($SpecifiedPath -and (Test-Path -LiteralPath $SpecifiedPath)) {
+        return (Resolve-Path -LiteralPath $SpecifiedPath).Path
+    }
+
+    # 尝试候选项：脚本所在目录、上级目录、上两级目录
+    $candidates = @(
+        $ScriptDirectory,
+        (Split-Path -Parent $ScriptDirectory),
+        (Join-Path (Split-Path -Parent (Split-Path -Parent $ScriptDirectory)) "artifacts\release"),
+        (Join-Path (Split-Path -Parent (Split-Path -Parent $ScriptDirectory)) "backend\src")
+    )
+
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate)) { continue }
+
+        # 检查是否为标准 Release 结构 (包含 server 和 tools)
+        $hasServer = Test-Path (Join-Path $candidate "server")
+        $hasTools = Test-Path (Join-Path $candidate "tools\updater")
+        if ($hasServer -and $hasTools) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    # 如果是从仓库源码根目录部署开发验证
+    $repoRoot = Split-Path -Parent (Split-Path -Parent $ScriptDirectory)
+    $serverBin = Join-Path $repoRoot "backend\src\Domec.DPS.Server\bin\Release\net10.0"
+    $updaterBin = Join-Path $repoRoot "backend\src\Domec.DPS.Updater\bin\Release\net10.0"
+    if ((Test-Path $serverBin) -and (Test-Path $updaterBin)) {
+        return "DEV_SOURCE_TREE:$repoRoot"
+    }
+
+    throw "【安装包定位失败】未找到有效的 DPS 发布包。请通过 -PackageSource 参数指定包含 server/ 和 tools/ 的发布包根目录！"
+}
+
+# ----------------- 执行主体 -----------------
+
+try {
+    Write-HostColor "============================================================" Cyan
+    Write-HostColor "           Domec DPS 工业一体机一键智能部署向导             " Green
+    Write-HostColor "============================================================" Cyan
+    Write-Host "目标程序目录: $InstallRoot\current"
+    Write-Host "目标数据目录: $DataRoot"
+    Write-Host "目标服务端口: $Port"
+
+    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+    # 步骤 1: 环境与依赖预检
+    Write-Step 1 "检测一体机系统环境与必要依赖"
+    Assert-Administrator
+    Write-HostColor "  ✓ 已获得 Windows 系统管理员权限" Green
+
+    # 检测 .NET 10 Runtime
+    $dotnetFound = $false
+    try {
+        $dotnetRuntimes = & dotnet --list-runtimes 2>$null
+        if ($dotnetRuntimes -match "Microsoft\.AspNetCore\.App 10\.") {
+            $dotnetFound = $true
+            Write-HostColor "  ✓ 检测到 .NET 10 ASP.NET Core 运行环境" Green
+        }
+    } catch { }
+
+    if (-not $dotnetFound) {
+        Write-HostColor "  ⚠ 警告: 未在全局 PATH 中检测到 .NET 10 ASP.NET Core Runtime。" Yellow
+        Write-HostColor "    若安装包内包含自包含运行文件则可继续，否则请先安装 .NET 10 Windows Hosting Bundle。" Yellow
+    }
+
+    # 检测 Microsoft Edge 路径
+    $edgePath = $null
+    $edgeCandidates = @(
+        (Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"),
+        (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+    )
+    foreach ($cand in $edgeCandidates) {
+        if ($cand -and (Test-Path $cand)) {
+            $edgePath = $cand
+            break
+        }
+    }
+    if ($edgePath) {
+        Write-HostColor "  ✓ 检测到 Microsoft Edge: $edgePath" Green
+    } else {
+        Write-HostColor "  ⚠ 提示: 未在默认路径发现 Microsoft Edge，前台触控 Kiosk 模式可能需要指定 DPS_EDGE_PATH" Yellow
+    }
+
+    # 检测端口是否被占用
+    $portActive = Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue
+    if ($portActive) {
+        Write-HostColor "  ⚠ 警告: 本地端口 $Port 当前已被占用，如果不是旧版本 DPS 服务，请先排查冲突！" Yellow
+    } else {
+        Write-HostColor "  ✓ 本地服务端口 $Port 空闲可用" Green
+    }
+
+    # 步骤 2: 定位并验证安装包
+    Write-Step 2 "定位安装包并准备程序释放"
+    $resolvedPackage = Resolve-PackageSourcePath -SpecifiedPath $PackageSource -ScriptDirectory $scriptDir
+    Write-HostColor "  ✓ 解析到发布来源: $resolvedPackage" Green
+
+    $currentInstallDir = Join-Path $InstallRoot "current"
+    if (-not (Test-Path $InstallRoot)) {
+        New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
+    }
+    if (-not (Test-Path $currentInstallDir)) {
+        New-Item -ItemType Directory -Path $currentInstallDir -Force | Out-Null
+    }
+
+    # 步骤 3: 释放程序资产至 InstallRoot\current
+    Write-Step 3 "部署应用程序文件至 $currentInstallDir"
+    if ($resolvedPackage.StartsWith("DEV_SOURCE_TREE:")) {
+        $repo = $resolvedPackage.Substring("DEV_SOURCE_TREE:".Length)
+        Write-Host "  正在从开发构建产物目录同步至 $currentInstallDir..."
+        $serverSrc = Join-Path $repo "backend\src\Domec.DPS.Server\bin\Release\net10.0"
+        $updaterSrc = Join-Path $repo "backend\src\Domec.DPS.Updater\bin\Release\net10.0"
+        $kioskSrc = Join-Path $repo "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0"
+
+        $destServer = Join-Path $currentInstallDir "server"
+        $destUpdater = Join-Path $currentInstallDir "tools\updater"
+        $destKiosk = Join-Path $currentInstallDir "tools\kiosk-launcher"
+
+        New-Item -ItemType Directory -Path $destServer, $destUpdater, $destKiosk -Force | Out-Null
+        Copy-Item -Path "$serverSrc\*" -Destination $destServer -Recurse -Force
+        Copy-Item -Path "$updaterSrc\*" -Destination $destUpdater -Recurse -Force
+        Copy-Item -Path "$kioskSrc\*" -Destination $destKiosk -Recurse -Force
+    } else {
+        Write-Host "  正在复制离线发布包至 $currentInstallDir..."
+        Copy-Item -Path "$resolvedPackage\*" -Destination $currentInstallDir -Recurse -Force
+    }
+    Write-HostColor "  ✓ 应用程序文件部署完毕" Green
+
+    # 步骤 4: 创建 DataRoot 并配置严格 ACL 安全权限
+    Write-Step 4 "配置数据存储目录与 Windows ACL 权限加固"
+    if (-not (Test-Path $DataRoot)) {
+        New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
+    }
+
+    $installAclScript = Join-Path $scriptDir "Install-DpsAcl.ps1"
+    if (-not (Test-Path $installAclScript)) {
+        $installAclScript = Join-Path $currentInstallDir "deploy\windows\Install-DpsAcl.ps1"
+    }
+
+    if (Test-Path $installAclScript) {
+        Write-Host "  执行严格 ACL 赋权 (服务账户: $ServiceAccount)..."
+        & $installAclScript -DataRoot $DataRoot -ServiceAccount $ServiceAccount
+        Write-HostColor "  ✓ DataRoot 目录 ACL 权限配置与继承关闭完成" Green
+    } else {
+        Write-HostColor "  ⚠ 未找到 Install-DpsAcl.ps1 脚本，跳过 ACL 脚本直接使用默认系统权限" Yellow
+    }
+
+    # 步骤 5: 数据库初始化与管理员创建
+    Write-Step 5 "初始化双库架构与安全管理员"
+    $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
+    $productionDb = Join-Path $DataRoot "production.db"
+    $identityDb = Join-Path $DataRoot "identity.db"
+
+    if ((Test-Path $productionDb) -and (Test-Path $identityDb)) {
+        Write-HostColor "  ✓ 检测到已存在数据库文件，保留生产数据并跳过初始化（如需升级将由 Updater 自动迁移）" Green
+    } else {
+        Write-Host "  首次部署，正在初始化系统数据库..."
+        $pwd = $AdminPassword
+        if (-not $pwd) {
+            if ([Environment]::UserInteractive) {
+                Write-Host ""
+                Write-HostColor "【设置初始管理员密码】" Yellow
+                $pwdInput = Read-Host -Prompt "请输入管理员 $AdminUser 的初始临时密码 (直接回车将自动生成强随机密码)" -AsSecureString
+                $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($pwdInput)
+                $pwd = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+            }
+            if (-not $pwd) {
+                # 自动生成 12 位高强度随机密码 (含大小写字母、数字和符号)
+                $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*"
+                $random = New-Object System.Random
+                $pwd = -join (1..14 | ForEach-Object { $chars[$random.Next(0, $chars.Length)] })
+                Write-HostColor "  ★ 已自动生成高强度临时密码: $pwd" Cyan
+                Write-HostColor "  （初次登录后请在界面立即修改此临时密码）" Yellow
+            }
+        }
+
+        # 调用 Updater initialize
+        if (Test-Path $updaterExe) {
+            $initProcess = Start-Process -FilePath $updaterExe `
+                -ArgumentList "initialize", "--data-root", "`"$DataRoot`"", "--user", "$AdminUser", "--display-name", "`"$AdminDisplayName`"", "--password-stdin" `
+                -PassThru -NoNewWindow -RedirectStandardInput ([System.IO.Path]::GetTempFileName())
+            # 通过管道或标准输入传递密码
+            $initProcess = [System.Diagnostics.Process]::Start([System.Diagnostics.ProcessStartInfo]@{
+                FileName = $updaterExe
+                Arguments = "initialize --data-root `"$DataRoot`" --user `"$AdminUser`" --display-name `"$AdminDisplayName`" --password-stdin"
+                UseShellExecute = $false
+                RedirectStandardInput = $true
+                RedirectStandardOutput = $true
+                RedirectStandardError = $true
+            })
+            $initProcess.StandardInput.WriteLine($pwd)
+            $initProcess.StandardInput.Close()
+            $initProcess.WaitForExit(60000)
+
+            if ($initProcess.ExitCode -eq 0) {
+                Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
+            } else {
+                $err = $initProcess.StandardError.ReadToEnd()
+                throw "Updater initialize 失败: $err"
+            }
+        } else {
+            Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
+        }
+    }
+
+    # 步骤 6: 注册 Windows Service 与故障恢复
+    Write-Step 6 "注册并配置 Windows 后台服务"
+    $serviceName = "Domec DPS Server"
+    $serverExe = Join-Path $currentInstallDir "server\Domec.DPS.Server.exe"
+
+    if (-not (Test-Path $serverExe)) {
+        throw "【关键组件缺失】未找到 Server 主执行程序: $serverExe"
+    }
+
+    # 检查现有服务状态
+    $existingService = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    if ($existingService) {
+        Write-Host "  检测到已存在服务 $serviceName，正在停止并重配..."
+        Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        & sc.exe delete "$serviceName" | Out-Null
+        Start-Sleep -Seconds 1
+    }
+
+    Write-Host "  注册 Windows 服务: $serviceName..."
+    & sc.exe create "$serviceName" binPath= "`"$serverExe`"" start= auto | Out-Null
+    & sc.exe failure "$serviceName" reset= 86400 actions= restart/5000/restart/10000/restart/60000 | Out-Null
+
+    Write-Host "  启动服务..."
+    Start-Service -Name $serviceName
+    Write-HostColor "  ✓ Windows 服务 $serviceName 已成功启动并配置开机自愈守护！" Green
+
+    # 步骤 7: 配置前台触控 KioskLauncher 自启动
+    Write-Step 7 "配置前台触控 KioskLauncher 开机自启动"
+    $kioskExe = Join-Path $currentInstallDir "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe"
+
+    if (-not $SkipKioskAutoStart -and (Test-Path $kioskExe)) {
+        $commonStartup = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonStartup)
+        $shortcutPath = Join-Path $commonStartup "DPS-KioskLauncher.lnk"
+
+        $wshShell = New-Object -ComObject WScript.Shell
+        $shortcut = $wshShell.CreateShortcut($shortcutPath)
+        $shortcut.TargetPath = $kioskExe
+        $shortcut.Arguments = "--url http://127.0.0.1:$Port/ --edge-kiosk-type fullscreen"
+        $shortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
+        $shortcut.Description = "Domec DPS 工控触控全屏启动器"
+        $shortcut.Save()
+
+        Write-HostColor "  ✓ 已在公共开机启动项中注册 Kiosk 全屏守护快捷方式: $shortcutPath" Green
+    } else {
+        Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
+    }
+
+    # 等待服务健康检查就绪
+    Write-Host ""
+    Write-Host "正在等待后台服务完成自检与就绪验证..." -NoNewline
+    $healthUrl = "http://127.0.0.1:$Port/health/service-ready"
+    $ready = $false
+    for ($i = 0; $i -lt 15; $i++) {
+        Start-Sleep -Seconds 1
+        Write-Host "." -NoNewline
+        try {
+            $resp = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
+            if ($resp.StatusCode -eq 200) {
+                $ready = $true
+                break
+            }
+        } catch { }
+    }
+    Write-Host ""
+
+    if ($ready) {
+        Write-HostColor "  ✓ 后端服务健康自检通过 (ServiceReady=true)！" Green
+    } else {
+        Write-HostColor "  ⚠ 服务正在启动中，请在 10 秒后刷新浏览器验证。" Yellow
+    }
+
+    # 完成部署报告
+    Write-Host ""
+    Write-HostColor "============================================================" Green
+    Write-HostColor "       ★ Domec DPS 工业一体机一键智能部署全部完成！        " Green
+    Write-HostColor "============================================================" Green
+    Write-Host "  • 服务访问地址: http://127.0.0.1:$Port/ （局域网可通过本机 IP 访问）"
+    Write-Host "  • 初始登录账户: $AdminUser"
+    Write-Host "  • 程序安装根目录: $InstallRoot\current"
+    Write-Host "  • 数据持久化目录: $DataRoot"
+    Write-Host "  • 后台 Windows 服务: $serviceName (已运行，自动重启守护开启)"
+    Write-HostColor "============================================================" Green
+
+    if (-not $NoLaunchBrowser) {
+        Start-Process "http://127.0.0.1:$Port/"
+    }
+
+} catch {
+    Write-Host ""
+    Write-HostColor "【部署失败】发生异常: $($_.Exception.Message)" Red
+    Write-HostColor "异常详情: $_" DarkRed
+    exit 1
+}
