@@ -238,8 +238,19 @@ try {
         Copy-Item -Path "$resolvedPackage\*" -Destination $currentInstallDir -Recurse -Force
     }
 
-    # 写入生产环境安全配置 appsettings.Production.json (确保合规端口、ACL数据路径与班次会话时长)
+    # 写入生产环境安全配置 appsettings.Production.json (确保合规端口、ACL数据路径、班次会话时长并严格对齐 Release 契约版本)
     $destServer = Join-Path $currentInstallDir "server"
+    $manifestPath = Join-Path $destServer "wwwroot\release-manifest.json"
+    $effectiveReleaseId = "2.7.0"
+    $effectiveContractVersion = "3.1.0-candidate"
+    if (Test-Path $manifestPath) {
+        try {
+            $manifestObj = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($manifestObj.releaseId) { $effectiveReleaseId = $manifestObj.releaseId }
+            if ($manifestObj.contractVersion) { $effectiveContractVersion = $manifestObj.contractVersion }
+        } catch { }
+    }
+
     $prodConfigPath = Join-Path $destServer "appsettings.Production.json"
     $prodConfig = @{
         AllowedHosts = "*"
@@ -258,9 +269,15 @@ try {
             DataProtectionKeysPath = "data-protection-keys"
             SessionLifetimeMinutes = 480
         }
+        Release = @{
+            ServerReleaseId = $effectiveReleaseId
+            HmiReleaseId = $effectiveReleaseId
+            ApiContractVersion = $effectiveContractVersion
+            RealtimeContractVersion = "2.1.0-candidate"
+        }
     }
     $prodConfig | ConvertTo-Json -Depth 5 | Set-Content -Path $prodConfigPath -Encoding UTF8
-    Write-Host "  已配置生产环境安全基准策略: $prodConfigPath"
+    Write-Host "  已配置生产环境安全基准策略: $prodConfigPath (ReleaseId: $effectiveReleaseId)"
     Write-HostColor "  ✓ 应用程序文件部署完毕" Green
 
     # 步骤 4: 数据库初始化与管理员创建
