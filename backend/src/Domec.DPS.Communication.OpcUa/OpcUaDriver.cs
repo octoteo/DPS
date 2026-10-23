@@ -210,13 +210,39 @@ public sealed class OpcUaDriver : IProtocolDriver
             }
         }
 
-        // 未知证书拒绝路径仅做记录（Accept 保持 false），拒绝行为由默认 CertificateValidator 完成。
+        // 证书验证处理（文档 #46：生产禁止自动信任未知证书；对于显式放置于 trusted 目录的对端证书予以受信任放行）
         configuration.CertificateValidator.CertificateValidation += (_, args) =>
+        {
+            if (args.Certificate is not null)
+            {
+                var trustedStorePath = Path.Combine(pkiRoot, "trusted", "certs");
+                if (Directory.Exists(trustedStorePath))
+                {
+                    foreach (var file in Directory.EnumerateFiles(trustedStorePath, "*.der"))
+                    {
+                        try
+                        {
+                            using var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(file);
+                            if (string.Equals(cert.Thumbprint, args.Certificate.Thumbprint, StringComparison.OrdinalIgnoreCase))
+                            {
+                                args.Accept = true;
+                                return;
+                            }
+                        }
+                        catch
+                        {
+                            // 忽略单个证书加载异常，继续尝试其它受信任证书
+                        }
+                    }
+                }
+            }
+
             OpcUaLog.PeerCertificateRejected(
                 _logger,
                 deviceId: settings.EndpointUrl,
-                subject: args.Certificate.Subject,
+                subject: args.Certificate?.Subject ?? "Unknown",
                 error: args.Error.ToString());
+        };
 
         OpcUaLog.ApplicationConfigurationCreated(_logger, pkiRoot);
         return configuration;

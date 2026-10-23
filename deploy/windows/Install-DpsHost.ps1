@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业触控一体机端到端一键智能部署脚本。
@@ -275,6 +275,9 @@ try {
             ApiContractVersion = $effectiveContractVersion
             RealtimeContractVersion = "2.1.0-candidate"
         }
+        Communication = @{
+            OpcUaCertificateStorePath = (Join-Path $DataRoot "pki")
+        }
     }
     $prodConfig | ConvertTo-Json -Depth 5 | Set-Content -Path $prodConfigPath -Encoding UTF8
     Write-Host "  已配置生产环境安全基准策略: $prodConfigPath (ReleaseId: $effectiveReleaseId)"
@@ -285,6 +288,16 @@ try {
     if (-not (Test-Path $DataRoot)) {
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     }
+
+    # 预建 OPC UA PKI 证书存储目录结构 (own, trusted, issuers, rejected)
+    $pkiRoot = Join-Path $DataRoot "pki"
+    foreach ($sub in @("own\certs", "own\private", "trusted\certs", "issuers\certs", "rejected\certs")) {
+        $pkiSub = Join-Path $pkiRoot $sub
+        if (-not (Test-Path $pkiSub)) {
+            New-Item -ItemType Directory -Path $pkiSub -Force | Out-Null
+        }
+    }
+
     $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
     $productionDb = Join-Path $DataRoot "production.db"
     $identityDb = Join-Path $DataRoot "identity.db"
