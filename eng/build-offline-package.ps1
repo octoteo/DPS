@@ -92,10 +92,13 @@ Write-Host "6. 复制部署脚本与快捷方式..."
 $deploySrc = Join-Path $repoRoot "deploy\windows"
 Copy-Item -Path "$deploySrc\*" -Destination $deployDst -Recurse -Force
 
-# 根目录放置快捷入口 Bat
+# 根目录放置快捷入口 Bat 与 PowerShell 脚本
 Copy-Item -Path "$deploySrc\一键部署.bat" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\一键卸载.bat" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\退出触控全屏.bat" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\一键部署.ps1" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\一键卸载.ps1" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\退出触控全屏.ps1" -Destination $OutputDir -Force
 
 # 7. 提取并清理已验证的核心生产主数据库
 Write-Host "7. 提取并清洗经过全链路验证的核心业务主数据..."
@@ -142,9 +145,12 @@ $readmeLines = @(
     "================================================================================",
     "",
     "【包内组件清单】",
-    "- 一键部署.bat        : 现场一键智能部署主向导（右键管理员运行）",
-    "- 一键卸载.bat        : 干净卸载与环境重置（右键管理员运行）",
-    "- 退出触控全屏.bat    : 一键关闭全屏 Edge Kiosk 恢复桌面操作",
+    "- 一键部署.ps1        : 现场一键智能部署主向导（PowerShell 原生支持，自动提权）",
+    "- 一键卸载.ps1        : 干净卸载守护服务、清理程序并自动安全备份数据（PowerShell 原生）",
+    "- 退出触控全屏.ps1    : 一键关闭全屏 Edge Kiosk 恢复桌面操作（PowerShell 原生）",
+    "- 一键部署.bat        : 现场一键部署批处理快捷入口（右键管理员运行）",
+    "- 一键卸载.bat        : 干净卸载批处理快捷入口（右键管理员运行）",
+    "- 退出触控全屏.bat    : 退出触控全屏批处理快捷入口",
     "- server/             : DPS 核心应用服务与 HMI 触控前端 (ReleaseId: $ReleaseId)",
     "- tools/updater/      : 工业双库架构初始化与数据迁移引擎",
     "- tools/kiosk-launcher: 触控一体机全屏保护外壳启动器",
@@ -159,17 +165,23 @@ $readmeLines = @(
     "4. 默认服务端口: 5180 (可在部署时指定)",
     "",
     "【一键智能安装步骤】",
+    "方式一（PowerShell 命令行推荐）：",
     "1. 将本解压目录拷贝至工控机硬盘（如 D:\DPS-Deploy\）；",
-    "2. 鼠标右键点击【一键部署.bat】，选择【以管理员身份运行】；",
-    "3. 根据命令行向导提示，设置管理员初始密码（或直接回车使用系统生成的强密码）；",
-    "4. 向导将全自动完成：",
-    "   - 系统运行环境与端口检测",
-    "   - 数据目录创建与 Windows 严格 ACL 最小权限赋权",
-    "   - 程序安装释放至 C:\Program Files\Domec\DPS\current",
-    "   - 核心生产主数据装载与初始化",
-    "   - Windows 守护服务 Domec DPS Server 安装与自愈策略配置",
-    "   - 开机触控全屏自启动快捷方式配置",
-    "5. 安装完成后，触控屏将自动打开全屏工控 HMI，使用刚才设置的管理员账号登录即可！",
+    "2. 打开 PowerShell 终端，进入解压目录：",
+    "   cd D:\DPS-Deploy",
+    "3. 运行一键部署：",
+    "   .\一键部署.ps1",
+    "   （若未提前提权，脚本将自动申请 Windows 管理员权限；亦支持传入 -Port 5180 -AdminPassword 强密码参数）",
+    "",
+    "方式二（鼠标右键极简模式）：",
+    "1. 鼠标右键点击【一键部署.ps1】，选择【使用 PowerShell 运行】；",
+    "   或者鼠标右键点击【一键部署.bat】，选择【以管理员身份运行】；",
+    "2. 根据向导提示设置密码（或直接回车使用系统生成的安全强密码）；",
+    "3. 向导自动完成全流程安装与数据装配，完成后自动进入全屏 HMI 界面！",
+    "",
+    "【一键干净卸载步骤】",
+    "方式一：在 PowerShell 终端运行 .\一键卸载.ps1（自动对业务数据做带时间戳安全备份）；",
+    "方式二：鼠标右键点击【一键卸载.bat】，选择【以管理员身份运行】。",
     "",
     "================================================================================"
 )
