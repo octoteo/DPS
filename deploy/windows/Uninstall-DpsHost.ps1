@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业触控一体机一键安全卸载与清理脚本。
@@ -69,8 +69,9 @@ try {
         Write-Host "  未发现运行中的 $serviceName 服务。"
     }
 
-    # 2. 终止守护进程
-    Write-Host "正在检查运行中的 Kiosk 进程..."
+    # 2. 终止残留进程
+    Write-Host "正在检查运行中的后台与 Kiosk 进程..."
+    Get-Process -Name "Domec.DPS.Server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-Process -Name "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
     # 3. 移除开机自启动项

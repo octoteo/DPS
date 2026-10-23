@@ -123,7 +123,7 @@ public static partial class UpdaterProgram
         }
 
         var password = options.PasswordFromStandardInput
-            ? await Console.In.ReadLineAsync().ConfigureAwait(false)
+            ? (await Console.In.ReadLineAsync().ConfigureAwait(false))?.TrimStart('\uFEFF')
             : ReadPasswordWithConfirmation();
         if (string.IsNullOrWhiteSpace(password))
         {

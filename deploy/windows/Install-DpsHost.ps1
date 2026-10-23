@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业触控一体机端到端一键智能部署脚本。
@@ -7,12 +7,12 @@
     本脚本为 DPS 在工业现场触控一体机（Windows 10/11 IoT Enterprise）上的全自动一键部署入口。
     脚本按工业安全规范依次完成以下闭环流程：
       1. 环境与权限检测（管理员身份、.NET 10 Runtime、Edge、5080 端口）；
-      2. 目录创建与严格 Windows ACL 权限加固（调用 Install-DpsAcl.ps1）；
-      3. 离线安装包完整性校验与程序文件释放（释放至 InstallRoot\current）；
+      2. 安装包定位与程序文件释放（释放至 InstallRoot\current）；
+      3. 前端 HMI 静态资产同步至 Server wwwroot；
       4. 数据库自动化初始化与初始安全管理员引导（调用 Updater initialize）；
-      5. Windows Service 注册、自愈恢复策略配置与自动启动；
-      6. 前台触控 KioskLauncher 开机自启动配置；
-      7. 自动轮询健康检查并直接呈现运行状态。
+      5. 目录与数据文件严格 Windows ACL 权限加固（调用 Install-DpsAcl.ps1）；
+      6. Windows Service 注册、自愈恢复策略配置与自动启动；
+      7. 前台触控 KioskLauncher 开机自启动配置与服务健康检查自检。
 
 .PARAMETER InstallRoot
     DPS 程序根目录。默认为 "$env:ProgramFiles\Domec\DPS"。
@@ -170,12 +170,28 @@ try {
         Write-HostColor "  ⚠ 提示: 未在默认路径发现 Microsoft Edge，前台触控 Kiosk 模式可能需要指定 DPS_EDGE_PATH" Yellow
     }
 
-    # 检测端口是否被占用
-    $portActive = Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue
-    if ($portActive) {
-        Write-HostColor "  ⚠ 警告: 本地端口 $Port 当前已被占用，如果不是旧版本 DPS 服务，请先排查冲突！" Yellow
-    } else {
-        Write-HostColor "  ✓ 本地服务端口 $Port 空闲可用" Green
+    # 检测端口是否可用与实际 Socket 绑定权限 (避免 Hyper-V 排除端口段冲突)
+    $portUsable = $false
+    try {
+        $testListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, $Port)
+        $testListener.Start()
+        $testListener.Stop()
+        $portUsable = $true
+        Write-HostColor "  ✓ 本地服务端口 $Port 空闲且具备套接字监听权限" Green
+    } catch {
+        Write-HostColor "  ⚠ 警告: 本地服务端口 $Port 无法绑定 ($($_.Exception.Message))！" Yellow
+        Write-HostColor "    可能已被占用，或落入 Windows/Hyper-V 保留端口排除段。" Yellow
+        # 若是默认 5080 端口受限，尝试备选端口 5180
+        if ($Port -eq 5080) {
+            try {
+                $altListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, 5180)
+                $altListener.Start()
+                $altListener.Stop()
+                Write-HostColor "  ★ 自动切换至备选可用端口: 5180" Cyan
+                $Port = 5180
+                $portUsable = $true
+            } catch { }
+        }
     }
 
     # 步骤 2: 定位并验证安装包
@@ -208,18 +224,112 @@ try {
         Copy-Item -Path "$serverSrc\*" -Destination $destServer -Recurse -Force
         Copy-Item -Path "$updaterSrc\*" -Destination $destUpdater -Recurse -Force
         Copy-Item -Path "$kioskSrc\*" -Destination $destKiosk -Recurse -Force
+
+        # 若开发仓库中已构建前端 HMI 产物 (frontend/dist)，同步至 Server 的 wwwroot 目录
+        $frontendDist = Join-Path $repo "frontend\dist"
+        if (Test-Path $frontendDist) {
+            $destWwwroot = Join-Path $destServer "wwwroot"
+            New-Item -ItemType Directory -Path $destWwwroot -Force | Out-Null
+            Copy-Item -Path "$frontendDist\*" -Destination $destWwwroot -Recurse -Force
+            Write-Host "  已同步前端 HMI 静态资产至 $destWwwroot"
+        }
     } else {
         Write-Host "  正在复制离线发布包至 $currentInstallDir..."
         Copy-Item -Path "$resolvedPackage\*" -Destination $currentInstallDir -Recurse -Force
     }
+
+    # 写入生产环境安全配置 appsettings.Production.json (确保合规端口、ACL数据路径与班次会话时长)
+    $destServer = Join-Path $currentInstallDir "server"
+    $prodConfigPath = Join-Path $destServer "appsettings.Production.json"
+    $prodConfig = @{
+        AllowedHosts = "*"
+        Paths = @{
+            DataRoot = $DataRoot
+        }
+        Kestrel = @{
+            Endpoints = @{
+                LanHttp = @{
+                    Url = "http://0.0.0.0:$Port"
+                }
+            }
+        }
+        Security = @{
+            TransportMode = "HttpLan"
+            DataProtectionKeysPath = "data-protection-keys"
+            SessionLifetimeMinutes = 480
+        }
+    }
+    $prodConfig | ConvertTo-Json -Depth 5 | Set-Content -Path $prodConfigPath -Encoding UTF8
+    Write-Host "  已配置生产环境安全基准策略: $prodConfigPath"
     Write-HostColor "  ✓ 应用程序文件部署完毕" Green
 
-    # 步骤 4: 创建 DataRoot 并配置严格 ACL 安全权限
-    Write-Step 4 "配置数据存储目录与 Windows ACL 权限加固"
+    # 步骤 4: 数据库初始化与管理员创建
+    Write-Step 4 "初始化双库架构与安全管理员"
     if (-not (Test-Path $DataRoot)) {
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     }
+    $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
+    $productionDb = Join-Path $DataRoot "production.db"
+    $identityDb = Join-Path $DataRoot "identity.db"
 
+    if ((Test-Path $productionDb) -and (Test-Path $identityDb)) {
+        Write-HostColor "  ✓ 检测到已存在数据库文件，保留生产数据并跳过初始化（如需升级将由 Updater 自动迁移）" Green
+    } else {
+        Write-Host "  首次部署，正在初始化系统数据库..."
+        $adminPass = $AdminPassword
+        if (-not $adminPass) {
+            if ([Environment]::UserInteractive) {
+                Write-Host ""
+                Write-HostColor "【设置初始管理员密码】" Yellow
+                $pwdInput = Read-Host -Prompt "请输入管理员 $AdminUser 的初始临时密码 (直接回车将自动生成强随机密码)" -AsSecureString
+                $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($pwdInput)
+                $adminPass = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+            }
+            if (-not $adminPass) {
+                # 自动生成 14 位高强度随机密码（严格包含大写、小写、数字、符号）
+                $upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+                $lower = "abcdefghijkmnpqrstuvwxyz"
+                $digits = "23456789"
+                $symbols = "!@#$%^&*"
+                $random = New-Object System.Random
+                $pwdChars = @(
+                    $upper[$random.Next(0, $upper.Length)],
+                    $lower[$random.Next(0, $lower.Length)],
+                    $digits[$random.Next(0, $digits.Length)],
+                    $symbols[$random.Next(0, $symbols.Length)]
+                )
+                $allChars = $upper + $lower + $digits + $symbols
+                for ($i = 0; $i -lt 10; $i++) {
+                    $pwdChars += $allChars[$random.Next(0, $allChars.Length)]
+                }
+                $adminPass = -join ($pwdChars | Sort-Object { $random.Next() })
+                Write-HostColor "  ★ 已自动生成高强度临时密码: $adminPass" Cyan
+                Write-HostColor "  （初次登录后请在界面立即修改此临时密码）" Yellow
+            }
+        }
+
+        # 调用 Updater initialize
+        if (Test-Path $updaterExe) {
+            # 通过 PowerShell 原生管道安全传递初始管理员密码（防御 BOM 污染）
+            $prevOutputEncoding = $OutputEncoding
+            try {
+                $OutputEncoding = [System.Text.Encoding]::ASCII
+                $adminPass | & $updaterExe initialize --data-root "$DataRoot" --user "$AdminUser" --display-name "$AdminDisplayName" --password-stdin
+            } finally {
+                $OutputEncoding = $prevOutputEncoding
+            }
+            if ($LASTEXITCODE -eq 0) {
+                Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
+            } else {
+                throw "Updater initialize 失败，退出码: $LASTEXITCODE"
+            }
+        } else {
+            Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
+        }
+    }
+
+    # 步骤 5: 配置 DataRoot 与数据文件严格 ACL 安全权限
+    Write-Step 5 "配置数据存储目录与 Windows ACL 权限加固"
     $installAclScript = Join-Path $scriptDir "Install-DpsAcl.ps1"
     if (-not (Test-Path $installAclScript)) {
         $installAclScript = Join-Path $currentInstallDir "deploy\windows\Install-DpsAcl.ps1"
@@ -231,64 +341,6 @@ try {
         Write-HostColor "  ✓ DataRoot 目录 ACL 权限配置与继承关闭完成" Green
     } else {
         Write-HostColor "  ⚠ 未找到 Install-DpsAcl.ps1 脚本，跳过 ACL 脚本直接使用默认系统权限" Yellow
-    }
-
-    # 步骤 5: 数据库初始化与管理员创建
-    Write-Step 5 "初始化双库架构与安全管理员"
-    $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
-    $productionDb = Join-Path $DataRoot "production.db"
-    $identityDb = Join-Path $DataRoot "identity.db"
-
-    if ((Test-Path $productionDb) -and (Test-Path $identityDb)) {
-        Write-HostColor "  ✓ 检测到已存在数据库文件，保留生产数据并跳过初始化（如需升级将由 Updater 自动迁移）" Green
-    } else {
-        Write-Host "  首次部署，正在初始化系统数据库..."
-        $pwd = $AdminPassword
-        if (-not $pwd) {
-            if ([Environment]::UserInteractive) {
-                Write-Host ""
-                Write-HostColor "【设置初始管理员密码】" Yellow
-                $pwdInput = Read-Host -Prompt "请输入管理员 $AdminUser 的初始临时密码 (直接回车将自动生成强随机密码)" -AsSecureString
-                $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($pwdInput)
-                $pwd = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-            }
-            if (-not $pwd) {
-                # 自动生成 12 位高强度随机密码 (含大小写字母、数字和符号)
-                $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*"
-                $random = New-Object System.Random
-                $pwd = -join (1..14 | ForEach-Object { $chars[$random.Next(0, $chars.Length)] })
-                Write-HostColor "  ★ 已自动生成高强度临时密码: $pwd" Cyan
-                Write-HostColor "  （初次登录后请在界面立即修改此临时密码）" Yellow
-            }
-        }
-
-        # 调用 Updater initialize
-        if (Test-Path $updaterExe) {
-            $initProcess = Start-Process -FilePath $updaterExe `
-                -ArgumentList "initialize", "--data-root", "`"$DataRoot`"", "--user", "$AdminUser", "--display-name", "`"$AdminDisplayName`"", "--password-stdin" `
-                -PassThru -NoNewWindow -RedirectStandardInput ([System.IO.Path]::GetTempFileName())
-            # 通过管道或标准输入传递密码
-            $initProcess = [System.Diagnostics.Process]::Start([System.Diagnostics.ProcessStartInfo]@{
-                FileName = $updaterExe
-                Arguments = "initialize --data-root `"$DataRoot`" --user `"$AdminUser`" --display-name `"$AdminDisplayName`" --password-stdin"
-                UseShellExecute = $false
-                RedirectStandardInput = $true
-                RedirectStandardOutput = $true
-                RedirectStandardError = $true
-            })
-            $initProcess.StandardInput.WriteLine($pwd)
-            $initProcess.StandardInput.Close()
-            $initProcess.WaitForExit(60000)
-
-            if ($initProcess.ExitCode -eq 0) {
-                Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
-            } else {
-                $err = $initProcess.StandardError.ReadToEnd()
-                throw "Updater initialize 失败: $err"
-            }
-        } else {
-            Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
-        }
     }
 
     # 步骤 6: 注册 Windows Service 与故障恢复
@@ -310,8 +362,9 @@ try {
         Start-Sleep -Seconds 1
     }
 
-    Write-Host "  注册 Windows 服务: $serviceName..."
-    & sc.exe create "$serviceName" binPath= "`"$serverExe`"" start= auto | Out-Null
+    Write-Host "  注册 Windows 服务: $serviceName (服务端口: $Port)..."
+    $binPath = "`"$serverExe`" --urls http://0.0.0.0:$Port"
+    New-Service -Name $serviceName -DisplayName $serviceName -BinaryPathName $binPath -StartupType Automatic | Out-Null
     & sc.exe failure "$serviceName" reset= 86400 actions= restart/5000/restart/10000/restart/60000 | Out-Null
 
     Write-Host "  启动服务..."
@@ -344,7 +397,7 @@ try {
     Write-Host "正在等待后台服务完成自检与就绪验证..." -NoNewline
     $healthUrl = "http://127.0.0.1:$Port/health/service-ready"
     $ready = $false
-    for ($i = 0; $i -lt 15; $i++) {
+    for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 1
         Write-Host "." -NoNewline
         try {

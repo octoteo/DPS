@@ -75,7 +75,10 @@ function Write-Warn {
 }
 
 function Test-PlatformWindows {
-    return ($PSVersionTable.Platform -eq 'Win32NT') -or ($PSVersionTable.ContainsKey('Platform') -eq $false)
+    if ($PSVersionTable.ContainsKey('Platform')) {
+        return ($PSVersionTable['Platform'] -eq 'Win32NT')
+    }
+    return [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
 }
 
 if (-not (Test-PlatformWindows)) {
