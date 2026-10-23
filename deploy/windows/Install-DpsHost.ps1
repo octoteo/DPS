@@ -340,6 +340,13 @@ try {
             } else {
                 throw "Updater initialize 失败，退出码: $LASTEXITCODE"
             }
+
+            # 若存在主数据同步脚本，自动将已验证的核心主数据注入初始化库
+            $syncScript = Join-Path $scriptDir "Sync-MasterData.ps1"
+            if (Test-Path $syncScript) {
+                Write-Host "  正在将已验证的生产主数据注入数据库..."
+                & $syncScript -DataRoot $DataRoot
+            }
         } else {
             Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
         }
