@@ -28,7 +28,14 @@ if '%errorlevel%' NEQ '0' (
 
     echo [信息] 管理员提权成功，正在启动自动化卸载脚本...
     echo.
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Uninstall-DpsHost.ps1"
+    if exist ".\Uninstall-DpsHost.ps1" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Uninstall-DpsHost.ps1"
+    ) else if exist ".\deploy\windows\Uninstall-DpsHost.ps1" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\deploy\windows\Uninstall-DpsHost.ps1"
+    ) else (
+        echo [错误] 未找到 Uninstall-DpsHost.ps1 卸载脚本！
+        pause
+    )
 
     echo.
     echo ============================================================

@@ -28,7 +28,14 @@ if '%errorlevel%' NEQ '0' (
 
     echo [信息] 管理员提权成功，正在启动自动化部署脚本...
     echo.
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Install-DpsHost.ps1"
+    if exist ".\Install-DpsHost.ps1" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Install-DpsHost.ps1"
+    ) else if exist ".\deploy\windows\Install-DpsHost.ps1" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\deploy\windows\Install-DpsHost.ps1"
+    ) else (
+        echo [错误] 未找到 Install-DpsHost.ps1 部署脚本！
+        pause
+    )
 
     echo.
     echo ============================================================

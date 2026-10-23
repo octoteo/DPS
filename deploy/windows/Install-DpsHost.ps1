@@ -298,6 +298,17 @@ try {
         }
     }
 
+    # 若发布包内自带预置受信任证书模板 (如 EdgeLink 仿真证书)，自动部署至 trusted 存储
+    $pkgPkiTrusted = Join-Path $currentInstallDir "pki\trusted\certs"
+    if (-not (Test-Path $pkgPkiTrusted)) {
+        $pkgPkiTrusted = Join-Path $scriptDir "..\..\pki\trusted\certs"
+    }
+    if (Test-Path $pkgPkiTrusted) {
+        $destTrusted = Join-Path $pkiRoot "trusted\certs"
+        Copy-Item -Path "$pkgPkiTrusted\*" -Destination $destTrusted -Force -ErrorAction SilentlyContinue
+        Write-Host "  已导入发布包预置的受信任设备证书"
+    }
+
     $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
     $productionDb = Join-Path $DataRoot "production.db"
     $identityDb = Join-Path $DataRoot "identity.db"
@@ -354,9 +365,17 @@ try {
                 throw "Updater initialize 失败，退出码: $LASTEXITCODE"
             }
 
-            # 若存在主数据同步脚本，自动将已验证的核心主数据注入初始化库
+            # 优先从安装包内直接装载已验证的核心生产主数据模板
+            $pkgDataDb = Join-Path $currentInstallDir "data\production.db"
+            if (-not (Test-Path $pkgDataDb)) {
+                $pkgDataDb = Join-Path $scriptDir "..\..\data\production.db"
+            }
             $syncScript = Join-Path $scriptDir "Sync-MasterData.ps1"
-            if (Test-Path $syncScript) {
+            if (Test-Path $pkgDataDb) {
+                Write-Host "  正在部署发布包内嵌的已验证生产主数据库..."
+                Copy-Item -Path $pkgDataDb -Destination $productionDb -Force
+                Write-HostColor "  ✓ 已验证的核心业务主数据已装载到位！" Green
+            } elseif (Test-Path $syncScript) {
                 Write-Host "  正在将已验证的生产主数据注入数据库..."
                 & $syncScript -DataRoot $DataRoot
             }
