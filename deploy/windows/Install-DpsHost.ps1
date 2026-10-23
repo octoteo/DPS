@@ -382,12 +382,24 @@ try {
         $wshShell = New-Object -ComObject WScript.Shell
         $shortcut = $wshShell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath = $kioskExe
-        $shortcut.Arguments = "--url http://127.0.0.1:$Port/ --edge-kiosk-type fullscreen"
+        $shortcut.Arguments = "--url http://127.0.0.1:$Port/"
         $shortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
         $shortcut.Description = "Domec DPS 工控触控全屏启动器"
         $shortcut.Save()
 
-        Write-HostColor "  ✓ 已在公共开机启动项中注册 Kiosk 全屏守护快捷方式: $shortcutPath" Green
+        # 同时在公共桌面创建快捷方式，方便操作员随时手动重新打开全屏 HMI
+        $commonDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
+        if (Test-Path $commonDesktop) {
+            $desktopShortcutPath = Join-Path $commonDesktop "Domec DPS 触控屏.lnk"
+            $desktopShortcut = $wshShell.CreateShortcut($desktopShortcutPath)
+            $desktopShortcut.TargetPath = $kioskExe
+            $desktopShortcut.Arguments = "--url http://127.0.0.1:$Port/"
+            $desktopShortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
+            $desktopShortcut.Description = "Domec DPS 工控触控全屏启动器"
+            $desktopShortcut.Save()
+        }
+
+        Write-HostColor "  ✓ 已在公共开机启动项与桌面注册 Kiosk 全屏快捷方式: $shortcutPath" Green
     } else {
         Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
     }
