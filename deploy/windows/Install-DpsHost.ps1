@@ -418,9 +418,15 @@ try {
             $desktopShortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
             $desktopShortcut.Description = "Domec DPS 工控触控全屏启动器"
             $desktopShortcut.Save()
+
+            # 复制一键退出触控全屏辅助脚本至桌面
+            $exitScriptSrc = Join-Path $scriptDir "退出触控全屏.bat"
+            if (Test-Path $exitScriptSrc) {
+                Copy-Item -Path $exitScriptSrc -Destination (Join-Path $dDir "退出触控全屏.bat") -Force
+            }
         }
 
-        Write-HostColor "  ✓ 已在开机启动项与操作员桌面注册 Kiosk 全屏快捷方式: $shortcutPath" Green
+        Write-HostColor "  ✓ 已在开机启动项与操作员桌面注册 Kiosk 全屏与退出快捷方式: $shortcutPath" Green
     } else {
         Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
     }
