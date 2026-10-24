@@ -53,9 +53,10 @@ if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
 # 3. 准备输出目录
 Write-Host "3. 正在组装离线发布包目录结构..."
 if (Test-Path $OutputDir) {
-    Remove-Item -Path $OutputDir -Recurse -Force
+    Get-ChildItem -Path $OutputDir -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+} else {
+    New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 }
-New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
 $serverDst = Join-Path $OutputDir "server"
 $toolsDst = Join-Path $OutputDir "tools"

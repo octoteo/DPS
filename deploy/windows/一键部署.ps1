@@ -36,12 +36,13 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
             }
         }
     }
-    Start-Process -FilePath "powershell.exe" -ArgumentList $argList -Verb RunAs
+    $workDir = Split-Path -Parent $PSCommandPath
+    Start-Process -FilePath "powershell.exe" -ArgumentList $argList -WorkingDirectory $workDir -Verb RunAs
     exit
 }
 
 # 2. 定位部署核心脚本 Install-DpsHost.ps1
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Definition }
 $installScript = Join-Path $scriptDir "deploy\windows\Install-DpsHost.ps1"
 if (-not (Test-Path $installScript)) {
     $installScript = Join-Path $scriptDir "Install-DpsHost.ps1"
@@ -70,7 +71,14 @@ if ($AdminPassword) { $splat['AdminPassword'] = $AdminPassword }
 if ($SkipKioskAutoStart) { $splat['SkipKioskAutoStart'] = $true }
 if ($NoLaunchBrowser) { $splat['NoLaunchBrowser'] = $true }
 
-& $installScript @splat
+try {
+    & $installScript @splat
+} catch {
+    Write-Host ""
+    Write-Host "【部署异常中断】$($_.Exception.Message)" -ForegroundColor Red
+    Read-Host "按回车键退出..."
+    exit 1
+}
 
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     Write-Host ""
@@ -78,3 +86,9 @@ if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     Read-Host "按回车键退出..."
     exit $LASTEXITCODE
 }
+
+Write-Host ""
+Write-Host "============================================================" -ForegroundColor Green
+Write-Host "部署脚本执行圆满结束，请按回车键退出窗口..." -ForegroundColor Green
+Write-Host "============================================================" -ForegroundColor Green
+Read-Host
