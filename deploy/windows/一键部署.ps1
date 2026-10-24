@@ -71,6 +71,23 @@ if ($AdminPassword) { $splat['AdminPassword'] = $AdminPassword }
 if ($SkipKioskAutoStart) { $splat['SkipKioskAutoStart'] = $true }
 if ($NoLaunchBrowser) { $splat['NoLaunchBrowser'] = $true }
 
+# 探测并显式指定发布包根目录 (避免跨两级目录时找不到 server/tools)
+$packageSource = $scriptDir
+if (-not ((Test-Path (Join-Path $packageSource "server")) -and (Test-Path (Join-Path $packageSource "tools\updater")))) {
+    $parent = Split-Path -Parent $scriptDir
+    if ((Test-Path (Join-Path $parent "server")) -and (Test-Path (Join-Path $parent "tools\updater"))) {
+        $packageSource = $parent
+    } else {
+        $grandParent = if ($parent) { Split-Path -Parent $parent } else { $null }
+        if ($grandParent -and (Test-Path (Join-Path $grandParent "server")) -and (Test-Path (Join-Path $grandParent "tools\updater"))) {
+            $packageSource = $grandParent
+        }
+    }
+}
+if ((Test-Path (Join-Path $packageSource "server")) -and (Test-Path (Join-Path $packageSource "tools\updater"))) {
+    $splat['PackageSource'] = $packageSource
+}
+
 try {
     & $installScript @splat
 } catch {

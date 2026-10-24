@@ -87,16 +87,29 @@ function Resolve-PackageSourcePath {
     param([string]$SpecifiedPath, [string]$ScriptDirectory)
 
     if ($SpecifiedPath -and (Test-Path -LiteralPath $SpecifiedPath)) {
-        return (Resolve-Path -LiteralPath $SpecifiedPath).Path
+        $spec = (Resolve-Path -LiteralPath $SpecifiedPath).Path
+        if ((Test-Path (Join-Path $spec "server")) -and (Test-Path (Join-Path $spec "tools\updater"))) {
+            return $spec
+        }
+        $specParent = Split-Path -Parent $spec
+        if ($specParent -and (Test-Path (Join-Path $specParent "server")) -and (Test-Path (Join-Path $specParent "tools\updater"))) {
+            return $specParent
+        }
+        return $spec
     }
 
-    # 尝试候选项：脚本所在目录、上级目录、上两级目录
-    $candidates = @(
-        $ScriptDirectory,
-        (Split-Path -Parent $ScriptDirectory),
-        (Join-Path (Split-Path -Parent (Split-Path -Parent $ScriptDirectory)) "artifacts\release"),
-        (Join-Path (Split-Path -Parent (Split-Path -Parent $ScriptDirectory)) "backend\src")
-    )
+    # 递归向上探测候选目录（当前目录、上级、上两级、上三级，确保解压后多级结构均能命中）
+    $p = $ScriptDirectory
+    $candidates = @($p)
+    for ($i = 0; $i -lt 4; $i++) {
+        if (-not $p) { break }
+        $p = Split-Path -Parent $p
+        if ($p) {
+            $candidates += $p
+            $candidates += (Join-Path $p "artifacts\release")
+            $candidates += (Join-Path $p "DPS-2.7.0-offline")
+        }
+    }
 
     foreach ($candidate in $candidates) {
         if (-not $candidate -or -not (Test-Path -LiteralPath $candidate)) { continue }
@@ -130,7 +143,7 @@ try {
     Write-Host "目标数据目录: $DataRoot"
     Write-Host "目标服务端口: $Port"
 
-    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 
     # 步骤 1: 环境与依赖预检
     Write-Step 1 "检测一体机系统环境与必要依赖"
@@ -169,6 +182,16 @@ try {
     } else {
         Write-HostColor "  ⚠ 提示: 未在默认路径发现 Microsoft Edge，前台触控 Kiosk 模式可能需要指定 DPS_EDGE_PATH" Yellow
     }
+
+    # 若系统已存在运行中的旧版服务，先行平滑停止以释放端口及程序文件锁
+    $existingService = Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue
+    if ($existingService -and $existingService.Status -eq 'Running') {
+        Write-Host "  检测到已存在运行中的 Domec DPS Server 服务，正在先行平滑停止以释放端口与文件锁..."
+        Stop-Service -Name "Domec DPS Server" -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+    Get-Process -Name "Domec.DPS.Server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
     # 检测端口是否可用与实际 Socket 绑定权限 (避免 Hyper-V 排除端口段冲突)
     $portUsable = $false
