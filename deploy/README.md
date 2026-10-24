@@ -74,27 +74,53 @@ pwsh -NoProfile -File .\scripts\Verify-Release.ps1 `
 
 代码签名步骤见 [Authenticode Runbook](windows/code-signing-runbook.md)。目标机可先执行 `Domec.DPS.Updater verify-upgrade-package`，它校验外置 Trust Anchor、signed Manifest、完整 Hash inventory、ProductId、来源/目标 ReleaseId 兼容性、ContractVersion、Server/HMI ReleaseId 和 PE Authenticode；该命令只验证，不安装。`SEC-RISK-001` 允许的 LAN HTTP 偏离必须持续披露，默认配置不得开放未知 Host。
 
-## 一体机一键智能部署（推荐现场实施）
+## 一体机一键智能部署与离线交付（推荐现场实施）
 
-为降低现场手工执行多道指令的出错风险，发布包提供全自动一键部署套件：
+为降低现场手工执行多道指令的出错风险，DPS 提供全自动一键部署套件与 100% 自包含离线安装包，支持工业一体机在纯无网（隔离内网/断开外网）环境下开箱即用。
 
-### 1. 一键部署流程
-1. 将离线安装包（含 `server/`、`tools/`、`deploy/`）接入工控一体机；
-2. 右键管理员运行 `deploy/windows/一键部署.bat`（或在 PowerShell 中执行 `deploy/windows/Install-DpsHost.ps1`）；
-3. 脚本自动完成：
-   - 系统环境预检（.NET 10 Runtime、Edge、端口冲突）；
-   - DataRoot 创建与严格 Windows ACL 权限加固；
-   - 程序解压与释放至 `C:\Program Files\Domec\DPS\current`；
-   - 数据库架构初始化与初始安全管理员凭据引导；
-   - 注册 Windows Service `Domec DPS Server` 并配置故障自愈守护策略；
-   - 配置公共启动项中 `Domec.DPS.KioskLauncher` 触控全屏守护快捷方式；
-   - 轮询后台 `/health/service-ready`，就绪后输出绿色报告并自动打开全屏 HMI。
+### 1. 离线安装包自动化构建（工程端）
 
-### 2. 一键卸载与重置
-现场若需干净重置环境，右键管理员运行 `deploy/windows/一键卸载.bat`（或执行 `Uninstall-DpsHost.ps1`）：
-- 自动停止并注销 Windows 后台服务与守护进程；
-- 移除开机自启动快捷方式；
-- 自动安全归档现有数据库备份后清理程序目录。
+在集成工程环境中，可通过自动化脚本一键构建包含已验证生产主数据的纯净离线安装包：
+
+```powershell
+pwsh -NoProfile -File .\eng\build-offline-package.ps1 -ReleaseId '2.7.0'
+```
+
+构建过程自动完成：
+- Release 模式编译 C# 后台核心与运维工具；
+- 纯本地 Vite 构建生产前端 HMI（0 外部 CDN 依赖）；
+- 抽取清洗已验证的生产主数据（物料23、托盘20、工位20、标定22、配方13、设备台账6），物理清空运行流水并执行 SQLite `VACUUM` 紧凑净化；
+- 预置 EdgeLink 仿真证书模板与 PKI 信任链；
+- 打包并生成 SHA256 校验清单（输出至 `artifacts/release/DPS-<ReleaseId>-offline.zip`）。
+
+### 2. 一体机部署与运维脚本套件
+
+发布包根目录下提供原生 PowerShell 脚本及传统批处理入口：
+
+| 脚本文件 | 适用场景 | 说明 |
+|---|---|---|
+| `一键部署.ps1` / `.bat` | 初次安装 / 覆盖更新 | 内置 UAC 智能提权并锁定工作目录，自动处理旧服务与端口冲突，一键完成全系统安装与开机守护 |
+| `一键卸载.ps1` / `.bat` | 环境清理 / 重新初始化 | 平滑停止并注销 Windows 服务与守护进程，移除启动快捷方式，**自动安全归档现有数据库备份**后清理程序目录 |
+| `退出触控全屏.ps1` | 现场维护 / 桌面调试 | 仅安全退出 Edge Kiosk 触控全屏与守护进程，**保持后台核心服务持续运行**，便于操作员调出系统桌面 |
+
+### 3. 一键部署流程（一体机现场）
+
+1. 将 `DPS-<ReleaseId>-offline.zip` 解压至工控一体机任意目录（如 `D:\DPS-Release\`）；
+2. 右键单击 `一键部署.ps1` 选择 **“使用 PowerShell 运行”**（或右键管理员运行 `一键部署.bat`）；
+3. 脚本自动执行以下 7 个步骤：
+   - **步骤 1/7**：检测一体机系统环境（.NET 10 Runtime、Edge），平滑停止可能冲突的旧服务以释放 5180 端口；
+   - **步骤 2/7**：多级向上回溯并定位发布包根目录，验证 `server/` 与 `tools/` 完整性；
+   - **步骤 3/7**：创建数据目录 `%ProgramData%\Domec\DPS` 并应用严格的 Windows ACL 权限加固；
+   - **步骤 4/7**：解压并释放程序文件至不可变目录 `C:\Program Files\Domec\DPS\current`；
+   - **步骤 5/7**：装载纯净生产主数据并初始化 SQLite 双库与安全管理员凭据；
+   - **步骤 6/7**：注册 Windows Service `Domec DPS Server`，配置崩溃后自动恢复策略，并在公共启动项注册 `Domec.DPS.KioskLauncher` 触控全屏守护；
+   - **步骤 7/7**：受控启动后台服务，轮询 `/health/service-ready`，就绪后输出绿色健康报告并自动调出 Edge Kiosk 全屏 HMI。
+
+### 4. 纯离线无网环境保障
+
+- **零外部请求**：前端资源完全本地打包，所有字体、图表与运行时均来自本地 ASP.NET Core 同源服务，绝不发起公网 CDN 请求；
+- **全要素自包含**：离线包内集成所需的主数据数据库、PKI 证书模板及 Windows 守护工具；
+- **独立闭环验证**：工控机完全脱离外网连接时，安装耗时通常 < 15 秒，一次性达到健康就绪状态。
 
 ## 受控离线升级与回滚
 
