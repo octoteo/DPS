@@ -8,7 +8,8 @@ export interface StationViewModel {
   area: 'A' | 'B'
   palletPresent: boolean
   palletCode: string
-  status: PalletStationState | 'Offline'
+  status: PalletStationState
+  blockedReason?: string | null
   currentLayer: number
   totalLayers: number
   currentBox: number
@@ -17,7 +18,6 @@ export interface StationViewModel {
   redLight: boolean
   buzzer: boolean
   buttonLight: boolean
-  isOffline: boolean
 }
 
 const props = withDefaults(
@@ -38,7 +38,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   'confirm-station': [stationId: string]
   'clear-station': [stationId: string]
-  'toggle-offline': [payload: { stationId: string; isOffline: boolean }]
 }>()
 
 // 视图筛选：当前工区 vs 全部 20 工位
@@ -57,6 +56,7 @@ const stations = ref<StationViewModel[]>(
       palletPresent: false,
       palletCode: '',
       status: 'Empty',
+      blockedReason: null,
       currentLayer: 0,
       totalLayers: 0,
       currentBox: 0,
@@ -65,7 +65,6 @@ const stations = ref<StationViewModel[]>(
       redLight: false,
       buzzer: false,
       buttonLight: false,
-      isOffline: false,
     }
   }),
 )
@@ -80,7 +79,7 @@ watch(
       )
       if (target) {
         target.status = ps.state
-        target.isOffline = ps.state === 'Blocked'
+        target.blockedReason = ps.blockedReason ?? null
         if (ps.currentCycle) {
           target.palletCode = ps.currentCycle.palletCycleId
           target.palletPresent = true
@@ -118,15 +117,6 @@ function requestClear(station: StationViewModel): void {
 function confirmClear(): void {
   if (!clearingStation.value) return
   const id = clearingStation.value.stationId
-  clearingStation.value.currentLayer = 0
-  clearingStation.value.currentBox = 0
-  clearingStation.value.totalLayers = 0
-  clearingStation.value.totalBoxes = 0
-  clearingStation.value.palletCode = ''
-  clearingStation.value.palletPresent = false
-  clearingStation.value.status = 'Empty'
-  clearingStation.value.greenLight = false
-  clearingStation.value.redLight = false
   emit('clear-station', id)
   clearingStation.value = null
 }
@@ -135,18 +125,12 @@ function cancelClear(): void {
   clearingStation.value = null
 }
 
-function toggleOffline(station: StationViewModel): void {
-  station.isOffline = !station.isOffline
-  station.status = station.isOffline ? 'Offline' : station.currentBox > 0 ? 'Active' : 'Empty'
-  emit('toggle-offline', { stationId: station.stationId, isOffline: station.isOffline })
-}
-
 function handleConfirmSignal(station: StationViewModel): void {
   station.buttonLight = false
   emit('confirm-station', station.stationId)
 }
 
-function statusChinese(status: string): string {
+function statusChinese(status: PalletStationState): string {
   switch (status) {
     case 'Empty':
       return '待上空托'
@@ -160,8 +144,6 @@ function statusChinese(status: string): string {
       return '对账核对中'
     case 'Blocked':
       return '工位受阻'
-    case 'Offline':
-      return '已安全离线'
     default:
       return '状态就绪'
   }
@@ -205,9 +187,10 @@ function statusChinese(status: string): string {
           :key="st.stationId"
           class="station-card"
           :class="{
-            'station-card--offline': st.isOffline,
             'station-card--full': st.status === 'Full',
             'station-card--active': st.status === 'Active',
+            'station-card--clearing': st.status === 'Clearing',
+            'station-card--blocked': st.status === 'Blocked',
           }"
         >
           <!-- 工位头部 -->
@@ -266,35 +249,34 @@ function statusChinese(status: string): string {
             </div>
           </div>
 
-          <!-- 人工维护操作按键 (高度严格保持阶梯一致，无变形) -->
+          <!-- 受阻原因提示（如有） -->
+          <div v-if="st.status === 'Blocked'" class="st-blocked-tip">
+            <span class="tip-icon" aria-hidden="true">⚠</span>
+            <span class="tip-text">{{ st.blockedReason || '工区安全闭锁已触发，机械手避让暂停' }}</span>
+          </div>
+
+          <!-- 人工维护操作按键 (严格 30px 致密标尺，双列自适应) -->
           <div class="st-actions-row">
             <button
               type="button"
               class="st-action-btn st-action-btn--confirm"
-              :disabled="disabled"
-              title="模拟按下现场工位确认按钮（置位确认信号）"
+              :class="{ 'st-action-btn--highlight': st.status === 'Clearing' }"
+              :disabled="disabled || st.status === 'Blocked'"
+              :title="
+                st.status === 'Clearing' ? '确认现场满垛已叉离且空托已就位' : '模拟按下现场工位确认按钮'
+              "
               @click="handleConfirmSignal(st)"
             >
-              人工确认
+              {{ st.status === 'Clearing' ? '确认托盘就位' : '人工确认' }}
             </button>
             <button
               type="button"
               class="st-action-btn st-action-btn--clear"
-              :disabled="disabled"
+              :disabled="disabled || st.status === 'Blocked'"
               title="人工清空该工位垛位计数，弹出二次确认框"
               @click="requestClear(st)"
             >
               人工清托
-            </button>
-            <button
-              type="button"
-              class="st-action-btn st-action-btn--offline"
-              :class="{ 'st-action-btn--is-offline': st.isOffline }"
-              :disabled="disabled"
-              title="切换工位安全离线/恢复在线状态"
-              @click="toggleOffline(st)"
-            >
-              {{ st.isOffline ? '恢复在线' : '申请离线' }}
             </button>
           </div>
         </div>
@@ -319,8 +301,8 @@ function statusChinese(status: string): string {
             您即将对工位 <b class="mono highlight">{{ clearingStation.stationId }}</b> 执行人工清托指令！
           </p>
           <p class="clear-consequence">
-            此操作将立刻清空该工位的当前层数与箱数计数，并将状态重置为<b>“待上空托”</b>。
-            请确认现场叉车已安全移走满托盘，且安全光栅已复位！
+            此操作将向系统下发换托请求，将工位切换为<b>“清托中”</b>状态并通知叉车离场换盘。
+            请确认现场安全光栅已复位！
           </p>
         </div>
         <footer class="clear-modal-foot">
@@ -441,9 +423,13 @@ function statusChinese(status: string): string {
   border-left: 4px solid var(--dps-success);
 }
 
-.station-card--offline {
-  border-left: 4px solid var(--dps-muted);
-  opacity: 0.7;
+.station-card--clearing {
+  border-left: 4px solid var(--dps-warning);
+}
+
+.station-card--blocked {
+  border-left: 4px solid var(--dps-danger);
+  opacity: 0.85;
 }
 
 .station-card-head {
@@ -489,10 +475,14 @@ function statusChinese(status: string): string {
   color: var(--dps-success);
 }
 
-.st-status-badge--offline {
-  background: var(--dps-surface-3);
-  color: var(--dps-muted);
-  border: 1px solid var(--dps-border);
+.st-status-badge--clearing {
+  background: color-mix(in srgb, var(--dps-warning) 14%, var(--dps-surface));
+  color: var(--dps-warning);
+}
+
+.st-status-badge--blocked {
+  background: color-mix(in srgb, var(--dps-danger) 14%, var(--dps-surface));
+  color: var(--dps-danger);
 }
 
 .st-indicators-row {
@@ -592,17 +582,39 @@ function statusChinese(status: string): string {
   background: var(--dps-success);
 }
 
-/* 按钮行（对齐致密标尺 30px 高度） */
+.st-blocked-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dps-danger);
+  background: color-mix(in srgb, var(--dps-danger) 10%, var(--dps-surface));
+  padding: 4px 8px;
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.tip-icon {
+  font-weight: bold;
+}
+
+.tip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 按钮行（对齐致密标尺 30px 高度，双列均分） */
 .st-actions-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
   margin-top: 2px;
 }
 
 .st-action-btn {
   height: 30px;
-  padding: 0 4px;
+  padding: 0 6px;
   font-size: 11px;
   font-weight: 650;
   border: 1px solid var(--dps-border-strong);
@@ -627,15 +639,16 @@ function statusChinese(status: string): string {
   background: color-mix(in srgb, var(--dps-primary) 12%, var(--dps-surface));
 }
 
+.st-action-btn--highlight {
+  background: color-mix(in srgb, var(--dps-warning) 16%, var(--dps-surface));
+  border-color: var(--dps-warning);
+  color: var(--dps-warning);
+  font-weight: 750;
+}
+
 .st-action-btn--clear:hover:not(:disabled) {
   background: color-mix(in srgb, var(--dps-danger) 12%, var(--dps-surface));
   color: var(--dps-danger);
-}
-
-.st-action-btn--is-offline {
-  background: var(--dps-surface-3);
-  color: var(--dps-muted);
-  border-color: var(--dps-border);
 }
 
 /* 二次确认弹窗 */
