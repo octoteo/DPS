@@ -20,8 +20,9 @@ public sealed class BoxFlowInspectionTests
         Assert.Equal("BOX-0001", flow.Id);
         Assert.Equal(BoxFlowStage.Identified, flow.Stage);
         Assert.Equal(5, flow.QrReqSeq);
-        Assert.Equal(Snapshot.ContentHash, flow.Recipe.ContentHash);
-        Assert.Equal(Snapshot.NominalPackedUnitWeightKg, flow.Recipe.NominalPackedUnitWeightKg);
+        Assert.NotNull(flow.Recipe);
+        Assert.Equal(Snapshot.ContentHash, flow.Recipe!.ContentHash);
+        Assert.Equal(Snapshot.NominalPackedUnitWeightKg, flow.Recipe!.NominalPackedUnitWeightKg);
 
         var blank = Assert.Throws<DomainRuleException>(
             () => BoxFlow.Create("   ", null, Snapshot, 5, Now));
@@ -36,7 +37,7 @@ public sealed class BoxFlowInspectionTests
         // 判定后（Weighed）再收到称重到位请求必须拒绝。
         flow.BeginWeighing(7, Now.AddMinutes(1));
         flow.ApplyWeightResult(
-            WeightJudgment.Evaluate(flow.Recipe.NominalPackedUnitWeightKg, Policy(5), Evidence(10.2m)),
+            WeightJudgment.Evaluate(flow.Recipe!.NominalPackedUnitWeightKg, Policy(5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
             "WeightPolicy-V1", Now.AddMinutes(2));
         flow.CompleteFromEvidence(WeightVerdict.Continue, 3, Now.AddMinutes(3));

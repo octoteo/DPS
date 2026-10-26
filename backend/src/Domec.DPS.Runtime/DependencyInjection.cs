@@ -188,6 +188,8 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, DeviceAcknowledgePlcDialogCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceSetAxisEnableCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceResetFlowCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, LabelBindMaterialCommandExecutor>();
+        services.TryAddSingleton<Domec.DPS.Communication.Abstractions.Mes.IMesIntegrationClient, Domec.DPS.Runtime.Mes.MesIntegrationClient>();
         return services;
     }
 }

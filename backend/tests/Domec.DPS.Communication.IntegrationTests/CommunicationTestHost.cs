@@ -79,7 +79,7 @@ internal sealed class CommunicationTestHost : IAsyncDisposable
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
 
-        // 诊断开关：DPS_COMM_TEST_LOG 指向日志文件时输出通信层日志（排查集成测试失败用）。
+        // 诊断开关：输出通信层日志（排查集成测试失败用）。
         var diagnosticLogPath = Environment.GetEnvironmentVariable("DPS_COMM_TEST_LOG");
         if (!string.IsNullOrEmpty(diagnosticLogPath))
         {
@@ -341,6 +341,11 @@ internal static class CommunicationTestKit
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.Coil, coil++, "Bool");
             }
+            else if (p.Type == typeof(double))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Float64");
+                reg += 4;
+            }
             else if (p.Type == typeof(float))
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Float32");
@@ -349,6 +354,11 @@ internal static class CommunicationTestKit
             else if (p.Type == typeof(short))
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg++, "Int16");
+            }
+            else if (p.Type == typeof(string))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "String");
+                reg += 20;
             }
             else
             {
@@ -512,13 +522,36 @@ internal static class CommunicationTestKit
     ];
 
     /// <summary>Conveyor 点位集的 Custom TCP（Echo 剧本）初值：写入后由模拟器内存字典承接（write→read 语义）。</summary>
-    public static IReadOnlyDictionary<string, System.Text.Json.JsonElement> ConveyorCustomTcpInitialValues() =>
-        new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal)
+    public static IReadOnlyDictionary<string, System.Text.Json.JsonElement> ConveyorCustomTcpInitialValues()
+    {
+        var values = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal)
         {
             ["Status.Running"] = System.Text.Json.JsonSerializer.SerializeToElement(false),
             ["Status.Fault"] = System.Text.Json.JsonSerializer.SerializeToElement(false),
             ["Speed"] = System.Text.Json.JsonSerializer.SerializeToElement(1.25),
         };
+        foreach (var p in ConveyorProfile.Descriptor.Points)
+        {
+            if (values.ContainsKey(p.Key)) continue;
+            if (p.Type == typeof(bool))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(false);
+            }
+            else if (p.Type == typeof(double))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+            }
+            else if (p.Type == typeof(int))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(0);
+            }
+            else if (p.Type == typeof(string))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(string.Empty);
+            }
+        }
+        return values;
+    }
 
     /// <summary>等待条件成立（超时抛 TimeoutException）。</summary>
     public static async Task WaitForAsync(

@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Production;
+using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Runtime.Commands;
@@ -46,11 +47,23 @@ internal static class ProductionEndpoints
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
+        boxFlows.MapGet("/in-flight", ReadInFlightLabelsAsync)
+            .Produces<InFlightLabelsResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
         boxFlows.MapGet("/{barcode}", ReadBoxFlowAsync)
             .Produces<BoxFlowResponse>()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        var labels = endpoints.MapGroup("/api/v1/labels")
+            .WithTags("Labels")
+            .RequireAuthorization(Permissions.InspectionRead);
+        labels.MapGet("/in-flight", ReadInFlightLabelsAsync)
+            .Produces<InFlightLabelsResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
 
         var recoveryCases = endpoints.MapGroup("/api/v1/recovery-cases")
             .WithTags("Recovery")
@@ -248,6 +261,32 @@ internal static class ProductionEndpoints
         var flow = await repository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
         return flow is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.BoxFlow(flow));
     }
+
+    private static async Task<IResult> ReadInFlightLabelsAsync(
+        IInspectionRepository repository,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        var flows = await repository.ReadInFlightBoxFlowsAsync(cancellationToken).ConfigureAwait(false);
+        var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
+        var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
+
+        var items = flows.Select(flow => new InFlightLabelSummary(
+            flow.Id,
+            flow.Recipe?.RecipeCode,
+            flow.Recipe?.RecipeCode,
+            flow.GrossWeightKg,
+            flow.NetWeightKg,
+            flow.WeightKg,
+            ProductionContractMapper.Parse<BoxFlowStage>(flow.Stage),
+            flow.MaterialBindingStatus,
+            flow.Route is null ? null : ProductionContractMapper.Parse<PalletRoute>(flow.Route),
+            flow.IdentifiedAt,
+            flow.UpdatedAt)).ToArray();
+
+        var pendingCount = items.Count(item => string.Equals(item.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase));
+        return Results.Ok(new InFlightLabelsResponse(items, items.Length, pendingCount, mesConnected));
+    }
 }
 
 internal static class ProductionContractMapper
@@ -397,8 +436,8 @@ internal static class ProductionContractMapper
     public static BoxFlowResponse BoxFlow(DomainProduction.BoxFlow flow) => new(
         flow.Id,
         flow.BatchId,
-        flow.Recipe.RecipeVersionId,
-        flow.Recipe.RecipeCode,
+        flow.Recipe?.RecipeVersionId ?? Guid.Empty,
+        flow.Recipe?.RecipeCode ?? string.Empty,
         Parse<BoxFlowStage>(flow.Stage),
         flow.Version,
         flow.QrReqSeq,
@@ -416,7 +455,7 @@ internal static class ProductionContractMapper
         flow.WeightFreshness.ToString(),
         flow.WeightStable,
         flow.WeightObservedAt,
-        flow.Recipe.NominalPackedUnitWeightKg,
+        flow.Recipe?.NominalPackedUnitWeightKg,
         flow.DeviationKg,
         flow.DeviationPercent,
         flow.Verdict is null ? null : Parse<WeightVerdict>(flow.Verdict),
@@ -426,8 +465,11 @@ internal static class ProductionContractMapper
         flow.BlockDetail,
         flow.IdentifiedAt,
         flow.UpdatedAt,
-        flow.EndedAt);
+        flow.EndedAt,
+        flow.GrossWeightKg,
+        flow.NetWeightKg,
+        flow.MaterialBindingStatus);
 
-    private static T Parse<T>(Enum value) where T : struct, Enum =>
+    internal static T Parse<T>(Enum value) where T : struct, Enum =>
         Enum.Parse<T>(value.ToString(), ignoreCase: false);
 }

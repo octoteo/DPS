@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 156
+// Schemas: 175
 
 export type paths = {
   '/api/v1/materials': {
@@ -441,7 +441,9 @@ export type paths = {
           gapMm?: number | string
           labelFace?: string
           targetBoxesPerLayer?: number | string
-          layerRuleKind?: string
+          allowFallback?: boolean
+          enforceOutwardLabels?: boolean
+          layerRuleKind?: components['schemas']['LayerRuleKind']
         }
         header?: never
         path?: never
@@ -1273,6 +1275,55 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/alarms/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['AlarmProjectionResponse'][]
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/commands/{commandType}': {
     parameters: {
       query?: never
@@ -1698,6 +1749,126 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/devices/{deviceId}/telemetry': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          deviceId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceTelemetryResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/devices/probe': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['DeviceConnectionProbeRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DeviceConnectionProbeResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/batches': {
     parameters: {
       query?: never
@@ -1989,6 +2160,55 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/box-flows/in-flight': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['InFlightLabelsResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/box-flows/{barcode}': {
     parameters: {
       query?: never
@@ -2032,6 +2252,55 @@ export type paths = {
         }
         /** @description Not Found */
         404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/labels/in-flight': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['InFlightLabelsResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
           headers: {
             [name: string]: unknown
           }
@@ -2315,6 +2584,171 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/calibration': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CalibrationSnapshotResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/calibration/stations/{stationId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          stationId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PalletStationCalibrationResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/calibration/pick-points/{area}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          area: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PickPointCalibrationResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -2327,19 +2761,20 @@ export type components = {
       severity: string
       code: string
       message: string
+      source: string
       /** Format: date-time */
       raisedAt: string
       acknowledged: boolean
       /** Format: int64 */
-      version: number
-      source: string
-      state?: string
+      version: number | string
+      /** @default Active */
+      state: string
       /** Format: date-time */
-      acknowledgedAt?: string | null
-      acknowledgedBy?: string | null
+      acknowledgedAt?: null | string
+      acknowledgedBy?: null | string
       /** Format: date-time */
-      resetAt?: string | null
-      resetBy?: string | null
+      resetAt?: null | string
+      resetBy?: null | string
     }
     AlarmResetPayload: {
       alarmId: string
@@ -2353,6 +2788,13 @@ export type components = {
       /** Format: int32 */
       boxCount: number | string
       placements: components['schemas']['BoxPlacementResponse'][]
+      displayName?: null | string
+      topologyFamily?: null | string
+      /** Format: double */
+      areaUtilizationRatio?: null | number | string
+      /** Format: double */
+      centerOfMassOffsetMm?: null | number | string
+      diagnostics?: null | string[]
       alternatePlacements?: null | components['schemas']['BoxPlacementResponse'][]
       /** Format: double */
       interlockingRatio?: null | number | string
@@ -2533,6 +2975,12 @@ export type components = {
       updatedAt: string
       /** Format: date-time */
       endedAt: null | string
+      /** Format: double */
+      grossWeightKg?: null | number | string
+      /** Format: double */
+      netWeightKg?: null | number | string
+      /** @default Bound */
+      materialBindingStatus: string
     }
     /** @enum {unknown} */
     BoxFlowStage:
@@ -2563,6 +3011,26 @@ export type components = {
     }
     /** @enum {unknown} */
     BoxRotation: 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+    CalibrationSavePayload: {
+      /** @enum {unknown} */
+      targetType: 'Station' | 'PickPoint'
+      targetId: string
+      /** Format: double */
+      x: number | string
+      /** Format: double */
+      y: number | string
+      /** Format: double */
+      z: number | string
+      /** Format: double */
+      r: number | string
+      notes?: null | string
+    }
+    CalibrationSnapshotResponse: {
+      stations: components['schemas']['PalletStationCalibrationResponse'][]
+      pickPoints: components['schemas']['PickPointCalibrationResponse'][]
+      /** Format: date-time */
+      timestamp: string
+    }
     CapabilityActivatePayload: {
       /** Format: uuid */
       profileId: string
@@ -2820,6 +3288,46 @@ export type components = {
       realtimeContractVersion: string
       siteConstraints: components['schemas']['DeploymentSettingConstraint'][]
     }
+    DeviceAcknowledgePlcDialogPayload: {
+      /** @default Upper */
+      area: string
+      /** @default true */
+      confirmed: boolean
+      reason?: null | string
+    }
+    DeviceCalibratePayload: {
+      /** @default Robot1 */
+      robotId: null | string
+      targetStationId?: null | string
+      /** Format: double */
+      taughtX?: null | number | string
+      /** Format: double */
+      taughtY?: null | number | string
+      /** Format: double */
+      taughtZ?: null | number | string
+      /** Format: double */
+      taughtR?: null | number | string
+      reason?: null | string
+    }
+    DeviceConnectionProbeRequest: {
+      protocol: string
+      host: string
+      /** Format: int32 */
+      port: number | string
+      endpointUrl?: null | string
+      /**
+       * Format: int32
+       * @default 3000
+       */
+      timeoutMs: number | string
+    }
+    DeviceConnectionProbeResponse: {
+      success: boolean
+      /** Format: int32 */
+      latencyMs: number | string
+      message: string
+      details?: null | string
+    }
     DeviceDiagnosticsResponse: {
       deviceId: string
       name: string
@@ -2858,6 +3366,15 @@ export type components = {
       /** Format: int64 */
       version: number | string
       disabledReason: null | string
+    }
+    DeviceHomePayload: {
+      /** @default Robot1 */
+      robotId: string
+      /**
+       * Format: double
+       * @default 850
+       */
+      safeHeightZ: number | string
     }
     DeviceLedgerActivatePayload: {
       deviceId: string
@@ -2907,6 +3424,44 @@ export type components = {
       enabled: boolean
       criticality: string
     }
+    DeviceManualPositionPayload: {
+      /** @default Robot1 */
+      robotId: string
+      /**
+       * Format: double
+       * @default 0
+       */
+      targetX: number | string
+      /**
+       * Format: double
+       * @default 0
+       */
+      targetY: number | string
+      /**
+       * Format: double
+       * @default 0
+       */
+      targetZ: number | string
+      /**
+       * Format: double
+       * @default 0
+       */
+      targetR: number | string
+      /**
+       * Format: double
+       * @default 20
+       */
+      speedPercent: number | string
+    }
+    DeviceParkPayload: {
+      /** @default Robot1 */
+      robotId: string
+      /**
+       * Format: double
+       * @default 850
+       */
+      safeHeightZ: number | string
+    }
     DeviceProfilesResponse: {
       templates: components['schemas']['DeviceProfileTemplate'][]
     }
@@ -2917,6 +3472,81 @@ export type components = {
       defaultConnectionJson: string
       defaultBindingJson: string
       defaultTimingJson: null | string
+    }
+    DeviceSetSuctionPayload: {
+      /** @default Robot1 */
+      robotId: string
+      /**
+       * Format: int32
+       * @default 1
+       */
+      suctionCups: number | string
+      /** @default Vacuum */
+      action: string
+    }
+    DeviceStartJogPayload: {
+      /** @default Robot1 */
+      robotId: string
+      /** @default X1 */
+      axis: string
+      /** @default Positive */
+      direction: string
+      /** @default false */
+      isStepJog: boolean
+      /**
+       * Format: double
+       * @default 0
+       */
+      stepDistanceMm: number | string
+      /**
+       * Format: double
+       * @default 10
+       */
+      speedPercent: number | string
+    }
+    DeviceStopJogPayload: {
+      robotId?: null | string
+      axis?: null | string
+    }
+    DeviceSuctionCupStatus: {
+      /** Format: int32 */
+      cupIndex: number | string
+      suctionActive: boolean
+      breakActive: boolean
+      vacuumOk: boolean
+    }
+    DeviceTelemetryResponse: {
+      deviceId: string
+      robotId: string
+      /** Format: double */
+      actualX: number | string
+      /** Format: double */
+      actualY: number | string
+      /** Format: double */
+      actualZ: number | string
+      /** Format: double */
+      actualR: number | string
+      /** Format: double */
+      targetX: number | string
+      /** Format: double */
+      targetY: number | string
+      /** Format: double */
+      targetZ: number | string
+      /** Format: double */
+      targetR: number | string
+      emergencyStop: boolean
+      safetyDoorInterlock: boolean
+      servoEnabled: boolean
+      flowReset: boolean
+      materialPresent: boolean
+      inMotion: boolean
+      inPosition: boolean
+      error: boolean
+      /** Format: int32 */
+      errorCode: number | string
+      suctionCups: components['schemas']['DeviceSuctionCupStatus'][]
+      /** Format: date-time */
+      sampledAtUtc: string
     }
     DeviceWriteAuditItem: {
       auditId: string
@@ -3069,13 +3699,45 @@ export type components = {
         [key: string]: string[]
       }
     }
+    InFlightLabelsResponse: {
+      items: components['schemas']['InFlightLabelSummary'][]
+      /** Format: int32 */
+      totalCount: number | string
+      /** Format: int32 */
+      pendingCount: number | string
+      /** @default false */
+      mesConnected: boolean
+    }
+    InFlightLabelSummary: {
+      barcode: string
+      materialCode: null | string
+      materialName: null | string
+      /** Format: double */
+      grossWeightKg: null | number | string
+      /** Format: double */
+      netWeightKg: null | number | string
+      /** Format: double */
+      weightKg: null | number | string
+      stage: components['schemas']['BoxFlowStage']
+      materialBindingStatus: string
+      route: null | components['schemas']['PalletRoute']
+      /** Format: date-time */
+      identifiedAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
     JsonElement: unknown
+    LabelBindMaterialPayload: {
+      barcode: string
+      /** Format: uuid */
+      recipeVersionId: string
+    }
     LayerPatternResponse: {
       key: string
       placements: components['schemas']['BoxPlacementResponse'][]
     }
     /** @enum {unknown} */
-    LayerRuleKind: 'SinglePatternRepeat' | 'Alternating'
+    LayerRuleKind: 'SinglePatternRepeat' | 'Alternating' | null
     LayerRuleResponse: {
       kind: components['schemas']['LayerRuleKind']
       primaryPatternKey: string
@@ -3390,7 +4052,7 @@ export type components = {
       updatedAt: string
     }
     /** @enum {unknown} */
-    PalletRoute: 'Upper' | 'Lower' | null
+    PalletRoute: 'Upper' | 'Lower' | 'Manual' | null
     PalletSavePayload: {
       /** Format: uuid */
       palletId: null | string
@@ -3427,6 +4089,26 @@ export type components = {
       /** Format: uuid */
       batchId: null | string
     }
+    PalletStationCalibrationResponse: {
+      stationId: string
+      area: string
+      /** Format: int32 */
+      stationIndex: number | string
+      /** Format: double */
+      originX: number | string
+      /** Format: double */
+      originY: number | string
+      /** Format: double */
+      originZ: number | string
+      /** Format: double */
+      originR: number | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      updatedAt: string
+      updatedBy: null | string
+      notes: null | string
+    }
     PalletStationPageResponse: {
       items: components['schemas']['PalletStationResponse'][]
     }
@@ -3446,6 +4128,23 @@ export type components = {
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
     /** @enum {unknown} */
     PalletStatus: 'Active' | 'Inactive'
+    PickPointCalibrationResponse: {
+      area: string
+      /** Format: double */
+      pickX: number | string
+      /** Format: double */
+      pickY: number | string
+      /** Format: double */
+      pickZ: number | string
+      /** Format: double */
+      pickR: number | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      updatedAt: string
+      updatedBy: null | string
+      notes: null | string
+    }
     ProblemDetails: {
       type?: null | string
       title?: null | string
@@ -3917,15 +4616,15 @@ export type AlarmProjectionResponse = {
   severity: string
   code: string
   message: string
+  source: string
   raisedAt: string
   acknowledged: boolean
-  version: number
-  source: string
+  version: number | string
   state?: string
-  acknowledgedAt?: string
-  acknowledgedBy?: string
-  resetAt?: string
-  resetBy?: string
+  acknowledgedAt?: string | null
+  acknowledgedBy?: string | null
+  resetAt?: string | null
+  resetBy?: string | null
 }
 
 export type AlarmResetPayload = {
@@ -3941,6 +4640,11 @@ export type AutoLayoutCandidateResponse = {
   key: string
   boxCount: number | string
   placements: BoxPlacementResponse[]
+  displayName?: string | null
+  topologyFamily?: string | null
+  areaUtilizationRatio?: number | string | null
+  centerOfMassOffsetMm?: number | string | null
+  diagnostics?: string[] | null
   alternatePlacements?: BoxPlacementResponse[] | null
   interlockingRatio?: number | string | null
   interlockingDescription?: string | null
@@ -4083,6 +4787,9 @@ export type BoxFlowResponse = {
   identifiedAt: string
   updatedAt: string
   endedAt: string | null
+  grossWeightKg?: number | string | null
+  netWeightKg?: number | string | null
+  materialBindingStatus?: string
 }
 
 export type BoxFlowStage =
@@ -4110,6 +4817,22 @@ export type BoxPlacementResponse = {
 }
 
 export type BoxRotation = 'Deg0' | 'Deg90' | 'Deg180' | 'Deg270'
+
+export type CalibrationSavePayload = {
+  targetType: 'Station' | 'PickPoint'
+  targetId: string
+  x: number | string
+  y: number | string
+  z: number | string
+  r: number | string
+  notes?: string | null
+}
+
+export type CalibrationSnapshotResponse = {
+  stations: PalletStationCalibrationResponse[]
+  pickPoints: PickPointCalibrationResponse[]
+  timestamp: string
+}
 
 export type CapabilityActivatePayload = {
   profileId: string
@@ -4318,6 +5041,37 @@ export type DeploymentSettingsResponse = {
   siteConstraints: DeploymentSettingConstraint[]
 }
 
+export type DeviceAcknowledgePlcDialogPayload = {
+  area?: string
+  confirmed?: boolean
+  reason?: string | null
+}
+
+export type DeviceCalibratePayload = {
+  robotId?: string | null
+  targetStationId?: string | null
+  taughtX?: number | string | null
+  taughtY?: number | string | null
+  taughtZ?: number | string | null
+  taughtR?: number | string | null
+  reason?: string | null
+}
+
+export type DeviceConnectionProbeRequest = {
+  protocol: string
+  host: string
+  port: number | string
+  endpointUrl?: string | null
+  timeoutMs?: number | string
+}
+
+export type DeviceConnectionProbeResponse = {
+  success: boolean
+  latencyMs: number | string
+  message: string
+  details?: string | null
+}
+
 export type DeviceDiagnosticsResponse = {
   deviceId: string
   name: string
@@ -4348,6 +5102,11 @@ export type DeviceHealthResponse = {
   connectionEpoch: number | string
   version: number | string
   disabledReason: string | null
+}
+
+export type DeviceHomePayload = {
+  robotId?: string
+  safeHeightZ?: number | string
 }
 
 export type DeviceLedgerActivatePayload = {
@@ -4395,6 +5154,20 @@ export type DeviceLedgerSavePayload = {
   criticality: string
 }
 
+export type DeviceManualPositionPayload = {
+  robotId?: string
+  targetX?: number | string
+  targetY?: number | string
+  targetZ?: number | string
+  targetR?: number | string
+  speedPercent?: number | string
+}
+
+export type DeviceParkPayload = {
+  robotId?: string
+  safeHeightZ?: number | string
+}
+
 export type DeviceProfilesResponse = {
   templates: DeviceProfileTemplate[]
 }
@@ -4406,6 +5179,57 @@ export type DeviceProfileTemplate = {
   defaultConnectionJson: string
   defaultBindingJson: string
   defaultTimingJson: string | null
+}
+
+export type DeviceSetSuctionPayload = {
+  robotId?: string
+  suctionCups?: number | string
+  action?: string
+}
+
+export type DeviceStartJogPayload = {
+  robotId?: string
+  axis?: string
+  direction?: string
+  isStepJog?: boolean
+  stepDistanceMm?: number | string
+  speedPercent?: number | string
+}
+
+export type DeviceStopJogPayload = {
+  robotId?: string | null
+  axis?: string | null
+}
+
+export type DeviceSuctionCupStatus = {
+  cupIndex: number | string
+  suctionActive: boolean
+  breakActive: boolean
+  vacuumOk: boolean
+}
+
+export type DeviceTelemetryResponse = {
+  deviceId: string
+  robotId: string
+  actualX: number | string
+  actualY: number | string
+  actualZ: number | string
+  actualR: number | string
+  targetX: number | string
+  targetY: number | string
+  targetZ: number | string
+  targetR: number | string
+  emergencyStop: boolean
+  safetyDoorInterlock: boolean
+  servoEnabled: boolean
+  flowReset: boolean
+  materialPresent: boolean
+  inMotion: boolean
+  inPosition: boolean
+  error: boolean
+  errorCode: number | string
+  suctionCups: DeviceSuctionCupStatus[]
+  sampledAtUtc: string
 }
 
 export type DeviceWriteAuditItem = {
@@ -4532,14 +5356,40 @@ export type HttpValidationProblemDetails = {
   errors?: Record<string, string[]>
 }
 
+export type InFlightLabelsResponse = {
+  items: InFlightLabelSummary[]
+  totalCount: number | string
+  pendingCount: number | string
+  mesConnected?: boolean
+}
+
+export type InFlightLabelSummary = {
+  barcode: string
+  materialCode: string | null
+  materialName: string | null
+  grossWeightKg: number | string | null
+  netWeightKg: number | string | null
+  weightKg: number | string | null
+  stage: BoxFlowStage
+  materialBindingStatus: string
+  route: null | PalletRoute
+  identifiedAt: string
+  updatedAt: string
+}
+
 export type JsonElement = unknown
+
+export type LabelBindMaterialPayload = {
+  barcode: string
+  recipeVersionId: string
+}
 
 export type LayerPatternResponse = {
   key: string
   placements: BoxPlacementResponse[]
 }
 
-export type LayerRuleKind = 'SinglePatternRepeat' | 'Alternating'
+export type LayerRuleKind = 'SinglePatternRepeat' | 'Alternating' | null
 
 export type LayerRuleResponse = {
   kind: LayerRuleKind
@@ -4794,7 +5644,7 @@ export type PalletResponse = {
   updatedAt: string
 }
 
-export type PalletRoute = 'Upper' | 'Lower' | null
+export type PalletRoute = 'Upper' | 'Lower' | 'Manual' | null
 
 export type PalletSavePayload = {
   palletId: string | null
@@ -4823,6 +5673,20 @@ export type PalletStartCyclePayload = {
   batchId: string | null
 }
 
+export type PalletStationCalibrationResponse = {
+  stationId: string
+  area: string
+  stationIndex: number | string
+  originX: number | string
+  originY: number | string
+  originZ: number | string
+  originR: number | string
+  version: number | string
+  updatedAt: string
+  updatedBy: string | null
+  notes: string | null
+}
+
 export type PalletStationPageResponse = {
   items: PalletStationResponse[]
 }
@@ -4840,6 +5704,18 @@ export type PalletStationResponse = {
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
 
 export type PalletStatus = 'Active' | 'Inactive'
+
+export type PickPointCalibrationResponse = {
+  area: string
+  pickX: number | string
+  pickY: number | string
+  pickZ: number | string
+  pickR: number | string
+  version: number | string
+  updatedAt: string
+  updatedBy: string | null
+  notes: string | null
+}
 
 export type ProblemDetails = {
   type?: string | null

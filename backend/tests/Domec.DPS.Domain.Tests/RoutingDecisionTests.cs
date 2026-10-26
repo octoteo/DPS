@@ -40,6 +40,42 @@ public sealed class RoutingDecisionTests
     }
 
     [Fact]
+    public void When_both_upper_and_lower_are_unavailable_manual_bypass_is_selected_when_available()
+    {
+        var policy = RoutingPolicyV1.Create("RoutingPolicy-V1", PalletRoute.Upper);
+        var availability = new Dictionary<PalletRoute, bool>
+        {
+            [PalletRoute.Upper] = false,
+            [PalletRoute.Lower] = false,
+            [PalletRoute.Manual] = true,
+        };
+
+        var decided = Assert.IsType<RoutingDecisionOutcome.Decided>(
+            Routing.Evaluate(policy, availability));
+
+        Assert.Equal(PalletRoute.Manual, decided.Route);
+        Assert.Contains("manual palletizing bypass", decided.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Manual_route_completion_transitions_directly_to_placed_terminal_state()
+    {
+        var flow = PublishedWeighedFlow();
+        flow.BeginRouting(10, Now.AddMinutes(1));
+        flow.ApplyRouteDecision(PalletRoute.Manual, "RoutingPolicy-V1", Now.AddMinutes(2));
+
+        Assert.Equal(BoxFlowStage.RouteCommitted, flow.Stage);
+        Assert.Equal(PalletRoute.Manual, flow.Route);
+
+        var completed = flow.CompleteRouting(PalletRoute.Manual, 6, Now.AddMinutes(3));
+
+        Assert.True(completed);
+        Assert.Equal(BoxFlowStage.Placed, flow.Stage);
+        Assert.NotNull(flow.EndedAt);
+        Assert.Equal(Now.AddMinutes(3), flow.EndedAt);
+    }
+
+    [Fact]
     public void Unconfigured_policy_is_never_routable_and_neither_is_a_missing_domain()
     {
         var unconfigured = Assert.IsType<RoutingDecisionOutcome.NotRoutable>(

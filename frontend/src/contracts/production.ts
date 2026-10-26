@@ -164,7 +164,7 @@ export type BoxFlowBlockReason =
 
 export type WeightVerdict = 'Continue' | 'Ng'
 
-export type PalletRoute = 'Upper' | 'Lower'
+export type PalletRoute = 'Upper' | 'Lower' | 'Manual'
 
 export interface BoxFlow {
   barcode: string
@@ -199,6 +199,35 @@ export interface BoxFlow {
   identifiedAt: string
   updatedAt: string
   endedAt: string | null
+  grossWeightKg?: number | null | undefined
+  netWeightKg?: number | null | undefined
+  materialBindingStatus?: string | undefined
+}
+
+export interface InFlightLabelSummary {
+  barcode: string
+  recipeCode: string | null
+  materialCode: string | null
+  grossWeightKg: number | null
+  netWeightKg: number | null
+  measuredWeightKg: number | null
+  stage: BoxFlowStage
+  materialBindingStatus: string
+  route: PalletRoute | null
+  identifiedAt: string
+  updatedAt: string
+}
+
+export interface InFlightLabelsResponse {
+  items: InFlightLabelSummary[]
+  total: number
+  pendingCount: number
+  mesConnected: boolean
+}
+
+export interface LabelBindMaterialPayload {
+  barcode: string
+  recipeVersionId: string
 }
 
 export interface BoxFlowPage {

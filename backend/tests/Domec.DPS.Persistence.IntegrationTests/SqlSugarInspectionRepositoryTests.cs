@@ -69,7 +69,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.NotNull(persisted);
         Assert.Equal(BoxFlowStage.Identified, persisted!.Stage);
         Assert.Equal(resultSeq, persisted.QrResultSeq);
-        Assert.Equal(10m, persisted.Recipe.NominalPackedUnitWeightKg);
+        Assert.Equal(10m, persisted.Recipe!.NominalPackedUnitWeightKg);
 
         // INS-013：活动窗口内重复身份必须被唯一索引阻断，不能创建并行同身份流程。
         var duplicate = await Assert.ThrowsAsync<DomainRuleException>(async () =>
@@ -98,7 +98,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
 
         var expectedVersion = stored.Version;
         stored.ApplyWeightResult(
-            WeightJudgment.Evaluate(stored.Recipe.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
+            WeightJudgment.Evaluate(stored.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
             "WeightPolicy-V1", Now.AddMinutes(2));
         var weightResultSeq = await repository.CommitWeightResultAsync(stored, expectedVersion, Cursor(3), CancellationToken.None);
@@ -181,7 +181,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         await repository.TryCommitScaleRequestAsync(stored, 1, 5, Cursor(2), CancellationToken.None);
         var weighed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
         weighed.ApplyWeightResult(
-            WeightJudgment.Evaluate(weighed.Recipe.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
+            WeightJudgment.Evaluate(weighed.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
             "WeightPolicy-V1", Now.AddMinutes(2));
         await repository.CommitWeightResultAsync(weighed, weighed.Version - 1, Cursor(3), CancellationToken.None);
@@ -298,7 +298,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         placing.BeginPlacing(Now);
         await repository.UpdateBoxFlowSimpleAsync(placing, placingVersion, Cursor(7), CancellationToken.None);
 
-        var target = placing.Recipe.Positions[0];
+        var target = placing.Recipe!.Positions[0];
         var placeTask = PlaceTask.Create(
             Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, Now);
         var placingFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
@@ -382,7 +382,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
-            WeightJudgment.Evaluate(weighing.Recipe.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
+            WeightJudgment.Evaluate(weighing.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now,
             "WeightPolicy-V1", Now);
         await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(941), CancellationToken.None);

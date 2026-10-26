@@ -74,6 +74,9 @@ internal sealed class RecipeVersionEntity
     [SugarColumn(ColumnName = "published_at", IsNullable = true)]
     public string? PublishedAt { get; set; }
 
+    [SugarColumn(ColumnName = "is_default")]
+    public bool IsDefault { get; set; }
+
     public static RecipeVersionEntity FromDomain(RecipeVersion recipe) => new()
     {
         RecipeVersionId = recipe.Id.ToString("D"),
@@ -99,6 +102,7 @@ internal sealed class RecipeVersionEntity
         CreatedAt = recipe.CreatedAt.ToString("O"),
         UpdatedAt = recipe.UpdatedAt.ToString("O"),
         PublishedAt = recipe.PublishedAt?.ToString("O"),
+        IsDefault = recipe.IsDefault,
     };
 
     public RecipeVersion ToDomain()
@@ -122,7 +126,8 @@ internal sealed class RecipeVersionEntity
             Version,
             ParseDate(CreatedAt),
             ParseDate(UpdatedAt),
-            PublishedAt is null ? null : ParseDate(PublishedAt));
+            PublishedAt is null ? null : ParseDate(PublishedAt),
+            IsDefault);
     }
 
     private static DateTimeOffset ParseDate(string value) =>

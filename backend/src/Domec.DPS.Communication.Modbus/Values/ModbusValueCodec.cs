@@ -14,6 +14,7 @@ internal enum ModbusValueType
     Int32,
     Float32,
     Float64,
+    String,
 }
 
 /// <summary>
@@ -62,6 +63,9 @@ internal static class ModbusValueCodec
             case "Float64":
                 type = ModbusValueType.Float64;
                 return true;
+            case "String":
+                type = ModbusValueType.String;
+                return true;
             default:
                 type = default;
                 return false;
@@ -88,13 +92,14 @@ internal static class ModbusValueCodec
         }
     }
 
-    /// <summary>类型占用寄存器数：Bool 不占寄存器（位区访问）；16 位 1 寄存器；32 位 2 寄存器；64 位 4 寄存器。</summary>
+    /// <summary>类型占用寄存器数：Bool 不占寄存器（位区访问）；16 位 1 寄存器；32 位 2 寄存器；64 位 4 寄存器；String 默认 20 寄存器。</summary>
     public static ushort RegisterCount(ModbusValueType type) => type switch
     {
         ModbusValueType.Bool => 0,
         ModbusValueType.UInt16 or ModbusValueType.Int16 => 1,
         ModbusValueType.UInt32 or ModbusValueType.Int32 or ModbusValueType.Float32 => 2,
         ModbusValueType.Float64 => 4,
+        ModbusValueType.String => 20,
         _ => throw new ArgumentOutOfRangeException(nameof(type), $"未知 Modbus 值类型：{type}"),
     };
 
@@ -111,6 +116,7 @@ internal static class ModbusValueCodec
             ModbusValueType.Int32 => UInt32Bytes(unchecked((uint)Convert.ToInt32(value, CultureInfo.InvariantCulture))),
             ModbusValueType.Float32 => UInt32Bytes(BitConverter.SingleToUInt32Bits(Convert.ToSingle(value, CultureInfo.InvariantCulture))),
             ModbusValueType.Float64 => UInt64Bytes(BitConverter.DoubleToUInt64Bits(Convert.ToDouble(value, CultureInfo.InvariantCulture))),
+            ModbusValueType.String => StringBytes(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty, 20),
             ModbusValueType.Bool => throw new ArgumentException("Bool 值以位访问，不经过寄存器编解码", nameof(type)),
             _ => throw new ArgumentOutOfRangeException(nameof(type), $"未知 Modbus 值类型：{type}"),
         };
@@ -151,6 +157,10 @@ internal static class ModbusValueCodec
                 return BitConverter.UInt64BitsToDouble(
                     ((ulong)raw[0] << 56) | ((ulong)raw[1] << 48) | ((ulong)raw[2] << 40) | ((ulong)raw[3] << 32) |
                     ((ulong)raw[4] << 24) | ((ulong)raw[5] << 16) | ((ulong)raw[6] << 8) | raw[7]);
+            case ModbusValueType.String:
+                var nullIdx = raw.IndexOf((byte)0);
+                var validLength = nullIdx >= 0 ? nullIdx : raw.Length;
+                return System.Text.Encoding.ASCII.GetString(raw[..validLength]).TrimEnd();
             case ModbusValueType.Bool:
                 throw new ArgumentException("Bool 值以位访问，不经过寄存器编解码", nameof(type));
             default:
@@ -188,4 +198,13 @@ internal static class ModbusValueCodec
         (byte)(value >> 56), (byte)(value >> 48), (byte)(value >> 40), (byte)(value >> 32),
         (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value,
     ];
+
+    private static byte[] StringBytes(string value, int registerCount)
+    {
+        var bytes = new byte[registerCount * 2];
+        var encoded = System.Text.Encoding.ASCII.GetBytes(value);
+        var copyLen = Math.Min(encoded.Length, bytes.Length);
+        Array.Copy(encoded, bytes, copyLen);
+        return bytes;
+    }
 }

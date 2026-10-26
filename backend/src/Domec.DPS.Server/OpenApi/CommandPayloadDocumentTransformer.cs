@@ -109,8 +109,11 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(DeviceCalibratePayload), null, cancellationToken).ConfigureAwait(false);
         var deviceAcknowledgePlcDialogPayload = await context.GetOrCreateSchemaAsync(
             typeof(DeviceAcknowledgePlcDialogPayload), null, cancellationToken).ConfigureAwait(false);
+        var labelBindMaterialPayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelBindMaterialPayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
+        document.Components.Schemas["LabelBindMaterialPayload"] = labelBindMaterialPayload;
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
         document.Components.Schemas["MaterialDeletePayload"] = materialDeletePayload;
         document.Components.Schemas["PalletSavePayload"] = palletSavePayload;
@@ -194,6 +197,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.DevicePark] = "#/components/schemas/DeviceParkPayload",
             [CommandTypes.DeviceCalibrate] = "#/components/schemas/DeviceCalibratePayload",
             [CommandTypes.DeviceAcknowledgePlcDialog] = "#/components/schemas/DeviceAcknowledgePlcDialogPayload",
+            [CommandTypes.LabelBindMaterial] = "#/components/schemas/LabelBindMaterialPayload",
         });
     }
 }

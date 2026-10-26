@@ -67,6 +67,11 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/inspections', 'S1 检测'),
   },
   {
+    path: '/labels',
+    component: () => import('@/modules/labels/LabelsView.vue'),
+    meta: accessMeta('/labels', '标签管理'),
+  },
+  {
     path: '/control-authority',
     component: () => import('@/modules/control/ControlAuthorityView.vue'),
     meta: accessMeta('/control-authority', '终端控制权'),

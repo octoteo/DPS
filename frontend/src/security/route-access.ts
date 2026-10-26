@@ -20,6 +20,7 @@ export const ROUTE_ACCESS = {
   '/pallets': policy(PERMISSIONS.palletRead, true, true, 'ReadProjection'),
   '/batches': policy(PERMISSIONS.batchRead, true, true, 'ReadProjection'),
   '/inspections': policy(PERMISSIONS.inspectionRead, true, true, 'ReadProjection'),
+  '/labels': policy(PERMISSIONS.inspectionRead, true, true, 'ReadProjection'),
   '/control-authority': policy(PERMISSIONS.productionControl, true, true, 'ReadProjection'),
   '/devices': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
   '/manual': policy(PERMISSIONS.deviceControl, true, false, 'ReadProjection'),

@@ -19,6 +19,7 @@ flowchart LR
     称重 -->|不合格| NG[NG 处理]
     分流 --> 上层[上层抓取点<br/>Robot1 / A区]
     分流 --> 下层[下层抓取点<br/>Robot2 / B区]
+    分流 -->|满垛/无物料| 人工[人工码垛区域<br/>Manual 旁路防死锁]
     上层 --> 取料[取料任务]
     下层 --> 取料
     取料 --> 持物[机械手持物 HeldByRobot]
@@ -30,9 +31,11 @@ flowchart LR
 | 中文业务概念 | Code / API 映射 | 唯一含义 |
 |---|---|---|
 | 容器流程标识 | `ContainerFlowId` / `ContainerCode` (`Barcode`) | 同一只容器（当前为纸箱，抽象支持周转箱/料箱）在全流程中的唯一业务身份 |
+| 二维码载荷解析 | `QrCodePayloadParser` | CAM-01 采集文本自适应提取条码、物理标称毛重与净重 |
+| 通用 MES 富化 | `IMesIntegrationClient` | 根据条码查询物料与配方；MES 离线时本地自治放行（Pending 状态） |
 | 二维码相机工位 | `QrStation` | S1 中采集容器条码身份的独立物理工位 |
-| 称重工位 | `ScaleStation` | S1 中采集重量并判定 NG 的独立物理工位 |
-| 分流层级 | `UPPER` / `LOWER` | S2 为容器选择的固定机器人区域（UPPER ➔ Robot1/A区，LOWER ➔ Robot2/B区） |
+| 称重工位 | `ScaleStation` | S1 中采集重量并判定 NG 的独立物理工位；优先以二维码自带毛重为判定基准 |
+| 分流层级与旁路 | `UPPER` / `LOWER` / `MANUAL` | S2 路由选择；满托/无物料时强制导向 MANUAL 人工码垛区防死锁 |
 | 取料任务 | `PickTask` | 从抓取点拿起容器的独立任务，ID 绑定 `PICK:{ContainerCode}` |
 | 机械手持物 | `HeldByRobot` | 取料成功、放料尚未完成的一等状态，PLC 寄存器锁定记录该容器号 |
 | 放料任务 | `PlaceTask` | 将已持有容器放入目标托盘位置的独立任务，ID 绑定 `PLACE:{ContainerCode}` |

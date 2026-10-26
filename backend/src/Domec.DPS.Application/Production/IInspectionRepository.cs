@@ -81,6 +81,9 @@ public interface IInspectionRepository
 
     ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken);
 
+    /// <summary>【标签管理】在途活动池查询：读取当前处于在途流转状态（未放料 Placed 结案）的所有单箱标签。</summary>
+    ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken);
+
     /// <summary>Seq 游标是否已越过该请求（重复请求检测，INS-001）。</summary>
     ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken);
 

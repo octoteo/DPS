@@ -54,6 +54,7 @@ import type {
   Batch,
   BatchSummary,
   BoxFlow,
+  InFlightLabelsResponse,
   ControlLeaseState,
   PalletStation,
   RecoveryCasePage,
@@ -2351,6 +2352,10 @@ class SimulatorQuery implements QueryPort {
     return Promise.reject(new Error('BoxFlowNotFound'))
   }
 
+  inFlightLabels(): Promise<InFlightLabelsResponse> {
+    return Promise.resolve({ items: [], total: 0, pendingCount: 0, mesConnected: true })
+  }
+
   palletStations(): Promise<PalletStation[]> {
     return Promise.resolve(
       Array.from({ length: 20 }, (_, index) => {
@@ -3288,9 +3293,7 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
-  probeDeviceConnection(
-    request: DeviceConnectionProbeRequest,
-  ): Promise<DeviceConnectionProbeResponse> {
+  probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse> {
     const isMockSuccess = request.port !== 48412
     return Promise.resolve({
       success: isMockSuccess,

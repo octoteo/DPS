@@ -81,7 +81,7 @@ public sealed class RobotTaskApiTests
         await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(factory), CancellationToken.None);
 
         var flow = await CreateRoutedFlowAsync(factory, "BOX-ROBOT-API-1");
-        var target = flow.Recipe.Positions[0];
+        var target = flow.Recipe!.Positions[0];
 
         // Pick 任务全生命周期：Submitted → Executing → Done → HeldByRobot。
         var pickTask = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 11, DateTimeOffset.UtcNow);
@@ -209,7 +209,7 @@ public sealed class RobotTaskApiTests
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
-                weighing.Recipe.NominalPackedUnitWeightKg,
+                weighing.Recipe!.NominalPackedUnitWeightKg,
                 WeightPolicyV1.Create("WeightPolicy-V1", 5),
                 new WeightEvidence(10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow,

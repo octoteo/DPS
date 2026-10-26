@@ -51,6 +51,7 @@ public sealed record PointBindingEntry(
         "UInt16" or "Int16" => 1,
         "UInt32" or "Int32" or "Float32" => 2,
         "UInt64" or "Int64" or "Float64" or "Double" => 4,
+        "String" => 20,
         _ => 1,
     };
 }

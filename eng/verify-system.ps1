@@ -18,7 +18,7 @@ try {
     )
     Invoke-DpsNative $hostExecutable @(
         '-NoProfile', '-File', 'system-tests/crash-point/Run-CrashPointTests.ps1',
-        '-Configuration', 'Release', '-RunAll', '-Port', '5055'
+        '-Configuration', 'Release', '-RunAll', '-Port', '5155'
     )
 }
 finally {

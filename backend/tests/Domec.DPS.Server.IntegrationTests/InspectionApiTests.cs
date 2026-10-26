@@ -214,7 +214,7 @@ public sealed class InspectionApiTests
         var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
-                weighing.Recipe.NominalPackedUnitWeightKg,
+                weighing.Recipe!.NominalPackedUnitWeightKg,
                 WeightPolicyV1.Create("WeightPolicy-V1", 5),
                 new WeightEvidence(10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow,

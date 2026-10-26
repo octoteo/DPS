@@ -51,6 +51,8 @@ const ICON_PATHS: Record<string, string> = {
   recipes:
     'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
   pallets: 'M2 17h20v3H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4zM2 9h20v2H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4z',
+  labels:
+    'M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16zM16 17H5V7h11l3.55 5L16 17z',
   batches:
     'M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM9 10H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2zm-8 4H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2z',
   devices:
@@ -96,6 +98,7 @@ const primaryNav = computed<NavigationItem[]>(() => [
   { to: '/materials', icon: 'materials', label: t('nav.materials') },
   { to: '/recipes', icon: 'recipes', label: t('nav.recipes') },
   { to: '/pallets', icon: 'pallets', label: t('nav.pallets') },
+  { to: '/labels', icon: 'labels', label: t('nav.labels') },
   { to: '/devices', icon: 'devices', label: t('nav.devices') },
   {
     to: '/alarms',

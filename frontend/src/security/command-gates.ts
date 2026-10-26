@@ -188,6 +188,10 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: true,
   }),
+  'Label.BindMaterial': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
   'Pallet.Save': command(
     PERMISSIONS.palletChange,
     'Elevated',

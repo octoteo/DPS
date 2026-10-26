@@ -227,6 +227,7 @@ public enum PalletRoute
 {
     Upper,
     Lower,
+    Manual, // 人工码垛区域 / 溢出旁路（防死锁）
 }
 
 public sealed record BoxFlowResponse(
@@ -261,7 +262,33 @@ public sealed record BoxFlowResponse(
     string? BlockDetail,
     DateTimeOffset IdentifiedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt,
+    decimal? GrossWeightKg = null,
+    decimal? NetWeightKg = null,
+    string MaterialBindingStatus = "Bound");
+
+public sealed record InFlightLabelSummary(
+    string Barcode,
+    string? MaterialCode,
+    string? MaterialName,
+    decimal? GrossWeightKg,
+    decimal? NetWeightKg,
+    decimal? WeightKg,
+    BoxFlowStage Stage,
+    string MaterialBindingStatus,
+    PalletRoute? Route,
+    DateTimeOffset IdentifiedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record InFlightLabelsResponse(
+    IReadOnlyList<InFlightLabelSummary> Items,
+    int TotalCount,
+    int PendingCount,
+    bool MesConnected = false);
+
+public sealed record LabelBindMaterialPayload(
+    string Barcode,
+    Guid RecipeVersionId);
 
 public sealed record BoxFlowPageResponse(
     IReadOnlyList<BoxFlowResponse> Items,

@@ -69,6 +69,11 @@ internal static class TestKit
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.Coil, coil++, "Bool");
             }
+            else if (p.Type == typeof(double))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Float64");
+                reg += 4;
+            }
             else if (p.Type == typeof(float))
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Float32");
@@ -77,6 +82,11 @@ internal static class TestKit
             else if (p.Type == typeof(short))
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg++, "Int16");
+            }
+            else if (p.Type == typeof(string))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "String");
+                reg += 20;
             }
             else
             {

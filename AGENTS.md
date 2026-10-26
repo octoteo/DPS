@@ -14,6 +14,7 @@
 10. 前端 HMI 组件与页面必须严格遵守根目录 [`DESIGN.md`](DESIGN.md)；原子通用组件严禁声明污染外部布局的样式（如根级 `flex-basis`、`margin` 或固定尺寸），同一网格行表单项必须绑定统一高度阶梯（36px/46px），严禁出现非预期的横向滚动条或纵向拉伸变形。
 11. 前后端发布标识必须保持严格同态（Release & Contract Identity Homomorphism）：前端编译期注入的 `__HMI_RELEASE_ID__`、`__API_CONTRACT_VERSION__` 与 `__REALTIME_CONTRACT_VERSION__`，必须与后端 Runtime 配置的 `ServerReleaseId`、`HmiReleaseId`、`ApiContractVersion` 与 `RealtimeContractVersion` 保持严格字符级全等；Bootstrap 握手存在任何不匹配时前端将无条件触发 `VM-001` 兼容性阻断（VersionMismatch）并挂起全局控制横幅，严禁跨环境混用未经对齐的前后端构建产物。
 12. 现场待确认阻断与设备整图激活语义（TBC Production Gate & All-or-Nothing Runtime Graph）：当系统存在未签署的现场待确认项（`TODO_SITE_CONFIRMATION`）时，系统处于 `Maintenance` 维护模式，`operationalReady` 严格保持 `false` 并挂起安全横幅，物理阻断自动生产作业，但必须保证诊断（`/devices`）与手动（`/manual`）调试可用，严禁将安全门禁误判为系统故障；设备通信运行时采用整图原子就绪（All-or-Nothing）机制，台账激活或重载时只要存在未编译通过或沙箱探测超时的设备，整图将拒绝上线；现场终端（Kiosk）更新后必须彻底终止残留的旧前端进程并重启拉取最新会话，杜绝因旧 Epoch 导致的前端失鲜与“未启动”假死展示。
+13. 二维码载荷解析、标签生命周期与旁路防死锁不变量（Label Lifecycle & Anti-Deadlock Bypass）：CAM-01 扫码支持自适应解析标准条码、标称毛重（GrossWeightKg）与标称净重（NetWeightKg）；称重检验优先以二维码自带物理标称毛重为基准，缺失时安全回退至配方静态重量；MES 在线时执行异步富化，离线或超时降级为本地自治并标记物料为 `Pending` 放行，禁止阻断生产流转；在途活动池纸箱在码垛放料完成（`Place Done`）或人工溢流后立即结案移出，保持在途集合极简高可信；当 20 个托盘工位均处于满垛/作业中或无匹配物料时，S2 分流策略强制导向人工码垛区（`PalletRoute.Manual`）旁路溢流，杜绝主干道输送线拥堵死锁。
 
 ## 2. 事实源与冲突处理
 

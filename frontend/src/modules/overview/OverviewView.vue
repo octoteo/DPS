@@ -3,7 +3,7 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { appServicesKey } from '@/app/service-key'
 import { useRuntimeStore } from '@/stores/runtime.store'
-import type { BatchSummary, PalletStation } from '@/contracts/production'
+import type { BatchSummary, PalletStation, InFlightLabelSummary } from '@/contracts/production'
 import MiniConveyorLine from './MiniConveyorLine.vue'
 import OverviewKpiGrid, { type KpiCardItem } from './components/OverviewKpiGrid.vue'
 import ProcessStageStrip, { type StageItem } from './components/ProcessStageStrip.vue'
@@ -28,6 +28,8 @@ const snapshot = computed(() => runtime.snapshot)
 // 生产业务投影数据
 const palletStations = ref<PalletStation[]>([])
 const activeBatch = ref<BatchSummary | null>(null)
+const inFlightPendingCount = ref(0)
+const inFlightManualCount = ref(0)
 const liveFacts = ref<FactEvent[]>([])
 const diagnosticDrawerOpen = computed({
   get: () => runtime.diagnosticsDrawerOpen,
@@ -82,9 +84,14 @@ const stageList = computed<StageItem[]>(() => {
     {
       key: 's2',
       title: 'S2 · 物流分流',
-      code: isReady ? 'UPPER' : 'IDLE',
-      detail: isReady ? '主线/支线动态路由 · 目标分配 1# 抓取线' : '分流道岔复位就绪',
-      statusClass: isReady ? 'active' : '',
+      code: inFlightManualCount.value > 0 ? 'BYPASS' : isReady ? 'UPPER' : 'IDLE',
+      detail:
+        inFlightManualCount.value > 0
+          ? `触发人工旁路溢流 · 在途 ${String(inFlightManualCount.value)} 箱人工码垛防死锁`
+          : isReady
+            ? '主线/支线动态路由 · 目标分配 1# 抓取线'
+            : '分流道岔复位就绪',
+      statusClass: inFlightManualCount.value > 0 ? 'warn' : isReady ? 'active' : '',
     },
     {
       key: 'pick',
@@ -155,7 +162,7 @@ const kpiCards = computed<KpiCardItem[]>(() => [
     label: '运行托盘',
     value: String(activePalletsCount.value),
     unit: '个',
-    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 托盘`,
+    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 托盘${inFlightManualCount.value > 0 ? ` · 人工溢流 ${String(inFlightManualCount.value)} 箱` : ''}`,
     alert: false,
   },
   {
@@ -174,14 +181,16 @@ const kpiCards = computed<KpiCardItem[]>(() => [
   },
   {
     label: '活动报警',
-    value: String(snapshot.value?.activeAlarms.length ?? 0),
+    value: String((snapshot.value?.activeAlarms.length ?? 0) + inFlightPendingCount.value),
     unit: '条',
     foot: snapshot.value?.activeAlarms.some((a) => a.severity === 'Critical')
       ? '存在危险级报警'
-      : (snapshot.value?.activeAlarms.length ?? 0) > 0
-        ? '存在待确认预警'
-        : '全线运行受控',
-    alert: (snapshot.value?.activeAlarms.length ?? 0) > 0,
+      : inFlightPendingCount.value > 0
+        ? `存在 ${String(inFlightPendingCount.value)} 条待补录标签`
+        : (snapshot.value?.activeAlarms.length ?? 0) > 0
+          ? '存在待确认预警'
+          : '全线运行受控',
+    alert: (snapshot.value?.activeAlarms.length ?? 0) > 0 || inFlightPendingCount.value > 0,
   },
 ])
 
@@ -209,6 +218,16 @@ async function refreshData(): Promise<void> {
   try {
     const batches = await services.query.batches({ status: 'Active' })
     activeBatch.value = batches.items[0] ?? null
+  } catch {
+    // 优雅退化
+  }
+
+  try {
+    const inFlight = await services.query.inFlightLabels()
+    inFlightPendingCount.value = inFlight.pendingCount
+    inFlightManualCount.value = inFlight.items.filter(
+      (item: InFlightLabelSummary) => item.route === 'Manual',
+    ).length
   } catch {
     // 优雅退化
   }

@@ -21,7 +21,7 @@ test('@real-probe 真实设备配置草稿中【测试连通性】按钮实时�
   await loginBtn.click()
 
   // 等待登录完成跳转
-  await page.waitForURL(url => !url.pathname.includes('/login'), { timeout: 15_000 })
+  await page.waitForURL((url) => !url.pathname.includes('/login'), { timeout: 15_000 })
 
   // 2. 导航至设备台账页面
   await page.goto(`${baseUrl}/devices`)

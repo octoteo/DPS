@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0027";
+    public const string CurrentVersion = "0028";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -120,6 +120,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "nominal_packed_unit_weight_kg", "definition_json", "publication_json",
                 "eligibility_status", "content_hash", "created_by", "published_by",
                 "publish_reason", "version", "created_at", "updated_at", "published_at",
+                "is_default",
             ],
             ["batches"] =
             [
@@ -154,6 +155,7 @@ internal sealed class BusinessDatabaseMigrator(
                 "weight_observed_at", "policy_version", "deviation_kg", "deviation_percent",
                 "verdict", "judgment_reason", "blocked_reason", "block_detail",
                 "identified_at", "updated_at", "ended_at",
+                "gross_weight_kg", "net_weight_kg", "material_binding_status",
             ],
             ["inspection_events"] =
             [
@@ -250,6 +252,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_pallet_station_calibrations_target_id",
         "ux_pallet_station_calibrations_pick_baseline_area",
         "ix_pallet_station_calibrations_area",
+        "ix_box_flows_active",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -1414,6 +1417,27 @@ internal sealed class BusinessDatabaseMigrator(
             UPDATE device_config_assets
             SET content_json = json_set(content_json, '$.name', '输送线')
             WHERE asset_key = 'CONVEYOR-01/profile';
+            """),
+        new(
+            "0028",
+            "Label management payload columns, default recipe flag, active index, and MES configs",
+            """
+            ALTER TABLE box_flows ADD COLUMN gross_weight_kg REAL NULL;
+            ALTER TABLE box_flows ADD COLUMN net_weight_kg REAL NULL;
+            ALTER TABLE box_flows ADD COLUMN material_binding_status TEXT NOT NULL DEFAULT 'Bound';
+
+            ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;
+
+            CREATE INDEX IF NOT EXISTS ix_box_flows_active
+            ON box_flows(stage, material_binding_status);
+
+            INSERT OR IGNORE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
+            VALUES
+                ('Mes.Integration.Enabled', 'MES集成启用开关', 'false', 'Integration', 1, 10, '是否在S1扫码时实时与工厂MES/ERP交互富化物料信息', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('Mes.Integration.BaseUrl', 'MES服务基础接口地址', 'http://127.0.0.1:8080', 'Integration', 1, 20, 'MES API 基础 URL', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('Mes.Integration.ApiKey', 'MES接口访问秘钥', '', 'Integration', 1, 30, 'MES 认证 ApiKey', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('Mes.Integration.SecretKey', 'MES接口签名私钥', '', 'Integration', 1, 40, 'MES 认证 SecretKey', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('Mes.Integration.TimeoutMs', 'MES接口超时时间(毫秒)', '3000', 'Integration', 1, 50, 'MES 请求超时毫秒数', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
     ];
 

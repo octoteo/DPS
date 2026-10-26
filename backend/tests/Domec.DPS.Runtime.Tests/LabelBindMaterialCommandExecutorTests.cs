@@ -1,0 +1,233 @@
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Recipes;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Production;
+using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Runtime.Commands;
+using Xunit;
+
+namespace Domec.DPS.Runtime.Tests;
+
+public sealed class LabelBindMaterialCommandExecutorTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 10, 26, 8, 0, 0, TimeSpan.Zero);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public async Task ExecuteAsync_WhenBarcodeIsEmpty_ReturnsFailed()
+    {
+        var (executor, _, _) = CreateExecutor();
+        var command = CreateCommand(new LabelBindMaterialIntent("", Guid.NewGuid()));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("BarcodeRequired", result.FailureCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenBoxFlowNotFound_ReturnsFailed()
+    {
+        var (executor, _, _) = CreateExecutor();
+        var command = CreateCommand(new LabelBindMaterialIntent("NON-EXISTENT", Guid.NewGuid()));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("BoxFlowNotFound", result.FailureCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenRecipeNotFound_ReturnsFailed()
+    {
+        var (executor, inspectionRepo, _) = CreateExecutor();
+        var flow = BoxFlow.Create("BOX-001", null, null, 1, Now, grossWeightKg: 12.5m, netWeightKg: 10.0m);
+        inspectionRepo.Flows[flow.Id] = flow;
+
+        var nonExistentRecipeId = Guid.NewGuid();
+        var command = CreateCommand(new LabelBindMaterialIntent(flow.Id, nonExistentRecipeId));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("RecipeNotFound", result.FailureCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenRecipeNotPublished_ReturnsFailed()
+    {
+        var (executor, inspectionRepo, recipeRepo) = CreateExecutor();
+        var flow = BoxFlow.Create("BOX-001", null, null, 1, Now, grossWeightKg: 12.5m, netWeightKg: 10.0m);
+        inspectionRepo.Flows[flow.Id] = flow;
+
+        var draftRecipe = CreateDraftRecipe();
+        recipeRepo.Recipes[draftRecipe.Id] = draftRecipe;
+
+        var command = CreateCommand(new LabelBindMaterialIntent(flow.Id, draftRecipe.Id));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("RecipeNotPublished", result.FailureCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenValidPendingBoxFlow_BindsRecipeAndSucceeds()
+    {
+        var (executor, inspectionRepo, recipeRepo) = CreateExecutor();
+        var flow = BoxFlow.Create("BOX-001", null, null, 1, Now, grossWeightKg: 12.5m, netWeightKg: 10.0m);
+        inspectionRepo.Flows[flow.Id] = flow;
+
+        var publishedRecipe = CreatePublishedRecipe();
+        recipeRepo.Recipes[publishedRecipe.Id] = publishedRecipe;
+
+        var command = CreateCommand(new LabelBindMaterialIntent(flow.Id, publishedRecipe.Id));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.Equal("Bound", flow.MaterialBindingStatus);
+        Assert.NotNull(flow.Recipe);
+        Assert.Equal(publishedRecipe.Id, flow.Recipe.RecipeVersionId);
+        Assert.True(inspectionRepo.UpdateCalled);
+    }
+
+    private static (LabelBindMaterialCommandExecutor Executor, TestInspectionRepo InspectionRepo, TestRecipeRepo RecipeRepo) CreateExecutor()
+    {
+        var inspectionRepo = new TestInspectionRepo();
+        var recipeRepo = new TestRecipeRepo();
+        var versionClock = new TestVersionClock();
+        var timeProvider = TimeProvider.System;
+        var executor = new LabelBindMaterialCommandExecutor(inspectionRepo, recipeRepo, versionClock, timeProvider);
+        return (executor, inspectionRepo, recipeRepo);
+    }
+
+    private static ProductionCommand CreateCommand(LabelBindMaterialIntent intent)
+    {
+        var cmd = ProductionCommand.Create(
+            Guid.NewGuid(),
+            CommandTypes.LabelBindMaterial,
+            JsonSerializer.Serialize(intent, JsonOptions),
+            "hash",
+            "operator",
+            "corr-1",
+            null,
+            null,
+            Now);
+        return cmd;
+    }
+
+    private static RecipeVersion CreateDraftRecipe()
+    {
+        var definition = new RecipeDefinition(
+            "RCP-DRAFT", "Draft Recipe", Guid.NewGuid(), Guid.NewGuid(), 10m,
+            [new LayerPattern("A", [new BoxPlacement(Guid.NewGuid(), 1, 100, 100, BoxRotation.Deg0, "Front")])],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
+        return RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "engineer", Now);
+    }
+
+    private static RecipeVersion CreatePublishedRecipe()
+    {
+        var finishedId = Guid.NewGuid();
+        var packagingId = Guid.NewGuid();
+        var definition = new RecipeDefinition(
+            "RCP-PUB", "Published Recipe", finishedId, packagingId, 10m,
+            [new LayerPattern("A", [
+                new BoxPlacement(Guid.NewGuid(), 1, 475, 600, BoxRotation.Deg0, "Front"),
+                new BoxPlacement(Guid.NewGuid(), 2, 925, 600, BoxRotation.Deg0, "Front")])],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "A", null, 1));
+        var dependencies = new RecipeDependencySnapshot(
+            new MaterialRevisionSnapshot(finishedId, 1, "FG-01", "Finished", "FinishedGoods", "Active"),
+            new PackagingMaterialRevisionSnapshot(packagingId, 1, "PKG-01", "Carton", "Packaging", "Active", 400, 300, 250, true),
+            new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "AxisLocked", 1, 1000, 1, 1000, 1, 1000));
+        var constraints = new RecipeSiteConstraints(
+            "gripper-rules/1", ["Front"], 0.5m, 500m,
+            new PalletSpecificationSnapshot("pallet/1", 1400, 1200, 3000, 2000), 0m);
+        var compilation = RecipeCompiler.Compile(definition, dependencies, constraints, RecipeGeometry.RuleSetVersion);
+        var recipe = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, definition, "engineer", Now);
+        recipe.SaveDraft(definition, RecipeLifecycle.ReviewReady, Now);
+        recipe.SaveDraft(definition, RecipeLifecycle.Approved, Now);
+        recipe.Publish(compilation, "publisher", "verified", Now);
+        return recipe;
+    }
+
+    private sealed class TestVersionClock : IRuntimeVersionClock
+    {
+        public string ServerEpoch => "epoch-1";
+        public long SnapshotVersion => 1;
+        public long LastStreamSequence => 1;
+        public (long SnapshotVersion, long StreamSequence) Advance() => (2, 2);
+    }
+
+    private sealed class TestRecipeRepo : IRecipeRepository
+    {
+        public Dictionary<Guid, RecipeVersion> Recipes { get; } = new();
+
+        public ValueTask<RecipeVersion?> FindAsync(Guid recipeVersionId, CancellationToken cancellationToken)
+        {
+            Recipes.TryGetValue(recipeVersionId, out var recipe);
+            return ValueTask.FromResult(recipe);
+        }
+
+        public ValueTask<RecipeVersionPage> ReadPageAsync(RecipeVersionQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<RecipeVersion>> ReadPublishedByDependencyAsync(Guid? materialId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask SaveDraftAsync(RecipeVersion recipe, long? expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask CreateRevisionAsync(Guid sourceRecipeVersionId, long sourceExpectedVersion, RecipeVersion revision, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask PublishAsync(RecipeVersion recipe, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+    }
+
+    private sealed class TestInspectionRepo : IInspectionRepository
+    {
+        public Dictionary<string, BoxFlow> Flows { get; } = new();
+        public bool UpdateCalled { get; private set; }
+
+        public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
+        {
+            Flows.TryGetValue(barcode, out var flow);
+            return ValueTask.FromResult(flow);
+        }
+
+        public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            UpdateCalled = true;
+            Flows[flow.Id] = flow;
+            return ValueTask.FromResult(flow);
+        }
+
+        public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitQrTriggerAsync(long qrReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitBoxFlowIdentityAsync(BoxFlow flow, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitScaleTriggerAsync(long scaleReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitScaleRequestAsync(BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitWeightResultAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BoxFlow flow, long expectedVersion, long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitRouteDecisionAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long routingDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BoxFlow flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BoxFlow flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> ReadMaxSeqAsync(string cursorKey, CancellationToken cancellationToken) => throw new NotImplementedException();
+    }
+}

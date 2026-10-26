@@ -230,7 +230,7 @@ public sealed class ModbusTcpDriver(ILogger<ModbusTcpDriver> logger) : IProtocol
 
         if (!ModbusValueCodec.TryParseType(isBitArea ? "Bool" : entry.DataType, out var valueType))
         {
-            errors.Add($"[类型不兼容] 点位 {key} 的 DataType '{entry.DataType}' 无法识别（支持 Bool/UInt16/Int16/UInt32/Int32/Float32/Float64）");
+            errors.Add($"[类型不兼容] 点位 {key} 的 DataType '{entry.DataType}' 无法识别（支持 Bool/UInt16/Int16/UInt32/Int32/Float32/Float64/String）");
             return false;
         }
 

@@ -11,6 +11,7 @@ public sealed class RecipeVersion
     public long Revision { get; private set; }
     public RecipeDefinition Definition { get; private set; } = null!;
     public RecipeLifecycle Lifecycle { get; private set; }
+    public bool IsDefault { get; private set; }
     public RecipeCompilationResult? Publication { get; private set; }
     public ProductionEligibility? ProductionEligibility => Publication?.Eligibility;
     public string? ContentHash => Publication?.ContentHash;
@@ -21,6 +22,13 @@ public sealed class RecipeVersion
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? PublishedAt { get; private set; }
+
+    public void SetDefault(bool isDefault, DateTimeOffset now)
+    {
+        IsDefault = isDefault;
+        UpdatedAt = now;
+        Version++;
+    }
 
     public static RecipeVersion CreateDraft(
         Guid id,
@@ -143,13 +151,15 @@ public sealed class RecipeVersion
         long version,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? publishedAt) => new()
+        DateTimeOffset? publishedAt,
+        bool isDefault = false) => new()
         {
             Id = id,
             RecipeId = recipeId,
             Revision = revision,
             Definition = definition,
             Lifecycle = lifecycle,
+            IsDefault = isDefault,
             Publication = publication,
             CreatedBy = createdBy,
             PublishedBy = publishedBy,

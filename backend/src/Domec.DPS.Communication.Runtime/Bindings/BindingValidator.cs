@@ -290,6 +290,7 @@ internal static class BindingValidator
             "Int64" => typeof(long),
             "Float32" => typeof(float),
             "Float64" or "Double" => typeof(double),
+            "String" => typeof(string),
             _ => null!,
         };
         return clrType is not null;

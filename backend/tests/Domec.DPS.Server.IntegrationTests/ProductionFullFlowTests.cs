@@ -56,7 +56,7 @@ public sealed class ProductionFullFlowTests
         Assert.Equal(PalletRoute.Upper, box1.Route);
         Assert.Equal(BoxFlowStage.Placed, box1.Stage);
         var station1 = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
-        var layer2Sequence = box1.Recipe.Positions.Single(item => item.LayerNumber == 2).GlobalSequence;
+        var layer2Sequence = box1.Recipe!.Positions.Single(item => item.LayerNumber == 2).GlobalSequence;
         var placement1 = station1.CurrentCycle!.Placements.Single();
         Assert.Equal(layer2Sequence, placement1.GlobalSequence);
         Assert.Equal(2, placement1.LayerNumber);

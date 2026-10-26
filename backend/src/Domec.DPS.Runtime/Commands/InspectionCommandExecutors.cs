@@ -1,8 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
@@ -102,7 +105,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     TimeProvider timeProvider,
     IPalletStationCalibrationRepository? calibrationRepository = null,
     IPalletStationMatrixSynchronizer? stationMatrixSynchronizer = null,
-    ForkliftOfflineSafetyService? forkliftSafetyService = null) : ISingleWriterCommandExecutor
+    ForkliftOfflineSafetyService? forkliftSafetyService = null,
+    IMesIntegrationClient? mesIntegrationClient = null,
+    IRecipeRepository? recipeRepository = null,
+    IMaterialRepository? materialRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -159,7 +165,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
     }
 
-    // QR 到位请求（INS-001/002）：Seq 幂等；有活动批次才触发 CAM-01。
+    // QR 到位请求（INS-001/002）：Seq 幂等；触发 CAM-01。
     private async ValueTask<CommandExecutionResult> HandleQrRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
@@ -168,21 +174,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.QrRequest, intent.Seq, cancellationToken).ConfigureAwait(false))
         {
             return CommandExecutionResult.Completed();
-        }
-        var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
-        if (activeBatch is null)
-        {
-            var rejection = await inspectionRepository.TryCommitQrRejectionAsync(
-                BuildEvent(InspectionEventKinds.QrRequestRejected, intent.Seq, null, "NoActiveBatch",
-                    "QR arrival request rejected: no Active Batch."),
-                NextCursor(),
-                cancellationToken).ConfigureAwait(false);
-            if (!rejection.Committed)
-            {
-                return CommandExecutionResult.Completed();
-            }
-            return CommandExecutionResult.RequiresDispatch(
-                WriteQrResultPlan(command, rejection.ResultSeq, null, "NoActiveBatch"));
         }
         var triggered = await inspectionRepository.TryCommitQrTriggerAsync(intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (!triggered)
@@ -198,7 +189,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             payload));
     }
 
-    // 读码结果（INS-003/008/013）：Good/Fresh 才建立身份；重复身份阻断。
+    // 读码结果（INS-003/008/013）：Good/Fresh 才建立身份；多字段载荷解析、MES 动态富化与本地非阻塞流转。
     private async ValueTask<CommandExecutionResult> HandleQrResultAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
@@ -206,9 +197,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     {
         var quality = ParseQuality(intent.Quality);
         var freshness = ParseFreshness(intent.Freshness);
-        var code = intent.Code?.Trim();
-        var readValid = !string.IsNullOrWhiteSpace(code) &&
-            code.Length <= 128 &&
+        var rawCode = intent.Code?.Trim();
+        var readValid = !string.IsNullOrWhiteSpace(rawCode) &&
+            rawCode.Length <= 1024 &&
             quality == DeviceQuality.Good &&
             freshness == DeviceFreshness.Fresh;
         if (!readValid)
@@ -221,7 +212,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 $"CAM-01 result is not a usable identity (Quality={intent.Quality}, Freshness={intent.Freshness}).",
                 cancellationToken).ConfigureAwait(false);
         }
-        var existing = await inspectionRepository.FindBoxFlowAsync(code!, cancellationToken).ConfigureAwait(false);
+
+        var payload = QrCodePayloadParser.Parse(rawCode!);
+        var barcode = payload.Barcode;
+
+        var existing = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
         if (existing is not null)
         {
             return await RejectQrAsync(
@@ -229,24 +224,98 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionEventKinds.QrIdentityDuplicate,
                 intent.Seq,
                 "IdentityDuplicate",
-                $"Barcode '{code}' already owns a BoxFlow in the active production window.",
+                $"Barcode '{barcode}' already owns a BoxFlow in the active production window.",
                 cancellationToken).ConfigureAwait(false);
         }
+
         var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
-        if (activeBatch is null)
+
+        RecipeProductionSnapshot? recipeSnapshot = null;
+        string bindingStatus = "Pending";
+
+        // 1. 若配置并启用了 MES 接口，先向 MES 解析条码与物料信息
+        if (mesIntegrationClient is not null)
         {
-            return await RejectQrAsync(
-                command,
-                InspectionEventKinds.QrRequestRejected,
-                intent.Seq,
-                "NoActiveBatch",
-                "QR identity cannot be established without an Active Batch.",
+            var mesResolution = await mesIntegrationClient.ResolveBarcodeAsync(
+                barcode,
+                payload.GrossWeightKg,
+                payload.NetWeightKg,
                 cancellationToken).ConfigureAwait(false);
+            if (mesResolution is not null && !string.IsNullOrWhiteSpace(mesResolution.MaterialCode))
+            {
+                recipeSnapshot = await ResolveAdaptiveRecipeAsync(mesResolution.MaterialCode, cancellationToken).ConfigureAwait(false);
+                if (recipeSnapshot is not null)
+                {
+                    bindingStatus = "Bound";
+                }
+            }
         }
-        var flow = BoxFlow.Create(code!, activeBatch.Id, activeBatch.Recipe, intent.Seq, UtcNow());
+
+        // 2. 若未能通过 MES 匹配配方，回退尝试当前活动批次配方
+        if (recipeSnapshot is null && activeBatch?.Recipe is not null)
+        {
+            recipeSnapshot = activeBatch.Recipe;
+            bindingStatus = "Bound";
+        }
+
+        // 3. 若仍无法匹配配方（本地无批次或未关联模式），保持 recipe = null，bindingStatus = "Pending"，非阻塞继续流转
+        var flow = BoxFlow.Create(
+            barcode,
+            activeBatch?.Id,
+            recipeSnapshot,
+            intent.Seq,
+            UtcNow(),
+            payload.GrossWeightKg,
+            payload.NetWeightKg,
+            bindingStatus);
+
         var resultSeq = await inspectionRepository.CommitBoxFlowIdentityAsync(flow, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
             WriteQrResultPlan(command, resultSeq, flow.Id, null));
+    }
+
+    private async ValueTask<RecipeProductionSnapshot?> ResolveAdaptiveRecipeAsync(
+        string materialCode,
+        CancellationToken cancellationToken)
+    {
+        if (materialRepository is null || recipeRepository is null)
+        {
+            return null;
+        }
+
+        var material = await materialRepository.FindByCodeAsync(materialCode, cancellationToken).ConfigureAwait(false);
+        if (material is null)
+        {
+            return null;
+        }
+
+        var publishedRecipes = await recipeRepository.ReadPublishedByDependencyAsync(material.Id, cancellationToken).ConfigureAwait(false);
+        if (publishedRecipes.Count == 0)
+        {
+            return null;
+        }
+
+        var candidates = publishedRecipes.ToList();
+        if (material.LengthMm > 0 && material.WidthMm > 0 && material.HeightMm > 0)
+        {
+            var dimMatches = candidates.Where(r =>
+                r.Publication?.Dependencies.PackagingMaterial is { } pkg &&
+                pkg.LengthMm == material.LengthMm &&
+                pkg.WidthMm == material.WidthMm &&
+                pkg.HeightMm == material.HeightMm).ToList();
+
+            if (dimMatches.Count > 0)
+            {
+                candidates = dimMatches;
+            }
+        }
+
+        var selected = candidates
+            .OrderByDescending(r => r.IsDefault)
+            .ThenByDescending(r => r.Revision)
+            .FirstOrDefault();
+
+        return selected is not null ? RecipeProductionSnapshot.Capture(selected) : null;
     }
 
     // 称重到位（INS-004）：先验证身份一致才触发 SCALE-01。
@@ -330,8 +399,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (intent.WeightKg is decimal weightKg && weightKg > 0)
         {
             var unit = string.IsNullOrWhiteSpace(intent.WeightUnit) ? "kg" : intent.WeightUnit!.Trim();
+            var nominalKg = flow.GrossWeightKg is > 0 ? flow.GrossWeightKg : flow.Recipe?.NominalPackedUnitWeightKg;
             judgment = WeightJudgment.Evaluate(
-                flow.Recipe.NominalPackedUnitWeightKg,
+                nominalKg,
                 policy,
                 new WeightEvidence(weightKg, unit, quality, freshness, stable, observedAt));
         }
@@ -1033,6 +1103,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             [PalletRoute.Upper] = false,
             [PalletRoute.Lower] = false,
+            [PalletRoute.Manual] = true,
         };
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
         foreach (var station in stations)
@@ -1042,7 +1113,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             {
                 continue;
             }
-            foreach (PalletRoute route in Enum.GetValues<PalletRoute>())
+            foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
             {
                 if (availability[route])
                 {
@@ -1085,6 +1156,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (string.Equals(decision, PalletRoute.Lower.ToString(), StringComparison.OrdinalIgnoreCase))
         {
             route = PalletRoute.Lower;
+            return true;
+        }
+        if (string.Equals(decision, PalletRoute.Manual.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            route = PalletRoute.Manual;
             return true;
         }
         route = default;

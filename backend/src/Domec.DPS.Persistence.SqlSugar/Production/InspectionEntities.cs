@@ -41,13 +41,16 @@ internal sealed class BoxFlowEntity
     [SugarColumn(ColumnName = "identified_at")] public string IdentifiedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "ended_at", IsNullable = true)] public string? EndedAt { get; set; }
+    [SugarColumn(ColumnName = "gross_weight_kg", IsNullable = true)] public double? GrossWeightKg { get; set; }
+    [SugarColumn(ColumnName = "net_weight_kg", IsNullable = true)] public double? NetWeightKg { get; set; }
+    [SugarColumn(ColumnName = "material_binding_status")] public string MaterialBindingStatus { get; set; } = "Bound";
 
     public static BoxFlowEntity FromDomain(BoxFlow flow, JsonSerializerOptions options) => new()
     {
         Barcode = flow.Id,
         BatchId = flow.BatchId?.ToString("D"),
-        RecipeVersionId = flow.Recipe.RecipeVersionId.ToString("D"),
-        RecipeSnapshotJson = JsonSerializer.Serialize(flow.Recipe, options),
+        RecipeVersionId = flow.Recipe?.RecipeVersionId.ToString("D") ?? string.Empty,
+        RecipeSnapshotJson = flow.Recipe is not null ? JsonSerializer.Serialize(flow.Recipe, options) : string.Empty,
         Stage = flow.Stage.ToString(),
         Version = flow.Version,
         QrReqSeq = flow.QrReqSeq,
@@ -75,13 +78,17 @@ internal sealed class BoxFlowEntity
         IdentifiedAt = flow.IdentifiedAt.ToString("O"),
         UpdatedAt = flow.UpdatedAt.ToString("O"),
         EndedAt = flow.EndedAt?.ToString("O"),
+        GrossWeightKg = flow.GrossWeightKg is null ? null : (double)flow.GrossWeightKg,
+        NetWeightKg = flow.NetWeightKg is null ? null : (double)flow.NetWeightKg,
+        MaterialBindingStatus = flow.MaterialBindingStatus,
     };
 
     public BoxFlow ToDomain(JsonSerializerOptions options) => BoxFlow.Rehydrate(
         Barcode,
         BatchId is null ? null : Guid.Parse(BatchId),
-        JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
-            ?? throw new InvalidDataException($"BoxFlow '{Barcode}' has an invalid Recipe snapshot."),
+        string.IsNullOrWhiteSpace(RecipeSnapshotJson)
+            ? null
+            : JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options),
         Enum.Parse<BoxFlowStage>(Stage, ignoreCase: false),
         Version,
         QrReqSeq,
@@ -108,7 +115,10 @@ internal sealed class BoxFlowEntity
         BlockDetail,
         Parse(IdentifiedAt),
         Parse(UpdatedAt),
-        ParseNullable(EndedAt));
+        ParseNullable(EndedAt),
+        (decimal?)GrossWeightKg,
+        (decimal?)NetWeightKg,
+        MaterialBindingStatus);
 
     internal static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);

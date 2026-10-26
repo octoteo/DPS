@@ -39,8 +39,13 @@ import type {
   DeviceLedgerPageResponse,
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
+  InFlightLabelsResponse,
 } from '@/contracts/production'
-import type { DeviceTelemetryResponse, DeviceConnectionProbeRequest, DeviceConnectionProbeResponse } from '@/contracts/devices'
+import type {
+  DeviceTelemetryResponse,
+  DeviceConnectionProbeRequest,
+  DeviceConnectionProbeResponse,
+} from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
   AlarmHistoryResponseSchema,
@@ -69,6 +74,7 @@ import {
   PalletStationPageSchema,
   PalletStationSchema,
   BoxFlowSchema,
+  InFlightLabelsResponseSchema,
   ControlLeaseStateSchema,
   RecoveryCaseSchema,
   SystemConfigsSchema,
@@ -155,6 +161,7 @@ export interface QueryPort {
   batch(batchId: string): Promise<Batch>
   boxFlows(request?: BoxFlowPageRequest): Promise<PagedResult<BoxFlow>>
   boxFlow(barcode: string): Promise<BoxFlow>
+  inFlightLabels(): Promise<InFlightLabelsResponse>
   palletStations(): Promise<PalletStation[]>
   palletStation(palletStationId: string): Promise<PalletStation>
   recoveryCases(request?: PageRequest): Promise<RecoveryCasePage>
@@ -312,6 +319,11 @@ export class QueryClient implements QueryPort {
     return await this.http.request(`/api/v1/box-flows/${encodeURIComponent(barcode)}`, BoxFlowSchema)
   }
 
+  async inFlightLabels(): Promise<InFlightLabelsResponse> {
+    assertQueryActive('InFlightLabelList')
+    return await this.http.request('/api/v1/labels/in-flight', InFlightLabelsResponseSchema)
+  }
+
   async palletStations(): Promise<PalletStation[]> {
     assertQueryActive('PalletStationList')
     const response = await this.http.request('/api/v1/pallet-stations', PalletStationPageSchema)
@@ -435,9 +447,7 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async probeDeviceConnection(
-    request: DeviceConnectionProbeRequest,
-  ): Promise<DeviceConnectionProbeResponse> {
+  async probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse> {
     assertQueryActive('DeviceTelemetry')
     return await this.http.request('/api/v1/devices/probe', DeviceConnectionProbeResponseSchema, {
       method: 'POST',

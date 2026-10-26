@@ -14,6 +14,7 @@ public sealed class ModbusValueCodecTests
         Assert.Equal(2, ModbusValueCodec.RegisterCount(ModbusValueType.Int32));
         Assert.Equal(2, ModbusValueCodec.RegisterCount(ModbusValueType.Float32));
         Assert.Equal(4, ModbusValueCodec.RegisterCount(ModbusValueType.Float64));
+        Assert.Equal(20, ModbusValueCodec.RegisterCount(ModbusValueType.String));
     }
 
     [Theory]
@@ -24,6 +25,7 @@ public sealed class ModbusValueCodecTests
     [InlineData("Int32", "Int32")]
     [InlineData("Float32", "Float32")]
     [InlineData("Float64", "Float64")]
+    [InlineData("String", "String")]
     public void TryParseType_MapsKnownNames(string dataType, string expectedName)
     {
         Assert.True(ModbusValueCodec.TryParseType(dataType, out var type));
@@ -198,5 +200,15 @@ public sealed class ModbusValueCodecTests
     public void EncodeWords_UInt16_SingleWord()
     {
         Assert.Equal([0x00FF], ModbusValueCodec.EncodeWords((ushort)0x00FF, ModbusValueType.UInt16, ModbusWordOrder.HighLow));
+    }
+
+    [Fact]
+    public void EncodeDecode_String_Roundtrip()
+    {
+        var text = "BOX-2026-TEST";
+        var encoded = ModbusValueCodec.Encode(text, ModbusValueType.String, ModbusWordOrder.HighLow);
+        Assert.Equal(40, encoded.Length);
+        var decoded = Assert.IsType<string>(ModbusValueCodec.Decode(encoded, ModbusValueType.String, ModbusWordOrder.HighLow));
+        Assert.Equal(text, decoded);
     }
 }

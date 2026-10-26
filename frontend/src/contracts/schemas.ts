@@ -637,7 +637,7 @@ export const BoxFlowBlockReasonSchema = z.enum([
   'PlaceFailed',
 ])
 
-export const PalletRouteSchema = z.enum(['Upper', 'Lower'])
+export const PalletRouteSchema = z.enum(['Upper', 'Lower', 'Manual'])
 
 export const WeightVerdictSchema = z.enum(['Continue', 'Ng'])
 
@@ -941,6 +941,34 @@ export const BoxFlowSchema = z
     identifiedAt: timestamp,
     updatedAt: timestamp,
     endedAt: timestamp.nullable(),
+    grossWeightKg: z.number().nullable().optional(),
+    netWeightKg: z.number().nullable().optional(),
+    materialBindingStatus: z.string().optional(),
+  })
+  .strict()
+
+export const InFlightLabelSummarySchema = z
+  .object({
+    barcode: nonEmptyText,
+    recipeCode: z.string().nullable(),
+    materialCode: z.string().nullable(),
+    grossWeightKg: z.number().nullable(),
+    netWeightKg: z.number().nullable(),
+    measuredWeightKg: z.number().nullable(),
+    stage: BoxFlowStageSchema,
+    materialBindingStatus: nonEmptyText,
+    route: PalletRouteSchema.nullable(),
+    identifiedAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const InFlightLabelsResponseSchema = z
+  .object({
+    items: z.array(InFlightLabelSummarySchema),
+    total: z.number().int().nonnegative(),
+    pendingCount: z.number().int().nonnegative(),
+    mesConnected: z.boolean(),
   })
   .strict()
 

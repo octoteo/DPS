@@ -134,7 +134,7 @@ public sealed class RecoveryApiTests
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
-                weighing.Recipe.NominalPackedUnitWeightKg,
+                weighing.Recipe!.NominalPackedUnitWeightKg,
                 WeightPolicyV1.Create("WeightPolicy-V1", 5),
                 new WeightEvidence(10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow,

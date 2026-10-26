@@ -37,6 +37,7 @@ flowchart LR
 | 放料任务 | `PlaceTask` | 重新确认目标后将容器放入托盘工位的任务，ID 绑定 `PLACE:{ContainerCode}` |
 | 机械手持物 | `HeldByRobot` | 取料完成、放料未完成的持物状态，对应 PLC 机械手当前箱号 |
 | 控制命令 | `ControlCommand` | 经 Server 持久化、执行和审计的副作用意图 |
+| 二维码载荷与在途标签 | `QrCodePayload` / `InFlightLabel` | CAM-01 自适应解析毛重净重、MES 富化、人工补录与 Manual 溢流旁路 |
 | 结果未知 | `Unknown` | 已派发但不能证明远端最终结果的状态 |
 
 产品事实由本文件定义全局规则，由[配方功能 PRD](features/recipe.md)细化配方能力。系统结构见[系统架构设计](../architecture/sad.md)，现场未知值见[待确认项登记](../../contracts/tbc-register.json)。

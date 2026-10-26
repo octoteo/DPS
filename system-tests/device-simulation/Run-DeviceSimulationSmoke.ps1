@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Device Simulation smoke test (Task 12.6).
@@ -99,7 +99,7 @@ if ($DryRun) {
 # Build the simulator.
 # ---------------------------------------------------------------------------
 Write-Host "[1/6] dotnet build $Configuration Domec.DPS.Simulation ..."
-dotnet build $simulationProject --configuration $Configuration
+dotnet build $simulationProject --configuration $Configuration --no-restore
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet build failed with exit code $LASTEXITCODE."
 }

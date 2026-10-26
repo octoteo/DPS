@@ -211,7 +211,7 @@ function Initialize-TestDataRoot {
     )
 
     # Ensure the project is built first.
-    $buildArgs = @('build', $updaterProject, '--configuration', $Configuration, '--nologo')
+    $buildArgs = @('build', $updaterProject, '--configuration', $Configuration, '--no-restore', '--nologo')
     & dotnet @buildArgs 2>&1 | ForEach-Object { Write-TestLog -Env $Env -Message "[dotnet build] $_" }
     Assert-NativeSuccess -CommandName 'dotnet build (Updater)'
 
@@ -284,7 +284,7 @@ function Start-DpsServer {
     $serverProject = Get-DpsServerProjectPath -RepoRoot $repoRoot
 
     # Ensure the project is built.
-    $buildArgs = @('build', $serverProject, '--configuration', $Configuration, '--nologo')
+    $buildArgs = @('build', $serverProject, '--configuration', $Configuration, '--no-restore', '--nologo')
     & dotnet @buildArgs 2>&1 | ForEach-Object { Write-TestLog -Env $Env -Message "[dotnet build] $_" }
     Assert-NativeSuccess -CommandName 'dotnet build (Server)'
 

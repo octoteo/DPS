@@ -1500,7 +1500,10 @@ function handleSave(): void {
     } else {
       try {
         const uri = new URL(endpointUrl.value)
-        if (uri.hostname.toLowerCase() !== trimmedHost.toLowerCase() || (uri.port && Number(uri.port) !== port.value)) {
+        if (
+          uri.hostname.toLowerCase() !== trimmedHost.toLowerCase() ||
+          (uri.port && Number(uri.port) !== port.value)
+        ) {
           syncOpcUaEndpoint(false)
         }
       } catch {
@@ -1722,21 +1725,11 @@ function handleSave(): void {
               <div class="connection-grid">
                 <div class="form-item">
                   <label for="host">主机 IP / 域名 <span class="required">*</span></label>
-                  <input
-                    id="host"
-                    v-model="host"
-                    class="dps-input"
-                    placeholder="192.168.1.10"
-                  />
+                  <input id="host" v-model="host" class="dps-input" placeholder="192.168.1.10" />
                 </div>
                 <div class="form-item">
                   <label for="port">端口号 <span class="required">*</span></label>
-                  <input
-                    id="port"
-                    v-model.number="port"
-                    type="number"
-                    class="dps-input"
-                  />
+                  <input id="port" v-model.number="port" type="number" class="dps-input" />
                 </div>
                 <div v-if="protocol === 'OpcUa'" class="form-item form-item--full">
                   <label for="endpointUrl">OPC UA 终结点 URI</label>
@@ -1747,7 +1740,9 @@ function handleSave(): void {
                       class="dps-input"
                       placeholder="opc.tcp://192.168.1.10:4840/"
                     />
-                    <IndustrialButton type="button" @click="syncOpcUaEndpoint(true)">自动对齐</IndustrialButton>
+                    <IndustrialButton type="button" @click="syncOpcUaEndpoint(true)"
+                      >自动对齐</IndustrialButton
+                    >
                   </div>
                   <small class="form-tip">终结点的主机与端口必须与上方配置完全保持一致。</small>
                 </div>
@@ -1784,7 +1779,9 @@ function handleSave(): void {
                         <span class="probe-latency">耗时 {{ probeResult.latencyMs }} 毫秒</span>
                       </div>
                       <p class="probe-badge-message">{{ probeResult.message }}</p>
-                      <small v-if="probeResult.details" class="probe-badge-details">{{ probeResult.details }}</small>
+                      <small v-if="probeResult.details" class="probe-badge-details">{{
+                        probeResult.details
+                      }}</small>
                     </div>
                   </div>
                 </div>

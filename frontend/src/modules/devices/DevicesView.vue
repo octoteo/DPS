@@ -41,7 +41,8 @@ const DEVICE_ERROR_MESSAGES: Record<string, string> = {
   DeviceCreateVersionNotAllowed: '新建设备时无需传递预期版本。',
   DictItemReferencedByDevice: '存在关联该设备分类的设备台账，禁止删除字典项。',
   DeviceNotFound: '未找到指定的目标设备。',
-  CandidateRuntimeProbeTimeout: '设备通信沙箱探测超时。存在未就绪的设备连接，请核查对应硬件供电与网络；若现场暂未接入该设备，请在台账中将其设为停用（取消勾选“启用此设备连接”）后再执行激活。',
+  CandidateRuntimeProbeTimeout:
+    '设备通信沙箱探测超时。存在未就绪的设备连接，请核查对应硬件供电与网络；若现场暂未接入该设备，请在台账中将其设为停用（取消勾选“启用此设备连接”）后再执行激活。',
   ConnectionEndpointMismatch: '终结点地址与配置的主机端口不匹配。',
   CandidateCompileFailed: '候选设备通信点位编译失败，请核查点位配置。',
   CandidateProbeFailed: '候选设备运行时探测失败。',
@@ -372,7 +373,10 @@ async function handleConfirmActivate(reasonText: string): Promise<void> {
 
     const terminal = await reconcile(commandId)
     if (terminal.state !== 'Completed') {
-      activateError.value = formatTerminalError(terminal.failureCode || terminal.state, terminal.failureDetail)
+      activateError.value = formatTerminalError(
+        terminal.failureCode || terminal.state,
+        terminal.failureDetail,
+      )
       return
     }
 
@@ -434,8 +438,11 @@ function getRuntimeDevice(deviceId: string) {
 function getEndpointNotice(device: DeviceLedgerItem | null): string {
   if (!device) return '未配置'
   try {
-    const conn = JSON.parse(device.connectionProfile || '{}')
-    return conn.endpointUrl || `${conn.host || '127.0.0.1'}:${conn.port || 4840}`
+    const conn = JSON.parse(device.connectionProfile || '{}') as Record<string, unknown>
+    const endpointUrl = typeof conn.endpointUrl === 'string' ? conn.endpointUrl : null
+    const host = typeof conn.host === 'string' ? conn.host : '127.0.0.1'
+    const port = typeof conn.port === 'number' || typeof conn.port === 'string' ? String(conn.port) : '4840'
+    return endpointUrl || `${host}:${port}`
   } catch {
     return '配置解析异常'
   }
@@ -644,7 +651,10 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
       <div v-if="deviceToActivate" class="activation-endpoint-notice">
         <span class="notice-label">目标通信端点：</span>
         <code>{{ getEndpointNotice(deviceToActivate) }}</code>
-        <p class="notice-tip">点击确认提交后，系统将自动发起沙箱连通性探测。若设备未开机或端口错误，系统将在约 30 秒超时后安全拦截并在此呈现详细阻断原因。</p>
+        <p class="notice-tip">
+          点击确认提交后，系统将自动发起沙箱连通性探测。若设备未开机或端口错误，系统将在约 30
+          秒超时后安全拦截并在此呈现详细阻断原因。
+        </p>
       </div>
     </HighRiskConfirmDialog>
   </div>

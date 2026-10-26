@@ -77,6 +77,21 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.FromResult(new BoxFlowPage(items, query.Page, query.PageSize, total));
     }
 
+    public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var placedStage = BoxFlowStage.Placed.ToString();
+        var rejectedNgStage = BoxFlowStage.RejectedNg.ToString();
+        var items = database.Queryable<BoxFlowEntity>()
+            .Where(entity => entity.Stage != placedStage && entity.Stage != rejectedNgStage)
+            .OrderBy(entity => entity.UpdatedAt, OrderByType.Desc)
+            .Take(100)
+            .ToList()
+            .Select(entity => entity.ToDomain(JsonOptions))
+            .ToArray();
+        return ValueTask.FromResult<IReadOnlyList<BoxFlow>>(items);
+    }
+
     public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

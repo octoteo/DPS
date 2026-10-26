@@ -13,7 +13,10 @@ public sealed class BoxFlow
 
     public string Id { get; private set; } = string.Empty;
     public Guid? BatchId { get; private set; }
-    public RecipeProductionSnapshot Recipe { get; private set; } = null!;
+    public RecipeProductionSnapshot? Recipe { get; private set; }
+    public decimal? GrossWeightKg { get; private set; }
+    public decimal? NetWeightKg { get; private set; }
+    public string MaterialBindingStatus { get; private set; } = "Bound";
     public BoxFlowStage Stage { get; private set; }
     public long Version { get; private set; }
     public long QrReqSeq { get; private set; }
@@ -46,22 +49,29 @@ public sealed class BoxFlow
     public static BoxFlow Create(
         string barcode,
         Guid? batchId,
-        RecipeProductionSnapshot recipe,
+        RecipeProductionSnapshot? recipe,
         long qrReqSeq,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        decimal? grossWeightKg = null,
+        decimal? netWeightKg = null,
+        string materialBindingStatus = "Bound")
     {
         var identity = NormalizeBarcode(barcode);
-        if (recipe.NominalPackedUnitWeightKg is < 0)
+        if (recipe is not null && recipe.NominalPackedUnitWeightKg is < 0)
         {
             throw new DomainRuleException(
                 "InvalidRecipeProductionSnapshot",
                 "The frozen production snapshot carries an invalid nominal packed unit weight.");
         }
+        var status = recipe is null ? "Pending" : materialBindingStatus;
         return new BoxFlow
         {
             Id = identity,
             BatchId = batchId,
             Recipe = recipe,
+            GrossWeightKg = grossWeightKg,
+            NetWeightKg = netWeightKg,
+            MaterialBindingStatus = status,
             Stage = BoxFlowStage.Identified,
             Version = 1,
             QrReqSeq = qrReqSeq,
@@ -70,6 +80,22 @@ public sealed class BoxFlow
             IdentifiedAt = now,
             UpdatedAt = now,
         };
+    }
+
+    /// <summary>异步为待关联物料的在途箱体绑定配方与物料事实。</summary>
+    public void BindRecipe(RecipeProductionSnapshot recipe, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (recipe.NominalPackedUnitWeightKg is < 0)
+        {
+            throw new DomainRuleException(
+                "InvalidRecipeProductionSnapshot",
+                "The frozen production snapshot carries an invalid nominal packed unit weight.");
+        }
+        Recipe = recipe;
+        MaterialBindingStatus = "Bound";
+        UpdatedAt = now;
+        Version++;
     }
 
     /// <summary>称重到位且身份一致（INS-004）：只接受 Identified 阶段，同 Seq 幂等。</summary>
@@ -251,6 +277,15 @@ public sealed class BoxFlow
             Version++;
             return true;
         }
+        if (Route == PalletRoute.Manual)
+        {
+            Stage = BoxFlowStage.Placed;
+            RoutedAt = now;
+            EndedAt = now;
+            UpdatedAt = now;
+            Version++;
+            return true;
+        }
         Stage = BoxFlowStage.Routed;
         RoutedAt = now;
         EndedAt = null;
@@ -328,7 +363,7 @@ public sealed class BoxFlow
     public static BoxFlow Rehydrate(
         string id,
         Guid? batchId,
-        RecipeProductionSnapshot recipe,
+        RecipeProductionSnapshot? recipe,
         BoxFlowStage stage,
         long version,
         long qrReqSeq,
@@ -355,13 +390,19 @@ public sealed class BoxFlow
         string? blockDetail,
         DateTimeOffset identifiedAt,
         DateTimeOffset updatedAt,
-        DateTimeOffset? endedAt)
+        DateTimeOffset? endedAt,
+        decimal? grossWeightKg = null,
+        decimal? netWeightKg = null,
+        string materialBindingStatus = "Bound")
     {
         return new BoxFlow
         {
             Id = id,
             BatchId = batchId,
             Recipe = recipe,
+            GrossWeightKg = grossWeightKg,
+            NetWeightKg = netWeightKg,
+            MaterialBindingStatus = materialBindingStatus,
             Stage = stage,
             Version = version,
             QrReqSeq = qrReqSeq,

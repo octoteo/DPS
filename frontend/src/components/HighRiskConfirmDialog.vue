@@ -33,7 +33,7 @@ const { t, locale } = useSafeI18n()
 const reason = ref('')
 const password = ref('')
 const busy = ref(false)
-const isBusy = computed(() => busy.value || Boolean(props.externalBusy))
+const isBusy = computed(() => busy.value || props.externalBusy)
 const rawError = ref<unknown>(null)
 const error = computed(() => {
   if (!rawError.value) return null
@@ -106,7 +106,14 @@ async function confirm(): Promise<void> {
 
 <template>
   <div v-if="open" class="dialog-backdrop" role="presentation" @click.self="!isBusy && emit('close')">
-    <form class="confirm-dialog" role="dialog" aria-modal="true" :aria-label="title" autocomplete="off" @submit.prevent="confirm">
+    <form
+      class="confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      autocomplete="off"
+      @submit.prevent="confirm"
+    >
       <header>
         <span class="confirm-dialog__mark">!</span>
         <div>
@@ -171,7 +178,9 @@ async function confirm(): Promise<void> {
         {{ t('dialog.blockedPrefix') }}{{ blockedReason }}
       </p>
       <footer>
-        <IndustrialButton type="button" :disabled="isBusy" @click="emit('close')"> {{ t('common.cancel') }} </IndustrialButton>
+        <IndustrialButton type="button" :disabled="isBusy" @click="emit('close')">
+          {{ t('common.cancel') }}
+        </IndustrialButton>
         <IndustrialButton
           type="submit"
           variant="danger"
