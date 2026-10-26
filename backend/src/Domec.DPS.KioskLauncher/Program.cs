@@ -1,7 +1,25 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace Domec.DPS.KioskLauncher;
+
+internal enum BrowserKind
+{
+    Edge,
+    Chrome,
+    Brave,
+    Chromium,
+    Firefox,
+    GenericChromium,
+}
+
+internal sealed record BrowserInfo(
+    string Name,
+    string ExecutablePath,
+    BrowserKind Kind);
 
 internal static class Program
 {
@@ -43,10 +61,12 @@ internal static class Program
 
         try
         {
-            var edgePath = EdgeExecutableLocator.Resolve(options.EdgePath);
+            var browser = BrowserExecutableLocator.Resolve(options.BrowserPath);
+            WriteLog("BrowserSelected", $"kind={browser.Kind} name={browser.Name} path={browser.ExecutablePath}");
+
             Directory.CreateDirectory(options.ProfileDirectory);
             using var healthClient = CreateHealthClient();
-            var supervisor = new KioskSupervisor(options, edgePath, healthClient);
+            var supervisor = new KioskSupervisor(options, browser, healthClient);
             return await supervisor.RunAsync(shutdown.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -81,7 +101,7 @@ internal static class Program
     private static void PrintUsage() => Console.WriteLine(
         "Domec.DPS.KioskLauncher [--url http://127.0.0.1:5080/] " +
         "[--health-url http://127.0.0.1:5080/health/service-ready] " +
-        "[--edge-path <msedge.exe>] [--profile-directory <path>] " +
+        "[--browser-path <path>] [--edge-path <msedge.exe>] [--profile-directory <path>] " +
         "[--startup-timeout-seconds 180] [--restart-delay-seconds 2] " +
         "[--restart-window-seconds 300] [--max-restarts 10]");
 
@@ -95,13 +115,16 @@ internal static class Program
 internal sealed record KioskLauncherOptions(
     Uri ApplicationUri,
     Uri HealthUri,
-    string? EdgePath,
+    string? BrowserPath,
     string ProfileDirectory,
     TimeSpan StartupTimeout,
     TimeSpan RestartDelay,
     TimeSpan RestartWindow,
     int MaximumRestarts)
 {
+    /// <summary>向后兼容别名：保留 EdgePath 访问器。</summary>
+    public string? EdgePath => BrowserPath;
+
     public static KioskLauncherOptions Parse(string[] args)
     {
         var values = ParsePairs(args);
@@ -117,10 +140,15 @@ internal sealed record KioskLauncherOptions(
             Get(values, "--profile-directory") ??
             Path.Combine(programData, "Domec", "DPS", "Kiosk", "EdgeProfile"));
 
+        var browserPath = Get(values, "--browser-path") ??
+                          Get(values, "--edge-path") ??
+                          Environment.GetEnvironmentVariable("DPS_BROWSER_PATH") ??
+                          Environment.GetEnvironmentVariable("DPS_EDGE_PATH");
+
         return new KioskLauncherOptions(
             applicationUri,
             healthUri,
-            Get(values, "--edge-path") ?? Environment.GetEnvironmentVariable("DPS_EDGE_PATH"),
+            browserPath,
             profileDirectory,
             TimeSpan.FromSeconds(ParseInteger(values, "--startup-timeout-seconds", 180, 10, 3_600)),
             TimeSpan.FromSeconds(ParseInteger(values, "--restart-delay-seconds", 2, 1, 60)),
@@ -148,6 +176,7 @@ internal sealed record KioskLauncherOptions(
         {
             "--url",
             "--health-url",
+            "--browser-path",
             "--edge-path",
             "--profile-directory",
             "--startup-timeout-seconds",
@@ -205,36 +234,207 @@ internal sealed record KioskLauncherOptions(
     }
 }
 
+/// <summary>向后兼容别名定位器：保留 EdgeExecutableLocator 类型供已有单元测试与调用方使用。</summary>
 internal static class EdgeExecutableLocator
 {
-    public static string Resolve(string? configuredPath)
+    public static string Resolve(string? configuredPath) =>
+        BrowserExecutableLocator.Resolve(configuredPath).ExecutablePath;
+}
+
+/// <summary>
+/// 工业触控终端跨浏览器定位器：
+/// 支持 Windows 注册表客户端智能探测、多目录标准路径扫描及显式路径指定。
+/// </summary>
+internal static class BrowserExecutableLocator
+{
+    public static BrowserInfo Resolve(string? configuredPath)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             var fullPath = Path.GetFullPath(configuredPath);
-            return File.Exists(fullPath)
-                ? fullPath
-                : throw new FileNotFoundException("The configured Microsoft Edge executable does not exist.", fullPath);
+            if (!File.Exists(fullPath))
+            {
+                throw new FileNotFoundException("The configured browser executable does not exist.", fullPath);
+            }
+
+            var name = Path.GetFileNameWithoutExtension(fullPath);
+            var kind = DetectBrowserKind(fullPath);
+            return new BrowserInfo(name, fullPath, kind);
         }
 
-        var candidates = new[]
+        var detected = EnumerateInstalledBrowsers();
+        if (detected.Count == 0)
         {
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-                "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                "Microsoft", "Edge", "Application", "msedge.exe"),
-        };
-        return candidates.FirstOrDefault(File.Exists)
-            ?? throw new FileNotFoundException(
-                "Microsoft Edge was not found. Configure --edge-path or DPS_EDGE_PATH.");
+            throw new FileNotFoundException(
+                "No supported browser was detected on this system. " +
+                "Please install Microsoft Edge, Google Chrome, Brave, or Firefox, " +
+                "or specify --browser-path / DPS_BROWSER_PATH.");
+        }
+
+        // 工业终端适配优先级：Edge > Chrome > Brave > Chromium > GenericChromium > Firefox
+        return detected
+            .OrderBy(b => b.Kind switch
+            {
+                BrowserKind.Edge => 1,
+                BrowserKind.Chrome => 2,
+                BrowserKind.Brave => 3,
+                BrowserKind.Chromium => 4,
+                BrowserKind.GenericChromium => 5,
+                BrowserKind.Firefox => 6,
+                _ => 10,
+            })
+            .First();
+    }
+
+    public static IReadOnlyList<BrowserInfo> EnumerateInstalledBrowsers()
+    {
+        var found = new Dictionary<string, BrowserInfo>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. 尝试从 Windows 注册表 StartMenuInternet 客户端枚举已注册的浏览器
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                EnumerateRegistryBrowsers(Registry.LocalMachine, @"SOFTWARE\Clients\StartMenuInternet", found);
+                EnumerateRegistryBrowsers(Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet", found);
+                EnumerateRegistryBrowsers(Registry.CurrentUser, @"Software\Clients\StartMenuInternet", found);
+            }
+            catch
+            {
+                // 忽略注册表访问受限环境异常
+            }
+        }
+
+        // 2. 合并扫描经典 Program Files / LocalAppData 默认安装路径（作为高可靠防线）
+        var standardCandidates = GetStandardBrowserCandidates();
+        foreach (var (name, path) in standardCandidates)
+        {
+            if (File.Exists(path) && !found.ContainsKey(path))
+            {
+                found.Add(path, new BrowserInfo(name, path, DetectBrowserKind(path)));
+            }
+        }
+
+        return found.Values.ToList();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void EnumerateRegistryBrowsers(
+        RegistryKey rootKey,
+        string subKeyPath,
+        Dictionary<string, BrowserInfo> found)
+    {
+        using var parentKey = rootKey.OpenSubKey(subKeyPath);
+        if (parentKey is null)
+        {
+            return;
+        }
+
+        foreach (var subKeyName in parentKey.GetSubKeyNames())
+        {
+            using var browserKey = parentKey.OpenSubKey(subKeyName);
+            if (browserKey is null) continue;
+
+            var displayName = browserKey.GetValue(null) as string ?? subKeyName;
+            using var commandKey = browserKey.OpenSubKey(@"shell\open\command");
+            if (commandKey is null) continue;
+
+            var rawCommand = commandKey.GetValue(null) as string;
+            if (string.IsNullOrWhiteSpace(rawCommand)) continue;
+
+            var executablePath = ExtractExecutablePath(rawCommand);
+            if (!string.IsNullOrWhiteSpace(executablePath) &&
+                File.Exists(executablePath) &&
+                !found.ContainsKey(executablePath))
+            {
+                var kind = DetectBrowserKind(executablePath);
+                // 过滤已过时且不兼容现代前端的 Internet Explorer
+                if (!string.Equals(Path.GetFileName(executablePath), "iexplore.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    found.Add(executablePath, new BrowserInfo(displayName, executablePath, kind));
+                }
+            }
+        }
+    }
+
+    public static BrowserKind DetectBrowserKind(string executablePath)
+    {
+        var fileName = Path.GetFileName(executablePath).ToLowerInvariant();
+
+        if (fileName.Contains("msedge"))
+        {
+            return BrowserKind.Edge;
+        }
+        if (fileName.Contains("brave"))
+        {
+            return BrowserKind.Brave;
+        }
+        if (fileName.Contains("chrome"))
+        {
+            return executablePath.Contains("Chromium", StringComparison.OrdinalIgnoreCase)
+                ? BrowserKind.Chromium
+                : BrowserKind.Chrome;
+        }
+        if (fileName.Contains("firefox"))
+        {
+            return BrowserKind.Firefox;
+        }
+
+        return BrowserKind.GenericChromium;
+    }
+
+    internal static string? ExtractExecutablePath(string rawCommand)
+    {
+        if (string.IsNullOrWhiteSpace(rawCommand)) return null;
+
+        var trimmed = rawCommand.Trim();
+        if (trimmed.StartsWith('"'))
+        {
+            var closingQuote = trimmed.IndexOf('"', 1);
+            if (closingQuote > 1)
+            {
+                return trimmed[1..closingQuote];
+            }
+        }
+
+        var match = Regex.Match(trimmed, @"^(?<path>[^\s]+\.exe)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups["path"].Value : trimmed;
+    }
+
+    private static IEnumerable<(string Name, string Path)> GetStandardBrowserCandidates()
+    {
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        // Microsoft Edge
+        yield return ("Microsoft Edge", Path.Combine(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"));
+        yield return ("Microsoft Edge", Path.Combine(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"));
+        yield return ("Microsoft Edge", Path.Combine(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"));
+
+        // Google Chrome
+        yield return ("Google Chrome", Path.Combine(programFiles, "Google", "Chrome", "Application", "chrome.exe"));
+        yield return ("Google Chrome", Path.Combine(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"));
+        yield return ("Google Chrome", Path.Combine(localAppData, "Google", "Chrome", "Application", "chrome.exe"));
+
+        // Brave Browser
+        yield return ("Brave Browser", Path.Combine(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
+        yield return ("Brave Browser", Path.Combine(programFilesX86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
+        yield return ("Brave Browser", Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
+
+        // Chromium
+        yield return ("Chromium", Path.Combine(programFiles, "Chromium", "Application", "chrome.exe"));
+        yield return ("Chromium", Path.Combine(localAppData, "Chromium", "Application", "chrome.exe"));
+
+        // Mozilla Firefox
+        yield return ("Mozilla Firefox", Path.Combine(programFiles, "Mozilla Firefox", "firefox.exe"));
+        yield return ("Mozilla Firefox", Path.Combine(programFilesX86, "Mozilla Firefox", "firefox.exe"));
     }
 }
 
 internal sealed class KioskSupervisor(
     KioskLauncherOptions options,
-    string edgePath,
+    BrowserInfo browser,
     HttpClient healthClient)
 {
     private readonly Queue<DateTimeOffset> _restartHistory = new();
@@ -249,19 +449,19 @@ internal sealed class KioskSupervisor(
             {
                 Program.WriteLog(
                     "RestartBudgetExceeded",
-                    $"Edge exited more than {options.MaximumRestarts} times within {options.RestartWindow}.");
+                    $"{browser.Name} exited more than {options.MaximumRestarts} times within {options.RestartWindow}.");
                 return 12;
             }
 
-            using var edge = StartEdge();
+            using var process = StartBrowser();
             try
             {
-                await edge.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                Program.WriteLog("EdgeExited", $"pid={edge.Id} exitCode={edge.ExitCode}");
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                Program.WriteLog("BrowserExited", $"kind={browser.Kind} name={browser.Name} pid={process.Id} exitCode={process.ExitCode}");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                TryTerminate(edge);
+                TryTerminate(process);
                 throw;
             }
 
@@ -305,25 +505,49 @@ internal sealed class KioskSupervisor(
         }
     }
 
-    private Process StartEdge()
+    private Process StartBrowser()
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = edgePath,
+            FileName = browser.ExecutablePath,
             UseShellExecute = false,
         };
-        startInfo.ArgumentList.Add("--kiosk");
-        startInfo.ArgumentList.Add(options.ApplicationUri.AbsoluteUri);
-        startInfo.ArgumentList.Add("--edge-kiosk-type=fullscreen");
-        startInfo.ArgumentList.Add("--no-first-run");
-        startInfo.ArgumentList.Add("--no-default-browser-check");
-        startInfo.ArgumentList.Add("--disable-fre");
-        startInfo.ArgumentList.Add("--disable-features=Translate");
-        startInfo.ArgumentList.Add($"--user-data-dir={options.ProfileDirectory}");
+
+        if (browser.Kind == BrowserKind.Firefox)
+        {
+            // Mozilla Firefox Gecko 内核全屏参数
+            startInfo.ArgumentList.Add("-kiosk");
+            startInfo.ArgumentList.Add(options.ApplicationUri.AbsoluteUri);
+            startInfo.ArgumentList.Add("-private-window");
+            startInfo.ArgumentList.Add("-profile");
+            startInfo.ArgumentList.Add(options.ProfileDirectory);
+        }
+        else
+        {
+            // Chromium 衍生内核（Edge、Chrome、Brave、Chromium 等）
+            startInfo.ArgumentList.Add("--kiosk");
+            startInfo.ArgumentList.Add(options.ApplicationUri.AbsoluteUri);
+
+            if (browser.Kind == BrowserKind.Edge)
+            {
+                startInfo.ArgumentList.Add("--edge-kiosk-type=fullscreen");
+            }
+            else
+            {
+                // 屏蔽 Chrome / Brave 弹窗更新提示与双指误触
+                startInfo.ArgumentList.Add("--check-for-update-interval=31536000");
+            }
+
+            startInfo.ArgumentList.Add("--no-first-run");
+            startInfo.ArgumentList.Add("--no-default-browser-check");
+            startInfo.ArgumentList.Add("--disable-fre");
+            startInfo.ArgumentList.Add("--disable-features=Translate");
+            startInfo.ArgumentList.Add($"--user-data-dir={options.ProfileDirectory}");
+        }
 
         var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Microsoft Edge did not return a process handle.");
-        Program.WriteLog("EdgeStarted", $"pid={process.Id} uri={options.ApplicationUri}");
+            ?? throw new InvalidOperationException($"Browser '{browser.Name}' did not return a process handle.");
+        Program.WriteLog("BrowserStarted", $"kind={browser.Kind} name={browser.Name} pid={process.Id} uri={options.ApplicationUri}");
         return process;
     }
 

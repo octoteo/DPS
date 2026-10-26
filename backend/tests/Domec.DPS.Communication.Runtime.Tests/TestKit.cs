@@ -35,23 +35,21 @@ internal static class TestKit
             timingProfileId ?? $"{bindingProfileId}.Timing",
             revision);
 
-    /// <summary>Conveyor.V1 的 Fake 协议完整绑定（3 点 + 3 操作）。</summary>
+    /// <summary>Conveyor.V1 的 Fake 协议完整绑定。</summary>
     public static BindingProfile ConveyorFakeBinding(
         string profileId = "Conveyor.V1.Fake",
         Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
     {
-        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in ConveyorProfile.Descriptor.Points)
         {
-            ["Status.Running"] = PointBindingEntry.CustomTcp("status.running"),
-            ["Status.Fault"] = PointBindingEntry.CustomTcp("status.fault"),
-            ["Speed"] = PointBindingEntry.CustomTcp("speed"),
-        };
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
+            points[p.Key] = PointBindingEntry.CustomTcp(p.Key.ToLowerInvariant());
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        foreach (var o in ConveyorProfile.Descriptor.Operations)
         {
-            ["Command.Start"] = OperationBindingEntry.CustomTcpCommand("do.start"),
-            ["Command.Stop"] = OperationBindingEntry.CustomTcpCommand("do.stop"),
-            ["Command.Reset"] = OperationBindingEntry.CustomTcpCommand("do.reset"),
-        };
+            operations[o.Key] = OperationBindingEntry.CustomTcpCommand(o.Key.ToLowerInvariant());
+        }
 
         mutate?.Invoke(points, operations);
         return new BindingProfile(profileId, FakeProtocolDriver.DriverProtocolId, points, operations);
@@ -62,18 +60,36 @@ internal static class TestKit
         string profileId = "Conveyor.V1.ModbusTcp",
         Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
     {
-        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        ushort coil = 0;
+        ushort reg = 100;
+        foreach (var p in ConveyorProfile.Descriptor.Points)
         {
-            ["Status.Running"] = PointBindingEntry.Modbus(ModbusArea.Coil, 0, "Bool"),
-            ["Status.Fault"] = PointBindingEntry.Modbus(ModbusArea.Coil, 1, "Bool"),
-            ["Speed"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 100, "Float32"),
-        };
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
+            if (p.Type == typeof(bool))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.Coil, coil++, "Bool");
+            }
+            else if (p.Type == typeof(float))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Float32");
+                reg += 2;
+            }
+            else if (p.Type == typeof(short))
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg++, "Int16");
+            }
+            else
+            {
+                points[p.Key] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, reg, "Int32");
+                reg += 2;
+            }
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        ushort op = 10;
+        foreach (var o in ConveyorProfile.Descriptor.Operations)
         {
-            ["Command.Start"] = OperationBindingEntry.ModbusWriteSequence([10]),
-            ["Command.Stop"] = OperationBindingEntry.ModbusWriteSequence([11]),
-            ["Command.Reset"] = OperationBindingEntry.ModbusWriteSequence([12]),
-        };
+            operations[o.Key] = OperationBindingEntry.ModbusWriteSequence([op++]);
+        }
 
         mutate?.Invoke(points, operations);
         return new BindingProfile(profileId, "ModbusTcp", points, operations);
@@ -84,18 +100,16 @@ internal static class TestKit
         string profileId = "Conveyor.V1.OpcUa",
         Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
     {
-        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in ConveyorProfile.Descriptor.Points)
         {
-            ["Status.Running"] = PointBindingEntry.OpcUa("ns=2;s=Running"),
-            ["Status.Fault"] = PointBindingEntry.OpcUa("ns=2;s=Fault"),
-            ["Speed"] = PointBindingEntry.OpcUa("ns=2;s=Speed"),
-        };
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
+            points[p.Key] = PointBindingEntry.OpcUa($"ns=2;s={p.Key}");
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        foreach (var o in ConveyorProfile.Descriptor.Operations)
         {
-            ["Command.Start"] = OperationBindingEntry.OpcUaMethod("ns=2;s=Start"),
-            ["Command.Stop"] = OperationBindingEntry.OpcUaMethod("ns=2;s=Stop"),
-            ["Command.Reset"] = OperationBindingEntry.OpcUaMethod("ns=2;s=Reset"),
-        };
+            operations[o.Key] = OperationBindingEntry.OpcUaMethod($"ns=2;s={o.Key}");
+        }
 
         mutate?.Invoke(points, operations);
         return new BindingProfile(profileId, "OpcUa", points, operations);
@@ -106,18 +120,16 @@ internal static class TestKit
         string profileId = "Conveyor.V1.CustomTcp",
         Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
     {
-        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in ConveyorProfile.Descriptor.Points)
         {
-            ["Status.Running"] = PointBindingEntry.CustomTcp("status.running"),
-            ["Status.Fault"] = PointBindingEntry.CustomTcp("status.fault"),
-            ["Speed"] = PointBindingEntry.CustomTcp("speed"),
-        };
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
+            points[p.Key] = PointBindingEntry.CustomTcp(p.Key.ToLowerInvariant());
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        foreach (var o in ConveyorProfile.Descriptor.Operations)
         {
-            ["Command.Start"] = OperationBindingEntry.CustomTcpCommand("do.start"),
-            ["Command.Stop"] = OperationBindingEntry.CustomTcpCommand("do.stop"),
-            ["Command.Reset"] = OperationBindingEntry.CustomTcpCommand("do.reset"),
-        };
+            operations[o.Key] = OperationBindingEntry.CustomTcpCommand(o.Key.ToLowerInvariant());
+        }
 
         mutate?.Invoke(points, operations);
         return new BindingProfile(profileId, "CustomTcp", points, operations);

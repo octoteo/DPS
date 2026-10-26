@@ -107,4 +107,17 @@ public sealed record DeviceTelemetryResponse(
     int ErrorCode,
     IReadOnlyList<DeviceSuctionCupStatus> SuctionCups,
     DateTimeOffset SampledAtUtc);
+/// <summary>设备通信瞬态连通性测试请求。</summary>
+public sealed record DeviceConnectionProbeRequest(
+    string Protocol,
+    string Host,
+    int Port,
+    string? EndpointUrl = null,
+    int TimeoutMs = 3000);
 
+/// <summary>设备通信瞬态连通性测试响应。</summary>
+public sealed record DeviceConnectionProbeResponse(
+    bool Success,
+    int LatencyMs,
+    string Message,
+    string? Details = null);

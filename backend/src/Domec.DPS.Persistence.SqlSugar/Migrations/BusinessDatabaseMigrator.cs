@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0026";
+    public const string CurrentVersion = "0027";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -1396,6 +1396,24 @@ internal sealed class BusinessDatabaseMigrator(
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                 'B区来料输送线抓取点基准坐标';
+            """),
+        new(
+            "0027",
+            "Align CONVEYOR-01 ledger with RiFeng EdgeLink live points",
+            """
+            UPDATE device_ledger
+            SET
+                name = '输送线',
+                enabled = 1,
+                connection_profile = '{"host":"127.0.0.1","port":48421,"extraOptions":{"endpointUrl":"opc.tcp://127.0.0.1:48421/EdgeLinkServer"}}',
+                binding_profile = '{"profileId":"Conveyor.V1.OpcUa","protocol":"OpcUa","points":{"Watchdog.LocalHeartbeat":{"nodeId":"ns=2;s=本站通讯心跳"},"Watchdog.RemoteHeartbeat":{"nodeId":"ns=2;s=远程通讯心跳"},"Recipe.BoxLength":{"nodeId":"ns=2;s=箱子长度"},"Recipe.BoxWidth":{"nodeId":"ns=2;s=箱子宽度"},"Recipe.BoxHeight":{"nodeId":"ns=2;s=箱子高度"},"Station3011.ScanRequest":{"nodeId":"ns=2;s=3011扫码请求"},"Station3011.ScanDone":{"nodeId":"ns=2;s=3011扫码完成"},"Station3011.Barcode":{"nodeId":"ns=2;s=3011条码"},"Station3012.ScaleRequest":{"nodeId":"ns=2;s=3012称重请求"},"Station3012.DataRequest":{"nodeId":"ns=2;s=3012数据请求"},"Station3012.DataAck":{"nodeId":"ns=2;s=3012数据接收完成"},"Station3012.ScaleDone":{"nodeId":"ns=2;s=3012称重完成"},"Station3012.GrossWeight":{"nodeId":"ns=2;s=毛重"},"Station3012.NetWeight":{"nodeId":"ns=2;s=净重"},"Station3012.QualityFlag":{"nodeId":"ns=2;s=3012不良品标识"},"Station3022.ScanRequest":{"nodeId":"ns=2;s=3022扫码请求"},"Station3022.DataRequest":{"nodeId":"ns=2;s=3022数据请求"},"Station3022.DataAck":{"nodeId":"ns=2;s=3022数据接收完成"},"Station3022.ScanDone":{"nodeId":"ns=2;s=3022扫码完成"},"Station3022.Barcode":{"nodeId":"ns=2;s=3022条码"},"Station3026.Destination":{"nodeId":"ns=2;s=3026目的地"},"Station3028.DataReady":{"nodeId":"ns=2;s=3028数据发送"},"Station3028.PickRequest":{"nodeId":"ns=2;s=3028取料请求"},"Station3028.Barcode":{"nodeId":"ns=2;s=3028条码"},"Station3028.GrossWeight":{"nodeId":"ns=2;s=3028毛重"},"Station3028.NetWeight":{"nodeId":"ns=2;s=3028净重"},"Station3028.BoxLength":{"nodeId":"ns=2;s=3028箱子长度"},"Station3028.BoxWidth":{"nodeId":"ns=2;s=3028箱子宽度"},"Station3028.BoxHeight":{"nodeId":"ns=2;s=3028箱子高度"},"Station3028.DataAck":{"nodeId":"ns=2;s=3028数据接收完成"},"Station3028.PickDone":{"nodeId":"ns=2;s=3028取料完成"},"Station3028.QualityFlag":{"nodeId":"ns=2;s=3028不良品标识"},"Station3032.DataReady":{"nodeId":"ns=2;s=3032数据发送"},"Station3032.PickRequest":{"nodeId":"ns=2;s=3032取料请求"},"Station3032.Barcode":{"nodeId":"ns=2;s=3032条码"},"Station3032.GrossWeight":{"nodeId":"ns=2;s=3032毛重"},"Station3032.NetWeight":{"nodeId":"ns=2;s=3032净重"},"Station3032.BoxLength":{"nodeId":"ns=2;s=3032箱子长度"},"Station3032.BoxWidth":{"nodeId":"ns=2;s=3032箱子宽度"},"Station3032.BoxHeight":{"nodeId":"ns=2;s=3032箱子高度"},"Station3032.QualityFlag":{"nodeId":"ns=2;s=3032不良品标识"},"Station3032.DataAck":{"nodeId":"ns=2;s=3032数据接收完成"},"Station3032.PickDone":{"nodeId":"ns=2;s=3032取料完成"},"Status.Running":{"nodeId":"ns=2;s=Status.Running"},"Status.Fault":{"nodeId":"ns=2;s=Status.Fault"},"Speed":{"nodeId":"ns=2;s=Speed"}},"operations":{"Command.Start":{"nodeId":"ns=2;s=Command.Start"},"Command.Stop":{"nodeId":"ns=2;s=Command.Stop"},"Command.Reset":{"nodeId":"ns=2;s=Command.Reset"}}}',
+                timing_profile = '{"pollIntervalMs":500,"timeoutMs":3000}',
+                updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE device_id = 'CONVEYOR-01';
+
+            UPDATE device_config_assets
+            SET content_json = json_set(content_json, '$.name', '输送线')
+            WHERE asset_key = 'CONVEYOR-01/profile';
             """),
     ];
 

@@ -93,6 +93,45 @@ const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
     'Data.Unit': { type: 'String', accessMode: 'ReadOnly' },
   },
   'Conveyor.V1': {
+    'Watchdog.Heartbeat': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3011.ScanRequest': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3011.Barcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Station3011.ScanResult': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3011.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Station3012.ScaleRequest': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3012.Weight': { type: 'Single', accessMode: 'ReadWrite' },
+    'Station3012.WeightResult': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3012.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Station3022.ScanRequest': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3022.Barcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Station3022.ScanResult': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3022.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Station3026.RoutingDirection': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3026.RoutingResult': { type: 'Int16', accessMode: 'ReadWrite' },
+    'Station3026.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Station3028.PickRequest': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3028.Barcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Station3028.PickComplete': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3028.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Station3032.PickRequest': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3032.Barcode': { type: 'String', accessMode: 'ReadWrite' },
+    'Station3032.PickComplete': { type: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3032.Status': { type: 'Int16', accessMode: 'ReadOnly' },
+    'Recipe.Length': { type: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Width': { type: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Height': { type: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Pattern': { type: 'Int32', accessMode: 'ReadWrite' },
+    'Recipe.Quantity': { type: 'Int32', accessMode: 'ReadWrite' },
+    'Recipe.ReadLength': { type: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadWidth': { type: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadHeight': { type: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadPattern': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Recipe.ReadQuantity': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductModel': { type: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductSpec': { type: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductColor': { type: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadPackagingMethod': { type: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadPackagingSpec': { type: 'String', accessMode: 'ReadOnly' },
     'Status.Running': { type: 'Boolean', accessMode: 'ReadOnly' },
     'Status.Fault': { type: 'Boolean', accessMode: 'ReadOnly' },
     Speed: { type: 'Double', accessMode: 'ReadOnly' },
@@ -728,14 +767,44 @@ const filteredPoints = computed(() => {
   )
 })
 
+function isTransportSuccess(status: string): boolean {
+  return status === 'ProtocolSucceeded' || status === 'Success'
+}
+
+function formatTransportStatus(
+  status: string,
+  protocolStatus?: string | null,
+): { tone: 'success' | 'danger' | 'warning' | 'info'; label: string } {
+  if (isTransportSuccess(status)) {
+    return { tone: 'success', label: '传输成功' }
+  }
+  switch (status) {
+    case 'ProtocolRejected':
+      return { tone: 'danger', label: '协议拒绝' }
+    case 'TimedOut':
+      return { tone: 'danger', label: '传输超时' }
+    case 'ConnectionLost':
+      return { tone: 'danger', label: '连接中断' }
+    case 'Queued':
+      return { tone: 'info', label: '排队中' }
+    case 'Sending':
+      return { tone: 'info', label: '发送中' }
+    default:
+      return {
+        tone: 'danger',
+        label: protocolStatus ? `传输失败 (${protocolStatus})` : '传输失败',
+      }
+  }
+}
+
 const filteredAudits = computed<AuditRow[]>(() => {
   if (!diagnostics.value) return []
   const list = diagnostics.value.latestWriteAudits as AuditRow[]
   if (!auditFilter.value) return list
   if (auditFilter.value === 'Success') {
-    return list.filter((a) => a.resultTransportStatus === 'Success')
+    return list.filter((a) => isTransportSuccess(a.resultTransportStatus))
   }
-  return list.filter((a) => a.resultTransportStatus !== 'Success')
+  return list.filter((a) => !isTransportSuccess(a.resultTransportStatus))
 })
 
 onMounted(async () => {
@@ -1161,12 +1230,8 @@ function formatProtocol(protocol: string | null | undefined): string {
               </template>
               <template #cell-resultDisplay="{ row }">
                 <StatusTag
-                  :tone="row.resultTransportStatus === 'Success' ? 'success' : 'danger'"
-                  :label="
-                    row.resultTransportStatus === 'Success'
-                      ? '传输成功'
-                      : `传输失败 (${row.resultTransportStatus})`
-                  "
+                  :tone="formatTransportStatus(row.resultTransportStatus, row.protocolStatus).tone"
+                  :label="formatTransportStatus(row.resultTransportStatus, row.protocolStatus).label"
                 />
               </template>
             </DataTable>

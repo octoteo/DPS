@@ -32,6 +32,9 @@ public sealed class InspectionRuntimeOptions
 
     /// <summary>码垛机器人设备身份（默认 ROBOT-01，对应 PalletizerRobotProfile 挂载点位）。</summary>
     public string RobotDeviceId { get; set; } = "ROBOT-01";
+
+    /// <summary>输送线设备身份（默认 CONVEYOR-01，对应 ConveyorProfile 挂载点位）。</summary>
+    public string ConveyorDeviceId { get; set; } = "CONVEYOR-01";
 }
 
 /// <summary>版本化重量判定策略配置（SITE-001）。任一字段缺失时判定 fail-closed。</summary>

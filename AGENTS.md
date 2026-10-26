@@ -12,6 +12,8 @@
 8. LAN HTTP 是已登记偏离 `SEC-RISK-001`；不得将其描述为满足 Web Security P0。
 9. 前端所有业务功能与页面均不得向操作员暴露技术内部 Version（如实体乐观锁版本号、数据快照版本等），版本号仅保留在底座协议与通信中；页面文案强制使用规范简体中文，严禁夹带多余英文字段标签或状态代码。
 10. 前端 HMI 组件与页面必须严格遵守根目录 [`DESIGN.md`](DESIGN.md)；原子通用组件严禁声明污染外部布局的样式（如根级 `flex-basis`、`margin` 或固定尺寸），同一网格行表单项必须绑定统一高度阶梯（36px/46px），严禁出现非预期的横向滚动条或纵向拉伸变形。
+11. 前后端发布标识必须保持严格同态（Release & Contract Identity Homomorphism）：前端编译期注入的 `__HMI_RELEASE_ID__`、`__API_CONTRACT_VERSION__` 与 `__REALTIME_CONTRACT_VERSION__`，必须与后端 Runtime 配置的 `ServerReleaseId`、`HmiReleaseId`、`ApiContractVersion` 与 `RealtimeContractVersion` 保持严格字符级全等；Bootstrap 握手存在任何不匹配时前端将无条件触发 `VM-001` 兼容性阻断（VersionMismatch）并挂起全局控制横幅，严禁跨环境混用未经对齐的前后端构建产物。
+12. 现场待确认阻断与设备整图激活语义（TBC Production Gate & All-or-Nothing Runtime Graph）：当系统存在未签署的现场待确认项（`TODO_SITE_CONFIRMATION`）时，系统处于 `Maintenance` 维护模式，`operationalReady` 严格保持 `false` 并挂起安全横幅，物理阻断自动生产作业，但必须保证诊断（`/devices`）与手动（`/manual`）调试可用，严禁将安全门禁误判为系统故障；设备通信运行时采用整图原子就绪（All-or-Nothing）机制，台账激活或重载时只要存在未编译通过或沙箱探测超时的设备，整图将拒绝上线；现场终端（Kiosk）更新后必须彻底终止残留的旧前端进程并重启拉取最新会话，杜绝因旧 Epoch 导致的前端失鲜与“未启动”假死展示。
 
 ## 2. 事实源与冲突处理
 
@@ -65,6 +67,8 @@ powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
 环境依赖型验证在当前交付范围内属于必需项但环境不可用时，应如实记录为 `BLOCKED_ENVIRONMENT`，不得静默 Skip 后宣称 PASS。
 
 Simulator、软件集成、真实硬件和现场验收必须严格区分；无真实证据不得宣称 HIL、FAT、SAT、72h 长稳或 Production Ready。
+
+向本地一体机服务或现场运行实例（如端口 5180）同步前后端更新时，必须显式对齐目标实例配置的 `ReleaseId`（如生产实例默认 `2.7.0`）进行前端构建与部署，严禁将默认带有 `*-engineering-build` 标记的开发测试资产直接复制到生产 `wwwroot`。更新后必须执行证据验证：调用 `/api/v1/bootstrap` 确认版本同态，并在真实无头浏览器中确认无 `COMPATIBILITY BLOCK · VM-001` 阻断横幅。
 
 ## 5. Git 与交付
 

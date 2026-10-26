@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useServices } from '@/app/use-services'
+import type { DeviceConnectionProbeRequest, DeviceConnectionProbeResponse } from '@/contracts/devices'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import { useDictStore } from '@/stores/dict.store'
 import type { DeviceLedgerItem, DeviceLedgerSavePayload, DeviceProfileTemplate } from '@/contracts/production'
@@ -53,6 +55,72 @@ const props = defineProps<{
   saving: boolean
   error: string | null
 }>()
+
+let services: ReturnType<typeof useServices> | null = null
+try {
+  services = useServices()
+} catch {
+  // 单测或独立挂载未注入服务时优雅降级
+}
+const testingProbe = ref(false)
+const probeResult = ref<DeviceConnectionProbeResponse | null>(null)
+
+async function handleTestConnection(): Promise<void> {
+  if (!services) {
+    probeResult.value = {
+      success: false,
+      latencyMs: 0,
+      message: '系统服务未就绪，无法发起测试。',
+    }
+    return
+  }
+  const trimmedHost = host.value.trim()
+  if (!trimmedHost) {
+    probeResult.value = {
+      success: false,
+      latencyMs: 0,
+      message: '请先填写主机 IP 或域名。',
+    }
+    return
+  }
+  if (!port.value || port.value < 1 || port.value > 65535) {
+    probeResult.value = {
+      success: false,
+      latencyMs: 0,
+      message: '请先填写 1～65535 之间的有效端口号。',
+    }
+    return
+  }
+
+  testingProbe.value = true
+  probeResult.value = null
+  try {
+    try {
+      await services.auth.refreshAntiforgery()
+    } catch {
+      // 保持降级容错
+    }
+    const probeReq: DeviceConnectionProbeRequest = {
+      protocol: protocol.value,
+      host: trimmedHost,
+      port: port.value,
+      timeoutMs: 3000,
+    }
+    if (protocol.value === 'OpcUa' && endpointUrl.value.trim()) {
+      probeReq.endpointUrl = endpointUrl.value.trim()
+    }
+    const res = await services.query.probeDeviceConnection(probeReq)
+    probeResult.value = res
+  } catch (cause) {
+    probeResult.value = {
+      success: false,
+      latencyMs: 0,
+      message: cause instanceof Error ? cause.message : '连通性测试请求执行异常。',
+    }
+  } finally {
+    testingProbe.value = false
+  }
+}
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -205,6 +273,45 @@ const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, PointMetaDef>> = 
     'Status.Fault': { name: '称重机故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
   },
   'Conveyor.V1': {
+    'Watchdog.Heartbeat': { name: '本站通讯心跳', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3011.ScanRequest': { name: '3011扫码请求', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3011.Barcode': { name: '3011条码', dataType: 'String', accessMode: 'ReadWrite' },
+    'Station3011.ScanResult': { name: '3011扫码结果', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3011.Status': { name: '3011工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Station3012.ScaleRequest': { name: '3012称重请求', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3012.Weight': { name: '3012重量', dataType: 'Single', accessMode: 'ReadWrite' },
+    'Station3012.WeightResult': { name: '3012称重结果', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3012.Status': { name: '3012工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Station3022.ScanRequest': { name: '3022扫码请求', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3022.Barcode': { name: '3022条码', dataType: 'String', accessMode: 'ReadWrite' },
+    'Station3022.ScanResult': { name: '3022扫码结果', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3022.Status': { name: '3022工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Station3026.RoutingDirection': { name: '3026分流方向', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3026.RoutingResult': { name: '3026分流结果', dataType: 'Int16', accessMode: 'ReadWrite' },
+    'Station3026.Status': { name: '3026工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Station3028.PickRequest': { name: '3028取料请求', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3028.Barcode': { name: '3028条码', dataType: 'String', accessMode: 'ReadWrite' },
+    'Station3028.PickComplete': { name: '3028取料完成', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3028.Status': { name: '3028工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Station3032.PickRequest': { name: '3032取料请求', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3032.Barcode': { name: '3032条码', dataType: 'String', accessMode: 'ReadWrite' },
+    'Station3032.PickComplete': { name: '3032取料完成', dataType: 'Boolean', accessMode: 'ReadWrite' },
+    'Station3032.Status': { name: '3032工位状态', dataType: 'Int16', accessMode: 'ReadOnly' },
+    'Recipe.Length': { name: '配方长度', dataType: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Width': { name: '配方宽度', dataType: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Height': { name: '配方高度', dataType: 'Single', accessMode: 'ReadWrite' },
+    'Recipe.Pattern': { name: '配方花样', dataType: 'Int32', accessMode: 'ReadWrite' },
+    'Recipe.Quantity': { name: '配方件数', dataType: 'Int32', accessMode: 'ReadWrite' },
+    'Recipe.ReadLength': { name: '配方读取长度', dataType: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadWidth': { name: '配方读取宽度', dataType: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadHeight': { name: '配方读取高度', dataType: 'Single', accessMode: 'ReadOnly' },
+    'Recipe.ReadPattern': { name: '配方读取花样', dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Recipe.ReadQuantity': { name: '配方读取件数', dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductModel': { name: '读取产品型号', dataType: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductSpec': { name: '读取产品规格', dataType: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadProductColor': { name: '读取产品颜色', dataType: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadPackagingMethod': { name: '读取包装方式', dataType: 'String', accessMode: 'ReadOnly' },
+    'Recipe.ReadPackagingSpec': { name: '读取包装规格', dataType: 'String', accessMode: 'ReadOnly' },
     'Status.Running': { name: '输送线运行状态', dataType: 'Boolean', accessMode: 'ReadOnly' },
     'Status.Fault': { name: '输送线故障报警', dataType: 'Boolean', accessMode: 'ReadOnly' },
     'Status.AutoMode': { name: '输送线自动模式', dataType: 'Boolean', accessMode: 'ReadOnly' },
@@ -1300,12 +1407,42 @@ function onProfileChange(): void {
   applyTimingProfile(prof.defaultTimingProfileJson)
 }
 
-// 地址与终结点同步建议
-function syncOpcUaEndpoint(): void {
-  if (protocol.value === 'OpcUa') {
-    endpointUrl.value = `opc.tcp://${host.value.trim()}:${String(port.value)}/`
+// 地址与终结点同步建议（智能保留路径与查询参数，仅更新 host 与 port）
+function syncOpcUaEndpoint(forceResetRoot = false): void {
+  if (protocol.value !== 'OpcUa') return
+  const trimmedHost = host.value.trim()
+  const currentPort = port.value
+  if (!trimmedHost) return
+
+  if (forceResetRoot || !endpointUrl.value) {
+    endpointUrl.value = `opc.tcp://${trimmedHost}:${String(currentPort)}/`
+    return
+  }
+
+  try {
+    const rawUrl = endpointUrl.value.startsWith('opc.tcp://')
+      ? endpointUrl.value
+      : `opc.tcp://${endpointUrl.value.replace(/^[^:]+:\/\//, '')}`
+    const parsed = new URL(rawUrl)
+    parsed.protocol = 'opc.tcp:'
+    parsed.hostname = trimmedHost
+    parsed.port = String(currentPort)
+    endpointUrl.value = parsed.toString()
+  } catch {
+    endpointUrl.value = `opc.tcp://${trimmedHost}:${String(currentPort)}/`
   }
 }
+
+// 监听主机、端口或协议变动，自动平滑同步 OPC UA 终结点
+watch([host, port, protocol, endpointUrl], () => {
+  probeResult.value = null
+})
+
+watch([host, port, protocol], ([newHost, newPort, newProto]) => {
+  if (newProto === 'OpcUa' && newHost && newPort) {
+    syncOpcUaEndpoint(false)
+  }
+})
 
 function handleSave(): void {
   validationError.value = null
@@ -1356,24 +1493,19 @@ function handleSave(): void {
     return
   }
 
-  // OPC UA 校验
-  if (protocol.value === 'OpcUa' && endpointUrl.value) {
-    try {
-      const uri = new URL(endpointUrl.value)
-      if (uri.hostname.toLowerCase() !== trimmedHost.toLowerCase()) {
-        validationError.value = `终结点主机（${uri.hostname}）与配置主机（${trimmedHost}）不一致。`
-        activeTab.value = 'connection'
-        return
+  // OPC UA 终结点校验与智能平滑对齐兜底
+  if (protocol.value === 'OpcUa') {
+    if (!endpointUrl.value) {
+      syncOpcUaEndpoint(true)
+    } else {
+      try {
+        const uri = new URL(endpointUrl.value)
+        if (uri.hostname.toLowerCase() !== trimmedHost.toLowerCase() || (uri.port && Number(uri.port) !== port.value)) {
+          syncOpcUaEndpoint(false)
+        }
+      } catch {
+        syncOpcUaEndpoint(true)
       }
-      if (uri.port && Number(uri.port) !== port.value) {
-        validationError.value = `终结点端口（${uri.port}）与配置端口（${String(port.value)}）不一致。`
-        activeTab.value = 'connection'
-        return
-      }
-    } catch {
-      validationError.value = 'OPC UA 终结点 URL 格式不合法。'
-      activeTab.value = 'connection'
-      return
     }
   }
 
@@ -1595,7 +1727,6 @@ function handleSave(): void {
                     v-model="host"
                     class="dps-input"
                     placeholder="192.168.1.10"
-                    @blur="syncOpcUaEndpoint"
                   />
                 </div>
                 <div class="form-item">
@@ -1605,7 +1736,6 @@ function handleSave(): void {
                     v-model.number="port"
                     type="number"
                     class="dps-input"
-                    @blur="syncOpcUaEndpoint"
                   />
                 </div>
                 <div v-if="protocol === 'OpcUa'" class="form-item form-item--full">
@@ -1617,9 +1747,46 @@ function handleSave(): void {
                       class="dps-input"
                       placeholder="opc.tcp://192.168.1.10:4840/"
                     />
-                    <IndustrialButton type="button" @click="syncOpcUaEndpoint">自动对齐</IndustrialButton>
+                    <IndustrialButton type="button" @click="syncOpcUaEndpoint(true)">自动对齐</IndustrialButton>
                   </div>
                   <small class="form-tip">终结点的主机与端口必须与上方配置完全保持一致。</small>
+                </div>
+
+                <!-- 独立手动测试连通性按钮与即时反馈徽章 -->
+                <div class="form-item form-item--full probe-action-container">
+                  <div class="probe-btn-row">
+                    <IndustrialButton
+                      type="button"
+                      :busy="testingProbe"
+                      :disabled="!host || !port || testingProbe"
+                      @click="handleTestConnection"
+                    >
+                      ⚡ 测试连通性
+                    </IndustrialButton>
+                    <small class="probe-hint-text">
+                      直接对当前目标 IP 与端口发起 3 秒有界探针，保存前快速预检硬件物理网络连通状态。
+                    </small>
+                  </div>
+
+                  <div
+                    v-if="probeResult"
+                    class="probe-feedback-badge"
+                    :class="{
+                      'probe-feedback-badge--success': probeResult.success,
+                      'probe-feedback-badge--error': !probeResult.success,
+                    }"
+                    role="status"
+                  >
+                    <span class="probe-badge-icon">{{ probeResult.success ? '✓' : '✕' }}</span>
+                    <div class="probe-badge-content">
+                      <div class="probe-badge-title">
+                        <strong>{{ probeResult.success ? '连通性测试通过' : '连通性测试未通过' }}</strong>
+                        <span class="probe-latency">耗时 {{ probeResult.latencyMs }} 毫秒</span>
+                      </div>
+                      <p class="probe-badge-message">{{ probeResult.message }}</p>
+                      <small v-if="probeResult.details" class="probe-badge-details">{{ probeResult.details }}</small>
+                    </div>
+                  </div>
                 </div>
               </div>
             </fieldset>
@@ -2306,5 +2473,79 @@ function handleSave(): void {
   padding: 12px 18px;
   border-top: 1px solid var(--dps-border);
   background: var(--dps-surface-2);
+}
+
+.probe-action-container {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--dps-border);
+}
+
+.probe-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.probe-hint-text {
+  color: var(--dps-muted);
+  font-size: 11px;
+}
+
+.probe-feedback-badge {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.probe-feedback-badge--success {
+  background: color-mix(in srgb, var(--dps-success) 10%, transparent);
+  border: 1px solid var(--dps-success);
+  color: var(--dps-success);
+}
+
+.probe-feedback-badge--error {
+  background: color-mix(in srgb, var(--dps-danger) 8%, transparent);
+  border: 1px solid var(--dps-danger);
+  color: var(--dps-danger);
+}
+
+.probe-badge-icon {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.probe-badge-content {
+  flex: 1;
+}
+
+.probe-badge-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.probe-latency {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.probe-badge-message {
+  margin: 0;
+  font-size: 12px;
+}
+
+.probe-badge-details {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.8;
 }
 </style>

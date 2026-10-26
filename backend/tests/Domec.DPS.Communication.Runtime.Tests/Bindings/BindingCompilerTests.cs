@@ -197,7 +197,7 @@ public sealed class BindingCompilerTests
         Assert.Equal(TestKit.ConveyorId, compiled.DeviceId);
         Assert.Equal(FakeProtocolDriver.DriverProtocolId, compiled.ProtocolId);
         Assert.Equal(ConveyorProfile.ProfileId, compiled.DeviceProfileId);
-        Assert.Equal(3, compiled.Points.Count);
+        Assert.Equal(ConveyorProfile.Descriptor.Points.Count, compiled.Points.Count);
         Assert.Equal(3, compiled.Operations.Count);
     }
 

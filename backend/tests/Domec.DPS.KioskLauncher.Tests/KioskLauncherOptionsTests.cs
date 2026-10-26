@@ -56,4 +56,56 @@ public sealed class KioskLauncherOptionsTests
 
         Assert.Throws<FileNotFoundException>(() => EdgeExecutableLocator.Resolve(missing));
     }
+
+    [Fact]
+    public void ParseAcceptsBrowserPathAndEdgePathAlias()
+    {
+        var testPath = Path.Combine(Path.GetTempPath(), "browser.exe");
+
+        var opt1 = KioskLauncherOptions.Parse(["--browser-path", testPath]);
+        Assert.Equal(testPath, opt1.BrowserPath);
+        Assert.Equal(testPath, opt1.EdgePath);
+
+        var opt2 = KioskLauncherOptions.Parse(["--edge-path", testPath]);
+        Assert.Equal(testPath, opt2.BrowserPath);
+        Assert.Equal(testPath, opt2.EdgePath);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", BrowserKind.Edge)]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", BrowserKind.Chrome)]
+    [InlineData(@"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", BrowserKind.Brave)]
+    [InlineData(@"C:\Program Files\Chromium\Application\chrome.exe", BrowserKind.Chromium)]
+    [InlineData(@"C:\Program Files\Mozilla Firefox\firefox.exe", BrowserKind.Firefox)]
+    [InlineData(@"C:\CustomBrowser\custom_kiosk.exe", BrowserKind.GenericChromium)]
+    internal void BrowserLocatorDetectsBrowserKindCorrectly(string path, BrowserKind expectedKind)
+    {
+        var kind = BrowserExecutableLocator.DetectBrowserKind(path);
+        Assert.Equal(expectedKind, kind);
+    }
+
+    [Theory]
+    [InlineData("\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --profile-directory=Default", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe")]
+    [InlineData("C:\\Firefox\\firefox.exe -os-reinstall", "C:\\Firefox\\firefox.exe")]
+    [InlineData("\"C:\\Edge\\msedge.exe\"", "C:\\Edge\\msedge.exe")]
+    public void ExtractExecutablePathHandlesQuotesAndArguments(string command, string expected)
+    {
+        var extracted = BrowserExecutableLocator.ExtractExecutablePath(command);
+        Assert.Equal(expected, extracted);
+    }
+
+    [Fact]
+    public void EnumerateInstalledBrowsersFindsValidBrowsersOnWindows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var browsers = BrowserExecutableLocator.EnumerateInstalledBrowsers();
+            Assert.NotEmpty(browsers);
+            foreach (var b in browsers)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(b.Name));
+                Assert.True(File.Exists(b.ExecutablePath));
+            }
+        }
+    }
 }

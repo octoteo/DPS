@@ -68,11 +68,12 @@ internal sealed class InspectionOrchestrationWorker(
         }
 
         var plcTask = ObservePlcAsync(deviceIo, stoppingToken);
+        var conveyorTask = ObserveConveyorAsync(deviceIo, stoppingToken);
         var qrPollTask = PollQrCameraAsync(deviceIo, stoppingToken);
         var routingPollTask = PollRoutingCameraAsync(deviceIo, stoppingToken);
         try
         {
-            await Task.WhenAll(plcTask, qrPollTask, routingPollTask).ConfigureAwait(false);
+            await Task.WhenAll(plcTask, conveyorTask, qrPollTask, routingPollTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -552,4 +553,76 @@ internal sealed class InspectionOrchestrationWorker(
     private sealed record RobotTaskPayload(Guid? TaskId);
 
     private sealed record ScaleReadPayload(string? Barcode, long ScaleReqSeq);
+
+    private async Task ObserveConveyorAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var conveyor = new DeviceId(options.Value.ConveyorDeviceId);
+        var keys = new[]
+        {
+            ConveyorProfile.Station3011.ScanRequest.Key,
+            ConveyorProfile.Station3012.ScaleRequest.Key,
+            ConveyorProfile.Station3022.ScanRequest.Key,
+            ConveyorProfile.Station3028.PickRequest.Key,
+            ConveyorProfile.Station3032.PickRequest.Key,
+        };
+
+        long syntheticSeq = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
+                {
+                    if (change.Value is not bool isTriggered || !isTriggered)
+                    {
+                        continue;
+                    }
+
+                    var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                    switch (change.Point.Key)
+                    {
+                        case "Station3011.ScanRequest":
+                            await SubmitSignalAsync(
+                                new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
+                                stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Station3012.ScaleRequest":
+                            await SubmitSignalAsync(
+                                new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
+                                stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Station3022.ScanRequest":
+                            await SubmitSignalAsync(
+                                new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
+                                stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Station3028.PickRequest":
+                            var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                            var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
+                            await SubmitSignalAsync(
+                                new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper"),
+                                stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Station3032.PickRequest":
+                            var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                            var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
+                            await SubmitSignalAsync(
+                                new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower"),
+                                stoppingToken).ConfigureAwait(false);
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.InspectionOrchestrationRetry(logger, "conveyor-observe", ex);
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
 }

@@ -40,7 +40,7 @@ import type {
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
 } from '@/contracts/production'
-import type { DeviceTelemetryResponse } from '@/contracts/devices'
+import type { DeviceTelemetryResponse, DeviceConnectionProbeRequest, DeviceConnectionProbeResponse } from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
   AlarmHistoryResponseSchema,
@@ -56,6 +56,7 @@ import {
   DeviceProfilesResponseSchema,
   DeviceDiagnosticsResponseSchema,
   DeviceTelemetryResponseSchema,
+  DeviceConnectionProbeResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -172,6 +173,7 @@ export interface QueryPort {
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
   deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
+  probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse>
   calibrationOverview(): Promise<CalibrationSnapshotResponse>
 }
 
@@ -431,6 +433,17 @@ export class QueryClient implements QueryPort {
       `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry`,
       DeviceTelemetryResponseSchema,
     )
+  }
+
+  async probeDeviceConnection(
+    request: DeviceConnectionProbeRequest,
+  ): Promise<DeviceConnectionProbeResponse> {
+    assertQueryActive('DeviceTelemetry')
+    return await this.http.request('/api/v1/devices/probe', DeviceConnectionProbeResponseSchema, {
+      method: 'POST',
+      body: JSON.stringify(request),
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
   async calibrationOverview(): Promise<CalibrationSnapshotResponse> {

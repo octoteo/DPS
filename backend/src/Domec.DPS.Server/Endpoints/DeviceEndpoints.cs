@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Diagnostics;
 using System.Text.Json;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Devices;
@@ -49,7 +51,121 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceRead);
 
+        group.MapPost("/probe", ProbeConnectionAsync)
+            .Produces<DeviceConnectionProbeResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceRead);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> ProbeConnectionAsync(
+        [FromBody] DeviceConnectionProbeRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Host))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["host"] = ["主机 IP 或域名不能为空。"]
+            });
+        }
+        if (request.Port is < 1 or > 65535)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["port"] = ["端口号必须在 1 到 65535 之间。"]
+            });
+        }
+
+        var timeoutMs = Math.Clamp(request.TimeoutMs, 500, 5000);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            if (string.Equals(request.Protocol, "OpcUa", StringComparison.OrdinalIgnoreCase))
+            {
+                var endpointUrl = !string.IsNullOrWhiteSpace(request.EndpointUrl)
+                    ? request.EndpointUrl.Trim()
+                    : $"opc.tcp://{request.Host.Trim()}:{request.Port}/";
+
+                try
+                {
+                    var endpointUri = new Uri(endpointUrl);
+                    var config = Opc.Ua.EndpointConfiguration.Create();
+                    config.OperationTimeout = timeoutMs;
+
+                    var client = await Opc.Ua.DiscoveryClient.CreateAsync(
+                        endpointUri,
+                        telemetry: null!,
+                        Opc.Ua.DiagnosticsMasks.None,
+                        cts.Token).ConfigureAwait(false);
+
+                    try
+                    {
+                        var endpoints = await client.GetEndpointsAsync(null, cts.Token).ConfigureAwait(false);
+                        sw.Stop();
+                        return Results.Ok(new DeviceConnectionProbeResponse(
+                            true,
+                            (int)sw.ElapsedMilliseconds,
+                            $"OPC UA 端点协议握手成功，发现 {endpoints.Count} 个可用服务端点。",
+                            $"Endpoint: {endpointUrl}"));
+                    }
+                    finally
+                    {
+                        client.Dispose();
+                    }
+                }
+                catch (Opc.Ua.ServiceResultException srx)
+                {
+                    sw.Stop();
+                    var codeName = new Opc.Ua.StatusCode(srx.StatusCode).ToString();
+                    return Results.Ok(new DeviceConnectionProbeResponse(
+                        false,
+                        (int)sw.ElapsedMilliseconds,
+                        $"OPC UA 连接失败: {codeName ?? srx.Message}",
+                        srx.Message));
+                }
+                catch (Exception ex) when (ex is SocketException or TimeoutException or OperationCanceledException)
+                {
+                    sw.Stop();
+                    return Results.Ok(new DeviceConnectionProbeResponse(
+                        false,
+                        (int)sw.ElapsedMilliseconds,
+                        cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested
+                            ? $"OPC UA 连接超时（超过 {timeoutMs}ms 未响应）。请确认设备 IP 与端口是否正确。"
+                            : $"无法连接到目标端口: {ex.Message}"));
+                }
+            }
+            else
+            {
+                // ModbusTcp / Tcp / 其他
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(request.Host.Trim(), request.Port, cts.Token).ConfigureAwait(false);
+                sw.Stop();
+                return Results.Ok(new DeviceConnectionProbeResponse(
+                    true,
+                    (int)sw.ElapsedMilliseconds,
+                    $"{request.Protocol} 物理网络与端口连通正常。"));
+            }
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            var isTimeout = cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+            var msg = isTimeout
+                ? $"网络连接超时（超过 {timeoutMs}ms 未响应）。请确认主机 IP/端口正确且防火墙已放行。"
+                : $"连接失败: {ex.Message}";
+            return Results.Ok(new DeviceConnectionProbeResponse(
+                false,
+                (int)sw.ElapsedMilliseconds,
+                msg,
+                ex.GetType().Name));
+        }
     }
 
     private static async Task<IResult> GetPageAsync(
