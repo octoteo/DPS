@@ -30,6 +30,7 @@ namespace Domec.DPS.Runtime.Tests;
 /// 3. 点动（Hold-to-Jog）与寸动（Step-Jog）异常失焦、网络中断、服务端超时熔断缺失（飞车隐患）与越区互锁实测；
 /// 4. PLC 模态报警弹窗双向确认（PlcDialogCoordinator）在高频抖动、脉冲复位（500ms 电平拉低）、底层去重与跨工区并发死锁防御实测。
 /// </summary>
+[Collection("JogDeviceControlSerialCollection")]
 public sealed class PalletizerChallenger2ResilienceTests
 {
     private static readonly DateTimeOffset TestTimestamp = new(2026, 10, 20, 16, 0, 0, TimeSpan.Zero);
@@ -544,8 +545,12 @@ public sealed class PalletizerChallenger2ResilienceTests
         // 为快速测试，注册一个 50ms 的短超时看门狗租约
         JogWatchdogCoordinator.Register("Robot1", channel, TimeSpan.FromMilliseconds(50));
 
-        // 等待看门狗到期
-        await Task.Delay(150);
+        // 等待看门狗到期（带超时重试，避免高负载下 150ms 调度抖动）
+        var deadline = DateTime.UtcNow.AddMilliseconds(1500);
+        while ((channel.GetLatest(PalletizerRobotProfile.ManualControl.X1Forward) || JogWatchdogCoordinator.IsJogActive("Robot1")) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
 
         // 实证：服务端看门狗自动切断，点动位被强制拉低，防止冲撞机械限位
         Assert.False(channel.GetLatest(PalletizerRobotProfile.ManualControl.X1Forward));

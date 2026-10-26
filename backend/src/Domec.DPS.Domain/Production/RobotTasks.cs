@@ -98,7 +98,12 @@ public sealed class PickTask
 
     public void MarkDone(DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Executing);
+        if (Status is not (RobotTaskStatus.Executing or RobotTaskStatus.Unknown))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PickTask '{Id}' is {Status}, expected Executing or Unknown.");
+        }
         Status = RobotTaskStatus.Done;
         FailureDetail = null;
         FinishedAt = now;
@@ -122,10 +127,15 @@ public sealed class PickTask
         Version++;
     }
 
-    /// <summary>Dispatch 不可证明时任务停留 Submitted 并标记 Unknown（PLZ-008）。</summary>
+    /// <summary>Dispatch 不可证明或断电重启自愈时任务标记 Unknown（PLZ-008）。</summary>
     public void MarkUnknown(string detail, DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Submitted);
+        if (Status is not (RobotTaskStatus.Submitted or RobotTaskStatus.Executing))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PickTask '{Id}' is {Status}, expected Submitted or Executing.");
+        }
         Status = RobotTaskStatus.Unknown;
         FailureDetail = detail;
         UpdatedAt = now;
@@ -334,7 +344,12 @@ public sealed class PlaceTask
 
     public void MarkDone(DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Executing);
+        if (Status is not (RobotTaskStatus.Executing or RobotTaskStatus.Unknown))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PlaceTask '{Id}' is {Status}, expected Executing or Unknown.");
+        }
         Status = RobotTaskStatus.Done;
         FailureDetail = null;
         FinishedAt = now;
@@ -360,7 +375,12 @@ public sealed class PlaceTask
 
     public void MarkUnknown(string detail, DateTimeOffset now)
     {
-        EnsureStage(RobotTaskStatus.Submitted);
+        if (Status is not (RobotTaskStatus.Submitted or RobotTaskStatus.Executing))
+        {
+            throw new DomainRuleException(
+                "RobotTaskStatusConflict",
+                $"PlaceTask '{Id}' is {Status}, expected Submitted or Executing.");
+        }
         Status = RobotTaskStatus.Unknown;
         FailureDetail = detail;
         UpdatedAt = now;

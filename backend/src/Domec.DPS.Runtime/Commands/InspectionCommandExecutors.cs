@@ -12,6 +12,7 @@ using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Mes;
 using Domec.DPS.Runtime.Production;
 using Microsoft.Extensions.Options;
 
@@ -109,7 +110,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     ForkliftOfflineSafetyService? forkliftSafetyService = null,
     IMesIntegrationClient? mesIntegrationClient = null,
     IRecipeRepository? recipeRepository = null,
-    IMaterialRepository? materialRepository = null) : ISingleWriterCommandExecutor
+    IMaterialRepository? materialRepository = null,
+    IMesEnrichmentQueue? mesEnrichmentQueue = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -155,6 +157,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 InspectionSignalKinds.PickDone => await HandlePickDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceAccepted => await HandlePlaceAcceptedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 InspectionSignalKinds.PlaceDone => await HandlePlaceDoneAsync(intent, command, cancellationToken).ConfigureAwait(false),
+                InspectionSignalKinds.MesEnriched => await HandleMesEnrichedAsync(intent, command, cancellationToken).ConfigureAwait(false),
                 _ => throw new DomainRuleException("InvalidProductionPayload", $"Unknown inspection signal kind '{intent.Kind}'."),
             };
         }
@@ -196,100 +199,151 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        var quality = ParseQuality(intent.Quality);
-        var freshness = ParseFreshness(intent.Freshness);
-        var rawCode = intent.Code?.Trim();
-        var readValid = !string.IsNullOrWhiteSpace(rawCode) &&
-            rawCode.Length <= 1024 &&
-            quality == DeviceQuality.Good &&
-            freshness == DeviceFreshness.Fresh;
-        if (!readValid)
+        try
         {
+            var quality = ParseQuality(intent.Quality);
+            var freshness = ParseFreshness(intent.Freshness);
+            var rawCode = intent.Code?.Trim();
+            var readValid = !string.IsNullOrWhiteSpace(rawCode) &&
+                rawCode.Length <= 4096 &&
+                quality == DeviceQuality.Good &&
+                freshness == DeviceFreshness.Fresh;
+            if (!readValid)
+            {
+                var reason = rawCode?.Length > 4096 ? "CodeTooLong" : "ReadFailed";
+                return await RejectQrAsync(
+                    command,
+                    InspectionEventKinds.QrReadFailed,
+                    intent.Seq,
+                    reason,
+                    $"CAM-01 result is not a usable identity (Length={rawCode?.Length ?? 0}, Quality={intent.Quality}, Freshness={intent.Freshness}).",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var payload = QrCodePayloadParser.Parse(rawCode!);
+            var barcode = payload.Barcode?.Trim();
+
+            // 校验解析后条码身份合法性（非空且 1..128 字符，防止 DomainRuleException 导致未回写死锁）
+            if (string.IsNullOrWhiteSpace(barcode) || barcode.Length > 128)
+            {
+                return await RejectQrAsync(
+                    command,
+                    InspectionEventKinds.QrReadFailed,
+                    intent.Seq,
+                    "InvalidBarcode",
+                    $"Parsed barcode is empty or exceeds 128 characters (Length={barcode?.Length ?? 0}).",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var existing = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                return await RejectQrAsync(
+                    command,
+                    InspectionEventKinds.QrIdentityDuplicate,
+                    intent.Seq,
+                    "IdentityDuplicate",
+                    $"Barcode '{barcode}' already owns a BoxFlow in the active production window.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
+
+            // 架构不变量：Single Writer 内绝不发起同步 HTTP 调用。
+            // 若未启用 MES，直接回退尝试当前活动批次配方；
+            // 若配置并启用了 MES，初始保持 recipe = null, bindingStatus = "Pending"，由后台 MesEnrichmentWorker 异步富化。
+            RecipeProductionSnapshot? recipeSnapshot = null;
+            string bindingStatus = "Pending";
+
+            if (activeBatch?.Recipe is not null)
+            {
+                recipeSnapshot = activeBatch.Recipe;
+                bindingStatus = "Bound";
+            }
+
+            var grossWeightKg = payload.GrossWeightKg ?? intent.GrossWeightKg;
+            var netWeightKg = payload.NetWeightKg ?? intent.NetWeightKg;
+
+            var flow = BoxFlow.Create(
+                barcode,
+                activeBatch?.Id,
+                recipeSnapshot,
+                intent.Seq,
+                UtcNow(),
+                grossWeightKg,
+                netWeightKg,
+                bindingStatus,
+                rawText: payload.RawText,
+                lotNumber: payload.LotNumber,
+                lineCode: payload.LineCode,
+                producedAt: payload.ProducedAt,
+                metadata: payload.Metadata);
+
+            var resultSeq = await inspectionRepository.CommitBoxFlowIdentityAsync(flow, NextCursor(), cancellationToken).ConfigureAwait(false);
+
+            // 异步投递富化请求至后台队列，完全不阻塞临界区
+            if (mesIntegrationClient is not null && mesEnrichmentQueue is not null)
+            {
+                mesEnrichmentQueue.TryEnqueue(new MesEnrichmentItem(
+                    barcode,
+                    grossWeightKg,
+                    netWeightKg,
+                    intent.Seq));
+            }
+
+            return CommandExecutionResult.RequiresDispatch(
+                WriteQrResultPlan(command, resultSeq, flow.Id, null));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Universal Fail-Safe 网关：捕获所有解析与执行异常，无条件派发 WriteQrResult Reject 信号回写 PLC，抬起气缸
             return await RejectQrAsync(
                 command,
                 InspectionEventKinds.QrReadFailed,
                 intent.Seq,
-                "ReadFailed",
-                $"CAM-01 result is not a usable identity (Quality={intent.Quality}, Freshness={intent.Freshness}).",
+                "ExecutionException",
+                $"Unhandled exception during QR processing: {exception.Message}",
                 cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        var payload = QrCodePayloadParser.Parse(rawCode!);
-        var barcode = payload.Barcode;
-
-        var existing = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
-        if (existing is not null)
+    // 处理后台 MES 异步富化完成信号
+    private async ValueTask<CommandExecutionResult> HandleMesEnrichedAsync(
+        InspectionSignalIntent intent,
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var barcode = intent.Barcode?.Trim();
+        if (string.IsNullOrWhiteSpace(barcode))
         {
-            return await RejectQrAsync(
-                command,
-                InspectionEventKinds.QrIdentityDuplicate,
-                intent.Seq,
-                "IdentityDuplicate",
-                $"Barcode '{barcode}' already owns a BoxFlow in the active production window.",
-                cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.Completed();
         }
 
-        var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
-
-        RecipeProductionSnapshot? recipeSnapshot = null;
-        string bindingStatus = "Pending";
-
-        // 1. 若配置并启用了 MES 接口，先向 MES 解析条码与物料信息
-        decimal? enrichedGrossWeight = payload.GrossWeightKg;
-        decimal? enrichedNetWeight = payload.NetWeightKg;
-
-        if (mesIntegrationClient is not null)
+        var flow = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+        if (flow is null || !flow.IsUnfinished)
         {
-            var mesResolution = await mesIntegrationClient.ResolveBarcodeAsync(
-                barcode,
-                payload.GrossWeightKg,
-                payload.NetWeightKg,
-                cancellationToken).ConfigureAwait(false);
-            if (mesResolution is not null && !string.IsNullOrWhiteSpace(mesResolution.MaterialCode))
+            return CommandExecutionResult.Completed();
+        }
+
+        RecipeProductionSnapshot? snapshot = null;
+        if (intent.RecipeVersionId is Guid recipeId && recipeRepository is not null)
+        {
+            var recipe = await recipeRepository.FindAsync(recipeId, cancellationToken).ConfigureAwait(false);
+            if (recipe is not null && recipe.Lifecycle == RecipeLifecycle.Published)
             {
-                if (enrichedGrossWeight is not > 0 && mesResolution.GrossWeightKg is > 0)
-                {
-                    enrichedGrossWeight = mesResolution.GrossWeightKg;
-                }
-                if (enrichedNetWeight is not > 0 && mesResolution.NetWeightKg is > 0)
-                {
-                    enrichedNetWeight = mesResolution.NetWeightKg;
-                }
-
-                recipeSnapshot = await ResolveAdaptiveRecipeAsync(
-                    mesResolution.MaterialCode,
-                    mesResolution.LengthMm,
-                    mesResolution.WidthMm,
-                    mesResolution.HeightMm,
-                    cancellationToken).ConfigureAwait(false);
-                if (recipeSnapshot is not null)
-                {
-                    bindingStatus = "Bound";
-                }
+                snapshot = RecipeProductionSnapshot.Capture(recipe);
             }
         }
 
-        // 2. 若未能通过 MES 匹配配方，回退尝试当前活动批次配方
-        if (recipeSnapshot is null && activeBatch?.Recipe is not null)
-        {
-            recipeSnapshot = activeBatch.Recipe;
-            bindingStatus = "Bound";
-        }
+        var expectedVersion = flow.Version;
+        var now = UtcNow();
+        flow.Enrich(snapshot, intent.GrossWeightKg, intent.NetWeightKg, now);
 
-        // 3. 若仍无法匹配配方（本地无批次或未关联模式），保持 recipe = null，bindingStatus = "Pending"，非阻塞继续流转
-        var flow = BoxFlow.Create(
-            barcode,
-            activeBatch?.Id,
-            recipeSnapshot,
-            intent.Seq,
-            UtcNow(),
-            enrichedGrossWeight,
-            enrichedNetWeight,
-            bindingStatus);
+        var (snapshotVersion, streamSequence) = versionClock.Advance();
+        var cursor = new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence);
 
-        var resultSeq = await inspectionRepository.CommitBoxFlowIdentityAsync(flow, NextCursor(), cancellationToken).ConfigureAwait(false);
-        return CommandExecutionResult.RequiresDispatch(
-            WriteQrResultPlan(command, resultSeq, flow.Id, null));
+        await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
+        return CommandExecutionResult.Completed();
     }
 
     private async ValueTask<RecipeProductionSnapshot?> ResolveAdaptiveRecipeAsync(
@@ -406,10 +460,40 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             var unit = string.IsNullOrWhiteSpace(intent.WeightUnit) ? "kg" : intent.WeightUnit!.Trim();
             var nominalKg = flow.GrossWeightKg is > 0 ? flow.GrossWeightKg : flow.Recipe?.NominalPackedUnitWeightKg;
-            judgment = WeightJudgment.Evaluate(
-                nominalKg,
-                policy,
-                new WeightEvidence(weightKg, unit, quality, freshness, stable, observedAt));
+
+            if (nominalKg is > 0)
+            {
+                judgment = WeightJudgment.Evaluate(
+                    nominalKg,
+                    policy,
+                    new WeightEvidence(weightKg, unit, quality, freshness, stable, observedAt));
+            }
+            else if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || flow.Recipe is null)
+            {
+                // Feature 2: Pending 物料无标称重量基准时的受控放行保底
+                if (quality != DeviceQuality.Good || freshness != DeviceFreshness.Fresh || !stable)
+                {
+                    judgment = new WeightJudgmentOutcome.NotJudgable(
+                        "WeightEvidenceInvalid",
+                        $"Weight evidence requires Good quality, Fresh freshness and a stable indication; got Quality={quality}, Freshness={freshness}, Stable={stable}.");
+                }
+                else
+                {
+                    judgment = new WeightJudgmentOutcome.Judged(
+                        WeightVerdict.Continue,
+                        DeviationKg: 0m,
+                        DeviationPercent: 0m,
+                        $"Material is in Pending binding status without nominal baseline; weight evidence recorded ({weightKg} {unit}) and safely continued to manual bypass.");
+                }
+            }
+            else
+            {
+                // 处于已绑定状态但缺少配方标称重量：保持 fail-closed 阻断
+                judgment = WeightJudgment.Evaluate(
+                    nominalKg,
+                    policy,
+                    new WeightEvidence(weightKg, unit, quality, freshness, stable, observedAt));
+            }
         }
         else
         {
@@ -454,7 +538,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, null,
+                BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, intent.Barcode,
                     "InvalidCompletionDecision",
                     $"PLC done evidence seq {intent.Seq} carries decision '{intent.Decision}'."),
                 intent.Seq,
@@ -462,7 +546,45 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
-        var flow = await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Judged, cancellationToken).ConfigureAwait(false);
+
+        BoxFlow? flow = null;
+        if (!string.IsNullOrWhiteSpace(intent.Barcode))
+        {
+            var barcode = intent.Barcode.Trim();
+            var candidate = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            if (candidate is null)
+            {
+                await inspectionRepository.TryCommitCompletionEvidenceAsync(
+                    null,
+                    null,
+                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, barcode,
+                        "OrphanCompletionEvidence",
+                        $"PLC done evidence seq {intent.Seq} references non-existent barcode '{barcode}'."),
+                    intent.Seq,
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+            if (candidate.Stage != BoxFlowStage.Judged)
+            {
+                await inspectionRepository.TryCommitCompletionEvidenceAsync(
+                    null,
+                    null,
+                    BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, barcode,
+                        "OrphanCompletionEvidence",
+                        $"PLC done evidence seq {intent.Seq} expects BoxFlow '{barcode}' in Judged stage, but found {candidate.Stage}."),
+                    intent.Seq,
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+            flow = candidate;
+        }
+        else
+        {
+            flow = await inspectionRepository.FindMatchingBoxFlowForCompletionAsync(null, physicalVerdict, cancellationToken).ConfigureAwait(false);
+        }
+
         if (flow is null)
         {
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
@@ -622,7 +744,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null,
                 null,
-                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, null,
+                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, intent.Barcode,
                     "InvalidRoutingDecision",
                     $"PLC routing done evidence seq {intent.Seq} carries route '{intent.Decision}'."),
                 intent.Seq,
@@ -630,7 +752,45 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
-        var flow = await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.RouteCommitted, cancellationToken).ConfigureAwait(false);
+
+        BoxFlow? flow = null;
+        if (!string.IsNullOrWhiteSpace(intent.Barcode))
+        {
+            var barcode = intent.Barcode.Trim();
+            var candidate = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            if (candidate is null)
+            {
+                await inspectionRepository.TryCommitRoutingCompletionAsync(
+                    null,
+                    null,
+                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
+                        "OrphanRoutingEvidence",
+                        $"PLC routing done evidence seq {intent.Seq} references non-existent barcode '{barcode}'."),
+                    intent.Seq,
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+            if (candidate.Stage != BoxFlowStage.RouteCommitted)
+            {
+                await inspectionRepository.TryCommitRoutingCompletionAsync(
+                    null,
+                    null,
+                    BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
+                        "OrphanRoutingEvidence",
+                        $"PLC routing done evidence seq {intent.Seq} expects BoxFlow '{barcode}' in RouteCommitted stage, but found {candidate.Stage}."),
+                    intent.Seq,
+                    NextCursor(),
+                    cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+            flow = candidate;
+        }
+        else
+        {
+            flow = await inspectionRepository.FindMatchingBoxFlowForRoutingCompletionAsync(null, physicalRoute, cancellationToken).ConfigureAwait(false);
+        }
+
         if (flow is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
@@ -1107,8 +1267,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     /// <summary>
     /// 层可用性（RTE-007 固定映射）：Layer 2 = UPPER（Robot1/上层托盘），Layer 1 = LOWER（Robot2/下层托盘）。
-    /// 只统计与当前箱体配方匹配且属于 Active/Full 工位当前周期：层内仍有空位才算可用；
-    /// 若纸箱处于 Pending（未绑定物料）或无配方，或者 20 个托盘工位均无匹配可用层，自动回退 Manual 旁路溢流防死锁。
+    /// 精准感知工位实际空位、叉车安全离线状态并扣除在途已分流箱数（inFlightRoutedCount），杜绝高频超卖与空中夹箱死锁；
+    /// 若纸箱处于 Pending（未绑定物料）或无配方，或者 20 个托盘工位均无匹配可用容量，自动回退 Manual 旁路溢流防死锁。
     /// </summary>
     private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(
         BoxFlow flow,
@@ -1128,36 +1288,71 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var station in stations)
+        IReadOnlyList<BoxFlow> inFlightBoxes;
+        try
         {
-            var cycle = station.CurrentCycle;
-            if (cycle is null || station.State is not (PalletStationState.Active or PalletStationState.Full))
-            {
-                continue;
-            }
+            inFlightBoxes = await inspectionRepository.ReadInFlightBoxFlowsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NotImplementedException)
+        {
+            inFlightBoxes = Array.Empty<BoxFlow>();
+        }
 
-            // 配方匹配：托盘工位配方必须与当前纸箱配方一致
-            if (!string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
-                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
-            {
-                continue;
-            }
+        foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
+        {
+            var layerNumber = route == PalletRoute.Upper ? 2 : 1;
+            var totalOpenSlots = 0;
 
-            foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
+            foreach (var station in stations)
             {
-                if (availability[route])
+                var cycle = station.CurrentCycle;
+                // 仅限 Active 状态且有活动周期的工位接受放料（排除 Full、Clearing、Empty、Blocked）
+                if (cycle is null || station.State != PalletStationState.Active)
                 {
                     continue;
                 }
-                var layerNumber = route == PalletRoute.Upper ? 2 : 1;
+
+                // 叉车安全离线联动：若工位正在换托、离线或安全互锁阻断，机械手禁止进入，工位不可选
+                if (forkliftSafetyService is not null && !forkliftSafetyService.CanRobotEnterStation(station.Id))
+                {
+                    continue;
+                }
+
+                // 配方匹配：托盘工位配方必须与当前纸箱配方一致
+                if (!string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
+                    cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+                {
+                    continue;
+                }
+
                 var layerTotal = cycle.Recipe.Positions.Count(position => position.LayerNumber == layerNumber);
                 var layerPlaced = cycle.Placements.Count(placement => placement.LayerNumber == layerNumber);
                 if (layerTotal > layerPlaced)
                 {
-                    availability[route] = true;
+                    totalOpenSlots += (layerTotal - layerPlaced);
                 }
             }
+
+            // 在途已分流箱数精准感知：扣除该路由上已分流但尚未完成码放 (Placed) 的在途箱数，杜绝高频来料超卖
+            var inFlightRoutedCount = inFlightBoxes.Count(b =>
+                b.Id != flow.Id &&
+                b.Route == route &&
+                (b.Stage is BoxFlowStage.RouteCommitted
+                        or BoxFlowStage.Routed
+                        or BoxFlowStage.Picking
+                        or BoxFlowStage.HeldByRobot
+                        or BoxFlowStage.Placing) &&
+                (b.Recipe is null ||
+                 string.Equals(b.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) ||
+                 b.Recipe.RecipeId == flow.Recipe.RecipeId));
+
+            var availableCapacity = totalOpenSlots - inFlightRoutedCount;
+            if (availableCapacity > 0)
+            {
+                availability[route] = true;
+            }
         }
+
         return availability;
     }
 

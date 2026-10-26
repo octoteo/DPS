@@ -162,4 +162,118 @@ public sealed class BoxFlowInspectionTests
         recipe.Publish(compilation, "publisher", "verified", Now);
         return recipe;
     }
+
+    [Fact]
+    public void WeightJudgment_WithExtremeLargeWeight_ReturnsNotJudgable_WithoutOverflowException()
+    {
+        var policy = WeightPolicyV1.Create("WeightPolicy-V1", 5);
+        var evidence = Evidence(decimal.MaxValue);
+        var outcome = WeightJudgment.Evaluate(10m, policy, evidence);
+        var notJudgable = Assert.IsType<WeightJudgmentOutcome.NotJudgable>(outcome);
+        Assert.Equal("WeightEvidenceInvalid", notJudgable.Code);
+    }
+
+    [Fact]
+    public void WeightJudgment_WithExtremeNominalWeight_ReturnsBaselineMissing()
+    {
+        var policy = WeightPolicyV1.Create("WeightPolicy-V1", 5);
+        var evidence = Evidence(10m);
+        var smallOutcome = WeightJudgment.Evaluate(0.00001m, policy, evidence);
+        Assert.Equal("WeightBaselineMissing", Assert.IsType<WeightJudgmentOutcome.NotJudgable>(smallOutcome).Code);
+
+        var largeOutcome = WeightJudgment.Evaluate(decimal.MaxValue, policy, evidence);
+        Assert.Equal("WeightBaselineMissing", Assert.IsType<WeightJudgmentOutcome.NotJudgable>(largeOutcome).Code);
+    }
+
+    [Fact]
+    public void WeightJudgment_RatioBeyond10000x_SaturatesWithoutOverflow()
+    {
+        var policy = WeightPolicyV1.Create("WeightPolicy-V1", 5);
+        // evidence 20000kg, nominal 1kg -> ratio 19999 > 10000
+        var outcome = WeightJudgment.Evaluate(1m, policy, Evidence(20000m));
+        var judged = Assert.IsType<WeightJudgmentOutcome.Judged>(outcome);
+        Assert.Equal(WeightVerdict.Ng, judged.Verdict);
+        Assert.Equal(1000000m, judged.DeviationPercent);
+    }
+
+    [Theory]
+    [InlineData(BoxFlowStage.Picking)]
+    [InlineData(BoxFlowStage.HeldByRobot)]
+    [InlineData(BoxFlowStage.Placing)]
+    public void BindRecipe_InActiveRoboticManipulationStages_ThrowsDomainRuleException(BoxFlowStage activeStage)
+    {
+        var flow = CreateFlowInStage(activeStage);
+        var ex = Assert.Throws<DomainRuleException>(() => flow.BindRecipe(Snapshot, Now));
+        Assert.Equal("IllegalStageForRecipeBinding", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(BoxFlowStage.Placed)]
+    [InlineData(BoxFlowStage.RejectedNg)]
+    [InlineData(BoxFlowStage.Blocked)]
+    public void BindRecipe_InTerminalStages_ThrowsDomainRuleException(BoxFlowStage terminalStage)
+    {
+        var flow = CreateFlowInStage(terminalStage);
+        var ex = Assert.Throws<DomainRuleException>(() => flow.BindRecipe(Snapshot, Now));
+        Assert.Equal("BoxFlowAlreadyTerminal", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(BoxFlowStage.Identified)]
+    [InlineData(BoxFlowStage.Weighed)]
+    [InlineData(BoxFlowStage.Routed)]
+    public void BindRecipe_InAllowedStages_Succeeds(BoxFlowStage allowedStage)
+    {
+        var flow = CreateFlowInStage(allowedStage);
+        var oldVersion = flow.Version;
+        flow.BindRecipe(Snapshot, Now);
+        Assert.Equal(Snapshot.RecipeVersionId, flow.Recipe!.RecipeVersionId);
+        Assert.Equal("Bound", flow.MaterialBindingStatus);
+        Assert.Equal(oldVersion + 1, flow.Version);
+    }
+
+    [Theory]
+    [InlineData(BoxFlowStage.Picking)]
+    [InlineData(BoxFlowStage.HeldByRobot)]
+    [InlineData(BoxFlowStage.Placing)]
+    public void Enrich_InActiveRoboticManipulationStages_IsIgnored(BoxFlowStage activeStage)
+    {
+        var flow = CreateFlowInStage(activeStage);
+        var originalRecipe = flow.Recipe;
+        flow.Enrich(null, 15m, 12m, Now);
+        Assert.Same(originalRecipe, flow.Recipe);
+    }
+
+    private static BoxFlow CreateFlowInStage(BoxFlowStage stage) =>
+        BoxFlow.Rehydrate(
+            "BOX-STAGE-TEST",
+            null,
+            Snapshot,
+            stage,
+            1,
+            1,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            DeviceQuality.Good,
+            DeviceFreshness.Fresh,
+            true,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            Now,
+            Now,
+            null);
 }

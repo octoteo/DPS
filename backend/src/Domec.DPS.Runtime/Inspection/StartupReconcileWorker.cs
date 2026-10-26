@@ -44,7 +44,7 @@ internal sealed class StartupReconcileWorker(
         }
     }
 
-    private async Task RunSweepAsync(CancellationToken cancellationToken)
+    internal async Task RunSweepAsync(CancellationToken cancellationToken)
     {
         var recoveryRepository = provider.GetService<IRecoveryRepository>();
         var inspectionRepository = provider.GetService<IInspectionRepository>();
@@ -53,7 +53,34 @@ internal sealed class StartupReconcileWorker(
             throw new KeyNotFoundException("Recovery repositories are not registered yet.");
         }
 
-        foreach (var pickTask in await recoveryRepository.ReadUnknownPickTasksAsync(cancellationToken).ConfigureAwait(false))
+        var cursor = new RuntimeEventCursor("startup-reconcile", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+        // 1. 开机自愈对账第一步：扫描断电前处于活动状态（Submitted/Executing）的残留任务，原子置为 Unknown
+        var activePickTasks = await recoveryRepository.ReadActivePickTasksAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var pickTask in activePickTasks)
+        {
+            await inspectionRepository.MarkRobotTaskUnknownAsync(
+                pickTask.Id,
+                isPickTask: true,
+                "PowerLossOrphanTask: Task was active (Submitted/Executing) during system restart; reset to Unknown for reconciliation.",
+                cursor,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var activePlaceTasks = await recoveryRepository.ReadActivePlaceTasksAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var placeTask in activePlaceTasks)
+        {
+            await inspectionRepository.MarkRobotTaskUnknownAsync(
+                placeTask.Id,
+                isPickTask: false,
+                "PowerLossOrphanTask: Task was active (Submitted/Executing) during system restart; reset to Unknown for reconciliation.",
+                cursor,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        // 2. 开机自愈对账第二步：对所有 Unknown 任务（含历史 Unknown 与刚才重置的任务）幂等建案
+        var unknownPickTasks = await recoveryRepository.ReadUnknownPickTasksAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var pickTask in unknownPickTasks)
         {
             await EnsureCaseAsync(
                 recoveryRepository,
@@ -77,10 +104,22 @@ internal sealed class StartupReconcileWorker(
                 cancellationToken).ConfigureAwait(false);
         }
 
+        // 3. 开机自愈对账第三步：对所有停滞流转中的 BoxFlow 幂等建案
         foreach (var flow in await recoveryRepository.ReadStalledBoxFlowsAsync(cancellationToken).ConfigureAwait(false))
         {
+            if (flow.Stage == BoxFlowStage.Picking)
+            {
+                // 若存在已建案处于 Unknown 的对应 PickTask（按条码匹配），跳过重复为 BoxFlow 建案，交由 PickTask 统一处置
+                if (unknownPickTasks.Any(p => string.Equals(p.Barcode, flow.Id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+            }
+
             var (reason, detail) = flow.Stage switch
             {
+                BoxFlowStage.Picking => (RecoveryReason.HeldByRobotStalled,
+                    $"BoxFlow '{flow.Id}' is Picking without an active pick task outcome; operator reconciliation is required."),
                 BoxFlowStage.HeldByRobot => (RecoveryReason.HeldByRobotStalled,
                     $"BoxFlow '{flow.Id}' is HeldByRobot without an active place task; operator reconciliation is required."),
                 BoxFlowStage.Placing => (RecoveryReason.HeldByRobotStalled,
@@ -108,7 +147,7 @@ internal sealed class StartupReconcileWorker(
         string detail,
         CancellationToken cancellationToken)
     {
-        var existing = await recoveryRepository.FindOpenCaseForTargetAsync(targetKind, targetId, reason, cancellationToken).ConfigureAwait(false);
+        var existing = await recoveryRepository.FindOpenCaseForTargetAsync(targetKind, targetId, cancellationToken).ConfigureAwait(false);
         if (existing is not null)
         {
             return;

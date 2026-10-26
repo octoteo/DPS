@@ -79,6 +79,24 @@ public interface IInspectionRepository
 
     ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// 基于条码身份与判定结果多条件检索待消费完成证据的 BoxFlow。
+    /// </summary>
+    ValueTask<BoxFlow?> FindMatchingBoxFlowForCompletionAsync(
+        string? barcode,
+        WeightVerdict? physicalVerdict,
+        CancellationToken cancellationToken) =>
+        FindFirstBoxFlowInStageAsync(BoxFlowStage.Judged, cancellationToken);
+
+    /// <summary>
+    /// 基于条码身份与分流路由多条件检索待消费分流证据的 BoxFlow。
+    /// </summary>
+    ValueTask<BoxFlow?> FindMatchingBoxFlowForRoutingCompletionAsync(
+        string? barcode,
+        PalletRoute? physicalRoute,
+        CancellationToken cancellationToken) =>
+        FindFirstBoxFlowInStageAsync(BoxFlowStage.RouteCommitted, cancellationToken);
+
     ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken);
 
     /// <summary>【标签管理】在途活动池查询：读取当前处于在途流转状态（未放料 Placed 结案）的所有单箱标签。</summary>

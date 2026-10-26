@@ -6,8 +6,10 @@ using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Application.Recipes;
 
+using System.Text.Json;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Domec.DPS.Persistence.SqlSugar.Production;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -448,5 +450,88 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         recipe.SaveDraft(definition, RecipeLifecycle.Approved, Now);
         recipe.Publish(compilation, "publisher", "verified", Now);
         return recipe;
+    }
+
+    [Fact]
+    public void BoxFlowEntity_SerializationRoundtrip_PreservesDecimalPrecisionWithoutCast()
+    {
+        var recipe = PublishedRecipe();
+        var snapshot = RecipeProductionSnapshot.Capture(recipe);
+
+        var flow = BoxFlow.Create(
+            "BOX-PRECISION-01",
+            Guid.NewGuid(),
+            snapshot,
+            601,
+            Now,
+            grossWeightKg: 10.123456m,
+            netWeightKg: 8.654321m);
+
+        flow.BeginWeighing(601, Now);
+        flow.ApplyWeightResult(
+            new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0.123456m, 1.2345m, "Precise"),
+            10.123456m,
+            "kg",
+            DeviceQuality.Good,
+            DeviceFreshness.Fresh,
+            true,
+            Now,
+            "WeightPolicy-V1",
+            Now);
+
+        var options = new JsonSerializerOptions();
+        var entity = BoxFlowEntity.FromDomain(flow, options);
+        Assert.Equal(10.123456m, entity.GrossWeightKg);
+        Assert.Equal(8.654321m, entity.NetWeightKg);
+        Assert.Equal(10.123456m, entity.WeightKg);
+        Assert.Equal(0.123456m, entity.DeviationKg);
+        Assert.Equal(1.2345m, entity.DeviationPercent);
+
+        var restored = entity.ToDomain(options);
+        Assert.Equal(10.123456m, restored.GrossWeightKg);
+        Assert.Equal(8.654321m, restored.NetWeightKg);
+        Assert.Equal(10.123456m, restored.WeightKg);
+        Assert.Equal(0.123456m, restored.DeviationKg);
+        Assert.Equal(1.2345m, restored.DeviationPercent);
+    }
+
+    [Fact]
+    public async Task BoxFlow_PersistenceRoundtrip_PreservesDecimalPrecisionInDatabase()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var recipe = PublishedRecipe();
+        var snapshot = RecipeProductionSnapshot.Capture(recipe);
+
+        var flow = BoxFlow.Create(
+            "BOX-DB-PRECISION-01",
+            null,
+            snapshot,
+            701,
+            Now,
+            grossWeightKg: 12.345678m,
+            netWeightKg: 9.876543m);
+
+        flow.BeginWeighing(701, Now);
+        flow.ApplyWeightResult(
+            new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0.345678m, 2.3456m, "PreciseDb"),
+            12.345678m,
+            "kg",
+            DeviceQuality.Good,
+            DeviceFreshness.Fresh,
+            true,
+            Now,
+            "WeightPolicy-V1",
+            Now);
+
+        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(701), CancellationToken.None);
+        await repository.UpdateBoxFlowSimpleAsync(flow, flow.Version, Cursor(702), CancellationToken.None);
+
+        var fromDb = await repository.FindBoxFlowAsync("BOX-DB-PRECISION-01", CancellationToken.None);
+        Assert.NotNull(fromDb);
+        Assert.Equal(12.345678m, fromDb!.GrossWeightKg);
+        Assert.Equal(9.876543m, fromDb.NetWeightKg);
+        Assert.Equal(12.345678m, fromDb.WeightKg);
+        Assert.Equal(0.345678m, fromDb.DeviationKg);
+        Assert.Equal(2.3456m, fromDb.DeviationPercent);
     }
 }

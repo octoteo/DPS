@@ -53,6 +53,92 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
     }
 
+    public ValueTask<BoxFlow?> FindMatchingBoxFlowForCompletionAsync(
+        string? barcode,
+        WeightVerdict? physicalVerdict,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var stageText = BoxFlowStage.Judged.ToString();
+        var identity = NormalizeBarcodeOrNull(barcode);
+
+        // 1. 若显式携带条码，严格基于身份与阶段检索，绝不发生跨箱混淆
+        if (identity is not null)
+        {
+            var entity = database.Queryable<BoxFlowEntity>()
+                .Where(item => item.Barcode == identity && item.Stage == stageText)
+                .First();
+            return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
+        }
+
+        // 2. 无条码时多条件匹配：
+        //    第一优先级：Stage == Judged 且 Verdict == physicalVerdict（物理结果与上位机判定一致）
+        //    第二优先级：Stage == Judged（容忍冲突比对，由领域层抛出 CompletionConflict）
+        if (physicalVerdict is not null)
+        {
+            var verdictText = physicalVerdict.Value.ToString();
+            var matched = database.Queryable<BoxFlowEntity>()
+                .Where(item => item.Stage == stageText && item.Verdict == verdictText)
+                .OrderBy(item => item.WeightResultSeq ?? long.MaxValue, OrderByType.Asc)
+                .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+                .First();
+            if (matched is not null)
+            {
+                return ValueTask.FromResult<BoxFlow?>(matched.ToDomain(JsonOptions));
+            }
+        }
+
+        var fallback = database.Queryable<BoxFlowEntity>()
+            .Where(item => item.Stage == stageText)
+            .OrderBy(item => item.WeightResultSeq ?? long.MaxValue, OrderByType.Asc)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .First();
+        return ValueTask.FromResult(fallback is null ? null : fallback.ToDomain(JsonOptions));
+    }
+
+    public ValueTask<BoxFlow?> FindMatchingBoxFlowForRoutingCompletionAsync(
+        string? barcode,
+        PalletRoute? physicalRoute,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var stageText = BoxFlowStage.RouteCommitted.ToString();
+        var identity = NormalizeBarcodeOrNull(barcode);
+
+        // 1. 若显式携带条码，严格基于身份与阶段检索
+        if (identity is not null)
+        {
+            var entity = database.Queryable<BoxFlowEntity>()
+                .Where(item => item.Barcode == identity && item.Stage == stageText)
+                .First();
+            return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
+        }
+
+        // 2. 无条码时多条件匹配：
+        //    第一优先级：Stage == RouteCommitted 且 Route == physicalRoute
+        //    第二优先级：Stage == RouteCommitted
+        if (physicalRoute is not null)
+        {
+            var routeText = physicalRoute.Value.ToString();
+            var matched = database.Queryable<BoxFlowEntity>()
+                .Where(item => item.Stage == stageText && item.Route == routeText)
+                .OrderBy(item => item.RouteResultSeq ?? long.MaxValue, OrderByType.Asc)
+                .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+                .First();
+            if (matched is not null)
+            {
+                return ValueTask.FromResult<BoxFlow?>(matched.ToDomain(JsonOptions));
+            }
+        }
+
+        var fallback = database.Queryable<BoxFlowEntity>()
+            .Where(item => item.Stage == stageText)
+            .OrderBy(item => item.RouteResultSeq ?? long.MaxValue, OrderByType.Asc)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .First();
+        return ValueTask.FromResult(fallback is null ? null : fallback.ToDomain(JsonOptions));
+    }
+
     public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -813,7 +899,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         if (isPickTask)
         {
             var task = database.Queryable<PickTaskEntity>().InSingle(taskId.ToString("D"));
-            if (task is null || task.Status != "Submitted")
+            if (task is null || task.Status is not ("Submitted" or "Executing"))
             {
                 return ValueTask.FromResult(false);
             }
@@ -826,7 +912,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             return ValueTask.FromResult(true);
         }
         var place = database.Queryable<PlaceTaskEntity>().InSingle(taskId.ToString("D"));
-        if (place is null || place.Status != "Submitted")
+        if (place is null || place.Status is not ("Submitted" or "Executing"))
         {
             return ValueTask.FromResult(false);
         }
@@ -940,8 +1026,12 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     private static RuntimeEventCursor DeriveCursor(RuntimeEventCursor cursor) =>
         new(cursor.ServerEpoch, cursor.SnapshotVersion, cursor.StreamSequence + 1);
 
-    private static string? NormalizeBarcodeOrNull(string barcode)
+    private static string? NormalizeBarcodeOrNull(string? barcode)
     {
+        if (string.IsNullOrWhiteSpace(barcode))
+        {
+            return null;
+        }
         var identity = barcode.Trim();
         return identity.Length is 0 or > 128 ? null : identity;
     }

@@ -4,6 +4,7 @@ using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Commands;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -308,9 +309,30 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                 var code = read.Value as string;
+
+                // 1. 若相机明确返回 Bad 质量或无读码标记，立即提交失败信号，无需死等
+                if (read.Quality == DeviceQuality.Bad ||
+                    string.Equals(code, "NOREAD", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(code, "ERROR", StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingQrReqSeq = null;
+                    _pollStartedAt.TryRemove(pendingSeq.Value, out _);
+                    await SubmitSignalAsync(new InspectionSignalIntent(
+                        InspectionSignalKinds.QrResult,
+                        pendingSeq.Value,
+                        Code: null,
+                        Quality: DeviceQuality.Bad.ToString(),
+                        Freshness: read.Freshness.ToString(),
+                        SourceTimestamp: read.SourceTimestamp,
+                        ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                // 2. 读到有效条码文本，正常提交 QrResult 意图
                 if (!string.IsNullOrWhiteSpace(code))
                 {
                     _pendingQrReqSeq = null;
+                    _pollStartedAt.TryRemove(pendingSeq.Value, out _);
                     await SubmitSignalAsync(new InspectionSignalIntent(
                         InspectionSignalKinds.QrResult,
                         pendingSeq.Value,
@@ -329,11 +351,21 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 RuntimeLog.InspectionOrchestrationRetry(logger, $"qr-poll seq {pendingSeq.Value}", exception);
             }
+            // 3. 15s 轮询超时保底：绝不静默丢弃，向 Single Writer 提交 Bad 质量结果驱动 PLC 回写抬起气缸
             if (_pendingQrReqSeq == pendingSeq && _pollStartedAt.TryGetValue(pendingSeq.Value, out var started) &&
                 DateTimeOffset.UtcNow - started > TimeSpan.FromSeconds(15))
             {
                 _pollStartedAt.TryRemove(pendingSeq.Value, out _);
                 _pendingQrReqSeq = null;
+
+                await SubmitSignalAsync(new InspectionSignalIntent(
+                    InspectionSignalKinds.QrResult,
+                    pendingSeq.Value,
+                    Code: null,
+                    Quality: DeviceQuality.Bad.ToString(),
+                    Freshness: DeviceFreshness.Fresh.ToString(),
+                    SourceTimestamp: DateTimeOffset.UtcNow,
+                    ObservedAt: DateTimeOffset.UtcNow), stoppingToken).ConfigureAwait(false);
             }
             await Task.Delay(200, stoppingToken).ConfigureAwait(false);
         }
@@ -402,9 +434,11 @@ internal sealed class InspectionOrchestrationWorker(
         CancellationToken stoppingToken)
     {
         var routeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingDoneRoute, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.RoutingBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.RoutingCompletionEvidence,
             routingDoneSeq,
+            Barcode: barcodeValue.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(barcodeValue.Value) ? barcodeValue.Value.Trim() : null,
             Decision: routeValue.Quality is Domain.Devices.DeviceQuality.Good ? routeValue.Value : null), stoppingToken).ConfigureAwait(false);
     }
 
@@ -475,9 +509,11 @@ internal sealed class InspectionOrchestrationWorker(
         CancellationToken stoppingToken)
     {
         var decisionValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.DoneDecision, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+        var barcodeValue = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.ScaleBarcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.CompletionEvidence,
             doneSeq,
+            Barcode: barcodeValue.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(barcodeValue.Value) ? barcodeValue.Value.Trim() : null,
             Decision: decisionValue.Quality is Domain.Devices.DeviceQuality.Good ? decisionValue.Value : null), stoppingToken).ConfigureAwait(false);
     }
 

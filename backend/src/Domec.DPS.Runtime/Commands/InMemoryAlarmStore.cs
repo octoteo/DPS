@@ -13,7 +13,29 @@ internal sealed class InMemoryAlarmStore : IAlarmStore
 
     public ValueTask RaiseAsync(AlarmRecord alarm, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
-        _alarms.TryAdd(alarm.AlarmId, alarm);
+        _alarms.AddOrUpdate(
+            alarm.AlarmId,
+            alarm,
+            (_, existing) =>
+            {
+                if (existing.State != AlarmStates.Reset)
+                {
+                    return existing;
+                }
+                return existing with
+                {
+                    Severity = alarm.Severity,
+                    Message = alarm.Message,
+                    Source = alarm.Source,
+                    RaisedAt = alarm.RaisedAt,
+                    AcknowledgedAt = null,
+                    AcknowledgedBy = null,
+                    ResetAt = null,
+                    ResetBy = null,
+                    State = AlarmStates.Active,
+                    Version = existing.Version + 1,
+                };
+            });
         return ValueTask.CompletedTask;
     }
 

@@ -8,7 +8,7 @@ using SqlSugar;
 namespace Domec.DPS.Persistence.SqlSugar.Production;
 
 [SugarTable("box_flows")]
-internal sealed class BoxFlowEntity
+public sealed class BoxFlowEntity
 {
     [SugarColumn(ColumnName = "barcode", IsPrimaryKey = true)] public string Barcode { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
@@ -25,15 +25,15 @@ internal sealed class BoxFlowEntity
     [SugarColumn(ColumnName = "routing_policy_version", IsNullable = true)] public string? RoutingPolicyVersion { get; set; }
     [SugarColumn(ColumnName = "route_result_seq", IsNullable = true)] public long? RouteResultSeq { get; set; }
     [SugarColumn(ColumnName = "routed_at", IsNullable = true)] public string? RoutedAt { get; set; }
-    [SugarColumn(ColumnName = "weight_kg", IsNullable = true)] public double? WeightKg { get; set; }
+    [SugarColumn(ColumnName = "weight_kg", IsNullable = true)] public decimal? WeightKg { get; set; }
     [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
     [SugarColumn(ColumnName = "weight_quality")] public string WeightQuality { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "weight_freshness")] public string WeightFreshness { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "weight_stable")] public bool WeightStable { get; set; }
     [SugarColumn(ColumnName = "weight_observed_at", IsNullable = true)] public string? WeightObservedAt { get; set; }
     [SugarColumn(ColumnName = "policy_version", IsNullable = true)] public string? PolicyVersion { get; set; }
-    [SugarColumn(ColumnName = "deviation_kg", IsNullable = true)] public double? DeviationKg { get; set; }
-    [SugarColumn(ColumnName = "deviation_percent", IsNullable = true)] public double? DeviationPercent { get; set; }
+    [SugarColumn(ColumnName = "deviation_kg", IsNullable = true)] public decimal? DeviationKg { get; set; }
+    [SugarColumn(ColumnName = "deviation_percent", IsNullable = true)] public decimal? DeviationPercent { get; set; }
     [SugarColumn(ColumnName = "verdict", IsNullable = true)] public string? Verdict { get; set; }
     [SugarColumn(ColumnName = "judgment_reason", IsNullable = true)] public string? JudgmentReason { get; set; }
     [SugarColumn(ColumnName = "blocked_reason", IsNullable = true)] public string? BlockedReason { get; set; }
@@ -41,9 +41,14 @@ internal sealed class BoxFlowEntity
     [SugarColumn(ColumnName = "identified_at")] public string IdentifiedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "ended_at", IsNullable = true)] public string? EndedAt { get; set; }
-    [SugarColumn(ColumnName = "gross_weight_kg", IsNullable = true)] public double? GrossWeightKg { get; set; }
-    [SugarColumn(ColumnName = "net_weight_kg", IsNullable = true)] public double? NetWeightKg { get; set; }
+    [SugarColumn(ColumnName = "gross_weight_kg", IsNullable = true)] public decimal? GrossWeightKg { get; set; }
+    [SugarColumn(ColumnName = "net_weight_kg", IsNullable = true)] public decimal? NetWeightKg { get; set; }
     [SugarColumn(ColumnName = "material_binding_status")] public string MaterialBindingStatus { get; set; } = "Bound";
+    [SugarColumn(ColumnName = "raw_text", IsNullable = true)] public string? RawText { get; set; }
+    [SugarColumn(ColumnName = "lot_number", IsNullable = true)] public string? LotNumber { get; set; }
+    [SugarColumn(ColumnName = "line_code", IsNullable = true)] public string? LineCode { get; set; }
+    [SugarColumn(ColumnName = "produced_at", IsNullable = true)] public string? ProducedAt { get; set; }
+    [SugarColumn(ColumnName = "raw_metadata_json", IsNullable = true)] public string? RawMetadataJson { get; set; }
 
     public static BoxFlowEntity FromDomain(BoxFlow flow, JsonSerializerOptions options) => new()
     {
@@ -62,15 +67,15 @@ internal sealed class BoxFlowEntity
         RoutingPolicyVersion = flow.RoutingPolicyVersion,
         RouteResultSeq = flow.RouteResultSeq,
         RoutedAt = flow.RoutedAt?.ToString("O"),
-        WeightKg = flow.WeightKg is null ? null : (double)flow.WeightKg,
+        WeightKg = flow.WeightKg,
         WeightUnit = flow.WeightUnit,
         WeightQuality = flow.WeightQuality.ToString(),
         WeightFreshness = flow.WeightFreshness.ToString(),
         WeightStable = flow.WeightStable,
         WeightObservedAt = flow.WeightObservedAt?.ToString("O"),
         PolicyVersion = flow.PolicyVersion,
-        DeviationKg = flow.DeviationKg is null ? null : (double)flow.DeviationKg,
-        DeviationPercent = flow.DeviationPercent is null ? null : (double)flow.DeviationPercent,
+        DeviationKg = flow.DeviationKg,
+        DeviationPercent = flow.DeviationPercent,
         Verdict = flow.Verdict?.ToString(),
         JudgmentReason = flow.JudgmentReason,
         BlockedReason = flow.BlockedReason?.ToString(),
@@ -78,9 +83,14 @@ internal sealed class BoxFlowEntity
         IdentifiedAt = flow.IdentifiedAt.ToString("O"),
         UpdatedAt = flow.UpdatedAt.ToString("O"),
         EndedAt = flow.EndedAt?.ToString("O"),
-        GrossWeightKg = flow.GrossWeightKg is null ? null : (double)flow.GrossWeightKg,
-        NetWeightKg = flow.NetWeightKg is null ? null : (double)flow.NetWeightKg,
+        GrossWeightKg = flow.GrossWeightKg,
+        NetWeightKg = flow.NetWeightKg,
         MaterialBindingStatus = flow.MaterialBindingStatus,
+        RawText = flow.RawText,
+        LotNumber = flow.LotNumber,
+        LineCode = flow.LineCode,
+        ProducedAt = flow.ProducedAt?.ToString("O"),
+        RawMetadataJson = flow.Metadata.Count > 0 ? JsonSerializer.Serialize(flow.Metadata, options) : null,
     };
 
     public BoxFlow ToDomain(JsonSerializerOptions options) => BoxFlow.Rehydrate(
@@ -100,15 +110,15 @@ internal sealed class BoxFlowEntity
         RoutingPolicyVersion,
         RouteResultSeq,
         ParseNullable(RoutedAt),
-        (decimal?)WeightKg,
+        WeightKg,
         WeightUnit,
         Enum.Parse<DeviceQuality>(WeightQuality, ignoreCase: false),
         Enum.Parse<DeviceFreshness>(WeightFreshness, ignoreCase: false),
         WeightStable,
         ParseNullable(WeightObservedAt),
         PolicyVersion,
-        (decimal?)DeviationKg,
-        (decimal?)DeviationPercent,
+        DeviationKg,
+        DeviationPercent,
         Verdict is null ? null : Enum.Parse<WeightVerdict>(Verdict, ignoreCase: false),
         JudgmentReason,
         BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(BlockedReason, ignoreCase: false),
@@ -116,9 +126,16 @@ internal sealed class BoxFlowEntity
         Parse(IdentifiedAt),
         Parse(UpdatedAt),
         ParseNullable(EndedAt),
-        (decimal?)GrossWeightKg,
-        (decimal?)NetWeightKg,
-        MaterialBindingStatus);
+        GrossWeightKg,
+        NetWeightKg,
+        MaterialBindingStatus,
+        RawText,
+        LotNumber,
+        LineCode,
+        ParseNullable(ProducedAt),
+        string.IsNullOrWhiteSpace(RawMetadataJson)
+            ? null
+            : JsonSerializer.Deserialize<Dictionary<string, string>>(RawMetadataJson, options));
 
     internal static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);

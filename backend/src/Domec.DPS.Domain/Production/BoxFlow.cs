@@ -44,6 +44,12 @@ public sealed class BoxFlow
     public DateTimeOffset IdentifiedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? EndedAt { get; private set; }
+    public string? RawText { get; private set; }
+    public string? LotNumber { get; private set; }
+    public string? LineCode { get; private set; }
+    public DateTimeOffset? ProducedAt { get; private set; }
+    public IReadOnlyDictionary<string, string> Metadata { get; private set; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>身份建立提交点（INS-003）：Barcode 已持久化后才允许回写 PLC。</summary>
     public static BoxFlow Create(
@@ -54,7 +60,12 @@ public sealed class BoxFlow
         DateTimeOffset now,
         decimal? grossWeightKg = null,
         decimal? netWeightKg = null,
-        string materialBindingStatus = "Bound")
+        string materialBindingStatus = "Bound",
+        string? rawText = null,
+        string? lotNumber = null,
+        string? lineCode = null,
+        DateTimeOffset? producedAt = null,
+        IReadOnlyDictionary<string, string>? metadata = null)
     {
         var identity = NormalizeBarcode(barcode);
         if (recipe is not null && recipe.NominalPackedUnitWeightKg is < 0)
@@ -79,13 +90,61 @@ public sealed class BoxFlow
             WeightFreshness = DeviceFreshness.Unknown,
             IdentifiedAt = now,
             UpdatedAt = now,
+            RawText = rawText,
+            LotNumber = lotNumber,
+            LineCode = lineCode,
+            ProducedAt = producedAt,
+            Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
         };
+    }
+
+    /// <summary>由结构化 QrCodePayload 便捷创建 BoxFlow 聚合根。</summary>
+    public static BoxFlow Create(
+        QrCodePayload payload,
+        Guid? batchId,
+        RecipeProductionSnapshot? recipe,
+        long qrReqSeq,
+        DateTimeOffset now,
+        string materialBindingStatus = "Bound")
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        return Create(
+            payload.Barcode,
+            batchId,
+            recipe,
+            qrReqSeq,
+            now,
+            payload.GrossWeightKg,
+            payload.NetWeightKg,
+            materialBindingStatus,
+            payload.RawText,
+            payload.LotNumber,
+            payload.LineCode,
+            payload.ProducedAt,
+            payload.Metadata);
     }
 
     /// <summary>异步为待关联物料的在途箱体绑定配方与物料事实。</summary>
     public void BindRecipe(RecipeProductionSnapshot recipe, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+
+        // 阶段守卫 1: 机械手作业活跃阶段严禁篡改（防撞机、防坠箱、防混料）
+        if (Stage is BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing)
+        {
+            throw new DomainRuleException(
+                "IllegalStageForRecipeBinding",
+                $"BoxFlow '{Id}' is in active robotic manipulation stage '{Stage}'; recipe tampering is strictly prohibited to prevent collision and material mixing.");
+        }
+
+        // 阶段守卫 2: 终态阶段严禁篡改
+        if (Stage is BoxFlowStage.Placed or BoxFlowStage.RejectedNg or BoxFlowStage.Blocked)
+        {
+            throw new DomainRuleException(
+                "BoxFlowAlreadyTerminal",
+                $"BoxFlow '{Id}' already ended as '{Stage}'; recipe cannot be modified.");
+        }
+
         if (recipe.NominalPackedUnitWeightKg is < 0)
         {
             throw new DomainRuleException(
@@ -94,6 +153,49 @@ public sealed class BoxFlow
         }
         Recipe = recipe;
         MaterialBindingStatus = "Bound";
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 富化 MES 提供的物料配方与标称重量数据（异步解耦补齐）。
+    /// 当处于抓取或已完成阶段时，严格禁止修改配方与重量，杜绝混料与撞机事故。
+    /// </summary>
+    public void Enrich(
+        RecipeProductionSnapshot? recipe,
+        decimal? grossWeightKg,
+        decimal? netWeightKg,
+        DateTimeOffset now)
+    {
+        // 阶段防护：已进入码垛执行或终态的箱体禁止篡改
+        if (Stage is BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing or BoxFlowStage.Placed or BoxFlowStage.RejectedNg or BoxFlowStage.Blocked)
+        {
+            return;
+        }
+
+        if (recipe is not null)
+        {
+            if (recipe.NominalPackedUnitWeightKg is < 0)
+            {
+                throw new DomainRuleException(
+                    "InvalidRecipeProductionSnapshot",
+                    "The frozen production snapshot carries an invalid nominal packed unit weight.");
+            }
+            Recipe = recipe;
+            MaterialBindingStatus = "Bound";
+        }
+
+        // 仅在当前未具备有效毛重时接受 MES 富化（条码物理自带毛重优先级高于 MES）
+        if (grossWeightKg is > 0 && GrossWeightKg is not > 0)
+        {
+            GrossWeightKg = grossWeightKg;
+        }
+
+        if (netWeightKg is > 0 && NetWeightKg is not > 0)
+        {
+            NetWeightKg = netWeightKg;
+        }
+
         UpdatedAt = now;
         Version++;
     }
@@ -310,6 +412,22 @@ public sealed class BoxFlow
         Version++;
     }
 
+    /// <summary>
+    /// 对账确认仍在抓取点（ConfirmedStillAtPickStation）：流程从 Picking 回退至 Routed 等待重新抓取。
+    /// </summary>
+    public void ReturnToRouted(DateTimeOffset now)
+    {
+        if (Stage != BoxFlowStage.Picking)
+        {
+            throw new DomainRuleException(
+                "PickStageRequired",
+                $"BoxFlow '{Id}' is in stage {Stage} and cannot return to Routed.");
+        }
+        Stage = BoxFlowStage.Routed;
+        UpdatedAt = now;
+        Version++;
+    }
+
     /// <summary>Pick Done（Ok）后进入 HeldByRobot（PLZ-004）。</summary>
     public void MarkHeldByRobot(DateTimeOffset now)
     {
@@ -393,7 +511,12 @@ public sealed class BoxFlow
         DateTimeOffset? endedAt,
         decimal? grossWeightKg = null,
         decimal? netWeightKg = null,
-        string materialBindingStatus = "Bound")
+        string materialBindingStatus = "Bound",
+        string? rawText = null,
+        string? lotNumber = null,
+        string? lineCode = null,
+        DateTimeOffset? producedAt = null,
+        IReadOnlyDictionary<string, string>? metadata = null)
     {
         return new BoxFlow
         {
@@ -430,6 +553,11 @@ public sealed class BoxFlow
             IdentifiedAt = identifiedAt,
             UpdatedAt = updatedAt,
             EndedAt = endedAt,
+            RawText = rawText,
+            LotNumber = lotNumber,
+            LineCode = lineCode,
+            ProducedAt = producedAt,
+            Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
         };
     }
 

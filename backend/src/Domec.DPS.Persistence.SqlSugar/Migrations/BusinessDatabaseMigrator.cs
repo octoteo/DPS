@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0028";
+    public const string CurrentVersion = "0029";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -156,6 +156,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "verdict", "judgment_reason", "blocked_reason", "block_detail",
                 "identified_at", "updated_at", "ended_at",
                 "gross_weight_kg", "net_weight_kg", "material_binding_status",
+                "raw_text", "lot_number", "line_code", "produced_at", "raw_metadata_json",
+            ],
+            ["mes_outbox_events"] =
+            [
+                "id", "event_type", "aggregate_id", "payload_json", "status", "retry_count",
+                "next_retry_at", "created_at", "processed_at", "last_error",
             ],
             ["inspection_events"] =
             [
@@ -253,6 +259,8 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_pallet_station_calibrations_pick_baseline_area",
         "ix_pallet_station_calibrations_area",
         "ix_box_flows_active",
+        "ix_mes_outbox_events_pending",
+        "ix_mes_outbox_events_aggregate",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -1499,6 +1507,35 @@ internal sealed class BusinessDatabaseMigrator(
                 ('Mes.Integration.ApiKey', 'MES接口访问秘钥', '', 'Integration', 1, 30, 'MES 认证 ApiKey', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('Mes.Integration.SecretKey', 'MES接口签名私钥', '', 'Integration', 1, 40, 'MES 认证 SecretKey', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('Mes.Integration.TimeoutMs', 'MES接口超时时间(毫秒)', '3000', 'Integration', 1, 50, 'MES 请求超时毫秒数', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0029",
+            "Add box flow metadata columns and transactional mes outbox events table",
+            """
+            ALTER TABLE box_flows ADD COLUMN raw_text TEXT NULL;
+            ALTER TABLE box_flows ADD COLUMN lot_number TEXT NULL;
+            ALTER TABLE box_flows ADD COLUMN line_code TEXT NULL;
+            ALTER TABLE box_flows ADD COLUMN produced_at TEXT NULL;
+            ALTER TABLE box_flows ADD COLUMN raw_metadata_json TEXT NULL;
+
+            CREATE TABLE IF NOT EXISTS mes_outbox_events (
+                id TEXT NOT NULL PRIMARY KEY,
+                event_type TEXT NOT NULL CHECK (event_type IN ('WeightReport', 'PalletReport')),
+                aggregate_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Pending', 'Processing', 'Succeeded', 'DeadLetter')),
+                retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
+                next_retry_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                processed_at TEXT NULL,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_mes_outbox_events_pending
+            ON mes_outbox_events(status, next_retry_at);
+
+            CREATE INDEX IF NOT EXISTS ix_mes_outbox_events_aggregate
+            ON mes_outbox_events(aggregate_id, created_at);
             """),
     ];
 

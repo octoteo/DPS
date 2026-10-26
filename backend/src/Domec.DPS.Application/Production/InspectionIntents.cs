@@ -21,11 +21,13 @@ public static class InspectionSignalKinds
     public const string PickDone = "PickDone";
     public const string PlaceAccepted = "PlaceAccepted";
     public const string PlaceDone = "PlaceDone";
+    /// <summary>MES 异步条码物料富化完成内部信号。</summary>
+    public const string MesEnriched = "MesEnriched";
 
     public static bool IsValid(string kind) => kind is
         QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
         RoutingRequest or RoutingResult or RoutingCompletionEvidence or
-        PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone;
+        PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched;
 }
 
 /// <summary>
@@ -45,4 +47,8 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("decision")] string? Decision = null,
     [property: JsonPropertyName("area")] string? Area = null,
     [property: JsonPropertyName("sourceTimestamp")] DateTimeOffset? SourceTimestamp = null,
-    [property: JsonPropertyName("observedAt")] DateTimeOffset? ObservedAt = null);
+    [property: JsonPropertyName("observedAt")] DateTimeOffset? ObservedAt = null,
+    [property: JsonPropertyName("recipeVersionId")] Guid? RecipeVersionId = null,
+    [property: JsonPropertyName("grossWeightKg")] decimal? GrossWeightKg = null,
+    [property: JsonPropertyName("netWeightKg")] decimal? NetWeightKg = null,
+    [property: JsonPropertyName("materialCode")] string? MaterialCode = null);

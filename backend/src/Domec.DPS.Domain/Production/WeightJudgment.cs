@@ -61,6 +61,12 @@ public abstract record WeightJudgmentOutcome
 /// </summary>
 public static class WeightJudgment
 {
+    /// <summary>工业单箱包装物毛重物理合理下限（1克）。</summary>
+    public const decimal MinPlausibleWeightKg = 0.001m;
+
+    /// <summary>工业单箱包装物毛重物理合理上限（50吨）。</summary>
+    public const decimal MaxPlausibleWeightKg = 50000m;
+
     public static WeightJudgmentOutcome Evaluate(
         decimal? nominalKg,
         WeightPolicyV1? policy,
@@ -91,9 +97,42 @@ public static class WeightJudgment
                 "WeightEvidenceInvalid",
                 "Weight evidence must be a positive quantity.");
         }
+        if (evidence.WeightKg < MinPlausibleWeightKg || evidence.WeightKg > MaxPlausibleWeightKg)
+        {
+            return new WeightJudgmentOutcome.NotJudgable(
+                "WeightEvidenceInvalid",
+                $"Weight evidence must be within [{MinPlausibleWeightKg}, {MaxPlausibleWeightKg}] kg; got {evidence.WeightKg}.");
+        }
+        if (nominalKg.Value < MinPlausibleWeightKg || nominalKg.Value > MaxPlausibleWeightKg)
+        {
+            return new WeightJudgmentOutcome.NotJudgable(
+                "WeightBaselineMissing",
+                $"Nominal packed unit weight must be within [{MinPlausibleWeightKg}, {MaxPlausibleWeightKg}] kg; got {nominalKg.Value}.");
+        }
 
         var deviation = evidence.WeightKg - nominalKg.Value;
-        var deviationPercent = decimal.Round(deviation * 100m / nominalKg.Value, 4, MidpointRounding.ToEven);
+        decimal deviationPercent;
+        try
+        {
+            // 先求比率避免直接乘以 100 造成极大值溢出
+            var ratio = deviation / nominalKg.Value;
+            // 超过 ±10000 倍（±1,000,000%）时直接饱和截断，避免舍入时溢出
+            if (Math.Abs(ratio) > 10000m)
+            {
+                deviationPercent = ratio > 0 ? 1000000m : -1000000m;
+            }
+            else
+            {
+                deviationPercent = decimal.Round(ratio * 100m, 4, MidpointRounding.ToEven);
+            }
+        }
+        catch (OverflowException)
+        {
+            return new WeightJudgmentOutcome.NotJudgable(
+                "WeightEvidenceInvalid",
+                $"Weight deviation calculation overflowed for evidence={evidence.WeightKg} kg and nominal={nominalKg.Value} kg.");
+        }
+
         if (Math.Abs(deviationPercent) <= policy.TolerancePercent)
         {
             return new WeightJudgmentOutcome.Judged(

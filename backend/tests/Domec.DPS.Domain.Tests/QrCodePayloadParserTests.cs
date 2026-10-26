@@ -131,4 +131,60 @@ public sealed class QrCodePayloadParserTests
         Assert.True(result.HasGrossWeight);
         Assert.True(result.HasNetWeight);
     }
+
+    [Fact]
+    public void Parse_WhenInputExceeds4096Chars_TruncatesAndParsesSafely()
+    {
+        // 构造超过 4096 字符的超长输入（5000 字符），首部包含有效条码与重量
+        var prefix = "条码:BOX-TRUNCATE-TEST\r\n毛重:15.5\r\n净重:12.0\r\n";
+        var hugeText = prefix + new string('A', 5000);
+
+        var result = QrCodePayloadParser.Parse(hugeText);
+
+        Assert.Equal("BOX-TRUNCATE-TEST", result.Barcode);
+        Assert.Equal(15.5m, result.GrossWeightKg);
+        Assert.Equal(12.0m, result.NetWeightKg);
+        Assert.True(result.RawText.Length <= 4096);
+    }
+
+    [Theory]
+    [InlineData(",,,,;;;|\t\r\n")]
+    [InlineData(",,,,,,")]
+    [InlineData(";;;;;;")]
+    [InlineData("||||||")]
+    public void Parse_WhenInputIsOnlyDelimiters_ReturnsEmptyBarcode(string input)
+    {
+        var result = QrCodePayloadParser.Parse(input);
+
+        Assert.Equal(string.Empty, result.Barcode);
+        Assert.Null(result.GrossWeightKg);
+        Assert.Null(result.NetWeightKg);
+    }
+
+    [Fact]
+    public void Parse_WhenInputHasControlCharacters_SanitizesWithoutCrashing()
+    {
+        // 包含 \0, \u0001 等底层硬件或传输杂质控制字符
+        const string rawText = "条码:BOX\0-CTRL\u0001-01\r\n毛重:10.5\t净重:8.5";
+
+        var result = QrCodePayloadParser.Parse(rawText);
+
+        Assert.Equal("BOX-CTRL-01", result.Barcode);
+        Assert.Equal(10.5m, result.GrossWeightKg);
+        Assert.Equal(8.5m, result.NetWeightKg);
+    }
+
+    [Fact]
+    public void Parse_WhenBarcodeTagEmptyFollowedByNewline_DoesNotSwallowNextLineTag()
+    {
+        // 条码标签冒号后为空并立即换行，不应跨行吞掉第二行的毛重标签
+        const string rawText = "条码:   \r\n毛重: 10.5\r\n净重: 8.0";
+
+        var result = QrCodePayloadParser.Parse(rawText);
+
+        // 标签匹配为空，回退到非空段切分时应安全处理，且重量依然能正确提取
+        Assert.Equal(10.5m, result.GrossWeightKg);
+        Assert.Equal(8.0m, result.NetWeightKg);
+        Assert.DoesNotContain("毛重", result.Barcode);
+    }
 }

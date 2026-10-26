@@ -95,6 +95,54 @@ public sealed class LabelBindMaterialCommandExecutorTests
         Assert.True(inspectionRepo.UpdateCalled);
     }
 
+    [Theory]
+    [InlineData(BoxFlowStage.Picking)]
+    [InlineData(BoxFlowStage.HeldByRobot)]
+    [InlineData(BoxFlowStage.Placing)]
+    public async Task ExecuteAsync_WhenBoxFlowInActiveManipulationStage_ReturnsFailedWithIllegalStage(BoxFlowStage activeStage)
+    {
+        var (executor, inspectionRepo, recipeRepo) = CreateExecutor();
+        var flow = BoxFlow.Rehydrate(
+            "BOX-001", null, null, activeStage, 1, 1, null, null, null, null, null, null, null, null,
+            null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null,
+            null, null, null, null, null, null, null, Now, Now, null);
+        inspectionRepo.Flows[flow.Id] = flow;
+
+        var publishedRecipe = CreatePublishedRecipe();
+        recipeRepo.Recipes[publishedRecipe.Id] = publishedRecipe;
+
+        var command = CreateCommand(new LabelBindMaterialIntent(flow.Id, publishedRecipe.Id));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("IllegalStageForRecipeBinding", result.FailureCode);
+    }
+
+    [Theory]
+    [InlineData(BoxFlowStage.Placed)]
+    [InlineData(BoxFlowStage.RejectedNg)]
+    [InlineData(BoxFlowStage.Blocked)]
+    public async Task ExecuteAsync_WhenBoxFlowInTerminalStage_ReturnsFailedWithTerminalStage(BoxFlowStage terminalStage)
+    {
+        var (executor, inspectionRepo, recipeRepo) = CreateExecutor();
+        var flow = BoxFlow.Rehydrate(
+            "BOX-001", null, null, terminalStage, 1, 1, null, null, null, null, null, null, null, null,
+            null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null,
+            null, null, null, null, null, null, null, Now, Now, null);
+        inspectionRepo.Flows[flow.Id] = flow;
+
+        var publishedRecipe = CreatePublishedRecipe();
+        recipeRepo.Recipes[publishedRecipe.Id] = publishedRecipe;
+
+        var command = CreateCommand(new LabelBindMaterialIntent(flow.Id, publishedRecipe.Id));
+
+        var result = await executor.ExecuteAsync(command, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("BoxFlowAlreadyTerminal", result.FailureCode);
+    }
+
     private static (LabelBindMaterialCommandExecutor Executor, TestInspectionRepo InspectionRepo, TestRecipeRepo RecipeRepo) CreateExecutor()
     {
         var inspectionRepo = new TestInspectionRepo();

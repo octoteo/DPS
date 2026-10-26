@@ -25,6 +25,11 @@ public interface IRecoveryRepository
     ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(
         RecoveryTargetKind targetKind, string targetId, RecoveryReason reason, CancellationToken cancellationToken);
 
+    /// <summary>按目标类型与目标 ID 检索处于 Open 状态的案例（用于防重复建案）。</summary>
+    ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(
+        RecoveryTargetKind targetKind, string targetId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<RecoveryCase?>(null);
+
     ValueTask<IReadOnlyList<RecoveryCase>> ReadOpenCasesAsync(CancellationToken cancellationToken);
 
     ValueTask<RecoveryCasePage> ReadCasesAsync(RecoveryCaseQuery query, CancellationToken cancellationToken);
@@ -37,6 +42,14 @@ public interface IRecoveryRepository
     ValueTask<IReadOnlyList<PickTask>> ReadUnknownPickTasksAsync(CancellationToken cancellationToken);
 
     ValueTask<IReadOnlyList<PlaceTask>> ReadUnknownPlaceTasksAsync(CancellationToken cancellationToken);
+
+    /// <summary>读取断电前处于活动状态（Submitted/Executing）的残留抓取任务。</summary>
+    ValueTask<IReadOnlyList<PickTask>> ReadActivePickTasksAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IReadOnlyList<PickTask>>([]);
+
+    /// <summary>读取断电前处于活动状态（Submitted/Executing）的残留放箱任务。</summary>
+    ValueTask<IReadOnlyList<PlaceTask>> ReadActivePlaceTasksAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]);
 
     ValueTask<IReadOnlyList<BoxFlow>> ReadStalledBoxFlowsAsync(CancellationToken cancellationToken);
 }

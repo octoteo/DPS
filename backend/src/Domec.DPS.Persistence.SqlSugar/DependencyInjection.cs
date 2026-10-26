@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddSingleton<IRecipeRepository, SqlSugarRecipeRepository>();
         services.AddSingleton<IProductionRepository, SqlSugarProductionRepository>();
         services.AddSingleton<IInspectionRepository, SqlSugarInspectionRepository>();
+        services.AddSingleton<Domec.DPS.Application.Production.IMesOutboxStore, SqlSugarMesOutboxStore>();
         services.AddSingleton<IRecoveryRepository, SqlSugarRecoveryRepository>();
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();
         services.AddSingleton<IPalletStationCalibrationRepository, SqlSugarPalletStationCalibrationRepository>();

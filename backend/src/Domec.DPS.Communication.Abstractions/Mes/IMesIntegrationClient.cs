@@ -17,11 +17,39 @@ public sealed record MesBarcodeResolution(
     string? Message = null);
 
 /// <summary>
+/// 工业断路器（Circuit Breaker）状态机枚举。
+/// </summary>
+public enum CircuitBreakerState
+{
+    /// <summary>闭合状态：正常通信。</summary>
+    Closed = 0,
+
+    /// <summary>熔断开启状态：快速失败，不发起外部网络 I/O。</summary>
+    Open = 1,
+
+    /// <summary>半开试探状态：冷却期过后允许试探请求，成功则闭合自愈，失败则继续熔断并退避。</summary>
+    HalfOpen = 2
+}
+
+/// <summary>
+/// MES 相关告警代码常量。
+/// </summary>
+public static class MesAlarmCodes
+{
+    /// <summary>MES 通信降级或断路器熔断（Warning 级非阻塞告警）。</summary>
+    public const string MesCommunicationDegraded = "MES-COMM-DEGRADED";
+}
+
+/// <summary>
 /// 通用 MES 系统集成客户端。
 /// 支持在 S1 扫码时实时与工厂 MES/ERP 交互，富化物料事实并一步到位入库。
+/// 同时组合了称重上报与托盘完工报工契约。
 /// </summary>
-public interface IMesIntegrationClient
+public interface IMesIntegrationClient : IMesWeightReporter, IMesPalletReporter
 {
+    /// <summary>当前断路器运行状态。</summary>
+    CircuitBreakerState State => CircuitBreakerState.Closed;
+
     /// <summary>
     /// 调用 MES 接口解析单箱二维码信息。
     /// </summary>

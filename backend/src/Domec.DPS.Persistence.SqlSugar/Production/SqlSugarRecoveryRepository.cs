@@ -32,6 +32,17 @@ internal sealed class SqlSugarRecoveryRepository(ISqlSugarClient database) : IRe
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
     }
 
+    public ValueTask<RecoveryCase?> FindOpenCaseForTargetAsync(
+        RecoveryTargetKind targetKind, string targetId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var kind = targetKind.ToString();
+        var entity = database.Queryable<RecoveryCaseEntity>()
+            .Where(item => item.TargetKind == kind && item.TargetId == targetId && item.Status == "Open")
+            .First();
+        return ValueTask.FromResult(entity is null ? null : entity.ToDomain());
+    }
+
     public ValueTask<IReadOnlyList<RecoveryCase>> ReadOpenCasesAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -110,6 +121,32 @@ internal sealed class SqlSugarRecoveryRepository(ISqlSugarClient database) : IRe
         return ValueTask.CompletedTask;
     }
 
+    private static readonly string[] ActiveRobotTaskStatuses = ["Submitted", "Executing"];
+
+    public ValueTask<IReadOnlyList<PickTask>> ReadActivePickTasksAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<PickTask> tasks = database.Queryable<PickTaskEntity>()
+            .In(item => item.Status, ActiveRobotTaskStatuses)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .ToList()
+            .Select(entity => entity.ToDomain())
+            .ToArray();
+        return ValueTask.FromResult(tasks);
+    }
+
+    public ValueTask<IReadOnlyList<PlaceTask>> ReadActivePlaceTasksAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<PlaceTask> tasks = database.Queryable<PlaceTaskEntity>()
+            .In(item => item.Status, ActiveRobotTaskStatuses)
+            .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
+            .ToList()
+            .Select(entity => entity.ToDomain())
+            .ToArray();
+        return ValueTask.FromResult(tasks);
+    }
+
     public ValueTask<IReadOnlyList<PickTask>> ReadUnknownPickTasksAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -137,9 +174,8 @@ internal sealed class SqlSugarRecoveryRepository(ISqlSugarClient database) : IRe
     public ValueTask<IReadOnlyList<BoxFlow>> ReadStalledBoxFlowsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var stalledStages = new[] { "HeldByRobot", "Placing", "Blocked" };
         IReadOnlyList<BoxFlow> flows = database.Queryable<BoxFlowEntity>()
-            .Where(item => item.Stage == "HeldByRobot" || item.Stage == "Placing" || item.Stage == "Blocked")
+            .Where(item => item.Stage == "Picking" || item.Stage == "HeldByRobot" || item.Stage == "Placing" || item.Stage == "Blocked")
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .ToList()
             .Select(entity => entity.ToDomain(JsonOptions))

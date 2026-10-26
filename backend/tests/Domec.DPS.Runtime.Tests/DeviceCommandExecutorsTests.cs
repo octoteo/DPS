@@ -11,6 +11,7 @@ using Domec.DPS.Runtime.Devices;
 
 namespace Domec.DPS.Runtime.Tests;
 
+[Collection("JogDeviceControlSerialCollection")]
 public sealed class DeviceCommandExecutorsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 19, 12, 0, 0, TimeSpan.Zero);

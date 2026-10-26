@@ -92,11 +92,15 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         if (verdict == RecoveryVerdict.ConfirmedStillAtPickStation)
         {
             // 对账确认仍在抓取点：任务取消、流程回 Routed 等待重新抓取。
-            if (task.Status is not (RobotTaskStatus.Unknown or RobotTaskStatus.Submitted))
+            if (task.Status is not (RobotTaskStatus.Unknown or RobotTaskStatus.Submitted or RobotTaskStatus.Executing))
             {
                 throw new DomainRuleException("RecoveryVerdictMismatch", $"PickTask '{task.Id}' is {task.Status}; ConfirmedStillAtPickStation requires an unproven task.");
             }
             task.MarkFailed("Recovery: confirmed still at pick station; task cancelled.", UtcNow());
+            if (flow.Stage == BoxFlowStage.Picking)
+            {
+                flow.ReturnToRouted(UtcNow());
+            }
             await inspectionRepository.TryCommitPickFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
                 task.FailureDetail ?? "recovered: still at pick station", 0, NextCursor(), cancellationToken).ConfigureAwait(false);
@@ -113,7 +117,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         if (currentFlow.Stage == BoxFlowStage.HeldByRobot || currentFlow.Stage == BoxFlowStage.Placing)
         {
             // 流程已在持箱链上：只重规划。
-            return await ReplanPlaceTaskAsync(currentFlow, PalletRoute.Upper, command, cancellationToken).ConfigureAwait(false);
+            return await ReplanPlaceTaskAsync(currentFlow, task.Area, command, cancellationToken).ConfigureAwait(false);
         }
         if (currentFlow.Stage != BoxFlowStage.Routed && currentFlow.Stage != BoxFlowStage.Picking)
         {
@@ -125,7 +129,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         currentFlow.MarkHeldByRobot(UtcNow());
         await inspectionRepository.UpdateBoxFlowSimpleAsync(currentFlow, heldExpectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
-        return await ReplanPlaceTaskAsync(heldFlow, PalletRoute.Upper, command, cancellationToken).ConfigureAwait(false);
+        return await ReplanPlaceTaskAsync(heldFlow, task.Area, command, cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<CommandExecutionResult> ResolvePlaceTaskAsync(
@@ -156,7 +160,10 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         var expectedTaskVersion = task.Version;
         var expectedStationVersion = station.StateVersion;
         var expectedFlowVersion = flow.Version;
-        task.MarkExecuting(UtcNow());
+        if (task.Status == RobotTaskStatus.Submitted)
+        {
+            task.MarkExecuting(UtcNow());
+        }
         task.MarkDone(UtcNow());
         station.RecordPlacement(intent.GlobalSequence.Value, UtcNow(), expectedStationVersion);
         flow.MarkPlaced(UtcNow());
@@ -178,10 +185,34 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         {
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                "A stalled BoxFlow can only be resolved with ConfirmedHeldByRobot.");
+                "A stalled BoxFlow can only be resolved with ConfirmedHeldByRobot or ConfirmedStillAtPickStation.");
         }
         var flow = await inspectionRepository.FindBoxFlowAsync(recoveryCase.TargetId, cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BoxFlow '{recoveryCase.TargetId}' was not found.");
+
+        if (flow.Stage == BoxFlowStage.Picking)
+        {
+            if (verdict == RecoveryVerdict.ConfirmedStillAtPickStation)
+            {
+                var expectedFlowVersion = flow.Version;
+                flow.ReturnToRouted(UtcNow());
+                await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+                return CommandExecutionResult.Completed();
+            }
+            if (verdict == RecoveryVerdict.ConfirmedHeldByRobot)
+            {
+                var expectedFlowVersion = flow.Version;
+                flow.MarkHeldByRobot(UtcNow());
+                await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+                var targetArea = flow.Route ?? PalletRoute.Upper;
+                return await ReplanPlaceTaskAsync(flow, targetArea, command, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new DomainRuleException(
+                "RecoveryVerdictMismatch",
+                $"BoxFlow '{flow.Id}' is in stage Picking and cannot be resolved with verdict '{verdict}'.");
+        }
+
         if (verdict == RecoveryVerdict.ConfirmedStillAtPickStation)
         {
             throw new DomainRuleException(
@@ -194,7 +225,8 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
                 "RecoveryVerdictMismatch",
                 $"BoxFlow '{flow.Id}' is in stage {flow.Stage}; no recovery to HeldByRobot is required.");
         }
-        return await ReplanPlaceTaskAsync(flow, PalletRoute.Upper, command, cancellationToken).ConfigureAwait(false);
+        var area = flow.Route ?? PalletRoute.Upper;
+        return await ReplanPlaceTaskAsync(flow, area, command, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>重规划并创建新 PlaceTask（复用 R7 的固定区域层映射与最新占用）。</summary>
@@ -211,6 +243,12 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             .OrderBy(item => item.Id, StringComparer.Ordinal))
         {
             var cycle = station.CurrentCycle!;
+            if (flow.Recipe is not null &&
+                !string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
+                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+            {
+                continue;
+            }
             var position = cycle.Recipe.Positions
                 .Where(item => item.LayerNumber == layerNumber)
                 .OrderBy(item => item.GlobalSequence)

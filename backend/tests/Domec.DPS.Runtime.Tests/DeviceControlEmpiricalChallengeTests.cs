@@ -21,6 +21,7 @@ namespace Domec.DPS.Runtime.Tests;
 /// 5. 硬件底层写入失败容错（DeviceIo 抛出异常或返回非成功状态，执行器返回 Failed 而非 Completed）
 /// 6. 吸盘组态掩码全量组合（单吸盘、双吸盘、1&3吸盘、全吸盘、0吸盘越界）与工区分离
 /// </summary>
+[Collection("JogDeviceControlSerialCollection")]
 public sealed class DeviceControlEmpiricalChallengeTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 19, 12, 0, 0, TimeSpan.Zero);
