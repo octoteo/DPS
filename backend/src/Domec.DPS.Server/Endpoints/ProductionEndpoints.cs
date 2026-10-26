@@ -273,8 +273,8 @@ internal static class ProductionEndpoints
 
         var items = flows.Select(flow => new InFlightLabelSummary(
             flow.Id,
-            flow.Recipe?.RecipeCode,
-            flow.Recipe?.RecipeCode,
+            flow.Recipe?.FinishedMaterialCode ?? flow.Recipe?.RecipeCode,
+            flow.Recipe?.RecipeName,
             flow.GrossWeightKg,
             flow.NetWeightKg,
             flow.WeightKg,

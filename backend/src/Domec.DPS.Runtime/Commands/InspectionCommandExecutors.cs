@@ -10,6 +10,7 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
+using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Production;
 using Microsoft.Extensions.Options;
@@ -234,6 +235,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         string bindingStatus = "Pending";
 
         // 1. 若配置并启用了 MES 接口，先向 MES 解析条码与物料信息
+        decimal? enrichedGrossWeight = payload.GrossWeightKg;
+        decimal? enrichedNetWeight = payload.NetWeightKg;
+
         if (mesIntegrationClient is not null)
         {
             var mesResolution = await mesIntegrationClient.ResolveBarcodeAsync(
@@ -243,7 +247,21 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 cancellationToken).ConfigureAwait(false);
             if (mesResolution is not null && !string.IsNullOrWhiteSpace(mesResolution.MaterialCode))
             {
-                recipeSnapshot = await ResolveAdaptiveRecipeAsync(mesResolution.MaterialCode, cancellationToken).ConfigureAwait(false);
+                if (enrichedGrossWeight is not > 0 && mesResolution.GrossWeightKg is > 0)
+                {
+                    enrichedGrossWeight = mesResolution.GrossWeightKg;
+                }
+                if (enrichedNetWeight is not > 0 && mesResolution.NetWeightKg is > 0)
+                {
+                    enrichedNetWeight = mesResolution.NetWeightKg;
+                }
+
+                recipeSnapshot = await ResolveAdaptiveRecipeAsync(
+                    mesResolution.MaterialCode,
+                    mesResolution.LengthMm,
+                    mesResolution.WidthMm,
+                    mesResolution.HeightMm,
+                    cancellationToken).ConfigureAwait(false);
                 if (recipeSnapshot is not null)
                 {
                     bindingStatus = "Bound";
@@ -265,8 +283,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             recipeSnapshot,
             intent.Seq,
             UtcNow(),
-            payload.GrossWeightKg,
-            payload.NetWeightKg,
+            enrichedGrossWeight,
+            enrichedNetWeight,
             bindingStatus);
 
         var resultSeq = await inspectionRepository.CommitBoxFlowIdentityAsync(flow, NextCursor(), cancellationToken).ConfigureAwait(false);
@@ -276,6 +294,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<RecipeProductionSnapshot?> ResolveAdaptiveRecipeAsync(
         string materialCode,
+        decimal? lengthMm,
+        decimal? widthMm,
+        decimal? heightMm,
         CancellationToken cancellationToken)
     {
         if (materialRepository is null || recipeRepository is null)
@@ -295,26 +316,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return null;
         }
 
-        var candidates = publishedRecipes.ToList();
-        if (material.LengthMm > 0 && material.WidthMm > 0 && material.HeightMm > 0)
-        {
-            var dimMatches = candidates.Where(r =>
-                r.Publication?.Dependencies.PackagingMaterial is { } pkg &&
-                pkg.LengthMm == material.LengthMm &&
-                pkg.WidthMm == material.WidthMm &&
-                pkg.HeightMm == material.HeightMm).ToList();
+        var targetL = lengthMm is > 0 ? lengthMm : material.LengthMm;
+        var targetW = widthMm is > 0 ? widthMm : material.WidthMm;
+        var targetH = heightMm is > 0 ? heightMm : material.HeightMm;
 
-            if (dimMatches.Count > 0)
-            {
-                candidates = dimMatches;
-            }
-        }
-
-        var selected = candidates
-            .OrderByDescending(r => r.IsDefault)
-            .ThenByDescending(r => r.Revision)
-            .FirstOrDefault();
-
+        var selected = AdaptiveRecipeResolver.SelectBestRecipe(publishedRecipes, targetL, targetW, targetH);
         return selected is not null ? RecipeProductionSnapshot.Capture(selected) : null;
     }
 
@@ -579,7 +585,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var policy = await routingPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
-        var availability = await ComputeRouteAvailabilityAsync(cancellationToken).ConfigureAwait(false);
+        var availability = await ComputeRouteAvailabilityAsync(flow, cancellationToken).ConfigureAwait(false);
         var decision = Routing.Evaluate(policy, availability);
         if (decision is not RoutingDecisionOutcome.Decided decided)
         {
@@ -797,7 +803,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
 
         // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
-        var target = await SelectPlacementAsync(area!.Value, cancellationToken).ConfigureAwait(false);
+        var target = await SelectPlacementAsync(area!.Value, flow, cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
@@ -944,7 +950,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 及换托离线工位天然被排除。
     /// </summary>
     private async ValueTask<(PalletStation Station, PalletPositionSnapshot Position)?> SelectPlacementAsync(
-        PalletRoute area, CancellationToken cancellationToken)
+        PalletRoute area, BoxFlow? flow, CancellationToken cancellationToken)
     {
         var layerNumber = area == PalletRoute.Upper ? 2 : 1;
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
@@ -957,6 +963,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 continue;
             }
             var cycle = station.CurrentCycle!;
+            if (flow?.Recipe is not null &&
+                !string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
+                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+            {
+                continue;
+            }
             var position = cycle.Recipe.Positions
                 .Where(item => item.LayerNumber == layerNumber)
                 .OrderBy(item => item.GlobalSequence)
@@ -1095,9 +1107,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     /// <summary>
     /// 层可用性（RTE-007 固定映射）：Layer 2 = UPPER（Robot1/上层托盘），Layer 1 = LOWER（Robot2/下层托盘）。
-    /// 只统计 Active/Full 工位当前周期：层内仍有空位才算可用；无活动周期时两域均不可用。
+    /// 只统计与当前箱体配方匹配且属于 Active/Full 工位当前周期：层内仍有空位才算可用；
+    /// 若纸箱处于 Pending（未绑定物料）或无配方，或者 20 个托盘工位均无匹配可用层，自动回退 Manual 旁路溢流防死锁。
     /// </summary>
-    private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(CancellationToken cancellationToken)
+    private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(
+        BoxFlow flow,
+        CancellationToken cancellationToken)
     {
         var availability = new Dictionary<PalletRoute, bool>
         {
@@ -1105,6 +1120,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             [PalletRoute.Lower] = false,
             [PalletRoute.Manual] = true,
         };
+
+        // 如果纸箱处于待关联状态 (Pending) 或无配方，无法进行自动化码垛，直接走 Manual 旁路防死锁
+        if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || flow.Recipe is null)
+        {
+            return availability;
+        }
+
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
         foreach (var station in stations)
         {
@@ -1113,6 +1135,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             {
                 continue;
             }
+
+            // 配方匹配：托盘工位配方必须与当前纸箱配方一致
+            if (!string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
+                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+            {
+                continue;
+            }
+
             foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
             {
                 if (availability[route])
@@ -1122,7 +1152,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 var layerNumber = route == PalletRoute.Upper ? 2 : 1;
                 var layerTotal = cycle.Recipe.Positions.Count(position => position.LayerNumber == layerNumber);
                 var layerPlaced = cycle.Placements.Count(placement => placement.LayerNumber == layerNumber);
-                availability[route] = layerTotal > layerPlaced;
+                if (layerTotal > layerPlaced)
+                {
+                    availability[route] = true;
+                }
             }
         }
         return availability;

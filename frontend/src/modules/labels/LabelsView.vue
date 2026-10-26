@@ -6,7 +6,12 @@ import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { RecipeSummary } from '@/contracts/domain'
-import type { InFlightLabelsResponse, InFlightLabelSummary, PalletRoute } from '@/contracts/production'
+import type {
+  BoxFlowStage,
+  InFlightLabelsResponse,
+  InFlightLabelSummary,
+  PalletRoute,
+} from '@/contracts/production'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
@@ -141,6 +146,58 @@ function routeText(route: PalletRoute | null): string {
   return '—'
 }
 
+function stageText(stage: BoxFlowStage): string {
+  switch (stage) {
+    case 'Identified':
+      return t('labels.stageIdentified')
+    case 'Weighing':
+      return t('labels.stageWeighing')
+    case 'Judged':
+      return t('labels.stageJudged')
+    case 'Weighed':
+      return t('labels.stageWeighed')
+    case 'RejectedNg':
+      return t('labels.stageRejectedNg')
+    case 'Routing':
+      return t('labels.stageRouting')
+    case 'RouteCommitted':
+      return t('labels.stageRouteCommitted')
+    case 'Routed':
+      return t('labels.stageRouted')
+    case 'Picking':
+      return t('labels.stagePicking')
+    case 'HeldByRobot':
+      return t('labels.stageHeldByRobot')
+    case 'Placing':
+      return t('labels.stagePlacing')
+    case 'Placed':
+      return t('labels.stagePlaced')
+    case 'Blocked':
+      return t('labels.stageBlocked')
+    default:
+      return stage
+  }
+}
+
+function stageTone(stage: BoxFlowStage): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
+  switch (stage) {
+    case 'Blocked':
+    case 'RejectedNg':
+      return 'danger'
+    case 'Placed':
+      return 'success'
+    case 'Routing':
+    case 'RouteCommitted':
+    case 'Routed':
+    case 'Picking':
+    case 'HeldByRobot':
+    case 'Placing':
+      return 'info'
+    default:
+      return 'neutral'
+  }
+}
+
 function weightDisplay(val: number | null): string {
   return val !== null ? `${val.toFixed(2)} kg` : '—'
 }
@@ -192,7 +249,7 @@ function message(cause: unknown, fallback: string): string {
       </div>
 
       <div class="summary-card">
-        <span class="card-label">MES 通信状态</span>
+        <span class="card-label">{{ t('labels.mesStatusTitle') }}</span>
         <div class="mes-status">
           <span
             class="status-indicator"
@@ -212,8 +269,8 @@ function message(cause: unknown, fallback: string): string {
     <!-- 主表格卡片 -->
     <section class="card table-card">
       <div class="card__head">
-        <span class="head-title">在途活动池纸箱清单</span>
-        <span class="badge-total">{{ labelsData.items.length }} 箱</span>
+        <span class="head-title">{{ t('labels.tableTitle') }}</span>
+        <span class="badge-total">{{ t('labels.boxCount', { count: labelsData.items.length }) }}</span>
       </div>
 
       <div class="table-container">
@@ -244,7 +301,7 @@ function message(cause: unknown, fallback: string): string {
               <td class="font-mono weight-cell">{{ weightDisplay(item.netWeightKg) }}</td>
               <td class="font-mono weight-cell">{{ weightDisplay(item.measuredWeightKg) }}</td>
               <td>
-                <StatusTag :tone="item.stage === 'Blocked' ? 'danger' : 'info'" :label="item.stage" />
+                <StatusTag :tone="stageTone(item.stage)" :label="stageText(item.stage)" />
               </td>
               <td>
                 <StatusTag
@@ -254,7 +311,7 @@ function message(cause: unknown, fallback: string): string {
               </td>
               <td class="font-mono">
                 <span v-if="item.recipeCode">{{ item.recipeCode }}</span>
-                <span v-else class="text-muted">未关联</span>
+                <span v-else class="text-muted">{{ t('labels.unbound') }}</span>
               </td>
               <td>
                 <span

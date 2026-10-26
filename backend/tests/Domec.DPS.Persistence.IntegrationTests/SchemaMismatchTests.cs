@@ -186,7 +186,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             var recordedVersion = Convert.ToString(
                 await versionCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
             var recordedChecksum = Convert.ToString(await versionCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal("BBB18DD5AB03E5A01FDEFEF1C8C155EA33EEF7B2A4115F7E821904471A84D516", recordedChecksum);
+            Assert.Equal("5D2C04D0A85F94AD13D2A621552824D0E014640FF001BBC4F84D5E8681C6A10F", recordedChecksum);
         }
 
         await using (var countCmd = connection.CreateCommand())

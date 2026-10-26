@@ -32,8 +32,8 @@ public sealed class AdaptiveRecipeResolutionTests
 
         var recipes = new[] { recipeExact, recipeDefault };
 
-        // 模拟自适应解析器规则：优先 MaterialCode + (L, W, H)，缺失或未完全命中时回退到 IsDefault
-        var matched = ResolveRecipe(recipes, "FG-01", targetL: 400, targetW: 300, targetH: 250);
+        // 真实自适应解析器规则：优先 (L, W, H)，精确匹配命中时优先选出对应配方
+        var matched = AdaptiveRecipeResolver.SelectBestRecipe(recipes, targetLengthMm: 400, targetWidthMm: 300, targetHeightMm: 250);
 
         Assert.NotNull(matched);
         Assert.Equal("RCP-EXACT", matched!.Definition.Code);
@@ -50,31 +50,33 @@ public sealed class AdaptiveRecipeResolutionTests
         var recipes = new[] { recipeExact, recipeDefault };
 
         // 现场纸箱尺寸变化 (450, 320, 260) 不精确匹配任何已设定配方，自适应回退到 Default
-        var matched = ResolveRecipe(recipes, "FG-01", targetL: 450, targetW: 320, targetH: 260);
+        var matched = AdaptiveRecipeResolver.SelectBestRecipe(recipes, targetLengthMm: 450, targetWidthMm: 320, targetHeightMm: 260);
 
         Assert.NotNull(matched);
         Assert.Equal("RCP-DEFAULT", matched!.Definition.Code);
     }
 
-    private static RecipeVersion? ResolveRecipe(
-        IEnumerable<RecipeVersion> recipes,
-        string materialCode,
-        int targetL,
-        int targetW,
-        int targetH)
+    [Fact]
+    public void AdaptiveMatching_WhenNoRecipesProvided_ReturnsNull()
     {
-        var published = recipes.Where(r => r.Lifecycle == RecipeLifecycle.Published).ToList();
+        var matched = AdaptiveRecipeResolver.SelectBestRecipe([], targetLengthMm: 400, targetWidthMm: 300, targetHeightMm: 250);
+        Assert.Null(matched);
+    }
 
-        // 1. 精确匹配：通过依赖快照中的包装尺寸比对
-        var exact = published.FirstOrDefault(r =>
-            r.Publication?.Dependencies.PackagingMaterial.LengthMm == targetL &&
-            r.Publication?.Dependencies.PackagingMaterial.WidthMm == targetW &&
-            r.Publication?.Dependencies.PackagingMaterial.HeightMm == targetH);
+    [Fact]
+    public void AdaptiveMatching_WhenMultipleMatchDimensions_PrefersDefaultThenHigherRevision()
+    {
+        var finishedId = Guid.NewGuid();
+        var packagingId = Guid.NewGuid();
+        var recipe1 = CreateRecipeWithPackaging("RCP-DIM-1", finishedId, packagingId, length: 400, width: 300, height: 250, isDefault: false);
+        var recipe2Default = CreateRecipeWithPackaging("RCP-DIM-2-DEF", finishedId, packagingId, length: 400, width: 300, height: 250, isDefault: true);
 
-        if (exact != null) return exact;
+        var recipes = new[] { recipe1, recipe2Default };
 
-        // 2. 自适应回退：默认配方
-        return published.FirstOrDefault(r => r.IsDefault);
+        var matched = AdaptiveRecipeResolver.SelectBestRecipe(recipes, targetLengthMm: 400, targetWidthMm: 300, targetHeightMm: 250);
+
+        Assert.NotNull(matched);
+        Assert.Equal("RCP-DIM-2-DEF", matched!.Definition.Code);
     }
 
     private static RecipeVersion CreateDraftRecipe()

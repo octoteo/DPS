@@ -39,7 +39,7 @@ public static partial class QrCodePayloadParser
     private static readonly Regex GrossWeightRegex = CreateGrossWeightRegex();
     private static readonly Regex NetWeightRegex = CreateNetWeightRegex();
 
-    [GeneratedRegex(@"(?:条码|Barcode|Code|SN)\s*[:：]\s*([^\r\n]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:条码|Barcode|Code|SN)\s*[:：]\s*([^;\r\n,|，；]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CreateBarcodeRegex();
 
     [GeneratedRegex(@"(?:毛重|GrossWeight|Gross|GW)\s*[:：]\s*([0-9]+(?:\.[0-9]+)?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -76,8 +76,8 @@ public static partial class QrCodePayloadParser
         }
         else
         {
-            // 如果不含 "条码:" 等关键字，检查是否为多行文本；如果不是，则整体视作普通条码
-            var lines = trimmed.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // 如果不含 "条码:" 等关键字，检查是否为多行文本或以分隔符分隔的多段文本；取首个条码段
+            var lines = trimmed.Split(['\r', '\n', ';', '；', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             barcode = lines.Length > 0 ? lines[0] : trimmed;
         }
 

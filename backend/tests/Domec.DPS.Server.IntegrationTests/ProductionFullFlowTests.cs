@@ -139,6 +139,34 @@ public sealed class ProductionFullFlowTests
         Assert.NotNull(await inspection.FindBoxFlowAsync("BOX-FF-UNKNOWN", CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Pending_or_unmatched_recipe_box_routes_to_manual_bypass_and_completes_to_placed()
+    {
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services =>
+                services.AddSingleton<IDeviceSideEffectDispatcher>(new ScriptedDeviceSideEffectDispatcher()),
+            extraConfiguration: FlowConfiguration("Upper"));
+        var production = factory.Services.GetRequiredService<IProductionRepository>();
+        var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
+        var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
+
+        var recipe = await SeedPublishedRecipeAsync(recipes);
+        var batch = await StartActiveBatchAsync(production, recipe);
+        // 不启动任何工位（或无工位可用），模拟 20 个托盘工位均无匹配可用层
+        const string barcode = "BOX-FF-MANUAL";
+        const long baseSeq = 5000;
+
+        var route = await DriveBoxToRoutedAsync(factory, production, inspection, barcode, baseSeq);
+        Assert.Equal(PalletRoute.Manual, route);
+
+        var placed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(BoxFlowStage.Placed, placed.Stage);
+        Assert.NotNull(placed.EndedAt);
+
+        var inFlight = await inspection.ReadInFlightBoxFlowsAsync(CancellationToken.None);
+        Assert.DoesNotContain(inFlight, item => item.Id == barcode);
+    }
+
     // ---- 全流程驱动步骤 ----
 
     internal static async Task<BoxFlow> DriveBoxAsync(
@@ -270,12 +298,19 @@ public sealed class ProductionFullFlowTests
                 quality: "Good",
                 freshness: "Fresh"));
         Assert.True(
-            routingResult.Status is ProductionCommandStatus.Completed or ProductionCommandStatus.Unknown,
-            $"routing result unexpected status {routingResult.Status}: {routingResult.FailureCode} / {routingResult.FailureDetail}");
+            routingResult.Status == ProductionCommandStatus.Completed,
+            $"routing result status={routingResult.Status}: {routingResult.FailureCode} / {routingResult.FailureDetail}");
         var committed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.True(
-            committed.Stage == BoxFlowStage.RouteCommitted,
-            $"routing stage={committed.Stage} seq={committed.RoutingReqSeq} route={committed.Route} blocked={committed.BlockDetail} verdict={committed.Verdict}");
+        if (committed.Stage != BoxFlowStage.RouteCommitted)
+        {
+            var client = factory.Services.GetRequiredService<ISqlSugarClient>();
+            var events = client.Ado.SqlQuery<string>(
+                "SELECT kind || '|' || code || '|' || barcode || '|' || detail FROM inspection_events ORDER BY rowid DESC LIMIT 5");
+            var cursors = client.Ado.SqlQuery<string>(
+                "SELECT cursor_key || '|' || last_seq FROM inspection_seq_cursors ORDER BY cursor_key");
+            throw new InvalidOperationException(
+                $"routing stage={committed.Stage} seq={committed.RoutingReqSeq} route={committed.Route} blocked={committed.BlockDetail} verdict={committed.Verdict} events=[{string.Join("; ", events)}] cursors=[{string.Join("; ", cursors)}]");
+        }
         var decidedRoute = committed.Route
             ?? throw new InvalidOperationException("routing did not produce a route decision");
 
@@ -284,7 +319,7 @@ public sealed class ProductionFullFlowTests
             factory,
             Signal(InspectionSignalKinds.RoutingCompletionEvidence, baseSeq + 5, decision: decidedRoute.ToString()));
         var routed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Routed, routed.Stage);
+        Assert.Equal(decidedRoute == PalletRoute.Manual ? BoxFlowStage.Placed : BoxFlowStage.Routed, routed.Stage);
         Assert.Equal(decidedRoute, routed.Route);
         return decidedRoute;
     }

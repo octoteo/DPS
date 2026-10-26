@@ -89,4 +89,46 @@ public sealed class QrCodePayloadParserTests
         Assert.False(result.HasGrossWeight);
         Assert.False(result.HasNetWeight);
     }
+
+    [Fact]
+    public void Parse_WhenInputIsSingleLineSemicolonDelimited_ExtractsAllFieldsCleanly()
+    {
+        const string rawText = "条码:RF2666612381289;毛重:6.6;净重:5.6";
+
+        var result = QrCodePayloadParser.Parse(rawText);
+
+        Assert.Equal("RF2666612381289", result.Barcode);
+        Assert.Equal(6.6m, result.GrossWeightKg);
+        Assert.Equal(5.6m, result.NetWeightKg);
+        Assert.True(result.HasGrossWeight);
+        Assert.True(result.HasNetWeight);
+    }
+
+    [Fact]
+    public void Parse_WhenInputIsSingleLineCommaDelimitedWithUnits_ExtractsAllFieldsCleanly()
+    {
+        const string rawText = "SN:RF999888777,GW:15.5kg,NW:12.3kg";
+
+        var result = QrCodePayloadParser.Parse(rawText);
+
+        Assert.Equal("RF999888777", result.Barcode);
+        Assert.Equal(15.5m, result.GrossWeightKg);
+        Assert.Equal(12.3m, result.NetWeightKg);
+        Assert.True(result.HasGrossWeight);
+        Assert.True(result.HasNetWeight);
+    }
+
+    [Fact]
+    public void Parse_WhenInputHasNoBarcodeTagButIsSemicolonDelimited_ExtractsFirstSegmentAsBarcode()
+    {
+        const string rawText = "RF123456789;毛重:7.2;净重:6.1";
+
+        var result = QrCodePayloadParser.Parse(rawText);
+
+        Assert.Equal("RF123456789", result.Barcode);
+        Assert.Equal(7.2m, result.GrossWeightKg);
+        Assert.Equal(6.1m, result.NetWeightKg);
+        Assert.True(result.HasGrossWeight);
+        Assert.True(result.HasNetWeight);
+    }
 }
