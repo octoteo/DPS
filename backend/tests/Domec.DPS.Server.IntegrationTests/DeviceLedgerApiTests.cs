@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Auditing;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.Devices;
@@ -276,17 +277,15 @@ public sealed class DeviceLedgerApiTests
 
     private static JsonObject BindingProfileNode(bool removeSpeedPoint)
     {
-        var points = new JsonObject
+        var points = new JsonObject();
+        foreach (var point in ConveyorProfile.Descriptor.Points)
         {
-            ["Status.Running"] = new JsonObject { ["kind"] = "Point", ["source"] = "status.running" },
-            ["Status.Fault"] = new JsonObject { ["kind"] = "Point", ["source"] = "status.fault" },
-            ["Speed"] = new JsonObject { ["kind"] = "Point", ["source"] = "speed" },
-        };
+            points[point.Key] = new JsonObject { ["kind"] = "Point", ["source"] = point.Key.ToLowerInvariant() };
+        }
         if (removeSpeedPoint)
         {
             points.Remove("Speed");
         }
-
         return new JsonObject
         {
             ["profileId"] = "Conveyor.V1.CustomTcp",

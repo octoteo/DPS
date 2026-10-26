@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import type { DeviceLedgerPageRequest } from '@/api/query-client'
 import { useServices } from '@/app/use-services'
+import type { CommandStatus } from '@/contracts/commands'
 import DataTable from '@/components/DataTable.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
@@ -40,6 +41,11 @@ const DEVICE_ERROR_MESSAGES: Record<string, string> = {
   DeviceCreateVersionNotAllowed: '新建设备时无需传递预期版本。',
   DictItemReferencedByDevice: '存在关联该设备分类的设备台账，禁止删除字典项。',
   DeviceNotFound: '未找到指定的目标设备。',
+  CandidateRuntimeProbeTimeout: '设备通信沙箱探测超时。存在未就绪的设备连接，请核查对应硬件供电与网络；若现场暂未接入该设备，请在台账中将其设为停用（取消勾选“启用此设备连接”）后再执行激活。',
+  ConnectionEndpointMismatch: '终结点地址与配置的主机端口不匹配。',
+  CandidateCompileFailed: '候选设备通信点位编译失败，请核查点位配置。',
+  CandidateProbeFailed: '候选设备运行时探测失败。',
+  CandidateUnavailable: '候选设备配置快照不可用，请重新保存草稿后激活。',
 }
 
 type DeviceRow = DeviceLedgerItem & {
@@ -277,10 +283,42 @@ function openEdit(device: DeviceLedgerItem): void {
   editorOpen.value = true
 }
 
+async function reconcile(commandId: string, maxAttempts = 180): Promise<CommandStatus> {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const current = await services.commands.get(commandId)
+    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state)) {
+      return current
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 200))
+  }
+  throw new Error('命令执行等待超时，请稍后刷新查看。')
+}
+
+function syncSelectedDetailDevice(): void {
+  if (selectedDetailDevice.value) {
+    const updated = rows.value.find((d: DeviceRow) => d.deviceId === selectedDetailDevice.value?.deviceId)
+    if (updated) {
+      selectedDetailDevice.value = updated
+    }
+  }
+}
+
+function formatTerminalError(code: string, detail: string | null): string {
+  if (DEVICE_ERROR_MESSAGES[code]) {
+    if (detail && detail.includes('未就绪设备:')) {
+      const extra = detail.substring(detail.indexOf('(未就绪设备:'))
+      return `${DEVICE_ERROR_MESSAGES[code]} ${extra}`
+    }
+    return DEVICE_ERROR_MESSAGES[code]
+  }
+  return detail ? `${code}: ${detail}` : code
+}
+
 async function handleSaveDraft(data: { payload: DeviceLedgerSavePayload; reason: string }): Promise<void> {
   saving.value = true
   saveError.value = null
   try {
+    await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
     const requestPayload = {
       commandId,
@@ -291,9 +329,15 @@ async function handleSaveDraft(data: { payload: DeviceLedgerSavePayload; reason:
     }
 
     await services.commands.submit('Device.LedgerSave', requestPayload, { targetStateEvidence: true })
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      saveError.value = formatTerminalError(terminal.failureCode || terminal.state, terminal.failureDetail)
+      return
+    }
 
     editorOpen.value = false
     await load()
+    syncSelectedDetailDevice()
   } catch (cause) {
     saveError.value = localizeError(cause)
   } finally {
@@ -312,6 +356,7 @@ async function handleConfirmActivate(reasonText: string): Promise<void> {
   activating.value = true
   activateError.value = null
   try {
+    await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
     await services.commands.submit(
       'Device.LedgerActivate',
@@ -324,8 +369,16 @@ async function handleConfirmActivate(reasonText: string): Promise<void> {
       },
       { targetStateEvidence: true },
     )
+
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      activateError.value = formatTerminalError(terminal.failureCode || terminal.state, terminal.failureDetail)
+      return
+    }
+
     activateDialogOpen.value = false
     await load()
+    syncSelectedDetailDevice()
   } catch (cause) {
     activateError.value = localizeError(cause)
   } finally {
@@ -336,10 +389,15 @@ async function handleConfirmActivate(reasonText: string): Promise<void> {
 function localizeError(cause: unknown): string {
   if (cause instanceof ApplicationError) {
     const code = cause.problem.code
+    const detail = cause.problem.detail || cause.problem.title
     if (code && DEVICE_ERROR_MESSAGES[code]) {
+      if (detail && detail.includes('未就绪设备:')) {
+        const extra = detail.substring(detail.indexOf('(未就绪设备:'))
+        return `${DEVICE_ERROR_MESSAGES[code]} ${extra}`
+      }
       return DEVICE_ERROR_MESSAGES[code]
     }
-    return cause.problem.detail || cause.problem.title || '操作执行失败。'
+    return detail || '操作执行失败。'
   }
   if (cause instanceof Error) {
     return cause.message
@@ -371,6 +429,16 @@ function navigateToDiagnostics(deviceId: string): void {
 
 function getRuntimeDevice(deviceId: string) {
   return runtime.snapshot?.devices.find((d) => d.deviceId === deviceId) ?? null
+}
+
+function getEndpointNotice(device: DeviceLedgerItem | null): string {
+  if (!device) return '未配置'
+  try {
+    const conn = JSON.parse(device.connectionProfile || '{}')
+    return conn.endpointUrl || `${conn.host || '127.0.0.1'}:${conn.port || 4840}`
+  } catch {
+    return '配置解析异常'
+  }
 }
 </script>
 
@@ -417,6 +485,13 @@ function getRuntimeDevice(deviceId: string) {
       <div class="filter-controls">
         <input
           v-model="search"
+          type="search"
+          name="device_search_filter"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          role="searchbox"
           class="dps-input search-input"
           placeholder="搜索设备编号或名称…"
           @keyup.enter="handleSearch"
@@ -560,10 +635,18 @@ function getRuntimeDevice(deviceId: string) {
       :requires-reason="true"
       default-reason="激活设备新配置"
       :requires-reauthentication="true"
+      :external-busy="activating"
+      :external-busy-text="`正在连接 ${getEndpointNotice(deviceToActivate)} 并执行全图沙箱探测，请耐心等待（最长约 30 秒）…`"
       :external-error="activateError"
       @close="activateDialogOpen = false"
       @confirm="handleConfirmActivate"
-    />
+    >
+      <div v-if="deviceToActivate" class="activation-endpoint-notice">
+        <span class="notice-label">目标通信端点：</span>
+        <code>{{ getEndpointNotice(deviceToActivate) }}</code>
+        <p class="notice-tip">点击确认提交后，系统将自动发起沙箱连通性探测。若设备未开机或端口错误，系统将在约 30 秒超时后安全拦截并在此呈现详细阻断原因。</p>
+      </div>
+    </HighRiskConfirmDialog>
   </div>
 </template>
 
@@ -640,5 +723,32 @@ function getRuntimeDevice(deviceId: string) {
 .text-muted {
   color: var(--dps-muted);
   font-size: 12px;
+}
+
+.activation-endpoint-notice {
+  margin: 0 14px 12px;
+  padding: 10px 12px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.activation-endpoint-notice code {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--dps-primary) 8%, transparent);
+  border-radius: 3px;
+  font-family: var(--dps-font-mono, monospace);
+  font-weight: 600;
+  color: var(--dps-primary);
+}
+
+.activation-endpoint-notice .notice-tip {
+  margin: 6px 0 0;
+  color: var(--dps-muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 </style>

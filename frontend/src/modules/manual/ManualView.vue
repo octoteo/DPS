@@ -11,6 +11,7 @@ import SuctionGripperPanel from './SuctionGripperPanel.vue'
 import MotionAuxiliaryPanel from './MotionAuxiliaryPanel.vue'
 import PalletStationGrid from './PalletStationGrid.vue'
 import type {
+  DeviceCalibratePayload,
   DeviceManualPositionPayload,
   DeviceResetFlowPayload,
   DeviceSetAxisEnablePayload,
@@ -18,7 +19,11 @@ import type {
   DeviceStartJogPayload,
   DeviceSuctionCupStatus,
 } from '@/contracts/devices'
-import type { PalletStation } from '@/contracts/production'
+import type {
+  PalletConfirmClearedPayload,
+  PalletRequestClearPayload,
+  PalletStation,
+} from '@/contracts/production'
 
 const services = useServices()
 const runtime = useRuntimeStore()
@@ -67,6 +72,20 @@ const servoGate = useCommandGate('Device.SetAxisEnable', {
   reason: () => effectiveReason.value,
 })
 const resetFlowGate = useCommandGate('Device.ResetFlow', {
+  reason: () => effectiveReason.value,
+})
+const clearPalletGate = useCommandGate('Pallet.RequestClear', {
+  targetStateEvidence: true,
+  reason: () => effectiveReason.value,
+})
+const confirmClearedGate = useCommandGate('Pallet.ConfirmCleared', {
+  goodFreshDeviceEvidence: true,
+  targetStateEvidence: true,
+  reason: () => effectiveReason.value,
+})
+const calibrateGate = useCommandGate('Device.Calibrate', {
+  goodFreshDeviceEvidence: true,
+  targetStateEvidence: true,
   reason: () => effectiveReason.value,
 })
 
@@ -132,22 +151,18 @@ let telemetryTimer: ReturnType<typeof setInterval> | null = null
 
 async function pollTelemetry(): Promise<void> {
   try {
-    {
-      const res = await services.query.deviceTelemetry(currentRobotId.value)
-      {
-        if (currentZone.value === 'A') {
-          telemetryA.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
-          materialPresentA.value = res.materialPresent
-        } else {
-          telemetryB.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
-          materialPresentB.value = res.materialPresent
-        }
-        hardwareEmergencyStop.value = res.emergencyStop
-        interlockClosed.value = res.safetyDoorInterlock
-        servoEnabled.value = res.servoEnabled
-        currentSuctionCups.value = res.suctionCups
-      }
+    const res = await services.query.deviceTelemetry(currentRobotId.value)
+    if (currentZone.value === 'A') {
+      telemetryA.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
+      materialPresentA.value = res.materialPresent
+    } else {
+      telemetryB.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
+      materialPresentB.value = res.materialPresent
     }
+    hardwareEmergencyStop.value = res.emergencyStop
+    interlockClosed.value = res.safetyDoorInterlock
+    servoEnabled.value = res.servoEnabled
+    currentSuctionCups.value = res.suctionCups
   } catch {
     // 遥测网络抖动时保持上一有效帧
   }
@@ -156,18 +171,18 @@ async function pollTelemetry(): Promise<void> {
 // 真实工位查询
 async function loadPalletStations(): Promise<void> {
   try {
-    {
-      const res = await services.query.palletStations()
-      {
-        palletStations.value = res
-      }
-    }
+    const res = await services.query.palletStations()
+    palletStations.value = res
   } catch {
     // 降级使用内置 fallback
   }
 }
 
-// 点动开始 (直连 Device.StartJog，无假定时器)
+// 点动异步补刀闭锁守护：记录前端点动按键按压状态与活跃轴
+const isJogPressed = ref(false)
+let lastRequestedJogAxis: string | null = null
+
+// 点动开始 (直连 Device.StartJog，弱网异步补刀闭锁)
 function handleStartJog(payload: {
   axis: string
   direction: 'Positive' | 'Negative'
@@ -176,6 +191,9 @@ function handleStartJog(payload: {
   speedPercent: number
 }): void {
   if (!canJog.value) return
+
+  isJogPressed.value = true
+  lastRequestedJogAxis = payload.axis
 
   const requestPayload: DeviceStartJogPayload = {
     robotId: currentRobotId.value,
@@ -197,6 +215,12 @@ function handleStartJog(payload: {
       },
       { goodFreshDeviceEvidence: true, targetStateEvidence: true },
     )
+    .then(() => {
+      // 弱网异步补刀防护：如果响应返回时操作员已松手，自动补发 StopJog 杜绝悬挂！
+      if (!isJogPressed.value && lastRequestedJogAxis === payload.axis) {
+        handleStopJog({ axis: payload.axis })
+      }
+    })
     .catch((err: unknown) => {
       showFeedback(`下发点动命令失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
     })
@@ -204,6 +228,7 @@ function handleStartJog(payload: {
 
 // 点动停止 (直连 Device.StopJog)
 function handleStopJog(payload: { axis: string }): void {
+  isJogPressed.value = false
   services.commands
     .submit('Device.StopJog', {
       commandId: crypto.randomUUID(),
@@ -478,20 +503,155 @@ function handleResetStepSequence(): void {
     })
 }
 
-// 工位维护事件
-function handleStationConfirm(stationId: string): void {
-  showFeedback(`工位 ${stationId} 人工确认信号已成功发送`, 'success')
-}
-
+// 工位维护事件：真实对接 Pallet.RequestClear 与 Pallet.ConfirmCleared
 function handleStationClear(stationId: string): void {
-  showFeedback(`工位 ${stationId} 人工清托指令已执行：层箱计数已清零并重置为待上托`, 'success')
+  if (!clearPalletGate.value.allowed) {
+    showFeedback(clearPalletGate.value.disabledReason ?? '当前安全门禁禁止工位清托操作。', 'danger')
+    return
+  }
+
+  const station = palletStations.value.find(
+    (s) => s.palletStationId.toUpperCase() === stationId.toUpperCase(),
+  )
+  const expectedVersion = station?.stateVersion ?? 1
+
+  const payload: PalletRequestClearPayload = {
+    palletStationId: stationId,
+  }
+
+  services.commands
+    .submit(
+      'Pallet.RequestClear',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload,
+        expectedVersion,
+        reason: effectiveReason.value,
+      },
+      {
+        targetStateEvidence: true,
+      },
+    )
+    .then(async () => {
+      showFeedback(`工位 ${stationId} 人工清托换料指令已下发，工位已进入清托中状态`, 'success')
+      await loadPalletStations()
+    })
+    .catch((err: unknown) => {
+      showFeedback(`工位清托执行失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    })
 }
 
-function handleToggleStationOffline(payload: { stationId: string; isOffline: boolean }): void {
-  showFeedback(
-    `工位 ${payload.stationId} 已${payload.isOffline ? '申请安全离线，机械手将避让作业' : '恢复在线运行'}`,
-    'warning',
+function handleStationConfirm(stationId: string): void {
+  if (!confirmClearedGate.value.allowed) {
+    showFeedback(confirmClearedGate.value.disabledReason ?? '当前安全门禁禁止工位确认就位操作。', 'danger')
+    return
+  }
+
+  const station = palletStations.value.find(
+    (s) => s.palletStationId.toUpperCase() === stationId.toUpperCase(),
   )
+  const expectedVersion = station?.stateVersion ?? 1
+
+  const payload: PalletConfirmClearedPayload = {
+    palletStationId: stationId,
+    physicalPalletAbsentConfirmed: true,
+    plcResult: 'Confirmed',
+  }
+
+  services.commands
+    .submit(
+      'Pallet.ConfirmCleared',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload,
+        expectedVersion,
+        reason: effectiveReason.value,
+      },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
+    )
+    .then(async () => {
+      showFeedback(`工位 ${stationId} 人工确认就位指令下发成功，工位已就绪并恢复作业`, 'success')
+      await loadPalletStations()
+    })
+    .catch((err: unknown) => {
+      showFeedback(`工位确认执行失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    })
+}
+
+// 示教基准标定弹窗与命令对接 (Device.Calibrate)
+interface CalibrateModalData {
+  X: number
+  Y: number
+  Z: number
+  R: number
+  targetStationId: string
+}
+
+const calibrateModalData = ref<CalibrateModalData | null>(null)
+
+const availableStationsForCalibration = computed(() => {
+  const prefix = currentZone.value
+  return Array.from({ length: 10 }, (_, i) => `${prefix}1${String(i + 1).padStart(2, '0')}`)
+})
+
+function handleRequestCalibrate(): void {
+  const defaultStation = currentZone.value === 'A' ? 'A101' : 'B101'
+  calibrateModalData.value = {
+    X: currentTelemetry.value.X,
+    Y: currentTelemetry.value.Y,
+    Z: currentTelemetry.value.Z,
+    R: currentTelemetry.value.R,
+    targetStationId: defaultStation,
+  }
+}
+
+function cancelCalibrate(): void {
+  calibrateModalData.value = null
+}
+
+async function confirmCalibrate(): Promise<void> {
+  if (!calibrateModalData.value) return
+  if (!calibrateGate.value.allowed) {
+    showFeedback(calibrateGate.value.disabledReason ?? '当前安全门禁禁止示教标定操作。', 'danger')
+    return
+  }
+
+  const data = calibrateModalData.value
+  const payload: DeviceCalibratePayload = {
+    robotId: currentRobotId.value,
+    targetStationId: data.targetStationId,
+    taughtX: data.X,
+    taughtY: data.Y,
+    taughtZ: data.Z,
+    taughtR: data.R,
+    reason: effectiveReason.value,
+  }
+
+  try {
+    await services.commands.submit(
+      'Device.Calibrate',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload,
+        reason: effectiveReason.value,
+      },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
+    )
+    showFeedback(`工位 ${data.targetStationId} 示教基准标定指令下发成功，参考原点已校准`, 'success')
+    calibrateModalData.value = null
+    await pollTelemetry()
+  } catch (err: unknown) {
+    showFeedback(`示教基准标定失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+  }
 }
 
 watch(currentZone, () => {
@@ -663,6 +823,7 @@ onBeforeUnmount(() => {
           @home="handleHome"
           @park="handlePark"
           @emergency-stop="handleGlobalEmergencyStop"
+          @request-calibrate="handleRequestCalibrate"
         />
       </section>
 
@@ -675,9 +836,76 @@ onBeforeUnmount(() => {
           :stations-data="palletStations"
           @confirm-station="handleStationConfirm"
           @clear-station="handleStationClear"
-          @toggle-offline="handleToggleStationOffline"
         />
       </section>
+    </div>
+
+    <!-- 示教基准标定二次确认模态弹窗 -->
+    <div
+      v-if="calibrateModalData"
+      class="calibrate-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="calibrate-dialog-title"
+    >
+      <div class="calibrate-modal-box">
+        <header class="calibrate-modal-head">
+          <span class="calibrate-icon" aria-hidden="true">🎯</span>
+          <h4 id="calibrate-dialog-title">工位示教基准标定二次确认</h4>
+        </header>
+        <div class="calibrate-modal-body">
+          <p>
+            您即将将当前机械手（<b class="mono highlight">{{ currentRobotId }}</b
+            >）的实时坐标标定为工位作业基准！
+          </p>
+          <div class="calibrate-field-row">
+            <label for="station-select">标定目标工位：</label>
+            <select
+              id="station-select"
+              v-model="calibrateModalData.targetStationId"
+              class="station-select mono"
+            >
+              <option v-for="st in availableStationsForCalibration" :key="st" :value="st">
+                {{ st }}
+              </option>
+            </select>
+          </div>
+          <div class="coords-preview-box">
+            <div class="coord-pill">
+              <span class="lbl">X:</span>
+              <span class="val mono">{{ calibrateModalData.X.toFixed(1) }} mm</span>
+            </div>
+            <div class="coord-pill">
+              <span class="lbl">Y:</span>
+              <span class="val mono">{{ calibrateModalData.Y.toFixed(1) }} mm</span>
+            </div>
+            <div class="coord-pill">
+              <span class="lbl">Z:</span>
+              <span class="val mono">{{ calibrateModalData.Z.toFixed(1) }} mm</span>
+            </div>
+            <div class="coord-pill">
+              <span class="lbl">R:</span>
+              <span class="val mono">{{ calibrateModalData.R.toFixed(1) }}°</span>
+            </div>
+          </div>
+          <p class="calibrate-consequence">
+            标定提交后，将直接写入控制底座标定仓库并校准工位起始原点。请务必确认机械手末端夹爪已精确对准工位基准角！
+          </p>
+        </div>
+        <footer class="calibrate-modal-foot">
+          <IndustrialButton type="button" variant="default" @click="cancelCalibrate">
+            取消标定
+          </IndustrialButton>
+          <IndustrialButton
+            type="button"
+            variant="primary"
+            class="confirm-calibrate-btn"
+            @click="confirmCalibrate"
+          >
+            确认标定并写入
+          </IndustrialButton>
+        </footer>
+      </div>
     </div>
   </div>
 </template>
@@ -907,5 +1135,144 @@ onBeforeUnmount(() => {
 
 .custom-reason-input:focus {
   border-color: var(--dps-primary);
+}
+
+/* 示教标定二次确认模态弹窗 */
+.calibrate-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 60%);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.calibrate-modal-box {
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: 6px;
+  width: 100%;
+  max-width: 480px;
+  box-shadow: var(--dps-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.calibrate-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
+  background: linear-gradient(var(--dps-surface), var(--dps-surface-2));
+  border-bottom: 1px solid var(--dps-border);
+}
+
+.calibrate-icon {
+  font-size: 20px;
+}
+
+.calibrate-modal-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--dps-text);
+}
+
+.calibrate-modal-body {
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dps-text);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calibrate-field-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.calibrate-field-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dps-text);
+  white-space: nowrap;
+}
+
+.station-select {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--dps-border-strong);
+  border-radius: 4px;
+  background: var(--dps-surface-2);
+  color: var(--dps-text);
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+}
+
+.station-select:focus {
+  border-color: var(--dps-primary);
+}
+
+.coords-preview-box {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px;
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+}
+
+.coord-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+}
+
+.coord-pill .lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dps-muted);
+}
+
+.coord-pill .val {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--dps-text);
+}
+
+.calibrate-consequence {
+  margin: 0;
+  color: var(--dps-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.highlight {
+  color: var(--dps-primary);
+  font-size: 14px;
+}
+
+.calibrate-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--dps-surface-2);
+  border-top: 1px solid var(--dps-border);
+}
+
+.mono {
+  font-family: var(--dps-font-mono);
 }
 </style>

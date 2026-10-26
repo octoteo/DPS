@@ -155,12 +155,12 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             return CatalogReloadResult.Failed(identity, $"CreateRuntimesFailed: {ex.Message}");
         }
 
-        var readyCount = await WaitForRuntimesReadyAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
-        if (readyCount != activation.Runtimes.Length)
+        var probeResult = await WaitForRuntimesReadyAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
+        if (probeResult.UnreadyDevices.Count > 0)
         {
             await StopRuntimesAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
             await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
-            return CatalogReloadResult.Failed(identity, "CandidateRuntimeProbeTimeout");
+            return CatalogReloadResult.Failed(identity, "CandidateRuntimeProbeTimeout", probeResult.UnreadyDevices);
         }
 
         var graph = ActiveRuntimeGraphSnapshot.Create(
@@ -460,7 +460,8 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             }
 
             var activation = CreateRuntimes(rebuild.Catalog, stoppingToken);
-            var readyCount = await WaitForRuntimesReadyAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+            var probeResult = await WaitForRuntimesReadyAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+            var readyCount = probeResult.ReadyCount;
             CommunicationRuntimeLog.HostStartupSummary(
                 _logger, readyCount, activation.Runtimes.Length, rebuild.FailedDevices.Count);
 
@@ -619,7 +620,9 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         DeviceRuntime[] Runtimes,
         IReadOnlyDictionary<string, ConnectionRuntime> Connections);
 
-    private async Task<int> WaitForRuntimesReadyAsync(DeviceRuntime[] runtimes, CancellationToken stoppingToken)
+    private sealed record RuntimeProbeResult(int ReadyCount, IReadOnlyList<string> UnreadyDevices);
+
+    private async Task<RuntimeProbeResult> WaitForRuntimesReadyAsync(DeviceRuntime[] runtimes, CancellationToken stoppingToken)
     {
         // 并行等待：慢/故障设备不拖累整体启动汇总。
         var waits = runtimes
@@ -632,18 +635,24 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            return waits.Count(item => item.Task.IsCompletedSuccessfully && item.Task.Result);
+            var unreadyOnCancel = waits
+                .Where(item => !item.Task.IsCompletedSuccessfully || !item.Task.Result)
+                .Select(item => item.Runtime.DeviceId.Value)
+                .ToList();
+            return new RuntimeProbeResult(waits.Length - unreadyOnCancel.Count, unreadyOnCancel);
         }
 
+        var unready = new List<string>();
         foreach (var (runtime, task) in waits)
         {
-            if (task.IsCompletedSuccessfully && !task.Result)
+            if (!task.IsCompletedSuccessfully || !task.Result)
             {
+                unready.Add(runtime.DeviceId.Value);
                 CommunicationRuntimeLog.WaitForReadyTimeout(_logger, runtime.DeviceId.Value, runtime.State.ToString());
             }
         }
 
-        return waits.Count(item => item.Task.IsCompletedSuccessfully && item.Task.Result);
+        return new RuntimeProbeResult(waits.Length - unready.Count, unready);
     }
 
     private async Task ConsumeChangesAsync(DeviceRuntime runtime)

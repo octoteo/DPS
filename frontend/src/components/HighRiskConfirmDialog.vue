@@ -21,6 +21,10 @@ const props = defineProps<{
   extraBlockedReason?: string | null
   /** 外部命令执行或业务对账错误，用于在弹窗内直接反馈给用户 */
   externalError?: string | null
+  /** 外部异步处理是否繁忙（例如命令提交、轮询终态中） */
+  externalBusy?: boolean
+  /** 外部异步处理时的进度提示文案 */
+  externalBusyText?: string
 }>()
 const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
 const services = useServices()
@@ -29,6 +33,7 @@ const { t, locale } = useSafeI18n()
 const reason = ref('')
 const password = ref('')
 const busy = ref(false)
+const isBusy = computed(() => busy.value || Boolean(props.externalBusy))
 const rawError = ref<unknown>(null)
 const error = computed(() => {
   if (!rawError.value) return null
@@ -45,7 +50,7 @@ const needsPassword = computed(
   () => props.requiresReauthentication && !session.hasRecentReauthentication(reauthenticationClock.value),
 )
 const blockedReason = computed(() => {
-  if (busy.value) return t('dialog.reauthenticating')
+  if (isBusy.value) return props.externalBusyText || t('dialog.reauthenticating')
   if (props.extraBlockedReason) return props.extraBlockedReason
   if (props.requiresReason && !reason.value.trim()) return t('dialog.mustInputReason')
   if (needsPassword.value && !password.value) return t('dialog.mustInputPassword')
@@ -100,8 +105,8 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="open" class="dialog-backdrop" role="presentation" @click.self="emit('close')">
-    <section class="confirm-dialog" role="dialog" aria-modal="true" :aria-label="title">
+  <div v-if="open" class="dialog-backdrop" role="presentation" @click.self="!isBusy && emit('close')">
+    <form class="confirm-dialog" role="dialog" aria-modal="true" :aria-label="title" autocomplete="off" @submit.prevent="confirm">
       <header>
         <span class="confirm-dialog__mark">!</span>
         <div>
@@ -125,6 +130,18 @@ async function confirm(): Promise<void> {
       <p v-if="requiresReauthentication && !needsPassword" class="reauth-status" role="status">
         {{ t('dialog.reauthActive') }}
       </p>
+      <!-- 显式关联当前操作员用户名以满足浏览器凭据隔离规范，彻底防止浏览器将宿主外部页面的输入框误判为用户名输入框 -->
+      <input
+        v-if="needsPassword"
+        type="text"
+        name="username"
+        :value="session.user?.userName || 'admin'"
+        autocomplete="username"
+        tabindex="-1"
+        aria-hidden="true"
+        readonly
+        class="reauth-hidden-username"
+      />
       <label v-if="needsPassword" class="reauth-field">
         <span class="reauth-label">
           {{ t('dialog.adminPassword') }} [{{
@@ -135,28 +152,38 @@ async function confirm(): Promise<void> {
         <input
           v-model="password"
           type="password"
+          name="password"
           autocomplete="current-password"
           :placeholder="t('dialog.adminPasswordPlaceholder')"
         />
         <small class="reauth-tip">{{ t('dialog.adminPasswordTip') }}</small>
       </label>
-      <p v-if="displayedError" class="confirm-error" role="alert">{{ displayedError }}</p>
+      <!-- 异步处理中（如沙箱探测）进度提示 -->
+      <div v-if="props.externalBusy" class="busy-banner" role="status">
+        <span class="busy-spinner" aria-hidden="true" />
+        <div>
+          <strong>正在执行操作验证与设备探测…</strong>
+          <small>{{ props.externalBusyText || '正在执行后台门禁与通信校验，请耐心等待…' }}</small>
+        </div>
+      </div>
+      <p v-else-if="displayedError" class="confirm-error" role="alert">{{ displayedError }}</p>
       <p v-else-if="blockedReason" class="blocked-tip" role="status">
         {{ t('dialog.blockedPrefix') }}{{ blockedReason }}
       </p>
       <footer>
-        <IndustrialButton @click="emit('close')"> {{ t('common.cancel') }} </IndustrialButton>
+        <IndustrialButton type="button" :disabled="isBusy" @click="emit('close')"> {{ t('common.cancel') }} </IndustrialButton>
         <IndustrialButton
+          type="submit"
           variant="danger"
-          :busy="busy"
+          :busy="isBusy"
           :disabled="Boolean(blockedReason)"
           :disabled-reason="blockedReason"
           @click="confirm"
         >
-          {{ t('dialog.confirmSubmit') }}
+          {{ isBusy ? '正在处理…' : t('dialog.confirmSubmit') }}
         </IndustrialButton>
       </footer>
-    </section>
+    </form>
   </div>
 </template>
 
@@ -197,6 +224,19 @@ header small {
 header small {
   margin-top: 4px;
   color: var(--dps-muted);
+}
+
+.reauth-hidden-username {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .confirm-dialog__mark {
@@ -301,5 +341,45 @@ footer {
   font-weight: 600;
   color: var(--dps-warning);
   background: color-mix(in srgb, var(--dps-warning) 10%, transparent);
+}
+
+.busy-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 14px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--dps-primary);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dps-primary) 10%, transparent);
+  color: var(--dps-primary);
+}
+
+.busy-banner strong {
+  display: block;
+  font-size: 13px;
+}
+
+.busy-banner small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.busy-spinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 2px solid currentcolor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: dps-spin 0.8s linear infinite;
+}
+
+@keyframes dps-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

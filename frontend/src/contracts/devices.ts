@@ -97,3 +97,17 @@ export interface DeviceTelemetryResponse {
   suctionCups: DeviceSuctionCupStatus[]
   sampledAtUtc: string
 }
+export interface DeviceConnectionProbeRequest {
+  protocol: string
+  host: string
+  port: number
+  endpointUrl?: string | null | undefined
+  timeoutMs?: number | undefined
+}
+
+export interface DeviceConnectionProbeResponse {
+  success: boolean
+  latencyMs: number
+  message: string
+  details?: string | null | undefined
+}

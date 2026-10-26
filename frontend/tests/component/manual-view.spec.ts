@@ -29,6 +29,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
         PERMISSIONS.calibrationEdit,
         PERMISSIONS.alarmAcknowledge,
         PERMISSIONS.productionRead,
+        PERMISSIONS.palletChange,
       ],
       requiresPasswordChange: false,
       sessionLocked: false,
@@ -367,6 +368,21 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     await flushPromises()
 
     // 弹窗关闭
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Pallet.RequestClear',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          palletStationId: 'A101',
+        }),
+        expectedVersion: 1,
+        reason: '现场示教微调',
+      }),
+      expect.objectContaining({
+        targetStateEvidence: true,
+      }),
+    )
+
+    // 弹窗关闭
     expect(wrapper.find('.clear-modal-box').exists()).toBe(false)
   })
 
@@ -501,5 +517,119 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     expect(fullText).not.toMatch(/\b(Hold to Jog|Vacuum|Blowoff|Axis)\b/i)
     // 绝无内部乐观锁版本泄露
     expect(fullText).not.toMatch(/(?:实体版本|乐观锁版本|Version|Ver\.)\s*[:：]?\s*\d+/i)
+  })
+
+  it('pallet station grid: confirms cleared pallet via Pallet.ConfirmCleared with dual evidence', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const confirmBtn = wrapper.findAll('.st-action-btn--confirm')[0]!
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Pallet.ConfirmCleared',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          palletStationId: 'A101',
+          physicalPalletAbsentConfirmed: true,
+          plcResult: 'Confirmed',
+        }),
+        expectedVersion: 1,
+        reason: '现场示教微调',
+      }),
+      expect.objectContaining({
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      }),
+    )
+  })
+
+  it('teaches and calibrates station datum via Device.Calibrate with modal confirmation', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const calibrateBtn = wrapper.find('.calibrate-btn')
+    expect(calibrateBtn.exists()).toBe(true)
+    await calibrateBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.calibrate-modal-box').exists()).toBe(true)
+    expect(wrapper.text()).toContain('工位示教基准标定二次确认')
+
+    const confirmBtn = wrapper.find('.confirm-calibrate-btn')
+    expect(confirmBtn.exists()).toBe(true)
+    await confirmBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Device.Calibrate',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          robotId: 'Robot1',
+          targetStationId: 'A101',
+          taughtX: 1250.5,
+          taughtY: 450,
+          taughtZ: 850,
+          taughtR: 90,
+          reason: '现场示教微调',
+        }),
+        reason: '现场示教微调',
+      }),
+      expect.objectContaining({
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      }),
+    )
+
+    expect(wrapper.find('.calibrate-modal-box').exists()).toBe(false)
+  })
+
+  it('asynchronous jog safety interlock: triggers compensating StopJog if pointer released before StartJog resolves', async () => {
+    let resolveStartJog!: (value: unknown) => void
+    const pendingPromise = new Promise((resolve) => {
+      resolveStartJog = resolve
+    })
+
+    mockSubmit.mockImplementation((cmd) => {
+      if (cmd === 'Device.StartJog') {
+        return pendingPromise
+      }
+      return Promise.resolve({
+        commandId: 'cmd-test-1',
+        correlationId: 'cor-1',
+        currentState: 'Accepted',
+        acceptedAt: new Date().toISOString(),
+        version: 1,
+        duplicate: false,
+      })
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const xPositiveBtn = wrapper.findAll('.jog-btn--positive')[0]!
+
+    // 1. mousedown 开始点动（此时 StartJog 挂起尚未 resolve）
+    await xPositiveBtn.trigger('mousedown')
+
+    // 2. 在 StartJog 尚未 resolve 之前，操作员 mouseup 松开按键
+    await xPositiveBtn.trigger('mouseup')
+
+    // 此时只触发了普通 StopJog 1 次
+    const stopJogCallsBefore = mockSubmit.mock.calls.filter((c) => c[0] === 'Device.StopJog')
+    expect(stopJogCallsBefore.length).toBe(1)
+
+    // 3. 弱网延迟后，StartJog 响应终于到达
+    resolveStartJog({
+      commandId: 'cmd-start-jog',
+      currentState: 'Accepted',
+      acceptedAt: new Date().toISOString(),
+    })
+    await flushPromises()
+
+    // 4. 验证异步补刀机制：自动补发了第二次 Device.StopJog，杜绝悬挂！
+    const stopJogCallsAfter = mockSubmit.mock.calls.filter((c) => c[0] === 'Device.StopJog')
+    expect(stopJogCallsAfter.length).toBe(2)
   })
 })

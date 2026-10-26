@@ -31,7 +31,7 @@ describe('UpgradeView Component Tests', () => {
         schemaVersions: { dps: '16', identity: '4' },
         serviceReady: true,
         operationalReady: true,
-      })
+      }),
     )
     runtime.markLive()
 

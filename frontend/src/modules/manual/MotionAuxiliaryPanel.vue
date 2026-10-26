@@ -32,6 +32,7 @@ const emit = defineEmits<{
   home: [payload: { safeHeightZ: number }]
   park: [payload: { safeHeightZ: number }]
   'emergency-stop': []
+  'request-calibrate': []
 }>()
 
 // MDI 目标坐标输入值（带 36px 高度标尺）
@@ -44,10 +45,11 @@ const speedOptions = [10, 20, 30, 50]
 
 // 一键读取当前机械手遥测坐标为目标
 function copyCurrentCoordinates(): void {
-  targetX.value = Number(props.currentActual.X.toFixed(2))
-  targetY.value = Number(props.currentActual.Y.toFixed(2))
-  targetZ.value = Number(props.currentActual.Z.toFixed(2))
-  targetR.value = Number(props.currentActual.R.toFixed(2))
+  const actual = props.currentActual
+  targetX.value = Number(actual.X.toFixed(2))
+  targetY.value = Number(actual.Y.toFixed(2))
+  targetZ.value = Number(actual.Z.toFixed(2))
+  targetR.value = Number(actual.R.toFixed(2))
 }
 
 function handleExecutePosition(): void {
@@ -70,6 +72,11 @@ function handleHome(): void {
   if (props.disabled || props.busy) return
   emit('home', { safeHeightZ: 850 })
 }
+
+function handleRequestCalibrate(): void {
+  if (props.disabled || props.busy) return
+  emit('request-calibrate')
+}
 </script>
 
 <template>
@@ -81,16 +88,28 @@ function handleHome(): void {
           <span class="head-badge">多轴定位</span>
           <h3>MDI 多轴绝对定位控制</h3>
         </div>
-        <IndustrialButton
-          type="button"
-          variant="default"
-          class="copy-actual-btn"
-          :disabled="disabled"
-          title="读取机械手当前实时物理坐标并填入目标输入框"
-          @click="copyCurrentCoordinates"
-        >
-          读取当前坐标为目标
-        </IndustrialButton>
+        <div class="card-head-actions">
+          <IndustrialButton
+            type="button"
+            variant="default"
+            class="copy-actual-btn"
+            :disabled="disabled"
+            title="读取机械手当前实时物理坐标并填入目标输入框"
+            @click="copyCurrentCoordinates"
+          >
+            读取当前坐标为目标
+          </IndustrialButton>
+          <IndustrialButton
+            type="button"
+            variant="default"
+            class="calibrate-btn"
+            :disabled="disabled"
+            title="将当前实时物理坐标示教标定为工位或抓取点基准"
+            @click="handleRequestCalibrate"
+          >
+            示教标定当前位
+          </IndustrialButton>
+        </div>
       </div>
 
       <!-- 4 轴目标坐标输入网格（强制统一 36px 高度标尺，min-width: 0 杜绝撑裂） -->
@@ -265,6 +284,13 @@ function handleHome(): void {
   gap: 8px;
 }
 
+.card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .head-badge {
   padding: 2px 8px;
   background: color-mix(in srgb, var(--dps-primary) 12%, var(--dps-surface));
@@ -288,7 +314,8 @@ function handleHome(): void {
   color: var(--dps-text);
 }
 
-.copy-actual-btn {
+.copy-actual-btn,
+.calibrate-btn {
   height: 32px;
   min-height: 32px;
   font-size: 12px;

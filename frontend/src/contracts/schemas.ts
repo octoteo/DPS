@@ -1386,3 +1386,9 @@ export const DeviceTelemetryResponseSchema = z.object({
 })
 
 export const AlarmHistoryResponseSchema = z.array(AlarmProjectionSchema)
+export const DeviceConnectionProbeResponseSchema = z.object({
+  success: z.boolean(),
+  latencyMs: z.number(),
+  message: z.string(),
+  details: z.string().nullable().optional(),
+})

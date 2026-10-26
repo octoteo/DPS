@@ -82,9 +82,12 @@ internal sealed class DeviceLedgerActivateCommandExecutor(
             if (!prepResult.Succeeded)
             {
                 await repository.AbortPreparedAsync(draft.DeviceId, identity.ActivationId, cancellationToken).ConfigureAwait(false);
+                var unreadyInfo = prepResult.FailedDevices.Count > 0
+                    ? $" (未就绪设备: {string.Join(", ", prepResult.FailedDevices)})"
+                    : string.Empty;
                 return CommandExecutionResult.Failed(
                     prepResult.FailureReason ?? "CandidateProbeFailed",
-                    $"Device '{draft.DeviceId}' candidate runtime preparation failed: {prepResult.FailureReason}");
+                    $"设备 '{draft.DeviceId}' 候选运行时准备失败: {prepResult.FailureReason}{unreadyInfo}");
             }
 
             // 阶段二：建立切换门禁

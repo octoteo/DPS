@@ -312,34 +312,29 @@ try {
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     }
 
-    # 预建 OPC UA PKI 证书存储目录结构 (own, trusted, issuers, rejected)
-    $pkiRoot = Join-Path $DataRoot "pki"
-    foreach ($sub in @("own\certs", "own\private", "trusted\certs", "issuers\certs", "rejected\certs")) {
-        $pkiSub = Join-Path $pkiRoot $sub
-        if (-not (Test-Path $pkiSub)) {
-            New-Item -ItemType Directory -Path $pkiSub -Force | Out-Null
-        }
-    }
-
-    # 若发布包内自带预置受信任证书模板 (如 EdgeLink 仿真证书)，自动部署至 trusted 存储
-    $pkgPkiTrusted = Join-Path $currentInstallDir "pki\trusted\certs"
-    if (-not (Test-Path $pkgPkiTrusted)) {
-        $pkgPkiTrusted = Join-Path $scriptDir "..\..\pki\trusted\certs"
-    }
-    if (Test-Path $pkgPkiTrusted) {
-        $destTrusted = Join-Path $pkiRoot "trusted\certs"
-        Copy-Item -Path "$pkgPkiTrusted\*" -Destination $destTrusted -Force -ErrorAction SilentlyContinue
-        Write-Host "  已导入发布包预置的受信任设备证书"
-    }
-
     $updaterExe = Join-Path $currentInstallDir "tools\updater\Domec.DPS.Updater.exe"
     $productionDb = Join-Path $DataRoot "production.db"
     $identityDb = Join-Path $DataRoot "identity.db"
 
+    # 发布包内嵌的已验证主数据模板路径
+    $pkgDataDb = Join-Path $currentInstallDir "data\production.db"
+    if (-not (Test-Path $pkgDataDb)) {
+        $pkgDataDb = Join-Path $scriptDir "..\..\data\production.db"
+    }
+
     if ((Test-Path $productionDb) -and (Test-Path $identityDb)) {
-        Write-HostColor "  ✓ 检测到已存在数据库文件，保留生产数据并跳过初始化（如需升级将由 Updater 自动迁移）" Green
+        Write-HostColor "  ✓ 检测到已存在完整数据库与管理员身份，保留现有账户与生产数据并跳过初始化" Green
+    } elseif ((Test-Path $identityDb) -and (-not (Test-Path $productionDb))) {
+        Write-Host "  检测到已存在身份凭据，但生产数据库缺失。正在装载发布包基准主数据..."
+        if (Test-Path $pkgDataDb) {
+            Copy-Item -Path $pkgDataDb -Destination $productionDb -Force
+            Write-HostColor "  ✓ 已验证的核心业务主数据已装载到位！" Green
+        } else {
+            throw "未在安装包中找到生产数据库模板: $pkgDataDb"
+        }
     } else {
-        Write-Host "  首次部署，正在初始化系统数据库..."
+        # 现场缺少 identity.db（全新部署，或老单库升级）
+        Write-Host "  首次部署，正在初始化安全管理员与双库架构..."
         $adminPass = $AdminPassword
         if (-not $adminPass) {
             if ([Environment]::UserInteractive) {
@@ -374,37 +369,67 @@ try {
 
         # 调用 Updater initialize
         if (Test-Path $updaterExe) {
-            # 通过 PowerShell 原生管道安全传递初始管理员密码（防御 BOM 污染）
-            $prevOutputEncoding = $OutputEncoding
+            # 为防御既有非数据库残留（如已有 pki 目录或历史配置文件）触发 Updater 拒初始化安全门禁，
+            # 采用干净的临时 staging 目录执行单向初始化，随后安全装载至目标 DataRoot
+            $guid = [Guid]::NewGuid().ToString("N")
+            $tempInitDir = Join-Path $env:TEMP "dps-init-$guid"
+            New-Item -ItemType Directory -Path $tempInitDir -Force | Out-Null
             try {
-                $OutputEncoding = [System.Text.Encoding]::ASCII
-                $adminPass | & $updaterExe initialize --data-root "$DataRoot" --user "$AdminUser" --display-name "$AdminDisplayName" --password-stdin
-            } finally {
-                $OutputEncoding = $prevOutputEncoding
-            }
-            if ($LASTEXITCODE -eq 0) {
-                Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
-            } else {
-                throw "Updater initialize 失败，退出码: $LASTEXITCODE"
-            }
+                # 通过 PowerShell 原生管道安全传递初始管理员密码（防御 BOM 污染）
+                $prevOutputEncoding = $OutputEncoding
+                try {
+                    $OutputEncoding = [System.Text.Encoding]::ASCII
+                    $adminPass | & $updaterExe initialize --data-root "$tempInitDir" --user "$AdminUser" --display-name "$AdminDisplayName" --password-stdin
+                } finally {
+                    $OutputEncoding = $prevOutputEncoding
+                }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Updater initialize 失败，退出码: $LASTEXITCODE"
+                }
 
-            # 优先从安装包内直接装载已验证的核心生产主数据模板
-            $pkgDataDb = Join-Path $currentInstallDir "data\production.db"
-            if (-not (Test-Path $pkgDataDb)) {
-                $pkgDataDb = Join-Path $scriptDir "..\..\data\production.db"
-            }
-            $syncScript = Join-Path $scriptDir "Sync-MasterData.ps1"
-            if (Test-Path $pkgDataDb) {
-                Write-Host "  正在部署发布包内嵌的已验证生产主数据库..."
-                Copy-Item -Path $pkgDataDb -Destination $productionDb -Force
-                Write-HostColor "  ✓ 已验证的核心业务主数据已装载到位！" Green
-            } elseif (Test-Path $syncScript) {
-                Write-Host "  正在将已验证的生产主数据注入数据库..."
-                & $syncScript -DataRoot $DataRoot
+                # 复制生成的 identity.db* 到目标 DataRoot
+                Copy-Item -Path (Join-Path $tempInitDir "identity.db*") -Destination $DataRoot -Force
+                Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
+
+                # 如果目标 DataRoot 尚无 production.db，优先从安装包复制模板，否则复制生成的 production.db
+                if (-not (Test-Path $productionDb)) {
+                    if (Test-Path $pkgDataDb) {
+                        Write-Host "  正在部署发布包内嵌的已验证生产主数据库..."
+                        Copy-Item -Path $pkgDataDb -Destination $productionDb -Force
+                        Write-HostColor "  ✓ 已验证的核心业务主数据已装载到位！" Green
+                    } else {
+                        Copy-Item -Path (Join-Path $tempInitDir "production.db*") -Destination $DataRoot -Force
+                        Write-HostColor "  ✓ 初始生产主数据库已生成！" Green
+                    }
+                } else {
+                    Write-HostColor "  ✓ 目标目录已存在生产业务数据 (production.db)，已完整保留！" Green
+                }
+            } finally {
+                Remove-Item -Path $tempInitDir -Recurse -Force -ErrorAction SilentlyContinue
             }
         } else {
             Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
         }
+    }
+
+    # 预建 OPC UA PKI 证书存储目录结构 (own, trusted, issuers, rejected)
+    $pkiRoot = Join-Path $DataRoot "pki"
+    foreach ($sub in @("own\certs", "own\private", "trusted\certs", "issuers\certs", "rejected\certs")) {
+        $pkiSub = Join-Path $pkiRoot $sub
+        if (-not (Test-Path $pkiSub)) {
+            New-Item -ItemType Directory -Path $pkiSub -Force | Out-Null
+        }
+    }
+
+    # 若发布包内自带预置受信任证书模板 (如 EdgeLink 仿真证书)，自动部署至 trusted 存储
+    $pkgPkiTrusted = Join-Path $currentInstallDir "pki\trusted\certs"
+    if (-not (Test-Path $pkgPkiTrusted)) {
+        $pkgPkiTrusted = Join-Path $scriptDir "..\..\pki\trusted\certs"
+    }
+    if (Test-Path $pkgPkiTrusted) {
+        $destTrusted = Join-Path $pkiRoot "trusted\certs"
+        Copy-Item -Path "$pkgPkiTrusted\*" -Destination $destTrusted -Force -ErrorAction SilentlyContinue
+        Write-Host "  已导入发布包预置的受信任设备证书"
     }
 
     # 步骤 5: 配置 DataRoot 与数据文件严格 ACL 安全权限

@@ -30,14 +30,14 @@ Write-Host "源码仓库根目录: $repoRoot"
 Write-Host "目标发布包目录: $OutputDir"
 Write-Host ""
 
-# 1. 确保构建产物全部以 Release 模式最新编译
-Write-Host "1. 正在编译后端 Release 二进制程序..."
-& dotnet build "$repoRoot\backend\src\Domec.DPS.Server\Domec.DPS.Server.csproj" -c Release
-if ($LASTEXITCODE -ne 0) { throw "Server 编译失败" }
-& dotnet build "$repoRoot\backend\src\Domec.DPS.Updater\Domec.DPS.Updater.csproj" -c Release
-if ($LASTEXITCODE -ne 0) { throw "Updater 编译失败" }
-& dotnet build "$repoRoot\backend\src\Domec.DPS.KioskLauncher\Domec.DPS.KioskLauncher.csproj" -c Release
-if ($LASTEXITCODE -ne 0) { throw "KioskLauncher 编译失败" }
+# 1. 确保构建产物以完全自包含模式 (Self-Contained win-x64) 编译发布，脱离目标机任何运行时依赖
+Write-Host "1. 正在以自包含模式 (Self-Contained win-x64) 编译并发布后端服务与工具套件..."
+& dotnet publish "$repoRoot\backend\src\Domec.DPS.Server\Domec.DPS.Server.csproj" -c Release -r win-x64 --self-contained true
+if ($LASTEXITCODE -ne 0) { throw "Server 自包含发布失败" }
+& dotnet publish "$repoRoot\backend\src\Domec.DPS.Updater\Domec.DPS.Updater.csproj" -c Release -r win-x64 --self-contained true
+if ($LASTEXITCODE -ne 0) { throw "Updater 自包含发布失败" }
+& dotnet publish "$repoRoot\backend\src\Domec.DPS.KioskLauncher\Domec.DPS.KioskLauncher.csproj" -c Release -r win-x64 --self-contained true
+if ($LASTEXITCODE -ne 0) { throw "KioskLauncher 自包含发布失败" }
 
 # 2. 确保前端 HMI 静态资源以正式 ReleaseId 构建
 Write-Host "2. 正在构建前端 HMI 静态资产 (ReleaseId: $ReleaseId)..."
@@ -71,21 +71,21 @@ New-Item -ItemType Directory -Path $deployDst -Force | Out-Null
 New-Item -ItemType Directory -Path $dataDst -Force | Out-Null
 New-Item -ItemType Directory -Path $pkiDst -Force | Out-Null
 
-# 4. 复制 Server 二进制与前端 wwwroot
-Write-Host "4. 复制 Server 运行时组件..."
-$serverSrc = Join-Path $repoRoot "backend\src\Domec.DPS.Server\bin\Release\net10.0"
+# 4. 复制 Server 自包含运行时与前端 wwwroot
+Write-Host "4. 复制 Server 自包含运行时与应用组件..."
+$serverSrc = Join-Path $repoRoot "backend\src\Domec.DPS.Server\bin\Release\net10.0\win-x64\publish"
 Copy-Item -Path "$serverSrc\*" -Destination $serverDst -Recurse -Force
 
 $wwwrootDst = Join-Path $serverDst "wwwroot"
 New-Item -ItemType Directory -Path $wwwrootDst -Force | Out-Null
 Copy-Item -Path "$frontendDir\dist\*" -Destination $wwwrootDst -Recurse -Force
 
-# 5. 复制 Tools 组件
-Write-Host "5. 复制 Tools 工具套件..."
-$updaterSrc = Join-Path $repoRoot "backend\src\Domec.DPS.Updater\bin\Release\net10.0"
+# 5. 复制 Tools 自包含工具组件
+Write-Host "5. 复制 Tools 自包含工具套件..."
+$updaterSrc = Join-Path $repoRoot "backend\src\Domec.DPS.Updater\bin\Release\net10.0\win-x64\publish"
 Copy-Item -Path "$updaterSrc\*" -Destination (Join-Path $toolsDst "updater") -Recurse -Force
 
-$kioskSrc = Join-Path $repoRoot "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0"
+$kioskSrc = Join-Path $repoRoot "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0\win-x64\publish"
 Copy-Item -Path "$kioskSrc\*" -Destination (Join-Path $toolsDst "kiosk-launcher") -Recurse -Force
 
 # 6. 复制部署脚本与快捷方式
@@ -161,8 +161,8 @@ $readmeLines = @(
     "",
     "【系统运行环境要求】",
     "1. 操作系统: Windows 10/11 IoT Enterprise (64位)",
-    "2. 运行环境: .NET 10 ASP.NET Core Hosting Bundle",
-    "3. 浏览器: Microsoft Edge (Chromium 内核)",
+    "2. 运行环境: 100% 独立离线自包含 (Self-Contained)，一体机无需外网、无需预装任何 .NET 运行时！",
+    "3. 浏览器: Microsoft Edge / Chrome / Brave / Chromium / Firefox（触控外壳自适应智能适配）",
     "4. 默认服务端口: 5180 (可在部署时指定)",
     "",
     "【一键智能安装步骤】",

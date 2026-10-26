@@ -28,17 +28,29 @@ string? password = null;
 string? passwordEnv = null;
 string? displayName = null;
 string? roleName = "Admin";
+bool resetExisting = false;
 
-for (var index = 0; index < args.Length - 1; index += 2)
+for (var index = 0; index < args.Length; index++)
 {
+    if (args[index] == "--reset")
+    {
+        resetExisting = true;
+        continue;
+    }
+    if (index >= args.Length - 1)
+    {
+        Console.Error.WriteLine($"Unexpected trailing argument '{args[index]}'.");
+        Console.Error.WriteLine(Usage);
+        return 2;
+    }
     switch (args[index])
     {
-        case "--db": dbPath = args[index + 1]; break;
-        case "--user": userName = args[index + 1]; break;
-        case "--password": password = args[index + 1]; break;
-        case "--password-env": passwordEnv = args[index + 1]; break;
-        case "--display-name": displayName = args[index + 1]; break;
-        case "--role": roleName = args[index + 1]; break;
+        case "--db": dbPath = args[index + 1]; index++; break;
+        case "--user": userName = args[index + 1]; index++; break;
+        case "--password": password = args[index + 1]; index++; break;
+        case "--password-env": passwordEnv = args[index + 1]; index++; break;
+        case "--display-name": displayName = args[index + 1]; index++; break;
+        case "--role": roleName = args[index + 1]; index++; break;
         default: Console.Error.WriteLine($"Unknown argument '{args[index]}'."); Console.Error.WriteLine(Usage); return 2;
     }
 }
@@ -90,8 +102,29 @@ await identityContext.Database.MigrateAsync();
 var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
 var userManager = scope.ServiceProvider.GetRequiredService<UserManager<DpsUser>>();
 
-if (await userManager.FindByNameAsync(userName) is not null)
+var existingUser = await userManager.FindByNameAsync(userName);
+if (existingUser is not null)
 {
+    if (resetExisting)
+    {
+        var removeResult = await userManager.RemovePasswordAsync(existingUser);
+        if (!removeResult.Succeeded)
+        {
+            Console.Error.WriteLine(string.Join(';', removeResult.Errors.Select(error => error.Description)));
+            return 5;
+        }
+        var addResult = await userManager.AddPasswordAsync(existingUser, password);
+        if (!addResult.Succeeded)
+        {
+            Console.Error.WriteLine(string.Join(';', addResult.Errors.Select(error => error.Description)));
+            return 6;
+        }
+        existingUser.LockoutEnd = null;
+        existingUser.AccessFailedCount = 0;
+        await userManager.UpdateAsync(existingUser);
+        Console.WriteLine($"Reset password and unlocked '{userName}' successfully.");
+        return 0;
+    }
     Console.Error.WriteLine($"User '{userName}' already exists; the seeder never overwrites an existing account.");
     return 3;
 }

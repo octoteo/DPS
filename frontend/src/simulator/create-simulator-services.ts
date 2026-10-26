@@ -69,7 +69,11 @@ import type {
   SystemUsers,
   TraceDetail,
 } from '@/contracts/production'
-import type { DeviceTelemetryResponse } from '@/contracts/devices'
+import type {
+  DeviceTelemetryResponse,
+  DeviceConnectionProbeRequest,
+  DeviceConnectionProbeResponse,
+} from '@/contracts/devices'
 import type {
   CalibrationSnapshotResponse,
   CalibrationSavePayload,
@@ -3281,6 +3285,18 @@ class SimulatorQuery implements QueryPort {
         { cupIndex: 3, suctionActive: false, breakActive: false, vacuumOk: false },
       ],
       sampledAtUtc: timestamp,
+    })
+  }
+
+  probeDeviceConnection(
+    request: DeviceConnectionProbeRequest,
+  ): Promise<DeviceConnectionProbeResponse> {
+    const isMockSuccess = request.port !== 48412
+    return Promise.resolve({
+      success: isMockSuccess,
+      latencyMs: isMockSuccess ? 12 : 3000,
+      message: isMockSuccess ? '通信链路握手成功（沙箱模拟）' : '无法连接到目标端点（沙箱模拟超时）',
+      details: isMockSuccess ? '协议握手正常完成。' : '目标端口无响应。',
     })
   }
 

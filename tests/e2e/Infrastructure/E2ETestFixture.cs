@@ -1,4 +1,4 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
@@ -141,6 +141,7 @@ public sealed class E2ETestFixture : WebApplicationFactory<Program>
                 Permissions.SystemRead,
                 Permissions.SystemConfigure,
                 Permissions.DeviceRead,
+                Permissions.DeviceDebug,
                 Permissions.DeviceControl,
                 Permissions.DeviceConfigure,
                 Permissions.RecipeRead,

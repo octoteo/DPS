@@ -318,22 +318,7 @@ public sealed class DeviceLedgerDeterministicActivationTests
         "Conveyor.V1",
         "OpcUa",
         ConnectionProfileJson: "{\"host\":\"192.168.1.10\",\"port\":4840,\"extraOptions\":{\"endpointUrl\":\"opc.tcp://192.168.1.10:4840/\"}}",
-        BindingProfileJson: """
-            {
-                "profileId": "Conveyor.V1.OpcUa",
-                "protocol": "OpcUa",
-                "points": {
-                    "Status.Running": { "kind": "Point", "nodeId": "ns=2;s=Status.Running" },
-                    "Status.Fault": { "kind": "Point", "nodeId": "ns=2;s=Status.Fault" },
-                    "Speed": { "kind": "Point", "nodeId": "ns=2;s=Speed" }
-                },
-                "operations": {
-                    "Command.Start": { "kind": "Operation", "nodeId": "ns=2;s=Command.Start" },
-                    "Command.Stop": { "kind": "Operation", "nodeId": "ns=2;s=Command.Stop" },
-                    "Command.Reset": { "kind": "Operation", "nodeId": "ns=2;s=Command.Reset" }
-                }
-            }
-            """,
+        BindingProfileJson: BuildConveyorOpcUaBindingJson(),
         TimingProfileJson: null,
         Enabled: true,
         Criticality: "Normal",
@@ -342,6 +327,23 @@ public sealed class DeviceLedgerDeterministicActivationTests
         ConfigurationSha256: null,
         CreatedAtUtc: DateTimeOffset.UtcNow,
         UpdatedAtUtc: DateTimeOffset.UtcNow);
+
+    private static string BuildConveyorOpcUaBindingJson()
+    {
+        var points = ConveyorProfile.Descriptor.Points.ToDictionary(
+            p => p.Key,
+            p => new { kind = "Point", nodeId = $"ns=2;s={p.Key}" });
+        var operations = ConveyorProfile.Descriptor.Operations.ToDictionary(
+            o => o.Key,
+            o => new { kind = "Operation", nodeId = $"ns=2;s={o.Key}" });
+        return JsonSerializer.Serialize(new
+        {
+            profileId = "Conveyor.V1.OpcUa",
+            protocol = "OpcUa",
+            points,
+            operations
+        });
+    }
 
     private sealed class StubDriver(string protocolId) : IProtocolDriver
     {

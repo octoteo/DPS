@@ -20,9 +20,7 @@ const isDatabaseReady = computed(() => {
     <header class="page-head">
       <div class="head-title-group">
         <h1>系统升级与维护</h1>
-        <p class="page-sub">
-          系统部署版本投影与离线运维指引 · 遵循工业现场停机维护与外部独立升级器安全规范
-        </p>
+        <p class="page-sub">系统部署版本投影与离线运维指引 · 遵循工业现场停机维护与外部独立升级器安全规范</p>
       </div>
       <div class="page-actions">
         <StatusTag
@@ -52,7 +50,8 @@ const isDatabaseReady = computed(() => {
       <div class="banner-body">
         <div class="banner-title">受控离线维护策略 (Controlled Offline Maintenance)</div>
         <div class="banner-desc">
-          本工控上位机系统直接调度产线 PLC 与码垛机械手，严格禁止在浏览器在线执行热升级。升级与维护流程必须由授权工程师在停机维护窗口中，通过外部独立升级工具（Domec.DPS.Updater）或一体机一键部署脚本执行。
+          本工控上位机系统直接调度产线 PLC
+          与码垛机械手，严格禁止在浏览器在线执行热升级。升级与维护流程必须由授权工程师在停机维护窗口中，通过外部独立升级工具（Domec.DPS.Updater）或一体机一键部署脚本执行。
         </div>
       </div>
     </div>
@@ -88,14 +87,22 @@ const isDatabaseReady = computed(() => {
           <div class="version-item">
             <div class="version-label">业务数据架构版本 (Production)</div>
             <div class="version-val">
-              {{ runtime.bootstrap?.schemaVersions?.dps ? `v${runtime.bootstrap.schemaVersions.dps}` : '待联机获取' }}
+              {{
+                runtime.bootstrap?.schemaVersions?.dps
+                  ? `v${runtime.bootstrap.schemaVersions.dps}`
+                  : '待联机获取'
+              }}
             </div>
             <div class="version-hint">生产业务实体与 WAL 存储架构</div>
           </div>
           <div class="version-item">
             <div class="version-label">身份数据架构版本 (Identity)</div>
             <div class="version-val">
-              {{ runtime.bootstrap?.schemaVersions?.identity ? `v${runtime.bootstrap.schemaVersions.identity}` : '待联机获取' }}
+              {{
+                runtime.bootstrap?.schemaVersions?.identity
+                  ? `v${runtime.bootstrap.schemaVersions.identity}`
+                  : '待联机获取'
+              }}
             </div>
             <div class="version-hint">用户鉴权与角色权限数据表架构</div>
           </div>
@@ -115,7 +122,8 @@ const isDatabaseReady = computed(() => {
             <div class="defense-index">01</div>
             <div class="defense-title">排他锁与在途阻断</div>
             <div class="defense-text">
-              升级前强制检查 DataRoot 排他锁并验证任务队列已清空。若存在正在运动的机械手或未完成命令，自动阻断升级。
+              升级前强制检查 DataRoot
+              排他锁并验证任务队列已清空。若存在正在运动的机械手或未完成命令，自动阻断升级。
             </div>
           </div>
           <div class="defense-card">
@@ -165,7 +173,8 @@ const isDatabaseReady = computed(() => {
               <div class="step-title">接入受信更新 U 盘并校验升级包</div>
               <div class="step-desc">校验升级包数字签名、哈希清单与目标版本兼容性（只验签不修改系统）：</div>
               <div class="code-box">
-                .\Domec.DPS.Updater.exe verify-upgrade-package --package "E:\DPS-Release" --trusted-certificate "C:\ProgramData\Domec\Trust\dps-release-signer.cer"
+                .\Domec.DPS.Updater.exe verify-upgrade-package --package "E:\DPS-Release"
+                --trusted-certificate "C:\ProgramData\Domec\Trust\dps-release-signer.cer"
               </div>
             </div>
           </div>
@@ -175,7 +184,8 @@ const isDatabaseReady = computed(() => {
               <div class="step-title">执行受控原子升级或一键更新</div>
               <div class="step-desc">运行升级命令（工具将自动执行双库预备份、Schema 迁移与程序替换）：</div>
               <div class="code-box">
-                .\Domec.DPS.Updater.exe upgrade --install-root "C:\Program Files\Domec\DPS" --data-root "C:\ProgramData\Domec\DPS" --package "E:\DPS-Release"
+                .\Domec.DPS.Updater.exe upgrade --install-root "C:\Program Files\Domec\DPS" --data-root
+                "C:\ProgramData\Domec\DPS" --package "E:\DPS-Release"
               </div>
             </div>
           </div>
@@ -183,7 +193,9 @@ const isDatabaseReady = computed(() => {
             <div class="step-num">4</div>
             <div class="step-content">
               <div class="step-title">启动服务并恢复生产监控</div>
-              <div class="step-desc">升级成功后重启后台服务，一体机前台 Edge 触控壳将自动重新加载新版界面：</div>
+              <div class="step-desc">
+                升级成功后重启后台服务，一体机前台 Edge 触控壳将自动重新加载新版界面：
+              </div>
               <div class="code-box">sc.exe start "Domec DPS Server"</div>
             </div>
           </div>
