@@ -5,7 +5,7 @@ import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { RecipeSummary } from '@/contracts/domain'
+import type { Material, RecipeSummary } from '@/contracts/domain'
 import type {
   BoxFlowStage,
   InFlightLabelsResponse,
@@ -28,6 +28,7 @@ const labelsData = ref<InFlightLabelsResponse>({
 })
 
 const publishedRecipes = ref<RecipeSummary[]>([])
+const activeMaterials = ref<Material[]>([])
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
@@ -41,16 +42,26 @@ const selectedStageFilter = ref<string>('ALL')
 // 新建/手动录入标签模态弹窗状态
 const createModalOpen = ref(false)
 const newBarcode = ref('')
+const newMaterialCode = ref('')
+const newLengthMm = ref<number | null>(null)
+const newWidthMm = ref<number | null>(null)
+const newHeightMm = ref<number | null>(null)
 const newRecipeVersionId = ref('')
 const newGrossWeightKg = ref<number | null>(null)
 const newNetWeightKg = ref<number | null>(null)
+const createShowAllRecipes = ref(false)
 
 // 修改/编辑标签模态弹窗状态
 const editModalOpen = ref(false)
 const editTarget = ref<InFlightLabelSummary | null>(null)
+const editMaterialCode = ref('')
+const editLengthMm = ref<number | null>(null)
+const editWidthMm = ref<number | null>(null)
+const editHeightMm = ref<number | null>(null)
 const editRecipeVersionId = ref('')
 const editGrossWeightKg = ref<number | null>(null)
 const editNetWeightKg = ref<number | null>(null)
+const editShowAllRecipes = ref(false)
 
 // 作废/移出确认弹窗状态
 const removeModalOpen = ref(false)
@@ -60,7 +71,12 @@ const removeReason = ref('')
 // 快捷补录物料配方模态弹窗状态
 const bindModalOpen = ref(false)
 const bindTarget = ref<InFlightLabelSummary | null>(null)
-const selectedRecipeVersionId = ref('')
+const bindMaterialCode = ref('')
+const bindLengthMm = ref<number | null>(null)
+const bindWidthMm = ref<number | null>(null)
+const bindHeightMm = ref<number | null>(null)
+const bindRecipeVersionId = ref('')
+const bindShowAllRecipes = ref(false)
 
 // 门禁权限
 const bindGate = useCommandGate('Label.BindMaterial')
@@ -71,10 +87,182 @@ const updateGate = useCommandGate('Label.Update')
 let requestGeneration = 0
 let refreshTimer: number | null = null
 
+const materialsMap = computed(() => new Map(activeMaterials.value.map((m) => [m.code, m])))
+
 const eligibleRecipes = computed(() =>
   publishedRecipes.value.filter(
     (item) => item.lifecycle === 'Published' && item.productionEligibility.status === 'Eligible',
   ),
+)
+
+// ---- 自适应配方与几何尺寸匹配规则引擎 ----
+interface RecipeMatchCandidate {
+  recipe: RecipeSummary
+  isMatch: boolean
+  matchType: 'exact' | 'rotated' | 'code_only' | 'none'
+  score: number
+  deviationMm: number
+  desc: string
+}
+
+function resolveAdaptiveRecipes(
+  materialCode: string | null | undefined,
+  targetL: number | null | undefined,
+  targetW: number | null | undefined,
+  targetH: number | null | undefined,
+  showAll = false,
+  toleranceMm = 5.0,
+): RecipeMatchCandidate[] {
+  // 1. 若强制显示全部可用配方或未选择物料，返回全部可用配方
+  if (showAll || !materialCode) {
+    return eligibleRecipes.value.map((recipe) => ({
+      recipe,
+      isMatch: true,
+      matchType: 'none',
+      score: 0.5,
+      deviationMm: 0,
+      desc: '',
+    }))
+  }
+
+  // 2. 匹配该物料产成品编码的配方
+  const materialMatchingRecipes = eligibleRecipes.value.filter((r) => r.finishedMaterialCode === materialCode)
+  const targetRecipes = materialMatchingRecipes.length > 0 ? materialMatchingRecipes : eligibleRecipes.value
+  const isDedicatedMaterial = materialMatchingRecipes.length > 0
+
+  const hasDimensions = !!(targetL && targetW && targetH && targetL > 0 && targetW > 0 && targetH > 0)
+
+  if (!hasDimensions) {
+    return targetRecipes.map((recipe) => ({
+      recipe,
+      isMatch: true,
+      matchType: isDedicatedMaterial ? 'code_only' : 'none',
+      score: isDedicatedMaterial ? 0.8 : 0.5,
+      deviationMm: 0,
+      desc: isDedicatedMaterial ? t('labels.matchCodeOnly') : '',
+    }))
+  }
+
+  const candidates: RecipeMatchCandidate[] = []
+
+  for (const recipe of targetRecipes) {
+    // 优先从 materialsMap 中找 packagingMaterialCode 对应的包装箱物料尺寸，兜底产成品物料尺寸
+    const pkgMat = materialsMap.value.get(recipe.packagingMaterialCode)
+    const finMat = materialsMap.value.get(recipe.finishedMaterialCode)
+    const refMat = pkgMat || finMat
+
+    const rL = refMat?.lengthMm ?? refMat?.dimensionsMm?.length ?? null
+    const rW = refMat?.widthMm ?? refMat?.dimensionsMm?.width ?? null
+    const rH = refMat?.heightMm ?? refMat?.dimensionsMm?.height ?? null
+
+    if (rL == null || rW == null || rH == null) {
+      candidates.push({
+        recipe,
+        isMatch: true,
+        matchType: 'code_only',
+        score: 0.8,
+        deviationMm: 0,
+        desc: t('labels.matchCodeOnly'),
+      })
+      continue
+    }
+
+    // 几何判定 (高度刚性，长宽允许水平 90° 旋转等价)
+    const diffH = Math.abs(rH - targetH)
+    if (diffH > toleranceMm) {
+      continue
+    }
+
+    const diffLDirect = Math.abs(rL - targetL)
+    const diffWDirect = Math.abs(rW - targetW)
+    const directMatch = diffLDirect <= toleranceMm && diffWDirect <= toleranceMm
+
+    const diffLRotated = Math.abs(rL - targetW)
+    const diffWRotated = Math.abs(rW - targetL)
+    const rotatedMatch = diffLRotated <= toleranceMm && diffWRotated <= toleranceMm
+
+    if (directMatch && rotatedMatch) {
+      const dev = Math.min(diffLDirect + diffWDirect + diffH, diffLRotated + diffWRotated + diffH)
+      candidates.push({
+        recipe,
+        isMatch: true,
+        matchType: 'exact',
+        score: Math.max(0, 1 - dev / (3 * toleranceMm)),
+        deviationMm: dev,
+        desc: t('labels.matchExact'),
+      })
+    } else if (directMatch) {
+      const dev = diffLDirect + diffWDirect + diffH
+      candidates.push({
+        recipe,
+        isMatch: true,
+        matchType: 'exact',
+        score: Math.max(0, 1 - dev / (3 * toleranceMm)),
+        deviationMm: dev,
+        desc: t('labels.matchExact'),
+      })
+    } else if (rotatedMatch) {
+      const dev = diffLRotated + diffWRotated + diffH
+      candidates.push({
+        recipe,
+        isMatch: true,
+        matchType: 'rotated',
+        score: Math.max(0, 0.95 - dev / (3 * toleranceMm)),
+        deviationMm: dev,
+        desc: t('labels.matchRotated'),
+      })
+    }
+  }
+
+  return candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    if (a.deviationMm !== b.deviationMm) return a.deviationMm - b.deviationMm
+    return b.recipe.revision - a.recipe.revision
+  })
+}
+
+// 动态计算创建弹窗的配方候选列表
+const newRecipeCandidates = computed(() =>
+  resolveAdaptiveRecipes(
+    newMaterialCode.value,
+    newLengthMm.value,
+    newWidthMm.value,
+    newHeightMm.value,
+    createShowAllRecipes.value,
+  ),
+)
+
+// 动态计算编辑弹窗的配方候选列表
+const editRecipeCandidates = computed(() =>
+  resolveAdaptiveRecipes(
+    editMaterialCode.value,
+    editLengthMm.value,
+    editWidthMm.value,
+    editHeightMm.value,
+    editShowAllRecipes.value,
+  ),
+)
+
+// 动态计算快捷补录弹窗的配方候选列表
+const bindRecipeCandidates = computed(() =>
+  resolveAdaptiveRecipes(
+    bindMaterialCode.value,
+    bindLengthMm.value,
+    bindWidthMm.value,
+    bindHeightMm.value,
+    bindShowAllRecipes.value,
+  ),
+)
+
+// 选中的物料详细实体
+const selectedNewMaterial = computed(() =>
+  newMaterialCode.value ? materialsMap.value.get(newMaterialCode.value) : null,
+)
+const selectedEditMaterial = computed(() =>
+  editMaterialCode.value ? materialsMap.value.get(editMaterialCode.value) : null,
+)
+const selectedBindMaterial = computed(() =>
+  bindMaterialCode.value ? materialsMap.value.get(bindMaterialCode.value) : null,
 )
 
 // 响应式多维过滤在途数据
@@ -100,7 +288,7 @@ const displayItems = computed(() => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadLabels(), loadPublishedRecipes()])
+  await Promise.all([loadLabels(), loadPublishedRecipes(), loadActiveMaterials()])
   refreshTimer = window.setInterval(() => {
     void loadLabels()
   }, 4_000)
@@ -155,12 +343,225 @@ async function loadPublishedRecipes(): Promise<void> {
   }
 }
 
+async function loadActiveMaterials(): Promise<void> {
+  try {
+    const page = await services.query.materials({
+      page: 1,
+      pageSize: 200,
+      status: 'Active',
+    })
+    activeMaterials.value = page.items
+  } catch (cause) {
+    console.warn('获取物料列表失败', cause)
+  }
+}
+
+// ---- 格式化与联动工具函数 ----
+function formatDimensions(mat: Material | null | undefined): string {
+  if (!mat) return '—'
+  const l = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+  const w = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+  const h = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+  if (l != null && w != null && h != null) {
+    return `${String(l)}×${String(w)}×${String(h)} mm`
+  }
+  return '—'
+}
+
+// 物料选择变更处理
+function onNewMaterialSelected(code: string): void {
+  newMaterialCode.value = code
+  createShowAllRecipes.value = false
+  if (!code) {
+    newLengthMm.value = null
+    newWidthMm.value = null
+    newHeightMm.value = null
+    newRecipeVersionId.value = ''
+    return
+  }
+  const mat = materialsMap.value.get(code)
+  if (mat) {
+    newLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+    newWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+    newHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+
+    // 联动重量
+    if (mat.tareWeightKg && mat.tareWeightKg > 0) {
+      newNetWeightKg.value = mat.tareWeightKg
+      if (newGrossWeightKg.value == null) {
+        newGrossWeightKg.value = Number((mat.tareWeightKg * 1.05).toFixed(2))
+      }
+    }
+
+    // 唯一匹配智能自适应选中
+    const cands = resolveAdaptiveRecipes(code, newLengthMm.value, newWidthMm.value, newHeightMm.value)
+    const top = cands[0]
+    if (top) {
+      newRecipeVersionId.value = top.recipe.id
+      syncRecipeWeight(top.recipe, 'create')
+    } else {
+      newRecipeVersionId.value = ''
+    }
+  }
+}
+
+function onNewDimensionsChange(): void {
+  const cands = resolveAdaptiveRecipes(
+    newMaterialCode.value,
+    newLengthMm.value,
+    newWidthMm.value,
+    newHeightMm.value,
+    createShowAllRecipes.value,
+  )
+  const top = cands[0]
+  if (top) {
+    if (cands.length === 1 || !cands.some((c) => c.recipe.id === newRecipeVersionId.value)) {
+      newRecipeVersionId.value = top.recipe.id
+      syncRecipeWeight(top.recipe, 'create')
+    }
+  } else {
+    newRecipeVersionId.value = ''
+  }
+}
+
+function onEditMaterialSelected(code: string): void {
+  editMaterialCode.value = code
+  editShowAllRecipes.value = false
+  if (!code) {
+    editLengthMm.value = null
+    editWidthMm.value = null
+    editHeightMm.value = null
+    editRecipeVersionId.value = ''
+    return
+  }
+  const mat = materialsMap.value.get(code)
+  if (mat) {
+    editLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+    editWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+    editHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+
+    if (mat.tareWeightKg && mat.tareWeightKg > 0) {
+      editNetWeightKg.value = mat.tareWeightKg
+      if (editGrossWeightKg.value == null) {
+        editGrossWeightKg.value = Number((mat.tareWeightKg * 1.05).toFixed(2))
+      }
+    }
+
+    const cands = resolveAdaptiveRecipes(code, editLengthMm.value, editWidthMm.value, editHeightMm.value)
+    const top = cands[0]
+    if (top) {
+      editRecipeVersionId.value = top.recipe.id
+      syncRecipeWeight(top.recipe, 'edit')
+    } else {
+      editRecipeVersionId.value = ''
+    }
+  }
+}
+
+function onEditDimensionsChange(): void {
+  const cands = resolveAdaptiveRecipes(
+    editMaterialCode.value,
+    editLengthMm.value,
+    editWidthMm.value,
+    editHeightMm.value,
+    editShowAllRecipes.value,
+  )
+  const top = cands[0]
+  if (top) {
+    if (cands.length === 1 || !cands.some((c) => c.recipe.id === editRecipeVersionId.value)) {
+      editRecipeVersionId.value = top.recipe.id
+      syncRecipeWeight(top.recipe, 'edit')
+    }
+  } else {
+    editRecipeVersionId.value = ''
+  }
+}
+
+function onBindMaterialSelected(code: string): void {
+  bindMaterialCode.value = code
+  bindShowAllRecipes.value = false
+  if (!code) {
+    bindLengthMm.value = null
+    bindWidthMm.value = null
+    bindHeightMm.value = null
+    bindRecipeVersionId.value = ''
+    return
+  }
+  const mat = materialsMap.value.get(code)
+  if (mat) {
+    bindLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+    bindWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+    bindHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+
+    const cands = resolveAdaptiveRecipes(code, bindLengthMm.value, bindWidthMm.value, bindHeightMm.value)
+    const top = cands[0]
+    if (top) {
+      bindRecipeVersionId.value = top.recipe.id
+    } else {
+      bindRecipeVersionId.value = ''
+    }
+  }
+}
+
+function onBindDimensionsChange(): void {
+  const cands = resolveAdaptiveRecipes(
+    bindMaterialCode.value,
+    bindLengthMm.value,
+    bindWidthMm.value,
+    bindHeightMm.value,
+    bindShowAllRecipes.value,
+  )
+  const top = cands[0]
+  if (top) {
+    if (cands.length === 1 || !cands.some((c) => c.recipe.id === bindRecipeVersionId.value)) {
+      bindRecipeVersionId.value = top.recipe.id
+    }
+  } else {
+    bindRecipeVersionId.value = ''
+  }
+}
+
+function syncRecipeWeight(recipe: RecipeSummary, mode: 'create' | 'edit'): void {
+  if (recipe.nominalPackedUnitWeightKg && recipe.nominalPackedUnitWeightKg > 0) {
+    if (mode === 'create') {
+      newGrossWeightKg.value = recipe.nominalPackedUnitWeightKg
+      if (newNetWeightKg.value == null) {
+        newNetWeightKg.value = Number((recipe.nominalPackedUnitWeightKg * 0.95).toFixed(2))
+      }
+    } else {
+      editGrossWeightKg.value = recipe.nominalPackedUnitWeightKg
+      if (editNetWeightKg.value == null) {
+        editNetWeightKg.value = Number((recipe.nominalPackedUnitWeightKg * 0.95).toFixed(2))
+      }
+    }
+  }
+}
+
+function onNewRecipeChange(recipeId: string): void {
+  const recipe = publishedRecipes.value.find((r) => r.id === recipeId)
+  if (recipe) {
+    syncRecipeWeight(recipe, 'create')
+  }
+}
+
+function onEditRecipeChange(recipeId: string): void {
+  const recipe = publishedRecipes.value.find((r) => r.id === recipeId)
+  if (recipe) {
+    syncRecipeWeight(recipe, 'edit')
+  }
+}
+
 // ---- 新建/手动录入标签流程 ----
 function openCreateModal(): void {
   newBarcode.value = ''
+  newMaterialCode.value = ''
+  newLengthMm.value = null
+  newWidthMm.value = null
+  newHeightMm.value = null
   newRecipeVersionId.value = ''
   newGrossWeightKg.value = null
   newNetWeightKg.value = null
+  createShowAllRecipes.value = false
   createModalOpen.value = true
   actionMessage.value = null
   error.value = null
@@ -201,10 +602,24 @@ async function submitCreateLabel(): Promise<void> {
 // ---- 修改/换绑标签流程 ----
 function openEditModal(item: InFlightLabelSummary): void {
   editTarget.value = item
+  editShowAllRecipes.value = false
+
+  // 初始化物料与尺寸
+  const matCode = item.materialCode || ''
+  editMaterialCode.value = matCode
+  const mat = materialsMap.value.get(matCode)
+  if (mat) {
+    editLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+    editWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+    editHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+  } else {
+    editLengthMm.value = null
+    editWidthMm.value = null
+    editHeightMm.value = null
+  }
+
   // 查找匹配的配方ID
-  const matched = publishedRecipes.value.find(
-    (r) => r.code === item.recipeCode || r.code === item.materialCode,
-  )
+  const matched = publishedRecipes.value.find((r) => r.code === item.recipeCode)
   editRecipeVersionId.value = matched?.id ?? ''
   editGrossWeightKg.value = item.grossWeightKg
   editNetWeightKg.value = item.netWeightKg
@@ -287,7 +702,22 @@ async function submitRemoveLabel(): Promise<void> {
 // ---- 快捷补录物料流程 ----
 function openBindModal(item: InFlightLabelSummary): void {
   bindTarget.value = item
-  selectedRecipeVersionId.value = eligibleRecipes.value[0]?.id ?? ''
+  bindShowAllRecipes.value = false
+  const matCode = item.materialCode || ''
+  bindMaterialCode.value = matCode
+  const mat = materialsMap.value.get(matCode)
+  if (mat) {
+    bindLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
+    bindWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
+    bindHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+  } else {
+    bindLengthMm.value = null
+    bindWidthMm.value = null
+    bindHeightMm.value = null
+  }
+
+  const cands = resolveAdaptiveRecipes(matCode, bindLengthMm.value, bindWidthMm.value, bindHeightMm.value)
+  bindRecipeVersionId.value = cands[0]?.recipe.id ?? eligibleRecipes.value[0]?.id ?? ''
   bindModalOpen.value = true
   actionMessage.value = null
   error.value = null
@@ -296,11 +726,11 @@ function openBindModal(item: InFlightLabelSummary): void {
 function closeBindModal(): void {
   bindModalOpen.value = false
   bindTarget.value = null
-  selectedRecipeVersionId.value = ''
+  bindRecipeVersionId.value = ''
 }
 
 async function submitBindMaterial(): Promise<void> {
-  if (!bindTarget.value || !selectedRecipeVersionId.value) return
+  if (!bindTarget.value || !bindRecipeVersionId.value) return
   submitting.value = true
   error.value = null
   actionMessage.value = null
@@ -311,7 +741,7 @@ async function submitBindMaterial(): Promise<void> {
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: bindTarget.value.barcode,
-        recipeVersionId: selectedRecipeVersionId.value,
+        recipeVersionId: bindRecipeVersionId.value,
       },
     })
     actionMessage.value = `${t('labels.bindSuccess')}（${bindTarget.value.barcode}）`
@@ -629,6 +1059,7 @@ function message(cause: unknown, fallback: string): string {
         </header>
 
         <div class="modal-body">
+          <!-- 条码录入 -->
           <div class="form-group">
             <label for="create-barcode" class="form-label">{{ t('labels.barcode') }} *</label>
             <input
@@ -640,16 +1071,138 @@ function message(cause: unknown, fallback: string): string {
             />
           </div>
 
+          <!-- 物料信息选择 -->
           <div class="form-group">
-            <label for="create-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-            <select id="create-recipe" v-model="newRecipeVersionId" class="form-select">
-              <option value="">暂不关联（创建为待补录状态）</option>
-              <option v-for="recipe in eligibleRecipes" :key="recipe.id" :value="recipe.id">
-                {{ recipe.code }} - {{ recipe.name }} (修订 {{ recipe.revision }})
+            <div class="form-label-row">
+              <label for="create-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
+              <button
+                v-if="newMaterialCode"
+                type="button"
+                class="btn-text"
+                @click="onNewMaterialSelected('')"
+              >
+                {{ t('labels.clearMaterial') }}
+              </button>
+            </div>
+            <select
+              id="create-material"
+              v-model="newMaterialCode"
+              class="form-select"
+              @change="onNewMaterialSelected(newMaterialCode)"
+            >
+              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
+              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
+                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
               </option>
             </select>
           </div>
 
+          <!-- 选中物料详细卡片 -->
+          <div v-if="selectedNewMaterial" class="material-info-card">
+            <div class="material-info-grid">
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialCode') }}:</span>
+                <span class="info-value font-mono">{{ selectedNewMaterial.code }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialName') }}:</span>
+                <span class="info-value">{{ selectedNewMaterial.name }}</span>
+              </div>
+              <div v-if="selectedNewMaterial.spec" class="info-item">
+                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
+                <span class="info-value">{{ selectedNewMaterial.spec }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
+                <span class="info-value font-mono">{{ formatDimensions(selectedNewMaterial) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 长宽高尺寸微调 -->
+          <div class="form-group">
+            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
+            <div class="form-grid-3">
+              <div>
+                <input
+                  id="create-length"
+                  v-model.number="newLengthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="长 (mm)"
+                  @input="onNewDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="create-width"
+                  v-model.number="newWidthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="宽 (mm)"
+                  @input="onNewDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="create-height"
+                  v-model.number="newHeightMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="高 (mm)"
+                  @input="onNewDimensionsChange"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 动态自适应配方联动与选择 -->
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="create-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
+              <span
+                v-if="newRecipeCandidates.length === 1 && newRecipeVersionId && !createShowAllRecipes"
+                class="badge-auto-select"
+              >
+                ✓ {{ t('labels.autoSelectedTip') }}
+              </span>
+            </div>
+
+            <select
+              v-if="newRecipeCandidates.length > 0"
+              id="create-recipe"
+              v-model="newRecipeVersionId"
+              class="form-select"
+              @change="onNewRecipeChange(newRecipeVersionId)"
+            >
+              <option value="">{{ t('labels.selectRecipePlaceholder') }}</option>
+              <option v-for="cand in newRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
+                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
+                {{ cand.desc ? ` [${cand.desc}]` : '' }}
+              </option>
+            </select>
+
+            <div v-else class="empty-candidate-alert">
+              <span>
+                {{
+                  t('labels.noMatchingRecipeForDimensions', {
+                    dimensions: `${newLengthMm || '—'} × ${newWidthMm || '—'} × ${newHeightMm || '—'} mm`,
+                  })
+                }}
+              </span>
+              <button type="button" class="btn-link" @click="createShowAllRecipes = true">
+                {{ t('labels.showAllRecipes') }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 标称毛重 / 净重 -->
           <div class="form-grid-2">
             <div class="form-group">
               <label for="create-gross" class="form-label">{{ t('labels.grossWeight') }}</label>
@@ -715,14 +1268,135 @@ function message(cause: unknown, fallback: string): string {
             <span class="form-value font-mono">{{ editTarget?.barcode }}</span>
           </div>
 
+          <!-- 物料信息选择 -->
           <div class="form-group">
-            <label for="edit-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-            <select id="edit-recipe" v-model="editRecipeVersionId" class="form-select">
-              <option value="">保持原配方不变</option>
-              <option v-for="recipe in eligibleRecipes" :key="recipe.id" :value="recipe.id">
-                {{ recipe.code }} - {{ recipe.name }} (修订 {{ recipe.revision }})
+            <div class="form-label-row">
+              <label for="edit-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
+              <button
+                v-if="editMaterialCode"
+                type="button"
+                class="btn-text"
+                @click="onEditMaterialSelected('')"
+              >
+                {{ t('labels.clearMaterial') }}
+              </button>
+            </div>
+            <select
+              id="edit-material"
+              v-model="editMaterialCode"
+              class="form-select"
+              @change="onEditMaterialSelected(editMaterialCode)"
+            >
+              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
+              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
+                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
               </option>
             </select>
+          </div>
+
+          <!-- 选中物料详细卡片 -->
+          <div v-if="selectedEditMaterial" class="material-info-card">
+            <div class="material-info-grid">
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialCode') }}:</span>
+                <span class="info-value font-mono">{{ selectedEditMaterial.code }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialName') }}:</span>
+                <span class="info-value">{{ selectedEditMaterial.name }}</span>
+              </div>
+              <div v-if="selectedEditMaterial.spec" class="info-item">
+                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
+                <span class="info-value">{{ selectedEditMaterial.spec }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
+                <span class="info-value font-mono">{{ formatDimensions(selectedEditMaterial) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 长宽高尺寸微调 -->
+          <div class="form-group">
+            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
+            <div class="form-grid-3">
+              <div>
+                <input
+                  id="edit-length"
+                  v-model.number="editLengthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="长 (mm)"
+                  @input="onEditDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="edit-width"
+                  v-model.number="editWidthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="宽 (mm)"
+                  @input="onEditDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="edit-height"
+                  v-model.number="editHeightMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="高 (mm)"
+                  @input="onEditDimensionsChange"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 动态自适应配方联动与选择 -->
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="edit-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
+              <span
+                v-if="editRecipeCandidates.length === 1 && editRecipeVersionId && !editShowAllRecipes"
+                class="badge-auto-select"
+              >
+                ✓ {{ t('labels.autoSelectedTip') }}
+              </span>
+            </div>
+
+            <select
+              v-if="editRecipeCandidates.length > 0"
+              id="edit-recipe"
+              v-model="editRecipeVersionId"
+              class="form-select"
+              @change="onEditRecipeChange(editRecipeVersionId)"
+            >
+              <option value="">{{ t('labels.selectRecipePlaceholder') }}</option>
+              <option v-for="cand in editRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
+                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
+                {{ cand.desc ? ` [${cand.desc}]` : '' }}
+              </option>
+            </select>
+
+            <div v-else class="empty-candidate-alert">
+              <span>
+                {{
+                  t('labels.noMatchingRecipeForDimensions', {
+                    dimensions: `${editLengthMm || '—'} × ${editWidthMm || '—'} × ${editHeightMm || '—'} mm`,
+                  })
+                }}
+              </span>
+              <button type="button" class="btn-link" @click="editShowAllRecipes = true">
+                {{ t('labels.showAllRecipes') }}
+              </button>
+            </div>
           </div>
 
           <div class="form-grid-2">
@@ -843,14 +1517,134 @@ function message(cause: unknown, fallback: string): string {
             </span>
           </div>
 
+          <!-- 物料信息选择 -->
           <div class="form-group">
-            <label for="recipe-select" class="form-label">{{ t('labels.selectRecipe') }}</label>
-            <select id="recipe-select" v-model="selectedRecipeVersionId" class="form-select">
-              <option value="" disabled>{{ t('labels.selectRecipePlaceholder') }}</option>
-              <option v-for="recipe in eligibleRecipes" :key="recipe.id" :value="recipe.id">
-                {{ recipe.code }} - {{ recipe.name }} (修订 {{ recipe.revision }})
+            <div class="form-label-row">
+              <label for="bind-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
+              <button
+                v-if="bindMaterialCode"
+                type="button"
+                class="btn-text"
+                @click="onBindMaterialSelected('')"
+              >
+                {{ t('labels.clearMaterial') }}
+              </button>
+            </div>
+            <select
+              id="bind-material"
+              v-model="bindMaterialCode"
+              class="form-select"
+              @change="onBindMaterialSelected(bindMaterialCode)"
+            >
+              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
+              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
+                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
               </option>
             </select>
+          </div>
+
+          <!-- 选中物料详细卡片 -->
+          <div v-if="selectedBindMaterial" class="material-info-card">
+            <div class="material-info-grid">
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialCode') }}:</span>
+                <span class="info-value font-mono">{{ selectedBindMaterial.code }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.materialName') }}:</span>
+                <span class="info-value">{{ selectedBindMaterial.name }}</span>
+              </div>
+              <div v-if="selectedBindMaterial.spec" class="info-item">
+                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
+                <span class="info-value">{{ selectedBindMaterial.spec }}</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
+                <span class="info-value font-mono">{{ formatDimensions(selectedBindMaterial) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 长宽高尺寸微调 -->
+          <div class="form-group">
+            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
+            <div class="form-grid-3">
+              <div>
+                <input
+                  id="bind-length"
+                  v-model.number="bindLengthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="长 (mm)"
+                  @input="onBindDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="bind-width"
+                  v-model.number="bindWidthMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="宽 (mm)"
+                  @input="onBindDimensionsChange"
+                />
+              </div>
+              <div>
+                <input
+                  id="bind-height"
+                  v-model.number="bindHeightMm"
+                  type="number"
+                  step="1"
+                  min="1"
+                  class="form-input font-mono"
+                  placeholder="高 (mm)"
+                  @input="onBindDimensionsChange"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 动态自适应配方联动与选择 -->
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="bind-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
+              <span
+                v-if="bindRecipeCandidates.length === 1 && bindRecipeVersionId && !bindShowAllRecipes"
+                class="badge-auto-select"
+              >
+                ✓ {{ t('labels.autoSelectedTip') }}
+              </span>
+            </div>
+
+            <select
+              v-if="bindRecipeCandidates.length > 0"
+              id="bind-recipe"
+              v-model="bindRecipeVersionId"
+              class="form-select"
+            >
+              <option value="" disabled>{{ t('labels.selectRecipePlaceholder') }}</option>
+              <option v-for="cand in bindRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
+                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
+                {{ cand.desc ? ` [${cand.desc}]` : '' }}
+              </option>
+            </select>
+
+            <div v-else class="empty-candidate-alert">
+              <span>
+                {{
+                  t('labels.noMatchingRecipeForDimensions', {
+                    dimensions: `${bindLengthMm || '—'} × ${bindWidthMm || '—'} × ${bindHeightMm || '—'} mm`,
+                  })
+                }}
+              </span>
+              <button type="button" class="btn-link" @click="bindShowAllRecipes = true">
+                {{ t('labels.showAllRecipes') }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -862,7 +1656,7 @@ function message(cause: unknown, fallback: string): string {
             variant="primary"
             size="compact"
             :loading="submitting"
-            :disabled="!selectedRecipeVersionId || !bindGate.allowed"
+            :disabled="!bindRecipeVersionId || !bindGate.allowed"
             @click="submitBindMaterial"
           >
             {{ t('common.confirm') }}
@@ -891,19 +1685,18 @@ function message(cause: unknown, fallback: string): string {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  color: var(--dps-text, #1e293b);
+  color: var(--color-text-primary, #1e293b);
 }
 
 .subtitle {
   margin: 4px 0 0;
   font-size: 13px;
-  color: var(--dps-text-muted, #64748b);
+  color: var(--color-text-secondary, #64748b);
 }
 
 .page-actions {
   display: flex;
-  gap: 10px;
-  align-items: center;
+  gap: 8px;
 }
 
 .pending-warning-banner {
@@ -911,66 +1704,56 @@ function message(cause: unknown, fallback: string): string {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background-color: #fffbeb;
-  border: 1px solid #fef3c7;
-  border-left: 4px solid var(--dps-warn, #d97706);
-  border-radius: 4px;
-  color: #92400e;
+  background-color: var(--color-warning-subtle, #fefce8);
+  border: 1px solid var(--color-warning-border, #fef08a);
+  border-radius: 6px;
+  color: var(--color-warning-text, #854d0e);
 }
 
 .banner-icon {
   display: flex;
   align-items: center;
-  color: var(--dps-warn, #d97706);
-}
-
-.banner-content {
-  font-size: 14px;
-  line-height: 1.5;
+  color: var(--color-warning, #eab308);
 }
 
 .summary-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
 }
 
 .summary-card {
-  background: var(--dps-surface, #fff);
-  border: 1px solid var(--dps-border, #e2e8f0);
-  border-radius: 6px;
-  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 14px 18px;
+  background-color: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 6px;
 }
 
 .summary-card.card-warn {
-  border-color: var(--dps-warn, #d97706);
-  background: #fffdf5;
+  border-color: var(--color-warning, #eab308);
+  background-color: var(--color-warning-subtle, #fefce8);
 }
 
 .card-label {
   font-size: 12px;
-  font-weight: 500;
-  color: var(--dps-text-muted, #64748b);
+  color: var(--color-text-secondary, #64748b);
 }
 
 .card-value {
   font-size: 24px;
   font-weight: 700;
-  color: var(--dps-text, #0f172a);
-}
-
-.card-warn .card-value {
-  color: var(--dps-warn, #d97706);
+  color: var(--color-text-primary, #0f172a);
 }
 
 .mes-status {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .status-indicator {
@@ -980,53 +1763,35 @@ function message(cause: unknown, fallback: string): string {
 }
 
 .indicator-online {
-  background-color: var(--dps-success, #16a34a);
-  box-shadow: 0 0 0 2px rgb(22 163 74 / 20%);
+  background-color: var(--color-success, #22c55e);
+  box-shadow: 0 0 6px rgb(34 197 94 / 50%);
 }
 
 .indicator-offline {
-  background-color: var(--dps-text-muted, #94a3b8);
+  background-color: var(--color-danger, #ef4444);
+  box-shadow: 0 0 6px rgb(239 68 68 / 50%);
 }
 
-.status-text {
-  font-size: 13px;
-  color: var(--dps-text, #334155);
-}
-
-.inline-alert {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 4px;
-  font-size: 13px;
-}
-
-.error-alert {
-  background-color: #fef2f2;
-  color: var(--dps-danger, #dc2626);
-  border: 1px solid #fee2e2;
-}
-
-.success-alert {
-  background-color: #f0fdf4;
-  color: var(--dps-success, #16a34a);
-  border: 1px solid #dcfce7;
+.card {
+  background-color: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 6px;
 }
 
 .table-card {
   display: flex;
   flex-direction: column;
-  background: var(--dps-surface, #fff);
-  border: 1px solid var(--dps-border, #e2e8f0);
-  border-radius: 6px;
-  overflow: hidden;
+}
+
+.card__head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
 }
 
 .flex-between {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--dps-border, #e2e8f0);
   flex-wrap: wrap;
   gap: 12px;
 }
@@ -1034,22 +1799,22 @@ function message(cause: unknown, fallback: string): string {
 .head-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .head-title {
   font-size: 15px;
   font-weight: 600;
-  color: var(--dps-text, #0f172a);
+  color: var(--color-text-primary, #0f172a);
 }
 
 .badge-total {
-  font-size: 12px;
   padding: 2px 8px;
-  border-radius: 12px;
-  background: var(--dps-surface-alt, #f1f5f9);
-  color: var(--dps-text-muted, #64748b);
+  font-size: 12px;
   font-weight: 500;
+  border-radius: 12px;
+  background-color: var(--color-muted-bg, #f1f5f9);
+  color: var(--color-text-secondary, #475569);
 }
 
 .filter-toolbar {
@@ -1059,22 +1824,26 @@ function message(cause: unknown, fallback: string): string {
   flex-wrap: wrap;
 }
 
+.search-box {
+  width: 220px;
+}
+
 .search-input {
-  width: 240px;
+  width: 100%;
   height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--dps-border, #cbd5e1);
-  border-radius: 4px;
+  padding: 6px 12px;
   font-size: 13px;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 4px;
 }
 
 .filter-select {
   height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--dps-border, #cbd5e1);
-  border-radius: 4px;
+  padding: 6px 10px;
   font-size: 13px;
-  background-color: #fff;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 4px;
+  background-color: var(--color-surface, #fff);
 }
 
 .table-container {
@@ -1084,52 +1853,42 @@ function message(cause: unknown, fallback: string): string {
 .labels-table {
   width: 100%;
   border-collapse: collapse;
-  text-align: left;
   font-size: 13px;
+  text-align: left;
 }
 
 .labels-table th {
-  background: var(--dps-surface-alt, #f8fafc);
-  color: var(--dps-text-muted, #64748b);
+  padding: 10px 12px;
   font-weight: 600;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--dps-border, #e2e8f0);
+  color: var(--color-text-secondary, #475569);
+  background-color: var(--color-table-header, #f8fafc);
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
   white-space: nowrap;
 }
 
 .labels-table td {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--dps-border, #e2e8f0);
-  color: var(--dps-text, #1e293b);
-  vertical-align: middle;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border, #f1f5f9);
+  color: var(--color-text-primary, #1e293b);
+  white-space: nowrap;
 }
 
 .row-pending {
-  background-color: #fffdf5;
-}
-
-.row-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background-color: rgb(254 249 195 / 25%);
 }
 
 .barcode-cell {
   font-weight: 600;
-  color: var(--dps-primary, #0284c7);
 }
 
 .time-cell {
+  color: var(--color-text-secondary, #64748b);
   font-size: 12px;
-  color: var(--dps-text-muted, #64748b);
 }
 
 .weight-cell {
-  font-weight: 500;
+  text-align: right;
+  padding-right: 18px;
 }
 
 .route-badge {
@@ -1137,108 +1896,140 @@ function message(cause: unknown, fallback: string): string {
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 12px;
-  font-weight: 500;
-}
-
-.route-manual {
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: var(--color-muted-bg, #f1f5f9);
+  color: var(--color-text-secondary, #475569);
 }
 
 .route-upper {
-  background-color: #e0f2fe;
-  color: #0369a1;
+  background-color: rgb(219 234 254 / 70%);
+  color: #1d4ed8;
 }
 
 .route-lower {
-  background-color: #f3e8ff;
-  color: #7e22ce;
+  background-color: rgb(224 231 255 / 70%);
+  color: #4338ca;
+}
+
+.route-manual {
+  background-color: rgb(254 240 138 / 50%);
+  color: #854d0e;
 }
 
 .actions-col {
   text-align: right;
-  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .empty-state {
   text-align: center;
-  padding: 36px !important;
-  color: var(--dps-text-muted, #94a3b8);
-  font-style: italic;
+  padding: 32px 16px;
+  color: var(--color-text-secondary, #94a3b8);
+}
+
+.font-mono {
+  font-family: var(--font-mono, monospace);
 }
 
 .text-muted {
-  color: var(--dps-text-muted, #94a3b8);
+  color: var(--color-text-muted, #94a3b8);
 }
 
-/* 模态弹窗 */
+.inline-alert {
+  padding: 10px 14px;
+  border-radius: 4px;
+  font-size: 13px;
+  margin: 0;
+}
+
+.error-alert {
+  background-color: rgb(254 242 242 / 80%);
+  border: 1px solid rgb(254 202 202);
+  color: #b91c1c;
+}
+
+.success-alert {
+  background-color: rgb(240 253 244 / 80%);
+  border: 1px solid rgb(187 247 208);
+  color: #15803d;
+}
+
+/* 模态弹窗样式 */
 .modal-backdrop {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background-color: rgb(15 23 42 / 50%);
+  inset: 0;
+  background-color: rgb(0 0 0 / 45%);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
+  backdrop-filter: blur(2px);
 }
 
 .modal-card {
-  background: #fff;
+  width: 100%;
+  max-width: 520px;
+  background-color: var(--color-surface, #fff);
   border-radius: 8px;
-  width: 90%;
-  max-width: 480px;
-  box-shadow:
-    0 20px 25px -5px rgb(0 0 0 / 10%),
-    0 10px 10px -5px rgb(0 0 0 / 4%);
+  box-shadow: 0 10px 25px rgb(0 0 0 / 15%);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--dps-border, #e2e8f0);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
 }
 
 .modal-header h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--dps-text, #0f172a);
+  color: var(--color-text-primary, #0f172a);
 }
 
-.modal-header .danger-title {
-  color: var(--dps-danger, #dc2626);
+.danger-title {
+  color: #dc2626 !important;
 }
 
 .modal-close {
-  background: transparent;
+  background: none;
   border: none;
   font-size: 20px;
+  line-height: 1;
+  color: var(--color-text-secondary, #94a3b8);
   cursor: pointer;
-  color: var(--dps-text-muted, #64748b);
+  padding: 4px;
+}
+
+.modal-close:hover {
+  color: var(--color-text-primary, #0f172a);
 }
 
 .modal-body {
-  padding: 18px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  max-height: 75vh;
+  overflow-y: auto;
 }
 
 .modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--dps-border, #e2e8f0);
-  background: var(--dps-surface-alt, #f8fafc);
+  padding: 12px 20px;
+  border-top: 1px solid var(--color-border, #e2e8f0);
+  background-color: var(--color-surface-subtle, #f8fafc);
 }
 
 .form-group {
@@ -1247,45 +2038,146 @@ function message(cause: unknown, fallback: string): string {
   gap: 6px;
 }
 
+.form-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary, #334155);
+}
+
+.form-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.badge-auto-select {
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background-color: #f0fdf4;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #bbf7d0;
+}
+
+.empty-candidate-alert {
+  padding: 8px 12px;
+  background-color: #fefce8;
+  border: 1px solid #fef08a;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #854d0e;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.btn-link:hover {
+  color: #1d4ed8;
+}
+
+.btn-text {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary, #64748b);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.btn-text:hover {
+  color: #dc2626;
+}
+
+.material-info-card {
+  padding: 10px 12px;
+  background-color: var(--color-surface-subtle, #f8fafc);
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 4px;
+}
+
+.material-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.info-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.info-label {
+  color: var(--color-text-secondary, #64748b);
+  white-space: nowrap;
+}
+
+.info-value {
+  color: var(--color-text-primary, #0f172a);
+  font-weight: 500;
+}
+
+.form-input,
+.form-select {
+  width: 100%;
+  height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 4px;
+  background-color: var(--color-surface, #fff);
+  box-sizing: border-box;
+}
+
+.form-input:focus,
+.form-select:focus {
+  outline: none;
+  border-color: var(--color-primary, #2563eb);
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 15%);
+}
+
 .form-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 
-.form-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dps-text, #334155);
-}
-
-.form-input,
-.form-select {
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--dps-border, #cbd5e1);
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--dps-text, #0f172a);
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
 }
 
 .form-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  font-size: 13px;
   padding: 6px 0;
-  border-bottom: 1px dashed var(--dps-border, #e2e8f0);
+  border-bottom: 1px dashed var(--color-border, #e2e8f0);
 }
 
 .form-value {
-  font-size: 13px;
   font-weight: 600;
+  color: var(--color-text-primary, #0f172a);
 }
 
 .remove-confirm-text {
   margin: 0;
   font-size: 14px;
-  color: var(--dps-text, #334155);
+  color: var(--color-text-primary, #334155);
   line-height: 1.5;
 }
 </style>

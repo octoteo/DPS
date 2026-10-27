@@ -416,7 +416,7 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     expect(optionTexts.some((t) => t.includes('RCP-DRAFT'))).toBe(false)
 
     // 4. 切换选中的配方为 recipeB 并点击确认提交
-    const select = modal.find('select')
+    const select = modal.find('#bind-recipe')
     await select.setValue('rec-v-002')
     await flushPromises()
 
@@ -806,12 +806,16 @@ function mockRecipeSummary(overrides: Partial<RecipeSummary> = {}): RecipeSummar
 function createMockServices(overrides: {
   inFlightLabels?: unknown
   recipes?: unknown
+  materials?: unknown
   commands?: unknown
 }): AppServices {
   return {
     query: {
       inFlightLabels: overrides.inFlightLabels ?? vi.fn(),
-      recipes: overrides.recipes ?? vi.fn(),
+      recipes:
+        overrides.recipes ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+      materials:
+        overrides.materials ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
     },
     auth: {
       refreshAntiforgery: vi.fn().mockResolvedValue(undefined),
