@@ -80,6 +80,12 @@ const bindHeightMm = ref<number | null>(null)
 const bindRecipeVersionId = ref('')
 const bindShowAllRecipes = ref(false)
 
+// 模态弹窗内部专用错误提示
+const createError = ref<string | null>(null)
+const editError = ref<string | null>(null)
+const bindError = ref<string | null>(null)
+const removeError = ref<string | null>(null)
+
 // 门禁权限
 const bindGate = useCommandGate('Label.BindMaterial')
 const createGate = useCommandGate('Label.Create')
@@ -115,8 +121,10 @@ function resolveAdaptiveRecipes(
   showAll = false,
   toleranceMm = 5.0,
 ): RecipeMatchCandidate[] {
-  // 1. 若强制显示全部可用配方或未选择物料，返回全部可用配方
-  if (showAll || !materialCode) {
+  if (!eligibleRecipes.value.length) return []
+
+  // 若未指定物料且未指定尺寸，或显式请求 showAll，返回全部可用配方
+  if (showAll || (!materialCode && !targetL && !targetW && !targetH)) {
     return eligibleRecipes.value.map((recipe) => ({
       recipe,
       isMatch: true,
@@ -127,32 +135,32 @@ function resolveAdaptiveRecipes(
     }))
   }
 
-  // 2. 匹配该物料产成品编码的配方
-  const materialMatchingRecipes = eligibleRecipes.value.filter((r) => r.finishedMaterialCode === materialCode)
-  const targetRecipes = materialMatchingRecipes.length > 0 ? materialMatchingRecipes : eligibleRecipes.value
-  const isDedicatedMaterial = materialMatchingRecipes.length > 0
-
   const hasDimensions = !!(targetL && targetW && targetH && targetL > 0 && targetW > 0 && targetH > 0)
-
-  if (!hasDimensions) {
-    return targetRecipes.map((recipe) => ({
-      recipe,
-      isMatch: true,
-      matchType: isDedicatedMaterial ? 'code_only' : 'none',
-      score: isDedicatedMaterial ? 0.8 : 0.5,
-      deviationMm: 0,
-      desc: isDedicatedMaterial ? t('labels.matchCodeOnly') : '',
-    }))
-  }
-
   const candidates: RecipeMatchCandidate[] = []
 
-  for (const recipe of targetRecipes) {
-    // 优先从 materialsMap 中找 packagingMaterialCode 对应的包装箱物料尺寸，兜底产成品物料尺寸
+  for (const recipe of eligibleRecipes.value) {
+    // 双向比对：产成品物料编码 或 外包装箱物料编码
+    const isMaterialMatch = !!(
+      materialCode &&
+      (recipe.finishedMaterialCode === materialCode || recipe.packagingMaterialCode === materialCode)
+    )
+
+    if (!hasDimensions) {
+      candidates.push({
+        recipe,
+        isMatch: isMaterialMatch,
+        matchType: isMaterialMatch ? 'code_only' : 'none',
+        score: isMaterialMatch ? 0.85 : 0.4,
+        deviationMm: 0,
+        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
+      })
+      continue
+    }
+
+    // 参考包装尺寸（优先包装物料，兜底产成品物料）
     const pkgMat = materialsMap.value.get(recipe.packagingMaterialCode)
     const finMat = materialsMap.value.get(recipe.finishedMaterialCode)
     const refMat = pkgMat || finMat
-
     const rL = refMat?.lengthMm ?? refMat?.dimensionsMm?.length ?? null
     const rW = refMat?.widthMm ?? refMat?.dimensionsMm?.width ?? null
     const rH = refMat?.heightMm ?? refMat?.dimensionsMm?.height ?? null
@@ -160,58 +168,44 @@ function resolveAdaptiveRecipes(
     if (rL == null || rW == null || rH == null) {
       candidates.push({
         recipe,
-        isMatch: true,
-        matchType: 'code_only',
-        score: 0.8,
+        isMatch: isMaterialMatch,
+        matchType: isMaterialMatch ? 'code_only' : 'none',
+        score: isMaterialMatch ? 0.8 : 0.4,
         deviationMm: 0,
-        desc: t('labels.matchCodeOnly'),
+        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
       })
       continue
     }
 
-    // 几何判定 (高度刚性，长宽允许水平 90° 旋转等价)
+    // 几何尺寸容差与水平 90° 旋转等价判定
     const diffH = Math.abs(rH - targetH)
-    if (diffH > toleranceMm) {
-      continue
-    }
-
     const diffLDirect = Math.abs(rL - targetL)
     const diffWDirect = Math.abs(rW - targetW)
-    const directMatch = diffLDirect <= toleranceMm && diffWDirect <= toleranceMm
+    const directMatch = diffH <= toleranceMm && diffLDirect <= toleranceMm && diffWDirect <= toleranceMm
 
     const diffLRotated = Math.abs(rL - targetW)
     const diffWRotated = Math.abs(rW - targetL)
-    const rotatedMatch = diffLRotated <= toleranceMm && diffWRotated <= toleranceMm
+    const rotatedMatch = diffH <= toleranceMm && diffLRotated <= toleranceMm && diffWRotated <= toleranceMm
 
-    if (directMatch && rotatedMatch) {
-      const dev = Math.min(diffLDirect + diffWDirect + diffH, diffLRotated + diffWRotated + diffH)
+    if (directMatch || rotatedMatch) {
+      const dev = directMatch ? diffLDirect + diffWDirect + diffH : diffLRotated + diffWRotated + diffH
+      const baseScore = isMaterialMatch ? 1.0 : 0.75
       candidates.push({
         recipe,
         isMatch: true,
-        matchType: 'exact',
-        score: Math.max(0, 1 - dev / (3 * toleranceMm)),
+        matchType: directMatch ? 'exact' : 'rotated',
+        score: Math.max(0.6, baseScore - dev / (3 * toleranceMm)),
         deviationMm: dev,
-        desc: t('labels.matchExact'),
+        desc: directMatch ? t('labels.matchExact') : t('labels.matchRotated'),
       })
-    } else if (directMatch) {
-      const dev = diffLDirect + diffWDirect + diffH
+    } else {
       candidates.push({
         recipe,
-        isMatch: true,
-        matchType: 'exact',
-        score: Math.max(0, 1 - dev / (3 * toleranceMm)),
-        deviationMm: dev,
-        desc: t('labels.matchExact'),
-      })
-    } else if (rotatedMatch) {
-      const dev = diffLRotated + diffWRotated + diffH
-      candidates.push({
-        recipe,
-        isMatch: true,
-        matchType: 'rotated',
-        score: Math.max(0, 0.95 - dev / (3 * toleranceMm)),
-        deviationMm: dev,
-        desc: t('labels.matchRotated'),
+        isMatch: isMaterialMatch,
+        matchType: isMaterialMatch ? 'code_only' : 'none',
+        score: isMaterialMatch ? 0.65 : 0.35,
+        deviationMm: 999,
+        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
       })
     }
   }
@@ -222,6 +216,11 @@ function resolveAdaptiveRecipes(
     return b.recipe.revision - a.recipe.revision
   })
 }
+
+// 是否具备高置信度精确推荐配方
+const hasNewRecipeExactMatch = computed(() => (newRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
+const hasEditRecipeExactMatch = computed(() => (editRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
+const hasBindRecipeExactMatch = computed(() => (bindRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
 
 // 动态计算创建弹窗的配方候选列表
 const newRecipeCandidates = computed(() =>
@@ -560,11 +559,12 @@ function openCreateModal(): void {
   newLengthMm.value = null
   newWidthMm.value = null
   newHeightMm.value = null
-  newRecipeVersionId.value = ''
+  newRecipeVersionId.value = eligibleRecipes.value[0]?.id ?? ''
   newGrossWeightKg.value = null
   newNetWeightKg.value = null
   newMeasuredWeightKg.value = null
   createShowAllRecipes.value = false
+  createError.value = null
   createModalOpen.value = true
   actionMessage.value = null
   error.value = null
@@ -572,16 +572,22 @@ function openCreateModal(): void {
 
 function closeCreateModal(): void {
   createModalOpen.value = false
+  createError.value = null
 }
 
 async function submitCreateLabel(): Promise<void> {
   const barcode = newBarcode.value.trim()
-  if (!barcode) return
+  if (!barcode) {
+    createError.value = '必须输入条码 / 序列号。'
+    return
+  }
   submitting.value = true
+  createError.value = null
   error.value = null
   actionMessage.value = null
 
   try {
+    await services.auth.refreshAntiforgery()
     await services.commands.submit('Label.Create', {
       commandId: crypto.randomUUID(),
       clientTimestamp: new Date().toISOString(),
@@ -597,7 +603,9 @@ async function submitCreateLabel(): Promise<void> {
     closeCreateModal()
     await loadLabels()
   } catch (cause) {
-    error.value = message(cause, t('labels.createFailed'))
+    const errText = message(cause, t('labels.createFailed'))
+    createError.value = errText
+    error.value = errText
   } finally {
     submitting.value = false
   }
@@ -607,6 +615,7 @@ async function submitCreateLabel(): Promise<void> {
 function openEditModal(item: InFlightLabelSummary): void {
   editTarget.value = item
   editShowAllRecipes.value = false
+  editError.value = null
 
   // 初始化物料与尺寸
   const matCode = item.materialCode || ''
@@ -624,7 +633,7 @@ function openEditModal(item: InFlightLabelSummary): void {
 
   // 查找匹配的配方ID
   const matched = publishedRecipes.value.find((r) => r.code === item.recipeCode)
-  editRecipeVersionId.value = matched?.id ?? ''
+  editRecipeVersionId.value = matched?.id ?? eligibleRecipes.value[0]?.id ?? ''
   editGrossWeightKg.value = item.grossWeightKg
   editNetWeightKg.value = item.netWeightKg
   editMeasuredWeightKg.value = item.weightKg ?? item.measuredWeightKg ?? null
@@ -636,15 +645,18 @@ function openEditModal(item: InFlightLabelSummary): void {
 function closeEditModal(): void {
   editModalOpen.value = false
   editTarget.value = null
+  editError.value = null
 }
 
 async function submitUpdateLabel(): Promise<void> {
   if (!editTarget.value) return
   submitting.value = true
+  editError.value = null
   error.value = null
   actionMessage.value = null
 
   try {
+    await services.auth.refreshAntiforgery()
     await services.commands.submit('Label.Update', {
       commandId: crypto.randomUUID(),
       clientTimestamp: new Date().toISOString(),
@@ -660,7 +672,9 @@ async function submitUpdateLabel(): Promise<void> {
     closeEditModal()
     await loadLabels()
   } catch (cause) {
-    error.value = message(cause, t('labels.updateFailed'))
+    const errText = message(cause, t('labels.updateFailed'))
+    editError.value = errText
+    error.value = errText
   } finally {
     submitting.value = false
   }
@@ -670,6 +684,7 @@ async function submitUpdateLabel(): Promise<void> {
 function openRemoveModal(item: InFlightLabelSummary): void {
   removeTarget.value = item
   removeReason.value = ''
+  removeError.value = null
   removeModalOpen.value = true
   actionMessage.value = null
   error.value = null
@@ -678,15 +693,18 @@ function openRemoveModal(item: InFlightLabelSummary): void {
 function closeRemoveModal(): void {
   removeModalOpen.value = false
   removeTarget.value = null
+  removeError.value = null
 }
 
 async function submitRemoveLabel(): Promise<void> {
   if (!removeTarget.value) return
   submitting.value = true
+  removeError.value = null
   error.value = null
   actionMessage.value = null
 
   try {
+    await services.auth.refreshAntiforgery()
     await services.commands.submit('Label.Remove', {
       commandId: crypto.randomUUID(),
       clientTimestamp: new Date().toISOString(),
@@ -699,7 +717,9 @@ async function submitRemoveLabel(): Promise<void> {
     closeRemoveModal()
     await loadLabels()
   } catch (cause) {
-    error.value = message(cause, t('labels.removeFailed'))
+    const errText = message(cause, t('labels.removeFailed'))
+    removeError.value = errText
+    error.value = errText
   } finally {
     submitting.value = false
   }
@@ -709,6 +729,7 @@ async function submitRemoveLabel(): Promise<void> {
 function openBindModal(item: InFlightLabelSummary): void {
   bindTarget.value = item
   bindShowAllRecipes.value = false
+  bindError.value = null
   const matCode = item.materialCode || ''
   bindMaterialCode.value = matCode
   const mat = materialsMap.value.get(matCode)
@@ -733,15 +754,18 @@ function closeBindModal(): void {
   bindModalOpen.value = false
   bindTarget.value = null
   bindRecipeVersionId.value = ''
+  bindError.value = null
 }
 
 async function submitBindMaterial(): Promise<void> {
   if (!bindTarget.value || !bindRecipeVersionId.value) return
   submitting.value = true
+  bindError.value = null
   error.value = null
   actionMessage.value = null
 
   try {
+    await services.auth.refreshAntiforgery()
     await services.commands.submit('Label.BindMaterial', {
       commandId: crypto.randomUUID(),
       clientTimestamp: new Date().toISOString(),
@@ -754,7 +778,9 @@ async function submitBindMaterial(): Promise<void> {
     closeBindModal()
     await loadLabels()
   } catch (cause) {
-    error.value = message(cause, t('labels.bindFailed'))
+    const errText = message(cause, t('labels.bindFailed'))
+    bindError.value = errText
+    error.value = errText
   } finally {
     submitting.value = false
   }
@@ -1065,6 +1091,7 @@ function message(cause: unknown, fallback: string): string {
         </header>
 
         <div class="modal-body">
+          <p v-if="createError" class="inline-alert error-alert" role="alert">{{ createError }}</p>
           <!-- 条码录入 -->
           <div class="form-group">
             <label for="create-barcode" class="form-label">{{ t('labels.barcode') }} *</label>
@@ -1168,20 +1195,20 @@ function message(cause: unknown, fallback: string): string {
             </div>
           </div>
 
-          <!-- 动态自适应配方联动与选择 -->
+          <!-- 码垛配方 -->
           <div class="form-group">
             <div class="form-label-row">
               <label for="create-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span
-                v-if="newRecipeCandidates.length === 1 && newRecipeVersionId && !createShowAllRecipes"
-                class="badge-auto-select"
-              >
+              <span v-if="hasNewRecipeExactMatch" class="badge-auto-select">
                 ✓ {{ t('labels.autoSelectedTip') }}
               </span>
             </div>
 
+            <div v-if="newMaterialCode && !hasNewRecipeExactMatch" class="empty-candidate-alert">
+              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
+            </div>
+
             <select
-              v-if="newRecipeCandidates.length > 0"
               id="create-recipe"
               v-model="newRecipeVersionId"
               class="form-select"
@@ -1193,19 +1220,6 @@ function message(cause: unknown, fallback: string): string {
                 {{ cand.desc ? ` [${cand.desc}]` : '' }}
               </option>
             </select>
-
-            <div v-else class="empty-candidate-alert">
-              <span>
-                {{
-                  t('labels.noMatchingRecipeForDimensions', {
-                    dimensions: `${newLengthMm || '—'} × ${newWidthMm || '—'} × ${newHeightMm || '—'} mm`,
-                  })
-                }}
-              </span>
-              <button type="button" class="btn-link" @click="createShowAllRecipes = true">
-                {{ t('labels.showAllRecipes') }}
-              </button>
-            </div>
           </div>
 
           <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
@@ -1281,6 +1295,7 @@ function message(cause: unknown, fallback: string): string {
         </header>
 
         <div class="modal-body">
+          <p v-if="editError" class="inline-alert error-alert" role="alert">{{ editError }}</p>
           <div class="form-row">
             <span class="form-label">{{ t('labels.barcode') }}</span>
             <span class="form-value font-mono">{{ editTarget?.barcode }}</span>
@@ -1377,20 +1392,20 @@ function message(cause: unknown, fallback: string): string {
             </div>
           </div>
 
-          <!-- 动态自适应配方联动与选择 -->
+          <!-- 码垛配方 -->
           <div class="form-group">
             <div class="form-label-row">
               <label for="edit-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span
-                v-if="editRecipeCandidates.length === 1 && editRecipeVersionId && !editShowAllRecipes"
-                class="badge-auto-select"
-              >
+              <span v-if="hasEditRecipeExactMatch" class="badge-auto-select">
                 ✓ {{ t('labels.autoSelectedTip') }}
               </span>
             </div>
 
+            <div v-if="editMaterialCode && !hasEditRecipeExactMatch" class="empty-candidate-alert">
+              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
+            </div>
+
             <select
-              v-if="editRecipeCandidates.length > 0"
               id="edit-recipe"
               v-model="editRecipeVersionId"
               class="form-select"
@@ -1402,19 +1417,6 @@ function message(cause: unknown, fallback: string): string {
                 {{ cand.desc ? ` [${cand.desc}]` : '' }}
               </option>
             </select>
-
-            <div v-else class="empty-candidate-alert">
-              <span>
-                {{
-                  t('labels.noMatchingRecipeForDimensions', {
-                    dimensions: `${editLengthMm || '—'} × ${editWidthMm || '—'} × ${editHeightMm || '—'} mm`,
-                  })
-                }}
-              </span>
-              <button type="button" class="btn-link" @click="editShowAllRecipes = true">
-                {{ t('labels.showAllRecipes') }}
-              </button>
-            </div>
           </div>
 
           <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
@@ -1487,6 +1489,7 @@ function message(cause: unknown, fallback: string): string {
         </header>
 
         <div class="modal-body">
+          <p v-if="removeError" class="inline-alert error-alert" role="alert">{{ removeError }}</p>
           <p class="remove-confirm-text">
             {{ t('labels.removeConfirmText', { barcode: removeTarget?.barcode }) }}
           </p>
@@ -1535,6 +1538,7 @@ function message(cause: unknown, fallback: string): string {
         </header>
 
         <div class="modal-body">
+          <p v-if="bindError" class="inline-alert error-alert" role="alert">{{ bindError }}</p>
           <div class="form-row">
             <span class="form-label">{{ t('labels.barcode') }}</span>
             <span class="form-value font-mono">{{ bindTarget?.barcode }}</span>
@@ -1638,43 +1642,26 @@ function message(cause: unknown, fallback: string): string {
             </div>
           </div>
 
-          <!-- 动态自适应配方联动与选择 -->
+          <!-- 码垛配方 -->
           <div class="form-group">
             <div class="form-label-row">
               <label for="bind-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span
-                v-if="bindRecipeCandidates.length === 1 && bindRecipeVersionId && !bindShowAllRecipes"
-                class="badge-auto-select"
-              >
+              <span v-if="hasBindRecipeExactMatch" class="badge-auto-select">
                 ✓ {{ t('labels.autoSelectedTip') }}
               </span>
             </div>
 
-            <select
-              v-if="bindRecipeCandidates.length > 0"
-              id="bind-recipe"
-              v-model="bindRecipeVersionId"
-              class="form-select"
-            >
+            <div v-if="bindMaterialCode && !hasBindRecipeExactMatch" class="empty-candidate-alert">
+              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
+            </div>
+
+            <select id="bind-recipe" v-model="bindRecipeVersionId" class="form-select">
               <option value="" disabled>{{ t('labels.selectRecipePlaceholder') }}</option>
               <option v-for="cand in bindRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
                 {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
                 {{ cand.desc ? ` [${cand.desc}]` : '' }}
               </option>
             </select>
-
-            <div v-else class="empty-candidate-alert">
-              <span>
-                {{
-                  t('labels.noMatchingRecipeForDimensions', {
-                    dimensions: `${bindLengthMm || '—'} × ${bindWidthMm || '—'} × ${bindHeightMm || '—'} mm`,
-                  })
-                }}
-              </span>
-              <button type="button" class="btn-link" @click="bindShowAllRecipes = true">
-                {{ t('labels.showAllRecipes') }}
-              </button>
-            </div>
           </div>
         </div>
 

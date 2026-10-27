@@ -404,7 +404,7 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     // 2. 验证模态对话框正确弹出
     const modal = wrapper.find('[role="dialog"]')
     expect(modal.exists()).toBe(true)
-    expect(modal.text()).toContain('补录物料配方')
+    expect(modal.text()).toContain('关联物料')
     expect(modal.text()).toContain('BOX-BIND-001')
     expect(modal.text()).toContain('10.50 kg')
 
