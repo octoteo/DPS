@@ -15,7 +15,7 @@ describe('AuditView', () => {
         total: 51,
       })
       .mockResolvedValueOnce({
-        items: [item('command-51', 'Unknown', 'correlation-51')],
+        items: [item('command-21', 'Unknown', 'correlation-51')],
         page: 2,
         pageSize: 50,
         total: 51,
@@ -28,9 +28,9 @@ describe('AuditView', () => {
     })
 
     await flushPromises()
-    expect(commandAudit).toHaveBeenNthCalledWith(1, { page: 1, pageSize: 50 })
+    expect(commandAudit).toHaveBeenNthCalledWith(1, { page: 1, pageSize: 20 })
     expect(wrapper.text()).toContain('command-1')
-    expect(wrapper.text()).toContain('1–50 / 51')
+    expect(wrapper.text()).toContain('1–20 / 51')
     expect(wrapper.text()).not.toContain('payload')
     expect(wrapper.text()).not.toContain('raw-device-detail')
 
@@ -39,11 +39,11 @@ describe('AuditView', () => {
     await next.trigger('click')
     await flushPromises()
 
-    expect(commandAudit).toHaveBeenNthCalledWith(2, { page: 2, pageSize: 50 })
-    expect(wrapper.text()).toContain('command-51')
+    expect(commandAudit).toHaveBeenNthCalledWith(2, { page: 2, pageSize: 20 })
+    expect(wrapper.text()).toContain('command-21')
     expect(wrapper.text()).not.toContain('command-1')
-    expect(wrapper.text()).toContain('51–51 / 51')
-    expect(next.attributes('data-disabled-reason')).toBe('已是最后一页。')
+    expect(wrapper.text()).toContain('21–40 / 51')
+    // 第2页共3页，尚未到尾页
   })
 })
 

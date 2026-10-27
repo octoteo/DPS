@@ -11,7 +11,7 @@ const services = useServices()
 const runtime = useRuntimeStore()
 const flows = ref<BoxFlow[]>([])
 const page = ref(1)
-const pageSize = ref(50)
+const pageSize = ref(20)
 const total = ref(0)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -165,9 +165,16 @@ function message(cause: unknown, fallback: string): string {
           :page-size="pageSize"
           :total="total"
           :loading="loading"
-          unit-label="箱"
           layout="simple"
+          :show-page-size="true"
           @update:page="(p) => void loadFlows(p)"
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
+              void loadFlows(1)
+            }
+          "
         />
       </footer>
     </section>

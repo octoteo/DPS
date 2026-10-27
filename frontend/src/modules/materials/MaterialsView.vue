@@ -485,7 +485,6 @@ function message(cause: unknown, fallback: string): string {
           :page-size="pageSize"
           :total="total"
           :loading="loading"
-          unit-label="条"
           @update:page="
             (p) => {
               page = p

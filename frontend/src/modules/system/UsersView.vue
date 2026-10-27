@@ -411,10 +411,16 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :page-size="userPageSize"
           :total="users?.items?.length ?? 0"
           :loading="loading"
-          unit-label="人"
           size="compact"
           layout="simple"
+          :show-page-size="true"
           @update:page="(p) => (userPage = p)"
+          @update:page-size="
+            (s) => {
+              userPageSize = s
+              userPage = 1
+            }
+          "
         />
       </footer>
     </section>

@@ -546,7 +546,6 @@ function handleExport() {
           :page-size="historyPageSize"
           :total="historyAlarms.length"
           :loading="historyLoading"
-          unit-label="条"
           layout="full"
           @update:page="(p) => (historyPage = p)"
           @update:page-size="

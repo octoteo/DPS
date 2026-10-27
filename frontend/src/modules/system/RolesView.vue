@@ -26,7 +26,7 @@ const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.v
 const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
 const rolePage = ref(1)
-const rolePageSize = ref(10)
+const rolePageSize = ref(20)
 const pagedRoles = computed(() => {
   const items = roles.value?.items ?? []
   const start = (rolePage.value - 1) * rolePageSize.value
@@ -335,9 +335,15 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :page-size="rolePageSize"
           :total="roles?.items.length ?? 0"
           :loading="loading"
-          unit-label="角色"
           layout="simple"
+          :show-page-size="true"
           @update:page="(p) => (rolePage = p)"
+          @update:page-size="
+            (s) => {
+              rolePageSize = s
+              rolePage = 1
+            }
+          "
         />
       </footer>
     </section>

@@ -133,7 +133,7 @@ const selectedType = computed<DictTypeResponse | null>(() => {
 })
 
 const dataPage = ref(1)
-const dataPageSize = ref(10)
+const dataPageSize = ref(20)
 const pagedItems = computed(() => {
   const start = (dataPage.value - 1) * dataPageSize.value
   return filteredItems.value.slice(start, start + dataPageSize.value)
@@ -819,10 +819,16 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
               :page="dataPage"
               :page-size="dataPageSize"
               :total="filteredItems.length"
-              unit-label="项"
               size="dense"
               layout="simple"
+              :show-page-size="true"
               @update:page="(p) => (dataPage = p)"
+              @update:page-size="
+                (s) => {
+                  dataPageSize = s
+                  dataPage = 1
+                }
+              "
             />
           </footer>
         </template>

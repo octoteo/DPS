@@ -1123,7 +1123,6 @@ function message(cause: unknown, fallback: string): string {
           :page-size="labelPageSize"
           :total="displayItems.length"
           :loading="loading"
-          unit-label="箱"
           layout="full"
           @update:page="(p) => (labelPage = p)"
           @update:page-size="

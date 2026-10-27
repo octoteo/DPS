@@ -131,7 +131,7 @@ export interface UsePaginationReturn {
  */
 export function usePagination(options: UsePaginationOptions = {}): UsePaginationReturn {
   const page = ref(Math.max(1, options.initialPage ?? 1))
-  const pageSize = ref(Math.max(1, options.initialPageSize ?? 50))
+  const pageSize = ref(Math.max(1, options.initialPageSize ?? 20))
   const total = ref(0)
 
   const totalPages = computed(() => calculateTotalPages(total.value, pageSize.value))

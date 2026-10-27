@@ -15,14 +15,14 @@ const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.v
 
 const rows = ref<CommandAuditItem[]>([])
 const page = ref(1)
-const pageSize = 50
+const pageSize = ref(20)
 const total = ref(0)
 const loading = ref(false)
 const error = ref<string | null>(null)
 let requestGeneration = 0
 
-const firstItem = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
-const lastItem = computed(() => Math.min(page.value * pageSize, total.value))
+const firstItem = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize.value + 1))
+const lastItem = computed(() => Math.min(page.value * pageSize.value, total.value))
 const columns = computed<{ key: Extract<keyof CommandAuditItem, string>; label: string }[]>(() => [
   { key: 'updatedAt', label: t('audit.updatedAt') },
   { key: 'commandType', label: t('audit.command') },
@@ -42,7 +42,7 @@ async function loadPage(targetPage: number): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const result = await services.query.commandAudit({ page: targetPage, pageSize })
+    const result = await services.query.commandAudit({ page: targetPage, pageSize: pageSize.value })
     if (generation !== requestGeneration) return
     rows.value = result.items
     page.value = result.page

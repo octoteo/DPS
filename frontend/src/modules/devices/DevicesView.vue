@@ -68,7 +68,7 @@ const profiles = ref<DeviceProfileTemplate[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 const page = ref(1)
-const pageSize = 50
+const pageSize = ref(20)
 const total = ref(0)
 const search = ref('')
 const enabledFilter = ref<'' | 'true' | 'false'>('')
@@ -99,15 +99,17 @@ const globalMetrics = ref({
 })
 
 const enabledCount = computed(() =>
-  total.value <= pageSize ? rows.value.filter((d) => d.enabled).length : globalMetrics.value.enabledCount,
+  total.value <= pageSize.value
+    ? rows.value.filter((d) => d.enabled).length
+    : globalMetrics.value.enabledCount,
 )
 const activeCount = computed(() =>
-  total.value <= pageSize
+  total.value <= pageSize.value
     ? rows.value.filter((d) => d.activeRevision !== null).length
     : globalMetrics.value.activeCount,
 )
 const draftCount = computed(() =>
-  total.value <= pageSize
+  total.value <= pageSize.value
     ? rows.value.filter((d) => d.activeRevision === null || d.activeRevision !== d.revision).length
     : globalMetrics.value.draftCount,
 )
@@ -212,14 +214,14 @@ async function load(): Promise<void> {
 
       const filteredItems = allItems.filter((d) => matchActivationFilter(d, activationFilter.value))
       total.value = filteredItems.length
-      const start = (page.value - 1) * pageSize
-      rows.value = filteredItems.slice(start, start + pageSize)
+      const start = (page.value - 1) * pageSize.value
+      rows.value = filteredItems.slice(start, start + pageSize.value)
     } else {
       // 无配置状态筛选：直接按服务端分页
       const queryParams: DeviceLedgerPageRequest = {
         ...baseParams,
         page: page.value,
-        pageSize,
+        pageSize: pageSize.value,
       }
       const result = await services.query.deviceLedger(queryParams)
       if (generation !== requestGeneration) return
@@ -521,20 +523,22 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
           :page-size="pageSize"
           :total="total"
           :loading="loading"
-          unit-label="台"
           size="compact"
-          layout="simple"
+          :show-page-size="true"
           @update:page="
             (p) => {
               page = p
               void load()
             }
           "
-        >
-          <template #info="{ pageStart: ps, pageEnd: pe, total: tt }">
-            <span>显示 {{ ps }} - {{ pe }} / 共 {{ tt }} 台</span>
-          </template>
-        </IndustrialPagination>
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
+              void load()
+            }
+          "
+        />
       </div>
     </section>
 

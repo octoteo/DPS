@@ -45,6 +45,8 @@ export interface PaginationProps {
   loadingReason?: string | null
   /** 是否展示左侧数据量区间统计 */
   showTotal?: boolean
+  /** 是否展示每页条数选择器（默认在 layout 为 full 或 standard 时为 true） */
+  showPageSize?: boolean | null
   /** 上一页按钮文案（默认 '上一页'） */
   prevText?: string
   /** 下一页按钮文案（默认 '下一页'） */
@@ -52,14 +54,15 @@ export interface PaginationProps {
 }
 
 const props = withDefaults(defineProps<PaginationProps>(), {
-  pageSize: 50,
-  pageSizeOptions: () => [20, 50, 100, 200],
+  pageSize: 20,
+  pageSizeOptions: () => [10, 20, 50, 100],
   size: 'compact',
   layout: 'standard',
   unitLabel: '条',
   loading: false,
   loadingReason: null,
   showTotal: true,
+  showPageSize: null,
   prevText: '上一页',
   nextText: '下一页',
 })
@@ -89,6 +92,13 @@ const nextDisabledReason = computed(() => {
   if (props.loading) return effectiveLoadingReason.value
   if (props.page >= totalPages.value) return '已是最后一页。'
   return null
+})
+
+const isPageSizeVisible = computed(() => {
+  if (props.showPageSize !== undefined && props.showPageSize !== null) {
+    return Boolean(props.showPageSize)
+  }
+  return props.layout === 'full' || props.layout === 'standard'
 })
 
 const pageItems = computed(() => generatePageItems(props.page, totalPages.value, 7))
@@ -145,7 +155,7 @@ function handlePageSizeChange(event: Event): void {
 
     <div class="pagination-actions">
       <!-- 完整模式下展示每页条数下拉选择器 -->
-      <div v-if="layout === 'full' && pageSizeOptions.length > 0" class="pagination-sizes">
+      <div v-if="isPageSizeVisible && pageSizeOptions.length > 0" class="pagination-sizes">
         <label class="pagination-sizes__label">每页</label>
         <select
           class="pagination-sizes__select dps-select"

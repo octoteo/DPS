@@ -16,7 +16,7 @@ const services = useServices()
 const runtime = useRuntimeStore()
 const batches = ref<BatchSummary[]>([])
 const batchPage = ref(1)
-const batchPageSize = ref(10)
+const batchPageSize = ref(20)
 const pagedBatches = computed(() => {
   const start = (batchPage.value - 1) * batchPageSize.value
   return batches.value.slice(start, start + batchPageSize.value)
@@ -260,9 +260,15 @@ function message(cause: unknown, fallback: string): string {
             :page-size="batchPageSize"
             :total="batches.length"
             :loading="loading"
-            unit-label="批次"
             layout="simple"
+            :show-page-size="true"
             @update:page="(p) => (batchPage = p)"
+            @update:page-size="
+              (s) => {
+                batchPageSize = s
+                batchPage = 1
+              }
+            "
           />
         </footer>
       </article>

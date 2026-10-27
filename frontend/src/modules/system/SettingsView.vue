@@ -812,7 +812,6 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           :page-size="configPageSize"
           :total="configTotal"
           :loading="loading"
-          unit-label="项"
           layout="full"
           @update:page="
             (p) => {

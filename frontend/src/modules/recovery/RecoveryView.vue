@@ -14,7 +14,7 @@ const services = useServices()
 const runtime = useRuntimeStore()
 const cases = ref<RecoveryCase[]>([])
 const page = ref(1)
-const pageSize = ref(50)
+const pageSize = ref(20)
 const total = ref(0)
 const loading = ref(false)
 const submitting = ref(false)
@@ -209,8 +209,15 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
           :page-size="pageSize"
           :total="total"
           :loading="loading"
-          unit-label="例"
+          :show-page-size="true"
           @update:page="(p) => void loadCases(p)"
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
+              void loadCases(1)
+            }
+          "
         />
       </footer>
     </section>
