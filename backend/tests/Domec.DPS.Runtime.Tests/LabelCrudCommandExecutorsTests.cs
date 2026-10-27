@@ -49,7 +49,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Create_WithoutRecipe_CreatesPendingFlow()
     {
         var (createExec, _, _, inspectionRepo, _) = CreateExecutors();
-        var cmd = CreateCommand(CommandTypes.LabelCreate, new LabelCreateIntent("BOX-NEW-01", null, 15.5m, 14.0m));
+        var cmd = CreateCommand(CommandTypes.LabelCreate, new LabelCreateIntent("BOX-NEW-01", null, 15.5m, 14.0m, 15.42m));
 
         var result = await createExec.ExecuteAsync(cmd, CancellationToken.None);
 
@@ -59,6 +59,7 @@ public sealed class LabelCrudCommandExecutorsTests
         Assert.Equal("Pending", created.MaterialBindingStatus);
         Assert.Equal(15.5m, created.GrossWeightKg);
         Assert.Equal(14.0m, created.NetWeightKg);
+        Assert.Equal(15.42m, created.WeightKg);
         Assert.Equal(BoxFlowStage.Identified, created.Stage);
     }
 
@@ -150,7 +151,7 @@ public sealed class LabelCrudCommandExecutorsTests
         var recipe = CreatePublishedRecipe();
         recipeRepo.Recipes[recipe.Id] = recipe;
 
-        var cmd = CreateCommand(CommandTypes.LabelUpdate, new LabelUpdateIntent("BOX-UPDATE", recipe.Id, 25.5m, 24.0m));
+        var cmd = CreateCommand(CommandTypes.LabelUpdate, new LabelUpdateIntent("BOX-UPDATE", recipe.Id, 25.5m, 24.0m, 25.48m));
         var result = await updateExec.ExecuteAsync(cmd, CancellationToken.None);
 
         Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
@@ -158,6 +159,7 @@ public sealed class LabelCrudCommandExecutorsTests
         Assert.Equal("Bound", updated.MaterialBindingStatus);
         Assert.Equal(25.5m, updated.GrossWeightKg);
         Assert.Equal(24.0m, updated.NetWeightKg);
+        Assert.Equal(25.48m, updated.WeightKg);
         Assert.Equal(recipe.Definition.Code, updated.Recipe?.RecipeCode);
     }
 

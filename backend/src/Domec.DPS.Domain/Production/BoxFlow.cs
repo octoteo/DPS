@@ -65,7 +65,8 @@ public sealed class BoxFlow
         string? lotNumber = null,
         string? lineCode = null,
         DateTimeOffset? producedAt = null,
-        IReadOnlyDictionary<string, string>? metadata = null)
+        IReadOnlyDictionary<string, string>? metadata = null,
+        decimal? measuredWeightKg = null)
     {
         var identity = NormalizeBarcode(barcode);
         if (recipe is not null && recipe.NominalPackedUnitWeightKg is < 0)
@@ -86,8 +87,12 @@ public sealed class BoxFlow
             Stage = BoxFlowStage.Identified,
             Version = 1,
             QrReqSeq = qrReqSeq,
-            WeightQuality = DeviceQuality.Unknown,
-            WeightFreshness = DeviceFreshness.Unknown,
+            WeightKg = measuredWeightKg,
+            WeightUnit = measuredWeightKg.HasValue ? "kg" : null,
+            WeightQuality = measuredWeightKg.HasValue ? DeviceQuality.Good : DeviceQuality.Unknown,
+            WeightFreshness = measuredWeightKg.HasValue ? DeviceFreshness.Fresh : DeviceFreshness.Unknown,
+            WeightStable = measuredWeightKg.HasValue,
+            WeightObservedAt = measuredWeightKg.HasValue ? now : null,
             IdentifiedAt = now,
             UpdatedAt = now,
             RawText = rawText,
@@ -162,6 +167,14 @@ public sealed class BoxFlow
     /// </summary>
     public void UpdateNominalWeights(decimal? grossWeightKg, decimal? netWeightKg, DateTimeOffset now)
     {
+        UpdateWeights(grossWeightKg, netWeightKg, WeightKg, now);
+    }
+
+    /// <summary>
+    /// 修正或更新纸箱重量（标称毛重、净重与实测重量）。
+    /// </summary>
+    public void UpdateWeights(decimal? grossWeightKg, decimal? netWeightKg, decimal? measuredWeightKg, DateTimeOffset now)
+    {
         if (Stage is BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing)
         {
             throw new DomainRuleException(
@@ -174,7 +187,7 @@ public sealed class BoxFlow
                 "BoxFlowAlreadyTerminal",
                 $"BoxFlow '{Id}' already ended as '{Stage}'; weight cannot be modified.");
         }
-        if (grossWeightKg is < 0 || netWeightKg is < 0)
+        if (grossWeightKg is < 0 || netWeightKg is < 0 || measuredWeightKg is < 0)
         {
             throw new DomainRuleException(
                 "InvalidWeightValue",
@@ -182,6 +195,19 @@ public sealed class BoxFlow
         }
         GrossWeightKg = grossWeightKg;
         NetWeightKg = netWeightKg;
+        if (measuredWeightKg.HasValue)
+        {
+            WeightKg = measuredWeightKg.Value;
+            WeightUnit ??= "kg";
+            WeightQuality = DeviceQuality.Good;
+            WeightFreshness = DeviceFreshness.Fresh;
+            WeightStable = true;
+            WeightObservedAt = now;
+        }
+        else
+        {
+            WeightKg = null;
+        }
         UpdatedAt = now;
         Version++;
     }

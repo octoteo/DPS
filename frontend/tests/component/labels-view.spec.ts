@@ -762,6 +762,99 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     expect(wrapper.text()).toContain('BOX-AAA-11')
     expect(wrapper.text()).not.toContain('BOX-BBB-22')
   })
+
+  it('allows entering measured weight in create modal and submits with measuredWeightKg', async () => {
+    const submitSpy = vi.fn().mockResolvedValue({})
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [],
+        totalCount: 0,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+      commands: { submit: submitSpy, get: vi.fn() },
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    const createBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('手动录入标签'))
+    await createBtn!.trigger('click')
+    await flushPromises()
+
+    await wrapper.find('#create-barcode').setValue('BOX-MEASURED-01')
+    await wrapper.find('#create-gross').setValue(15.5)
+    await wrapper.find('#create-net').setValue(14.2)
+    await wrapper.find('#create-measured').setValue(15.46)
+
+    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认'))
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitSpy).toHaveBeenCalledWith(
+      'Label.Create',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcode: 'BOX-MEASURED-01',
+          grossWeightKg: 15.5,
+          netWeightKg: 14.2,
+          measuredWeightKg: 15.46,
+        }),
+      }),
+    )
+  })
+
+  it('allows editing measured weight in edit modal and submits with measuredWeightKg', async () => {
+    const submitSpy = vi.fn().mockResolvedValue({})
+    const item = makeLabelSummary({ barcode: 'BOX-EDIT-WEIGHT', stage: 'Identified', measuredWeightKg: 9.8 })
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [item],
+        totalCount: 1,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+      commands: { submit: submitSpy, get: vi.fn() },
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    const editBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('修改 / 换绑'))
+    await editBtn!.trigger('click')
+    await flushPromises()
+
+    const measuredInput = wrapper.find('#edit-measured')
+    expect((measuredInput.element as HTMLInputElement).value).toBe('9.8')
+
+    await measuredInput.setValue(10.12)
+
+    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认'))
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitSpy).toHaveBeenCalledWith(
+      'Label.Update',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcode: 'BOX-EDIT-WEIGHT',
+          measuredWeightKg: 10.12,
+        }),
+      }),
+    )
+  })
 })
 
 function makeLabelSummary(overrides: Partial<InFlightLabelSummary> = {}): InFlightLabelSummary {

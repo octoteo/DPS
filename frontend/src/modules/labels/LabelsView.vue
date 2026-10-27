@@ -49,6 +49,7 @@ const newHeightMm = ref<number | null>(null)
 const newRecipeVersionId = ref('')
 const newGrossWeightKg = ref<number | null>(null)
 const newNetWeightKg = ref<number | null>(null)
+const newMeasuredWeightKg = ref<number | null>(null)
 const createShowAllRecipes = ref(false)
 
 // 修改/编辑标签模态弹窗状态
@@ -61,6 +62,7 @@ const editHeightMm = ref<number | null>(null)
 const editRecipeVersionId = ref('')
 const editGrossWeightKg = ref<number | null>(null)
 const editNetWeightKg = ref<number | null>(null)
+const editMeasuredWeightKg = ref<number | null>(null)
 const editShowAllRecipes = ref(false)
 
 // 作废/移出确认弹窗状态
@@ -561,6 +563,7 @@ function openCreateModal(): void {
   newRecipeVersionId.value = ''
   newGrossWeightKg.value = null
   newNetWeightKg.value = null
+  newMeasuredWeightKg.value = null
   createShowAllRecipes.value = false
   createModalOpen.value = true
   actionMessage.value = null
@@ -587,6 +590,7 @@ async function submitCreateLabel(): Promise<void> {
         recipeVersionId: newRecipeVersionId.value || null,
         grossWeightKg: newGrossWeightKg.value,
         netWeightKg: newNetWeightKg.value,
+        measuredWeightKg: newMeasuredWeightKg.value,
       },
     })
     actionMessage.value = `${t('labels.createSuccess')}（${barcode}）`
@@ -623,6 +627,7 @@ function openEditModal(item: InFlightLabelSummary): void {
   editRecipeVersionId.value = matched?.id ?? ''
   editGrossWeightKg.value = item.grossWeightKg
   editNetWeightKg.value = item.netWeightKg
+  editMeasuredWeightKg.value = item.weightKg ?? item.measuredWeightKg ?? null
   editModalOpen.value = true
   actionMessage.value = null
   error.value = null
@@ -648,6 +653,7 @@ async function submitUpdateLabel(): Promise<void> {
         recipeVersionId: editRecipeVersionId.value || null,
         grossWeightKg: editGrossWeightKg.value,
         netWeightKg: editNetWeightKg.value,
+        measuredWeightKg: editMeasuredWeightKg.value,
       },
     })
     actionMessage.value = `${t('labels.updateSuccess')}（${editTarget.value.barcode}）`
@@ -1202,8 +1208,8 @@ function message(cause: unknown, fallback: string): string {
             </div>
           </div>
 
-          <!-- 标称毛重 / 净重 -->
-          <div class="form-grid-2">
+          <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
+          <div class="form-grid-3">
             <div class="form-group">
               <label for="create-gross" class="form-label">{{ t('labels.grossWeight') }}</label>
               <input
@@ -1212,7 +1218,7 @@ function message(cause: unknown, fallback: string): string {
                 type="number"
                 step="0.01"
                 min="0"
-                class="form-input"
+                class="form-input font-mono"
                 placeholder="例如 12.50"
               />
             </div>
@@ -1224,8 +1230,20 @@ function message(cause: unknown, fallback: string): string {
                 type="number"
                 step="0.01"
                 min="0"
-                class="form-input"
+                class="form-input font-mono"
                 placeholder="例如 11.50"
+              />
+            </div>
+            <div class="form-group">
+              <label for="create-measured" class="form-label">{{ t('labels.measuredWeight') }}</label>
+              <input
+                id="create-measured"
+                v-model.number="newMeasuredWeightKg"
+                type="number"
+                step="0.01"
+                min="0"
+                class="form-input font-mono"
+                placeholder="例如 12.48"
               />
             </div>
           </div>
@@ -1399,7 +1417,8 @@ function message(cause: unknown, fallback: string): string {
             </div>
           </div>
 
-          <div class="form-grid-2">
+          <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
+          <div class="form-grid-3">
             <div class="form-group">
               <label for="edit-gross" class="form-label">{{ t('labels.grossWeight') }}</label>
               <input
@@ -1408,7 +1427,7 @@ function message(cause: unknown, fallback: string): string {
                 type="number"
                 step="0.01"
                 min="0"
-                class="form-input"
+                class="form-input font-mono"
               />
             </div>
             <div class="form-group">
@@ -1419,7 +1438,18 @@ function message(cause: unknown, fallback: string): string {
                 type="number"
                 step="0.01"
                 min="0"
-                class="form-input"
+                class="form-input font-mono"
+              />
+            </div>
+            <div class="form-group">
+              <label for="edit-measured" class="form-label">{{ t('labels.measuredWeight') }}</label>
+              <input
+                id="edit-measured"
+                v-model.number="editMeasuredWeightKg"
+                type="number"
+                step="0.01"
+                min="0"
+                class="form-input font-mono"
               />
             </div>
           </div>
@@ -1671,8 +1701,11 @@ function message(cause: unknown, fallback: string): string {
 .labels-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--dps-desktop);
+  color: var(--dps-text);
+  font-family: var(--dps-font-body);
 }
 
 .page-head {
@@ -1683,15 +1716,17 @@ function message(cause: unknown, fallback: string): string {
 
 .page-head h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text-primary, #1e293b);
+  font-size: 18px;
+  font-weight: 750;
+  font-family: var(--dps-font-display);
+  letter-spacing: 0.02em;
+  color: var(--dps-text);
 }
 
 .subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--color-text-secondary, #64748b);
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--dps-muted);
 }
 
 .page-actions {
@@ -1699,83 +1734,95 @@ function message(cause: unknown, fallback: string): string {
   gap: 8px;
 }
 
+/* 待补录告警横幅 */
 .pending-warning-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background-color: var(--color-warning-subtle, #fefce8);
-  border: 1px solid var(--color-warning-border, #fef08a);
-  border-radius: 6px;
-  color: var(--color-warning-text, #854d0e);
+  gap: 10px;
+  padding: 10px 14px;
+  background-color: color-mix(in srgb, var(--dps-warning) 12%, var(--dps-surface));
+  border: 1px solid color-mix(in srgb, var(--dps-warning) 45%, var(--dps-border));
+  border-left: 4px solid var(--dps-warning);
+  border-radius: var(--dps-radius);
+  color: var(--dps-warning);
 }
 
 .banner-icon {
   display: flex;
   align-items: center;
-  color: var(--color-warning, #eab308);
+  color: var(--dps-warning);
+  flex-shrink: 0;
 }
 
+/* 工业级统计 KPI 卡片 */
 .summary-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
 }
 
 .summary-card {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
-  padding: 14px 18px;
-  background-color: var(--color-surface, #fff);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 6px;
+  padding: 12px 16px;
+  background-color: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius);
+  box-shadow: 0 2px 6px rgb(45 37 27 / 4%);
 }
 
 .summary-card.card-warn {
-  border-color: var(--color-warning, #eab308);
-  background-color: var(--color-warning-subtle, #fefce8);
+  border-color: color-mix(in srgb, var(--dps-warning) 50%, var(--dps-border));
+  background-color: color-mix(in srgb, var(--dps-warning) 8%, var(--dps-surface));
 }
 
 .card-label {
-  font-size: 12px;
-  color: var(--color-text-secondary, #64748b);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--dps-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .card-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text-primary, #0f172a);
+  font: 700 24px/1 var(--dps-font-display);
+  color: var(--dps-text);
 }
 
 .mes-status {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dps-text);
 }
 
 .status-indicator {
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .indicator-online {
-  background-color: var(--color-success, #22c55e);
-  box-shadow: 0 0 6px rgb(34 197 94 / 50%);
+  background-color: var(--dps-success);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-success) 60%, transparent);
 }
 
 .indicator-offline {
-  background-color: var(--color-danger, #ef4444);
-  box-shadow: 0 0 6px rgb(239 68 68 / 50%);
+  background-color: var(--dps-danger);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-danger) 60%, transparent);
 }
 
+/* 工控主卡片 */
 .card {
-  background-color: var(--color-surface, #fff);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 6px;
+  background-color: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius);
+  box-shadow: 0 2px 8px rgb(45 37 27 / 4%);
 }
 
 .table-card {
@@ -1784,8 +1831,9 @@ function message(cause: unknown, fallback: string): string {
 }
 
 .card__head {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--dps-border);
+  background: var(--dps-surface-2);
 }
 
 .flex-between {
@@ -1793,7 +1841,7 @@ function message(cause: unknown, fallback: string): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 
 .head-left {
@@ -1803,116 +1851,146 @@ function message(cause: unknown, fallback: string): string {
 }
 
 .head-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text-primary, #0f172a);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: var(--dps-font-display);
+  color: var(--dps-text);
 }
 
 .badge-total {
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 12px;
-  background-color: var(--color-muted-bg, #f1f5f9);
-  color: var(--color-text-secondary, #475569);
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--dps-font-mono);
+  border-radius: 10px;
+  background-color: var(--dps-surface-3);
+  color: var(--dps-muted);
+  border: 1px solid var(--dps-border);
 }
 
 .filter-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .search-box {
-  width: 220px;
+  width: 200px;
 }
 
 .search-input {
   width: 100%;
   height: 36px;
-  padding: 6px 12px;
-  font-size: 13px;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--dps-text);
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  box-sizing: border-box;
 }
 
 .filter-select {
   height: 36px;
-  padding: 6px 10px;
-  font-size: 13px;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 4px;
-  background-color: var(--color-surface, #fff);
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--dps-text);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  background-color: var(--dps-surface);
+  box-sizing: border-box;
+}
+
+.search-input:focus,
+.filter-select:focus {
+  outline: none;
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 20%, transparent);
 }
 
 .table-container {
   overflow-x: auto;
 }
 
+/* 工业表格样式 */
 .labels-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
   text-align: left;
 }
 
 .labels-table th {
-  padding: 10px 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary, #475569);
-  background-color: var(--color-table-header, #f8fafc);
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  padding: 8px 10px;
+  height: 38px;
+  font-weight: 650;
+  color: var(--dps-muted);
+  background-color: var(--dps-surface-3);
+  border-bottom: 1px solid var(--dps-border);
   white-space: nowrap;
 }
 
 .labels-table td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border, #f1f5f9);
-  color: var(--color-text-primary, #1e293b);
+  padding: 7px 10px;
+  height: 40px;
+  border-bottom: 1px solid var(--dps-border);
+  color: var(--dps-text);
   white-space: nowrap;
 }
 
+.labels-table tbody tr:hover {
+  background: color-mix(in srgb, var(--dps-primary) 5%, transparent);
+}
+
 .row-pending {
-  background-color: rgb(254 249 195 / 25%);
+  background-color: color-mix(in srgb, var(--dps-warning) 10%, transparent);
 }
 
 .barcode-cell {
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--dps-text);
 }
 
 .time-cell {
-  color: var(--color-text-secondary, #64748b);
-  font-size: 12px;
+  color: var(--dps-muted);
+  font-size: 11px;
 }
 
 .weight-cell {
   text-align: right;
-  padding-right: 18px;
+  padding-right: 14px;
 }
 
 .route-badge {
   display: inline-block;
   padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 12px;
-  background-color: var(--color-muted-bg, #f1f5f9);
-  color: var(--color-text-secondary, #475569);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--dps-surface-2);
+  color: var(--dps-muted);
+  border: 1px solid var(--dps-border);
 }
 
 .route-upper {
-  background-color: rgb(219 234 254 / 70%);
-  color: #1d4ed8;
+  background-color: color-mix(in srgb, var(--dps-info) 14%, var(--dps-surface));
+  color: var(--dps-info);
+  border-color: color-mix(in srgb, var(--dps-info) 30%, var(--dps-border));
 }
 
 .route-lower {
-  background-color: rgb(224 231 255 / 70%);
-  color: #4338ca;
+  background-color: color-mix(in srgb, var(--dps-primary) 14%, var(--dps-surface));
+  color: var(--dps-primary-strong);
+  border-color: color-mix(in srgb, var(--dps-primary) 30%, var(--dps-border));
 }
 
 .route-manual {
-  background-color: rgb(254 240 138 / 50%);
-  color: #854d0e;
+  background-color: color-mix(in srgb, var(--dps-warning) 14%, var(--dps-surface));
+  color: var(--dps-warning);
+  border-color: color-mix(in srgb, var(--dps-warning) 30%, var(--dps-border));
 }
 
 .actions-col {
@@ -1928,41 +2006,42 @@ function message(cause: unknown, fallback: string): string {
 .empty-state {
   text-align: center;
   padding: 32px 16px;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--dps-muted);
+  font-size: 13px;
 }
 
 .font-mono {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--dps-font-mono);
 }
 
 .text-muted {
-  color: var(--color-text-muted, #94a3b8);
+  color: var(--dps-muted);
 }
 
 .inline-alert {
-  padding: 10px 14px;
-  border-radius: 4px;
-  font-size: 13px;
+  padding: 9px 12px;
+  border-radius: var(--dps-radius);
+  font-size: 12px;
   margin: 0;
 }
 
 .error-alert {
-  background-color: rgb(254 242 242 / 80%);
-  border: 1px solid rgb(254 202 202);
-  color: #b91c1c;
+  color: var(--dps-danger);
+  background: color-mix(in srgb, var(--dps-danger) 8%, var(--dps-surface));
+  border: 1px solid color-mix(in srgb, var(--dps-danger) 30%, var(--dps-border));
 }
 
 .success-alert {
-  background-color: rgb(240 253 244 / 80%);
-  border: 1px solid rgb(187 247 208);
-  color: #15803d;
+  color: var(--dps-success);
+  background: color-mix(in srgb, var(--dps-success) 8%, var(--dps-surface));
+  border: 1px solid color-mix(in srgb, var(--dps-success) 30%, var(--dps-border));
 }
 
-/* 模态弹窗样式 */
+/* 工业模态弹窗样式 */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgb(0 0 0 / 45%);
+  background-color: rgb(0 0 0 / 50%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1972,10 +2051,11 @@ function message(cause: unknown, fallback: string): string {
 
 .modal-card {
   width: 100%;
-  max-width: 520px;
-  background-color: var(--color-surface, #fff);
-  border-radius: 8px;
-  box-shadow: 0 10px 25px rgb(0 0 0 / 15%);
+  max-width: 560px;
+  background-color: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 6px);
+  box-shadow: var(--dps-shadow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1985,19 +2065,21 @@ function message(cause: unknown, fallback: string): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  padding: 12px 18px;
+  background: var(--dps-surface-2);
+  border-bottom: 1px solid var(--dps-border);
 }
 
 .modal-header h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary, #0f172a);
+  font-size: 15px;
+  font-weight: 700;
+  font-family: var(--dps-font-display);
+  color: var(--dps-text);
 }
 
 .danger-title {
-  color: #dc2626 !important;
+  color: var(--dps-danger) !important;
 }
 
 .modal-close {
@@ -2005,20 +2087,22 @@ function message(cause: unknown, fallback: string): string {
   border: none;
   font-size: 20px;
   line-height: 1;
-  color: var(--color-text-secondary, #94a3b8);
+  color: var(--dps-muted);
   cursor: pointer;
-  padding: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
 }
 
 .modal-close:hover {
-  color: var(--color-text-primary, #0f172a);
+  color: var(--dps-text);
+  background: var(--dps-surface-3);
 }
 
 .modal-body {
-  padding: 18px 20px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   max-height: 75vh;
   overflow-y: auto;
 }
@@ -2026,22 +2110,23 @@ function message(cause: unknown, fallback: string): string {
 .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--color-border, #e2e8f0);
-  background-color: var(--color-surface-subtle, #f8fafc);
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--dps-border);
+  background-color: var(--dps-surface-2);
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .form-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary, #334155);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dps-text);
 }
 
 .form-label-row {
@@ -2053,20 +2138,20 @@ function message(cause: unknown, fallback: string): string {
 .badge-auto-select {
   font-size: 11px;
   font-weight: 600;
-  color: #15803d;
-  background-color: #f0fdf4;
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid #bbf7d0;
+  color: var(--dps-success);
+  background-color: color-mix(in srgb, var(--dps-success) 12%, var(--dps-surface));
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--dps-success) 30%, var(--dps-border));
 }
 
 .empty-candidate-alert {
-  padding: 8px 12px;
-  background-color: #fefce8;
-  border: 1px solid #fef08a;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #854d0e;
+  padding: 7px 10px;
+  background-color: color-mix(in srgb, var(--dps-warning) 10%, var(--dps-surface));
+  border: 1px solid color-mix(in srgb, var(--dps-warning) 30%, var(--dps-border));
+  border-radius: var(--dps-radius);
+  font-size: 11px;
+  color: var(--dps-warning);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2075,7 +2160,7 @@ function message(cause: unknown, fallback: string): string {
 .btn-link {
   background: none;
   border: none;
-  color: #2563eb;
+  color: var(--dps-primary);
   font-size: 12px;
   text-decoration: underline;
   cursor: pointer;
@@ -2083,33 +2168,33 @@ function message(cause: unknown, fallback: string): string {
 }
 
 .btn-link:hover {
-  color: #1d4ed8;
+  color: var(--dps-primary-strong);
 }
 
 .btn-text {
   background: none;
   border: none;
-  color: var(--color-text-secondary, #64748b);
-  font-size: 12px;
+  color: var(--dps-muted);
+  font-size: 11px;
   cursor: pointer;
   padding: 0;
 }
 
 .btn-text:hover {
-  color: #dc2626;
+  color: var(--dps-danger);
 }
 
 .material-info-card {
-  padding: 10px 12px;
-  background-color: var(--color-surface-subtle, #f8fafc);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 4px;
+  padding: 9px 12px;
+  background-color: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius);
 }
 
 .material-info-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
+  gap: 5px 10px;
 }
 
 .info-item {
@@ -2117,41 +2202,47 @@ function message(cause: unknown, fallback: string): string {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  min-width: 0;
 }
 
 .info-label {
-  color: var(--color-text-secondary, #64748b);
+  color: var(--dps-muted);
   white-space: nowrap;
 }
 
 .info-value {
-  color: var(--color-text-primary, #0f172a);
-  font-weight: 500;
+  color: var(--dps-text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .form-input,
 .form-select {
   width: 100%;
+  min-height: 36px;
   height: 36px;
-  padding: 6px 12px;
-  font-size: 13px;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 4px;
-  background-color: var(--color-surface, #fff);
+  padding: 0 10px;
+  font-size: 12px;
+  border: 1px solid var(--dps-border);
+  border-radius: var(--dps-radius, 4px);
+  background-color: var(--dps-surface-2);
+  color: var(--dps-text);
   box-sizing: border-box;
 }
 
 .form-input:focus,
 .form-select:focus {
   outline: none;
-  border-color: var(--color-primary, #2563eb);
-  box-shadow: 0 0 0 2px rgb(37 99 235 / 15%);
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 20%, transparent);
 }
 
 .form-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 10px;
 }
 
 .form-grid-3 {
@@ -2160,24 +2251,29 @@ function message(cause: unknown, fallback: string): string {
   gap: 8px;
 }
 
+.form-grid-2 > *,
+.form-grid-3 > * {
+  min-width: 0;
+}
+
 .form-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--color-border, #e2e8f0);
+  font-size: 12px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--dps-border);
 }
 
 .form-value {
   font-weight: 600;
-  color: var(--color-text-primary, #0f172a);
+  color: var(--dps-text);
 }
 
 .remove-confirm-text {
   margin: 0;
-  font-size: 14px;
-  color: var(--color-text-primary, #334155);
+  font-size: 13px;
+  color: var(--dps-text);
   line-height: 1.5;
 }
 </style>

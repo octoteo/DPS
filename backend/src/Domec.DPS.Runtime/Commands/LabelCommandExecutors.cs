@@ -14,7 +14,8 @@ public sealed record LabelCreateIntent(
     string Barcode,
     Guid? RecipeVersionId = null,
     decimal? GrossWeightKg = null,
-    decimal? NetWeightKg = null);
+    decimal? NetWeightKg = null,
+    decimal? MeasuredWeightKg = null);
 
 public sealed record LabelRemoveIntent(
     string Barcode,
@@ -24,7 +25,8 @@ public sealed record LabelUpdateIntent(
     string Barcode,
     Guid? RecipeVersionId = null,
     decimal? GrossWeightKg = null,
-    decimal? NetWeightKg = null);
+    decimal? NetWeightKg = null,
+    decimal? MeasuredWeightKg = null);
 
 /// <summary>
 /// 手动新增/建档标签 Single Writer 执行器（Label.Create）。
@@ -87,7 +89,8 @@ internal sealed class LabelCreateCommandExecutor(
                 now,
                 intent.GrossWeightKg,
                 intent.NetWeightKg,
-                materialBindingStatus: snapshot is null ? "Pending" : "Bound");
+                materialBindingStatus: snapshot is null ? "Pending" : "Bound",
+                measuredWeightKg: intent.MeasuredWeightKg);
 
             await inspectionRepository.CommitBoxFlowIdentityAsync(flow, cursor, cancellationToken).ConfigureAwait(false);
 
@@ -203,11 +206,12 @@ internal sealed class LabelUpdateCommandExecutor(
                 flow.BindRecipe(snapshot, now);
             }
 
-            if (intent.GrossWeightKg.HasValue || intent.NetWeightKg.HasValue)
+            if (intent.GrossWeightKg.HasValue || intent.NetWeightKg.HasValue || intent.MeasuredWeightKg.HasValue)
             {
-                flow.UpdateNominalWeights(
+                flow.UpdateWeights(
                     intent.GrossWeightKg ?? flow.GrossWeightKg,
                     intent.NetWeightKg ?? flow.NetWeightKg,
+                    intent.MeasuredWeightKg ?? flow.WeightKg,
                     now);
             }
 
