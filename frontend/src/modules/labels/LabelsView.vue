@@ -98,9 +98,7 @@ let refreshTimer: number | null = null
 const materialsMap = computed(() => new Map(activeMaterials.value.map((m) => [m.code, m])))
 
 const eligibleRecipes = computed(() =>
-  publishedRecipes.value.filter(
-    (item) => item.lifecycle === 'Published' && item.productionEligibility.status === 'Eligible',
-  ),
+  publishedRecipes.value.filter((item) => item.lifecycle === 'Published'),
 )
 
 // ---- 自适应配方与几何尺寸匹配规则引擎 ----
@@ -559,7 +557,7 @@ function openCreateModal(): void {
   newLengthMm.value = null
   newWidthMm.value = null
   newHeightMm.value = null
-  newRecipeVersionId.value = eligibleRecipes.value[0]?.id ?? ''
+  newRecipeVersionId.value = ''
   newGrossWeightKg.value = null
   newNetWeightKg.value = null
   newMeasuredWeightKg.value = null

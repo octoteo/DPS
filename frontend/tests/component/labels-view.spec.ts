@@ -855,6 +855,79 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
       }),
     )
   })
+
+  it('successfully resolves and auto-selects published recipe (like RCP-BASE-D) when material is selected, even with PendingEvaluation eligibility', async () => {
+    const recipeD = mockRecipeSummary({
+      id: 'rcp-ver-d-1',
+      recipeId: 'rcp-d',
+      code: 'RCP-BASE-D',
+      name: '七箱正交错缝-540×360',
+      lifecycle: 'Published',
+      packagingMaterialCode: 'PACK-D',
+      finishedMaterialCode: 'FG-LINE',
+      nominalPackedUnitWeightKg: 19.825,
+      productionEligibility: { status: 'PendingEvaluation' as any, reasonCodes: ['TODO_SITE_CONFIRMATION'] },
+    })
+
+    const packDMaterial = {
+      id: 'mat-pack-d',
+      code: 'PACK-D',
+      name: '标准包装纸箱 D',
+      spec: 'D',
+      category: 'Packaging',
+      status: 'Active',
+      lengthMm: 540,
+      widthMm: 360,
+      heightMm: 465,
+      tareWeightKg: 2.08,
+    }
+
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [],
+        totalCount: 0,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [recipeD], page: 1, pageSize: 200, total: 1 }),
+      materials: vi.fn().mockResolvedValue({ items: [packDMaterial], page: 1, pageSize: 200, total: 1 }),
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    // 1. 打开新建弹窗
+    const createBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('手动录入标签'))
+    expect(createBtn).toBeDefined()
+    await createBtn!.trigger('click')
+    await flushPromises()
+
+    const modal = wrapper.find('[role="dialog"]')
+    expect(modal.exists()).toBe(true)
+
+    // 2. 选择 PACK-D 物料
+    const materialSelect = modal.find('#create-material')
+    expect(materialSelect.exists()).toBe(true)
+    await materialSelect.setValue('PACK-D')
+    await materialSelect.trigger('change')
+    await flushPromises()
+
+    // 3. 验证配方下拉框自动命中 RCP-BASE-D，且点亮智能匹配提示
+    const recipeSelect = modal.find('#create-recipe')
+    expect((recipeSelect.element as HTMLSelectElement).value).toBe('rcp-ver-d-1')
+    expect(modal.find('.badge-auto-select').exists()).toBe(true)
+    expect(modal.find('.badge-auto-select').text()).toContain('已智能匹配推荐配方')
+    expect(modal.find('.empty-candidate-alert').exists()).toBe(false)
+
+    // 4. 验证重量也联动带出
+    const grossInput = modal.find('#create-gross')
+    expect((grossInput.element as HTMLInputElement).value).toBe('19.825')
+  })
 })
 
 function makeLabelSummary(overrides: Partial<InFlightLabelSummary> = {}): InFlightLabelSummary {
