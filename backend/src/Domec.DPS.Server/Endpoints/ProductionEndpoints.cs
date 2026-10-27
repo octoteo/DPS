@@ -64,6 +64,16 @@ internal static class ProductionEndpoints
             .Produces<InFlightLabelsResponse>()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
+        labels.MapGet("", ReadBoxFlowsAsync)
+            .Produces<BoxFlowPageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+        labels.MapGet("/{barcode}", ReadBoxFlowAsync)
+            .Produces<BoxFlowResponse>()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
 
         var recoveryCases = endpoints.MapGroup("/api/v1/recovery-cases")
             .WithTags("Recovery")
@@ -263,6 +273,9 @@ internal static class ProductionEndpoints
     }
 
     private static async Task<IResult> ReadInFlightLabelsAsync(
+        string? keyword,
+        string? status,
+        string? stage,
         IInspectionRepository repository,
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken)
@@ -271,7 +284,26 @@ internal static class ProductionEndpoints
         var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
         var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
 
-        var items = flows.Select(flow => new InFlightLabelSummary(
+        var query = flows.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var trimmed = keyword.Trim();
+            query = query.Where(f => f.Id.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                                     (f.Recipe?.RecipeName?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (f.Recipe?.RecipeCode?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(f => string.Equals(f.MaterialBindingStatus, status.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(stage) && Enum.TryParse<DomainProduction.BoxFlowStage>(stage.Trim(), true, out var parsedStage))
+        {
+            query = query.Where(f => f.Stage == parsedStage);
+        }
+
+        var items = query.Select(flow => new InFlightLabelSummary(
             flow.Id,
             flow.Recipe?.FinishedMaterialCode ?? flow.Recipe?.RecipeCode,
             flow.Recipe?.RecipeName,
@@ -282,10 +314,11 @@ internal static class ProductionEndpoints
             flow.MaterialBindingStatus,
             flow.Route is null ? null : ProductionContractMapper.Parse<PalletRoute>(flow.Route),
             flow.IdentifiedAt,
-            flow.UpdatedAt)).ToArray();
+            flow.UpdatedAt,
+            flow.Recipe?.RecipeCode)).ToArray();
 
-        var pendingCount = items.Count(item => string.Equals(item.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase));
-        return Results.Ok(new InFlightLabelsResponse(items, items.Length, pendingCount, mesConnected));
+        var pendingCount = flows.Count(flow => string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase));
+        return Results.Ok(new InFlightLabelsResponse(items, flows.Count, pendingCount, mesConnected));
     }
 }
 

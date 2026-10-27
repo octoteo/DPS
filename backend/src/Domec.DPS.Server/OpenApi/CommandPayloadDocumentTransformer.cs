@@ -111,9 +111,18 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(DeviceAcknowledgePlcDialogPayload), null, cancellationToken).ConfigureAwait(false);
         var labelBindMaterialPayload = await context.GetOrCreateSchemaAsync(
             typeof(LabelBindMaterialPayload), null, cancellationToken).ConfigureAwait(false);
+        var labelCreatePayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelCreatePayload), null, cancellationToken).ConfigureAwait(false);
+        var labelRemovePayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelRemovePayload), null, cancellationToken).ConfigureAwait(false);
+        var labelUpdatePayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelUpdatePayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["LabelBindMaterialPayload"] = labelBindMaterialPayload;
+        document.Components.Schemas["LabelCreatePayload"] = labelCreatePayload;
+        document.Components.Schemas["LabelRemovePayload"] = labelRemovePayload;
+        document.Components.Schemas["LabelUpdatePayload"] = labelUpdatePayload;
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
         document.Components.Schemas["MaterialDeletePayload"] = materialDeletePayload;
         document.Components.Schemas["PalletSavePayload"] = palletSavePayload;
@@ -198,6 +207,9 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.DeviceCalibrate] = "#/components/schemas/DeviceCalibratePayload",
             [CommandTypes.DeviceAcknowledgePlcDialog] = "#/components/schemas/DeviceAcknowledgePlcDialogPayload",
             [CommandTypes.LabelBindMaterial] = "#/components/schemas/LabelBindMaterialPayload",
+            [CommandTypes.LabelCreate] = "#/components/schemas/LabelCreatePayload",
+            [CommandTypes.LabelRemove] = "#/components/schemas/LabelRemovePayload",
+            [CommandTypes.LabelUpdate] = "#/components/schemas/LabelUpdatePayload",
         });
     }
 }

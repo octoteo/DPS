@@ -189,6 +189,9 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, DeviceSetAxisEnableCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceResetFlowCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelBindMaterialCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, LabelCreateCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, LabelRemoveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, LabelUpdateCommandExecutor>();
         services.TryAddSingleton<Domec.DPS.Runtime.Mes.IMesEnrichmentQueue, Domec.DPS.Runtime.Mes.MesEnrichmentQueue>();
         services.AddHostedService<Domec.DPS.Runtime.Mes.MesEnrichmentWorker>();
         services.TryAddSingleton<Domec.DPS.Communication.Abstractions.Mes.IMesIntegrationClient, Domec.DPS.Runtime.Mes.MesIntegrationClient>();

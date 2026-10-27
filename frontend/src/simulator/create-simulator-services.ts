@@ -2353,7 +2353,7 @@ class SimulatorQuery implements QueryPort {
   }
 
   inFlightLabels(): Promise<InFlightLabelsResponse> {
-    return Promise.resolve({ items: [], total: 0, pendingCount: 0, mesConnected: true })
+    return Promise.resolve({ items: [], totalCount: 0, total: 0, pendingCount: 0, mesConnected: true })
   }
 
   palletStations(): Promise<PalletStation[]> {

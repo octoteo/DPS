@@ -136,7 +136,8 @@ public sealed record PalletStationResponse(
     PalletCycleResponse? CurrentCycle,
     string? BlockedReason,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? RecipeCode = null);
 
 public sealed record PalletStationPageResponse(IReadOnlyList<PalletStationResponse> Items);
 
@@ -278,7 +279,8 @@ public sealed record InFlightLabelSummary(
     string MaterialBindingStatus,
     PalletRoute? Route,
     DateTimeOffset IdentifiedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? RecipeCode = null);
 
 public sealed record InFlightLabelsResponse(
     IReadOnlyList<InFlightLabelSummary> Items,
@@ -289,6 +291,22 @@ public sealed record InFlightLabelsResponse(
 public sealed record LabelBindMaterialPayload(
     string Barcode,
     Guid RecipeVersionId);
+
+public sealed record LabelCreatePayload(
+    string Barcode,
+    Guid? RecipeVersionId = null,
+    decimal? GrossWeightKg = null,
+    decimal? NetWeightKg = null);
+
+public sealed record LabelRemovePayload(
+    string Barcode,
+    string? Reason = null);
+
+public sealed record LabelUpdatePayload(
+    string Barcode,
+    Guid? RecipeVersionId = null,
+    decimal? GrossWeightKg = null,
+    decimal? NetWeightKg = null);
 
 public sealed record BoxFlowPageResponse(
     IReadOnlyList<BoxFlowResponse> Items,

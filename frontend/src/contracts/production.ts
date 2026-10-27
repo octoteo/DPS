@@ -206,11 +206,13 @@ export interface BoxFlow {
 
 export interface InFlightLabelSummary {
   barcode: string
-  recipeCode: string | null
+  recipeCode?: string | null | undefined
   materialCode: string | null
+  materialName?: string | null | undefined
   grossWeightKg: number | null
   netWeightKg: number | null
-  measuredWeightKg: number | null
+  weightKg?: number | null | undefined
+  measuredWeightKg?: number | null | undefined
   stage: BoxFlowStage
   materialBindingStatus: string
   route: PalletRoute | null
@@ -220,7 +222,8 @@ export interface InFlightLabelSummary {
 
 export interface InFlightLabelsResponse {
   items: InFlightLabelSummary[]
-  total: number
+  totalCount: number
+  total?: number | undefined
   pendingCount: number
   mesConnected: boolean
 }
@@ -228,6 +231,25 @@ export interface InFlightLabelsResponse {
 export interface LabelBindMaterialPayload {
   barcode: string
   recipeVersionId: string
+}
+
+export interface LabelCreatePayload {
+  barcode: string
+  recipeVersionId?: string | null
+  grossWeightKg?: number | null
+  netWeightKg?: number | null
+}
+
+export interface LabelRemovePayload {
+  barcode: string
+  reason?: string | null
+}
+
+export interface LabelUpdatePayload {
+  barcode: string
+  recipeVersionId?: string | null
+  grossWeightKg?: number | null
+  netWeightKg?: number | null
 }
 
 export interface BoxFlowPage {

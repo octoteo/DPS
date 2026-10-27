@@ -950,11 +950,13 @@ export const BoxFlowSchema = z
 export const InFlightLabelSummarySchema = z
   .object({
     barcode: nonEmptyText,
-    recipeCode: z.string().nullable(),
+    recipeCode: z.string().nullable().optional(),
     materialCode: z.string().nullable(),
+    materialName: z.string().nullable().optional(),
     grossWeightKg: z.number().nullable(),
     netWeightKg: z.number().nullable(),
-    measuredWeightKg: z.number().nullable(),
+    weightKg: z.number().nullable().optional(),
+    measuredWeightKg: z.number().nullable().optional(),
     stage: BoxFlowStageSchema,
     materialBindingStatus: nonEmptyText,
     route: PalletRouteSchema.nullable(),
@@ -966,9 +968,34 @@ export const InFlightLabelSummarySchema = z
 export const InFlightLabelsResponseSchema = z
   .object({
     items: z.array(InFlightLabelSummarySchema),
-    total: z.number().int().nonnegative(),
+    totalCount: z.number().int().nonnegative(),
     pendingCount: z.number().int().nonnegative(),
     mesConnected: z.boolean(),
+  })
+  .strict()
+
+export const LabelCreatePayloadSchema = z
+  .object({
+    barcode: nonEmptyText,
+    recipeVersionId: z.string().nullable().optional(),
+    grossWeightKg: z.number().nullable().optional(),
+    netWeightKg: z.number().nullable().optional(),
+  })
+  .strict()
+
+export const LabelRemovePayloadSchema = z
+  .object({
+    barcode: nonEmptyText,
+    reason: z.string().nullable().optional(),
+  })
+  .strict()
+
+export const LabelUpdatePayloadSchema = z
+  .object({
+    barcode: nonEmptyText,
+    recipeVersionId: z.string().nullable().optional(),
+    grossWeightKg: z.number().nullable().optional(),
+    netWeightKg: z.number().nullable().optional(),
   })
   .strict()
 

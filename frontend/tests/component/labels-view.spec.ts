@@ -84,6 +84,7 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
 
     const labelsResponse: InFlightLabelsResponse = {
       items,
+      totalCount: 2,
       total: 2,
       pendingCount: 1,
       mesConnected: true,
@@ -592,6 +593,174 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
 
     wrapper.unmount()
     expect(clearIntervalSpy).toHaveBeenCalled()
+  })
+
+  it('opens create modal and submits Label.Create command successfully', async () => {
+    const submitSpy = vi.fn().mockResolvedValue({})
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [],
+        totalCount: 0,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [mockRecipeSummary()], page: 1, pageSize: 200, total: 1 }),
+      commands: { submit: submitSpy, get: vi.fn() },
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    // 点击手动录入标签按钮
+    const createBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('手动录入标签'))
+    expect(createBtn).toBeDefined()
+    await createBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('#create-modal-title').exists()).toBe(true)
+
+    // 输入条码与重量
+    const barcodeInput = wrapper.find('#create-barcode')
+    await barcodeInput.setValue('BOX-MANUAL-99')
+    const grossInput = wrapper.find('#create-gross')
+    await grossInput.setValue(18.5)
+
+    // 点击提交确认
+    const confirmBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('确认'))
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitSpy).toHaveBeenCalledWith(
+      'Label.Create',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcode: 'BOX-MANUAL-99',
+          grossWeightKg: 18.5,
+        }),
+      }),
+    )
+  })
+
+  it('opens remove modal and submits Label.Remove command with reason', async () => {
+    const submitSpy = vi.fn().mockResolvedValue({})
+    const item = makeLabelSummary({ barcode: 'BOX-TO-REMOVE', stage: 'Identified' })
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [item],
+        totalCount: 1,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+      commands: { submit: submitSpy, get: vi.fn() },
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    // 点击作废移出
+    const removeBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('作废移出'))
+    expect(removeBtn).toBeDefined()
+    await removeBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('#remove-modal-title').exists()).toBe(true)
+    expect(wrapper.text()).toContain('BOX-TO-REMOVE')
+
+    // 填写原因并确认
+    const reasonInput = wrapper.find('#remove-reason')
+    await reasonInput.setValue('纸箱受潮破损')
+
+    const confirmRemoveBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('作废移出'))
+    expect(confirmRemoveBtn).toBeDefined()
+    await confirmRemoveBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitSpy).toHaveBeenCalledWith(
+      'Label.Remove',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcode: 'BOX-TO-REMOVE',
+          reason: '纸箱受潮破损',
+        }),
+      }),
+    )
+  })
+
+  it('disables remove and edit buttons when carton is in picking/heldByRobot/placing stages', async () => {
+    const item = makeLabelSummary({ barcode: 'BOX-IN-ROBOT', stage: 'HeldByRobot' })
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items: [item],
+        totalCount: 1,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    const editBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('修改 / 换绑'))
+    const removeBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('作废移出'))
+
+    expect(editBtn?.props('disabled')).toBe(true)
+    expect(removeBtn?.props('disabled')).toBe(true)
+  })
+
+  it('filters in-flight table rows by search keyword', async () => {
+    const items = [
+      makeLabelSummary({ barcode: 'BOX-AAA-11', materialCode: 'MAT-APPLE' }),
+      makeLabelSummary({ barcode: 'BOX-BBB-22', materialCode: 'MAT-BANANA' }),
+    ]
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({
+        items,
+        totalCount: 2,
+        pendingCount: 0,
+        mesConnected: true,
+      }),
+      recipes: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('BOX-AAA-11')
+    expect(wrapper.text()).toContain('BOX-BBB-22')
+
+    // 搜索关键字 AAA
+    const searchInput = wrapper.find('.search-input')
+    await searchInput.setValue('AAA')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('BOX-AAA-11')
+    expect(wrapper.text()).not.toContain('BOX-BBB-22')
   })
 })
 

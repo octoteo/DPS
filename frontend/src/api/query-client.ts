@@ -161,7 +161,11 @@ export interface QueryPort {
   batch(batchId: string): Promise<Batch>
   boxFlows(request?: BoxFlowPageRequest): Promise<PagedResult<BoxFlow>>
   boxFlow(barcode: string): Promise<BoxFlow>
-  inFlightLabels(): Promise<InFlightLabelsResponse>
+  inFlightLabels(params?: {
+    keyword?: string
+    status?: string
+    stage?: string
+  }): Promise<InFlightLabelsResponse>
   palletStations(): Promise<PalletStation[]>
   palletStation(palletStationId: string): Promise<PalletStation>
   recoveryCases(request?: PageRequest): Promise<RecoveryCasePage>
@@ -319,9 +323,21 @@ export class QueryClient implements QueryPort {
     return await this.http.request(`/api/v1/box-flows/${encodeURIComponent(barcode)}`, BoxFlowSchema)
   }
 
-  async inFlightLabels(): Promise<InFlightLabelsResponse> {
+  async inFlightLabels(params?: {
+    keyword?: string
+    status?: string
+    stage?: string
+  }): Promise<InFlightLabelsResponse> {
     assertQueryActive('InFlightLabelList')
-    return await this.http.request('/api/v1/labels/in-flight', InFlightLabelsResponseSchema)
+    const query = new URLSearchParams()
+    if (params?.keyword) query.set('keyword', params.keyword)
+    if (params?.status) query.set('status', params.status)
+    if (params?.stage) query.set('stage', params.stage)
+    const qs = query.toString()
+    const path: `/${string}` = qs
+      ? (`/api/v1/labels/in-flight?${qs}` as `/${string}`)
+      : '/api/v1/labels/in-flight'
+    return await this.http.request(path, InFlightLabelsResponseSchema)
   }
 
   async palletStations(): Promise<PalletStation[]> {

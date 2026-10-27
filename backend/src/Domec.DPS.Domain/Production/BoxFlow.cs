@@ -158,6 +158,61 @@ public sealed class BoxFlow
     }
 
     /// <summary>
+    /// 修正或更新纸箱标称重量（毛重与净重）。
+    /// </summary>
+    public void UpdateNominalWeights(decimal? grossWeightKg, decimal? netWeightKg, DateTimeOffset now)
+    {
+        if (Stage is BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing)
+        {
+            throw new DomainRuleException(
+                "IllegalStageForWeightUpdate",
+                $"BoxFlow '{Id}' is in active robotic manipulation stage '{Stage}'; weight modification is strictly prohibited.");
+        }
+        if (Stage is BoxFlowStage.Placed or BoxFlowStage.RejectedNg or BoxFlowStage.Blocked)
+        {
+            throw new DomainRuleException(
+                "BoxFlowAlreadyTerminal",
+                $"BoxFlow '{Id}' already ended as '{Stage}'; weight cannot be modified.");
+        }
+        if (grossWeightKg is < 0 || netWeightKg is < 0)
+        {
+            throw new DomainRuleException(
+                "InvalidWeightValue",
+                "Weight values must be non-negative.");
+        }
+        GrossWeightKg = grossWeightKg;
+        NetWeightKg = netWeightKg;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 人工或管理指令作废/移出在途纸箱。
+    /// </summary>
+    public void Remove(string? reason, DateTimeOffset now)
+    {
+        if (Stage is BoxFlowStage.Picking or BoxFlowStage.HeldByRobot or BoxFlowStage.Placing)
+        {
+            throw new DomainRuleException(
+                "IllegalStageForRemoval",
+                $"BoxFlow '{Id}' is in active robotic manipulation stage '{Stage}'; removal is strictly prohibited to prevent robotic collision.");
+        }
+        if (Stage is BoxFlowStage.Placed or BoxFlowStage.RejectedNg)
+        {
+            throw new DomainRuleException(
+                "BoxFlowAlreadyTerminal",
+                $"BoxFlow '{Id}' already ended as '{Stage}'; cannot remove again.");
+        }
+
+        Stage = BoxFlowStage.RejectedNg;
+        Verdict = WeightVerdict.Ng;
+        JudgmentReason = string.IsNullOrWhiteSpace(reason) ? "Operator removed" : $"Operator removed: {reason.Trim()}";
+        EndedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
     /// 富化 MES 提供的物料配方与标称重量数据（异步解耦补齐）。
     /// 当处于抓取或已完成阶段时，严格禁止修改配方与重量，杜绝混料与撞机事故。
     /// </summary>
