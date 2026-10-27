@@ -97,9 +97,12 @@ Copy-Item -Path "$deploySrc\*" -Destination $deployDst -Recurse -Force
 Copy-Item -Path "$deploySrc\一键部署.bat" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\一键卸载.bat" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\退出触控全屏.bat" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\应用标签管理增量更新.bat" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\一键部署.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\一键卸载.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\退出触控全屏.ps1" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\Apply-LabelManagementIncremental.ps1" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\upgrade_incremental_label_management.sql" -Destination $OutputDir -Force
 
 # 7. 提取并清理已验证的核心生产主数据库
 Write-Host "7. 提取并清洗经过全链路验证的核心业务主数据..."
@@ -108,7 +111,7 @@ $pkgProdDb = Join-Path $dataDst "production.db"
 
 if (Test-Path $liveProdDb) {
     Copy-Item -Path $liveProdDb -Destination $pkgProdDb -Force
-    # 清理动态写审计流水，保留纯净主数据基线
+    # 清理动态写审计流水与业务在途纸箱数据，保留纯净主数据基线 (工艺配方/物料/托盘/标定)
     sqlite3 $pkgProdDb "DELETE FROM device_write_audit;"
     sqlite3 $pkgProdDb "DELETE FROM alarms;"
     sqlite3 $pkgProdDb "DELETE FROM command_records;"
@@ -118,8 +121,10 @@ if (Test-Path $liveProdDb) {
     sqlite3 $pkgProdDb "DELETE FROM device_dispatch_journal;"
     sqlite3 $pkgProdDb "DELETE FROM inspection_events;"
     sqlite3 $pkgProdDb "DELETE FROM side_effect_audit;"
+    sqlite3 $pkgProdDb "DELETE FROM box_flows;"
+    sqlite3 $pkgProdDb "DELETE FROM mes_outbox_events;"
     sqlite3 $pkgProdDb "VACUUM;"
-    Write-HostColor "  ✓ 成功从实机运行环境提取并净化主数据库基线" Green
+    Write-HostColor "  ✓ 成功从实机运行环境提取并净化主数据库基线 (已清理审计与业务流水)" Green
 } else {
     $fallbackDb = Join-Path $repoRoot "backend\src\Domec.DPS.Server\data\production.db"
     Copy-Item -Path $fallbackDb -Destination $pkgProdDb -Force
@@ -145,44 +150,50 @@ $readmeLines = @(
     "          Domec DPS 工业一体机离线部署安装说明书 (版本: $ReleaseId)",
     "================================================================================",
     "",
-    "【包内组件清单】",
-    "- 一键部署.ps1        : 现场一键智能部署主向导（PowerShell 原生支持，自动提权）",
-    "- 一键卸载.ps1        : 干净卸载守护服务、清理程序并自动安全备份数据（PowerShell 原生）",
-    "- 退出触控全屏.ps1    : 一键关闭全屏 Edge Kiosk 恢复桌面操作（PowerShell 原生）",
-    "- 一键部署.bat        : 现场一键部署批处理快捷入口（右键管理员运行）",
-    "- 一键卸载.bat        : 干净卸载批处理快捷入口（右键管理员运行）",
-    "- 退出触控全屏.bat    : 退出触控全屏批处理快捷入口",
-    "- server/             : DPS 核心应用服务与 HMI 触控前端 (ReleaseId: $ReleaseId)",
-    "- tools/updater/      : 工业双库架构初始化与数据迁移引擎",
-    "- tools/kiosk-launcher: 触控一体机全屏保护外壳启动器",
-    "- data/production.db  : 已全链路验证的核心业务主数据（物料/托盘/配方/设备点表/标定）",
-    "- pki/trusted/certs/  : 预置受信任设备证书模板（支持 EdgeLink 仿真及现场设备直连）",
-    "- deploy/             : 自动化安装加固脚本库",
+    "【包内核心组件与工具清单】",
+    "- 一键部署.bat / 一键部署.ps1             : 现场全新一体机一键智能部署向导（自动提权加固并拉起触控全屏）",
+    "- 应用标签管理增量更新.bat                 : 既有老版本工控机平滑升级标签管理向导（自动备份生产库，不丢业务数据）",
+    "- Apply-LabelManagementIncremental.ps1   : 标签管理增量补丁 PowerShell 自动化执行器（0028/0029）",
+    "- upgrade_incremental_label_management.sql: 纯净增量 DDL 与系统配置脚本（无硬编码业务数据，幂等执行）",
+    "- 一键卸载.bat / 一键卸载.ps1             : 干净卸载守护服务、清理程序并自动安全备份数据",
+    "- 退出触控全屏.bat / 退出触控全屏.ps1       : 一键关闭全屏 Edge Kiosk 恢复桌面操作",
+    "- server/                                : DPS 核心应用服务与 HMI 触控前端 (ReleaseId: $ReleaseId)",
+    "- tools/updater/                         : 工业双库架构初始化与数据迁移引擎",
+    "- tools/kiosk-launcher/                  : 触控一体机全屏保护外壳启动器",
+    "- data/production.db                     : 已全链路验证的核心业务主数据基线（配方/物料/托盘/标定/点表）",
+    "- pki/trusted/certs/                     : 预置受信任设备证书模板（支持 EdgeLink 仿真及现场设备直连）",
+    "- deploy/windows/                        : 自动化安装加固脚本库",
     "",
     "【系统运行环境要求】",
     "1. 操作系统: Windows 10/11 IoT Enterprise (64位)",
     "2. 运行环境: 100% 独立离线自包含 (Self-Contained)，一体机无需外网、无需预装任何 .NET 运行时！",
-    "3. 浏览器: Microsoft Edge / Chrome / Brave / Chromium / Firefox（触控外壳自适应智能适配）",
+    "3. 浏览器: Microsoft Edge / Chrome / Chromium（触控外壳自适应智能适配）",
     "4. 默认服务端口: 5180 (可在部署时指定)",
     "",
-    "【一键智能安装步骤】",
-    "方式一（PowerShell 命令行推荐）：",
-    "1. 将本解压目录拷贝至工控机硬盘（如 D:\DPS-Deploy\）；",
-    "2. 打开 PowerShell 终端，进入解压目录：",
-    "   cd D:\DPS-Deploy",
-    "3. 运行一键部署：",
-    "   .\一键部署.ps1",
-    "   （若未提前提权，脚本将自动申请 Windows 管理员权限；亦支持传入 -Port 5180 -AdminPassword 强密码参数）",
+    "【场景一：现场全新一体机一键智能安装】",
+    "方式 1（鼠标右键极简模式）：",
+    "  1. 将本解压目录拷贝至工控机硬盘（如 D:\DPS-Deploy\）；",
+    "  2. 鼠标右键点击【一键部署.bat】，选择【以管理员身份运行】；",
+    "  3. 根据向导提示设置密码（或直接回车使用系统生成的安全强密码）；",
+    "  4. 向导自动完成服务注册、数据装配与权限加固，完成后自动进入全屏 HMI 界面！",
     "",
-    "方式二（鼠标右键极简模式）：",
-    "1. 鼠标右键点击【一键部署.ps1】，选择【使用 PowerShell 运行】；",
-    "   或者鼠标右键点击【一键部署.bat】，选择【以管理员身份运行】；",
-    "2. 根据向导提示设置密码（或直接回车使用系统生成的安全强密码）；",
-    "3. 向导自动完成全流程安装与数据装配，完成后自动进入全屏 HMI 界面！",
+    "方式 2（PowerShell 命令行）：",
+    "  1. 打开 PowerShell 终端，进入解压目录；",
+    "  2. 运行: .\一键部署.ps1",
     "",
-    "【一键干净卸载步骤】",
-    "方式一：在 PowerShell 终端运行 .\一键卸载.ps1（自动对业务数据做带时间戳安全备份）；",
-    "方式二：鼠标右键点击【一键卸载.bat】，选择【以管理员身份运行】。",
+    "【场景二：既有老版本工控机在线增量升级（标签管理与在途流转）】",
+    "若现场已部署并运行 DPS 2.6.x / 2.7.x 早期版本，无需卸载重装，可直接增量升级：",
+    "方式 1（鼠标右键极简模式）：",
+    "  1. 鼠标右键点击【应用标签管理增量更新.bat】，选择【以管理员身份运行】；",
+    "  2. 向导会自动优雅停止应用服务、对既有生产数据库创建带精确时间戳的完整物理备份、",
+    "     平滑升级表结构至 0029 并自动重新启动应用服务与健康检查；",
+    "  3. 现场既有业务数据 100% 原地安全保留，升级完成后即可在 HMI 使用【标签管理】全功能！",
+    "",
+    "方式 2（PowerShell 命令行）：",
+    "  1. 运行: .\Apply-LabelManagementIncremental.ps1",
+    "",
+    "【场景三：一键干净卸载】",
+    "鼠标右键点击【一键卸载.bat】，选择【以管理员身份运行】（自动对业务数据做带时间戳安全备份）。",
     "",
     "================================================================================"
 )
