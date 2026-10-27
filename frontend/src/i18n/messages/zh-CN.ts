@@ -359,8 +359,7 @@ export const zhCN = {
       '{type} 已受理（ID: {id}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。',
   },
   labels: {
-    title: '在途标签管理',
-    subtitle: 'CAM-01 纸箱二维码解析、通用 MES 异步富化与物料配方手工补录',
+    title: '标签管理',
     pendingWarning: '当前有 {count} 个纸箱处于待关联物料状态，请尽快补齐关联配方以避免后续码垛停滞。',
     mesConnected: 'MES 服务已连接',
     mesDisconnected: 'MES 服务离线',

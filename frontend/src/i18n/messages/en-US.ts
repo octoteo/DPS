@@ -380,8 +380,7 @@ export const enUS = {
       '{type} accepted (ID: {id}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.',
   },
   labels: {
-    title: 'In-Flight Label Management',
-    subtitle: 'CAM-01 QR payload parsing, MES enrichment, and manual recipe binding',
+    title: 'Label Management',
     pendingWarning:
       'There are {count} box(es) pending material binding. Please bind recipes to avoid palletizing stalls.',
     mesConnected: 'MES Service Connected',

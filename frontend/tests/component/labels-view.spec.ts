@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from 'pinia'
+﻿import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationError } from '@/api/http-client'
@@ -102,8 +102,8 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     await flushPromises()
 
     // 验证标题与副标题规范简体中文
-    expect(wrapper.text()).toContain('在途标签管理')
-    expect(wrapper.text()).toContain('CAM-01 纸箱二维码解析、通用 MES 异步富化与物料配方手工补录')
+    expect(wrapper.text()).toContain('标签管理')
+    expect(wrapper.find('.subtitle').exists()).toBe(false)
 
     // 验证统计卡片
     expect(wrapper.text()).toContain('在途纸箱数')
@@ -1039,3 +1039,4 @@ function createMockServices(overrides: {
     coordinator: {},
   } as unknown as AppServices
 }
+

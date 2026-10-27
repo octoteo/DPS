@@ -907,7 +907,6 @@ function message(cause: unknown, fallback: string): string {
     <header class="page-head">
       <div>
         <h1>{{ t('labels.title') }}</h1>
-        <p class="subtitle">{{ t('labels.subtitle') }}</p>
       </div>
       <div class="page-actions">
         <IndustrialButton
@@ -1746,11 +1745,6 @@ function message(cause: unknown, fallback: string): string {
   color: var(--dps-text);
 }
 
-.subtitle {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--dps-muted);
-}
 
 .page-actions {
   display: flex;
