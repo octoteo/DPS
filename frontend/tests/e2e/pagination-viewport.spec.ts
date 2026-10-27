@@ -12,7 +12,9 @@ test.describe('统一分页组件 (IndustrialPagination) 真实视口与盒模�
 
       // 1. 验证设备台账页面中的分页组件
       await page.goto('/devices')
-      const devicesPagination = page.locator('.industrial-pagination').first()
+      // 验证设备页面分页组件必须位于表格底部 footer.pager，严禁置于顶部 filter-card
+      await expect(page.locator('.filter-card .industrial-pagination')).toHaveCount(0)
+      const devicesPagination = page.locator('.table-card footer.pager .industrial-pagination')
       await expect(devicesPagination).toBeVisible()
 
       // 验证无水平溢出滚动条

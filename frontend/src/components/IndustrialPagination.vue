@@ -95,8 +95,8 @@ const nextDisabledReason = computed(() => {
 })
 
 const isPageSizeVisible = computed(() => {
-  if (props.showPageSize !== undefined && props.showPageSize !== null) {
-    return Boolean(props.showPageSize)
+  if (props.showPageSize !== null) {
+    return props.showPageSize
   }
   return props.layout === 'full' || props.layout === 'standard'
 })

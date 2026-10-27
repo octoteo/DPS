@@ -147,6 +147,10 @@ describe('Devices Views', () => {
     expect(text).not.toContain('ActiveRevision')
     expect(text).not.toContain('snapshotVersion')
     expect(text).not.toContain('Version 2')
+
+    // 验证分页组件布局位置：严禁位于顶部搜索栏，必须位于主表格底部 footer.pager
+    expect(wrapper.find('.filter-card .industrial-pagination').exists()).toBe(false)
+    expect(wrapper.find('.table-card footer.pager .industrial-pagination').exists()).toBe(true)
   })
 
   it('DiagnosticsView renders diagnostics details and write audit table with pure Chinese labels', async () => {

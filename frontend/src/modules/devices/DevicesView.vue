@@ -517,29 +517,6 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
         </select>
         <IndustrialButton :busy="loading" @click="handleSearch">查询</IndustrialButton>
       </div>
-      <div class="pagination-info">
-        <IndustrialPagination
-          :page="page"
-          :page-size="pageSize"
-          :total="total"
-          :loading="loading"
-          size="compact"
-          :show-page-size="true"
-          @update:page="
-            (p) => {
-              page = p
-              void load()
-            }
-          "
-          @update:page-size="
-            (s) => {
-              pageSize = s
-              page = 1
-              void load()
-            }
-          "
-        />
-      </div>
     </section>
 
     <article v-if="error" class="card empty-state" role="alert">
@@ -610,6 +587,29 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
           </div>
         </template>
       </DataTable>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          size="compact"
+          :show-page-size="true"
+          @update:page="
+            (p) => {
+              page = p
+              void load()
+            }
+          "
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
+              void load()
+            }
+          "
+        />
+      </footer>
     </section>
 
     <!-- 设备配置详情抽屉 -->
@@ -714,12 +714,9 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
   font: inherit;
 }
 
-.pagination-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--dps-muted);
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 
 .table-card {
