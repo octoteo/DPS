@@ -409,6 +409,29 @@ public sealed class RecipeApiTests
         throw new TimeoutException($"Command {commandId} did not reach a terminal state.");
     }
 
+    [Fact]
+    public void RecipeCompilationLoadsConfiguredSiteConstraintsWhenEnvironmentIsDevelopment()
+    {
+        using var factory = new DpsWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IRuntimeProjectionReader>();
+            services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
+        }, environment: "Development");
+
+        var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Domec.DPS.Runtime.Recipes.RecipeSiteConstraintsOptions>>().Value;
+        Assert.NotNull(options);
+        Assert.Equal("vacuum-gripper/v1", options.GripperAndLabelRulesVersion);
+        Assert.Equal(0m, options.MinimumBoxGapMm);
+        Assert.Equal(0.75m, options.MinimumSupportRatio);
+        Assert.Equal(500m, options.MaximumCenterOfMassOffsetMm);
+        Assert.NotNull(options.PalletSpecification);
+        Assert.Equal("PALLET-STD-1412", options.PalletSpecification.Version);
+        Assert.Equal(1400m, options.PalletSpecification.UsableLengthMm);
+        Assert.Equal(1200m, options.PalletSpecification.UsableWidthMm);
+        Assert.Equal(2400m, options.PalletSpecification.MaximumHeightMm);
+        Assert.Equal(2500m, options.PalletSpecification.MaximumLoadKg);
+    }
+
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)
     {
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

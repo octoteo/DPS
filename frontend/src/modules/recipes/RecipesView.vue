@@ -125,7 +125,7 @@ const designBenchmark = computed<ProcessBenchmarkConfig>(() => {
           maxPayloadKg: pallet.maximumLoadKg,
         }
       : {}),
-    boxGapMm: constraints?.minimumBoxGapMm ?? processBenchmark.value.boxGapMm,
+    boxGapMm: Math.max(constraints?.minimumBoxGapMm ?? 0, processBenchmark.value.boxGapMm ?? 0),
   }
 })
 const geometryValidation = computed(() =>
@@ -374,7 +374,7 @@ async function autoLayout(targetBoxes?: number): Promise<void> {
     const pkg = materials.value.find((item) => item.id === form.packagingMaterialId)
     const response = await services.query.recipeLayoutCandidates({
       packagingMaterialId: form.packagingMaterialId,
-      gapMm: physicalConstraints.value?.minimumBoxGapMm ?? designBenchmark.value.boxGapMm ?? 0,
+      gapMm: Math.max(physicalConstraints.value?.minimumBoxGapMm ?? 0, designBenchmark.value.boxGapMm ?? 0),
       ...(targetBoxes != null && targetBoxes > 0 ? { targetBoxesPerLayer: targetBoxes } : {}),
       allowFallback: true,
       labelFace: pkg?.labelFace ?? 'Front',
