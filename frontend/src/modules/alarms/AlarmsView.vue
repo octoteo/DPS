@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import type { AlarmProjection } from '@/contracts/runtime'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 
@@ -221,6 +222,12 @@ function handleLocate(alarm: AlarmProjection) {
 
 // ===== 历史报警归档与过滤 =====
 const historyAlarms = ref<AlarmProjection[]>([])
+const historyPage = ref(1)
+const historyPageSize = ref(10)
+const pagedHistoryAlarms = computed(() => {
+  const start = (historyPage.value - 1) * historyPageSize.value
+  return historyAlarms.value.slice(start, start + historyPageSize.value)
+})
 const historyLoading = ref(false)
 
 const filterSeverity = ref('全部')
@@ -496,7 +503,7 @@ function handleExport() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="alarm in historyAlarms" :key="alarm.alarmId">
+            <tr v-for="alarm in pagedHistoryAlarms" :key="alarm.alarmId">
               <td>
                 <StatusTag
                   :tone="alarm.severity === 'Critical' ? 'danger' : 'warning'"
@@ -533,6 +540,23 @@ function handleExport() {
           </tbody>
         </table>
       </div>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="historyPage"
+          :page-size="historyPageSize"
+          :total="historyAlarms.length"
+          :loading="historyLoading"
+          unit-label="条"
+          layout="full"
+          @update:page="(p) => (historyPage = p)"
+          @update:page-size="
+            (s) => {
+              historyPageSize = s
+              historyPage = 1
+            }
+          "
+        />
+      </footer>
     </section>
 
     <!-- 高危复位二次认证弹窗 -->
@@ -929,5 +953,10 @@ function handleExport() {
   gap: 8px;
   margin-top: 10px;
   flex-wrap: wrap;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

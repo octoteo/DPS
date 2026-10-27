@@ -50,7 +50,30 @@ test.describe('统一分页组件 (IndustrialPagination) 真实视口与盒模�
       const palletsPagination = page.locator('.industrial-pagination').first()
       await expect(palletsPagination).toBeVisible()
 
-      // 4. 验证操作员界面不向用户泄露内部底层 Version 字段
+      // 4. 验证标签管理页面中的客户端切片分页组件
+      await page.goto('/labels')
+      const labelsPagination = page.locator('.industrial-pagination').first()
+      await expect(labelsPagination).toBeVisible()
+      const hasHorizontalScrollLabels = await page.evaluate(() => {
+        return document.documentElement.scrollWidth > window.innerWidth
+      })
+      expect(hasHorizontalScrollLabels, '标签管理页面严禁出现水平滚动条').toBe(false)
+
+      // 5. 验证报警页面中的客户端切片分页组件
+      await page.goto('/alarms')
+      const alarmsPagination = page.locator('.industrial-pagination').first()
+      await expect(alarmsPagination).toBeVisible()
+      const hasHorizontalScrollAlarms = await page.evaluate(() => {
+        return document.documentElement.scrollWidth > window.innerWidth
+      })
+      expect(hasHorizontalScrollAlarms, '报警页面严禁出现水平滚动条').toBe(false)
+
+      // 6. 验证 S1 检测页面中的服务端分页组件
+      await page.goto('/inspections')
+      const inspectionsPagination = page.locator('.industrial-pagination').first()
+      await expect(inspectionsPagination).toBeVisible()
+
+      // 7. 验证操作员界面不向用户泄露内部底层 Version 字段
       const bodyText = await page.innerText('body')
       expect(bodyText).not.toMatch(/\bVersion\s*:\s*\d+/i)
     })

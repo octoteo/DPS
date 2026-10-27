@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { BoxFlow, BoxFlowStage } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
@@ -9,6 +10,9 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 const services = useServices()
 const runtime = useRuntimeStore()
 const flows = ref<BoxFlow[]>([])
+const page = ref(1)
+const pageSize = ref(50)
+const total = ref(0)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const stageFilter = ref<BoxFlowStage | ''>('')
@@ -32,19 +36,24 @@ watch(
   () => runtime.boxFlowProjectionRevision,
   () => void loadFlows(),
 )
-watch(stageFilter, () => void loadFlows())
+watch(stageFilter, () => {
+  page.value = 1
+  void loadFlows(1)
+})
 
-async function loadFlows(): Promise<void> {
+async function loadFlows(targetPage = page.value): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
   try {
-    const page = await services.query.boxFlows({
-      page: 1,
-      pageSize: 200,
+    const res = await services.query.boxFlows({
+      page: targetPage,
+      pageSize: pageSize.value,
       ...(stageFilter.value ? { stage: stageFilter.value } : {}),
     })
     if (generation !== requestGeneration) return
-    flows.value = page.items
+    flows.value = res.items
+    page.value = res.page
+    total.value = res.total
     error.value = null
   } catch (cause) {
     if (generation === requestGeneration) error.value = message(cause, 'BoxFlow Query 失败')
@@ -150,6 +159,17 @@ function message(cause: unknown, fallback: string): string {
           </tr>
         </tbody>
       </table>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit-label="箱"
+          layout="simple"
+          @update:page="(p) => void loadFlows(p)"
+        />
+      </footer>
     </section>
   </div>
 </template>
@@ -195,5 +215,10 @@ function message(cause: unknown, fallback: string): string {
   text-align: center;
   opacity: 0.7;
   padding: 1rem 0;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import { useSafeI18n, type SupportedLocale, type MessageKey } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRoles, SystemUser, SystemUsers } from '@/contracts/production'
@@ -26,6 +27,13 @@ const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.v
 const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
+const userPage = ref(1)
+const userPageSize = ref(10)
+const pagedUsers = computed(() => {
+  const items = users.value?.items ?? []
+  const start = (userPage.value - 1) * userPageSize.value
+  return items.slice(start, start + userPageSize.value)
+})
 const roles = ref<SystemRoles | null>(null)
 const rolesUnavailableKey = ref<MessageKey | null>(null)
 const rolesUnavailable = computed(() => (rolesUnavailableKey.value ? t(rolesUnavailableKey.value) : null))
@@ -335,7 +343,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
             </tr>
           </thead>
           <tbody>
-            <tr v-for="user in users?.items ?? []" :key="user.userId">
+            <tr v-for="user in pagedUsers" :key="user.userId">
               <td class="mono">{{ user.userName }}</td>
               <td>{{ user.displayName }}</td>
               <td>
@@ -397,6 +405,18 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           </tbody>
         </table>
       </div>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="userPage"
+          :page-size="userPageSize"
+          :total="users?.items?.length ?? 0"
+          :loading="loading"
+          unit-label="人"
+          size="compact"
+          layout="simple"
+          @update:page="(p) => (userPage = p)"
+        />
+      </footer>
     </section>
 
     <HighRiskConfirmDialog
@@ -665,5 +685,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { RecoveryCase, RecoveryCaseStatus, RecoveryVerdict } from '@/contracts/production'
@@ -12,6 +13,9 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 const services = useServices()
 const runtime = useRuntimeStore()
 const cases = ref<RecoveryCase[]>([])
+const page = ref(1)
+const pageSize = ref(50)
+const total = ref(0)
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
@@ -40,13 +44,15 @@ watch(
   () => void loadCases(),
 )
 
-async function loadCases(): Promise<void> {
+async function loadCases(targetPage = page.value): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
   try {
-    const page = await services.query.recoveryCases({ page: 1, pageSize: 200 })
+    const res = await services.query.recoveryCases({ page: targetPage, pageSize: pageSize.value })
     if (generation !== requestGeneration) return
-    cases.value = page.items
+    cases.value = res.items
+    page.value = res.page
+    total.value = res.total
     error.value = null
   } catch {
     if (generation === requestGeneration) error.value = 'RecoveryCase Query 失败，列表以最后投影为准'
@@ -197,6 +203,16 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
           </tr>
         </tbody>
       </table>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit-label="例"
+          @update:page="(p) => void loadCases(p)"
+        />
+      </footer>
     </section>
     <HighRiskConfirmDialog
       :open="resolveTarget !== null"
@@ -318,5 +334,10 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

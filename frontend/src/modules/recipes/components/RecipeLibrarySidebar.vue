@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import DictTag from '@/components/DictTag.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { RecipeSummary } from '@/contracts/domain'
 
@@ -18,6 +19,13 @@ const emit = defineEmits<{
 
 const searchKeyword = ref('')
 const lifecycleFilter = ref<'ALL' | 'Draft' | 'Published'>('ALL')
+
+const recipePage = ref(1)
+const recipePageSize = ref(10)
+const pagedRecipes = computed(() => {
+  const start = (recipePage.value - 1) * recipePageSize.value
+  return filteredRecipes.value.slice(start, start + recipePageSize.value)
+})
 
 const filteredRecipes = computed(() => {
   const query = searchKeyword.value.trim().toLowerCase()
@@ -119,7 +127,7 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
         {{ searchKeyword ? '未找到匹配的配方' : '暂无配方数据，点击上方“+ 新建”创建' }}
       </div>
       <button
-        v-for="recipe in filteredRecipes"
+        v-for="recipe in pagedRecipes"
         :key="recipe.id"
         type="button"
         class="recipe-card"
@@ -146,6 +154,16 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
           </div>
         </div>
       </button>
+      <div class="sidebar-pager">
+        <IndustrialPagination
+          :page="recipePage"
+          :page-size="recipePageSize"
+          :total="filteredRecipes.length"
+          size="dense"
+          layout="simple"
+          @update:page="(p) => (recipePage = p)"
+        />
+      </div>
     </div>
   </aside>
 </template>
@@ -350,5 +368,11 @@ function eligibilityLabel(status: RecipeSummary['productionEligibility']['status
 
 .metrics-text {
   color: var(--dps-muted);
+}
+
+.sidebar-pager {
+  padding: 6px 8px;
+  border-top: 1px solid var(--dps-border);
+  background: var(--dps-surface-2);
 }
 </style>

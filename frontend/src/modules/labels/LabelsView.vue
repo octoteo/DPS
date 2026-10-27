@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { Material, RecipeSummary } from '@/contracts/domain'
@@ -266,6 +267,13 @@ const selectedBindMaterial = computed(() =>
 )
 
 // 响应式多维过滤在途数据
+const labelPage = ref(1)
+const labelPageSize = ref(20)
+const pagedItems = computed(() => {
+  const start = (labelPage.value - 1) * labelPageSize.value
+  return displayItems.value.slice(start, start + labelPageSize.value)
+})
+
 const displayItems = computed(() => {
   let list = labelsData.value.items
   const kw = searchKeyword.value.trim().toLowerCase()
@@ -1028,7 +1036,7 @@ function message(cause: unknown, fallback: string): string {
           </thead>
           <tbody>
             <tr
-              v-for="item in displayItems"
+              v-for="item in pagedItems"
               :key="item.barcode"
               :class="{ 'row-pending': item.materialBindingStatus === 'Pending' }"
             >
@@ -1109,6 +1117,23 @@ function message(cause: unknown, fallback: string): string {
           </tbody>
         </table>
       </div>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="labelPage"
+          :page-size="labelPageSize"
+          :total="displayItems.length"
+          :loading="loading"
+          unit-label="箱"
+          layout="full"
+          @update:page="(p) => (labelPage = p)"
+          @update:page-size="
+            (s) => {
+              labelPageSize = s
+              labelPage = 1
+            }
+          "
+        />
+      </footer>
     </section>
 
     <!-- 1. 新建/手动录入标签模态弹窗 -->
@@ -1745,7 +1770,6 @@ function message(cause: unknown, fallback: string): string {
   color: var(--dps-text);
 }
 
-
 .page-actions {
   display: flex;
   gap: 8px;
@@ -2292,5 +2316,10 @@ function message(cause: unknown, fallback: string): string {
   font-size: 13px;
   color: var(--dps-text);
   line-height: 1.5;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

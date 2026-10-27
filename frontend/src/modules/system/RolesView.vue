@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { SystemRole, SystemRoles } from '@/contracts/production'
@@ -24,6 +25,13 @@ const { t, locale } = useSafeI18n()
 const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const roles = ref<SystemRoles | null>(null)
+const rolePage = ref(1)
+const rolePageSize = ref(10)
+const pagedRoles = computed(() => {
+  const items = roles.value?.items ?? []
+  const start = (rolePage.value - 1) * rolePageSize.value
+  return items.slice(start, start + rolePageSize.value)
+})
 const loading = ref(false)
 const submitting = ref(false)
 const rawCommandError = ref<CommandErrorInfo | null>(null)
@@ -283,7 +291,7 @@ async function reconcile(commandId: string, generation: number): Promise<Command
             </tr>
           </thead>
           <tbody>
-            <tr v-for="role in roles?.items ?? []" :key="role.roleId">
+            <tr v-for="role in pagedRoles" :key="role.roleId">
               <td class="mono">{{ role.name }}</td>
               <td>{{ role.displayName }}</td>
               <td>
@@ -321,6 +329,17 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           </tbody>
         </table>
       </div>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="rolePage"
+          :page-size="rolePageSize"
+          :total="roles?.items.length ?? 0"
+          :loading="loading"
+          unit-label="角色"
+          layout="simple"
+          @update:page="(p) => (rolePage = p)"
+        />
+      </footer>
     </section>
 
     <section class="card">
@@ -561,5 +580,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

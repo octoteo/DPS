@@ -101,6 +101,7 @@ const permissions = [
   PERMISSIONS.palletRead,
   PERMISSIONS.palletChange,
   PERMISSIONS.batchRead,
+  PERMISSIONS.inspectionRead,
   PERMISSIONS.deviceRead,
   PERMISSIONS.deviceDebug,
   PERMISSIONS.deviceControl,

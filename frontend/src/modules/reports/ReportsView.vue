@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { BatchSummary, PalletStation } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
@@ -9,6 +10,12 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 const services = useServices()
 const runtime = useRuntimeStore()
 const batches = ref<BatchSummary[]>([])
+const batchPageNum = ref(1)
+const batchPageSize = ref(10)
+const pagedBatches = computed(() => {
+  const start = (batchPageNum.value - 1) * batchPageSize.value
+  return batches.value.slice(start, start + batchPageSize.value)
+})
 const stations = ref<PalletStation[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -122,7 +129,7 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
           </tr>
         </thead>
         <tbody>
-          <tr v-for="batch in batches" :key="batch.batchId">
+          <tr v-for="batch in pagedBatches" :key="batch.batchId">
             <td class="mono">{{ batch.code }}</td>
             <td><StatusTag :tone="batchTone(batch.status)" :label="batch.status" /></td>
             <td class="mono">{{ batch.recipe.finishedMaterialId.slice(0, 8) }}</td>
@@ -136,6 +143,23 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
           </tr>
         </tbody>
       </table>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="batchPageNum"
+          :page-size="batchPageSize"
+          :total="batches.length"
+          :loading="loading"
+          unit-label="批"
+          layout="full"
+          @update:page="(p) => (batchPageNum = p)"
+          @update:page-size="
+            (s) => {
+              batchPageSize = s
+              batchPageNum = 1
+            }
+          "
+        />
+      </footer>
     </section>
   </div>
 </template>
@@ -248,5 +272,10 @@ section.card {
 .empty-state {
   color: var(--dps-muted);
   text-align: center;
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

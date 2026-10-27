@@ -78,7 +78,8 @@ describe('S1 inspection BoxFlow projection', () => {
     })
     await flushPromises()
 
-    const buttons = wrapper.findAll('button').filter((button) => !button.attributes('disabled'))
+    const buttons = wrapper.findAll('button').filter((button) => button.attributes('disabled') === undefined)
+    expect(wrapper.findComponent({ name: 'IndustrialPagination' }).exists()).toBe(true)
     expect(buttons).toHaveLength(0)
     expect(wrapper.text()).toContain('fail-closed')
   })

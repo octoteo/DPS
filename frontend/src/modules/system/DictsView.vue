@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import DictTag from '@/components/DictTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { DictDataResponse, DictSnapshotResponse, DictTypeResponse } from '@/contracts/production'
@@ -129,6 +130,13 @@ const filteredTypes = computed(() => {
 const selectedType = computed<DictTypeResponse | null>(() => {
   if (!selectedTypeCode.value) return null
   return dictTypes.value.find((t) => t.code === selectedTypeCode.value) ?? null
+})
+
+const dataPage = ref(1)
+const dataPageSize = ref(10)
+const pagedItems = computed(() => {
+  const start = (dataPage.value - 1) * dataPageSize.value
+  return filteredItems.value.slice(start, start + dataPageSize.value)
 })
 
 const filteredItems = computed<DictDataResponse[]>(() => {
@@ -728,7 +736,7 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
                   <td colspan="7" class="dicts-table__empty">暂无字典明细数据</td>
                 </tr>
                 <template v-else>
-                  <tr v-for="item in filteredItems" :key="item.id">
+                  <tr v-for="item in pagedItems" :key="item.id">
                     <td class="dicts-table__order">{{ item.orderNo }}</td>
                     <td class="dicts-table__code font-mono">{{ item.value }}</td>
                     <td class="dicts-table__label font-medium">{{ item.label }}</td>
@@ -806,6 +814,17 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
               </tbody>
             </table>
           </div>
+          <footer class="dicts-pager">
+            <IndustrialPagination
+              :page="dataPage"
+              :page-size="dataPageSize"
+              :total="filteredItems.length"
+              unit-label="项"
+              size="dense"
+              layout="simple"
+              @update:page="(p) => (dataPage = p)"
+            />
+          </footer>
         </template>
         <div v-else class="dicts-empty-selection">请在左侧选择一个字典类型查看明细</div>
       </main>
@@ -1467,6 +1486,11 @@ async function reconcile(commandId: string, gen: number): Promise<CommandStatus>
   justify-content: flex-end;
   gap: 10px;
   padding-top: 10px;
+  border-top: 1px solid var(--dps-border);
+}
+
+.dicts-pager {
+  padding: 6px 10px;
   border-top: 1px solid var(--dps-border);
 }
 </style>

@@ -4,6 +4,7 @@ import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { RecipeSummary } from '@/contracts/domain'
@@ -14,6 +15,12 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 const services = useServices()
 const runtime = useRuntimeStore()
 const batches = ref<BatchSummary[]>([])
+const batchPage = ref(1)
+const batchPageSize = ref(10)
+const pagedBatches = computed(() => {
+  const start = (batchPage.value - 1) * batchPageSize.value
+  return batches.value.slice(start, start + batchPageSize.value)
+})
 const recipes = ref<RecipeSummary[]>([])
 const selectedId = ref<string | null>(null)
 const loading = ref(false)
@@ -232,7 +239,7 @@ function message(cause: unknown, fallback: string): string {
         <div class="card__head">Batch Projection</div>
         <div class="batch-list" :aria-busy="loading">
           <button
-            v-for="batch in batches"
+            v-for="batch in pagedBatches"
             :key="batch.batchId"
             type="button"
             :class="{ selected: selectedId === batch.batchId }"
@@ -247,6 +254,17 @@ function message(cause: unknown, fallback: string): string {
           </button>
           <div v-if="!loading && batches.length === 0" class="empty-state">尚无 Batch</div>
         </div>
+        <footer class="pager">
+          <IndustrialPagination
+            :page="batchPage"
+            :page-size="batchPageSize"
+            :total="batches.length"
+            :loading="loading"
+            unit-label="批次"
+            layout="simple"
+            @update:page="(p) => (batchPage = p)"
+          />
+        </footer>
       </article>
 
       <article class="card">
@@ -415,5 +433,16 @@ function message(cause: unknown, fallback: string): string {
   .batch-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.sidebar-pager {
+  padding: 6px 8px;
+  border-top: 1px solid var(--dps-border);
+  background: var(--dps-surface-2);
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>

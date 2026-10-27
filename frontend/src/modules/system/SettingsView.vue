@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { formatDisplayVersion } from '@/build/release'
 import type { CommandStatus } from '@/contracts/commands'
@@ -47,6 +48,9 @@ const { t, locale } = useSafeI18n()
 const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
 const configs = ref<SystemConfigs | null>(null)
+const configPage = ref(1)
+const configPageSize = ref(20)
+const configTotal = ref(0)
 const deployment = ref<DeploymentSettings | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
@@ -378,13 +382,14 @@ async function loadConfigs(): Promise<void> {
   const generation = ++requestGeneration
   try {
     const projection = await services.query.systemConfigs({
-      page: 1,
-      pageSize: 200,
+      page: configPage.value,
+      pageSize: configPageSize.value,
       ...(groupFilter.value.trim() ? { group: groupFilter.value.trim() } : {}),
       ...(searchFilter.value.trim() ? { search: searchFilter.value.trim() } : {}),
     })
     if (generation !== requestGeneration) return
     configs.value = projection
+    configTotal.value = projection.total
     syncCardValues()
     rawQueryError.value = null
   } catch {
@@ -801,6 +806,29 @@ async function reconcile(commandId: string, generation: number): Promise<Command
           </tbody>
         </table>
       </div>
+      <footer class="pager">
+        <IndustrialPagination
+          :page="configPage"
+          :page-size="configPageSize"
+          :total="configTotal"
+          :loading="loading"
+          unit-label="项"
+          layout="full"
+          @update:page="
+            (p) => {
+              configPage = p
+              void loadConfigs()
+            }
+          "
+          @update:page-size="
+            (s) => {
+              configPageSize = s
+              configPage = 1
+              void loadConfigs()
+            }
+          "
+        />
+      </footer>
     </section>
 
     <section class="card">
@@ -1418,5 +1446,10 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
 .val-new {
   color: var(--dps-success);
+}
+
+.pager {
+  padding: 8px 12px;
+  border-top: 1px solid var(--dps-border);
 }
 </style>
