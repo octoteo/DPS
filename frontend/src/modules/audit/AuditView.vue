@@ -124,7 +124,15 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
           :next-text="t('audit.nextPage')"
           :show-total="false"
           layout="simple"
+          :show-page-size="true"
           @update:page="loadPage"
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
+              void loadPage(1)
+            }
+          "
         />
       </footer>
     </article>

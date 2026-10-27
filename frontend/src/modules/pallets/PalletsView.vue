@@ -47,7 +47,7 @@ const rows = ref<PalletRow[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 const page = ref(1)
-const pageSize = 50
+const pageSize = ref(20)
 const total = ref(0)
 const area = ref('')
 const status = ref<'' | Pallet['status']>('')
@@ -94,7 +94,7 @@ async function load(): Promise<void> {
   try {
     const result = await services.query.pallets({
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
       ...(area.value ? { area: area.value } : {}),
       ...(status.value ? { status: status.value } : {}),
       ...(search.value.trim() ? { search: search.value.trim() } : {}),
@@ -508,9 +508,17 @@ function resolveChineseError(cause: unknown, fallback: string): string {
           :page-size="pageSize"
           :total="total"
           :loading="loading"
+          :show-page-size="true"
           @update:page="
             (p) => {
               page = p
+              void load()
+            }
+          "
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
               void load()
             }
           "

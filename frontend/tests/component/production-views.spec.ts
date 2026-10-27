@@ -233,6 +233,31 @@ describe('Batch and Pallet views', () => {
     expect(wrapper.text()).not.toContain('DuplicatePalletCode')
     expect(wrapper.text()).not.toContain('Pallet code already exists in database.')
   })
+
+  it('PalletsView 默认以 pageSize=20 查询，且支持切换每页条数并重置页码', async () => {
+    const palletsMock = vi.fn().mockResolvedValue({
+      items: [palletItem(1)],
+      page: 1,
+      pageSize: 20,
+      total: 20,
+    })
+    const services = servicesWith({ pallets: palletsMock })
+    const wrapper = mount(PalletsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    expect(palletsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }))
+
+    const pagination = wrapper.findComponent({ name: 'IndustrialPagination' })
+    expect(pagination.exists()).toBe(true)
+    expect(pagination.props('pageSize')).toBe(20)
+
+    await pagination.vm.$emit('update:pageSize', 10)
+    await flushPromises()
+
+    expect(palletsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }))
+  })
 })
 
 function servicesWith(query: Record<string, unknown>): AppServices {

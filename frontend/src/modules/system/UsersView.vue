@@ -28,7 +28,7 @@ const runtime = useRuntimeStore()
 const session = useSessionStore()
 const users = ref<SystemUsers | null>(null)
 const userPage = ref(1)
-const userPageSize = ref(10)
+const userPageSize = ref(20)
 const pagedUsers = computed(() => {
   const items = users.value?.items ?? []
   const start = (userPage.value - 1) * userPageSize.value

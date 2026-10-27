@@ -223,7 +223,7 @@ function handleLocate(alarm: AlarmProjection) {
 // ===== 历史报警归档与过滤 =====
 const historyAlarms = ref<AlarmProjection[]>([])
 const historyPage = ref(1)
-const historyPageSize = ref(10)
+const historyPageSize = ref(20)
 const pagedHistoryAlarms = computed(() => {
   const start = (historyPage.value - 1) * historyPageSize.value
   return historyAlarms.value.slice(start, start + historyPageSize.value)

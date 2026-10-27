@@ -636,6 +636,39 @@ describe('MaterialsView', () => {
     // 确认 6 条配方引用均被渲染，不再遗漏
     expect(wrapper.text()).toContain('RCP-006')
   })
+
+  it('默认以 pageSize=20 查询物料，且支持切换每页条数并重置页码重新查询', async () => {
+    const materials = vi.fn().mockResolvedValue({
+      items: [material({ id: 'm1', code: 'M-01' })],
+      page: 1,
+      pageSize: 20,
+      total: 23,
+    })
+    const services = {
+      query: { materials },
+      auth: { refreshAntiforgery: vi.fn().mockResolvedValue(undefined) },
+      commands: { submit: vi.fn(), get: vi.fn() },
+    } as unknown as AppServices
+    const wrapper = mount(MaterialsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    await flushPromises()
+
+    // 1. 验证初始请求默认 pageSize 为 20
+    expect(materials).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }))
+
+    // 2. 验证分页组件挂载且 pageSize 为 20
+    const pagination = wrapper.findComponent({ name: 'IndustrialPagination' })
+    expect(pagination.exists()).toBe(true)
+    expect(pagination.props('pageSize')).toBe(20)
+
+    // 3. 触发条数切换为 10 条/页
+    await pagination.vm.$emit('update:pageSize', 10)
+    await flushPromises()
+
+    // 4. 验证重新以 pageSize=10 且 page=1 发起查询
+    expect(materials).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }))
+  })
 })
 
 function material(overrides: Record<string, unknown> = {}) {

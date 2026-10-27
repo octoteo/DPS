@@ -23,7 +23,7 @@ const rows = ref<MaterialRow[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 const page = ref(1)
-const pageSize = 50
+const pageSize = ref(20)
 const total = ref(0)
 const kind = ref<'' | Material['kind']>('')
 const status = ref<'' | Material['status']>('')
@@ -73,7 +73,7 @@ async function load(): Promise<void> {
   try {
     const result = await services.query.materials({
       page: page.value,
-      pageSize,
+      pageSize: pageSize.value,
       ...(kind.value ? { kind: kind.value } : {}),
       ...(status.value ? { status: status.value } : {}),
       ...(search.value.trim() ? { search: search.value.trim() } : {}),
@@ -485,9 +485,17 @@ function message(cause: unknown, fallback: string): string {
           :page-size="pageSize"
           :total="total"
           :loading="loading"
+          :show-page-size="true"
           @update:page="
             (p) => {
               page = p
+              void load()
+            }
+          "
+          @update:page-size="
+            (s) => {
+              pageSize = s
+              page = 1
               void load()
             }
           "
