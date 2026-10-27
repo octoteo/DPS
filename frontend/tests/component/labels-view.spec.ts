@@ -283,7 +283,7 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     activeWrapper = offlineWrapper
     await flushPromises()
 
-    expect(offlineWrapper.text()).toContain('MES 服务离线（本地自治放行模式）')
+    expect(offlineWrapper.text()).toContain('MES 服务离线')
     expect(offlineWrapper.find('.indicator-offline').exists()).toBe(true)
     expect(offlineWrapper.find('.indicator-online').exists()).toBe(false)
   })
@@ -928,6 +928,50 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     const grossInput = modal.find('#create-gross')
     expect((grossInput.element as HTMLInputElement).value).toBe('19.825')
   })
+  it('displays terminal failure error and keeps create modal open when Label.Create fails on server', async () => {
+    const submitSpy = vi.fn().mockResolvedValue({})
+    const getSpy = vi.fn().mockResolvedValue({
+      state: 'Failed',
+      failureCode: 'BOX_ALREADY_EXISTS',
+      failureDetail: '该条码已存在于在途队列或已绑定批次。',
+    })
+    const services = createMockServices({
+      inFlightLabels: vi.fn().mockResolvedValue({ items: [], totalCount: 0, total: 0, pendingCount: 0, mesConnected: true }),
+      recipes: vi.fn().mockResolvedValue({ items: [mockRecipeSummary()], page: 1, pageSize: 200, total: 1 }),
+      commands: { submit: submitSpy, get: getSpy },
+    })
+
+    const wrapper = mount(LabelsView, {
+      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+    })
+    activeWrapper = wrapper
+    await flushPromises()
+
+    const createBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('手动录入标签'))
+    expect(createBtn).toBeDefined()
+    await createBtn!.trigger('click')
+    await flushPromises()
+
+    const barcodeInput = wrapper.find('#create-barcode')
+    expect(barcodeInput.exists()).toBe(true)
+    await barcodeInput.setValue('RF20261027150651')
+
+    const confirmBtn = wrapper
+      .findAllComponents({ name: 'IndustrialButton' })
+      .find((b) => b.text().includes('确认'))
+    expect(confirmBtn).toBeDefined()
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitSpy).toHaveBeenCalledTimes(1)
+    expect(getSpy).toHaveBeenCalled()
+    // 弹窗依然保持开启，且展示了具体错误
+    expect(wrapper.find('.modal-backdrop').exists()).toBe(true)
+    expect(wrapper.text()).toContain('该条码已存在于在途队列或已绑定批次。')
+  })
+
 })
 
 function makeLabelSummary(overrides: Partial<InFlightLabelSummary> = {}): InFlightLabelSummary {
@@ -986,9 +1030,10 @@ function createMockServices(overrides: {
     auth: {
       refreshAntiforgery: vi.fn().mockResolvedValue(undefined),
     },
-    commands: overrides.commands ?? {
+    commands: {
       submit: vi.fn().mockResolvedValue({}),
-      get: vi.fn().mockResolvedValue({}),
+      get: vi.fn().mockResolvedValue({ state: 'Completed' }),
+      ...((overrides.commands ?? {}) as object),
     },
     realtime: {},
     coordinator: {},

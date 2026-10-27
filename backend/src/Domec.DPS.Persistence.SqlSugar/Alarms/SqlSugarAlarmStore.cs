@@ -147,12 +147,12 @@ internal sealed class SqlSugarAlarmStore(ISqlSugarClient client) : IAlarmStore
         if (query.StartTime.HasValue)
         {
             var startIso = query.StartTime.Value.ToString("O");
-            q = q.Where(item => string.Compare(item.RaisedAt, startIso, StringComparison.Ordinal) >= 0);
+            q = q.Where(item => item.RaisedAt.CompareTo(startIso) >= 0);
         }
         if (query.EndTime.HasValue)
         {
             var endIso = query.EndTime.Value.ToString("O");
-            q = q.Where(item => string.Compare(item.RaisedAt, endIso, StringComparison.Ordinal) <= 0);
+            q = q.Where(item => item.RaisedAt.CompareTo(endIso) <= 0);
         }
 
         var limit = query.Limit <= 0 ? 100 : Math.Min(query.Limit, 500);

@@ -5,6 +5,7 @@ import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import type { CommandStatus } from '@/contracts/commands'
 import type { Material, RecipeSummary } from '@/contracts/domain'
 import type {
   BoxFlowStage,
@@ -550,6 +551,23 @@ function onEditRecipeChange(recipeId: string): void {
   }
 }
 
+async function reconcile(commandId: string, maxAttempts = 150): Promise<CommandStatus> {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const current = await services.commands.get(commandId)
+    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state)) {
+      return current
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 100))
+  }
+  throw new Error('命令执行等待超时，服务端仍在处理中。')
+}
+
+function resolveTerminalError(terminal: CommandStatus, fallback: string): string {
+  if (terminal.failureDetail) return terminal.failureDetail
+  if (terminal.failureCode) return `[${terminal.failureCode}] ${fallback}`
+  return fallback
+}
+
 // ---- 新建/手动录入标签流程 ----
 function openCreateModal(): void {
   newBarcode.value = ''
@@ -576,7 +594,7 @@ function closeCreateModal(): void {
 async function submitCreateLabel(): Promise<void> {
   const barcode = newBarcode.value.trim()
   if (!barcode) {
-    createError.value = '必须输入条码 / 序列号。'
+    createError.value = t('labels.createBarcodeRequired')
     return
   }
   submitting.value = true
@@ -586,8 +604,9 @@ async function submitCreateLabel(): Promise<void> {
 
   try {
     await services.auth.refreshAntiforgery()
+    const commandId = crypto.randomUUID()
     await services.commands.submit('Label.Create', {
-      commandId: crypto.randomUUID(),
+      commandId,
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode,
@@ -597,6 +616,10 @@ async function submitCreateLabel(): Promise<void> {
         measuredWeightKg: newMeasuredWeightKg.value,
       },
     })
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      throw new Error(resolveTerminalError(terminal, t('labels.createFailed')))
+    }
     actionMessage.value = `${t('labels.createSuccess')}（${barcode}）`
     closeCreateModal()
     await loadLabels()
@@ -655,8 +678,9 @@ async function submitUpdateLabel(): Promise<void> {
 
   try {
     await services.auth.refreshAntiforgery()
+    const commandId = crypto.randomUUID()
     await services.commands.submit('Label.Update', {
-      commandId: crypto.randomUUID(),
+      commandId,
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: editTarget.value.barcode,
@@ -666,6 +690,10 @@ async function submitUpdateLabel(): Promise<void> {
         measuredWeightKg: editMeasuredWeightKg.value,
       },
     })
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      throw new Error(resolveTerminalError(terminal, t('labels.updateFailed')))
+    }
     actionMessage.value = `${t('labels.updateSuccess')}（${editTarget.value.barcode}）`
     closeEditModal()
     await loadLabels()
@@ -703,14 +731,19 @@ async function submitRemoveLabel(): Promise<void> {
 
   try {
     await services.auth.refreshAntiforgery()
+    const commandId = crypto.randomUUID()
     await services.commands.submit('Label.Remove', {
-      commandId: crypto.randomUUID(),
+      commandId,
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: removeTarget.value.barcode,
         reason: removeReason.value.trim() || undefined,
       },
     })
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      throw new Error(resolveTerminalError(terminal, t('labels.removeFailed')))
+    }
     actionMessage.value = `${t('labels.removeSuccess')}（${removeTarget.value.barcode}）`
     closeRemoveModal()
     await loadLabels()
@@ -764,14 +797,19 @@ async function submitBindMaterial(): Promise<void> {
 
   try {
     await services.auth.refreshAntiforgery()
+    const commandId = crypto.randomUUID()
     await services.commands.submit('Label.BindMaterial', {
-      commandId: crypto.randomUUID(),
+      commandId,
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: bindTarget.value.barcode,
         recipeVersionId: bindRecipeVersionId.value,
       },
     })
+    const terminal = await reconcile(commandId)
+    if (terminal.state !== 'Completed') {
+      throw new Error(resolveTerminalError(terminal, t('labels.bindFailed')))
+    }
     actionMessage.value = `${t('labels.bindSuccess')}（${bindTarget.value.barcode}）`
     closeBindModal()
     await loadLabels()
@@ -1098,7 +1136,7 @@ function message(cause: unknown, fallback: string): string {
               v-model="newBarcode"
               type="text"
               class="form-input"
-              placeholder="请输入条码标识（如 BOX-1001）"
+              :placeholder="t('labels.createBarcodePlaceholder')"
             />
           </div>
 

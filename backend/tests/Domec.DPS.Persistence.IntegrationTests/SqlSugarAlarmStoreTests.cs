@@ -202,6 +202,10 @@ public sealed class SqlSugarAlarmStoreTests : IAsyncLifetime
         // 4. Limit 测试
         var res4 = await store.QueryHistoryAsync(new AlarmHistoryQuery(Limit: 2), CancellationToken.None);
         Assert.Equal(2, res4.Count);
+
+        // 5. 时间范围过滤测试（确保 SqlSugar 正确翻译 CompareTo）
+        var res5 = await store.QueryHistoryAsync(new AlarmHistoryQuery(StartTime: Now.AddMinutes(-10), EndTime: Now.AddMinutes(10)), CancellationToken.None);
+        Assert.Equal(3, res5.Count);
     }
 
     [Fact]
