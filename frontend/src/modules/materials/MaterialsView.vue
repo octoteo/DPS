@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+﻿<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
@@ -7,6 +7,7 @@ import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandStatus } from '@/contracts/commands'
 import type { Material, MaterialSavePayload } from '@/contracts/domain'
@@ -48,9 +49,6 @@ const importGate = useCommandGate('Material.Import')
 let requestGeneration = 0
 let reconcileGeneration = 0
 
-const pageStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
-const pageEnd = computed(() => Math.min(total.value, page.value * pageSize))
-const hasNext = computed(() => page.value * pageSize < total.value)
 const columns: { key: Extract<keyof MaterialRow, string>; label: string }[] = [
   { key: 'code', label: '物料编码' },
   { key: 'name', label: '物料名称' },
@@ -92,10 +90,6 @@ async function load(): Promise<void> {
 
 function applyFilters(): void {
   page.value = 1
-  void load()
-}
-function movePage(delta: number): void {
-  page.value += delta
   void load()
 }
 function openCreate(): void {
@@ -486,12 +480,19 @@ function message(cause: unknown, fallback: string): string {
         </template>
       </DataTable>
       <footer class="pager">
-        <span>第 {{ pageStart }}–{{ pageEnd }} 条 / 共 {{ total }} 条</span
-        ><IndustrialButton :disabled="page <= 1" disabled-reason="已是第一页。" @click="movePage(-1)"
-          >上一页</IndustrialButton
-        ><IndustrialButton :disabled="!hasNext" disabled-reason="已是最后一页。" @click="movePage(1)"
-          >下一页</IndustrialButton
-        >
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit-label="条"
+          @update:page="
+            (p) => {
+              page = p
+              void load()
+            }
+          "
+        />
       </footer>
     </article>
     <MaterialEditorDialog

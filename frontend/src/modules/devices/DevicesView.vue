@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
@@ -8,6 +8,7 @@ import type { CommandStatus } from '@/contracts/commands'
 import DataTable from '@/components/DataTable.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type {
   DeviceLedgerItem,
@@ -89,10 +90,6 @@ const activating = ref(false)
 const activateError = ref<string | null>(null)
 
 let requestGeneration = 0
-
-const pageStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
-const pageEnd = computed(() => Math.min(total.value, page.value * pageSize))
-const hasNext = computed(() => page.value * pageSize < total.value)
 
 // 全局统计卡片指标（独立于单页分页，防止指标失真）
 const globalMetrics = ref({
@@ -256,20 +253,6 @@ async function refreshMetrics(): Promise<void> {
 function handleSearch(): void {
   page.value = 1
   void load()
-}
-
-function handlePrevPage(): void {
-  if (page.value > 1) {
-    page.value -= 1
-    void load()
-  }
-}
-
-function handleNextPage(): void {
-  if (hasNext.value) {
-    page.value += 1
-    void load()
-  }
 }
 
 function openCreate(): void {
@@ -533,9 +516,25 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
         <IndustrialButton :busy="loading" @click="handleSearch">查询</IndustrialButton>
       </div>
       <div class="pagination-info">
-        <span>显示 {{ pageStart }} - {{ pageEnd }} / 共 {{ total }} 台</span>
-        <IndustrialButton :disabled="page <= 1" @click="handlePrevPage">上一页</IndustrialButton>
-        <IndustrialButton :disabled="!hasNext" @click="handleNextPage">下一页</IndustrialButton>
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit-label="台"
+          size="compact"
+          layout="simple"
+          @update:page="
+            (p) => {
+              page = p
+              void load()
+            }
+          "
+        >
+          <template #info="{ pageStart: ps, pageEnd: pe, total: tt }">
+            <span>显示 {{ ps }} - {{ pe }} / 共 {{ tt }} 台</span>
+          </template>
+        </IndustrialPagination>
       </div>
     </section>
 

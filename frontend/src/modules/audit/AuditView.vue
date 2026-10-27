@@ -4,6 +4,7 @@ import { useServices } from '@/app/use-services'
 import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import DataTable from '@/components/DataTable.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { CommandAuditItem } from '@/contracts/audit'
 import { formatCommandState, toSupportedLocale } from '@/utils/formatters'
@@ -20,7 +21,6 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 let requestGeneration = 0
 
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const firstItem = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize + 1))
 const lastItem = computed(() => Math.min(page.value * pageSize, total.value))
 const columns = computed<{ key: Extract<keyof CommandAuditItem, string>; label: string }[]>(() => [
@@ -114,21 +114,18 @@ function stateTone(state: CommandAuditItem['state']): 'success' | 'warning' | 'd
       </DataTable>
 
       <footer class="audit-pagination">
-        <IndustrialButton
-          :disabled="loading || page <= 1"
-          :disabled-reason="page <= 1 ? t('audit.firstPageReason') : t('audit.loadingReason')"
-          @click="loadPage(page - 1)"
-        >
-          {{ t('audit.prevPage') }}
-        </IndustrialButton>
-        <span>{{ t('audit.pageInfo', { page, total: totalPages }) }}</span>
-        <IndustrialButton
-          :disabled="loading || page >= totalPages"
-          :disabled-reason="page >= totalPages ? t('audit.lastPageReason') : t('audit.loadingReason')"
-          @click="loadPage(page + 1)"
-        >
-          {{ t('audit.nextPage') }}
-        </IndustrialButton>
+        <IndustrialPagination
+          :page="page"
+          :page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          :loading-reason="t('audit.loadingReason')"
+          :prev-text="t('audit.prevPage')"
+          :next-text="t('audit.nextPage')"
+          :show-total="false"
+          layout="simple"
+          @update:page="loadPage"
+        />
       </footer>
     </article>
   </div>

@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
 import DictTag from '@/components/DictTag.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { Material, MaterialDetail, MaterialRecipeUsage } from '@/contracts/domain'
 import { useCommandGate } from '@/security/use-command-gate'
@@ -248,19 +249,16 @@ function message(cause: unknown, fallback: string): string {
             </template>
           </DataTable>
           <div v-if="recipeTotal > recipePageSize" class="recipe-pager">
-            <IndustrialButton
-              :disabled="recipePage <= 1 || recipeLoading"
-              @click="loadRecipePage(recipePage - 1)"
-            >
-              上一页
-            </IndustrialButton>
-            <span class="pager-info">第 {{ recipePage }} 页</span>
-            <IndustrialButton
-              :disabled="recipePage * recipePageSize >= recipeTotal || recipeLoading"
-              @click="loadRecipePage(recipePage + 1)"
-            >
-              下一页
-            </IndustrialButton>
+            <IndustrialPagination
+              :page="recipePage"
+              :page-size="recipePageSize"
+              :total="recipeTotal"
+              :loading="recipeLoading"
+              size="dense"
+              layout="simple"
+              :show-total="false"
+              @update:page="loadRecipePage"
+            />
           </div>
         </section>
       </div>
