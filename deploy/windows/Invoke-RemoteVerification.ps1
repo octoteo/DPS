@@ -128,6 +128,12 @@ try {
     }
 
     Write-Step "2. WinRM 本地信任配置与连通握手"
+    # 确保开发机本地 WinRM 服务处于运行状态
+    if ((Get-Service -Name WinRM -ErrorAction SilentlyContinue).Status -ne "Running") {
+        Write-Host "  正在启动开发机本地 WinRM 核心服务..." -ForegroundColor Cyan
+        Start-Service -Name WinRM -ErrorAction Stop
+    }
+
     $wsmanPath = "WSMan:\localhost\Client\TrustedHosts"
     $currentTrusted = (Get-Item -Path $wsmanPath).Value
     if ($currentTrusted -notlike "*$TargetHost*") {
@@ -136,7 +142,7 @@ try {
     }
 
     Write-Host "  正在与一体机 $TargetHost 进行 WinRM 握手探测..." -ForegroundColor Cyan
-    $testResult = Test-WSMan -ComputerName $TargetHost -Credential $Credential -ErrorAction Stop
+    $testResult = Test-WSMan -ComputerName $TargetHost -Credential $Credential -Authentication Negotiate -ErrorAction Stop
     $evidence.HandshakeOk = $true
     Write-Success "WinRM 握手成功！目标产品版本: $($testResult.ProductVersion)"
 
@@ -201,6 +207,36 @@ try {
             $remoteLogo = Join-Path $RemoteDeployDir "domec-app.ico"
             Copy-Item -Path $logoSrc -Destination $remoteLogo -ToSession $session -Force
             Write-Host "  [已同步] domec-app.ico (官方企业高清 Logo)" -ForegroundColor DarkGray
+        }
+
+        # 同步内嵌 Logo 的 C# 二进制可执行文件
+        $binariesToSync = @(
+            @{ Src = "backend\src\Domec.DPS.Server\bin\Release\net10.0\Domec.DPS.Server.exe"; Dest = "server\Domec.DPS.Server.exe" },
+            @{ Src = "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0\Domec.DPS.KioskLauncher.exe"; Dest = "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe" },
+            @{ Src = "backend\src\Domec.DPS.Updater\bin\Release\net10.0\Domec.DPS.Updater.exe"; Dest = "tools\updater\Domec.DPS.Updater.exe" }
+        )
+
+        foreach ($bin in $binariesToSync) {
+            $localBin = Join-Path "d:\Dev\Domec\DPS" $bin.Src
+            if (Test-Path $localBin) {
+                $remoteBin = Join-Path $RemoteDeployDir $bin.Dest
+                Invoke-Command -Session $session -ArgumentList (Split-Path $remoteBin) -ScriptBlock {
+                    param($p) if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+                }
+                Copy-Item -Path $localBin -Destination $remoteBin -ToSession $session -Force
+                Write-Host "  [已同步二进制] $($bin.Dest) (内嵌官方企业高清 Logo)" -ForegroundColor DarkGray
+            }
+        }
+
+        # 同步发布包根目录引导脚本
+        $rootScripts = @("deploy\windows\一键卸载.ps1", "deploy\windows\一键部署.ps1", "deploy\windows\退出触控全屏.ps1")
+        foreach ($rs in $rootScripts) {
+            $localRs = Join-Path "d:\Dev\Domec\DPS" $rs
+            if (Test-Path $localRs) {
+                $remoteRs = Join-Path $RemoteDeployDir (Split-Path $rs -Leaf)
+                Copy-Item -Path $localRs -Destination $remoteRs -ToSession $session -Force
+                Write-Host "  [已同步根引导] $(Split-Path $rs -Leaf)" -ForegroundColor DarkGray
+            }
         }
 
         $evidence.SyncOk = $true
