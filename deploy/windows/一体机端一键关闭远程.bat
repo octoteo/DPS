@@ -21,17 +21,22 @@ echo.
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
     "$ErrorActionPreference = 'SilentlyContinue';" ^
-    "Write-Host '[1/3] 正在恢复工作组安全协议默认设置...' -ForegroundColor Cyan;" ^
+    "Write-Host '[1/4] 正在清理专属免密公钥授权...' -ForegroundColor Cyan;" ^
+    "$authKeys = 'C:\ProgramData\ssh\administrators_authorized_keys';" ^
+    "if (Test-Path $authKeys) { Remove-Item -Path $authKeys -Force | Out-Null; }" ^
+    "Write-Host '[2/4] 正在停用并停止 OpenSSH 服务...' -ForegroundColor Cyan;" ^
+    "Stop-Service sshd -Force | Out-Null;" ^
+    "Set-Service sshd -StartupType Manual | Out-Null;" ^
+    "Disable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' | Out-Null;" ^
+    "Write-Host '[3/4] 正在停用 WinRM 远程管理服务...' -ForegroundColor Cyan;" ^
     "Set-Item -Path 'WSMan:\LocalHost\Service\Auth\Basic' -Value $false -Force | Out-Null;" ^
     "Set-Item -Path 'WSMan:\LocalHost\Service\AllowUnencrypted' -Value $false -Force | Out-Null;" ^
-    "Write-Host '[2/3] 正在停用 WinRM 防火墙放行规则...' -ForegroundColor Cyan;" ^
     "Disable-NetFirewallRule -Name 'WINRM-HTTP-In-TCP' | Out-Null;" ^
-    "Write-Host '[3/3] 正在停止 WinRM 远程管理服务...' -ForegroundColor Cyan;" ^
     "Stop-Service WinRM -Force | Out-Null;" ^
-    "Set-Service WinRM -StartupType Manual | Out-Null;" ^
+    "Write-Host '[4/4] 正在恢复工控机默认封闭网络防护...' -ForegroundColor Cyan;" ^
     "Write-Host '';" ^
     "Write-Host '============================================================' -ForegroundColor Green;" ^
-    "Write-Host '  [OK] 一体机远程通道已彻底关闭并恢复初始防护状态！' -ForegroundColor Green;" ^
+    "Write-Host '  [OK] 一体机远程通道与免密密钥已彻底清除，已恢复初始防护状态！' -ForegroundColor Green;" ^
     "Write-Host '============================================================' -ForegroundColor Green;"
 
 echo.
