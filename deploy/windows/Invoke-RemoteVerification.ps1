@@ -250,12 +250,12 @@ try {
 
     Write-Step "5. 远程真机验证：执行加固卸载（验证 Cookies 锁死与孤儿进程治理）"
     $uninstallScript = Join-Path $RemoteDeployDir "deploy\windows\Uninstall-DpsHost.ps1"
-    Write-Host "  正在一体机上执行: $uninstallScript -KeepDataBackup ..." -ForegroundColor Cyan
+    Write-Host "  正在一体机上执行: $uninstallScript ..." -ForegroundColor Cyan
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     
     $uninstallResult = Invoke-Command -Session $session -ArgumentList $uninstallScript -ScriptBlock {
         param($script)
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -KeepDataBackup
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
         return [PSCustomObject]@{
             ExitCode = $LASTEXITCODE
             RemainingEdgeProcesses = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue).Count
