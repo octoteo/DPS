@@ -174,18 +174,35 @@ function Invoke-DpsDatabaseIncrementalMigration {
     }
 
     # 2. 读取当前生产数据库的最大已应用迁移版本
-    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+    $candidateSqlitePaths = @(
+        (Join-Path $ScriptDir "sqlite3.exe"),
+        (Join-Path $ScriptDir "deploy\windows\sqlite3.exe"),
+        (Join-Path (Split-Path $ScriptDir) "tools\sqlite3.exe"),
+        (Join-Path (Split-Path $ScriptDir) "deploy\windows\sqlite3.exe"),
+        (Join-Path $CurrentInstallDir "tools\sqlite3.exe"),
+        (Join-Path $CurrentInstallDir "deploy\windows\sqlite3.exe")
+    )
+    $sqliteExePath = $null
+    foreach ($cand in $candidateSqlitePaths) {
+        if (Test-Path $cand) { $sqliteExePath = $cand; break }
+    }
+    if (-not $sqliteExePath) {
+        $cmdFound = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+        if ($cmdFound) { $sqliteExePath = $cmdFound.Source }
+    }
+    $sqliteCmd = $sqliteExePath
+
     $currentVersion = "0000"
     $appliedVersions = @()
 
     if ($sqliteCmd) {
         $checkTableCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
-        $hasHistory = (& sqlite3 $ProductionDb $checkTableCmd 2>$null).Trim()
+        $hasHistory = (& $sqliteCmd $ProductionDb $checkTableCmd 2>$null).Trim()
         if ($hasHistory -and $hasHistory -ne "0") {
-            $applied = & sqlite3 $ProductionDb "SELECT version FROM schema_history;" 2>$null
+            $applied = & $sqliteCmd $ProductionDb "SELECT version FROM schema_history;" 2>$null
             if ($applied) {
                 $appliedVersions = @($applied | ForEach-Object { $_.Trim() })
-                $maxV = (& sqlite3 $ProductionDb "SELECT MAX(version) FROM schema_history;" 2>$null).Trim()
+                $maxV = (& $sqliteCmd $ProductionDb "SELECT MAX(version) FROM schema_history;" 2>$null).Trim()
                 if ($maxV) { $currentVersion = $maxV }
             }
         }
@@ -258,17 +275,17 @@ function Invoke-DpsDatabaseIncrementalMigration {
         if ($sqliteCmd) {
             # 兼容处理 recipe_versions.is_default
             $tableExistsCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
-            $tblExists = (& sqlite3 $ProductionDb $tableExistsCmd 2>$null).Trim()
+            $tblExists = (& $sqliteCmd $ProductionDb $tableExistsCmd 2>$null).Trim()
             if ($tblExists -and $tblExists -ne "0") {
                 $checkColCmd = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
-                $colExists = (& sqlite3 $ProductionDb $checkColCmd 2>$null).Trim()
+                $colExists = (& $sqliteCmd $ProductionDb $checkColCmd 2>$null).Trim()
                 if ($colExists -eq "0") {
-                    & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;" 2>$null
+                    & $sqliteCmd $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;" 2>$null
                 }
             }
 
             $processInfo = New-Object System.Diagnostics.ProcessStartInfo
-            $processInfo.FileName = "sqlite3.exe"
+            $processInfo.FileName = $sqliteCmd
             $processInfo.Arguments = "`"$ProductionDb`""
             $processInfo.RedirectStandardInput = $true
             $processInfo.RedirectStandardOutput = $true

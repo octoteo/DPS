@@ -189,6 +189,7 @@ try {
             "deploy\windows\Apply-LabelManagementIncremental.ps1",
             "deploy\windows\Sync-MasterData.ps1",
             "deploy\windows\Install-DpsAcl.ps1",
+            "deploy\windows\sqlite3.exe",
             "deploy\windows\upgrade_incremental_label_management.sql",
             "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0026_pallet_station_calibrations.sql",
             "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0027_conveyor_edgelink_alignment.sql",
@@ -219,11 +220,12 @@ try {
             Write-Host "  [已同步] domec-app.ico (官方企业高清 Logo)" -ForegroundColor DarkGray
         }
 
-        # 同步内嵌 Logo 的 C# 二进制可执行文件
+        # 同步内嵌 Logo 的 C# 二进制可执行文件与原生工具
         $binariesToSync = @(
             @{ Src = "backend\src\Domec.DPS.Server\bin\Release\net10.0\Domec.DPS.Server.exe"; Dest = "server\Domec.DPS.Server.exe" },
             @{ Src = "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0\Domec.DPS.KioskLauncher.exe"; Dest = "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe" },
-            @{ Src = "backend\src\Domec.DPS.Updater\bin\Release\net10.0\Domec.DPS.Updater.exe"; Dest = "tools\updater\Domec.DPS.Updater.exe" }
+            @{ Src = "backend\src\Domec.DPS.Updater\bin\Release\net10.0\Domec.DPS.Updater.exe"; Dest = "tools\updater\Domec.DPS.Updater.exe" },
+            @{ Src = "tools\sqlite3.exe"; Dest = "tools\sqlite3.exe" }
         )
 
         foreach ($bin in $binariesToSync) {
