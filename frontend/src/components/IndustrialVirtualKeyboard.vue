@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, getCurrentInstance, ref, watch } from 'vue'
+import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
 
-const props = withDefaults(
-  defineProps<{
-    modelValue: string
-    open: boolean
-    title?: string
-    isPassword?: boolean
-    defaultMode?: 'letters' | 'numpad'
-  }>(),
-  {
-    title: '屏幕键盘',
-    isPassword: false,
-    defaultMode: 'letters',
-  },
-)
+const props = defineProps<{
+  modelValue?: string
+  open?: boolean
+  title?: string
+  isPassword?: boolean
+  defaultMode?: 'letters' | 'numpad'
+}>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -22,17 +16,46 @@ const emit = defineEmits<{
   submit: []
 }>()
 
-type KeyboardMode = 'lowercase' | 'uppercase' | 'symbols' | 'numpad'
+const instance = getCurrentInstance()
+const globalKeyboard = useGlobalVirtualKeyboard()
 
-const mode = ref<KeyboardMode>(props.defaultMode === 'numpad' ? 'numpad' : 'lowercase')
+// 判断是否为局部受控模式（外部显式传入了 open 或 modelValue 等属性）
+const isControlled = computed(() => {
+  const vnodeProps = instance?.vnode?.props ?? {}
+  return (
+    'open' in vnodeProps ||
+    'modelValue' in vnodeProps ||
+    'onUpdate:modelValue' in vnodeProps ||
+    'onUpdate:open' in vnodeProps
+  )
+})
+
+// 响应式状态映射（优先受控 props，缺省时自动对齐全局单例）
+const isOpen = computed(() => (isControlled.value ? Boolean(props.open) : globalKeyboard.visible.value))
+const activeTitle = computed(() =>
+  isControlled.value ? props.title ?? '屏幕键盘' : globalKeyboard.fieldTitle.value,
+)
+const isPasswordField = computed(() =>
+  isControlled.value ? Boolean(props.isPassword) : globalKeyboard.isPassword.value,
+)
+const activeDefaultMode = computed(() =>
+  isControlled.value ? props.defaultMode ?? 'letters' : globalKeyboard.defaultMode.value,
+)
+const currentText = computed(() =>
+  isControlled.value ? props.modelValue ?? '' : globalKeyboard.currentValue.value,
+)
+
+type KeyboardMode = 'lowercase' | 'uppercase' | 'symbols' | 'numpad'
+const mode = ref<KeyboardMode>(activeDefaultMode.value === 'numpad' ? 'numpad' : 'lowercase')
 
 watch(
-  () => props.open,
-  (isOpen) => {
-    if (isOpen) {
-      mode.value = props.defaultMode === 'numpad' ? 'numpad' : 'lowercase'
+  [isOpen, activeDefaultMode],
+  ([open, defMode]) => {
+    if (open) {
+      mode.value = defMode === 'numpad' ? 'numpad' : 'lowercase'
     }
   },
+  { immediate: true },
 )
 
 // 按键布局定义
@@ -62,19 +85,31 @@ const numpadRows = [
 ]
 
 function handleKeyPress(char: string): void {
-  const next = (props.modelValue ?? '') + char
-  emit('update:modelValue', next)
+  if (isControlled.value) {
+    const next = (props.modelValue ?? '') + char
+    emit('update:modelValue', next)
+  } else {
+    globalKeyboard.typeChar(char)
+  }
 }
 
 function handleBackspace(): void {
-  const current = props.modelValue ?? ''
-  if (current.length > 0) {
-    emit('update:modelValue', current.slice(0, -1))
+  if (isControlled.value) {
+    const current = props.modelValue ?? ''
+    if (current.length > 0) {
+      emit('update:modelValue', current.slice(0, -1))
+    }
+  } else {
+    globalKeyboard.backspace()
   }
 }
 
 function handleClear(): void {
-  emit('update:modelValue', '')
+  if (isControlled.value) {
+    emit('update:modelValue', '')
+  } else {
+    globalKeyboard.clear()
+  }
 }
 
 function handleShift(): void {
@@ -102,27 +137,36 @@ function toggleNumpad(): void {
 }
 
 function handleDone(): void {
-  emit('submit')
-  emit('update:open', false)
+  if (isControlled.value) {
+    emit('submit')
+    emit('update:open', false)
+  } else {
+    globalKeyboard.submit()
+  }
 }
 
 function handleClose(): void {
-  emit('update:open', false)
+  if (isControlled.value) {
+    emit('update:open', false)
+  } else {
+    globalKeyboard.close()
+  }
 }
 
 const displayValue = computed(() => {
-  if (!props.modelValue) return '（空）'
-  if (props.isPassword) {
-    return '●'.repeat(props.modelValue.length)
+  const val = currentText.value
+  if (!val) return '（空）'
+  if (isPasswordField.value) {
+    return '●'.repeat(val.length)
   }
-  return props.modelValue
+  return val
 })
 </script>
 
 <template>
   <Transition name="kiosk-kb-slide">
     <div
-      v-if="open"
+      v-if="isOpen"
       class="industrial-virtual-keyboard"
       role="region"
       aria-label="工控触控屏幕键盘"
@@ -131,8 +175,8 @@ const displayValue = computed(() => {
       <!-- 键盘顶部控制栏 -->
       <div class="keyboard-header">
         <div class="input-preview">
-          <span class="preview-label">{{ title }}：</span>
-          <span class="preview-text" :class="{ empty: !modelValue }">{{ displayValue }}</span>
+          <span class="preview-label">{{ activeTitle }}：</span>
+          <span class="preview-text" :class="{ empty: !currentText }">{{ displayValue }}</span>
         </div>
         <div class="header-actions">
           <button

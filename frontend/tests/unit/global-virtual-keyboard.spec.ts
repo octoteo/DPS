@@ -1,0 +1,264 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  initGlobalVirtualKeyboard,
+  resetGlobalVirtualKeyboardState,
+  useGlobalVirtualKeyboard,
+} from '@/app/use-global-virtual-keyboard'
+
+describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制器', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    resetGlobalVirtualKeyboardState()
+  })
+
+  afterEach(() => {
+    resetGlobalVirtualKeyboardState()
+  })
+
+  it('初始状态未唤起且无激活输入框', () => {
+    const kb = useGlobalVirtualKeyboard()
+    expect(kb.visible.value).toBe(false)
+    expect(kb.activeElement.value).toBeNull()
+    expect(kb.isAttached.value).toBe(false)
+  })
+
+  it('聚焦普通文本输入框时自动唤起，提取语义标题与初值', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const label = document.createElement('label')
+    label.textContent = '操作员账号：'
+    const input = document.createElement('input')
+    input.value = 'admin'
+    label.appendChild(input)
+    document.body.appendChild(label)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    expect(kb.visible.value).toBe(true)
+    expect(kb.activeElement.value).toBe(input)
+    expect(kb.currentValue.value).toBe('admin')
+    expect(kb.fieldTitle.value).toBe('操作员账号')
+    expect(kb.isPassword.value).toBe(false)
+    expect(kb.defaultMode.value).toBe('letters')
+  })
+
+  it('聚焦密码输入框时正确识别 isPassword 状态', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.type = 'password'
+    input.setAttribute('aria-label', '用户密码')
+    input.value = 'secret123'
+    document.body.appendChild(input)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    expect(kb.visible.value).toBe(true)
+    expect(kb.isPassword.value).toBe(true)
+    expect(kb.fieldTitle.value).toBe('用户密码')
+  })
+
+  it('聚焦数字类型输入框时默认模式设为 numpad', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.setAttribute('inputmode', 'numeric')
+    input.placeholder = '请输入端口号'
+    document.body.appendChild(input)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    expect(kb.visible.value).toBe(true)
+    expect(kb.defaultMode.value).toBe('numpad')
+    expect(kb.fieldTitle.value).toBe('请输入端口号')
+  })
+
+  it('正确应用豁免逻辑：disabled、readonly、data-no-keyboard 与复选框不唤起', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    // 1. disabled
+    const disabledInput = document.createElement('input')
+    disabledInput.disabled = true
+    document.body.appendChild(disabledInput)
+    disabledInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+
+    // 2. readonly
+    const readonlyInput = document.createElement('input')
+    readonlyInput.readOnly = true
+    document.body.appendChild(readonlyInput)
+    readonlyInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+
+    // 3. data-no-keyboard="true"
+    const exemptInput = document.createElement('input')
+    exemptInput.setAttribute('data-no-keyboard', 'true')
+    document.body.appendChild(exemptInput)
+    exemptInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+
+    // 4. .numeric-input 容器内的输入框
+    const wrapper = document.createElement('div')
+    wrapper.className = 'numeric-input'
+    const nestedInput = document.createElement('input')
+    wrapper.appendChild(nestedInput)
+    document.body.appendChild(wrapper)
+    nestedInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+
+    // 5. checkbox
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    document.body.appendChild(checkbox)
+    checkbox.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+  })
+
+  it('typeChar 能够在光标位置插入字符并触发 input 与 change 事件', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.value = 'hello'
+    document.body.appendChild(input)
+
+    let inputFired = 0
+    let changeFired = 0
+    input.addEventListener('input', () => inputFired++)
+    input.addEventListener('change', () => changeFired++)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    // 模拟光标位于第 5 个字符末尾
+    input.setSelectionRange(5, 5)
+    kb.typeChar('!')
+
+    expect(input.value).toBe('hello!')
+    expect(kb.currentValue.value).toBe('hello!')
+    expect(inputFired).toBe(1)
+    expect(changeFired).toBe(1)
+
+    // 模拟光标移至中间位置插入字符
+    input.setSelectionRange(1, 1)
+    kb.typeChar('X')
+    expect(input.value).toBe('hXello!')
+    expect(kb.currentValue.value).toBe('hXello!')
+  })
+
+  it('backspace 退格支持单字符删除与选区范围删除', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.value = 'ABCDEF'
+    document.body.appendChild(input)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+    // 1. 光标在末尾退格
+    input.setSelectionRange(6, 6)
+    kb.backspace()
+    expect(input.value).toBe('ABCDE')
+
+    // 2. 选中 'CD'（索引 2 到 4）执行退格
+    input.setSelectionRange(2, 4)
+    kb.backspace()
+    expect(input.value).toBe('ABE')
+  })
+
+  it('clear 清空当前输入框内容并同步状态', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.value = 'SOME_TEXT'
+    document.body.appendChild(input)
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.currentValue.value).toBe('SOME_TEXT')
+
+    kb.clear()
+    expect(input.value).toBe('')
+    expect(kb.currentValue.value).toBe('')
+  })
+
+  it('submit 派发回车按键事件并收起虚拟键盘', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    input.value = 'TEST_ENTER'
+    document.body.appendChild(input)
+
+    let enterPressed = false
+    input.addEventListener('keydown', (e: Event) => {
+      const ke = e as KeyboardEvent
+      if (ke.key === 'Enter') {
+        enterPressed = true
+      }
+    })
+
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(true)
+
+    kb.submit()
+    expect(enterPressed).toBe(true)
+    expect(kb.visible.value).toBe(false)
+    expect(kb.activeElement.value).toBeNull()
+  })
+
+  it('点击外部非输入框区域时自动收起键盘，点击键盘自身元素保持打开', () => {
+    const kb = useGlobalVirtualKeyboard()
+    initGlobalVirtualKeyboard()
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(true)
+
+    // 创建虚拟键盘自身 DOM 模拟点击
+    const keyboardEl = document.createElement('div')
+    keyboardEl.className = 'industrial-virtual-keyboard'
+    const keyBtn = document.createElement('button')
+    keyboardEl.appendChild(keyBtn)
+    document.body.appendChild(keyboardEl)
+
+    keyBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    // 点击键盘本身不应关闭
+    expect(kb.visible.value).toBe(true)
+
+    // 点击页面空白处应当关闭
+    const blankDiv = document.createElement('div')
+    document.body.appendChild(blankDiv)
+    blankDiv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    expect(kb.visible.value).toBe(false)
+  })
+
+  it('路由跳转后自动收起键盘', () => {
+    const kb = useGlobalVirtualKeyboard()
+    let afterEachCallback: (() => void) | null = null
+    const fakeRouter = {
+      afterEach: vi.fn().mockImplementation((cb) => {
+        afterEachCallback = cb
+      }),
+    } as any
+
+    initGlobalVirtualKeyboard(fakeRouter)
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(kb.visible.value).toBe(true)
+
+    // 触发路由跳转钩子
+    if (afterEachCallback) {
+      ;(afterEachCallback as () => void)()
+    }
+    expect(kb.visible.value).toBe(false)
+  })
+})

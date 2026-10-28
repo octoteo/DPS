@@ -2,12 +2,25 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkstationLayout from '@/layouts/WorkstationLayout.vue'
+import IndustrialVirtualKeyboard from '@/components/IndustrialVirtualKeyboard.vue'
 
 const route = useRoute()
 const entryRoute = computed(() => route.path === '/login')
 </script>
 
 <template>
-  <RouterView v-if="entryRoute" />
-  <WorkstationLayout v-else />
+  <div class="dps-app-root">
+    <RouterView v-if="entryRoute" />
+    <WorkstationLayout v-else />
+    <Teleport to="body">
+      <IndustrialVirtualKeyboard />
+    </Teleport>
+  </div>
 </template>
+
+<style scoped>
+.dps-app-root {
+  width: 100%;
+  height: 100%;
+}
+</style>

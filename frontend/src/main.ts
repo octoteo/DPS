@@ -9,6 +9,7 @@ import { resolvePostAuthRedirect } from './router/post-auth-redirect'
 import { usePreferencesStore } from './stores/preferences.store'
 import { useRuntimeStore } from './stores/runtime.store'
 import { useSessionStore } from './stores/session.store'
+import { initGlobalVirtualKeyboard } from './app/use-global-virtual-keyboard'
 import './styles/index.css'
 
 async function bootstrapApplication(): Promise<void> {
@@ -20,6 +21,7 @@ async function bootstrapApplication(): Promise<void> {
   app.use(i18n)
   app.provide(appServicesKey, services)
   usePreferencesStore(pinia).apply()
+  initGlobalVirtualKeyboard(router)
   app.mount('#app')
   await services.coordinator.start()
 

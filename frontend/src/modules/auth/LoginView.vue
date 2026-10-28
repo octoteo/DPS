@@ -12,7 +12,7 @@ import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import { useKioskExit } from '@/app/use-kiosk-exit'
 import { useKioskKeyboard } from '@/app/use-kiosk-keyboard'
-import IndustrialVirtualKeyboard from '@/components/IndustrialVirtualKeyboard.vue'
+import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
 
 const services = useServices()
 const route = useRoute()
@@ -22,6 +22,7 @@ const session = useSessionStore()
 const { t, locale } = useSafeI18n()
 const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
 const { isOpening: isKeyboardOpening, keyboardError, openTouchKeyboard } = useKioskKeyboard()
+const globalKeyboard = useGlobalVirtualKeyboard()
 
 const account = ref('')
 const password = ref('')
@@ -30,42 +31,6 @@ const busy = ref(false)
 const message = ref(
   route.query.logout === 'local-only' ? t('auth.localLogoutTip') : t('auth.promptAccountPassword'),
 )
-
-type ActiveField = 'account' | 'password' | null
-const activeField = ref<ActiveField>(null)
-const virtualKeyboardOpen = ref(false)
-
-function focusField(field: 'account' | 'password'): void {
-  activeField.value = field
-  virtualKeyboardOpen.value = true
-}
-
-const activeFieldValue = computed({
-  get(): string {
-    if (activeField.value === 'account') return account.value
-    if (activeField.value === 'password') return password.value
-    return ''
-  },
-  set(val: string) {
-    if (activeField.value === 'account') account.value = val
-    if (activeField.value === 'password') password.value = val
-  },
-})
-
-const activeFieldTitle = computed(() => {
-  if (activeField.value === 'account') return t('auth.account')
-  if (activeField.value === 'password') return t('auth.password')
-  return '屏幕键盘'
-})
-
-const isPasswordField = computed(() => activeField.value === 'password')
-
-function handleScreenClick(e: MouseEvent): void {
-  const target = e.target as HTMLElement
-  if (!target.closest('.industrial-virtual-keyboard') && !target.closest('input')) {
-    virtualKeyboardOpen.value = false
-  }
-}
 
 const canSubmit = computed(() => account.value.trim().length > 0 && password.value.length > 0 && !busy.value)
 const disabledReason = computed(() => {
@@ -120,8 +85,8 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <main class="entry-screen" @click="handleScreenClick">
-    <section class="entry-window" :class="{ 'keyboard-open': virtualKeyboardOpen }">
+  <main class="entry-screen">
+    <section class="entry-window" :class="{ 'keyboard-open': globalKeyboard.visible.value }">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" /><span>{{ t('auth.title') }}</span
         ><span class="grow" />
@@ -149,8 +114,6 @@ async function submit(): Promise<void> {
             v-model="account"
             autocomplete="username"
             :disabled="busy"
-            @focus="focusField('account')"
-            @click="focusField('account')"
         /></label>
         <label
           >{{ t('auth.password') }}<input
@@ -158,8 +121,6 @@ async function submit(): Promise<void> {
             type="password"
             autocomplete="current-password"
             :disabled="busy"
-            @focus="focusField('password')"
-            @click="focusField('password')"
         /></label>
         <div class="login-options-row">
           <label class="remember"
@@ -187,25 +148,16 @@ async function submit(): Promise<void> {
         <p role="status">{{ message }}</p>
       </form>
     </section>
-  
-    <!-- 工控内置触控虚拟全键盘 -->
-    <IndustrialVirtualKeyboard
-      v-model="activeFieldValue"
-      v-model:open="virtualKeyboardOpen"
-      :title="activeFieldTitle"
-      :is-password="isPasswordField"
-      @submit="submit"
-    />
   </main>
-    <Teleport to="body">
-      <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
-        <div class="kiosk-exit-card">
-          <div class="kiosk-exit-spinner" />
-          <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
-        </div>
+  <Teleport to="body">
+    <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
+      <div class="kiosk-exit-card">
+        <div class="kiosk-exit-spinner" />
+        <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
       </div>
-    </Teleport>
-  </template>
+    </div>
+  </Teleport>
+</template>
 
 <style scoped>
 .entry-screen {
@@ -227,142 +179,57 @@ async function submit(): Promise<void> {
 }
 
 .entry-window.keyboard-open {
-  transform: translateY(-80px);
+  transform: translateY(-90px);
 }
 
 header {
   display: flex;
+  gap: 10px;
   align-items: center;
-  height: 40px;
-  padding: 0 10px;
-  gap: 8px;
-  background: var(--dps-surface-2);
+  height: 44px;
+  padding: 0 14px;
+  font-weight: 700;
+  color: var(--dps-text-bright);
+  background: var(--dps-surface-muted);
   border-bottom: 1px solid var(--dps-border);
 }
 
-form {
-  display: grid;
-  padding: 30px 38px;
-  gap: 14px;
-}
-
 header img {
-  width: 72px;
-}
-
-.login-brand {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-  gap: 13px;
-}
-
-.grow {
-  flex: 1;
-}
-
-.login-brand h1 {
-  margin: 0;
-  font: 800 23px var(--dps-font-display);
-}
-
-form > p,
-.login-brand p {
-  margin: 4px 0 0;
-  color: var(--dps-muted);
-  font-size: 11px;
-}
-
-label {
-  display: grid;
-  gap: 6px;
-  font-weight: 650;
-}
-
-.login-brand img {
-  width: 48px;
-}
-
-input:not([type='checkbox']) {
-  min-height: 44px;
-  padding: 0 10px;
-  background: var(--dps-surface-2);
-  border: 1px solid var(--dps-border);
-  border-radius: 4px;
-}
-
-.remember {
-  grid-template-columns: auto 1fr;
-  align-items: center;
+  height: 24px;
+  width: auto;
+  object-fit: contain;
 }
 
 .clickable-logo {
   cursor: pointer;
+  user-select: none;
+  transition: transform 0.1s ease;
 }
 
-.kiosk-exit-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 99999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(4px);
+.clickable-logo:active {
+  transform: scale(0.92);
 }
 
-.kiosk-exit-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 24px 32px;
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border-strong);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-}
-
-.kiosk-exit-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--dps-border);
-  border-top-color: var(--dps-primary);
-  border-radius: 50%;
-  animation: kiosk-spin 0.8s linear infinite;
-}
-
-@keyframes kiosk-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.kiosk-exit-text {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--dps-text);
+.grow {
+  flex-grow: 1;
 }
 
 .btn-header-keyboard {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--dps-text);
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
+  white-space: nowrap;
 }
 
 .btn-header-keyboard:hover:not(:disabled) {
+  background: var(--dps-surface-2);
   border-color: var(--dps-primary);
-  color: var(--dps-primary);
 }
 
 .btn-header-keyboard:disabled {
@@ -370,34 +237,104 @@ input:not([type='checkbox']) {
   cursor: not-allowed;
 }
 
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.login-brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dps-border);
+}
+
+.login-brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+
+.login-brand h1 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--dps-text-bright);
+}
+
+.login-brand p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--dps-muted);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dps-muted);
+}
+
+input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 42px;
+  padding: 8px 12px;
+  font-size: 15px;
+  color: var(--dps-text-bright);
+  background: var(--dps-input-bg);
+  border: 1px solid var(--dps-border);
+  border-radius: 6px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+input:focus {
+  border-color: var(--dps-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+
 .login-options-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 36px;
+  margin-top: 2px;
+}
+
+label.remember {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+label.remember input {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
 }
 
 .btn-form-keyboard {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 600;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--dps-text);
-  background: var(--dps-surface-2);
+  background: var(--dps-surface-muted);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
 }
 
 .btn-form-keyboard:hover:not(:disabled) {
-  background: var(--dps-surface-3, rgba(255, 255, 255, 0.08));
+  background: var(--dps-surface-2);
   border-color: var(--dps-primary);
-  color: var(--dps-primary);
 }
 
 .btn-form-keyboard:disabled {
@@ -407,8 +344,57 @@ input:not([type='checkbox']) {
 
 .keyboard-error-tip {
   margin: 0;
-  color: var(--dps-danger, #ef4444);
   font-size: 12px;
-  font-weight: 500;
+  color: var(--dps-danger, #ef4444);
+}
+
+p[role='status'] {
+  min-height: 18px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--dps-muted);
+}
+
+.kiosk-exit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+.kiosk-exit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 32px 48px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-primary);
+  border-radius: 12px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+}
+
+.kiosk-exit-spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--dps-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.kiosk-exit-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--dps-text-bright);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

@@ -10,12 +10,14 @@ import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { validatePasswordChange } from './password-change-validation'
+import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
 
 const services = useServices()
 const route = useRoute()
 const router = useRouter()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
+const globalKeyboard = useGlobalVirtualKeyboard()
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmation = ref('')
@@ -115,7 +117,7 @@ async function submit(): Promise<void> {
 
 <template>
   <main class="entry-screen">
-    <section class="entry-window" aria-labelledby="change-password-title">
+    <section class="entry-window" :class="{ 'keyboard-open': globalKeyboard.visible.value }" aria-labelledby="change-password-title">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" />
         <span>首次修改密码</span><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
@@ -206,6 +208,11 @@ async function submit(): Promise<void> {
   border: 1px solid var(--dps-border-strong);
   border-radius: 8px;
   box-shadow: var(--dps-shadow);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.entry-window.keyboard-open {
+  transform: translateY(-135px);
 }
 
 header {

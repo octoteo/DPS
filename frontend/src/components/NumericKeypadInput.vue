@@ -128,6 +128,7 @@ onBeforeUnmount(() => {
       <input
         type="text"
         inputmode="decimal"
+        data-no-keyboard="true"
         :value="draft"
         :disabled="disabled"
         :placeholder="placeholder"
