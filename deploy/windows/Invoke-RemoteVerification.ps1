@@ -188,7 +188,12 @@ try {
             "deploy\windows\退出触控全屏.ps1",
             "deploy\windows\Apply-LabelManagementIncremental.ps1",
             "deploy\windows\Sync-MasterData.ps1",
-            "deploy\windows\Install-DpsAcl.ps1"
+            "deploy\windows\Install-DpsAcl.ps1",
+            "deploy\windows\upgrade_incremental_label_management.sql",
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0026_pallet_station_calibrations.sql",
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0027_conveyor_edgelink_alignment.sql",
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0028_label_management_payload_and_recipe.sql",
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0029_add_mes_outbox_and_box_flow_mode.sql"
         )
 
         foreach ($relFile in $filesToSync) {
