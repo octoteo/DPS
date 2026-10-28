@@ -12,6 +12,7 @@ import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import { useKioskExit } from '@/app/use-kiosk-exit'
 import { useKioskKeyboard } from '@/app/use-kiosk-keyboard'
+import IndustrialVirtualKeyboard from '@/components/IndustrialVirtualKeyboard.vue'
 
 const services = useServices()
 const route = useRoute()
@@ -29,6 +30,43 @@ const busy = ref(false)
 const message = ref(
   route.query.logout === 'local-only' ? t('auth.localLogoutTip') : t('auth.promptAccountPassword'),
 )
+
+type ActiveField = 'account' | 'password' | null
+const activeField = ref<ActiveField>(null)
+const virtualKeyboardOpen = ref(false)
+
+function focusField(field: 'account' | 'password'): void {
+  activeField.value = field
+  virtualKeyboardOpen.value = true
+}
+
+const activeFieldValue = computed({
+  get(): string {
+    if (activeField.value === 'account') return account.value
+    if (activeField.value === 'password') return password.value
+    return ''
+  },
+  set(val: string) {
+    if (activeField.value === 'account') account.value = val
+    if (activeField.value === 'password') password.value = val
+  },
+})
+
+const activeFieldTitle = computed(() => {
+  if (activeField.value === 'account') return t('auth.account')
+  if (activeField.value === 'password') return t('auth.password')
+  return '屏幕键盘'
+})
+
+const isPasswordField = computed(() => activeField.value === 'password')
+
+function handleScreenClick(e: MouseEvent): void {
+  const target = e.target as HTMLElement
+  if (!target.closest('.industrial-virtual-keyboard') && !target.closest('input')) {
+    virtualKeyboardOpen.value = false
+  }
+}
+
 const canSubmit = computed(() => account.value.trim().length > 0 && password.value.length > 0 && !busy.value)
 const disabledReason = computed(() => {
   if (busy.value) return t('auth.establishing')
@@ -82,8 +120,8 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <main class="entry-screen">
-    <section class="entry-window">
+  <main class="entry-screen" @click="handleScreenClick">
+    <section class="entry-window" :class="{ 'keyboard-open': virtualKeyboardOpen }">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" /><span>{{ t('auth.title') }}</span
         ><span class="grow" />
@@ -107,11 +145,21 @@ async function submit(): Promise<void> {
           </div>
         </div>
         <label
-          >{{ t('auth.account') }}<input v-model="account" autocomplete="username" :disabled="busy"
+          >{{ t('auth.account') }}<input
+            v-model="account"
+            autocomplete="username"
+            :disabled="busy"
+            @focus="focusField('account')"
+            @click="focusField('account')"
         /></label>
         <label
-          >{{ t('auth.password')
-          }}<input v-model="password" type="password" autocomplete="current-password" :disabled="busy"
+          >{{ t('auth.password') }}<input
+            v-model="password"
+            type="password"
+            autocomplete="current-password"
+            :disabled="busy"
+            @focus="focusField('password')"
+            @click="focusField('password')"
         /></label>
         <div class="login-options-row">
           <label class="remember"
@@ -139,6 +187,15 @@ async function submit(): Promise<void> {
         <p role="status">{{ message }}</p>
       </form>
     </section>
+  
+    <!-- 工控内置触控虚拟全键盘 -->
+    <IndustrialVirtualKeyboard
+      v-model="activeFieldValue"
+      v-model:open="virtualKeyboardOpen"
+      :title="activeFieldTitle"
+      :is-password="isPasswordField"
+      @submit="submit"
+    />
   </main>
     <Teleport to="body">
       <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
@@ -166,6 +223,11 @@ async function submit(): Promise<void> {
   border: 1px solid var(--dps-border-strong);
   border-radius: 8px;
   box-shadow: var(--dps-shadow);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.entry-window.keyboard-open {
+  transform: translateY(-80px);
 }
 
 header {
