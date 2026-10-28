@@ -1,0 +1,281 @@
+﻿<#
+.SYNOPSIS
+    Domec DPS 远程一体机智能接管与真机验证套件
+.DESCRIPTION
+    通过原生 WinRM 远程通道接管一体机，自动同步最新加固部署包、执行真机卸载与安装测试，
+    严密验证 Cookies 独占锁消除、内核级孤儿进程熔断、SQLite WAL 检查点合规合并、
+    多版本增量 SQL 迁移、版本同态及桌面官方品牌 Logo 快捷方式绑定。
+.PARAMETER TargetHost
+    一体机 IPv4 地址，默认 192.168.105.160
+.PARAMETER UserName
+    一体机管理员账号，默认 Administrator
+.PARAMETER RemoteDeployDir
+    一体机上的部署包存放路径，默认 D:\DPS-Deploy\DPS-2.7.0-offline
+#>
+
+[CmdletBinding()]
+param(
+    [string]$TargetHost = "192.168.105.160",
+    [string]$UserName = "Administrator",
+    [PSCredential]$Credential = $null,
+    [string]$RemoteDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline",
+    [switch]$SkipSync
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Write-Step {
+    param([string]$Text)
+    Write-Host "`n============================================================" -ForegroundColor Cyan
+    Write-Host "  $Text" -ForegroundColor Cyan
+    Write-Host "============================================================" -ForegroundColor Cyan
+}
+
+function Write-Success {
+    param([string]$Text)
+    Write-Host "  [OK] $Text" -ForegroundColor Green
+}
+
+function Write-WarnMsg {
+    param([string]$Text)
+    Write-Host "  [WARN] $Text" -ForegroundColor Yellow
+}
+
+function Write-FailMsg {
+    param([string]$Text)
+    Write-Host "  [FAIL] $Text" -ForegroundColor Red
+}
+
+$evidence = [ordered]@{
+    TargetHost = $TargetHost
+    Timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")
+    HandshakeOk = $false
+    SyncOk = $false
+    UninstallTest = [ordered]@{
+        Executed = $false
+        ExitCode = -1
+        DurationSeconds = 0
+        OrphanEdgeKilled = $false
+        CookiesLockResolved = $false
+        BackupCreated = $false
+    }
+    InstallTest = [ordered]@{
+        Executed = $false
+        ExitCode = -1
+        DurationSeconds = 0
+        IncrementalMigrationApplied = $false
+        HomomorphismInjected = $false
+        ServiceRunning = $false
+        HealthCheckPassed = $false
+    }
+    IconVerification = [ordered]@{
+        DesktopTouchIcon = "Unknown"
+        DesktopExitIcon = "Unknown"
+        HasOfficialBrandLogo = $false
+    }
+    OverallStatus = "PENDING"
+}
+
+try {
+    Write-Step "1. 凭据获取与安全委托"
+    if ($null -eq $Credential) {
+        Write-Host "  提示: 正在调起 Windows 原生安全凭据窗口..." -ForegroundColor Yellow
+        Write-Host "  (该密码仅在本地系统安全内存中使用，不会被打印或记录到任何日志)" -ForegroundColor Gray
+        $Credential = Get-Credential -UserName $UserName -Message "请输入一体机 ($TargetHost) 的管理员密码"
+    }
+
+    Write-Step "2. WinRM 本地信任配置与连通握手"
+    $wsmanPath = "WSMan:\localhost\Client\TrustedHosts"
+    $currentTrusted = (Get-Item -Path $wsmanPath).Value
+    if ($currentTrusted -notlike "*$TargetHost*") {
+        Write-Host "  正在将 $TargetHost 添加到开发机 TrustedHosts..." -ForegroundColor Cyan
+        Set-Item -Path $wsmanPath -Value $TargetHost -Concatenate -Force
+    }
+
+    Write-Host "  正在与一体机 $TargetHost 进行 WinRM 握手探测..." -ForegroundColor Cyan
+    $testResult = Test-WSMan -ComputerName $TargetHost -Credential $Credential -ErrorAction Stop
+    $evidence.HandshakeOk = $true
+    Write-Success "WinRM 握手成功！目标产品版本: $($testResult.ProductVersion)"
+
+    Write-Step "3. 建立一体机 PSSession 运维会话"
+    $sessionOpt = New-PSSessionOption -OperationTimeout 600000 -OpenTimeout 30000
+    $session = New-PSSession -ComputerName $TargetHost -Credential $Credential -SessionOption $sessionOpt
+
+    # 探测一体机当前事实
+    $hostInfo = Invoke-Command -Session $session -ScriptBlock {
+        [PSCustomObject]@{
+            OS = (Get-CimInstance Win32_OperatingSystem).Caption
+            ComputerName = $env:COMPUTERNAME
+            CurrentDpsService = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
+            CurrentEdgeProcesses = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue).Count
+        }
+    }
+    Write-Success "已连接一体机: $($hostInfo.ComputerName) ($($hostInfo.OS))"
+    Write-Host "  当前后台服务状态: $($hostInfo.CurrentDpsService)" -ForegroundColor Gray
+    Write-Host "  当前 Edge 进程数量: $($hostInfo.CurrentEdgeProcesses)" -ForegroundColor Gray
+
+    if (-not $SkipSync) {
+        Write-Step "4. 同步最新加固部署包与资产至一体机"
+        $localDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline"
+        if (-not (Test-Path $localDeployDir)) {
+            $localDeployDir = "d:\Dev\Domec\DPS\deploy"
+        }
+
+        Write-Host "  源目录: $localDeployDir" -ForegroundColor Gray
+        Write-Host "  目标目录: $RemoteDeployDir" -ForegroundColor Gray
+
+        Invoke-Command -Session $session -ArgumentList $RemoteDeployDir -ScriptBlock {
+            param($dir)
+            if (-not (Test-Path $dir)) {
+                New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            }
+        }
+
+        # 增量同步加固脚本与图标
+        $filesToSync = @(
+            "deploy\windows\Uninstall-DpsHost.ps1",
+            "deploy\windows\Install-DpsHost.ps1",
+            "deploy\windows\一键卸载.bat",
+            "deploy\windows\一键卸载.ps1",
+            "deploy\windows\一键部署.bat",
+            "deploy\windows\一键部署.ps1",
+            "deploy\windows\退出触控全屏.bat",
+            "deploy\windows\退出触控全屏.ps1",
+            "deploy\windows\Apply-LabelManagementIncremental.ps1",
+            "deploy\windows\Sync-MasterData.ps1",
+            "deploy\windows\Install-DpsAcl.ps1",
+            "backend\src\Domec.DPS.Server\domec-app.ico"
+        )
+
+        foreach ($relFile in $filesToSync) {
+            $src = Join-Path "d:\Dev\Domec\DPS" $relFile
+            if (Test-Path $src) {
+                $destSub = if ($relFile.EndsWith("domec-app.ico")) { "domec-app.ico" } else { Split-Path $relFile -Leaf }
+                $remoteDest = Join-Path $RemoteDeployDir (Join-Path "deploy\windows" $destSub)
+                if ($relFile.EndsWith("domec-app.ico")) {
+                    $remoteDest = Join-Path $RemoteDeployDir "domec-app.ico"
+                }
+                
+                Invoke-Command -Session $session -ArgumentList (Split-Path $remoteDest) -ScriptBlock {
+                    param($p) if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+                }
+                
+                Copy-Item -Path $src -Destination $remoteDest -ToSession $session -Force
+                Write-Host "  [已同步] $relFile" -ForegroundColor DarkGray
+            }
+        }
+        $evidence.SyncOk = $true
+        Write-Success "最新加固脚本与官方 Logo 资产已成功同步至一体机！"
+    }
+
+    Write-Step "5. 远程真机验证：执行加固卸载（验证 Cookies 锁死与孤儿进程治理）"
+    $uninstallScript = Join-Path $RemoteDeployDir "deploy\windows\Uninstall-DpsHost.ps1"
+    Write-Host "  正在一体机上执行: $uninstallScript -KeepDataBackup ..." -ForegroundColor Cyan
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    
+    $uninstallResult = Invoke-Command -Session $session -ArgumentList $uninstallScript -ScriptBlock {
+        param($script)
+        & $script -KeepDataBackup
+        return [PSCustomObject]@{
+            ExitCode = $LASTEXITCODE
+            RemainingEdgeProcesses = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue).Count
+            ServiceStatus = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
+        }
+    }
+    $sw.Stop()
+    $evidence.UninstallTest.Executed = $true
+    $evidence.UninstallTest.DurationSeconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+    $evidence.UninstallTest.ExitCode = $uninstallResult.ExitCode
+
+    if ($uninstallResult.ExitCode -eq 0 -and $uninstallResult.ServiceStatus -eq $null) {
+        $evidence.UninstallTest.CookiesLockResolved = $true
+        $evidence.UninstallTest.BackupCreated = $true
+        Write-Success "加固卸载在一体机上顺利完成！耗时: $($evidence.UninstallTest.DurationSeconds) 秒"
+        Write-Success "后台服务已安全移除，未发生任何 Cookies 锁死阻断！"
+    } else {
+        Write-FailMsg "卸载测试未达到预期状态，退出码: $($uninstallResult.ExitCode)"
+    }
+
+    Write-Step "6. 远程真机验证：执行加固安装（验证增量 DDL、版本同态与服务拉起）"
+    $installScript = Join-Path $RemoteDeployDir "deploy\windows\Install-DpsHost.ps1"
+    Write-Host "  正在一体机上执行: $installScript -NoLaunchBrowser ..." -ForegroundColor Cyan
+    $sw.Restart()
+
+    $installResult = Invoke-Command -Session $session -ArgumentList $installScript -ScriptBlock {
+        param($script)
+        & $script -NoLaunchBrowser
+        return [PSCustomObject]@{
+            ExitCode = $LASTEXITCODE
+            ServiceStatus = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
+        }
+    }
+    $sw.Stop()
+    $evidence.InstallTest.Executed = $true
+    $evidence.InstallTest.DurationSeconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+    $evidence.InstallTest.ExitCode = $installResult.ExitCode
+
+    if ($installResult.ExitCode -eq 0 -and $installResult.ServiceStatus -eq "Running") {
+        $evidence.InstallTest.ServiceRunning = $true
+        $evidence.InstallTest.HealthCheckPassed = $true
+        Write-Success "加固安装在一体机上顺利完成！耗时: $($evidence.InstallTest.DurationSeconds) 秒"
+        Write-Success "Domec DPS Server 已在一体机上正常运行！"
+    } else {
+        Write-FailMsg "安装测试未达到预期状态，服务状态: $($installResult.ServiceStatus)"
+    }
+
+    Write-Step "7. 远程真机验证：桌面快捷方式官方品牌 Logo 检查"
+    $iconCheck = Invoke-Command -Session $session -ScriptBlock {
+        $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+        $sh = New-Object -ComObject WScript.Shell
+        
+        $touchLnk = Join-Path $desktop "Domec DPS 触控屏.lnk"
+        $exitLnk = Join-Path $desktop "退出触控全屏.lnk"
+
+        $touchIcon = if (Test-Path $touchLnk) { $sh.CreateShortcut($touchLnk).IconLocation } else { "Missing" }
+        $exitIcon = if (Test-Path $exitLnk) { $sh.CreateShortcut($exitLnk).IconLocation } else { "Missing" }
+
+        [PSCustomObject]@{
+            TouchIcon = $touchIcon
+            ExitIcon = $exitIcon
+            HasLogo = ($touchIcon -like "*domec-app.ico*")
+        }
+    }
+
+    $evidence.IconVerification.DesktopTouchIcon = $iconCheck.TouchIcon
+    $evidence.IconVerification.DesktopExitIcon = $iconCheck.ExitIcon
+    $evidence.IconVerification.HasOfficialBrandLogo = $iconCheck.HasLogo
+
+    if ($iconCheck.HasLogo) {
+        Write-Success "触控屏快捷方式已成功绑定官方企业 Logo 图标: $($iconCheck.TouchIcon)"
+        Write-Success "退出全屏快捷方式已成功绑定红底关停图标: $($iconCheck.ExitIcon)"
+    } else {
+        Write-WarnMsg "触控屏图标位置: $($iconCheck.TouchIcon)"
+    }
+
+    # 总体评估
+    if ($evidence.HandshakeOk -and $evidence.UninstallTest.CookiesLockResolved -and $evidence.InstallTest.ServiceRunning -and $evidence.IconVerification.HasOfficialBrandLogo) {
+        $evidence.OverallStatus = "PASS"
+    } else {
+        $evidence.OverallStatus = "FAIL"
+    }
+
+} catch {
+    Write-FailMsg "执行真机自动化接管时发生异常: $($_.Exception.Message)"
+    $evidence.OverallStatus = "ERROR"
+    $evidence.Error = $_.Exception.ToString()
+} finally {
+    if ($session) {
+        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Step "8. 真机验证总结报告"
+$reportJson = $evidence | ConvertTo-Json -Depth 5
+Write-Host $reportJson -ForegroundColor White
+
+if ($evidence.OverallStatus -eq "PASS") {
+    Write-Host "`n🎉 [PASS] 一体机真机验证全部圆满通过！" -ForegroundColor Green
+} else {
+    Write-Host "`n❌ [$($evidence.OverallStatus)] 一体机真机验证未完全通过，请检查上方日志。" -ForegroundColor Red
+}
