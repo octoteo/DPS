@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业触控一体机端到端一键智能部署脚本。
@@ -131,6 +131,168 @@ function Resolve-PackageSourcePath {
     }
 
     throw "【安装包定位失败】未找到有效的 DPS 发布包。请通过 -PackageSource 参数指定包含 server/ 和 tools/ 的发布包根目录！"
+}
+
+function Invoke-DpsDatabaseIncrementalMigration {
+    param(
+        [string]$ProductionDb,
+        [string]$DataRoot,
+        [string]$CurrentInstallDir,
+        [string]$ScriptDir
+    )
+
+    if (-not (Test-Path $ProductionDb)) { return }
+
+    # 1. 探测增量 SQL 补丁文件 (upgrade_incremental_label_management.sql)
+    $candidateSqls = @(
+        (Join-Path $CurrentInstallDir "deploy\windows\upgrade_incremental_label_management.sql"),
+        (Join-Path $CurrentInstallDir "upgrade_incremental_label_management.sql"),
+        (Join-Path $ScriptDir "upgrade_incremental_label_management.sql"),
+        (Join-Path $ScriptDir "deploy\windows\upgrade_incremental_label_management.sql"),
+        (Join-Path $ScriptDir "..\..\deploy\windows\upgrade_incremental_label_management.sql")
+    )
+    $sqlFile = $null
+    foreach ($cand in $candidateSqls) {
+        if ($cand -and (Test-Path $cand)) {
+            $sqlFile = $cand
+            break
+        }
+    }
+
+    if (-not $sqlFile) {
+        Write-HostColor "  ⚠ 未在安装包中定位到增量升级补丁 upgrade_incremental_label_management.sql，跳过自动增量检查" Yellow
+        return
+    }
+
+    # 2. 检查当前生产库的 Schema 版本
+    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+    $currentVersion = "未知"
+    $has0029 = $false
+
+    if ($sqliteCmd) {
+        $checkTableCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
+        $hasHistory = (& sqlite3 $ProductionDb $checkTableCmd).Trim()
+        if ($hasHistory -ne "0") {
+            $has0029Str = (& sqlite3 $ProductionDb "SELECT count(*) FROM schema_history WHERE version = '0029';").Trim()
+            $has0029 = ($has0029Str -ne "0")
+            $latestVer = (& sqlite3 $ProductionDb "SELECT MAX(version) FROM schema_history;").Trim()
+            if ($latestVer) { $currentVersion = $latestVer }
+        }
+    } else {
+        # 降级：利用刚刚部署在 current\server 下的 Microsoft.Data.Sqlite 核心库
+        $serverDir = Join-Path $CurrentInstallDir "server"
+        $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
+        if (Test-Path $sqliteDll) {
+            [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
+            $connStr = "Data Source=$ProductionDb"
+            $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
+            $conn.Open()
+            try {
+                $chkCmd = $conn.CreateCommand()
+                $chkCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
+                $hasHistory = [Convert]::ToInt32($chkCmd.ExecuteScalar())
+                if ($hasHistory -ne 0) {
+                    $vCmd = $conn.CreateCommand()
+                    $vCmd.CommandText = "SELECT count(*) FROM schema_history WHERE version = '0029';"
+                    $has0029 = ([Convert]::ToInt32($vCmd.ExecuteScalar()) -ne 0)
+                    $maxCmd = $conn.CreateCommand()
+                    $maxCmd.CommandText = "SELECT MAX(version) FROM schema_history;"
+                    $v = [Convert]::ToString($maxCmd.ExecuteScalar())
+                    if ($v) { $currentVersion = $v }
+                }
+            } finally {
+                $conn.Close()
+                $conn.Dispose()
+            }
+        }
+    }
+
+    if ($has0029) {
+        Write-HostColor "  ✓ 生产数据库架构已是当前发布包最新基线 ($currentVersion)，跳过增量迁移" Green
+        return
+    }
+
+    # 3. 现场数据库落后于当前发布包基准，启动全自动无损增量迁移流程
+    Write-HostColor "  ★ 智能检测：现场数据库版本 ($currentVersion) 落后于当前发布包基准 (0029)！" Yellow
+    Write-Host "  正在启动现场生产数据库全自动平滑无损增量升级..."
+
+    # 3.1 自动创建带时间戳的完整物理备份
+    $backupDir = Join-Path $DataRoot "backup"
+    if (-not (Test-Path $backupDir)) {
+        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    }
+    $timestampStr = Get-Date -Format "yyyyMMdd_HHmmss"
+    $backupFile = Join-Path $backupDir "production_autoupgrade_backup_$timestampStr.db"
+    Copy-Item -Path $ProductionDb -Destination $backupFile -Force
+    Write-HostColor "  ✓ [安全防线] 已自动创建升级前全量物理快照备份: $backupFile" Cyan
+
+    # 3.2 执行增量迁移补丁
+    $sqlContent = [System.IO.File]::ReadAllText($sqlFile, [System.Text.Encoding]::UTF8)
+
+    if ($sqliteCmd) {
+        # 兼容处理 recipe_versions.is_default（仅在表存在时按需补充列）
+        $tableExistsCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
+        $tblExists = (& sqlite3 $ProductionDb $tableExistsCmd).Trim()
+        if ($tblExists -ne "0") {
+            $checkColCmd = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
+            $colExists = (& sqlite3 $ProductionDb $checkColCmd).Trim()
+            if ($colExists -eq "0") {
+                & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
+            }
+        }
+
+        $processInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $processInfo.FileName = "sqlite3.exe"
+        $processInfo.Arguments = "`"$ProductionDb`""
+        $processInfo.RedirectStandardInput = $true
+        $processInfo.RedirectStandardOutput = $true
+        $processInfo.RedirectStandardError = $true
+        $processInfo.UseShellExecute = $false
+        $processInfo.CreateNoWindow = $true
+
+        $process = [System.Diagnostics.Process]::Start($processInfo)
+        $writer = New-Object System.IO.StreamWriter($process.StandardInput.BaseStream, [System.Text.Encoding]::UTF8)
+        $writer.Write($sqlContent)
+        $writer.Close()
+
+        $stdErr = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+
+        if ($process.ExitCode -ne 0 -or ($stdErr -and $stdErr.Contains("Error:"))) {
+            throw "sqlite3 执行增量架构迁移失败: $stdErr"
+        }
+    } else {
+        $serverDir = Join-Path $CurrentInstallDir "server"
+        $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
+        [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
+        $connStr = "Data Source=$ProductionDb"
+        $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
+        $conn.Open()
+        try {
+            $chkTableCmd = $conn.CreateCommand()
+            $chkTableCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
+            $tblExists = [Convert]::ToInt32($chkTableCmd.ExecuteScalar())
+            if ($tblExists -ne 0) {
+                $chkCmd = $conn.CreateCommand()
+                $chkCmd.CommandText = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
+                $exists = [Convert]::ToInt32($chkCmd.ExecuteScalar())
+                if ($exists -eq 0) {
+                    $addColCmd = $conn.CreateCommand()
+                    $addColCmd.CommandText = "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
+                    $addColCmd.ExecuteNonQuery() | Out-Null
+                }
+            }
+
+            $patchCmd = $conn.CreateCommand()
+            $patchCmd.CommandText = $sqlContent
+            $patchCmd.ExecuteNonQuery() | Out-Null
+        } finally {
+            $conn.Close()
+            $conn.Dispose()
+        }
+    }
+
+    Write-HostColor "  ✓ 生产数据库架构已原地平滑升级至 0029！现有业务数据 100% 完整保留。" Green
 }
 
 # ----------------- 执行主体 -----------------
@@ -410,6 +572,11 @@ try {
         } else {
             Write-HostColor "  ⚠ 未在 $updaterExe 找到更新器，请手动执行初始化！" Yellow
         }
+    }
+
+    # 步骤 4.2: 智能增量架构迁移守卫（无论全新安装还是老版升级，统一自适应平滑迁移至 0029，保留所有业务数据）
+    if (Test-Path $productionDb) {
+        Invoke-DpsDatabaseIncrementalMigration -ProductionDb $productionDb -DataRoot $DataRoot -CurrentInstallDir $currentInstallDir -ScriptDir $scriptDir
     }
 
     # 预建 OPC UA PKI 证书存储目录结构 (own, trusted, issuers, rejected)

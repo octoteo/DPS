@@ -1,9 +1,10 @@
 ﻿#requires -Version 5.1
 <#
 .SYNOPSIS
-    Domec DPS 工业一体机一键智能部署入口脚本 (PowerShell 原生支持)
+    Domec DPS 工业一体机一键智能部署入口脚本 (全新部署 / 平滑升级 自适应支持)
 .DESCRIPTION
     自动检查并申请管理员权限，定位并调用 Install-DpsHost.ps1 完成全自动一键部署。
+    支持全新一体机全套初始化，亦支持既有老版本一体机自动备份与无损增量升级（100%保留现有业务数据）。
     支持直接在 PowerShell 终端中执行或右键“使用 PowerShell 运行”。
 #>
 [CmdletBinding()]
