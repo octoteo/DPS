@@ -98,17 +98,32 @@ try {
         if (Test-Path $credCachePath) {
             try {
                 $Credential = Import-Clixml -Path $credCachePath -ErrorAction Stop
-                Write-Host "  [OK] 已成功从本地 Windows DPAPI 安全加密保险库加载凭据 (零弹窗免密直通)！" -ForegroundColor Green
+                Write-Host "  [OK] 已成功从本地 Windows DPAPI 安全加密保险库加载凭据 (零交互免密直通)！" -ForegroundColor Green
             } catch {
                 $Credential = $null
             }
         }
         if ($null -eq $Credential) {
-            Write-Host "  提示: 正在调起 Windows 原生安全凭据窗口..." -ForegroundColor Yellow
-            Write-Host "  (该密码由 Windows DPAPI 硬件级加密保存在本地，不会向 AI 或日志输出任何明文)" -ForegroundColor Gray
-            $Credential = Get-Credential -UserName $UserName -Message "请输入一体机 ($TargetHost) 的管理员密码 (仅需输入一次，后续永久免密)"
+            Write-Host "  目标一体机: $TargetHost" -ForegroundColor Cyan
+            Write-Host "  管理员账号: $UserName" -ForegroundColor Cyan
+            Write-Host "  说明: 密码由 Windows DPAPI 本地硬件级加密托管，仅需输入一次，后续永久免密直连。" -ForegroundColor Gray
+            
+            $secPass = $null
+            try {
+                # 采用控制台当前行安全输入 (彻底杜绝 GUI 弹窗被其它窗口遮挡的问题)
+                $secPass = Read-Host -Prompt "  请输入一体机管理员密码 (输入时光标受掩码保护，输完按回车即可)" -AsSecureString
+            } catch {
+                $credObj = Get-Credential -UserName $UserName -Message "请输入一体机 ($TargetHost) 的管理员密码"
+                $secPass = $credObj.Password
+            }
+            
+            if ($null -eq $secPass) {
+                throw "未检测到有效密码输入，已中断接管。"
+            }
+            
+            $Credential = New-Object System.Management.Automation.PSCredential($UserName, $secPass)
             $Credential | Export-Clixml -Path $credCachePath
-            Write-Host "  [OK] 凭据已加密托管，后续所有真机自动化测试将实现 100% 免密静默执行！" -ForegroundColor Green
+            Write-Host "  [OK] 凭据已成功加密托管至本地，后续所有真机自动化测试将实现 100% 免密静默执行！" -ForegroundColor Green
         }
     }
 
