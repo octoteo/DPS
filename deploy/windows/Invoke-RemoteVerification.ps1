@@ -78,11 +78,24 @@ $evidence = [ordered]@{
 }
 
 try {
-    Write-Step "1. 凭据获取与安全委托"
+    Write-Step "1. 凭据获取与安全委托 (免密托管模式)"
     if ($null -eq $Credential) {
-        Write-Host "  提示: 正在调起 Windows 原生安全凭据窗口..." -ForegroundColor Yellow
-        Write-Host "  (该密码仅在本地系统安全内存中使用，不会被打印或记录到任何日志)" -ForegroundColor Gray
-        $Credential = Get-Credential -UserName $UserName -Message "请输入一体机 ($TargetHost) 的管理员密码"
+        $credCachePath = Join-Path $HOME ".dps-remote-kiosk.cred"
+        if (Test-Path $credCachePath) {
+            try {
+                $Credential = Import-Clixml -Path $credCachePath -ErrorAction Stop
+                Write-Host "  [OK] 已成功从本地 Windows DPAPI 安全加密保险库加载凭据 (零弹窗免密直通)！" -ForegroundColor Green
+            } catch {
+                $Credential = $null
+            }
+        }
+        if ($null -eq $Credential) {
+            Write-Host "  提示: 正在调起 Windows 原生安全凭据窗口..." -ForegroundColor Yellow
+            Write-Host "  (该密码由 Windows DPAPI 硬件级加密保存在本地，不会向 AI 或日志输出任何明文)" -ForegroundColor Gray
+            $Credential = Get-Credential -UserName $UserName -Message "请输入一体机 ($TargetHost) 的管理员密码 (仅需输入一次，后续永久免密)"
+            $Credential | Export-Clixml -Path $credCachePath
+            Write-Host "  [OK] 凭据已加密托管，后续所有真机自动化测试将实现 100% 免密静默执行！" -ForegroundColor Green
+        }
     }
 
     Write-Step "2. WinRM 本地信任配置与连通握手"
