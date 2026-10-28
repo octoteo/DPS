@@ -150,6 +150,11 @@ try {
     $sessionOpt = New-PSSessionOption -OperationTimeout 600000 -OpenTimeout 30000
     $session = New-PSSession -ComputerName $TargetHost -Credential $Credential -SessionOption $sessionOpt
 
+    # 在一体机会话内将执行策略配置为当前进程放行 (Scope Process Bypass)
+    Invoke-Command -Session $session -ScriptBlock {
+        Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
+    }
+
     # 探测一体机当前事实
     $hostInfo = Invoke-Command -Session $session -ScriptBlock {
         [PSCustomObject]@{
@@ -250,7 +255,7 @@ try {
     
     $uninstallResult = Invoke-Command -Session $session -ArgumentList $uninstallScript -ScriptBlock {
         param($script)
-        & $script -KeepDataBackup
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -KeepDataBackup
         return [PSCustomObject]@{
             ExitCode = $LASTEXITCODE
             RemainingEdgeProcesses = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue).Count
@@ -278,7 +283,7 @@ try {
 
     $installResult = Invoke-Command -Session $session -ArgumentList $installScript -ScriptBlock {
         param($script)
-        & $script -NoLaunchBrowser
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -NoLaunchBrowser
         return [PSCustomObject]@{
             ExitCode = $LASTEXITCODE
             ServiceStatus = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
