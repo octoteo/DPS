@@ -255,8 +255,9 @@ try {
     
     $uninstallResult = Invoke-Command -Session $session -ArgumentList $uninstallScript -ScriptBlock {
         param($script)
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
-        return [PSCustomObject]@{
+        $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Out-String
+        [PSCustomObject]@{
+            Output = $out
             ExitCode = $LASTEXITCODE
             RemainingEdgeProcesses = @(Get-Process -Name "msedge" -ErrorAction SilentlyContinue).Count
             ServiceStatus = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
@@ -266,6 +267,7 @@ try {
     $evidence.UninstallTest.Executed = $true
     $evidence.UninstallTest.DurationSeconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
     $evidence.UninstallTest.ExitCode = $uninstallResult.ExitCode
+    Write-Host $uninstallResult.Output -ForegroundColor Gray
 
     if ($uninstallResult.ExitCode -eq 0 -and $uninstallResult.ServiceStatus -eq $null) {
         $evidence.UninstallTest.CookiesLockResolved = $true
@@ -283,8 +285,9 @@ try {
 
     $installResult = Invoke-Command -Session $session -ArgumentList $installScript -ScriptBlock {
         param($script)
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -NoLaunchBrowser
-        return [PSCustomObject]@{
+        $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -NoLaunchBrowser 2>&1 | Out-String
+        [PSCustomObject]@{
+            Output = $out
             ExitCode = $LASTEXITCODE
             ServiceStatus = (Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue).Status
         }
@@ -293,6 +296,7 @@ try {
     $evidence.InstallTest.Executed = $true
     $evidence.InstallTest.DurationSeconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
     $evidence.InstallTest.ExitCode = $installResult.ExitCode
+    Write-Host $installResult.Output -ForegroundColor Gray
 
     if ($installResult.ExitCode -eq 0 -and $installResult.ServiceStatus -eq "Running") {
         $evidence.InstallTest.ServiceRunning = $true
