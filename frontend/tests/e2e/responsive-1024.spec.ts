@@ -18,6 +18,10 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(userChipNameZh).toBeVisible()
     const userChipNoTruncationZh = await userChipNameZh.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
     expect(userChipNoTruncationZh).toBe(true)
+    const titlebarNameZh = page.locator('.titlebar__name')
+    await expect(titlebarNameZh).toBeVisible()
+    const titlebarNameNoTruncationZh = await titlebarNameZh.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    expect(titlebarNameNoTruncationZh).toBe(true)
 
     const truncatedZhElements = await page.evaluate(() => {
       const elements = Array.from(

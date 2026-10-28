@@ -468,4 +468,19 @@ public sealed class PlatformLifecycleTests
         Assert.True(payload.Success);
         Assert.Contains("触控全屏", payload.Message);
     }
+
+    [Fact]
+    public async Task OpenKeyboard_AcceptsAnonymousRequest_AndReturnsSuccess()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/api/v1/system/open-keyboard", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var payload = await response.Content.ReadFromJsonAsync<OpenKeyboardResponse>();
+        Assert.NotNull(payload);
+        Assert.True(payload.Success);
+        Assert.Contains("键盘", payload.Message);
+    }
 }

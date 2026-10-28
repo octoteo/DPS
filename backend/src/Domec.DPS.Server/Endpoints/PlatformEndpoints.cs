@@ -44,6 +44,9 @@ internal static partial class PlatformEndpoints
         group.MapPost("/system/exit-kiosk", ExitKiosk)
             .Produces<ExitKioskResponse>()
             .AllowAnonymous();
+        group.MapPost("/system/open-keyboard", OpenKeyboard)
+            .Produces<OpenKeyboardResponse>()
+            .AllowAnonymous();
         return endpoints;
     }
 
@@ -354,4 +357,63 @@ internal static partial class PlatformEndpoints
 
     [LoggerMessage(2216, LogLevel.Error, "Exception occurred while exiting Kiosk mode.")]
     private static partial void LogKioskExitFailed(ILogger logger, Exception ex);
+
+    /// <summary>
+    /// 处理工业触控一体机唤起屏幕触摸键盘接口（由前台辅助按钮触发）。
+    private static IResult OpenKeyboard(
+        ILoggerFactory loggerFactory)
+    {
+        var logger = loggerFactory.CreateLogger(typeof(PlatformEndpoints).FullName!);
+        LogKeyboardOpenRequested(logger);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return Results.Ok(new OpenKeyboardResponse(false, "非 Windows 系统环境，无需唤起触摸键盘。"));
+        }
+
+        try
+        {
+            // 优先通过预置的交互式计划任务在当前活跃控制台会话唤起 TabTip.exe
+            var psi = new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = "/run /tn \"DPS_Open_Keyboard\"",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            };
+            using var proc = Process.Start(psi);
+            proc?.WaitForExit(2000);
+
+            if (proc == null || proc.ExitCode != 0)
+            {
+                // 兜底直接尝试启动 TabTip / osk
+                var fallbackPsi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"if (Test-Path 'C:\\Program Files\\Common Files\\microsoft shared\\ink\\TabTip.exe') { Start-Process 'C:\\Program Files\\Common Files\\microsoft shared\\ink\\TabTip.exe' } else { Start-Process osk.exe }\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                };
+                using var fb = Process.Start(fallbackPsi);
+                fb?.WaitForExit(2000);
+            }
+
+            LogKeyboardOpenFinished(logger);
+            return Results.Ok(new OpenKeyboardResponse(true, "已请求唤起屏幕触摸键盘。"));
+        }
+        catch (Exception ex)
+        {
+            LogKeyboardOpenFailed(logger, ex);
+            return Results.Ok(new OpenKeyboardResponse(false, "非 Windows 系统环境，无需唤起触摸键盘。"));
+        }
+    }
+
+    [LoggerMessage(2217, LogLevel.Information, "Received request to open touch keyboard via HMI button.")]
+    private static partial void LogKeyboardOpenRequested(ILogger logger);
+
+    [LoggerMessage(2218, LogLevel.Information, "Triggered touch keyboard invocation task.")]
+    private static partial void LogKeyboardOpenFinished(ILogger logger);
+
+    [LoggerMessage(2219, LogLevel.Error, "Exception occurred while opening touch keyboard.")]
+    private static partial void LogKeyboardOpenFailed(ILogger logger, Exception ex);
 }

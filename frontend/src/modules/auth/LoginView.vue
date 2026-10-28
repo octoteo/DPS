@@ -11,6 +11,7 @@ import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
 import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import { useKioskExit } from '@/app/use-kiosk-exit'
+import { useKioskKeyboard } from '@/app/use-kiosk-keyboard'
 
 const services = useServices()
 const route = useRoute()
@@ -19,6 +20,7 @@ const runtime = useRuntimeStore()
 const session = useSessionStore()
 const { t, locale } = useSafeI18n()
 const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
+const { isOpening: isKeyboardOpening, keyboardError, openTouchKeyboard } = useKioskKeyboard()
 
 const account = ref('')
 const password = ref('')
@@ -84,7 +86,17 @@ async function submit(): Promise<void> {
     <section class="entry-window">
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" /><span>{{ t('auth.title') }}</span
-        ><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
+        ><span class="grow" />
+        <button
+          type="button"
+          class="btn-header-keyboard"
+          :disabled="isKeyboardOpening"
+          @click="openTouchKeyboard"
+          title="唤起屏幕触控键盘"
+        >
+          ⌨️ 屏幕键盘
+        </button>
+        <span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form @submit.prevent="submit">
         <div class="login-brand">
@@ -101,9 +113,21 @@ async function submit(): Promise<void> {
           >{{ t('auth.password')
           }}<input v-model="password" type="password" autocomplete="current-password" :disabled="busy"
         /></label>
-        <label class="remember"
-          ><input v-model="rememberMe" type="checkbox" :disabled="busy" />{{ t('auth.rememberMe') }}</label
-        >
+        <div class="login-options-row">
+          <label class="remember"
+            ><input v-model="rememberMe" type="checkbox" :disabled="busy" />{{ t('auth.rememberMe') }}</label
+          >
+          <button
+            type="button"
+            class="btn-form-keyboard"
+            :disabled="isKeyboardOpening"
+            @click="openTouchKeyboard"
+            title="唤起 Windows 系统屏幕触摸键盘"
+          >
+            ⌨️ {{ isKeyboardOpening ? '正在唤起...' : '屏幕键盘' }}
+          </button>
+        </div>
+        <p v-if="keyboardError" class="keyboard-error-tip">{{ keyboardError }}</p>
         <IndustrialButton
           variant="primary"
           type="submit"
@@ -256,5 +280,73 @@ input:not([type='checkbox']) {
   font-size: 15px;
   font-weight: 600;
   color: var(--dps-text);
+}
+
+.btn-header-keyboard {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dps-text);
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-header-keyboard:hover:not(:disabled) {
+  border-color: var(--dps-primary);
+  color: var(--dps-primary);
+}
+
+.btn-header-keyboard:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+
+.btn-form-keyboard {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dps-text);
+  background: var(--dps-surface-2);
+  border: 1px solid var(--dps-border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-form-keyboard:hover:not(:disabled) {
+  background: var(--dps-surface-3, rgba(255, 255, 255, 0.08));
+  border-color: var(--dps-primary);
+  color: var(--dps-primary);
+}
+
+.btn-form-keyboard:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.keyboard-error-tip {
+  margin: 0;
+  color: var(--dps-danger, #ef4444);
+  font-size: 12px;
+  font-weight: 500;
 }
 </style>

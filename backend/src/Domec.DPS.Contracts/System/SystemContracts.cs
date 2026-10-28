@@ -113,3 +113,9 @@ public sealed record SystemDictUpdated(
 public sealed record ExitKioskResponse(
     bool Success,
     string Message);
+
+/// <summary>
+/// 宸ヤ笟瑙︽帶涓€浣撴満鍞よ捣灞忓箷瑙︽懜閿洏鍝嶅簲杞借嵎銆?/// </summary>
+public sealed record OpenKeyboardResponse(
+    bool Success,
+    string Message);

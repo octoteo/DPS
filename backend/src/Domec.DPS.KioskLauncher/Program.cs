@@ -546,6 +546,8 @@ internal sealed class KioskSupervisor(
             startInfo.ArgumentList.Add("--no-default-browser-check");
             startInfo.ArgumentList.Add("--disable-fre");
             startInfo.ArgumentList.Add("--disable-features=Translate");
+            startInfo.ArgumentList.Add("--touch-events=enabled");
+            startInfo.ArgumentList.Add("--enable-virtual-keyboard");
             startInfo.ArgumentList.Add($"--user-data-dir={options.ProfileDirectory}");
         }
 

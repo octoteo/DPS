@@ -241,7 +241,7 @@ async function lock(): Promise<void> {
             @click="selectDensity('compact')"
           >
             <span class="full-text">{{ t('common.densityCompact') }}</span>
-            <span class="short-text" aria-hidden="true">C</span>
+            <span class="short-text" aria-hidden="true">{{ t('common.densityCompactShort') }}</span>
           </button>
           <button
             :class="{ active: preferences.density === 'standard' }"
@@ -250,7 +250,7 @@ async function lock(): Promise<void> {
             @click="selectDensity('standard')"
           >
             <span class="full-text">{{ t('common.densityStandard') }}</span>
-            <span class="short-text" aria-hidden="true">S</span>
+            <span class="short-text" aria-hidden="true">{{ t('common.densityStandardShort') }}</span>
           </button>
           <button
             :class="{ active: preferences.density === 'comfortable' }"
@@ -259,7 +259,7 @@ async function lock(): Promise<void> {
             @click="selectDensity('comfortable')"
           >
             <span class="full-text">{{ t('common.densityComfortable') }}</span>
-            <span class="short-text" aria-hidden="true">F</span>
+            <span class="short-text" aria-hidden="true">{{ t('common.densityComfortableShort') }}</span>
           </button>
         </div>
 
@@ -271,7 +271,7 @@ async function lock(): Promise<void> {
           <span class="full-text">{{
             runtime.bootstrap?.serviceReady ? t('common.serviceOnline') : t('common.serviceOffline')
           }}</span>
-          <span class="short-text">{{ runtime.bootstrap?.serviceReady ? 'Service' : 'Offline' }}</span>
+          <span class="short-text">{{ runtime.bootstrap?.serviceReady ? t('common.serviceOnlineShort') : t('common.serviceOfflineShort') }}</span>
         </span>
 
         <!-- 生产操作就绪指示灯 -->
@@ -282,7 +282,7 @@ async function lock(): Promise<void> {
           <span class="full-text">{{
             runtime.bootstrap?.operationalReady ? t('common.operationReady') : t('common.operationRestricted')
           }}</span>
-          <span class="short-text">{{ runtime.bootstrap?.operationalReady ? 'Ready' : 'Restricted' }}</span>
+          <span class="short-text">{{ runtime.bootstrap?.operationalReady ? t('common.operationReadyShort') : t('common.operationRestrictedShort') }}</span>
         </span>
 
         <!-- 用户卡片按钮 -->

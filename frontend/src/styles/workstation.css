@@ -530,12 +530,6 @@ html[data-theme='dark'] .nav-item.router-link-active {
 
 /* 1024px ~ 1365px 工控机/触控平板（含 1280 视口）防溢出与关键操作保护 */
 @media (max-width: 1365px) {
-  .short-text {
-    display: inline;
-  }
-  .full-text {
-    display: none;
-  }
   .titlebar {
     padding: 0 8px;
     gap: 6px;
@@ -550,7 +544,7 @@ html[data-theme='dark'] .nav-item.router-link-active {
     height: 22px;
   }
   .titlebar__name {
-    max-width: 110px;
+    max-width: 180px;
     font-size: 11.5px;
   }
   .titlebar__version {
@@ -594,6 +588,12 @@ html[data-theme='dark'] .nav-item.router-link-active {
 }
 
 @media (max-width: 1100px) {
+  .short-text {
+    display: inline;
+  }
+  .full-text {
+    display: none;
+  }
   .shell {
     grid-template-columns: 138px 1fr;
   }

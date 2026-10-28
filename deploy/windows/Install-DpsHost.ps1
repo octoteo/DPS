@@ -674,6 +674,27 @@ try {
         Write-HostColor "  ⚠ 未找到 Install-DpsAcl.ps1 脚本，跳过 ACL 脚本直接使用默认系统权限" Yellow
     }
 
+    # 步骤 5.1: 优化工业触控一体机触摸键盘自启环境 (TabletTip / TabletInputService)
+    Write-Host "  配置工控触摸键盘自启环境与 TabletInputService 服务守护..."
+    try {
+        Set-Service -Name "TabletInputService" -StartupType Automatic -ErrorAction SilentlyContinue
+        Start-Service -Name "TabletInputService" -ErrorAction SilentlyContinue
+
+        $tipPaths = @(
+            "HKLM:\SOFTWARE\Microsoft\TabletTip\1.7",
+            "HKCU:\SOFTWARE\Microsoft\TabletTip\1.7",
+            "Registry::HKEY_USERS\.DEFAULT\SOFTWARE\Microsoft\TabletTip\1.7"
+        )
+        foreach ($tp in $tipPaths) {
+            if (-not (Test-Path $tp)) { New-Item -Path $tp -Force | Out-Null }
+            Set-ItemProperty -Path $tp -Name "EnableDesktopModeAutoInvoke" -Value 1 -Type DWord -Force
+            Set-ItemProperty -Path $tp -Name "DisableNewKeyboardExperience" -Value 1 -Type DWord -Force
+        }
+        Write-HostColor "  ✓ 触摸键盘自启注册表策略配置完成 (EnableDesktopModeAutoInvoke=1)" Green
+    } catch {
+        Write-HostColor "  ⚠ 触摸键盘注册表配置跳过: $($_.Exception.Message)" Yellow
+    }
+
     # 步骤 6: 注册 Windows Service 与故障恢复
     Write-Step 6 "注册并配置 Windows 后台服务"
     $serverExe = Join-Path $currentInstallDir "server\Domec.DPS.Server.exe"
@@ -763,6 +784,16 @@ try {
         }
 
         Write-HostColor "  ✓ 已成功注册触控全屏与退出快捷方式（已绑定 Domec 官方 Logo 图标）" Green
+
+        # 步骤 7.1: 注册免密可调用的交互式虚拟键盘唤起计划任务 (供全屏 Web 端及运维兜底呼出系统软键盘)
+        try {
+            $tabTipCmd = "C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe"
+            if (-not (Test-Path $tabTipCmd)) { $tabTipCmd = "osk.exe" }
+            $taskCreateOut = & schtasks.exe /create /tn "DPS_Open_Keyboard" /tr "`"$tabTipCmd`"" /sc once /st "00:00" /ru "$AdminUser" /it /f 2>&1 | Out-String
+            Write-HostColor "  ✓ 已配置交互式屏幕软键盘唤起计划任务: DPS_Open_Keyboard" Green
+        } catch {
+            Write-HostColor "  ⚠ 键盘唤起任务配置跳过: $($_.Exception.Message)" Yellow
+        }
     } else {
         Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
     }
