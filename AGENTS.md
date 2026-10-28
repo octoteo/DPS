@@ -126,4 +126,12 @@ Production TBC 未关闭时，软件范围内的验证可以完成，但 Product
 
 Root `AGENTS.md` 只保存所有 Agent 都必须长期遵守的全局规则。特定 Backend、Frontend、Contracts、Docs 的实现约束应放入对应 scoped instruction 或 canonical document，不在根文件重复复制机器已经强制的细节。
 
+## 8. 运维与工程脚本规范（PowerShell 优先准则）
+
+1. **PowerShell 优先准则**：部署、运维、自动化与诊断工具必须优先采用纯正原生 PowerShell（`.ps1`）脚本，严禁新增或偏好脆弱的 `.bat` 批处理胶水层；彻底根除 `cmd.exe` 在中文 Windows 环境下 GBK（代码页 936）与工程 UTF-8 编码冲突导致的中文乱码。
+2. **编码与语法防御**：所有 `.ps1` 脚本必须以带 UTF-8 BOM 格式保存，避免 Windows PowerShell 5.1 解析中文多字节字符与标点时发生语法截断；避免在严苛模式（StrictMode）下直接访问非数组标量的 `.Count` 属性；所有文件哈希或路径提取强制使用 `-LiteralPath` 以防方括号通配符解析失败。
+3. **自提权与零交互门禁**：需系统管理员权限的脚本必须在入口首部实现原生的自提权（Self-Elevation），支持现场操作员右键“使用 PowerShell 运行”无缝调起 UAC；所有脚本必须支持静默自动化运行参数，具备完善的退出码透传与超时保护。
+4. **工控现场离线网络不变量**：工业一体机与现场工控主机严禁假定具备公网访问权限，严禁依赖需要联网下载的 Windows Capability 或 Feature on Demand 组件（如未预装在系统镜像中的 OpenSSH Server）；自动化接管与远程运维通道必须优先采用 Windows 操作系统出厂 100% 离线内置的 WinRM（WS-Management）系统核心服务，确保纯内网秒级就地激活，严防在线下载导致的进程挂起与超时阻断。
+
+
 
