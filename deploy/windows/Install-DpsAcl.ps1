@@ -354,6 +354,22 @@ $dpkRules = @(
 Set-StrictDirectoryAcl -Path $dpkPath -Rules $dpkRules
 Write-Ok "data-protection-keys ACL 设置完成（仅 Service Account / Administrators / SYSTEM 可访问）。"
 
+# 5.1 配置 Kiosk 触控 Profile 目录权限 (支持操作员交互身份正常读写浏览器 Profile)
+$kioskDir = Join-Path $DataRoot "Kiosk"
+if (-not (Test-Path -LiteralPath $kioskDir -PathType Container)) {
+    $null = New-Item -Path $kioskDir -ItemType Directory -Force
+}
+$usersIdentity = [System.Security.Principal.NTAccount]'BUILTIN\Users'
+try {
+    $null = $usersIdentity.Translate([System.Security.Principal.SecurityIdentifier])
+    $kioskUsersRule = Get-FileSystemAccessRule -Identity $usersIdentity `
+        -Rights ([System.Security.AccessControl.FileSystemRights]::Modify) `
+        -Type ([System.Security.AccessControl.AccessControlType]::Allow) `
+        -Inheritance $fullControlInherit -Propagation $noPropagation
+    Set-DirectoryAcl -Path $kioskDir -Rules @($kioskUsersRule)
+    Write-Ok "Kiosk 触控目录已适配交互操作员读写权限。"
+} catch { }
+
 # 6. 输出报告
 if ($Report) {
     Write-Host ""

@@ -50,7 +50,7 @@ Write-Host "源数据库目录: $SourceDataRoot"
 Write-Host "目标数据目录: $DataRoot"
 Write-Host ""
 
-# 1. 检查并停止服务
+# 1. 检查并停止后台服务与前台触控浏览器
 $serviceName = "Domec DPS Server"
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 $needRestart = $false
@@ -58,11 +58,25 @@ if ($service -and $service.Status -eq "Running") {
     Write-Host "正在暂停后台服务 '$serviceName' 以确保数据库文件句柄释放..."
     Stop-Service -Name $serviceName -Force
     $needRestart = $true
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 1
+}
+
+# 深度清理关联的 Kiosk 浏览器孤儿进程，确保完全释放数据库句柄
+$kioskPath = Join-Path $DataRoot "Kiosk"
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.CommandLine -and ($_.CommandLine -like "*$kioskPath*" -or $_.CommandLine -like "*EdgeProfile*")
+} | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
+# 2. 合规合并 WAL 检查点
+$sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+if ($sqliteCmd) {
+    & sqlite3 $destProdDb "PRAGMA wal_checkpoint(TRUNCATE);" 2>$null
 }
 
 try {
-    # 2. 调用 Node.js 同步引擎完成无损主数据迁移与历史清理
+    # 3. 调用 Node.js 同步引擎完成无损主数据迁移与历史清理
     $syncScript = Join-Path $scriptDir "internal-sync-masterdata.mjs"
     $nodeCmd = Get-Command "node" -ErrorAction SilentlyContinue
     if (-not $nodeCmd) {
@@ -80,7 +94,7 @@ finally {
     if ($needRestart) {
         Write-Host "正在重新拉起后台服务 '$serviceName'..."
         Start-Service -Name $serviceName
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 2
         $ready = Get-Service -Name $serviceName
         Write-HostColor "✓ 后台服务已恢复运行 (Status: $($ready.Status))" Green
     }

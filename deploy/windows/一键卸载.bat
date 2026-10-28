@@ -8,37 +8,27 @@ echo           Domec DPS 工业触控一体机一键卸载与清理
 echo ============================================================
 echo.
 
-:: 检查管理员提权
->nul 2>&1 "%SYSTEMROOT%\system32\cacls.exe" "%SYSTEMROOT%\system32\config\system"
-if '%errorlevel%' NEQ '0' (
+:: 检查 Windows 管理员提权 (免 VBS 纯净提权)
+net session >nul 2>&1
+if %errorlevel% neq 0 (
     echo [提示] 正在申请 Windows 系统管理员权限，请在弹窗中选择“是”...
-    goto UACPrompt
-) else ( goto GotAdmin )
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    exit /b
+)
 
-:UACPrompt
-    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\getadmin_dps_un.vbs"
-    echo UAC.ShellExecute "%~s0", "", "", "runas", 1 >> "%temp%\getadmin_dps_un.vbs"
-    "%temp%\getadmin_dps_un.vbs"
-    exit /B
+pushd "%~dp0"
 
-:GotAdmin
-    if exist "%temp%\getadmin_dps_un.vbs" ( del "%temp%\getadmin_dps_un.vbs" )
-    pushd "%CD%"
-    CD /D "%~dp0"
+echo [信息] 管理员提权成功，正在启动自动化卸载向导...
+echo.
+if exist ".\一键卸载.ps1" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\一键卸载.ps1" %*
+) else if exist ".\Uninstall-DpsHost.ps1" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Uninstall-DpsHost.ps1" %*
+) else if exist ".\deploy\windows\Uninstall-DpsHost.ps1" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\deploy\windows\Uninstall-DpsHost.ps1" %*
+) else (
+    echo [错误] 未找到 Uninstall-DpsHost.ps1 卸载脚本！
+    pause
+)
 
-    echo [信息] 管理员提权成功，正在启动自动化卸载脚本...
-    echo.
-    if exist ".\Uninstall-DpsHost.ps1" (
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Uninstall-DpsHost.ps1"
-    ) else if exist ".\deploy\windows\Uninstall-DpsHost.ps1" (
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\deploy\windows\Uninstall-DpsHost.ps1"
-    ) else (
-        echo [错误] 未找到 Uninstall-DpsHost.ps1 卸载脚本！
-        pause
-    )
-
-    echo.
-    echo ============================================================
-    echo 卸载脚本执行结束，请按任意键退出窗口...
-    echo ============================================================
-    pause >nul
+popd

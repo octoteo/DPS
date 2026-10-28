@@ -6,11 +6,12 @@
     本工具用于现场既有老版本 DPS 数据库的平滑增量升级。
     执行全流程包含：
       1. Windows 管理员权限检查与自动提权；
-      2. 优雅停止后台 Domec DPS Server 服务以释放数据库文件锁；
-      3. 在修改前创建带精确时间戳的数据库完整快照物理备份；
-      4. 幂等应用 upgrade_incremental_label_management.sql 增量架构与配置补丁；
-      5. 严格校验表结构与 schema_history 版本 (0028/0029)；
-      6. 重启服务并执行健康探测，确保业务即刻可用。
+      2. 优雅停止后台 Domec DPS Server 服务及前台触控浏览器以释放数据库文件锁；
+      3. 合规执行 SQLite WAL 检查点合并；
+      4. 在修改前创建带精确时间戳的数据库完整快照物理备份；
+      5. 幂等应用 upgrade_incremental_label_management.sql 增量架构与配置补丁；
+      6. 严格校验表结构与 schema_history 版本 (0028/0029)；
+      7. 重启服务并执行健康探测，确保业务即刻可用。
 .PARAMETER ProductionDb
     目标生产数据库路径，默认 C:\ProgramData\Domec\DPS\production.db。
 .PARAMETER SqlFile
@@ -52,7 +53,6 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 if ([string]::IsNullOrWhiteSpace($SqlFile)) {
     $candidateSql = Join-Path $scriptDir "upgrade_incremental_label_management.sql"
     if (-not (Test-Path $candidateSql)) {
-        # 兼容在离线包根目录运行的情况
         $candidateSql = Join-Path $scriptDir "deploy\windows\upgrade_incremental_label_management.sql"
     }
     $SqlFile = $candidateSql
@@ -76,24 +76,37 @@ Write-Host "增量补丁文件  : $SqlFile"
 Write-Host "安全快照目标  : $backupDb"
 Write-Host ""
 
-# 2. 停止 Windows 服务以释放文件句柄
+# 2. 停止 Windows 服务与触控前台以释放文件句柄
 $serviceName = "Domec DPS Server"
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 $needRestart = $false
 
 if ($service -and $service.Status -eq "Running") {
-    Write-HostColor "[1/5] 正在优雅停止后台应用服务 '$serviceName'..." Cyan
+    Write-HostColor "[1/5] 正在优雅停止后台应用服务 '$serviceName' 与触控前台..." Cyan
     Stop-Service -Name $serviceName -Force
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 1
     $needRestart = $true
-    Write-HostColor "  ✓ 后台服务已停止，数据库句柄已安全释放" Green
 } else {
     Write-HostColor "[1/5] 后台应用服务未运行，直接进入维护模式" Gray
 }
 
+# 深度清理关联的 Kiosk 浏览器孤儿进程，确保完全释放数据库连接
+$kioskPath = Join-Path $dbDir "Kiosk"
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.CommandLine -and ($_.CommandLine -like "*$kioskPath*" -or $_.CommandLine -like "*EdgeProfile*")
+} | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+}
+Write-HostColor "  ✓ 后台服务与前台触控句柄已安全释放" Green
+
 try {
-    # 3. 创建时间戳快照物理备份
-    Write-HostColor "[2/5] 正在创建现场生产数据库全量物理快照..." Cyan
+    # 3. 合规执行 SQLite WAL Checkpoint 合并并创建时间戳快照物理备份（架构不变量 3）
+    Write-HostColor "[2/5] 正在合规合并 WAL 日志并创建生产数据库全量物理快照..." Cyan
+    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+    if ($sqliteCmd) {
+        & sqlite3 $ProductionDb "PRAGMA wal_checkpoint(TRUNCATE);" 2>$null
+    }
+
     Copy-Item -LiteralPath $ProductionDb -Destination $backupDb -Force
     $backupSize = (Get-Item -LiteralPath $backupDb).Length
     Write-HostColor "  ✓ 备份成功！备份文件大小: $([Math]::Round($backupSize / 1KB, 2)) KB" Green
@@ -103,18 +116,14 @@ try {
     Write-HostColor "[3/5] 正在应用增量架构与配置补丁 (upgrade_incremental_label_management.sql)..." Cyan
     $sqlContent = Get-Content -LiteralPath $SqlFile -Raw -Encoding UTF8
 
-    # 优先使用系统 sqlite3 命令行工具
-    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
     if ($sqliteCmd) {
-        # 先确保 recipe_versions 如果缺少 is_default 列则前置安全补充
         $checkColCmd = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
-        $colExists = (& sqlite3 $ProductionDb $checkColCmd).Trim()
+        $colExists = (& sqlite3 $ProductionDb $checkColCmd 2>$null).Trim()
         if ($colExists -eq "0") {
             Write-Host "  → 检测到 recipe_versions 表尚未包含 is_default 列，正在补充..."
-            & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
+            & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;" 2>$null
         }
 
-        # 执行增量 SQL 补丁
         $processInfo = New-Object System.Diagnostics.ProcessStartInfo
         $processInfo.FileName = "sqlite3.exe"
         $processInfo.Arguments = "`"$ProductionDb`""
@@ -137,7 +146,6 @@ try {
         }
         Write-HostColor "  ✓ sqlite3 原生事务执行成功！" Green
     } else {
-        # 若环境无 sqlite3 CLI，调用 Server 自带的 Microsoft.Data.Sqlite 核心库
         $serverDir = "C:\Program Files\Domec\DPS\current\server"
         $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
         if (-not (Test-Path $sqliteDll)) {
@@ -151,7 +159,6 @@ try {
         $conn.Open()
 
         try {
-            # 检查 recipe_versions.is_default
             $chkCmd = $conn.CreateCommand()
             $chkCmd.CommandText = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
             $exists = [Convert]::ToInt32($chkCmd.ExecuteScalar())
@@ -162,7 +169,6 @@ try {
                 $addColCmd.ExecuteNonQuery() | Out-Null
             }
 
-            # 执行 SQL 补丁
             $patchCmd = $conn.CreateCommand()
             $patchCmd.CommandText = $sqlContent
             $patchCmd.ExecuteNonQuery() | Out-Null
@@ -209,9 +215,20 @@ finally {
         $chkSvc = Get-Service -Name $serviceName
         Write-HostColor "  ✓ 后台服务已恢复运行 (Status: $($chkSvc.Status))" Green
 
-        # 尝试健康探测
+        # 尝试健康探测 (智能识别配置文件中的端口)
+        $probePort = 5180
+        $cfgFile = "C:\Program Files\Domec\DPS\current\server\appsettings.Production.json"
+        if (Test-Path $cfgFile) {
+            try {
+                $cfgJson = Get-Content -Path $cfgFile -Raw | ConvertFrom-Json
+                if ($cfgJson.Kestrel.Endpoints.LanHttp.Url -match ":(\d+)") {
+                    $probePort = [int]$Matches[1]
+                }
+            } catch { }
+        }
+
         try {
-            $resp = Invoke-RestMethod -Uri "http://127.0.0.1:5180/api/v1/bootstrap" -Method Get -TimeoutSec 5 -ErrorAction SilentlyContinue
+            $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$probePort/api/v1/bootstrap" -Method Get -TimeoutSec 5 -ErrorAction SilentlyContinue
             if ($resp) {
                 Write-HostColor "  ✓ 接口健康检查通过！(ServerReleaseId: $($resp.serverReleaseId))" Green
             }

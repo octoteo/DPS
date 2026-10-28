@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace Domec.DPS.KioskLauncher;
@@ -66,7 +67,7 @@ internal static class Program
 
             Directory.CreateDirectory(options.ProfileDirectory);
             using var healthClient = CreateHealthClient();
-            var supervisor = new KioskSupervisor(options, browser, healthClient);
+            using var supervisor = new KioskSupervisor(options, browser, healthClient);
             return await supervisor.RunAsync(shutdown.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -435,9 +436,12 @@ internal static class BrowserExecutableLocator
 internal sealed class KioskSupervisor(
     KioskLauncherOptions options,
     BrowserInfo browser,
-    HttpClient healthClient)
+    HttpClient healthClient) : IDisposable
 {
     private readonly Queue<DateTimeOffset> _restartHistory = new();
+    private readonly WindowsJobObject _job = new();
+
+    public void Dispose() => _job.Dispose();
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
@@ -548,6 +552,7 @@ internal sealed class KioskSupervisor(
         var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Browser '{browser.Name}' did not return a process handle.");
         Program.WriteLog("BrowserStarted", $"kind={browser.Kind} name={browser.Name} pid={process.Id} uri={options.ApplicationUri}");
+        _job.AssignProcess(process);
         return process;
     }
 
@@ -578,4 +583,137 @@ internal sealed class KioskSupervisor(
             // The process exited between HasExited and Kill.
         }
     }
+}
+
+/// <summary>
+/// Windows 原生作业对象 (Job Object) 封装：
+/// 配置 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE 标记，确保 KioskLauncher 被任何外部手段终止时，
+/// Windows 内核自动级联销毁由它启动的所有浏览器子进程，杜绝孤儿进程脱钩残留。
+/// </summary>
+internal sealed class WindowsJobObject : IDisposable
+{
+    private IntPtr _handle;
+    private bool _disposed;
+
+    public WindowsJobObject()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        _handle = CreateJobObject(IntPtr.Zero, null);
+        if (_handle == IntPtr.Zero) return;
+
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+            {
+                LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            }
+        };
+
+        var length = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+        var ptr = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            if (!SetInformationJobObject(_handle, JobObjectInfoClass.ExtendedLimitInformation, ptr, length))
+            {
+                Program.WriteLog("JobObjectWarning", "Failed to set JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.");
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
+    }
+
+    public void AssignProcess(Process process)
+    {
+        if (!OperatingSystem.IsWindows() || _handle == IntPtr.Zero || process.HasExited) return;
+
+        try
+        {
+            if (!AssignProcessToJobObject(_handle, process.Handle))
+            {
+                var error = Marshal.GetLastWin32Error();
+                Program.WriteLog("JobObjectAssignWarning", $"AssignProcessToJobObject failed with error {error}.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Program.WriteLog("JobObjectAssignException", ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_handle != IntPtr.Zero)
+        {
+            CloseHandle(_handle);
+            _handle = IntPtr.Zero;
+        }
+    }
+
+    private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+
+    private enum JobObjectInfoClass
+    {
+        ExtendedLimitInformation = 9
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryLimit;
+        public UIntPtr PeakJobMemoryLimit;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetInformationJobObject(
+        IntPtr hJob,
+        JobObjectInfoClass JobObjectInfoClass,
+        IntPtr lpJobObjectInfo,
+        uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 }

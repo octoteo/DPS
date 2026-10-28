@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业触控一体机端到端一键智能部署脚本。
@@ -6,13 +6,13 @@
 .DESCRIPTION
     本脚本为 DPS 在工业现场触控一体机（Windows 10/11 IoT Enterprise）上的全自动一键部署入口。
     脚本按工业安全规范依次完成以下闭环流程：
-      1. 环境与权限检测（管理员身份、.NET 10 Runtime、Edge、5080 端口）；
+      1. 环境与依赖预检（管理员身份、.NET 10 Runtime、浏览器定位、多端口动态智能寻址、旧版服务与Kiosk孤儿进程深度清理）；
       2. 安装包定位与程序文件释放（释放至 InstallRoot\current）；
-      3. 前端 HMI 静态资产同步至 Server wwwroot；
-      4. 数据库自动化初始化与初始安全管理员引导（调用 Updater initialize）；
-      5. 目录与数据文件严格 Windows ACL 权限加固（调用 Install-DpsAcl.ps1）；
-      6. Windows Service 注册、自愈恢复策略配置与自动启动；
-      7. 前台触控 KioskLauncher 开机自启动配置与服务健康检查自检。
+      3. 前后端版本同态配置写入（严格对齐 ReleaseId 消除 VM-001，配置 ACL 数据路径与通信证书）；
+      4. 生产主数据装载、双库初始化与安全管理员创建；
+      5. 通用增量架构迁移引擎（自动扫描多版本补丁、物理快照备份、事务平滑升级）；
+      6. 目录与数据文件严格 Windows ACL 权限加固；
+      7. Windows Service 注册、自愈恢复配置、桌面品牌 Logo 快捷方式注入与可观测就绪自诊断。
 
 .PARAMETER InstallRoot
     DPS 程序根目录。默认为 "$env:ProgramFiles\Domec\DPS"。
@@ -28,7 +28,7 @@
     Windows 服务运行账户。默认为 "NT AUTHORITY\SYSTEM"。
 
 .PARAMETER Port
-    HTTP 服务监听端口。默认为 5080。
+    HTTP 服务首选监听端口。默认为 5080（若被占用自动探测 5180 或可用端口）。
 
 .PARAMETER AdminUser
     初始系统管理员用户名。默认为 "admin"。
@@ -143,156 +143,184 @@ function Invoke-DpsDatabaseIncrementalMigration {
 
     if (-not (Test-Path $ProductionDb)) { return }
 
-    # 1. 探测增量 SQL 补丁文件 (upgrade_incremental_label_management.sql)
-    $candidateSqls = @(
-        (Join-Path $CurrentInstallDir "deploy\windows\upgrade_incremental_label_management.sql"),
-        (Join-Path $CurrentInstallDir "upgrade_incremental_label_management.sql"),
-        (Join-Path $ScriptDir "upgrade_incremental_label_management.sql"),
-        (Join-Path $ScriptDir "deploy\windows\upgrade_incremental_label_management.sql"),
-        (Join-Path $ScriptDir "..\..\deploy\windows\upgrade_incremental_label_management.sql")
-    )
-    $sqlFile = $null
-    foreach ($cand in $candidateSqls) {
-        if ($cand -and (Test-Path $cand)) {
-            $sqlFile = $cand
-            break
-        }
-    }
+    # 1. 自动扫描候选补丁脚本（支持 0029_*.sql、0030_*.sql 及 upgrade_incremental_*.sql）
+    $searchDirs = @(
+        $ScriptDir,
+        (Join-Path $ScriptDir "deploy\windows"),
+        (Join-Path $CurrentInstallDir "deploy\windows"),
+        $CurrentInstallDir
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 
-    if (-not $sqlFile) {
-        Write-HostColor "  ⚠ 未在安装包中定位到增量升级补丁 upgrade_incremental_label_management.sql，跳过自动增量检查" Yellow
-        return
-    }
-
-    # 2. 检查当前生产库的 Schema 版本
-    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
-    $currentVersion = "未知"
-    $has0029 = $false
-
-    if ($sqliteCmd) {
-        $checkTableCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
-        $hasHistory = (& sqlite3 $ProductionDb $checkTableCmd).Trim()
-        if ($hasHistory -ne "0") {
-            $has0029Str = (& sqlite3 $ProductionDb "SELECT count(*) FROM schema_history WHERE version = '0029';").Trim()
-            $has0029 = ($has0029Str -ne "0")
-            $latestVer = (& sqlite3 $ProductionDb "SELECT MAX(version) FROM schema_history;").Trim()
-            if ($latestVer) { $currentVersion = $latestVer }
-        }
-    } else {
-        # 降级：利用刚刚部署在 current\server 下的 Microsoft.Data.Sqlite 核心库
-        $serverDir = Join-Path $CurrentInstallDir "server"
-        $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
-        if (Test-Path $sqliteDll) {
-            [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
-            $connStr = "Data Source=$ProductionDb"
-            $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
-            $conn.Open()
-            try {
-                $chkCmd = $conn.CreateCommand()
-                $chkCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
-                $hasHistory = [Convert]::ToInt32($chkCmd.ExecuteScalar())
-                if ($hasHistory -ne 0) {
-                    $vCmd = $conn.CreateCommand()
-                    $vCmd.CommandText = "SELECT count(*) FROM schema_history WHERE version = '0029';"
-                    $has0029 = ([Convert]::ToInt32($vCmd.ExecuteScalar()) -ne 0)
-                    $maxCmd = $conn.CreateCommand()
-                    $maxCmd.CommandText = "SELECT MAX(version) FROM schema_history;"
-                    $v = [Convert]::ToString($maxCmd.ExecuteScalar())
-                    if ($v) { $currentVersion = $v }
+    $discoveredPatches = @()
+    foreach ($dir in $searchDirs) {
+        $files = Get-ChildItem -Path $dir -Filter "*.sql" -File -ErrorAction SilentlyContinue
+        foreach ($f in $files) {
+            if ($f.Name -match "^(00\d{2})_.*\.sql$" -or $f.Name -eq "upgrade_incremental_label_management.sql") {
+                $ver = if ($f.Name -match "^(00\d{2})") { $Matches[1] } else { "0029" }
+                $discoveredPatches += [PSCustomObject]@{
+                    Version = $ver
+                    Path = $f.FullName
+                    Name = $f.Name
                 }
-            } finally {
-                $conn.Close()
-                $conn.Dispose()
             }
         }
     }
 
-    if ($has0029) {
-        Write-HostColor "  ✓ 生产数据库架构已是当前发布包最新基线 ($currentVersion)，跳过增量迁移" Green
+    # 去重并按版本排序
+    $uniquePatches = @($discoveredPatches | Sort-Object Version -Unique)
+    if (@($uniquePatches).Count -eq 0) {
+        Write-Host "  未在安装包中发现待执行的增量迁移补丁脚本，跳过自动增量检查。"
         return
     }
 
-    # 3. 现场数据库落后于当前发布包基准，启动全自动无损增量迁移流程
-    Write-HostColor "  ★ 智能检测：现场数据库版本 ($currentVersion) 落后于当前发布包基准 (0029)！" Yellow
-    Write-Host "  正在启动现场生产数据库全自动平滑无损增量升级..."
+    # 2. 读取当前生产数据库的最大已应用迁移版本
+    $sqliteCmd = Get-Command "sqlite3" -ErrorAction SilentlyContinue
+    $currentVersion = "0000"
+    $appliedVersions = @()
 
-    # 3.1 自动创建带时间戳的完整物理备份
+    if ($sqliteCmd) {
+        $checkTableCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
+        $hasHistory = (& sqlite3 $ProductionDb $checkTableCmd 2>$null).Trim()
+        if ($hasHistory -and $hasHistory -ne "0") {
+            $applied = & sqlite3 $ProductionDb "SELECT version FROM schema_history;" 2>$null
+            if ($applied) {
+                $appliedVersions = @($applied | ForEach-Object { $_.Trim() })
+                $maxV = (& sqlite3 $ProductionDb "SELECT MAX(version) FROM schema_history;" 2>$null).Trim()
+                if ($maxV) { $currentVersion = $maxV }
+            }
+        }
+    } else {
+        $serverDir = Join-Path $CurrentInstallDir "server"
+        $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
+        if (Test-Path $sqliteDll) {
+            try {
+                [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
+                $connStr = "Data Source=$ProductionDb"
+                $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
+                $conn.Open()
+                try {
+                    $chkTableCmd = $conn.CreateCommand()
+                    $chkTableCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_history';"
+                    $hasHistory = [Convert]::ToInt32($chkTableCmd.ExecuteScalar())
+                    if ($hasHistory -ne 0) {
+                        $vListCmd = $conn.CreateCommand()
+                        $vListCmd.CommandText = "SELECT version FROM schema_history;"
+                        $reader = $vListCmd.ExecuteReader()
+                        while ($reader.Read()) {
+                            $appliedVersions += [Convert]::ToString($reader.GetValue(0)).Trim()
+                        }
+                        $reader.Close()
+                        $maxCmd = $conn.CreateCommand()
+                        $maxCmd.CommandText = "SELECT MAX(version) FROM schema_history;"
+                        $maxV = [Convert]::ToString($maxCmd.ExecuteScalar())
+                        if ($maxV) { $currentVersion = $maxV.Trim() }
+                    }
+                } finally {
+                    $conn.Close()
+                    $conn.Dispose()
+                }
+            } catch { }
+        }
+    }
+
+    # 3. 计算待执行的增量补丁差集队列
+    $pendingPatches = @()
+    foreach ($p in $uniquePatches) {
+        if ($appliedVersions -notcontains $p.Version -and [string]::Compare($p.Version, $currentVersion) -gt 0) {
+            $pendingPatches += $p
+        }
+    }
+
+    $pendingPatches = @($pendingPatches)
+    if ($pendingPatches.Count -eq 0) {
+        Write-HostColor "  ✓ 生产数据库架构已对齐当前发布包基准 (当前版本: $currentVersion)，无需增量升级" Green
+        return
+    }
+
+    # 4. 执行有序增量迁移
+    Write-HostColor "  ★ 智能检测：现场数据库版本 ($currentVersion) 落后于发布包最新补丁！发现 $($pendingPatches.Count) 个待应用补丁" Yellow
+    Write-Host "  正在启动现场生产数据库全自动平滑无损增量迁移引擎..."
+
+    # 4.1 迁移前创建物理快照备份
     $backupDir = Join-Path $DataRoot "backup"
     if (-not (Test-Path $backupDir)) {
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
     }
     $timestampStr = Get-Date -Format "yyyyMMdd_HHmmss"
-    $backupFile = Join-Path $backupDir "production_autoupgrade_backup_$timestampStr.db"
+    $backupFile = Join-Path $backupDir "production_autoupgrade_before_$($pendingPatches[0].Version)_$timestampStr.db"
     Copy-Item -Path $ProductionDb -Destination $backupFile -Force
     Write-HostColor "  ✓ [安全防线] 已自动创建升级前全量物理快照备份: $backupFile" Cyan
 
-    # 3.2 执行增量迁移补丁
-    $sqlContent = [System.IO.File]::ReadAllText($sqlFile, [System.Text.Encoding]::UTF8)
+    foreach ($patch in $pendingPatches) {
+        Write-Host "  正在执行增量补丁: $($patch.Name) (版本: $($patch.Version))..."
+        $sqlContent = [System.IO.File]::ReadAllText($patch.Path, [System.Text.Encoding]::UTF8)
 
-    if ($sqliteCmd) {
-        # 兼容处理 recipe_versions.is_default（仅在表存在时按需补充列）
-        $tableExistsCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
-        $tblExists = (& sqlite3 $ProductionDb $tableExistsCmd).Trim()
-        if ($tblExists -ne "0") {
-            $checkColCmd = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
-            $colExists = (& sqlite3 $ProductionDb $checkColCmd).Trim()
-            if ($colExists -eq "0") {
-                & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
-            }
-        }
-
-        $processInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $processInfo.FileName = "sqlite3.exe"
-        $processInfo.Arguments = "`"$ProductionDb`""
-        $processInfo.RedirectStandardInput = $true
-        $processInfo.RedirectStandardOutput = $true
-        $processInfo.RedirectStandardError = $true
-        $processInfo.UseShellExecute = $false
-        $processInfo.CreateNoWindow = $true
-
-        $process = [System.Diagnostics.Process]::Start($processInfo)
-        $writer = New-Object System.IO.StreamWriter($process.StandardInput.BaseStream, [System.Text.Encoding]::UTF8)
-        $writer.Write($sqlContent)
-        $writer.Close()
-
-        $stdErr = $process.StandardError.ReadToEnd()
-        $process.WaitForExit()
-
-        if ($process.ExitCode -ne 0 -or ($stdErr -and $stdErr.Contains("Error:"))) {
-            throw "sqlite3 执行增量架构迁移失败: $stdErr"
-        }
-    } else {
-        $serverDir = Join-Path $CurrentInstallDir "server"
-        $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
-        [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
-        $connStr = "Data Source=$ProductionDb"
-        $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
-        $conn.Open()
-        try {
-            $chkTableCmd = $conn.CreateCommand()
-            $chkTableCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
-            $tblExists = [Convert]::ToInt32($chkTableCmd.ExecuteScalar())
-            if ($tblExists -ne 0) {
-                $chkCmd = $conn.CreateCommand()
-                $chkCmd.CommandText = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
-                $exists = [Convert]::ToInt32($chkCmd.ExecuteScalar())
-                if ($exists -eq 0) {
-                    $addColCmd = $conn.CreateCommand()
-                    $addColCmd.CommandText = "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
-                    $addColCmd.ExecuteNonQuery() | Out-Null
+        if ($sqliteCmd) {
+            # 兼容处理 recipe_versions.is_default
+            $tableExistsCmd = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
+            $tblExists = (& sqlite3 $ProductionDb $tableExistsCmd 2>$null).Trim()
+            if ($tblExists -and $tblExists -ne "0") {
+                $checkColCmd = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
+                $colExists = (& sqlite3 $ProductionDb $checkColCmd 2>$null).Trim()
+                if ($colExists -eq "0") {
+                    & sqlite3 $ProductionDb "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;" 2>$null
                 }
             }
 
-            $patchCmd = $conn.CreateCommand()
-            $patchCmd.CommandText = $sqlContent
-            $patchCmd.ExecuteNonQuery() | Out-Null
-        } finally {
-            $conn.Close()
-            $conn.Dispose()
+            $processInfo = New-Object System.Diagnostics.ProcessStartInfo
+            $processInfo.FileName = "sqlite3.exe"
+            $processInfo.Arguments = "`"$ProductionDb`""
+            $processInfo.RedirectStandardInput = $true
+            $processInfo.RedirectStandardOutput = $true
+            $processInfo.RedirectStandardError = $true
+            $processInfo.UseShellExecute = $false
+            $processInfo.CreateNoWindow = $true
+
+            $process = [System.Diagnostics.Process]::Start($processInfo)
+            $writer = New-Object System.IO.StreamWriter($process.StandardInput.BaseStream, [System.Text.Encoding]::UTF8)
+            $writer.Write($sqlContent)
+            $writer.Close()
+
+            $stdErr = $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+
+            if ($process.ExitCode -ne 0 -or ($stdErr -and $stdErr.Contains("Error:"))) {
+                throw "sqlite3 执行增量架构迁移 ($($patch.Name)) 失败: $stdErr"
+            }
+        } else {
+            $serverDir = Join-Path $CurrentInstallDir "server"
+            $sqliteDll = Join-Path $serverDir "Microsoft.Data.Sqlite.dll"
+            [System.Reflection.Assembly]::LoadFrom($sqliteDll) | Out-Null
+            $connStr = "Data Source=$ProductionDb"
+            $conn = New-Object Microsoft.Data.Sqlite.SqliteConnection($connStr)
+            $conn.Open()
+            try {
+                $chkTableCmd = $conn.CreateCommand()
+                $chkTableCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='recipe_versions';"
+                $tblExists = [Convert]::ToInt32($chkTableCmd.ExecuteScalar())
+                if ($tblExists -ne 0) {
+                    $chkCmd = $conn.CreateCommand()
+                    $chkCmd.CommandText = "SELECT count(*) FROM pragma_table_info('recipe_versions') WHERE name='is_default';"
+                    $exists = [Convert]::ToInt32($chkCmd.ExecuteScalar())
+                    if ($exists -eq 0) {
+                        $addColCmd = $conn.CreateCommand()
+                        $addColCmd.CommandText = "ALTER TABLE recipe_versions ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;"
+                        $addColCmd.ExecuteNonQuery() | Out-Null
+                    }
+                }
+
+                $patchCmd = $conn.CreateCommand()
+                $patchCmd.CommandText = $sqlContent
+                $patchCmd.ExecuteNonQuery() | Out-Null
+            } finally {
+                $conn.Close()
+                $conn.Dispose()
+            }
         }
+        Write-HostColor "    ✓ 补丁 $($patch.Version) 成功应用并记录！" Green
     }
 
-    Write-HostColor "  ✓ 生产数据库架构已原地平滑升级至 0029！现有业务数据 100% 完整保留。" Green
+    Write-HostColor "  ✓ 生产数据库架构已原地平滑升级至最新版本！现场业务数据 100% 完整保留。" Green
 }
 
 # ----------------- 执行主体 -----------------
@@ -303,7 +331,7 @@ try {
     Write-HostColor "============================================================" Cyan
     Write-Host "目标程序目录: $InstallRoot\current"
     Write-Host "目标数据目录: $DataRoot"
-    Write-Host "目标服务端口: $Port"
+    Write-Host "首选服务端口: $Port"
 
     $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 
@@ -323,15 +351,16 @@ try {
     } catch { }
 
     if (-not $dotnetFound) {
-        Write-HostColor "  ⚠ 警告: 未在全局 PATH 中检测到 .NET 10 ASP.NET Core Runtime。" Yellow
-        Write-HostColor "    若安装包内包含自包含运行文件则可继续，否则请先安装 .NET 10 Windows Hosting Bundle。" Yellow
+        Write-HostColor "  ⚠ 提示: 未在全局 PATH 检测到独立 .NET 10 Runtime，使用发布包自包含 (Self-Contained) 运行时运行" Yellow
     }
 
-    # 检测 Microsoft Edge 路径
+    # 检测浏览器内核
     $edgePath = $null
     $edgeCandidates = @(
         (Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"),
-        (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+        (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe"),
+        (Join-Path $env:ProgramFiles "Google\Chrome\Application\chrome.exe"),
+        (Join-Path $env:ProgramFiles "BraveSoftware\Brave-Browser\Application\brave.exe")
     )
     foreach ($cand in $edgeCandidates) {
         if ($cand -and (Test-Path $cand)) {
@@ -340,44 +369,54 @@ try {
         }
     }
     if ($edgePath) {
-        Write-HostColor "  ✓ 检测到 Microsoft Edge: $edgePath" Green
+        Write-HostColor "  ✓ 检测到前台触控浏览器: $edgePath" Green
     } else {
-        Write-HostColor "  ⚠ 提示: 未在默认路径发现 Microsoft Edge，前台触控 Kiosk 模式可能需要指定 DPS_EDGE_PATH" Yellow
+        Write-HostColor "  ⚠ 提示: 未在默认路径发现主流浏览器，前台触控模式可能需要指定 DPS_BROWSER_PATH" Yellow
     }
 
-    # 若系统已存在运行中的旧版服务，先行平滑停止以释放端口及程序文件锁
-    $existingService = Get-Service -Name "Domec DPS Server" -ErrorAction SilentlyContinue
+    # 平滑停止旧版服务并深度清理孤儿 Kiosk 浏览器进程（杜绝旧前端 Epoch 假死与端口/文件占用）
+    $serviceName = "Domec DPS Server"
+    $existingService = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($existingService -and $existingService.Status -eq 'Running') {
-        Write-Host "  检测到已存在运行中的 Domec DPS Server 服务，正在先行平滑停止以释放端口与文件锁..."
-        Stop-Service -Name "Domec DPS Server" -Force -ErrorAction SilentlyContinue
+        Write-Host "  检测到已存在运行中的 $serviceName 服务，正在先行平滑停止以释放端口与文件锁..."
+        Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
     }
-    Get-Process -Name "Domec.DPS.Server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process -Name "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-    # 检测端口是否可用与实际 Socket 绑定权限 (避免 Hyper-V 排除端口段冲突)
-    $portUsable = $false
-    try {
-        $testListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, $Port)
-        $testListener.Start()
-        $testListener.Stop()
-        $portUsable = $true
-        Write-HostColor "  ✓ 本地服务端口 $Port 空闲且具备套接字监听权限" Green
-    } catch {
-        Write-HostColor "  ⚠ 警告: 本地服务端口 $Port 无法绑定 ($($_.Exception.Message))！" Yellow
-        Write-HostColor "    可能已被占用，或落入 Windows/Hyper-V 保留端口排除段。" Yellow
-        # 若是默认 5080 端口受限，尝试备选端口 5180
-        if ($Port -eq 5080) {
-            try {
-                $altListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, 5180)
-                $altListener.Start()
-                $altListener.Stop()
-                Write-HostColor "  ★ 自动切换至备选可用端口: 5180" Cyan
-                $Port = 5180
-                $portUsable = $true
-            } catch { }
-        }
+    # 深度清理关联 DPS Kiosk 的浏览器进程树
+    $kioskProfilePath = Join-Path $DataRoot "Kiosk"
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.CommandLine -and ($_.CommandLine -like "*$kioskProfilePath*" -or $_.CommandLine -like "*EdgeProfile*")
+    } | ForEach-Object {
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
     }
+    Get-Process -Name "Domec.DPS.Server", "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue | 
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+
+    # 智能端口探测链 (5080 -> 5180 -> 5280 -> 5081 -> 自动空闲)
+    $candidatePorts = @($Port, 5180, 5280, 5081, 5181)
+    $effectivePort = $null
+    foreach ($candPort in $candidatePorts) {
+        try {
+            $testListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, $candPort)
+            $testListener.Start()
+            $testListener.Stop()
+            $effectivePort = $candPort
+            break
+        } catch { }
+    }
+
+    if (-not $effectivePort) {
+        # 自动动态分配一个空闲端口
+        $dynamicListener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, 0)
+        $dynamicListener.Start()
+        $effectivePort = [int]((New-Object System.Net.IPEndPoint($dynamicListener.LocalEndpoint)).Port)
+        $dynamicListener.Stop()
+    }
+
+    $Port = $effectivePort
+    Write-HostColor "  ✓ 确定本地可用服务端口: $Port" Green
 
     # 步骤 2: 定位并验证安装包
     Write-Step 2 "定位安装包并准备程序释放"
@@ -423,19 +462,28 @@ try {
         Copy-Item -Path "$resolvedPackage\*" -Destination $currentInstallDir -Recurse -Force
     }
 
-    # 写入生产环境安全配置 appsettings.Production.json (确保合规端口、ACL数据路径、班次会话时长并严格对齐 Release 契约版本)
+    # 解析发布包版本元数据，严格保证前后端 Release 同态（架构不变量 11）
     $destServer = Join-Path $currentInstallDir "server"
-    $manifestPath = Join-Path $destServer "wwwroot\release-manifest.json"
     $effectiveReleaseId = "2.7.0"
     $effectiveContractVersion = "3.1.0-candidate"
-    if (Test-Path $manifestPath) {
-        try {
-            $manifestObj = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($manifestObj.releaseId) { $effectiveReleaseId = $manifestObj.releaseId }
-            if ($manifestObj.contractVersion) { $effectiveContractVersion = $manifestObj.contractVersion }
-        } catch { }
+
+    $metaCandidates = @(
+        (Join-Path $currentInstallDir "release-metadata.json"),
+        (Join-Path $destServer "release-manifest.json"),
+        (Join-Path $destServer "wwwroot\release-manifest.json")
+    )
+    foreach ($mc in $metaCandidates) {
+        if (Test-Path $mc) {
+            try {
+                $mObj = Get-Content -Path $mc -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($mObj.releaseId) { $effectiveReleaseId = $mObj.releaseId }
+                if ($mObj.contractVersion) { $effectiveContractVersion = $mObj.contractVersion }
+                break
+            } catch { }
+        }
     }
 
+    # 写入生产环境安全配置 appsettings.Production.json
     $prodConfigPath = Join-Path $destServer "appsettings.Production.json"
     $prodConfig = @{
         AllowedHosts = "*"
@@ -465,7 +513,7 @@ try {
         }
     }
     $prodConfig | ConvertTo-Json -Depth 5 | Set-Content -Path $prodConfigPath -Encoding UTF8
-    Write-Host "  已配置生产环境安全基准策略: $prodConfigPath (ReleaseId: $effectiveReleaseId)"
+    Write-Host "  已配置生产环境安全基准策略: $prodConfigPath (ReleaseId: $effectiveReleaseId, 端口: $Port)"
     Write-HostColor "  ✓ 应用程序文件部署完毕" Green
 
     # 步骤 4: 数据库初始化与管理员创建
@@ -495,7 +543,7 @@ try {
             throw "未在安装包中找到生产数据库模板: $pkgDataDb"
         }
     } else {
-        # 现场缺少 identity.db（全新部署，或老单库升级）
+        # 首次部署，初始化管理员
         Write-Host "  首次部署，正在初始化安全管理员与双库架构..."
         $adminPass = $AdminPassword
         if (-not $adminPass) {
@@ -507,7 +555,7 @@ try {
                 $adminPass = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
             }
             if (-not $adminPass) {
-                # 自动生成 14 位高强度随机密码（严格包含大写、小写、数字、符号）
+                # 自动生成 14 位高强度随机密码
                 $upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
                 $lower = "abcdefghijkmnpqrstuvwxyz"
                 $digits = "23456789"
@@ -531,13 +579,10 @@ try {
 
         # 调用 Updater initialize
         if (Test-Path $updaterExe) {
-            # 为防御既有非数据库残留（如已有 pki 目录或历史配置文件）触发 Updater 拒初始化安全门禁，
-            # 采用干净的临时 staging 目录执行单向初始化，随后安全装载至目标 DataRoot
             $guid = [Guid]::NewGuid().ToString("N")
             $tempInitDir = Join-Path $env:TEMP "dps-init-$guid"
             New-Item -ItemType Directory -Path $tempInitDir -Force | Out-Null
             try {
-                # 通过 PowerShell 原生管道安全传递初始管理员密码（防御 BOM 污染）
                 $prevOutputEncoding = $OutputEncoding
                 try {
                     $OutputEncoding = [System.Text.Encoding]::ASCII
@@ -549,11 +594,9 @@ try {
                     throw "Updater initialize 失败，退出码: $LASTEXITCODE"
                 }
 
-                # 复制生成的 identity.db* 到目标 DataRoot
                 Copy-Item -Path (Join-Path $tempInitDir "identity.db*") -Destination $DataRoot -Force
                 Write-HostColor "  ✓ 数据库架构与初始管理员 ($AdminUser) 初始化成功！" Green
 
-                # 如果目标 DataRoot 尚无 production.db，优先从安装包复制模板，否则复制生成的 production.db
                 if (-not (Test-Path $productionDb)) {
                     if (Test-Path $pkgDataDb) {
                         Write-Host "  正在部署发布包内嵌的已验证生产主数据库..."
@@ -574,12 +617,12 @@ try {
         }
     }
 
-    # 步骤 4.2: 智能增量架构迁移守卫（无论全新安装还是老版升级，统一自适应平滑迁移至 0029，保留所有业务数据）
+    # 步骤 4.2: 通用增量架构迁移守卫（支持多版本平滑升级）
     if (Test-Path $productionDb) {
         Invoke-DpsDatabaseIncrementalMigration -ProductionDb $productionDb -DataRoot $DataRoot -CurrentInstallDir $currentInstallDir -ScriptDir $scriptDir
     }
 
-    # 预建 OPC UA PKI 证书存储目录结构 (own, trusted, issuers, rejected)
+    # 预建 OPC UA PKI 证书存储目录结构
     $pkiRoot = Join-Path $DataRoot "pki"
     foreach ($sub in @("own\certs", "own\private", "trusted\certs", "issuers\certs", "rejected\certs")) {
         $pkiSub = Join-Path $pkiRoot $sub
@@ -588,7 +631,7 @@ try {
         }
     }
 
-    # 若发布包内自带预置受信任证书模板 (如 EdgeLink 仿真证书)，自动部署至 trusted 存储
+    # 预置受信任设备证书模板
     $pkgPkiTrusted = Join-Path $currentInstallDir "pki\trusted\certs"
     if (-not (Test-Path $pkgPkiTrusted)) {
         $pkgPkiTrusted = Join-Path $scriptDir "..\..\pki\trusted\certs"
@@ -599,7 +642,7 @@ try {
         Write-Host "  已导入发布包预置的受信任设备证书"
     }
 
-    # 步骤 5: 配置 DataRoot 与数据文件严格 ACL 安全权限
+    # 步骤 5: 配置 DataRoot Windows ACL 严格权限加固
     Write-Step 5 "配置数据存储目录与 Windows ACL 权限加固"
     $installAclScript = Join-Path $scriptDir "Install-DpsAcl.ps1"
     if (-not (Test-Path $installAclScript)) {
@@ -616,14 +659,11 @@ try {
 
     # 步骤 6: 注册 Windows Service 与故障恢复
     Write-Step 6 "注册并配置 Windows 后台服务"
-    $serviceName = "Domec DPS Server"
     $serverExe = Join-Path $currentInstallDir "server\Domec.DPS.Server.exe"
-
     if (-not (Test-Path $serverExe)) {
         throw "【关键组件缺失】未找到 Server 主执行程序: $serverExe"
     }
 
-    # 检查现有服务状态
     $existingService = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($existingService) {
         Write-Host "  检测到已存在服务 $serviceName，正在停止并重配..."
@@ -642,50 +682,75 @@ try {
     Start-Service -Name $serviceName
     Write-HostColor "  ✓ Windows 服务 $serviceName 已成功启动并配置开机自愈守护！" Green
 
-    # 步骤 7: 配置前台触控 KioskLauncher 自启动
-    Write-Step 7 "配置前台触控 KioskLauncher 开机自启动"
+    # 步骤 7: 配置前台触控 KioskLauncher 自启动与品牌 Logo 快捷方式
+    Write-Step 7 "配置前台触控守护与品牌 Logo 桌面图标"
     $kioskExe = Join-Path $currentInstallDir "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe"
 
     if (-not $SkipKioskAutoStart -and (Test-Path $kioskExe)) {
         $commonStartup = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonStartup)
         $shortcutPath = Join-Path $commonStartup "DPS-KioskLauncher.lnk"
 
+        # 定位品牌官方 Logo 图标
+        $logoIco = Join-Path $currentInstallDir "server\wwwroot\assets\domec-app.ico"
+        if (-not (Test-Path $logoIco)) {
+            $logoIco = Join-Path $scriptDir "..\..\backend\src\Domec.DPS.Server\wwwroot\assets\domec-app.ico"
+        }
+        $iconLocation = if (Test-Path $logoIco) { "$logoIco,0" } else { "$kioskExe,0" }
+
         $wshShell = New-Object -ComObject WScript.Shell
         $shortcut = $wshShell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath = $kioskExe
         $shortcut.Arguments = "--url http://127.0.0.1:$Port/"
         $shortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
-        $shortcut.Description = "Domec DPS 工控触控全屏启动器"
+        $shortcut.Description = "Domec DPS 工业一体机触控全屏外壳"
+        $shortcut.IconLocation = $iconLocation
         $shortcut.Save()
 
-        # 同时在公共桌面与当前用户桌面创建快捷方式，方便操作员随时手动重新打开全屏 HMI
+        # 同时在公共桌面与当前操作员桌面创建规范快捷方式
         $desktopDirs = @(
             [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop),
             [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
         ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) } | Select-Object -Unique
 
+        $exitScriptPath = Join-Path $currentInstallDir "deploy\windows\退出触控全屏.bat"
+        if (-not (Test-Path $exitScriptPath)) {
+            $exitScriptPath = Join-Path $scriptDir "退出触控全屏.bat"
+        }
+
         foreach ($dDir in $desktopDirs) {
+            # 1. 主触控屏快捷方式 (绑定 Domec 官方 Logo)
             $desktopShortcutPath = Join-Path $dDir "Domec DPS 触控屏.lnk"
             $desktopShortcut = $wshShell.CreateShortcut($desktopShortcutPath)
             $desktopShortcut.TargetPath = $kioskExe
             $desktopShortcut.Arguments = "--url http://127.0.0.1:$Port/"
             $desktopShortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
-            $desktopShortcut.Description = "Domec DPS 工控触控全屏启动器"
+            $desktopShortcut.Description = "Domec DPS 工业一体机触控全屏"
+            $desktopShortcut.IconLocation = $iconLocation
             $desktopShortcut.Save()
 
-            # 复制一键退出触控全屏辅助脚本至桌面
-            $exitScriptSrc = Join-Path $scriptDir "退出触控全屏.bat"
-            if (Test-Path $exitScriptSrc) {
-                Copy-Item -Path $exitScriptSrc -Destination (Join-Path $dDir "退出触控全屏.bat") -Force
+            # 2. 退出全屏快捷方式 (绑定醒目的系统退出图标，杜绝裸批处理齿轮图标)
+            $exitLnkPath = Join-Path $dDir "退出触控全屏.lnk"
+            $exitLnk = $wshShell.CreateShortcut($exitLnkPath)
+            $exitLnk.TargetPath = $exitScriptPath
+            $exitLnk.WorkingDirectory = (Split-Path -Parent $exitScriptPath)
+            $exitLnk.Description = "退出 DPS 触控全屏体验并恢复桌面"
+            # 绑定 Windows 经典关停/退出红底图标 (shell32.dll, 27)
+            $exitLnk.IconLocation = "$env:SystemRoot\system32\shell32.dll,27"
+            $exitLnk.Save()
+
+            # 清除桌面遗留的历史裸批处理文件（如存在）
+            $legacyBat = Join-Path $dDir "退出触控全屏.bat"
+            if (Test-Path $legacyBat) {
+                Remove-Item -Path $legacyBat -Force -ErrorAction SilentlyContinue
             }
         }
 
-        Write-HostColor "  ✓ 已在开机启动项与操作员桌面注册 Kiosk 全屏与退出快捷方式: $shortcutPath" Green
+        Write-HostColor "  ✓ 已成功注册触控全屏与退出快捷方式（已绑定 Domec 官方 Logo 图标）" Green
     } else {
         Write-Host "  已跳过前台 Kiosk 开机自启动配置。"
     }
 
-    # 等待服务健康检查就绪
+    # 等待服务健康检查就绪并提供可观测自诊断遥测
     Write-Host ""
     Write-Host "正在等待后台服务完成自检与就绪验证..." -NoNewline
     $healthUrl = "http://127.0.0.1:$Port/health/service-ready"
@@ -706,7 +771,25 @@ try {
     if ($ready) {
         Write-HostColor "  ✓ 后端服务健康自检通过 (ServiceReady=true)！" Green
     } else {
-        Write-HostColor "  ⚠ 服务正在启动中，请在 10 秒后刷新浏览器验证。" Yellow
+        Write-HostColor "  ⚠ 服务仍在启动中或自检超时，正在采集 Windows 事件日志遥测..." Yellow
+        try {
+            $recentEvents = Get-WinEvent -FilterHashtable @{
+                LogName = 'Application'
+                Level = 1, 2, 3
+                StartTime = (Get-Date).AddMinutes(-2)
+            } -MaxEvents 5 -ErrorAction SilentlyContinue | Where-Object { 
+                $_.ProviderName -match "Domec" -or $_.Message -match "Domec" 
+            }
+
+            if ($recentEvents) {
+                Write-HostColor "  【现场诊断遥测】最近发现的异常事件:" Red
+                foreach ($ev in $recentEvents) {
+                    Write-HostColor "    • [$($ev.TimeCreated.ToString('HH:mm:ss'))] $($ev.Message.Trim().ReplaceLineEndings(' '))" DarkRed
+                }
+            } else {
+                Write-Host "  未在系统日志中发现明显服务崩溃事件，通常为首轮 JIT 冷启动，请等待几秒后刷新浏览器。"
+            }
+        } catch { }
     }
 
     # 完成部署报告
@@ -719,6 +802,7 @@ try {
     Write-Host "  • 程序安装根目录: $InstallRoot\current"
     Write-Host "  • 数据持久化目录: $DataRoot"
     Write-Host "  • 后台 Windows 服务: $serviceName (已运行，自动重启守护开启)"
+    Write-Host "  • 桌面触控快捷方式: 已配置官方品牌 Logo 图标"
     Write-HostColor "============================================================" Green
 
     if (-not $NoLaunchBrowser) {

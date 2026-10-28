@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业一体机完整离线交付包构建脚本 (含已验证生产主数据与自签证书模板)。
@@ -103,6 +103,12 @@ Copy-Item -Path "$deploySrc\一键卸载.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\退出触控全屏.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\Apply-LabelManagementIncremental.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\upgrade_incremental_label_management.sql" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\Install-DpsHost.ps1" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\Uninstall-DpsHost.ps1" -Destination $OutputDir -Force
+$icoSrc = Join-Path $repoRoot "frontend\public\assets\domec-app.ico"
+if (Test-Path $icoSrc) {
+    Copy-Item -Path $icoSrc -Destination $OutputDir -Force
+}
 
 # 7. 提取并清理已验证的核心生产主数据库
 Write-Host "7. 提取并清洗经过全链路验证的核心业务主数据..."

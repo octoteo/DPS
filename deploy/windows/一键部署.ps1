@@ -11,7 +11,8 @@
 param(
     [string]$InstallRoot = (Join-Path $env:ProgramFiles "Domec\DPS"),
     [string]$DataRoot = (Join-Path $env:ProgramData "Domec\DPS"),
-    [int]$Port = 5180,
+    [string]$PackageSource = "",
+    [int]$Port = 5080,
     [string]$AdminUser = "admin",
     [string]$AdminDisplayName = "系统管理员",
     [string]$AdminPassword = "",
@@ -28,12 +29,11 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
     Write-Host "正在申请 Windows 系统管理员权限，请在弹窗中选择“是”..." -ForegroundColor Yellow
     $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     if ($PSBoundParameters.Count -gt 0) {
-        foreach ($key in $PSBoundParameters.Keys) {
-            $val = $PSBoundParameters[$key]
-            if ($val -is [System.Management.Automation.SwitchParameter]) {
-                if ($val.IsPresent) { $argList += " -$key" }
-            } else {
-                $argList += " -$key `"$val`""
+        foreach ($param in $PSBoundParameters.GetEnumerator()) {
+            if ($param.Value -is [switch] -and $param.Value) {
+                $argList += " -$($param.Key)"
+            } elseif ($param.Value -isnot [switch] -and $param.Value) {
+                $argList += " -$($param.Key) `"$($param.Value)`""
             }
         }
     }
@@ -54,9 +54,9 @@ if (-not (Test-Path $installScript)) {
     exit 1
 }
 
-# 3. 执行部署向导
+# 3. 执行部署
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "           Domec DPS 工业一体机一键智能部署                 " -ForegroundColor Green
+Write-Host "      Domec DPS 工业一体机一键智能部署引导向导              " -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "部署入口: $installScript"
 Write-Host ""
@@ -68,26 +68,10 @@ $splat = @{
     AdminUser = $AdminUser
     AdminDisplayName = $AdminDisplayName
 }
+if ($PackageSource) { $splat['PackageSource'] = $PackageSource }
 if ($AdminPassword) { $splat['AdminPassword'] = $AdminPassword }
 if ($SkipKioskAutoStart) { $splat['SkipKioskAutoStart'] = $true }
 if ($NoLaunchBrowser) { $splat['NoLaunchBrowser'] = $true }
-
-# 探测并显式指定发布包根目录 (避免跨两级目录时找不到 server/tools)
-$packageSource = $scriptDir
-if (-not ((Test-Path (Join-Path $packageSource "server")) -and (Test-Path (Join-Path $packageSource "tools\updater")))) {
-    $parent = Split-Path -Parent $scriptDir
-    if ((Test-Path (Join-Path $parent "server")) -and (Test-Path (Join-Path $parent "tools\updater"))) {
-        $packageSource = $parent
-    } else {
-        $grandParent = if ($parent) { Split-Path -Parent $parent } else { $null }
-        if ($grandParent -and (Test-Path (Join-Path $grandParent "server")) -and (Test-Path (Join-Path $grandParent "tools\updater"))) {
-            $packageSource = $grandParent
-        }
-    }
-}
-if ((Test-Path (Join-Path $packageSource "server")) -and (Test-Path (Join-Path $packageSource "tools\updater"))) {
-    $splat['PackageSource'] = $packageSource
-}
 
 try {
     & $installScript @splat
@@ -107,6 +91,6 @@ if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Green
-Write-Host "部署脚本执行圆满结束，请按回车键退出窗口..." -ForegroundColor Green
+Write-Host "部署流程全部执行完毕，请按回车键退出窗口..." -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
 Read-Host

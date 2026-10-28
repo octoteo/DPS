@@ -3,7 +3,7 @@
 .SYNOPSIS
     Domec DPS 工业一体机一键安全卸载入口脚本 (PowerShell 原生支持)
 .DESCRIPTION
-    自动检查并申请管理员权限，安全注销 Windows 守护服务、关闭残余进程、清理快捷方式并备份数据。
+    自动检查并申请管理员权限，安全注销 Windows 守护服务、关闭残余前后台进程、清理快捷方式并合规归档生产数据。
 #>
 [CmdletBinding()]
 param(
