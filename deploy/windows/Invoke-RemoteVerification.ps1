@@ -240,6 +240,23 @@ try {
             }
         }
 
+        # 同步包含最新迁移支持 (0028/0029) 的自包含 (Self-Contained win-x64) 后端服务核心程序集与依赖配置
+        $serverBinDir = "d:\Dev\Domec\DPS\backend\src\Domec.DPS.Server\bin\Release\net10.0\win-x64\publish"
+        if (Test-Path $serverBinDir) {
+            $remoteServerDir = Join-Path $RemoteDeployDir "server"
+            Invoke-Command -Session $session -ArgumentList $remoteServerDir -ScriptBlock {
+                param($p) if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+            }
+            $serverAssemblies = Get-ChildItem -Path $serverBinDir -File | Where-Object { 
+                $_.Name -like "Domec.DPS.*.dll" -or $_.Name -like "Domec.DPS.*.json" -or $_.Name -eq "Domec.DPS.Server.exe"
+            }
+            foreach ($assembly in $serverAssemblies) {
+                $remoteAssemblyPath = Join-Path $remoteServerDir $assembly.Name
+                Copy-Item -Path $assembly.FullName -Destination $remoteAssemblyPath -ToSession $session -Force
+                Write-Host "  [已同步自包含服务程序集] $($assembly.Name)" -ForegroundColor DarkGray
+            }
+        }
+
         # 同步发布包根目录引导脚本
         $rootScripts = @("deploy\windows\一键卸载.ps1", "deploy\windows\一键部署.ps1", "deploy\windows\退出触控全屏.ps1")
         foreach ($rs in $rootScripts) {

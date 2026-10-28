@@ -691,7 +691,7 @@ try {
     }
 
     Write-Host "  注册 Windows 服务: $serviceName (服务端口: $Port)..."
-    $binPath = "`"$serverExe`" --urls http://0.0.0.0:$Port"
+    $binPath = "`"$serverExe`" --environment Production --urls http://0.0.0.0:$Port"
     New-Service -Name $serviceName -DisplayName $serviceName -BinaryPathName $binPath -StartupType Automatic | Out-Null
     & sc.exe failure "$serviceName" reset= 86400 actions= restart/5000/restart/10000/restart/60000 | Out-Null
 
