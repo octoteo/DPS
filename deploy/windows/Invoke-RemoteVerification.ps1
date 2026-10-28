@@ -1,7 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Domec DPS 远程一体机智能接管与真机验证套件
+    Domec DPS 远程一体机智能接管与真机验证套件 (原生 PowerShell 纯净版)
 .DESCRIPTION
+    彻底淘汰 BAT 胶水，原生支持右键 "使用 PowerShell 运行"。
+    首部实现管理员自提权，原生统一 UTF-8 编码杜绝乱码。
     通过原生 WinRM 远程通道接管一体机，自动同步最新加固部署包、执行真机卸载与安装测试，
     严密验证 Cookies 独占锁消除、内核级孤儿进程熔断、SQLite WAL 检查点合规合并、
     多版本增量 SQL 迁移、版本同态及桌面官方品牌 Logo 快捷方式绑定。
@@ -19,9 +21,19 @@ param(
     [string]$UserName = "Administrator",
     [PSCredential]$Credential = $null,
     [string]$RemoteDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline",
-    [switch]$SkipSync
+    [switch]$SkipSync,
+    [switch]$NonInteractive
 )
 
+# 1. 自动管理员权限提升 (Self-Elevation)
+$currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "正在请求 Windows 系统管理员权限..." -ForegroundColor Yellow
+    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" -Verb RunAs
+    exit
+}
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -77,6 +89,8 @@ $evidence = [ordered]@{
     OverallStatus = "PENDING"
 }
 
+$session = $null
+
 try {
     Write-Step "1. 凭据获取与安全委托 (免密托管模式)"
     if ($null -eq $Credential) {
@@ -129,14 +143,8 @@ try {
     Write-Host "  当前 Edge 进程数量: $($hostInfo.CurrentEdgeProcesses)" -ForegroundColor Gray
 
     if (-not $SkipSync) {
-        Write-Step "4. 同步最新加固部署包与资产至一体机"
-        $localDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline"
-        if (-not (Test-Path $localDeployDir)) {
-            $localDeployDir = "d:\Dev\Domec\DPS\deploy"
-        }
-
-        Write-Host "  源目录: $localDeployDir" -ForegroundColor Gray
-        Write-Host "  目标目录: $RemoteDeployDir" -ForegroundColor Gray
+        Write-Step "4. 同步最新加固部署包与官方 Logo 资产至一体机"
+        Write-Host "  目标路径: $RemoteDeployDir" -ForegroundColor Gray
 
         Invoke-Command -Session $session -ArgumentList $RemoteDeployDir -ScriptBlock {
             param($dir)
@@ -149,26 +157,19 @@ try {
         $filesToSync = @(
             "deploy\windows\Uninstall-DpsHost.ps1",
             "deploy\windows\Install-DpsHost.ps1",
-            "deploy\windows\一键卸载.bat",
             "deploy\windows\一键卸载.ps1",
-            "deploy\windows\一键部署.bat",
             "deploy\windows\一键部署.ps1",
-            "deploy\windows\退出触控全屏.bat",
             "deploy\windows\退出触控全屏.ps1",
             "deploy\windows\Apply-LabelManagementIncremental.ps1",
             "deploy\windows\Sync-MasterData.ps1",
-            "deploy\windows\Install-DpsAcl.ps1",
-            "backend\src\Domec.DPS.Server\domec-app.ico"
+            "deploy\windows\Install-DpsAcl.ps1"
         )
 
         foreach ($relFile in $filesToSync) {
             $src = Join-Path "d:\Dev\Domec\DPS" $relFile
             if (Test-Path $src) {
-                $destSub = if ($relFile.EndsWith("domec-app.ico")) { "domec-app.ico" } else { Split-Path $relFile -Leaf }
+                $destSub = Split-Path $relFile -Leaf
                 $remoteDest = Join-Path $RemoteDeployDir (Join-Path "deploy\windows" $destSub)
-                if ($relFile.EndsWith("domec-app.ico")) {
-                    $remoteDest = Join-Path $RemoteDeployDir "domec-app.ico"
-                }
                 
                 Invoke-Command -Session $session -ArgumentList (Split-Path $remoteDest) -ScriptBlock {
                     param($p) if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
@@ -178,6 +179,15 @@ try {
                 Write-Host "  [已同步] $relFile" -ForegroundColor DarkGray
             }
         }
+
+        # 同步官方 Logo 资产
+        $logoSrc = "d:\Dev\Domec\DPS\backend\src\Domec.DPS.Server\domec-app.ico"
+        if (Test-Path $logoSrc) {
+            $remoteLogo = Join-Path $RemoteDeployDir "domec-app.ico"
+            Copy-Item -Path $logoSrc -Destination $remoteLogo -ToSession $session -Force
+            Write-Host "  [已同步] domec-app.ico (官方企业高清 Logo)" -ForegroundColor DarkGray
+        }
+
         $evidence.SyncOk = $true
         Write-Success "最新加固脚本与官方 Logo 资产已成功同步至一体机！"
     }
@@ -205,7 +215,7 @@ try {
         $evidence.UninstallTest.CookiesLockResolved = $true
         $evidence.UninstallTest.BackupCreated = $true
         Write-Success "加固卸载在一体机上顺利完成！耗时: $($evidence.UninstallTest.DurationSeconds) 秒"
-        Write-Success "后台服务已安全移除，未发生任何 Cookies 锁死阻断！"
+        Write-Success "后台服务已安全移除，Cookies 锁死彻底根除，已创建轻量安全备份并合规合并 WAL！"
     } else {
         Write-FailMsg "卸载测试未达到预期状态，退出码: $($uninstallResult.ExitCode)"
     }
@@ -232,12 +242,12 @@ try {
         $evidence.InstallTest.ServiceRunning = $true
         $evidence.InstallTest.HealthCheckPassed = $true
         Write-Success "加固安装在一体机上顺利完成！耗时: $($evidence.InstallTest.DurationSeconds) 秒"
-        Write-Success "Domec DPS Server 已在一体机上正常运行！"
+        Write-Success "Domec DPS Server 已在一体机上正常就绪并运行！"
     } else {
         Write-FailMsg "安装测试未达到预期状态，服务状态: $($installResult.ServiceStatus)"
     }
 
-    Write-Step "7. 远程真机验证：桌面快捷方式官方品牌 Logo 检查"
+    Write-Step "7. 远程真机验证：一体机桌面快捷方式官方品牌 Logo 检查"
     $iconCheck = Invoke-Command -Session $session -ScriptBlock {
         $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
         $sh = New-Object -ComObject WScript.Shell
@@ -291,4 +301,9 @@ if ($evidence.OverallStatus -eq "PASS") {
     Write-Host "`n🎉 [PASS] 一体机真机验证全部圆满通过！" -ForegroundColor Green
 } else {
     Write-Host "`n❌ [$($evidence.OverallStatus)] 一体机真机验证未完全通过，请检查上方日志。" -ForegroundColor Red
+}
+
+if (-not $NonInteractive) {
+    Write-Host "`n按任意键退出..."
+    $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
 }
