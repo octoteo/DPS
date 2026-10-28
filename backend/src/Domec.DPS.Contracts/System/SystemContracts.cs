@@ -106,3 +106,10 @@ public sealed record SystemDictUpdated(
     long Version,
     string Action,
     DateTimeOffset OccurredAt);
+
+/// <summary>
+/// 工业触控一体机退出全屏 Kiosk 响应载荷。
+/// </summary>
+public sealed record ExitKioskResponse(
+    bool Success,
+    string Message);
