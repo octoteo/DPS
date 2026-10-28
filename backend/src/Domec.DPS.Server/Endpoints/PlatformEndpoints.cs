@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Domec.DPS.Contracts.System;
 using System.Security.Claims;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
@@ -39,6 +41,9 @@ internal static partial class PlatformEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.ProductionRead);
+        group.MapPost("/system/exit-kiosk", ExitKiosk)
+            .Produces<ExitKioskResponse>()
+            .AllowAnonymous();
         return endpoints;
     }
 
@@ -252,4 +257,101 @@ internal static partial class PlatformEndpoints
         ILogger logger,
         string databaseName,
         string diagnosticDetail);
+
+    /// <summary>
+    /// 处理工业触控一体机退出全屏 Kiosk 接口（由前台隐蔽手势或运维工具触发）。
+    /// </summary>
+    private static IResult ExitKiosk(
+        ILoggerFactory loggerFactory)
+    {
+        var logger = loggerFactory.CreateLogger(typeof(PlatformEndpoints).FullName!);
+        LogKioskExitRequested(logger);
+
+        // 异步延迟执行退出：确保先向客户端完整返回 HTTP 200 OK，避免前端因进程突发终止收到网络连接重置错误
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(300).ConfigureAwait(false);
+            try
+            {
+                ExitKioskProcesses(logger);
+            }
+            catch (Exception ex)
+            {
+                LogKioskExitFailed(logger, ex);
+            }
+        });
+
+        return Results.Ok(new ExitKioskResponse(true, "触控全屏退出请求已受理，正在返回 Windows 桌面..."));
+    }
+
+    /// <summary>
+    /// 精准终止 KioskLauncher 守护启动器与关联的 Edge Kiosk 浏览器进程。
+    /// </summary>
+    private static void ExitKioskProcesses(ILogger logger)
+    {
+        LogKioskCleanupStarted(logger);
+
+        // 1. 优先精准终止 KioskLauncher 守护启动器
+        // KioskLauncher 配置了 Windows 原生 Job Object (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)，
+        // 终止 KioskLauncher 时，Windows 内核会自动级联销毁由它启动的全部浏览器子进程，杜绝孤儿脱钩
+        var launchers = Process.GetProcessesByName("Domec.DPS.KioskLauncher");
+        foreach (var launcher in launchers)
+        {
+            try
+            {
+                LogKioskLauncherTerminating(logger, launcher.Id);
+                launcher.Kill(entireProcessTree: true);
+                launcher.Dispose();
+            }
+            catch (Exception ex)
+            {
+                LogKioskLauncherTerminationFailed(logger, ex);
+            }
+        }
+
+        // 2. 深度兜底清理：针对独立脱钩运行或手工快捷方式拉起的 Kiosk 浏览器进行精准命令行特征匹配
+        // 严禁无差别 kill 所有 msedge 进程，避免误伤宿主机非 Kiosk 个人浏览器窗口
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*Domec*DPS*Kiosk*' -or $_.CommandLine -like '*EdgeProfile*' -or ($_.Name -eq 'msedge.exe' -and $_.CommandLine -like '*--kiosk*')) } | Stop-Process -Force -ErrorAction SilentlyContinue\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                };
+                using var ps = Process.Start(psi);
+                ps?.WaitForExit(3000);
+            }
+            catch (Exception ex)
+            {
+                LogBrowserCleanupFailed(logger, ex);
+            }
+        }
+
+        LogKioskCleanupFinished(logger);
+    }
+
+    [LoggerMessage(2210, LogLevel.Information, "Received request to exit Kiosk mode via HMI gesture.")]
+    private static partial void LogKioskExitRequested(ILogger logger);
+
+    [LoggerMessage(2211, LogLevel.Information, "Cleaning up Kiosk supervisor and browser processes...")]
+    private static partial void LogKioskCleanupStarted(ILogger logger);
+
+    [LoggerMessage(2212, LogLevel.Information, "Terminating KioskLauncher process (PID: {pid})...")]
+    private static partial void LogKioskLauncherTerminating(ILogger logger, int pid);
+
+    [LoggerMessage(2213, LogLevel.Warning, "Failed to terminate KioskLauncher process.")]
+    private static partial void LogKioskLauncherTerminationFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(2214, LogLevel.Warning, "Failed to clean up browser processes via PowerShell command.")]
+    private static partial void LogBrowserCleanupFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(2215, LogLevel.Information, "Kiosk process cleanup finished successfully. Returned to Windows desktop.")]
+    private static partial void LogKioskCleanupFinished(ILogger logger);
+
+    [LoggerMessage(2216, LogLevel.Error, "Exception occurred while exiting Kiosk mode.")]
+    private static partial void LogKioskExitFailed(ILogger logger, Exception ex);
 }

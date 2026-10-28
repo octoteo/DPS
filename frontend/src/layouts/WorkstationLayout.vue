@@ -21,6 +21,7 @@ import { displayReleaseVersion, hmiReleaseId } from '@/build/release'
 import { terminateSession } from '@/app/terminate-session'
 import { lockWorkstation } from '@/app/workstation-lock'
 import { routePermission, type SecuredRoutePath } from '@/security/route-access'
+import { useKioskExit } from '@/app/use-kiosk-exit'
 
 interface NavigationItem {
   to: SecuredRoutePath
@@ -35,6 +36,7 @@ const services = useServices()
 const preferences = usePreferencesStore()
 const router = useRouter()
 const { t } = useI18n()
+const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
 const clock = ref(new Date())
 const logoutBusy = ref(false)
 const logoutError = ref<string | null>(null)
@@ -176,7 +178,7 @@ async function lock(): Promise<void> {
   <main class="app-window" :inert="session.locked" :aria-hidden="session.locked">
     <header class="titlebar">
       <RouterLink class="titlebar__brand" to="/overview">
-        <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" />
+        <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" @click.stop="handleLogoClick" />
         <span class="titlebar__name">DPS · 多麦智能码垛系统</span>
         <span class="titlebar__version">{{ displayReleaseVersion }}</span>
       </RouterLink>
@@ -368,7 +370,15 @@ async function lock(): Promise<void> {
   <WorkstationLockOverlay v-if="session.locked" />
   <PlcAlarmModal />
   <DevSimulationDock v-if="isDev" />
-</template>
+    <Teleport to="body">
+      <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
+        <div class="kiosk-exit-card">
+          <div class="kiosk-exit-spinner" />
+          <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
+        </div>
+      </div>
+    </Teleport>
+  </template>
 
 <style scoped>
 .banner-stack {
@@ -453,5 +463,49 @@ async function lock(): Promise<void> {
   background: var(--dps-danger);
   border-radius: 9px;
   font: 10px var(--dps-font-mono);
+}
+
+.kiosk-exit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+}
+
+.kiosk-exit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 32px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.kiosk-exit-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--dps-border);
+  border-top-color: var(--dps-primary);
+  border-radius: 50%;
+  animation: kiosk-spin 0.8s linear infinite;
+}
+
+@keyframes kiosk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kiosk-exit-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dps-text);
 }
 </style>

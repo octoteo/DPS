@@ -220,11 +220,11 @@ try {
             Write-Host "  [已同步] domec-app.ico (官方企业高清 Logo)" -ForegroundColor DarkGray
         }
 
-        # 同步内嵌 Logo 的 C# 二进制可执行文件与原生工具
+        # 同步内嵌 Logo 的 C# 二进制可执行文件与原生工具 (使用 win-x64\publish 自包含产物)
         $binariesToSync = @(
-            @{ Src = "backend\src\Domec.DPS.Server\bin\Release\net10.0\Domec.DPS.Server.exe"; Dest = "server\Domec.DPS.Server.exe" },
-            @{ Src = "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0\Domec.DPS.KioskLauncher.exe"; Dest = "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe" },
-            @{ Src = "backend\src\Domec.DPS.Updater\bin\Release\net10.0\Domec.DPS.Updater.exe"; Dest = "tools\updater\Domec.DPS.Updater.exe" },
+            @{ Src = "backend\src\Domec.DPS.Server\bin\Release\net10.0\win-x64\publish\Domec.DPS.Server.exe"; Dest = "server\Domec.DPS.Server.exe" },
+            @{ Src = "backend\src\Domec.DPS.KioskLauncher\bin\Release\net10.0\win-x64\publish\Domec.DPS.KioskLauncher.exe"; Dest = "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe" },
+            @{ Src = "backend\src\Domec.DPS.Updater\bin\Release\net10.0\win-x64\publish\Domec.DPS.Updater.exe"; Dest = "tools\updater\Domec.DPS.Updater.exe" },
             @{ Src = "tools\sqlite3.exe"; Dest = "tools\sqlite3.exe" }
         )
 
@@ -255,6 +255,35 @@ try {
                 Copy-Item -Path $assembly.FullName -Destination $remoteAssemblyPath -ToSession $session -Force
                 Write-Host "  [已同步自包含服务程序集] $($assembly.Name)" -ForegroundColor DarkGray
             }
+        }
+
+        # 同步前端 HMI 静态资源 (采用 zip 压缩包极速传输解压，避免 WinRM 单文件握手开销)
+        $frontendDistDir = "d:\Dev\Domec\DPS\frontend\dist"
+        if (-not (Test-Path $frontendDistDir)) {
+            $frontendDistDir = "d:\Dev\Domec\DPS\artifacts\release\DPS-2.7.0-offline\server\wwwroot"
+        }
+        if (Test-Path $frontendDistDir) {
+            $localZip = Join-Path $env:TEMP "dps-hmi-dist.zip"
+            if (Test-Path $localZip) { Remove-Item -Path $localZip -Force }
+            Compress-Archive -Path "$frontendDistDir\*" -DestinationPath $localZip -Force
+            
+            $remoteZip = Join-Path $RemoteDeployDir "dps-hmi-dist.zip"
+            Copy-Item -Path $localZip -Destination $remoteZip -ToSession $session -Force
+            Remove-Item -Path $localZip -Force -ErrorAction SilentlyContinue
+            
+            Invoke-Command -Session $session -ArgumentList $RemoteDeployDir -ScriptBlock {
+                param($dir)
+                $rZip = Join-Path $dir "dps-hmi-dist.zip"
+                $rWwwroot = Join-Path $dir "server\wwwroot"
+                if (Test-Path $rWwwroot) {
+                    Get-ChildItem -Path $rWwwroot -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                } else {
+                    New-Item -ItemType Directory -Path $rWwwroot -Force | Out-Null
+                }
+                Expand-Archive -Path $rZip -DestinationPath $rWwwroot -Force
+                Remove-Item -Path $rZip -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "  [已同步前端 HMI 静态资产] frontend\dist -> server\wwwroot" -ForegroundColor DarkGray
         }
 
         # 同步发布包根目录引导脚本

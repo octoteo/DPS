@@ -1,3 +1,4 @@
+using Domec.DPS.Contracts.System;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -451,5 +452,20 @@ public sealed class PlatformLifecycleTests
             1,
             false,
             "RealtimeDeliveryPublishFailed");
+    }
+
+    [Fact]
+    public async Task ExitKiosk_AcceptsAnonymousRequest_AndReturnsSuccess()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/api/v1/system/exit-kiosk", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var payload = await response.Content.ReadFromJsonAsync<ExitKioskResponse>();
+        Assert.NotNull(payload);
+        Assert.True(payload.Success);
+        Assert.Contains("触控全屏", payload.Message);
     }
 }

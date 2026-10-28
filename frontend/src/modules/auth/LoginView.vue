@@ -10,6 +10,7 @@ import { useSessionStore } from '@/stores/session.store'
 import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
 import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
+import { useKioskExit } from '@/app/use-kiosk-exit'
 
 const services = useServices()
 const route = useRoute()
@@ -17,6 +18,7 @@ const router = useRouter()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
 const { t, locale } = useSafeI18n()
+const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
 
 const account = ref('')
 const password = ref('')
@@ -81,7 +83,7 @@ async function submit(): Promise<void> {
   <main class="entry-screen">
     <section class="entry-window">
       <header>
-        <img src="/assets/domec-logo-red.png" alt="DOMEC" /><span>{{ t('auth.title') }}</span
+        <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" /><span>{{ t('auth.title') }}</span
         ><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form @submit.prevent="submit">
@@ -114,7 +116,15 @@ async function submit(): Promise<void> {
       </form>
     </section>
   </main>
-</template>
+    <Teleport to="body">
+      <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
+        <div class="kiosk-exit-card">
+          <div class="kiosk-exit-spinner" />
+          <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
+        </div>
+      </div>
+    </Teleport>
+  </template>
 
 <style scoped>
 .entry-screen {
@@ -198,5 +208,53 @@ input:not([type='checkbox']) {
 .remember {
   grid-template-columns: auto 1fr;
   align-items: center;
+}
+
+.clickable-logo {
+  cursor: pointer;
+}
+
+.kiosk-exit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+}
+
+.kiosk-exit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 32px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.kiosk-exit-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--dps-border);
+  border-top-color: var(--dps-primary);
+  border-radius: 50%;
+  animation: kiosk-spin 0.8s linear infinite;
+}
+
+@keyframes kiosk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kiosk-exit-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dps-text);
 }
 </style>
