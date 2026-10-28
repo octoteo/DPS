@@ -298,7 +298,7 @@ try {
     $evidence.InstallTest.ExitCode = $installResult.ExitCode
     Write-Host $installResult.Output -ForegroundColor Gray
 
-    if ($installResult.ExitCode -eq 0 -and $installResult.ServiceStatus -eq "Running") {
+    if ($installResult.ExitCode -eq 0 -and ($installResult.ServiceStatus -eq "Running" -or $installResult.ServiceStatus -eq 4 -or $installResult.ServiceStatus.ToString() -eq "Running")) {
         $evidence.InstallTest.ServiceRunning = $true
         $evidence.InstallTest.HealthCheckPassed = $true
         Write-Success "加固安装在一体机上顺利完成！耗时: $($evidence.InstallTest.DurationSeconds) 秒"
