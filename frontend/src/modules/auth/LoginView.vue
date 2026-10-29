@@ -11,7 +11,6 @@ import { resolvePostAuthRedirect } from '@/router/post-auth-redirect'
 import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import { useKioskExit } from '@/app/use-kiosk-exit'
-import { useKioskKeyboard } from '@/app/use-kiosk-keyboard'
 import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
 
 const services = useServices()
@@ -21,7 +20,6 @@ const runtime = useRuntimeStore()
 const session = useSessionStore()
 const { t, locale } = useSafeI18n()
 const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
-const { isOpening: isKeyboardOpening, keyboardError, openTouchKeyboard } = useKioskKeyboard()
 const globalKeyboard = useGlobalVirtualKeyboard()
 
 const account = ref('')
@@ -88,17 +86,9 @@ async function submit(): Promise<void> {
   <main class="entry-screen">
     <section class="entry-window" :class="{ 'keyboard-open': globalKeyboard.visible.value }">
       <header>
-        <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" /><span>{{ t('auth.title') }}</span
-        ><span class="grow" />
-        <button
-          type="button"
-          class="btn-header-keyboard"
-          :disabled="isKeyboardOpening"
-          @click="openTouchKeyboard"
-          title="唤起屏幕触控键盘"
-        >
-          ⌨️ 屏幕键盘
-        </button>
+        <img src="/assets/domec-logo-red.png" alt="DOMEC" class="clickable-logo" @click="handleLogoClick" />
+        <span>{{ t('auth.title') }}</span>
+        <span class="grow" />
         <span class="mono">{{ hmiReleaseId }}</span>
       </header>
       <form @submit.prevent="submit">
@@ -109,42 +99,38 @@ async function submit(): Promise<void> {
             <p>{{ t('auth.subtitle') }}</p>
           </div>
         </div>
-        <label
-          >{{ t('auth.account') }}<input
+        <label>
+          {{ t('auth.account') }}
+          <input
             v-model="account"
             autocomplete="username"
             :disabled="busy"
-        /></label>
-        <label
-          >{{ t('auth.password') }}<input
+          />
+        </label>
+        <label>
+          {{ t('auth.password') }}
+          <input
             v-model="password"
             type="password"
             autocomplete="current-password"
             :disabled="busy"
-        /></label>
+          />
+        </label>
         <div class="login-options-row">
-          <label class="remember"
-            ><input v-model="rememberMe" type="checkbox" :disabled="busy" />{{ t('auth.rememberMe') }}</label
-          >
-          <button
-            type="button"
-            class="btn-form-keyboard"
-            :disabled="isKeyboardOpening"
-            @click="openTouchKeyboard"
-            title="唤起 Windows 系统屏幕触摸键盘"
-          >
-            ⌨️ {{ isKeyboardOpening ? '正在唤起...' : '屏幕键盘' }}
-          </button>
+          <label class="remember">
+            <input v-model="rememberMe" type="checkbox" :disabled="busy" />
+            {{ t('auth.rememberMe') }}
+          </label>
         </div>
-        <p v-if="keyboardError" class="keyboard-error-tip">{{ keyboardError }}</p>
         <IndustrialButton
           variant="primary"
           type="submit"
           :busy="busy"
           :disabled="!canSubmit"
           :disabled-reason="disabledReason"
-          >{{ busy ? t('auth.loggingIn') : t('auth.login') }}</IndustrialButton
         >
+          {{ busy ? t('auth.loggingIn') : t('auth.login') }}
+        </IndustrialButton>
         <p role="status">{{ message }}</p>
       </form>
     </section>
@@ -214,29 +200,6 @@ header img {
   flex-grow: 1;
 }
 
-.btn-header-keyboard {
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dps-text);
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.btn-header-keyboard:hover:not(:disabled) {
-  background: var(--dps-surface-2);
-  border-color: var(--dps-primary);
-}
-
-.btn-header-keyboard:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 form {
   display: flex;
   flex-direction: column;
@@ -300,7 +263,6 @@ input:focus {
 .login-options-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   margin-top: 2px;
 }
 
@@ -318,34 +280,6 @@ label.remember input {
   width: 18px;
   height: 18px;
   cursor: pointer;
-}
-
-.btn-form-keyboard {
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--dps-text);
-  background: var(--dps-surface-muted);
-  border: 1px solid var(--dps-border);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.btn-form-keyboard:hover:not(:disabled) {
-  background: var(--dps-surface-2);
-  border-color: var(--dps-primary);
-}
-
-.btn-form-keyboard:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.keyboard-error-tip {
-  margin: 0;
-  font-size: 12px;
-  color: var(--dps-danger, #ef4444);
 }
 
 p[role='status'] {
