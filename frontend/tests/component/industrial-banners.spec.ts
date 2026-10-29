@@ -159,4 +159,57 @@ describe('Industrial state banners', () => {
 
     expect(wrapper.html()).toBe('<!--v-if-->')
   })
-})
+  it('toggles safety drawer on pill click and displays detailed reason codes', async () => {
+    const runtime = useRuntimeStore()
+    const session = useSessionStore()
+    const bootstrap = makeBootstrap({
+      operationalReady: false,
+      operationalDisabledReasons: ['SIMULATOR_NOT_PRODUCTION', 'SITE-022: Interlock not frozen'],
+    })
+    session.replaceUser(
+      bootstrap.currentUser
+        ? { ...bootstrap.currentUser, permissions: ['Recovery.Resolve'] }
+        : null,
+    )
+    runtime.$patch({
+      clientState: 'Live',
+      bootstrap,
+      snapshot: makeSnapshot({
+        operationalReady: false,
+        operationalDisabledReasons: ['SIMULATOR_NOT_PRODUCTION', 'SITE-022: Interlock not frozen'],
+      }),
+    })
+
+    const wrapper = mount(RecoveryBanner, {
+      global: {
+        stubs: {
+          RouterLink: routerLinkStub,
+          Teleport: true,
+        },
+      },
+    })
+
+    expect(wrapper.attributes('data-priority')).toBe('50')
+    expect(wrapper.text()).toContain('OPERATIONAL BLOCK')
+    expect(wrapper.text()).toContain('生产条件未就绪')
+
+    // 初始状态下抽屉未打开
+    expect(wrapper.find('.safety-drawer-panel').exists()).toBe(false)
+
+    // 点击安全胶囊展开抽屉
+    await wrapper.trigger('click')
+    await nextTick()
+
+    const drawer = wrapper.find('.safety-drawer-panel')
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.text()).toContain('未消除事实原因清单')
+    expect(drawer.text()).toContain('SIMULATOR_NOT_PRODUCTION')
+    expect(drawer.text()).toContain('SITE-022')
+    expect(drawer.text()).toContain('打开恢复证据')
+
+    // 点击关闭按钮收起抽屉
+    await wrapper.find('.drawer-close-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.safety-drawer-panel').exists()).toBe(false)
+  })
+});

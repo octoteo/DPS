@@ -182,6 +182,10 @@ async function lock(): Promise<void> {
         <span class="titlebar__name">DPS · 多麦智能码垛系统</span>
         <span class="titlebar__version">{{ displayReleaseVersion }}</span>
       </RouterLink>
+      <div class="titlebar__safety-area">
+        <AlarmBanner />
+        <RecoveryBanner />
+      </div>
       <div class="titlebar__controls">
         <!-- 工业胶囊切片：主题切换 -->
         <div class="seg-pill seg-pill--theme" role="group" :aria-label="t('common.theme')">
@@ -313,7 +317,6 @@ async function lock(): Promise<void> {
         </button>
       </div>
     </header>
-    <div class="banner-stack"><RecoveryBanner /><AlarmBanner /></div>
     <div class="shell">
       <nav class="sidebar" aria-label="主导航">
         <div class="nav-group">{{ t('nav.groupBusiness') }}</div>
@@ -381,10 +384,12 @@ async function lock(): Promise<void> {
   </template>
 
 <style scoped>
-.banner-stack {
-  position: relative;
-  z-index: 10;
-  display: grid;
+.titlebar__safety-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 12px;
 }
 
 .user-chip-btn {

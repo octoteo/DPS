@@ -9,95 +9,102 @@ const alarm = computed(() => (runtime.clientState === 'Live' ? runtime.criticalA
 <template>
   <section
     v-if="alarm"
-    class="critical-banner"
+    class="titlebar-alarm-pill"
     data-priority="40"
     role="alert"
     aria-live="assertive"
     aria-atomic="true"
+    :title="`严重停机报警 · ${alarm.code}: ${alarm.message}`"
   >
-    <span class="critical-banner__icon" aria-hidden="true">⚠</span>
-    <span class="critical-banner__copy">
-      <span class="critical-banner__signal mono">严重停机报警 · {{ alarm.code }}</span>
-      <strong>{{ alarm.message }}</strong>
-      <time class="mono" :datetime="alarm.raisedAt">{{ alarm.raisedAt }}</time>
-    </span>
-    <RouterLink class="critical-banner__action" to="/alarms">
-      查看报警中心 <span aria-hidden="true">→</span>
+    <span class="pill-icon" aria-hidden="true">⚠</span>
+    <span class="pill-signal mono">{{ alarm.code }}</span>
+    <strong class="pill-title">{{ alarm.message }}</strong>
+    <RouterLink class="pill-action" to="/alarms">
+      处理报警 <span aria-hidden="true">→</span>
     </RouterLink>
   </section>
 </template>
 
 <style scoped>
-.critical-banner {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  min-height: 56px;
-  align-items: center;
-  padding: 7px 12px 7px 10px;
-  color: #fff;
-  background:
-    repeating-linear-gradient(-55deg, transparent 0 14px, rgb(255 255 255 / 5%) 14px 16px),
-    linear-gradient(90deg, #7d0712, #bc0717 56%, #8b0712);
-  border-bottom: 1px solid #5d020a;
-  box-shadow: inset 6px 0 #ffb000;
-}
-
-.critical-banner__icon {
-  color: #ffcf4d;
-  font-size: 22px;
-  text-align: center;
-}
-
-.critical-banner__copy {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-  padding-inline: 6px 12px;
-}
-
-.critical-banner__signal,
-.critical-banner__copy strong,
-.critical-banner__copy time {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.critical-banner__signal {
-  color: #ffdba1;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-
-.critical-banner__copy strong {
-  font: 760 14px/1.25 var(--dps-font-display);
-}
-
-.critical-banner__copy time {
-  color: #ffd9dc;
-  font-size: 10px;
-}
-
-.critical-banner__action {
+.titlebar-alarm-pill {
   display: inline-flex;
-  min-height: 42px;
   align-items: center;
-  justify-content: center;
-  gap: 9px;
-  padding: 0 13px;
-  border: 1px solid rgb(255 255 255 / 70%);
-  border-radius: 3px;
-  font-weight: 760;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  background: linear-gradient(90deg, #7d0712, #bc0717);
+  border: 1px solid #ffb000;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
   white-space: nowrap;
+  animation: alarm-pulse 1.8s infinite ease-in-out;
+  box-shadow: 0 0 0 1px #ffb000;
+  flex-shrink: 0;
 }
 
-@media (width <= 1100px) {
-  .critical-banner {
-    grid-template-columns: 30px minmax(0, 1fr);
+@keyframes alarm-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px #ffb000;
   }
 
-  .critical-banner__action {
+  50% {
+    box-shadow: 0 0 0 3px rgb(255 176 0 / 45%);
+  }
+}
+
+.pill-icon {
+  color: #ffcf4d;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pill-signal {
+  font-family: var(--dps-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffdba1;
+  background: rgb(0 0 0 / 25%);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.pill-title {
+  font-weight: 600;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pill-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgb(255 255 255 / 20%);
+  border: 1px solid rgb(255 255 255 / 60%);
+  border-radius: 3px;
+  color: #fff;
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+
+.pill-action:hover {
+  background: #fff;
+  color: #7d0712;
+}
+
+@media (width <= 1180px) {
+  .pill-title {
+    max-width: 140px;
+  }
+}
+
+@media (width <= 1024px) {
+  .pill-action {
     display: none;
   }
 }

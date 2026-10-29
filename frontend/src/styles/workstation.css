@@ -4,7 +4,7 @@
   width: 100vw;
   height: 100vh;
   display: grid;
-  grid-template-rows: 44px auto 1fr auto;
+  grid-template-rows: 44px 1fr 32px;
   min-width: 980px;
   overflow: hidden;
   background: var(--dps-surface);
