@@ -389,7 +389,15 @@ async function lock(): Promise<void> {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  margin-left: 12px;
+  margin-left: 8px;
+  flex-shrink: 1;
+}
+
+@media (width <= 1365px) {
+  .titlebar__safety-area {
+    gap: 4px;
+    margin-left: 4px;
+  }
 }
 
 .user-chip-btn {
@@ -477,7 +485,7 @@ async function lock(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.75);
+  background: rgb(0 0 0 / 75%);
   backdrop-filter: blur(4px);
 }
 
@@ -490,7 +498,7 @@ async function lock(): Promise<void> {
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);
   border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 40%);
 }
 
 .kiosk-exit-spinner {

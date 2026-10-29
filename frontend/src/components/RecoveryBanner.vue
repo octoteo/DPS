@@ -640,9 +640,14 @@ html[data-theme='dark'] .titlebar-safety-pill--blocked {
   background: var(--dps-surface-3);
 }
 
-@media (width <= 1180px) {
+@media (width <= 1365px) {
   .pill-title {
-    max-width: 100px;
+    display: none;
+  }
+
+  .titlebar-safety-pill {
+    padding: 0 6px;
+    gap: 5px;
   }
 
   .pill-evidence {
@@ -650,13 +655,13 @@ html[data-theme='dark'] .titlebar-safety-pill--blocked {
   }
 }
 
-@media (width <= 1024px) {
-  .pill-title {
+@media (width <= 1100px) {
+  .pill-action-link {
     display: none;
   }
 
   .pill-evidence {
-    max-width: 160px;
+    max-width: 120px;
   }
 
   .safety-drawer-panel {

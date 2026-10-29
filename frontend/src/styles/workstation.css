@@ -4,7 +4,7 @@
   width: 100vw;
   height: 100vh;
   display: grid;
-  grid-template-rows: 44px 1fr 32px;
+  grid-template-rows: 44px 1fr auto;
   min-width: 980px;
   overflow: hidden;
   background: var(--dps-surface);
@@ -514,7 +514,7 @@ html[data-theme='dark'] .nav-item.router-link-active {
   display: inline;
 }
 
-@media (max-width: 1400px) {
+@media (width <= 1400px) {
   .shell {
     grid-template-columns: 170px 1fr;
   }
@@ -529,7 +529,7 @@ html[data-theme='dark'] .nav-item.router-link-active {
 }
 
 /* 1024px ~ 1365px 工控机/触控平板（含 1280 视口）防溢出与关键操作保护 */
-@media (max-width: 1365px) {
+@media (width <= 1365px) {
   .titlebar {
     padding: 0 8px;
     gap: 6px;
@@ -587,13 +587,16 @@ html[data-theme='dark'] .nav-item.router-link-active {
   }
 }
 
-@media (max-width: 1100px) {
+@media (width <= 1280px) {
   .short-text {
     display: inline;
   }
   .full-text {
     display: none;
   }
+}
+
+@media (width <= 1100px) {
   .shell {
     grid-template-columns: 138px 1fr;
   }

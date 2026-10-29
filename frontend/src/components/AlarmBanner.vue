@@ -97,9 +97,9 @@ const alarm = computed(() => (runtime.clientState === 'Live' ? runtime.criticalA
   color: #7d0712;
 }
 
-@media (width <= 1180px) {
+@media (width <= 1365px) {
   .pill-title {
-    max-width: 140px;
+    display: none;
   }
 }
 
