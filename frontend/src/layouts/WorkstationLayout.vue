@@ -22,6 +22,7 @@ import { terminateSession } from '@/app/terminate-session'
 import { lockWorkstation } from '@/app/workstation-lock'
 import { routePermission, type SecuredRoutePath } from '@/security/route-access'
 import { useKioskExit } from '@/app/use-kiosk-exit'
+import { useBrowserFullscreen } from '@/app/use-browser-fullscreen'
 
 interface NavigationItem {
   to: SecuredRoutePath
@@ -37,6 +38,7 @@ const preferences = usePreferencesStore()
 const router = useRouter()
 const { t } = useI18n()
 const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
+const { isFullscreen, isSupported: isFullscreenSupported, toggleFullscreen } = useBrowserFullscreen()
 const clock = ref(new Date())
 const logoutBusy = ref(false)
 const logoutError = ref<string | null>(null)
@@ -178,7 +180,12 @@ async function lock(): Promise<void> {
   <main class="app-window" :inert="session.locked" :aria-hidden="session.locked">
     <header class="titlebar">
       <RouterLink class="titlebar__brand" to="/overview">
-        <img class="titlebar__logo" src="/assets/domec-logo-red.png" alt="DOMEC 多麦智能制造" @click.stop="handleLogoClick" />
+        <img
+          class="titlebar__logo"
+          src="/assets/domec-logo-red.png"
+          alt="DOMEC 多麦智能制造"
+          @click.stop="handleLogoClick"
+        />
         <span class="titlebar__name">DPS · 多麦智能码垛系统</span>
         <span class="titlebar__version">{{ displayReleaseVersion }}</span>
       </RouterLink>
@@ -267,6 +274,27 @@ async function lock(): Promise<void> {
           </button>
         </div>
 
+        <!-- 视口控制：手动触发浏览器全屏 (与一体机 Kiosk 退出手势解耦) -->
+        <button
+          v-if="isFullscreenSupported"
+          :class="['tactile-btn', 'tactile-btn--fullscreen', { active: isFullscreen }]"
+          type="button"
+          :title="isFullscreen ? t('common.exitFullscreenHint') : t('common.fullscreenHint')"
+          :aria-label="isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')"
+          @click="toggleFullscreen()"
+        >
+          <svg class="tactile-btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              v-if="!isFullscreen"
+              d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"
+            />
+            <path v-else d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" />
+          </svg>
+          <span class="full-text">{{
+            isFullscreen ? t('common.exitFullscreen') : t('common.fullscreen')
+          }}</span>
+        </button>
+
         <!-- 生产服务就绪指示灯 (带呼吸灯) -->
         <span
           :class="['led', runtime.bootstrap?.serviceReady ? 'success live' : 'danger']"
@@ -275,7 +303,9 @@ async function lock(): Promise<void> {
           <span class="full-text">{{
             runtime.bootstrap?.serviceReady ? t('common.serviceOnline') : t('common.serviceOffline')
           }}</span>
-          <span class="short-text">{{ runtime.bootstrap?.serviceReady ? t('common.serviceOnlineShort') : t('common.serviceOfflineShort') }}</span>
+          <span class="short-text">{{
+            runtime.bootstrap?.serviceReady ? t('common.serviceOnlineShort') : t('common.serviceOfflineShort')
+          }}</span>
         </span>
 
         <!-- 生产操作就绪指示灯 -->
@@ -286,7 +316,11 @@ async function lock(): Promise<void> {
           <span class="full-text">{{
             runtime.bootstrap?.operationalReady ? t('common.operationReady') : t('common.operationRestricted')
           }}</span>
-          <span class="short-text">{{ runtime.bootstrap?.operationalReady ? t('common.operationReadyShort') : t('common.operationRestrictedShort') }}</span>
+          <span class="short-text">{{
+            runtime.bootstrap?.operationalReady
+              ? t('common.operationReadyShort')
+              : t('common.operationRestrictedShort')
+          }}</span>
         </span>
 
         <!-- 用户卡片按钮 -->
@@ -373,15 +407,15 @@ async function lock(): Promise<void> {
   <WorkstationLockOverlay v-if="session.locked" />
   <PlcAlarmModal />
   <DevSimulationDock v-if="isDev" />
-    <Teleport to="body">
-      <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
-        <div class="kiosk-exit-card">
-          <div class="kiosk-exit-spinner" />
-          <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
-        </div>
+  <Teleport to="body">
+    <div v-if="isKioskExiting" class="kiosk-exit-overlay" role="status" aria-live="polite">
+      <div class="kiosk-exit-card">
+        <div class="kiosk-exit-spinner" />
+        <div class="kiosk-exit-text">已识别退出手势，正在安全退出全屏并返回 Windows 桌面...</div>
       </div>
-    </Teleport>
-  </template>
+    </div>
+  </Teleport>
+</template>
 
 <style scoped>
 .titlebar__safety-area {
@@ -462,6 +496,35 @@ async function lock(): Promise<void> {
 .tactile-btn:hover:not(:disabled) {
   background: var(--dps-surface-2);
   border-color: var(--dps-border-strong);
+}
+
+.tactile-btn--fullscreen {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tactile-btn--fullscreen.active {
+  background: var(--dps-surface-3);
+  border-color: var(--dps-primary);
+  color: var(--dps-primary-strong);
+}
+
+.tactile-btn__icon {
+  width: 13px;
+  height: 13px;
+  fill: currentcolor;
+  flex-shrink: 0;
+}
+
+@media (width <= 1365px) {
+  .tactile-btn--fullscreen {
+    padding: 0 6px;
+    justify-content: center;
+  }
+  .tactile-btn--fullscreen .full-text {
+    display: none;
+  }
 }
 
 .nav-badge {

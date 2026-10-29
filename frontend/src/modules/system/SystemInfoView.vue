@@ -15,8 +15,6 @@ import { appServicesKey } from '@/app/service-key'
 import { useSafeI18n } from '@/i18n'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
-import { useKioskKeyboard } from '@/app/use-kiosk-keyboard'
-import { useKioskExit } from '@/app/use-kiosk-exit'
 import type { RuntimeObservability } from '@/contracts/observability'
 import type { AppServices } from '@/app/services'
 
@@ -26,9 +24,6 @@ const session = useSessionStore()
 const services = inject<AppServices | null>(appServicesKey, null)
 const { t } = useSafeI18n()
 
-// 一体机现场原生能力 Hook
-const { isOpening: isOpeningKeyboard, keyboardError, openTouchKeyboard } = useKioskKeyboard()
-const { isExiting: isExitingKiosk, exitError, performExit } = useKioskExit()
 
 // 状态定义
 const observability = ref<RuntimeObservability | null>(null)
@@ -359,19 +354,6 @@ onMounted(() => {
       <div class="head-actions">
         <IndustrialButton
           size="small"
-          tone="secondary"
-          :loading="isOpeningKeyboard"
-          @click="openTouchKeyboard"
-        >
-          <span class="btn-icon">⌨️</span> 屏幕键盘
-        </IndustrialButton>
-
-        <IndustrialButton size="small" tone="secondary" :loading="isExitingKiosk" @click="performExit">
-          <span class="btn-icon">⎋</span> 退出全屏
-        </IndustrialButton>
-
-        <IndustrialButton
-          size="small"
           tone="primary"
           :loading="isLoadingObservability"
           @click="refreshObservability"
@@ -382,10 +364,10 @@ onMounted(() => {
     </header>
 
     <!-- 异常状态提示横幅 -->
-    <div v-if="keyboardError || exitError || observabilityError" class="kiosk-alert-bar">
+    <div v-if="observabilityError" class="kiosk-alert-bar">
       <span class="alert-icon">⚠️</span>
       <span class="alert-msg">
-        {{ keyboardError || exitError || observabilityError }}
+        {{ observabilityError }}
       </span>
     </div>
 

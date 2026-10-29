@@ -315,6 +315,31 @@ describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制
       expect(kb.visible.value).toBe(true)
     })
 
+    it('当偏好为 auto 且在普通桌面环境（无触控点或为精细鼠标）时保持静默关闭', () => {
+      const kb = useGlobalVirtualKeyboard()
+      initGlobalVirtualKeyboard()
+
+      // 模拟普通 PC：无 touch 参数、无触控点、非 coarse 指针
+      delete (window as any).location
+      window.location = { search: '' } as any
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true })
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(pointer: fine)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      }))
+
+      kb.setAutoActivation('auto')
+      expect(kb.isAutoEnabled.value).toBe(false)
+
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(kb.visible.value).toBe(false)
+    })
+
     it('按下 Alt+K 快捷键支持手动唤起当前聚焦输入框与收起键盘', () => {
       const kb = useGlobalVirtualKeyboard()
       initGlobalVirtualKeyboard()

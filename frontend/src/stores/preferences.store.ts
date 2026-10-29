@@ -20,7 +20,7 @@ const allowedKeys = {
  * 3. 本地开发环境（办公电脑有物理键盘） -> 静默关闭
  */
 export function resolveAutoVirtualKeyboard(): boolean {
-  if (typeof window !== 'undefined' && window.location?.search) {
+  if (typeof window !== 'undefined' && window.location.search) {
     const search = window.location.search
     if (
       search.includes('touch=1') ||
@@ -30,8 +30,27 @@ export function resolveAutoVirtualKeyboard(): boolean {
     ) {
       return true
     }
+    if (search.includes('touch=0') || search.includes('vk=0')) {
+      return false
+    }
   }
-  return import.meta.env.PROD
+
+  // 本地开发调试环境默认静默关闭
+  if (!import.meta.env.PROD) {
+    return false
+  }
+
+  // 生产构建环境下，检测真实客户端是否为触控设备（无物理鼠标、触屏优先）
+  if (typeof window === 'undefined') return false
+
+  try {
+    const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+    const isCoarsePointer =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+    return hasTouchPoints && isCoarsePointer
+  } catch {
+    return false
+  }
 }
 
 export const usePreferencesStore = defineStore('preferences', {

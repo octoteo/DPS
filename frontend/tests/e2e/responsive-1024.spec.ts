@@ -12,6 +12,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     // 等待生产总览与顶部栏加载
     await expect(page.locator('button.tactile-btn--lock')).toBeVisible()
     await expect(page.locator('button.tactile-btn--logout')).toBeVisible()
+    await expect(page.locator('button.tactile-btn--fullscreen')).toBeVisible()
 
     // 1. 中文模式：验证默认中文环境下顶部栏与状态轨全量单元格真实零截断
     const userChipNameZh = page.locator('.user-chip-name')
@@ -20,7 +21,9 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     expect(userChipNoTruncationZh).toBe(true)
     const titlebarNameZh = page.locator('.titlebar__name')
     await expect(titlebarNameZh).toBeVisible()
-    const titlebarNameNoTruncationZh = await titlebarNameZh.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+    const titlebarNameNoTruncationZh = await titlebarNameZh.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth + 1,
+    )
     expect(titlebarNameNoTruncationZh).toBe(true)
 
     const truncatedZhElements = await page.evaluate(() => {
@@ -180,6 +183,8 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     const logoutBtn = page.locator('button.tactile-btn--logout')
     await expect(lockBtn).toBeVisible()
     await expect(logoutBtn).toBeVisible()
+    const fsBtn = page.locator('button.tactile-btn--fullscreen')
+    await expect(fsBtn).toBeVisible()
 
     const lockBox = await lockBtn.boundingBox()
     const logoutBox = await logoutBtn.boundingBox()
@@ -305,6 +310,8 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     const logoutBtn = page.locator('button.tactile-btn--logout')
     await expect(lockBtn).toBeVisible()
     await expect(logoutBtn).toBeVisible()
+    const fsBtn = page.locator('button.tactile-btn--fullscreen')
+    await expect(fsBtn).toBeVisible()
 
     const logoutBox = await logoutBtn.boundingBox()
     expect(logoutBox).not.toBeNull()

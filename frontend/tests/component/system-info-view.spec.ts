@@ -201,10 +201,7 @@ describe('SystemInfoView (System Management & Edge Observability Cockpit)', () =
     expect(pushMock).toHaveBeenCalledWith('/system/dicts')
   })
 
-  it('supports kiosk keyboard and exit triggers as well as manual diagnostics refresh', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
-    vi.stubGlobal('fetch', fetchMock)
-
+  it('supports manual diagnostics refresh and maintains a clean header action bar', async () => {
     const runtimeObservability = vi.fn().mockResolvedValue(mockObservability)
     const services = {
       query: { runtimeObservability },
@@ -228,12 +225,10 @@ describe('SystemInfoView (System Management & Edge Observability Cockpit)', () =
     await refreshBtn!.trigger('click')
     expect(runtimeObservability).toHaveBeenCalledTimes(2)
 
-    // 2. 测试触屏键盘
+    // 2. 确认已彻底精简操作栏：不存在屏幕键盘和退出全屏按钮
     const keyboardBtn = wrapper.findAll('button').find((b) => b.text().includes('屏幕键盘'))
-    expect(keyboardBtn).toBeDefined()
-    await keyboardBtn!.trigger('click')
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/system/open-keyboard', expect.any(Object))
-
-    vi.unstubAllGlobals()
+    expect(keyboardBtn).toBeUndefined()
+    const exitBtn = wrapper.findAll('button').find((b) => b.text().includes('退出全屏'))
+    expect(exitBtn).toBeUndefined()
   })
 })
