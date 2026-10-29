@@ -3,16 +3,21 @@ import {
   initGlobalVirtualKeyboard,
   resetGlobalVirtualKeyboardState,
   useGlobalVirtualKeyboard,
+  VIRTUAL_KEYBOARD_STORAGE_KEY,
 } from '@/app/use-global-virtual-keyboard'
 
 describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制器', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
+    window.localStorage.clear()
     resetGlobalVirtualKeyboardState()
+    // 默认测试用例显式开启自动唤起，以便检验核心按键输入与生命周期逻辑
+    useGlobalVirtualKeyboard().setAutoActivation('enabled')
   })
 
   afterEach(() => {
     resetGlobalVirtualKeyboardState()
+    window.localStorage.clear()
   })
 
   it('初始状态未唤起且无激活输入框', () => {
@@ -260,5 +265,94 @@ describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制
       ;(afterEachCallback as () => void)()
     }
     expect(kb.visible.value).toBe(false)
+  })
+
+  describe('自适应环境判定与偏好持久化控制', () => {
+    it('当偏好设置为 disabled 时，聚焦输入框不自动唤起键盘', () => {
+      const kb = useGlobalVirtualKeyboard()
+      initGlobalVirtualKeyboard()
+
+      kb.setAutoActivation('disabled')
+      expect(kb.isAutoEnabled.value).toBe(false)
+      expect(window.localStorage.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)).toBe('disabled')
+
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+
+      expect(kb.visible.value).toBe(false)
+      expect(kb.activeElement.value).toBeNull()
+    })
+
+    it('toggleAutoActivation 可以在启用与禁用之间切换并同步持久化', () => {
+      const kb = useGlobalVirtualKeyboard()
+      kb.setAutoActivation('enabled')
+      expect(kb.isAutoEnabled.value).toBe(true)
+
+      kb.toggleAutoActivation()
+      expect(kb.isAutoEnabled.value).toBe(false)
+      expect(window.localStorage.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)).toBe('disabled')
+
+      kb.toggleAutoActivation()
+      expect(kb.isAutoEnabled.value).toBe(true)
+      expect(window.localStorage.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)).toBe('enabled')
+    })
+
+    it('当偏好为 auto 且 URL 含有 ?touch=1 时能够自动激活', () => {
+      const kb = useGlobalVirtualKeyboard()
+      initGlobalVirtualKeyboard()
+
+      // 模拟 URL 查询参数
+      delete (window as any).location
+      window.location = { search: '?touch=1' } as any
+
+      kb.setAutoActivation('auto')
+      expect(kb.isAutoEnabled.value).toBe(true)
+
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(kb.visible.value).toBe(true)
+    })
+
+    it('按下 Alt+K 快捷键支持手动唤起当前聚焦输入框与收起键盘', () => {
+      const kb = useGlobalVirtualKeyboard()
+      initGlobalVirtualKeyboard()
+
+      // 禁用自动唤起
+      kb.setAutoActivation('disabled')
+
+      const input = document.createElement('input')
+      input.value = 'operator'
+      document.body.appendChild(input)
+      input.focus()
+
+      // 此时聚焦不会自动唤起
+      input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(kb.visible.value).toBe(false)
+
+      // 按下 Alt+K
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          altKey: true,
+          bubbles: true,
+        }),
+      )
+
+      // 应手动唤起当前聚焦的输入框
+      expect(kb.visible.value).toBe(true)
+      expect(kb.activeElement.value).toBe(input)
+
+      // 再次按下 Alt+K，应收起键盘
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          altKey: true,
+          bubbles: true,
+        }),
+      )
+      expect(kb.visible.value).toBe(false)
+    })
   })
 })

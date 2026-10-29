@@ -1702,7 +1702,11 @@ function initialSnapshot(): RuntimeSnapshot {
 
 class SimulatorState {
   readonly snapshot = initialSnapshot()
-  authenticated = true
+  authenticated =
+    typeof window !== 'undefined'
+      ? !window.location.pathname.startsWith('/login') &&
+        !window.location.search.includes('unauthenticated=1')
+      : true
   locked = false
   recentReauthenticationUntil: string | null = null
   handlers: RealtimeHandlers | null = null

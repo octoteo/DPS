@@ -1,5 +1,11 @@
 import { computed, ref, shallowRef } from 'vue'
 import type { Router } from 'vue-router'
+import { getActivePinia } from 'pinia'
+import {
+  usePreferencesStore,
+  type VirtualKeyboardPreference,
+  resolveAutoVirtualKeyboard,
+} from '@/stores/preferences.store'
 
 export type KeyboardMode = 'lowercase' | 'uppercase' | 'symbols' | 'numpad'
 
@@ -9,6 +15,26 @@ export interface VirtualKeyboardState {
   fieldTitle: string
   isPassword: boolean
   defaultMode: 'letters' | 'numpad'
+  isAutoEnabled: boolean
+}
+
+export const VIRTUAL_KEYBOARD_STORAGE_KEY = 'dps.preference.virtual_keyboard'
+
+/**
+ * 校验当前环境与存储偏好下是否应自动唤起虚拟键盘：
+ * 1. 优先读取 localStorage 中的显式配置 ('enabled' | 'disabled')；
+ * 2. 若未配置或为 'auto'，执行自适应环境判定 (URL 参数或 PROD/DEV 环境)。
+ */
+export function checkVirtualKeyboardAutoEnabled(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    const stored = window.localStorage?.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)
+    if (stored === 'enabled') return true
+    if (stored === 'disabled') return false
+  } catch {
+    // 降级保护
+  }
+  return resolveAutoVirtualKeyboard()
 }
 
 // 全局单例响应式状态
@@ -18,6 +44,7 @@ const currentValue = ref('')
 const fieldTitle = ref('屏幕键盘')
 const isPassword = ref(false)
 const defaultMode = ref<'letters' | 'numpad'>('letters')
+const isAutoEnabled = ref(checkVirtualKeyboardAutoEnabled())
 
 /**
  * 触发标准的原生 DOM 原型 Setter 并派发合成事件，确保 Vue 的 v-model 100% 捕获数据更新。
@@ -73,8 +100,10 @@ function extractTitle(element: HTMLInputElement | HTMLTextAreaElement): string {
 
 /**
  * 判断是否应豁免此输入框（不呼出通用虚拟键盘）。
+ * 若当前自动唤起处于关闭状态，则无条件豁免。
  */
 function shouldExclude(target: EventTarget | null): boolean {
+  if (!isAutoEnabled.value) return true
   if (!target || !(target instanceof HTMLElement)) return true
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return true
   if (target.readOnly || target.disabled) return true
@@ -247,6 +276,46 @@ function submit(): void {
   close()
 }
 
+/**
+ * 设置虚拟键盘自动唤起偏好并持久化。
+ */
+function setAutoActivation(preference: VirtualKeyboardPreference): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage?.setItem(VIRTUAL_KEYBOARD_STORAGE_KEY, preference)
+    } catch {}
+  }
+
+  if (preference === 'enabled') {
+    isAutoEnabled.value = true
+  } else if (preference === 'disabled') {
+    isAutoEnabled.value = false
+    if (visible.value) close()
+  } else {
+    isAutoEnabled.value = resolveAutoVirtualKeyboard()
+  }
+
+  if (getActivePinia()) {
+    try {
+      const store = usePreferencesStore()
+      if (store.virtualKeyboard !== preference) {
+        store.setVirtualKeyboard(preference)
+      }
+    } catch {}
+  }
+}
+
+/**
+ * 切换自动唤起开关。
+ */
+function toggleAutoActivation(): void {
+  if (isAutoEnabled.value) {
+    setAutoActivation('disabled')
+  } else {
+    setAutoActivation('enabled')
+  }
+}
+
 let isInitialized = false
 let registeredRouter: Router | null = null
 
@@ -259,6 +328,7 @@ export function resetGlobalVirtualKeyboardState(): void {
     clearTimeout(collisionTimer)
     collisionTimer = null
   }
+  isAutoEnabled.value = checkVirtualKeyboardAutoEnabled()
 }
 
 /**
@@ -300,7 +370,7 @@ export function initGlobalVirtualKeyboard(router?: Router): void {
       // 若点击的是键盘组件本身或其子元素，保持展开
       if (target.closest('.industrial-virtual-keyboard')) return
 
-      // 若点击的是受支持的可编辑输入框，focusin 会接管挂载
+      // 若点击的是受支持的可编辑输入框且自动唤起生效，focusin 会接管挂载
       if (!shouldExclude(target)) return
 
       // 若点击的是页面空白或其他非键盘、非输入框元素，收起键盘
@@ -310,6 +380,28 @@ export function initGlobalVirtualKeyboard(router?: Router): void {
     },
     true,
   )
+
+  // 3. 监听全局快捷键 Alt+K（切换虚拟键盘显示或自动唤起）
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.altKey && (event.key === 'k' || event.key === 'K')) {
+      event.preventDefault()
+      if (visible.value) {
+        close()
+      } else {
+        const active = document.activeElement
+        if (
+          active &&
+          (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) &&
+          !active.readOnly &&
+          !active.disabled
+        ) {
+          attach(active)
+        } else {
+          toggleAutoActivation()
+        }
+      }
+    }
+  })
 }
 
 /**
@@ -323,6 +415,7 @@ export function useGlobalVirtualKeyboard() {
     fieldTitle,
     isPassword,
     defaultMode,
+    isAutoEnabled: computed(() => isAutoEnabled.value),
     isAttached: computed(() => activeElement.value !== null),
     attach,
     close,
@@ -332,5 +425,7 @@ export function useGlobalVirtualKeyboard() {
     submit,
     shouldExclude,
     extractTitle,
+    setAutoActivation,
+    toggleAutoActivation,
   }
 }

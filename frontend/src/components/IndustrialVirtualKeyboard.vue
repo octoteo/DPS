@@ -180,6 +180,16 @@ const displayValue = computed(() => {
         </div>
         <div class="header-actions">
           <button
+            v-if="!isControlled"
+            type="button"
+            class="kb-ctrl-btn auto-activation-btn"
+            :class="{ active: globalKeyboard.isAutoEnabled.value }"
+            :title="globalKeyboard.isAutoEnabled.value ? '点击关闭自动唤起（快捷键 Alt+K）' : '点击开启自动唤起（快捷键 Alt+K）'"
+            @pointerdown.prevent="globalKeyboard.toggleAutoActivation"
+          >
+            {{ globalKeyboard.isAutoEnabled.value ? '自动唤起: 开' : '自动唤起: 关' }}
+          </button>
+          <button
             type="button"
             class="kb-ctrl-btn"
             :class="{ active: mode === 'numpad' }"
@@ -266,14 +276,14 @@ const displayValue = computed(() => {
             </button>
           </div>
 
-          <!-- 第四行功能控制行 -->
-          <div class="kb-row bottom-row">
+          <!-- 第四行（符号切换、空格、回车） -->
+          <div class="kb-row">
             <button
               type="button"
               class="kb-key fn-key mode-key"
               @pointerdown.prevent="toggleSymbols"
             >
-              {{ mode === 'symbols' ? 'ABC 字母' : '?123 符号' }}
+              {{ mode === 'symbols' ? 'abc 字母' : '?123 符号' }}
             </button>
 
             <button
@@ -294,7 +304,7 @@ const displayValue = computed(() => {
           </div>
         </template>
 
-        <!-- 2. 九宫格大号数字键盘布局 -->
+        <!-- 2. 九宫格大数字键盘布局 -->
         <template v-else>
           <div class="numpad-container">
             <div class="numpad-grid">
@@ -430,6 +440,10 @@ const displayValue = computed(() => {
   background: var(--dps-primary, #2563eb);
   border-color: var(--dps-primary, #2563eb);
   color: #fff;
+}
+
+.kb-ctrl-btn.auto-activation-btn {
+  border-color: var(--dps-primary, #2563eb);
 }
 
 .kb-ctrl-btn.danger:hover {

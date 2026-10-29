@@ -4,12 +4,35 @@ import { safeSetItem, readSafePreference, isStorageDegraded } from '@/utils/pref
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type DensityPreference = 'compact' | 'standard' | 'comfortable'
+export type VirtualKeyboardPreference = 'auto' | 'enabled' | 'disabled'
 
 const allowedKeys = {
   theme: 'dps.preference.theme',
   density: 'dps.preference.density',
   locale: LOCALE_STORAGE_KEY,
+  virtualKeyboard: 'dps.preference.virtual_keyboard',
 } as const
+
+/**
+ * 环境感知辅助函数：判断在 'auto' 策略下是否应激活触控虚拟键盘
+ * 1. URL 包含 touch=1, touch=true, kiosk=1, vk=1 明确指定触控/一体机场景 -> 激活
+ * 2. 生产构建运行环境（一体机交付） -> 激活
+ * 3. 本地开发环境（办公电脑有物理键盘） -> 静默关闭
+ */
+export function resolveAutoVirtualKeyboard(): boolean {
+  if (typeof window !== 'undefined' && window.location?.search) {
+    const search = window.location.search
+    if (
+      search.includes('touch=1') ||
+      search.includes('touch=true') ||
+      search.includes('kiosk=1') ||
+      search.includes('vk=1')
+    ) {
+      return true
+    }
+  }
+  return import.meta.env.PROD
+}
 
 export const usePreferencesStore = defineStore('preferences', {
   state: () => ({
@@ -20,8 +43,23 @@ export const usePreferencesStore = defineStore('preferences', {
       'comfortable',
     ] as const),
     locale: readStoredLocale(),
+    virtualKeyboard: readSafePreference(
+      allowedKeys.virtualKeyboard,
+      'auto',
+      ['auto', 'enabled', 'disabled'] as const,
+    ),
     storageDegraded: isStorageDegraded(),
   }),
+  getters: {
+    /**
+     * 当前运行环境下工业触控虚拟全键盘是否处于开启状态
+     */
+    isVirtualKeyboardEnabled(state): boolean {
+      if (state.virtualKeyboard === 'enabled') return true
+      if (state.virtualKeyboard === 'disabled') return false
+      return resolveAutoVirtualKeyboard()
+    },
+  },
   actions: {
     /**
      * 将当前偏好应用到运行环境：
@@ -67,6 +105,15 @@ export const usePreferencesStore = defineStore('preferences', {
       this.locale = locale
       this.apply()
       safeSetItem(allowedKeys.locale, locale)
+      this.storageDegraded = isStorageDegraded()
+    },
+    /**
+     * 设置屏幕虚拟键盘偏好：
+     * 'auto'（生产环境或特定URL参数开启，开发默认关闭）| 'enabled'（强制开启）| 'disabled'（强制关闭）
+     */
+    setVirtualKeyboard(preference: VirtualKeyboardPreference): void {
+      this.virtualKeyboard = preference
+      safeSetItem(allowedKeys.virtualKeyboard, preference)
       this.storageDegraded = isStorageDegraded()
     },
   },
