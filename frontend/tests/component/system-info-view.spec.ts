@@ -142,7 +142,7 @@ describe('SystemInfoView (System Management & Edge Observability Cockpit)', () =
 
     // 5 大可观测性指标
     expect(text).toContain('运行模式与安全门禁')
-    expect(text).toContain('自动生产模式')
+    expect(text).toContain('自动生产')
     expect(text).toContain('嵌入式双库存储')
     expect(text).toContain('双库正常')
     expect(text).toContain('宿主进程与资源负载')

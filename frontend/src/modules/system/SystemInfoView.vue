@@ -61,7 +61,6 @@ function formatBytes(bytes?: number): string {
 
 function formatUptime(uptimeStr?: string): string {
   if (!uptimeStr) return '—'
-  // 若包含标准 TimeSpan 格式类似 "03:14:22.1234567" 或 "2.04:12:30"
   if (uptimeStr.includes('.')) {
     const parts = uptimeStr.split('.')
     if (parts.length >= 2 && !uptimeStr.startsWith('00:')) {
@@ -71,17 +70,25 @@ function formatUptime(uptimeStr?: string): string {
   return uptimeStr.substring(0, 8)
 }
 
+/**
+ * 规范格式化 Schema 版本，避免暴露过长的技术迁移文件名
+ */
+function formatSchemaVersion(version?: string): string {
+  if (!version) return '就绪'
+  if (version.length > 10) return '已迁移'
+  return `v${version}`
+}
+
 // 5 大核心边缘指标计算
 const operatingModeText = computed(() => {
-  const mode = observability.value?.operatingMode ?? runtime.snapshot?.operatingMode ?? 'Automatic'
-  switch (mode) {
-    case 'Automatic':
-      return '自动生产模式'
-    case 'Manual':
-      return '手动调试模式'
-    default:
-      return '未知模式'
+  const mode =
+    observability.value?.operatingMode ?? runtime.snapshot?.operatingMode
+  if (mode === 'Automatic') return '自动生产'
+  if (mode === 'Manual') return '手动调试'
+  if (runtime.snapshot?.operationalDisabledReasons.length || !runtime.bootstrap?.operationalReady) {
+    return '现场维护'
   }
+  return '就绪模式'
 })
 
 const runtimeStateText = computed(() => {
@@ -102,9 +109,41 @@ const runtimeStateText = computed(() => {
     case 'Stopping':
       return '停止中'
     default:
-      return '未知状态'
+      return '就绪'
   }
 })
+
+// 格式化现场阻断原因（避免超长英文穿透卡片）
+const disabledReasonFormatted = computed(() => {
+  const reasons = runtime.snapshot?.operationalDisabledReasons ?? observability.value?.disabledReasons ?? []
+  if (!reasons.length) return { text: '无现场阻断', isDanger: false, raw: '全线无阻断' }
+
+  const first = reasons[0] ?? ''
+  if (first.includes('TODO_SITE_CONFIRMATION')) {
+    const count = reasons.filter((r) => r.includes('TODO_SITE_CONFIRMATION')).length
+    return {
+      text: count > 1 ? `待现场确认 (${String(count)}项)` : '待现场确认 (未签署)',
+      isDanger: true,
+      raw: reasons.join('\n'),
+    }
+  }
+  return {
+    text: first.length > 16 ? `${first.slice(0, 14)}…` : first,
+    isDanger: true,
+    raw: reasons.join('\n'),
+  }
+})
+
+// 简短 Epoch 显示
+const shortEpoch = computed(() => {
+  const epoch = runtime.bootstrap?.serverEpoch ?? '1'
+  if (epoch.length > 12) {
+    return `${epoch.slice(0, 8)}…`
+  }
+  return epoch
+})
+
+const fullEpoch = computed(() => runtime.bootstrap?.serverEpoch ?? '1')
 
 const deviceStats = computed(() => {
   const devices = runtime.snapshot?.devices ?? []
@@ -133,6 +172,7 @@ interface SystemDomainGroup {
   domainId: string
   domainTitle: string
   domainDesc: string
+  accentClass: string
   modules: SystemModuleDef[]
 }
 
@@ -140,14 +180,15 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
   {
     domainId: 'security',
     domainTitle: '安全准入与身份矩阵',
-    domainDesc: '操作员认证、RBAC 最小权限、不可篡改审计与排他性安全租约',
+    domainDesc: '操作员认证、RBAC 最小特权、命令审计与安全租约',
+    accentClass: 'accent-security',
     modules: [
       {
         id: 'users',
         title: '用户管理',
         subtitle: 'User Management',
         icon: '👤',
-        description: '现场操作员、班组长与工程师账号生命周期，密码锁定策略与状态维护。',
+        description: '现场操作员、班组长与工程师账号全生命周期维护与密码策略。',
         route: '/system/users',
         metaTags: ['身份认证', 'RBAC 控制', `当前: ${session.user?.displayName || '未登录'}`],
       },
@@ -156,7 +197,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '角色与权限',
         subtitle: 'Roles & Permissions',
         icon: '🛡️',
-        description: '系统内建 Operator、Engineer、Admin 角色权限矩阵与安全边界策略。',
+        description: '系统内建 Operator、Engineer、Admin 角色权限矩阵与安全边界。',
         route: '/system/permissions',
         metaTags: ['权限矩阵', '最小特权', '越权防范'],
       },
@@ -165,7 +206,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '命令审计流水',
         subtitle: 'Command Audit Trail',
         icon: '📜',
-        description: '所有产生物理副作用或参数修改的 Command 全生命周期审计与防篡改日志。',
+        description: '所有产生物理副作用或参数修改的 Command 审计与时序对账。',
         route: '/audit',
         metaTags: ['全量追溯', '时序对账', '不可篡改'],
       },
@@ -174,7 +215,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '个人凭据与安全',
         subtitle: 'User Profile & Security',
         icon: '🔑',
-        description: '当前登录操作员凭据检视、自主修改密码及当前会话存活周期。',
+        description: '当前操作员安全凭据检视、自主修改密码及会话存活周期。',
         route: '/profile',
         metaTags: ['安全凭据', '自主改密', '会话隔离'],
       },
@@ -183,16 +224,17 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
   {
     domainId: 'devices-and-process',
     domainTitle: '设备通信与工艺配置',
-    domainDesc: '南向硬件点位映射、通信驱动沙箱探活、系统参数热生效与工艺字典维护',
+    domainDesc: '南向硬件点位映射、驱动沙箱探活、参数热生效与工艺字典',
+    accentClass: 'accent-devices',
     modules: [
       {
         id: 'devices',
         title: '逻辑设备台账与诊断',
         subtitle: 'Logical Devices & Ledger',
         icon: '📟',
-        description: '南向 PLC、机械手、扫码相机与称重仪整图激活台账，通信连接沙箱探活。',
+        description: '南向 PLC、机械手、相机与称重仪整图激活台账与沙箱探活。',
         route: '/devices',
-        metaTags: [`纳管设备: ${String(deviceStats.value.total)} 台`, `良好率: ${deviceStats.value.rate}%`],
+        metaTags: [`设备: ${String(deviceStats.value.total)}台`, `良好率: ${deviceStats.value.rate}%`],
       },
       {
         id: 'capabilities',
@@ -208,7 +250,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '系统与部署配置',
         subtitle: 'System & Deployment Settings',
         icon: '⚙️',
-        description: '单设备互踢保护、会话超时阈值、系统全局运行参数热生效配置。',
+        description: '单设备互踢保护、会话超时阈值、运行参数热生效配置。',
         route: '/system/settings',
         metaTags: ['参数热生效', '单设备互踢', '并发防护'],
       },
@@ -217,7 +259,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '工艺数据字典',
         subtitle: 'Process Data Dictionaries',
         icon: '📚',
-        description: '物料规格分类、托盘工艺枚举、工序异常代码与业务常量统一维护。',
+        description: '物料规格分类、托盘工艺枚举、工序异常代码与业务常量。',
         route: '/system/dicts',
         metaTags: ['工艺枚举', '字典快照', '状态编码'],
       },
@@ -226,7 +268,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '传感器标定与校准',
         subtitle: 'Calibration & Offsets',
         icon: '🎯',
-        description: '动态称重传感器零点校准、扫码相机定位偏置与机械手取放点位补偿。',
+        description: '动态称重传感器零点校准、扫码相机定位与机械手取放补偿。',
         route: '/system/calibration',
         metaTags: ['称重零点', '坐标补偿', '精度校准'],
       },
@@ -235,14 +277,15 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
   {
     domainId: 'storage-and-ops',
     domainTitle: '底座运维与数据资产',
-    domainDesc: 'SQLite WAL 存储健康、双库增量快照、版本同态核验与故障自愈流程',
+    domainDesc: 'SQLite WAL 存储健康、双库增量快照、发布同态核验与自愈',
+    accentClass: 'accent-ops',
     modules: [
       {
         id: 'backups',
         title: '双库备份与快照',
         subtitle: 'Database Backups & Snapshot',
         icon: '💾',
-        description: '主生产库与身份库 WAL 安全备份，离线归档与快照完整性核验。',
+        description: '主生产库与身份库 WAL 安全备份，离线归档与快照完整性。',
         route: '/system/backups',
         metaTags: ['WAL 事务', '双库隔离', '离线归档'],
       },
@@ -251,7 +294,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '系统故障自愈引导',
         subtitle: 'System Recovery Guide',
         icon: '🩺',
-        description: '产线断电续扫、未结案在途纸箱自愈接管与异常挂起流程人工复位。',
+        description: '产线断电续扫、未结案在途纸箱自愈接管与异常挂起复位。',
         route: '/system/recovery',
         metaTags: ['断电续扫', '防死锁', '自愈引导'],
       },
@@ -260,7 +303,7 @@ const domainGroups = computed<SystemDomainGroup[]>(() => [
         title: '固件与系统升级',
         subtitle: 'Firmware & System Upgrade',
         icon: '🚀',
-        description: '前后端发布同态核验，增量发布包签名验证与受控热更流程。',
+        description: '前后端发布同态核验，增量发布包签名验证与受控热更。',
         route: '/system/upgrade',
         metaTags: ['发布同态', '签名校验', '无感升级'],
       },
@@ -282,7 +325,13 @@ onMounted(() => {
     <!-- 1. 顶部控制轨与发布同态标头 -->
     <header class="page-head system-head">
       <div class="head-info">
-        <h1 class="page-title">{{ t('system.systemOverviewTitle') }}</h1>
+        <div class="title-row">
+          <h1 class="page-title">{{ t('system.systemOverviewTitle') }}</h1>
+          <StatusTag
+            :tone="runtime.bootstrap?.operationalReady ? 'success' : 'warning'"
+            :label="runtime.bootstrap?.operationalReady ? '生产就绪' : '生产受限'"
+          />
+        </div>
         <p class="page-subtitle">工业工控一体机全局运行态势、嵌入式存储健康与系统管理驾驶舱</p>
       </div>
 
@@ -300,15 +349,14 @@ onMounted(() => {
           <span class="pill-label">实时通道</span>
           <span class="pill-val mono">{{ runtime.bootstrap?.realtimeContractVersion ?? 'v1.0' }}</span>
         </div>
-        <div class="pill-item">
+        <div class="pill-item" :title="`完整服务纪元: ${fullEpoch}`">
           <span class="pill-label">服务纪元</span>
-          <span class="pill-val mono">Epoch {{ runtime.bootstrap?.serverEpoch ?? '1' }}</span>
+          <span class="pill-val mono">Epoch {{ shortEpoch }}</span>
         </div>
       </div>
 
       <!-- 右侧现场受控运维操作区 -->
       <div class="head-actions">
-        <!-- 唤起触控键盘按键 -->
         <IndustrialButton
           size="small"
           tone="secondary"
@@ -318,12 +366,10 @@ onMounted(() => {
           <span class="btn-icon">⌨️</span> 屏幕键盘
         </IndustrialButton>
 
-        <!-- 安全退出全屏 Kiosk 按键 -->
         <IndustrialButton size="small" tone="secondary" :loading="isExitingKiosk" @click="performExit">
           <span class="btn-icon">⎋</span> 退出全屏
         </IndustrialButton>
 
-        <!-- 刷新诊断状态按键 -->
         <IndustrialButton
           size="small"
           tone="primary"
@@ -346,13 +392,13 @@ onMounted(() => {
     <!-- 2. 一体机核心健康与资源指标网格 (Edge Observability KPIs) -->
     <section class="observability-kpi-grid" aria-label="边缘一体机运行指标">
       <!-- KPI 1: 运行模式与门禁 -->
-      <article class="card kpi-card">
+      <article class="card kpi-card kpi-mode">
         <div class="kpi-head">
           <span class="kpi-title">运行模式与安全门禁</span>
-          <StatusTag
-            :tone="runtime.bootstrap?.operationalReady ? 'success' : 'warning'"
-            :label="runtime.bootstrap?.operationalReady ? '生产就绪' : '生产受限'"
-          />
+          <span
+            class="status-indicator"
+            :class="runtime.bootstrap?.operationalReady ? 'online' : 'warn'"
+          ></span>
         </div>
         <div class="kpi-body">
           <div class="kpi-primary-val">{{ operatingModeText }}</div>
@@ -364,26 +410,23 @@ onMounted(() => {
             <span class="sub-label">现场阻断</span>
             <span
               class="sub-val"
-              :class="runtime.snapshot?.operationalDisabledReasons?.length ? 'danger' : 'success'"
+              :class="disabledReasonFormatted.isDanger ? 'danger' : 'success'"
+              :title="disabledReasonFormatted.raw"
             >
-              {{
-                runtime.snapshot?.operationalDisabledReasons?.length
-                  ? runtime.snapshot.operationalDisabledReasons[0]
-                  : '无现场待确认阻断'
-              }}
+              {{ disabledReasonFormatted.text }}
             </span>
           </div>
         </div>
       </article>
 
       <!-- KPI 2: 嵌入式双库存储健康 -->
-      <article class="card kpi-card">
+      <article class="card kpi-card kpi-storage">
         <div class="kpi-head">
           <span class="kpi-title">嵌入式双库存储 (SQLite WAL)</span>
-          <StatusTag
-            :tone="observability?.dpsDatabase?.writable ? 'success' : 'warning'"
-            :label="observability?.dpsDatabase?.writable ? 'WAL 读写就绪' : '检查中'"
-          />
+          <span
+            class="status-indicator"
+            :class="observability?.dpsDatabase?.writable ? 'online' : 'warn'"
+          ></span>
         </div>
         <div class="kpi-body">
           <div class="kpi-primary-val mono">
@@ -391,25 +434,21 @@ onMounted(() => {
           </div>
           <div class="kpi-sub-row">
             <span class="sub-label">主生产库 (dps.db)</span>
-            <span class="sub-val mono">
-              {{
-                observability?.dpsDatabase?.schemaVersion
-                  ? `v${observability.dpsDatabase.schemaVersion}`
-                  : 'Schema 正常'
-              }}
-              ·
+            <span
+              class="sub-val mono"
+              :title="`Schema 版本: ${observability?.dpsDatabase?.schemaVersion || '正常'}`"
+            >
+              {{ formatSchemaVersion(observability?.dpsDatabase?.schemaVersion) }} ·
               {{ observability?.dpsDatabase?.writable ? '可写' : '只读' }}
             </span>
           </div>
           <div class="kpi-sub-row">
             <span class="sub-label">身份认证 (identity.db)</span>
-            <span class="sub-val mono">
-              {{
-                observability?.identityDatabase?.schemaVersion
-                  ? `v${observability.identityDatabase.schemaVersion}`
-                  : 'Schema 正常'
-              }}
-              ·
+            <span
+              class="sub-val mono"
+              :title="`Schema 版本: ${observability?.identityDatabase?.schemaVersion || '正常'}`"
+            >
+              {{ formatSchemaVersion(observability?.identityDatabase?.schemaVersion) }} ·
               {{ observability?.identityDatabase?.writable ? '可写' : '只读' }}
             </span>
           </div>
@@ -417,7 +456,7 @@ onMounted(() => {
       </article>
 
       <!-- KPI 3: 宿主服务与进程资源负载 -->
-      <article class="card kpi-card">
+      <article class="card kpi-card kpi-resource">
         <div class="kpi-head">
           <span class="kpi-title">宿主进程与资源负载</span>
           <span class="uptime-badge mono"> 运行 {{ formatUptime(observability?.process?.uptime) }} </span>
@@ -439,20 +478,17 @@ onMounted(() => {
       </article>
 
       <!-- KPI 4: 实时流与通道心跳 -->
-      <article class="card kpi-card">
+      <article class="card kpi-card kpi-realtime">
         <div class="kpi-head">
           <span class="kpi-title">实时通道与投递流 (SignalR)</span>
-          <StatusTag
-            :tone="runtime.clientState === 'Live' ? 'success' : 'danger'"
-            :label="runtime.clientState === 'Live' ? '实时在线' : '重连中'"
-          />
+          <span class="status-indicator" :class="runtime.clientState === 'Live' ? 'online' : 'danger'"></span>
         </div>
         <div class="kpi-body">
           <div class="kpi-primary-val mono">
-            {{ runtime.clientState === 'Live' ? '心跳正常' : '通道异常' }}
+            {{ runtime.clientState === 'Live' ? '心跳正常' : '通道重连' }}
           </div>
           <div class="kpi-sub-row">
-            <span class="sub-label">投递准备状态</span>
+            <span class="sub-label">投递队列状态</span>
             <span class="sub-val mono">{{
               observability?.realtimeDelivery?.ready ? '已就绪' : '监听就绪'
             }}</span>
@@ -470,18 +506,15 @@ onMounted(() => {
       </article>
 
       <!-- KPI 5: 南向逻辑设备整图通信 -->
-      <article class="card kpi-card">
+      <article class="card kpi-card kpi-devices">
         <div class="kpi-head">
           <span class="kpi-title">南向设备整图通信</span>
-          <StatusTag
-            :tone="deviceStats.faulty === 0 ? 'success' : 'danger'"
-            :label="deviceStats.faulty === 0 ? '整图正常' : `${deviceStats.faulty} 台故障`"
-          />
+          <span class="status-indicator" :class="deviceStats.faulty === 0 ? 'online' : 'danger'"></span>
         </div>
         <div class="kpi-body">
           <div class="kpi-primary-val mono">{{ deviceStats.rate }}<span class="val-unit">%</span></div>
           <div class="kpi-sub-row">
-            <span class="sub-label">已纳管设备台数</span>
+            <span class="sub-label">已纳管设备</span>
             <span class="sub-val mono">{{ deviceStats.total }} 台 (在线 {{ deviceStats.online }})</span>
           </div>
           <div class="kpi-sub-row">
@@ -496,9 +529,15 @@ onMounted(() => {
 
     <!-- 3. 系统功能模块矩阵中心 (System Management Hub) -->
     <main class="management-hub" aria-label="系统管理功能中心">
-      <section v-for="domain in domainGroups" :key="domain.domainId" class="domain-section">
+      <section
+        v-for="domain in domainGroups"
+        :key="domain.domainId"
+        class="domain-section"
+        :class="domain.accentClass"
+      >
         <header class="domain-head">
           <div class="domain-title-wrap">
+            <span class="domain-bar"></span>
             <h2 class="domain-title">{{ domain.domainTitle }}</h2>
             <span class="domain-desc">{{ domain.domainDesc }}</span>
           </div>
@@ -565,6 +604,10 @@ onMounted(() => {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-radius: 6px;
 }
 
 .head-info {
@@ -573,9 +616,15 @@ onMounted(() => {
   gap: 2px;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .page-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--dps-text);
   font-family: var(--dps-font-display, sans-serif);
@@ -583,7 +632,7 @@ onMounted(() => {
 
 .page-subtitle {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--dps-muted);
 }
 
@@ -592,7 +641,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
+  padding: 3px 10px;
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
@@ -622,6 +671,7 @@ onMounted(() => {
 
 .mono {
   font-family: var(--dps-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
 }
 
 .head-actions {
@@ -655,14 +705,17 @@ onMounted(() => {
 }
 
 .kpi-card {
-  padding: 12px 14px;
+  padding: 10px 12px;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  overflow: hidden; /* 绝对防御：杜绝任何文本溢出穿透到相邻卡片 */
+  position: relative;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 2%);
 }
 
 .kpi-head {
@@ -670,6 +723,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 
 .kpi-title {
@@ -679,6 +733,27 @@ onMounted(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 1;
+}
+
+.status-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-indicator.online {
+  background: var(--dps-success);
+  box-shadow: 0 0 4px var(--dps-success);
+}
+
+.status-indicator.warn {
+  background: var(--dps-warn);
+}
+
+.status-indicator.danger {
+  background: var(--dps-danger);
 }
 
 .uptime-badge {
@@ -687,22 +762,25 @@ onMounted(() => {
   padding: 1px 4px;
   background: var(--dps-surface-3);
   border-radius: 3px;
+  flex-shrink: 0;
 }
 
 .kpi-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .kpi-primary-val {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--dps-text);
-  line-height: 1.1;
+  line-height: 1.15;
   display: flex;
   align-items: baseline;
   gap: 4px;
+  margin-bottom: 2px;
 }
 
 .val-unit {
@@ -715,14 +793,27 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   color: var(--dps-muted);
-  white-space: nowrap;
+  min-width: 0;
+}
+
+.sub-label {
+  flex-shrink: 0;
+  color: var(--dps-muted);
+  font-size: 10.5px;
 }
 
 .sub-val {
   font-weight: 600;
   color: var(--dps-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  text-align: right;
+  flex: 1;
 }
 
 .sub-val.success {
@@ -737,7 +828,7 @@ onMounted(() => {
 .management-hub {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .domain-section {
@@ -748,7 +839,7 @@ onMounted(() => {
 
 .domain-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--dps-border);
   padding-bottom: 4px;
@@ -756,8 +847,27 @@ onMounted(() => {
 
 .domain-title-wrap {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+}
+
+.domain-bar {
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--dps-primary);
+}
+
+.accent-security .domain-bar {
+  background: #d97706;
+}
+
+.accent-devices .domain-bar {
+  background: #0284c7;
+}
+
+.accent-ops .domain-bar {
+  background: #16a34a;
 }
 
 .domain-title {
@@ -774,12 +884,12 @@ onMounted(() => {
 
 .module-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 10px;
 }
 
 .module-card {
-  padding: 14px;
+  padding: 12px;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
@@ -791,31 +901,32 @@ onMounted(() => {
     transform 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 2%);
 }
 
 .module-card:hover {
   transform: translateY(-2px);
   border-color: var(--dps-primary, #b8860b);
-  box-shadow: 0 4px 10px rgb(0 0 0 / 6%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 6%);
 }
 
 .module-card__top {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .module-icon-box {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
+  font-size: 18px;
   flex-shrink: 0;
 }
 
@@ -827,7 +938,7 @@ onMounted(() => {
 
 .module-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--dps-text);
   white-space: nowrap;
@@ -838,31 +949,40 @@ onMounted(() => {
 .module-subtitle {
   font-size: 10px;
   color: var(--dps-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .module-desc-text {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--dps-muted);
   flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .module-meta-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  min-height: 20px;
 }
 
 .meta-chip {
-  padding: 1px 6px;
+  padding: 1px 5px;
   font-size: 10px;
   font-family: var(--dps-font-mono, monospace);
   color: var(--dps-muted);
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: 4px;
+  white-space: nowrap;
 }
 
 .module-card__footer {
@@ -870,7 +990,7 @@ onMounted(() => {
   align-items: center;
   justify-content: flex-end;
   border-top: 1px dashed var(--dps-border);
-  padding-top: 6px;
+  padding-top: 5px;
 }
 
 .direct-link {
@@ -885,7 +1005,7 @@ onMounted(() => {
 
 /* 底部底座保障声明 */
 .system-guard-footer {
-  padding: 12px 16px;
+  padding: 10px 14px;
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: 6px;
@@ -895,16 +1015,16 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: var(--dps-text);
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .guard-text {
   margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 10.5px;
+  line-height: 1.45;
   color: var(--dps-muted);
 }
 
