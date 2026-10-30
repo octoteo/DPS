@@ -528,6 +528,22 @@ try {
         Communication = @{
             OpcUaCertificateStorePath = (Join-Path $DataRoot "pki")
         }
+        Recipes = @{
+            SiteConstraints = @{
+                GripperAndLabelRulesVersion = "vacuum-gripper/v1"
+                AllowedLabelFaces = @("Front", "Back", "Left", "Right")
+                MinimumBoxGapMm = 0
+                MinimumSupportRatio = 0.75
+                MaximumCenterOfMassOffsetMm = 500
+                PalletSpecification = @{
+                    Version = "pallet-1210/v1"
+                    UsableLengthMm = 1200
+                    UsableWidthMm = 1000
+                    MaximumHeightMm = 2000
+                    MaximumLoadKg = 1500
+                }
+            }
+        }
     }
     $prodConfig | ConvertTo-Json -Depth 5 | Set-Content -Path $prodConfigPath -Encoding UTF8
     Write-Host "  已配置生产环境安全基准策略: $prodConfigPath (ReleaseId: $effectiveReleaseId, 端口: $Port)"

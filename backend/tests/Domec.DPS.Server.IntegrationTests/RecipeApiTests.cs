@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Capabilities;
@@ -425,11 +425,11 @@ public sealed class RecipeApiTests
         Assert.Equal(0.75m, options.MinimumSupportRatio);
         Assert.Equal(500m, options.MaximumCenterOfMassOffsetMm);
         Assert.NotNull(options.PalletSpecification);
-        Assert.Equal("PALLET-STD-1412", options.PalletSpecification.Version);
-        Assert.Equal(1400m, options.PalletSpecification.UsableLengthMm);
-        Assert.Equal(1200m, options.PalletSpecification.UsableWidthMm);
-        Assert.Equal(2400m, options.PalletSpecification.MaximumHeightMm);
-        Assert.Equal(2500m, options.PalletSpecification.MaximumLoadKg);
+        Assert.Equal("pallet-1210/v1", options.PalletSpecification.Version);
+        Assert.Equal(1200m, options.PalletSpecification.UsableLengthMm);
+        Assert.Equal(1000m, options.PalletSpecification.UsableWidthMm);
+        Assert.Equal(2000m, options.PalletSpecification.MaximumHeightMm);
+        Assert.Equal(1500m, options.PalletSpecification.MaximumLoadKg);
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)
