@@ -156,11 +156,25 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         }
 
         var probeResult = await WaitForRuntimesReadyAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
-        if (probeResult.UnreadyDevices.Count > 0)
+
+        // 核心解耦准则：每台设备拥有独立 IP 与通信连接，互不影响。
+        // 单设备台账激活时的沙箱探测门禁，仅阻断本次候选目标设备自身及其共享物理连接（Shared ConnectionId）上的设备；
+        // 绝不得因无关外设暂时未接入或离线而连坐阻断当前正常设备的配置生效与上线。
+        var targetEntry = rebuild.Catalog.Devices.Values.FirstOrDefault(e => e.DeviceId.Value == identity.DeviceId);
+        var targetConnectionId = targetEntry?.ConnectionId;
+
+        var blockingUnready = probeResult.UnreadyDevices
+            .Where(devId => devId == identity.DeviceId ||
+                (targetConnectionId != null &&
+                 rebuild.Catalog.Devices.TryGetValue(new DeviceId(devId), out var devEntry) &&
+                 string.Equals(devEntry.ConnectionId, targetConnectionId, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        if (blockingUnready.Count > 0)
         {
             await StopRuntimesAsync(activation.Runtimes, cancellationToken).ConfigureAwait(false);
             await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
-            return CatalogReloadResult.Failed(identity, "CandidateRuntimeProbeTimeout", probeResult.UnreadyDevices);
+            return CatalogReloadResult.Failed(identity, "CandidateRuntimeProbeTimeout", blockingUnready);
         }
 
         var graph = ActiveRuntimeGraphSnapshot.Create(
