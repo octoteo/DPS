@@ -1,4 +1,4 @@
-export const zhCN = {
+﻿export const zhCN = {
   nav: {
     groupBusiness: '生产与业务',
     groupEngineering: '工程与维护',
@@ -58,6 +58,10 @@ export const zhCN = {
     exitFullscreen: '退出全屏',
     fullscreenHint: '进入浏览器全屏显示 (F11)',
     exitFullscreenHint: '退出浏览器全屏显示 (Esc)',
+    virtualKeyboard: '键盘',
+    keyboardClose: '收起',
+    keyboardHint: '点击呼出或切换触控虚拟键盘 (Alt+K)',
+    keyboardCloseHint: '收起当前虚拟键盘',
     lock: '锁屏',
     locking: '锁定中…',
     logout: '注销',

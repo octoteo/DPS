@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue'
+﻿import { computed, ref, shallowRef } from 'vue'
 import type { Router } from 'vue-router'
 import { getActivePinia } from 'pinia'
 import {
@@ -171,6 +171,22 @@ function attach(element: HTMLInputElement | HTMLTextAreaElement): void {
 
   visible.value = true
   avoidCollision(element)
+}
+
+/**
+ * 显式展开呼出虚拟键盘（可选关联指定目标输入框）。
+ */
+function open(element?: HTMLInputElement | HTMLTextAreaElement | null): void {
+  if (element) {
+    attach(element)
+  } else {
+    activeElement.value = null
+    currentValue.value = ''
+    fieldTitle.value = '屏幕触控键盘'
+    isPassword.value = false
+    defaultMode.value = 'letters'
+    visible.value = true
+  }
 }
 
 /**
@@ -418,6 +434,7 @@ export function useGlobalVirtualKeyboard() {
     isAutoEnabled: computed(() => isAutoEnabled.value),
     isAttached: computed(() => activeElement.value !== null),
     attach,
+    open,
     close,
     typeChar,
     backspace,

@@ -1,4 +1,4 @@
-export const enUS = {
+﻿export const enUS = {
   nav: {
     groupBusiness: 'Operations & Business',
     groupEngineering: 'Engineering & Maintenance',
@@ -58,6 +58,10 @@ export const enUS = {
     exitFullscreen: 'Exit Fullscreen',
     fullscreenHint: 'Enter browser fullscreen (F11)',
     exitFullscreenHint: 'Exit browser fullscreen (Esc)',
+    virtualKeyboard: 'Keyboard',
+    keyboardClose: 'Collapse',
+    keyboardHint: 'Toggle virtual keyboard (Alt+K)',
+    keyboardCloseHint: 'Collapse virtual keyboard',
     lock: 'Lock',
     locking: 'Locking…',
     logout: 'Logout',

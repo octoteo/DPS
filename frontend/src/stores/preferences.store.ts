@@ -1,4 +1,4 @@
-import { defineStore } from 'pinia'
+﻿import { defineStore } from 'pinia'
 import { i18n, LOCALE_STORAGE_KEY, readStoredLocale, type SupportedLocale } from '@/i18n'
 import { safeSetItem, readSafePreference, isStorageDegraded } from '@/utils/preference-storage'
 
@@ -35,22 +35,31 @@ export function resolveAutoVirtualKeyboard(): boolean {
     }
   }
 
-  // 本地开发调试环境默认静默关闭
+  // 1. 优先硬件与输入设备特征探测：具备任意触控指针或触控事件即激活
+  if (typeof window !== 'undefined') {
+    try {
+      const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      const hasTouchMedia =
+        typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(pointer: coarse)').matches ||
+          window.matchMedia('(any-pointer: coarse)').matches)
+      const hasTouchEvent = 'ontouchstart' in window
+
+      if (hasTouchPoints || hasTouchMedia || hasTouchEvent) {
+        return true
+      }
+    } catch {
+      // 静默降级
+    }
+  }
+
+  // 2. 本地纯开发调试环境默认静默关闭（避免遮挡普通桌面端排版调试）
   if (!import.meta.env.PROD) {
     return false
   }
 
-  // 生产构建环境下，检测真实客户端是否为触控设备（无物理鼠标、触屏优先）
-  if (typeof window === 'undefined') return false
-
-  try {
-    const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-    const isCoarsePointer =
-      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
-    return hasTouchPoints && isCoarsePointer
-  } catch {
-    return false
-  }
+  // 3. 生产发布环境（一体机工控终端）：默认兜底开启，防止现场无外接键盘时操作卡死
+  return true
 }
 
 export const usePreferencesStore = defineStore('preferences', {
