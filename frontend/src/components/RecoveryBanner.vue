@@ -286,11 +286,16 @@ const model = computed<BannerModel | null>(() => {
 .safety-status-root {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* 顶栏微型安全胶囊 */
 .titlebar-safety-pill {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   --pill-bg: var(--dps-warn-bg, #fef3c7);
   --pill-border: var(--dps-warn, #d97706);
   --pill-color: #92400e;

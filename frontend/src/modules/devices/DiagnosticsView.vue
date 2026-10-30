@@ -1261,9 +1261,10 @@ function formatProtocol(protocol: string | null | undefined): string {
 
 .diagnostics-layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 14px;
   align-items: start;
+  min-width: 0;
 }
 
 .device-nav {
@@ -1326,6 +1327,7 @@ function formatProtocol(protocol: string | null | undefined): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .device-overview-card {
@@ -1336,6 +1338,8 @@ function formatProtocol(protocol: string | null | undefined): string {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--dps-border);
   padding-bottom: 12px;
   margin-bottom: 14px;
@@ -1586,5 +1590,12 @@ function formatProtocol(protocol: string | null | undefined): string {
   gap: 10px;
   border-top: 1px solid var(--dps-border);
   background: var(--dps-surface-2);
+}
+
+@media (width <= 1400px) {
+  .diagnostics-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 10px;
+  }
 }
 </style>

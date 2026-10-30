@@ -2,9 +2,11 @@
   position: absolute;
   inset: 0;
   width: 100vw;
+  max-width: 100vw;
   height: 100vh;
   display: grid;
   grid-template-rows: 44px 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 980px;
   overflow: hidden;
   background: var(--dps-surface);
@@ -17,6 +19,10 @@
   align-items: center;
   gap: 12px;
   padding: 0 14px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   background: linear-gradient(var(--dps-surface), var(--dps-surface-2));
   border-bottom: 1px solid var(--dps-border);
   user-select: none;
@@ -26,6 +32,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex-shrink: 0;
   text-decoration: none;
   color: inherit;
 }
@@ -50,11 +57,21 @@
   background: var(--dps-surface);
   font: 10px var(--dps-font-mono);
 }
+.titlebar__safety-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
 .titlebar__controls {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 /* 工业胶囊切片选择器 (Segmented Pills) */
@@ -143,8 +160,12 @@ html[data-theme='dark'] .seg-pill button.active {
 
 .shell {
   min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: 206px 1fr;
+  grid-template-columns: 206px minmax(0, 1fr);
 }
 .sidebar {
   min-height: 0;
@@ -514,9 +535,31 @@ html[data-theme='dark'] .nav-item.router-link-active {
   display: inline;
 }
 
+/* 1366px ~ 1536px 工业笔记本与高分屏缩放下的平滑自适应防护 */
+@media (width <= 1536px) {
+  .short-text {
+    display: inline;
+  }
+  .full-text {
+    display: none;
+  }
+  .titlebar {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .titlebar__name {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .titlebar__controls {
+    gap: 6px;
+  }
+}
+
 @media (width <= 1400px) {
   .shell {
-    grid-template-columns: 170px 1fr;
+    grid-template-columns: 170px minmax(0, 1fr);
   }
   .titlebar__name {
     max-width: 220px;
@@ -528,15 +571,15 @@ html[data-theme='dark'] .nav-item.router-link-active {
   }
 }
 
-/* 1024px ~ 1365px 工控机/触控平板（含 1280 视口）防溢出与关键操作保护 */
-@media (width <= 1365px) {
+/* 1024px ~ 1366px 工控机/触控平板（含 1366 & 1280 视口）防溢出与关键操作保护 */
+@media (width <= 1366px) {
   .titlebar {
     padding: 0 8px;
     gap: 6px;
   }
   .titlebar__brand {
     gap: 6px;
-    flex-shrink: 1;
+    flex-shrink: 0;
     min-width: 0;
   }
   .titlebar__logo {
@@ -605,10 +648,11 @@ html[data-theme='dark'] .nav-item.router-link-active {
     gap: 3px;
   }
   .titlebar__name {
-    max-width: 140px;
+    max-width: 180px;
+    font-size: 11px;
   }
   .shell {
-    grid-template-columns: 138px 1fr;
+    grid-template-columns: 138px minmax(0, 1fr);
   }
   .nav-item {
     padding: 0 7px;
