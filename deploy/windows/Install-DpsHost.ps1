@@ -760,43 +760,51 @@ try {
         $shortcut.IconLocation = $iconLocation
         $shortcut.Save()
 
-        # 同时在公共桌面与当前操作员桌面创建规范快捷方式
-        $desktopDirs = @(
-            [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop),
-            [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
-        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) } | Select-Object -Unique
+                # 统一在公共桌面 (CommonDesktopDirectory) 创建规范快捷方式，面向整机所有工控操作员账户生效
+        $commonDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
+        $userDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+        
+        # 清理当前用户桌面中的重复快捷方式，彻底杜绝 Windows 桌面合并渲染产生双图标幽灵现象
+        if (-not [string]::IsNullOrWhiteSpace($userDesktop) -and (Test-Path $userDesktop)) {
+            foreach ($dupName in @("Domec DPS 触控屏.lnk", "退出触控全屏.lnk", "退出触控全屏.bat")) {
+                $dupPath = Join-Path $userDesktop $dupName
+                if (Test-Path $dupPath) {
+                    Remove-Item -Path $dupPath -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
 
         $exitScriptPath = Join-Path $currentInstallDir "deploy\windows\退出触控全屏.bat"
         if (-not (Test-Path $exitScriptPath)) {
             $exitScriptPath = Join-Path $scriptDir "退出触控全屏.bat"
         }
 
-        foreach ($dDir in $desktopDirs) {
-            # 1. 主触控屏快捷方式 (绑定 Domec 官方 Logo)
-            $desktopShortcutPath = Join-Path $dDir "Domec DPS 触控屏.lnk"
-            $desktopShortcut = $wshShell.CreateShortcut($desktopShortcutPath)
-            $desktopShortcut.TargetPath = $kioskExe
-            $desktopShortcut.Arguments = "--url http://127.0.0.1:$Port/"
-            $desktopShortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
-            $desktopShortcut.Description = "Domec DPS 工业一体机触控全屏"
-            $desktopShortcut.IconLocation = $iconLocation
-            $desktopShortcut.Save()
+        $dDir = if (-not [string]::IsNullOrWhiteSpace($commonDesktop) -and (Test-Path $commonDesktop)) { $commonDesktop } else { $userDesktop }
 
-            # 2. 退出全屏快捷方式 (绑定醒目的系统退出图标，杜绝裸批处理齿轮图标)
-            $exitLnkPath = Join-Path $dDir "退出触控全屏.lnk"
-            $exitLnk = $wshShell.CreateShortcut($exitLnkPath)
-            $exitLnk.TargetPath = $exitScriptPath
-            $exitLnk.WorkingDirectory = (Split-Path -Parent $exitScriptPath)
-            $exitLnk.Description = "退出 DPS 触控全屏体验并恢复桌面"
-            # 绑定 Windows 经典关停/退出红底图标 (shell32.dll, 27)
-            $exitLnk.IconLocation = "$env:SystemRoot\system32\shell32.dll,27"
-            $exitLnk.Save()
+        # 1. 主触控屏快捷方式 (绑定 Domec 官方 Logo)
+        $desktopShortcutPath = Join-Path $dDir "Domec DPS 触控屏.lnk"
+        $desktopShortcut = $wshShell.CreateShortcut($desktopShortcutPath)
+        $desktopShortcut.TargetPath = $kioskExe
+        $desktopShortcut.Arguments = "--url http://127.0.0.1:$Port/"
+        $desktopShortcut.WorkingDirectory = (Split-Path -Parent $kioskExe)
+        $desktopShortcut.Description = "Domec DPS 工业一体机触控全屏"
+        $desktopShortcut.IconLocation = $iconLocation
+        $desktopShortcut.Save()
 
-            # 清除桌面遗留的历史裸批处理文件（如存在）
-            $legacyBat = Join-Path $dDir "退出触控全屏.bat"
-            if (Test-Path $legacyBat) {
-                Remove-Item -Path $legacyBat -Force -ErrorAction SilentlyContinue
-            }
+        # 2. 退出全屏快捷方式 (绑定醒目的系统退出图标，杜绝裸批处理齿轮图标)
+        $exitLnkPath = Join-Path $dDir "退出触控全屏.lnk"
+        $exitLnk = $wshShell.CreateShortcut($exitLnkPath)
+        $exitLnk.TargetPath = $exitScriptPath
+        $exitLnk.WorkingDirectory = (Split-Path -Parent $exitScriptPath)
+        $exitLnk.Description = "退出 DPS 触控全屏体验并恢复桌面"
+        # 绑定 Windows 经典关停/退出红底图标 (shell32.dll, 27)
+        $exitLnk.IconLocation = "$env:SystemRoot\system32\shell32.dll,27"
+        $exitLnk.Save()
+
+        # 清除桌面遗留的历史裸批处理文件（如存在）
+        $legacyBat = Join-Path $dDir "退出触控全屏.bat"
+        if (Test-Path $legacyBat) {
+            Remove-Item -Path $legacyBat -Force -ErrorAction SilentlyContinue
         }
 
         Write-HostColor "  ✓ 已成功注册触控全屏与退出快捷方式（已绑定 Domec 官方 Logo 图标）" Green
