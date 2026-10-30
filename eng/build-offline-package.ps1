@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     DPS 工业一体机完整离线交付包构建脚本 (含已验证生产主数据与自签证书模板)。
@@ -79,6 +79,19 @@ Copy-Item -Path "$serverSrc\*" -Destination $serverDst -Recurse -Force
 $wwwrootDst = Join-Path $serverDst "wwwroot"
 New-Item -ItemType Directory -Path $wwwrootDst -Force | Out-Null
 Copy-Item -Path "$frontendDir\dist\*" -Destination $wwwrootDst -Recurse -Force
+
+# 写入版本元数据文件 (保证前后端与部署引擎版本同态感知)
+$metadata = [ordered]@{
+    productId = "Domec.DPS"
+    releaseId = $ReleaseId
+    contractVersion = "3.1.0-candidate"
+    artifactClass = "Development"
+    compatibleSourceReleaseIds = @("2.7.0-dev", "2.7.0-engineering-build")
+    builtAtUtc = [DateTime]::UtcNow.ToString("O")
+}
+$metadataJson = $metadata | ConvertTo-Json -Depth 4
+$metadataJson | Set-Content -Path (Join-Path $OutputDir "release-metadata.json") -Encoding UTF8
+$metadataJson | Set-Content -Path (Join-Path $serverDst "release-manifest.json") -Encoding UTF8
 
 # 5. 复制 Tools 自包含工具组件
 Write-Host "5. 复制 Tools 自包含工具套件..."
