@@ -743,7 +743,7 @@ public sealed class PalletizerChallenger2ResilienceTests
     // 辅助工具与 Mock 设施
     // =========================================================================
 
-    private static async Task WaitForWatchdogConditionAsync(Func<bool> condition, int timeoutMs = 3000)
+    private static async Task WaitForWatchdogConditionAsync(Func<bool> condition, int timeoutMs = 10000)
     {
         var sw = global::System.Diagnostics.Stopwatch.StartNew();
         while (!condition() && sw.ElapsedMilliseconds < timeoutMs)

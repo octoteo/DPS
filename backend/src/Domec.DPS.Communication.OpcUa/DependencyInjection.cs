@@ -1,12 +1,14 @@
+using Domec.DPS.Communication.OpcUa.Security;
 using Domec.DPS.Communication.Runtime;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Communication.OpcUa;
 
 /// <summary>
-/// OpcUaDriver DI 注册（文档 #42）：Driver 单例 + 证书目录选项。
+/// OpcUaDriver DI 注册（文档 #42）：Driver 单例 + 证书目录选项 + 用户身份凭据工厂。
 /// 用法：services.AddDpsCommunicationRuntime().AddDpsOpcUaDriver()。
 /// </summary>
 public static class DependencyInjection
@@ -22,6 +24,7 @@ public static class DependencyInjection
             .Validate(options => !string.IsNullOrWhiteSpace(options.ClientCertificateSubjectName),
                 "OpcUaDriverOptions.ClientCertificateSubjectName must not be empty.");
 
+        services.TryAddSingleton<IOpcUaUserIdentityFactory, DefaultOpcUaUserIdentityFactory>();
         services.AddSingleton<IProtocolDriver, OpcUaDriver>();
         return services;
     }

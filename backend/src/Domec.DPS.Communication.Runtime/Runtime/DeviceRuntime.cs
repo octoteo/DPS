@@ -964,7 +964,7 @@ internal sealed class DeviceRuntime : IDisposable
             }
         }
 
-        var change = new DeviceRuntimeStateChange(DeviceId, from, to, _timeProvider.GetUtcNow(), reason);
+        var change = new DeviceRuntimeStateChange(DeviceId, from, to, _timeProvider.GetUtcNow(), reason, Volatile.Read(ref _epoch));
         _stateChanges.Writer.TryWrite(change);
         CommunicationRuntimeLog.StateTransition(_logger, DeviceId.Value, from.ToString(), to.ToString(), reason);
         return true;

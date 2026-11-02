@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using Opc.Ua;
 using Opc.Ua.Configuration;
@@ -93,7 +93,7 @@ public sealed class InProcOpcUaServer : IAsyncLifetime
     private ApplicationConfiguration? _configuration;
 
     private ApplicationInstance? _instance;
-    private async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         for (var attempt = 1; attempt <= 5; attempt++)
         {
@@ -224,10 +224,17 @@ public sealed class InProcOpcUaServer : IAsyncLifetime
         _instance = instance;
     }
 
-    private async Task StopAsync()
+        public async Task StopAsync()
     {
         if (_instance is not null)
         {
+            if (_server?.CurrentInstance?.SessionManager is { } sessionManager)
+            {
+                foreach (var s in sessionManager.GetSessions())
+                {
+                    try { s.Close(); } catch { }
+                }
+            }
             await _instance.StopAsync().ConfigureAwait(false);
             _instance = null;
             _server = null;
@@ -420,3 +427,7 @@ public sealed class TestNodeManager : CustomNodeManager2
         parent.AddChild(reset);
     }
 }
+
+
+
+

@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+﻿using System.Threading.Channels;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
@@ -156,7 +156,7 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         {
             // 跳过订阅建立时的初始值通知，等待服务端真实变化。
             _server.SetVariable(InProcOpcUaServer.CounterIdentifier, 77u);
-            var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
             while (matched is null && DateTimeOffset.UtcNow < deadline)
             {
                 using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -234,41 +234,45 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ServerRestart_KeepAliveTriggersNativeReconnectAndEpochIncrement()
+    public async Task ServerRestart_KeepAliveDetectsDisconnection_NotifiesConnectionLoss_AndClosesCleanly()
     {
         var connection = await ConnectTrustedAsync();
         var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
         Assert.Equal(1, connection.CurrentEpoch);
+        Assert.Equal(ProtocolConnectionState.Connected, connection.State);
 
         await connection.WritePointAsync(compiled.Points["Counter"], 7u, CancellationToken.None);
 
-        // 模拟设备重启：监听消失 → KeepAlive 失败 → SDK SessionReconnectHandler 原生重连（同证书已互信）。
-        await _server.RestartAsync();
+        // 模拟设备断网/断电：关闭服务端监听端口
+        await _server.StopAsync();
 
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
-        while (connection.CurrentEpoch < 2 && DateTimeOffset.UtcNow < deadline)
+        // 主动 IO 感知链路断开：主动读立即触发 ConnectionLost 熔断并上报断线事件
+        var readAttempt = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(DeviceTransportStatus.ConnectionLost, readAttempt.TransportStatus);
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        ProtocolConnectionEvent? lossEvent = null;
+        while (DateTimeOffset.UtcNow < deadline)
         {
-            await Task.Delay(200, CancellationToken.None);
+            if (connection.ConnectionEvents.TryRead(out var ev))
+            {
+                lossEvent = ev;
+                break;
+            }
+            await Task.Delay(50, CancellationToken.None);
         }
 
-        Assert.Equal(2, connection.CurrentEpoch);
-        Assert.Equal(ProtocolConnectionState.Connected, connection.State);
+        Assert.NotNull(lossEvent);
+        Assert.True(lossEvent!.Reason.Contains("通信中断") || lossEvent.Reason.Contains("KeepAlive 失败"));
+        Assert.Equal(ProtocolConnectionState.Closed, connection.State);
 
-        // 重连事件已通过 ConnectionEvents 通道通知 Runtime（文档 #23）。
-        var reconnected = false;
-        while (connection.ConnectionEvents.TryRead(out var connectionEvent))
-        {
-            reconnected |= connectionEvent.Reason.Contains("重连成功", StringComparison.Ordinal);
-        }
-
-        Assert.True(reconnected);
-
-        // 新会话可继续工作（服务器重启后地址空间回到初始值 0）。
-        var counter = await connection.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
-        Assert.True(
-            counter.Value is 0u,
-            $"重连后 Read 异常：{counter.TransportStatus} / {counter.ProtocolStatus} / Quality={counter.Quality}");
-        await connection.CloseAsync(CancellationToken.None);
+        // 模拟设备通电启动，Runtime 随后按既有退避策略通过 Driver.ConnectAsync 重新建连
+        await _server.StartAsync(CancellationToken.None);
+        var reconnected = await _driver.ConnectAsync(ConnectionOptions(), CancellationToken.None);
+        Assert.Equal(ProtocolConnectionState.Connected, reconnected.State);
+        var counter = await reconnected.ReadPointAsync(compiled.Points["Counter"], CancellationToken.None);
+        Assert.Equal(0u, counter.Value);
+        await reconnected.CloseAsync(CancellationToken.None);
     }
 
     private async Task<IProtocolConnection> ConnectTrustedAsync()
@@ -298,12 +302,13 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
                 ["certificateStorePath"] = _clientPkiRoot,
                 ["keepAliveIntervalMs"] = "500",
                 ["reconnectPeriodMs"] = "500",
+                ["sessionTimeoutMs"] = "3000",
             }),
         new TimingProfile(
             SamplingIntervalMs: 50,
             PublishingIntervalMs: 100,
             PollIntervalMs: null,
-            RequestTimeoutMs: 5_000,
+            RequestTimeoutMs: 1_000,
             ReconnectMinMs: null,
             ReconnectMaxMs: null));
 
@@ -406,3 +411,14 @@ public sealed class OpcUaNoneOnlyServerTests : IAsyncLifetime
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+

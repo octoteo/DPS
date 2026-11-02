@@ -1,7 +1,8 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.OpcUa.Security;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,12 +23,17 @@ public sealed class OpcUaDriver : IProtocolDriver
     private readonly OpcUaDriverOptions _options;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OpcUaDriver> _logger;
+    private readonly IOpcUaUserIdentityFactory _userIdentityFactory;
     private readonly ConcurrentDictionary<string, Task<ApplicationConfiguration>> _configurationCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="options">驱动选项（证书目录等）。</param>
     /// <param name="loggerFactory">日志工厂（连接实例复用同一日志管线）。</param>
-    public OpcUaDriver(IOptions<OpcUaDriverOptions> options, ILoggerFactory loggerFactory)
+    public OpcUaDriver(
+        IOptions<OpcUaDriverOptions> options,
+        ILoggerFactory loggerFactory,
+        IOpcUaUserIdentityFactory? userIdentityFactory = null)
     {
+        _userIdentityFactory = userIdentityFactory ?? new DefaultOpcUaUserIdentityFactory();
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(loggerFactory);
 
@@ -116,7 +122,8 @@ public sealed class OpcUaDriver : IProtocolDriver
             options.DeviceId,
             configuration,
             settings,
-            _loggerFactory.CreateLogger<OpcUaConnection>());
+            _loggerFactory.CreateLogger<OpcUaConnection>(),
+            _userIdentityFactory);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         return connection;
     }
@@ -392,3 +399,4 @@ public sealed class OpcUaDriver : IProtocolDriver
         }
     }
 }
+

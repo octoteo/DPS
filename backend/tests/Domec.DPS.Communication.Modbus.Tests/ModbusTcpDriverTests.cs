@@ -1,4 +1,4 @@
-﻿using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Modbus.Tests.Fakes;
@@ -253,6 +253,7 @@ public sealed class ModbusTcpDriverTests
         var occupied = await TestModbusSlaveServer.StartAsync();
         var port = occupied.Port;
         await occupied.DisposeAsync();
+        await Task.Delay(50);
 
         var exception = await Assert.ThrowsAsync<DeviceIoException>(
             () => TestKit.CreateDriver()

@@ -1,7 +1,8 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.OpcUa.Security;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Domain.Devices;
 using Microsoft.Extensions.Logging;
@@ -12,9 +13,10 @@ namespace Domec.DPS.Communication.OpcUa;
 
 /// <summary>
 /// OPC UA 协议连接（文档 #24）：一设备一长连接 Session。
-/// - KeepAlive 监测 + SDK 原生 SessionReconnectHandler 重连；重连成功 → Epoch 递增 + ConnectionEvents 通知；
+/// - KeepAlive 周期保活探测；链路异常时主动收敛会话并触发 ConnectionEvents，由 Runtime 统一主控指数退避重连；
 /// - Read/Write/Method 走 SDK Service；StatusCode 按统一模型映射（文档 #28/#29）；
 /// - Observe 用原生 Subscription + MonitoredItem（文档 #12）；
+/// - 身份凭据通过 <see cref="IOpcUaUserIdentityFactory"/> 灵活装配，当前支持现场正式基线 Anonymous，为未来扩展预留插槽；
 /// - 未知对端证书一律拒绝，不自动信任（文档 #46）。
 /// </summary>
 internal sealed class OpcUaConnection : IProtocolConnection
@@ -23,6 +25,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
     private readonly ApplicationConfiguration _configuration;
     private readonly OpcUaConnectionSettings _settings;
     private readonly ILogger<OpcUaConnection> _logger;
+    private readonly IOpcUaUserIdentityFactory _userIdentityFactory;
     private readonly Channel<ProtocolConnectionEvent> _events = Channel.CreateUnbounded<ProtocolConnectionEvent>(
         new UnboundedChannelOptions { SingleReader = true });
 
@@ -30,19 +33,20 @@ internal sealed class OpcUaConnection : IProtocolConnection
     private readonly ConcurrentDictionary<NodeId, NodeId> _methodParents = new();
     private volatile ProtocolConnectionState _state;
     private ISession? _session;
-    private SessionReconnectHandler? _reconnectHandler;
     private long _epoch;
 
     public OpcUaConnection(
         DeviceId deviceId,
         ApplicationConfiguration configuration,
         OpcUaConnectionSettings settings,
-        ILogger<OpcUaConnection> logger)
+        ILogger<OpcUaConnection> logger,
+        IOpcUaUserIdentityFactory? userIdentityFactory = null)
     {
         _deviceId = deviceId;
         _configuration = configuration;
         _settings = settings;
         _logger = logger;
+        _userIdentityFactory = userIdentityFactory ?? new DefaultOpcUaUserIdentityFactory();
     }
 
     /// <summary>已选端点的安全策略（集成测试断言“拒绝 None、选择 Basic256Sha256”用）。</summary>
@@ -55,7 +59,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
     public ChannelReader<ProtocolConnectionEvent> ConnectionEvents => _events.Reader;
 
     /// <summary>
-    /// 建立会话：端点发现 → 安全基线过滤（SignAndEncrypt 且 ≥ Basic256Sha256）→ 会话创建。
+    /// 建立会话：端点发现 → 安全基线过滤 → 会话创建（结合用户身份工厂组装凭据）。
     /// 失败分类：配置/证书/超时/连接（文档 #52）。
     /// </summary>
     public async Task OpenAsync(CancellationToken cancellationToken)
@@ -90,6 +94,9 @@ internal sealed class OpcUaConnection : IProtocolConnection
                 UpdateBeforeConnect = false,
             };
 
+            // 用户身份解耦组装（支持现场 Anonymous 及预留的 UserNamePassword）
+            var userIdentity = _userIdentityFactory.CreateIdentity(_settings.Authentication, selected);
+
             // TODO_SITE_CONFIRMATION：checkDomain=false 允许 IP/主机名与证书 CN 不一致的现场网络，
             // 严格域名校验策略待现场签署（文档 #46 固定允许 Endpoint）。
             var session = await new DefaultSessionFactory(telemetry: null!).CreateAsync(
@@ -99,7 +106,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
                 checkDomain: false,
                 sessionName: $"{_configuration.ApplicationName}:{_deviceId}",
                 sessionTimeout: (uint)_settings.SessionTimeoutMs,
-                identity: new UserIdentity(),
+                identity: userIdentity,
                 preferredLocales: null,
                 cancellationToken).ConfigureAwait(false);
 
@@ -344,7 +351,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
             }
             catch (Exception exception) when (exception is ServiceResultException or InvalidOperationException)
             {
-                // 会话已由重连/关闭路径接管时订阅可能已失效，忽略移除失败。
+                // 会话已由关闭路径接管时订阅可能已失效，忽略移除失败。
             }
 
             notifications.Writer.TryComplete();
@@ -354,23 +361,49 @@ internal sealed class OpcUaConnection : IProtocolConnection
 
     public async ValueTask CloseAsync(CancellationToken cancellationToken)
     {
-        var session = _session;
-        MarkClosed("主动关闭");
-        if (session is not null)
+        ISession? sessionToClose = null;
+        lock (_gate)
+        {
+            if (_state == ProtocolConnectionState.Closed)
+            {
+                return;
+            }
+
+            _state = ProtocolConnectionState.Closed;
+            sessionToClose = _session;
+            _session = null;
+        }
+
+        _events.Writer.TryWrite(new ProtocolConnectionEvent(DateTimeOffset.UtcNow, "主动关闭"));
+        _events.Writer.TryComplete();
+
+        if (sessionToClose is not null)
         {
             try
             {
-                foreach (var subscription in session.Subscriptions.ToArray())
+                sessionToClose.KeepAlive -= OnKeepAlive;
+                foreach (var subscription in sessionToClose.Subscriptions.ToArray())
                 {
-                    await session.RemoveSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await sessionToClose.RemoveSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // 忽略单个订阅清理异常
+                    }
                 }
 
-                await session.CloseAsync(_settings.RequestTimeoutMs, closeChannel: true, cancellationToken)
+                await sessionToClose.CloseAsync(_settings.RequestTimeoutMs, closeChannel: true, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception)
             {
                 OpcUaLog.CloseFailed(_logger, _deviceId.ToString(), exception);
+            }
+            finally
+            {
+                sessionToClose.Dispose();
             }
         }
     }
@@ -380,84 +413,22 @@ internal sealed class OpcUaConnection : IProtocolConnection
         await CloseAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
-    /// <summary>KeepAlive 失败 → 通知 Runtime 连接丢失 + 委托 SDK 原生重连（SessionReconnectHandler，文档 #23/#24）。</summary>
+    /// <summary>
+    /// KeepAlive 失败 → 通知 Runtime 连接丢失。
+    /// 遵循 Single Writer / Single Controller 架构准则：OPC UA 驱动层不创建多余的 SessionReconnectHandler，
+    /// 避免与上层 DeviceRuntime / ConnectionRuntime 的重连退避状态机产生竞争或 Session 悬空泄漏。
+    /// </summary>
     private void OnKeepAlive(ISession session, KeepAliveEventArgs eventArgs)
     {
         if (!ReferenceEquals(session, _session) || !ServiceResult.IsBad(eventArgs.Status))
         {
             return;
         }
-
         eventArgs.CancelKeepAlive = true;
-        var handler = new SessionReconnectHandler(
-            telemetry: null!, reconnectAbort: true, maxReconnectPeriod: 60_000);
-        lock (_gate)
-        {
-            if (_state != ProtocolConnectionState.Connected || _reconnectHandler is not null)
-            {
-                handler.Dispose();
-                return;
-            }
-
-            _reconnectHandler = handler;
-        }
-
         OpcUaLog.KeepAliveFailed(
             _logger, _deviceId.ToString(), eventArgs.Status?.ToString() ?? "Unknown");
-        _events.Writer.TryWrite(new ProtocolConnectionEvent(
-            DateTimeOffset.UtcNow,
-            $"KeepAlive 失败：{eventArgs.Status}"));
-        handler.BeginReconnect(session, _settings.ReconnectPeriodMs, OnReconnectComplete);
-    }
 
-    private void OnReconnectComplete(object? sender, EventArgs eventArgs)
-    {
-        // 仅接受当前 handler 的回调，丢弃旧对象的迟到通知。
-        if (!ReferenceEquals(sender, _reconnectHandler))
-        {
-            return;
-        }
-
-        ISession? reconnectedSession = null;
-        lock (_gate)
-        {
-            if (_reconnectHandler is not { } handler)
-            {
-                return;
-            }
-
-            // SDK 重建会话可能产出新 Session 实例：接管 handler.Session 并重挂 KeepAlive。
-            reconnectedSession = handler.Session;
-            handler.Dispose();
-            _reconnectHandler = null;
-        }
-
-        if (_state == ProtocolConnectionState.Closed || reconnectedSession is null)
-        {
-            return;
-        }
-
-        lock (_gate)
-        {
-            if (!ReferenceEquals(reconnectedSession, _session))
-            {
-                if (_session is not null)
-                {
-                    _session.KeepAlive -= OnKeepAlive;
-                }
-
-                reconnectedSession.KeepAliveInterval = _settings.KeepAliveIntervalMs;
-                reconnectedSession.KeepAlive += OnKeepAlive;
-                _session = reconnectedSession;
-            }
-        }
-
-        // SDK 原生重连完成（会话/订阅已由 handler 恢复）：Epoch 递增并通知 Runtime（文档 #23）。
-        var epoch = Interlocked.Increment(ref _epoch);
-        OpcUaLog.Reconnected(_logger, _deviceId.ToString(), epoch);
-        _events.Writer.TryWrite(new ProtocolConnectionEvent(
-            DateTimeOffset.UtcNow,
-            $"SDK 原生重连成功（epoch {epoch}）"));
+        MarkClosed($"KeepAlive 失败：{eventArgs.Status}");
     }
 
     private async Task<EndpointDescriptionCollection> DiscoverEndpointsAsync(CancellationToken cancellationToken)
@@ -502,8 +473,6 @@ internal sealed class OpcUaConnection : IProtocolConnection
         object? request,
         CancellationToken cancellationToken)
     {
-        // OPC UA 要求以 Method 所属 Object 为调用上下文；绑定仅含 Method NodeId，
-        // 首次调用时反查父对象并缓存（TODO_SITE_CONFIRMATION：父对象显式绑定待现场签署后可省去反查）。
         var objectId = await ResolveMethodParentAsync(tag.MethodNodeId!, cancellationToken).ConfigureAwait(false);
         var callRequest = new CallMethodRequest
         {
@@ -539,7 +508,6 @@ internal sealed class OpcUaConnection : IProtocolConnection
         }
     }
 
-    /// <summary>无原生 Method 的降级路径（文档 #12：Invoke 映射为 Write）；TODO_SITE_CONFIRMATION：写序列语义待现场签署。</summary>
     private async Task<ProtocolOperationResult> InvokeWriteStrategyAsync(
         OpcUaOperationTag tag,
         object? request,
@@ -586,7 +554,6 @@ internal sealed class OpcUaConnection : IProtocolConnection
         }
     }
 
-    /// <summary>反查 Method 的父对象（Inverse HasComponent，取首个目标）并缓存；失败回退 ObjectsFolder。</summary>
     private async Task<NodeId> ResolveMethodParentAsync(NodeId methodId, CancellationToken cancellationToken)
     {
         if (_methodParents.TryGetValue(methodId, out var cached))
@@ -679,7 +646,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
         return false;
     }
 
-    private static ProtocolOperationResult MapServiceFailure(ServiceResultException exception)
+    private ProtocolOperationResult MapServiceFailure(ServiceResultException exception)
     {
         var status = DeviceTransportStatus.ProtocolRejected;
         var code = exception.StatusCode;
@@ -699,6 +666,10 @@ internal sealed class OpcUaConnection : IProtocolConnection
         }
 
         var protocolStatus = OpcUaValueConverter.ToProtocolStatus(new StatusCode(code));
+        if (status == DeviceTransportStatus.ConnectionLost)
+        {
+            MarkClosed($"主动通信中断：{protocolStatus}");
+        }
         return new ProtocolOperationResult(
             status,
             ProtocolStatus: protocolStatus,
@@ -745,6 +716,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
 
     private void MarkClosed(string reason)
     {
+        ISession? sessionToClose = null;
         lock (_gate)
         {
             if (_state == ProtocolConnectionState.Closed)
@@ -753,8 +725,26 @@ internal sealed class OpcUaConnection : IProtocolConnection
             }
 
             _state = ProtocolConnectionState.Closed;
-            _reconnectHandler?.Dispose();
-            _reconnectHandler = null;
+            sessionToClose = _session;
+            _session = null;
+        }
+
+        if (sessionToClose is not null)
+        {
+            try
+            {
+                sessionToClose.KeepAlive -= OnKeepAlive;
+            }
+            catch { }
+
+            try
+            {
+                sessionToClose.Dispose();
+            }
+            catch (Exception exception)
+            {
+                OpcUaLog.CloseFailed(_logger, _deviceId.ToString(), exception);
+            }
         }
 
         _events.Writer.TryWrite(new ProtocolConnectionEvent(DateTimeOffset.UtcNow, reason));
@@ -773,3 +763,11 @@ internal sealed class OpcUaConnection : IProtocolConnection
             $"点位 {binding.PointKey} 的绑定未由 OpcUaDriver 编译（Tag 类型 {binding.Tag?.GetType().Name ?? "null"}）");
     }
 }
+
+
+
+
+
+
+
+

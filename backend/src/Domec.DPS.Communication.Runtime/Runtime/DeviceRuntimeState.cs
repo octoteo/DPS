@@ -45,4 +45,5 @@ public sealed record DeviceRuntimeStateChange(
     DeviceRuntimeState From,
     DeviceRuntimeState To,
     DateTimeOffset Timestamp,
-    string? Reason);
+    string? Reason,
+    long Epoch = 0);

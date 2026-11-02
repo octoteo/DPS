@@ -448,7 +448,7 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
             candidate.Connections);
         _activationOrder = candidate.Runtimes;
         _activeConnections = candidate.Connections.Values.ToArray();
-        _activeConsumers = candidate.Runtimes.Select(ConsumeChangesAsync).ToArray();
+        _activeConsumers = candidate.Runtimes.Select(ConsumeRuntimeAsync).ToArray();
     }
 
     private async Task<RuntimeCandidate?> PrepareActiveCandidateAsync(CancellationToken stoppingToken)
@@ -667,6 +667,33 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
         }
 
         return new RuntimeProbeResult(waits.Length - unready.Count, unready);
+    }
+
+    private async Task ConsumeRuntimeAsync(DeviceRuntime runtime)
+    {
+        var changesTask = ConsumeChangesAsync(runtime);
+        var stateChangesTask = ConsumeStateChangesAsync(runtime);
+        await Task.WhenAll(changesTask, stateChangesTask).ConfigureAwait(false);
+    }
+
+    private async Task ConsumeStateChangesAsync(DeviceRuntime runtime)
+    {
+        try
+        {
+            await foreach (var stateChange in runtime.StateChanges.ReadAllAsync())
+            {
+                // 当设备脱离正常可信运行态（Ready/Degraded），进入断线重连或故障时，
+                // 立即通知 DeviceStateStore 将所有点位标记为失鲜（Stale），杜绝操作员界面与上层脏读。
+                if (stateChange.To is DeviceRuntimeState.Reconnecting or DeviceRuntimeState.Faulted)
+                {
+                    _store.MarkDeviceStale(runtime.DeviceId, stateChange.Timestamp, stateChange.Reason, stateChange.Epoch);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 停机路径。
+        }
     }
 
     private async Task ConsumeChangesAsync(DeviceRuntime runtime)

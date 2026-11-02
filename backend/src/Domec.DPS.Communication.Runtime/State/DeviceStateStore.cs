@@ -20,7 +20,8 @@ public sealed record DeviceStateEntry(
     DateTimeOffset ReceivedAt,
     long ConnectionEpoch,
     long Version,
-    string? ProtocolStatus);
+    string? ProtocolStatus,
+    string? ProfileId = null);
 
 /// <summary>单设备状态快照。</summary>
 public sealed record DeviceSnapshot(
@@ -103,7 +104,8 @@ public sealed class DeviceStateStore
                 change.ReceivedAt,
                 change.ConnectionEpoch,
                 change.Version,
-                null);
+                null,
+                change.Point.ProfileId);
             state.Points[change.Point.Key] = entry;
         }
 
@@ -158,6 +160,58 @@ public sealed class DeviceStateStore
             .ToArray();
 
     /// <summary>清除设备全部状态（catalog 重建时由 Host 调用，避免跨 Runtime 的 Epoch/Version 基线冲突）。</summary>
+        /// <summary>
+    /// 当设备断线（进入 Reconnecting/Faulted/Stopping/Stopped）时，原子将该设备所有点位标记为失鲜（Stale），
+    /// 并向所有订阅者广播失鲜变更，杜绝操作员界面与业务层产生脏读（数据可信度防线）。
+    /// </summary>
+    public void MarkDeviceStale(DeviceId device, DateTimeOffset staleAt, string? reason = null, long? epoch = null)
+    {
+        if (!_devices.TryGetValue(device, out var state))
+        {
+            return;
+        }
+
+        List<DeviceChange> staleChanges = [];
+        lock (state.Gate)
+        {
+            if (epoch.HasValue && epoch.Value < state.Epoch)
+            {
+                return;
+            }
+
+            foreach (var (key, entry) in state.Points)
+            {
+                if (entry.Freshness != DeviceFreshness.Stale)
+                {
+                    state.LastVersion++;
+                    var staleEntry = entry with
+                    {
+                        Freshness = DeviceFreshness.Stale,
+                        ReceivedAt = staleAt,
+                        Version = state.LastVersion,
+                    };
+                    state.Points[key] = staleEntry;
+
+                    staleChanges.Add(new DeviceChange(
+                        device,
+                        new DevicePointKey(entry.ProfileId ?? "Unknown", key),
+                        entry.Value,
+                        DeviceQuality.Bad,
+                        DeviceFreshness.Stale,
+                        entry.SourceTimestamp,
+                        staleAt,
+                        entry.ConnectionEpoch,
+                        state.LastVersion));
+                }
+            }
+        }
+
+        foreach (var change in staleChanges)
+        {
+            Dispatch(change);
+        }
+    }
+
     public void ResetDevice(DeviceId device) =>
         _devices.TryRemove(device, out _);
 
@@ -242,3 +296,5 @@ public sealed class DeviceSubscription : IDisposable
         _store.Remove(this);
     }
 }
+
+

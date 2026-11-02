@@ -114,4 +114,52 @@ public sealed class DeviceStateStoreTests
         Assert.False(speedSubscription.Reader.TryRead(out _), "非订阅点位不得投递");
         Assert.False(otherDeviceSubscription.Reader.TryRead(out _), "其他设备的通知不得投递");
     }
+
+    [Fact]
+    public async Task MarkDeviceStale_MarksExistingPointsAsStaleAndPublishesChange()
+    {
+        using var subscription = _store.Subscribe(Device, ["Speed"]);
+
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 12.5, pointKey: "Speed"));
+
+        // 验证初态为 Fresh
+        var initial = _store.GetEntry(Device, "Speed");
+        Assert.NotNull(initial);
+        Assert.Equal(DeviceFreshness.Fresh, initial!.Freshness);
+        Assert.Equal(12.5, initial.Value);
+        Assert.Equal(ConveyorProfile.ProfileId.ToString(), initial.ProfileId);
+
+        // 模拟断线发生时毫秒级失鲜标记
+        var staleTime = DateTimeOffset.UtcNow;
+        _store.MarkDeviceStale(Device, staleTime, "测试断线失鲜");
+
+        // 验证内存快照已被更新为 Stale
+        var stale = _store.GetEntry(Device, "Speed");
+        Assert.NotNull(stale);
+        Assert.Equal(DeviceFreshness.Stale, stale!.Freshness);
+        Assert.Equal(staleTime, stale.ReceivedAt);
+        Assert.Equal(2, stale.Version); // Version 单调递增
+        Assert.Equal(12.5, stale.Value); // 保留最后值
+
+        // 验证订阅者收到失鲜通知
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var initialChange = await subscription.Reader.ReadAsync(cts.Token);
+        Assert.Equal(DeviceFreshness.Fresh, initialChange.Freshness);
+
+        var staleChange = await subscription.Reader.ReadAsync(cts.Token);
+        Assert.Equal(DeviceFreshness.Stale, staleChange.Freshness);
+        Assert.Equal(DeviceQuality.Bad, staleChange.Quality);
+        Assert.Equal(ConveyorProfile.ProfileId.ToString(), staleChange.Point.ProfileId);
+        Assert.Equal("Speed", staleChange.Point.Key);
+        Assert.Equal(2, staleChange.Version);
+    }
+
+    [Fact]
+    public void MarkDeviceStale_UnknownDevice_DoesNotThrow()
+    {
+        var unknownDevice = new DeviceId("UNKNOWN-PLC");
+        _store.MarkDeviceStale(unknownDevice, DateTimeOffset.UtcNow, "断线");
+        var snapshot = _store.GetSnapshot(unknownDevice);
+        Assert.Empty(snapshot.Points);
+    }
 }

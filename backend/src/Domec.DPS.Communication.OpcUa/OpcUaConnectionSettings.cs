@@ -1,6 +1,7 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.OpcUa.Security;
 using Domec.DPS.Communication.Runtime.Protocols;
 using Opc.Ua;
 
@@ -8,8 +9,7 @@ namespace Domec.DPS.Communication.OpcUa;
 
 /// <summary>
 /// 连接设置：ConnectionProfile（Host/Port/ExtraOptions）+ TimingProfile + DriverOptions → 协议参数一次性解析。
-/// TODO_SITE_CONFIRMATION（文档 #40/#46）：ExtraOptions 键名（endpointUrl/certificateStorePath/securityPolicyUri/
-/// keepAliveIntervalMs/reconnectPeriodMs）为开发期约定，最终键名与默认值待现场签署确认。
+/// 实现端点网络参数、消息安全模式与用户身份凭据（三位一体）的高扩展解耦配置。
 /// </summary>
 public sealed record OpcUaConnectionSettings(
     string EndpointUrl,
@@ -21,14 +21,18 @@ public sealed record OpcUaConnectionSettings(
     int PublishingIntervalMs,
     int SamplingIntervalMs,
     int KeepAliveIntervalMs,
-    int ReconnectPeriodMs)
+    int ReconnectPeriodMs,
+    OpcUaAuthenticationProfile? Authentication = null)
 {
+    /// <summary>用户身份凭据配置（默认 Anonymous）。</summary>
+    public OpcUaAuthenticationProfile Authentication { get; init; } = Authentication ?? OpcUaAuthenticationProfile.Anonymous;
+
     /// <summary>默认订阅发布间隔（文档 #12：OPC UA Observe 用原生 Subscription）。</summary>
     public const int DefaultPublishingIntervalMs = 500;
 
     /// <summary>
     /// 安全基线（文档 #46：校验 SecurityPolicy）：
-    /// 只接受 SignAndEncrypt 且安全强度 ≥ Basic256Sha256 的策略；None 一律拒绝。
+    /// 只接受 SignAndEncrypt 且安全强度 ≥ Basic256Sha256 的策略；None 一律拒绝（除非显式签署偏离许可）。
     /// </summary>
     public static readonly IReadOnlyList<string> AllowedSecurityPolicyUris =
     [
@@ -38,7 +42,7 @@ public sealed record OpcUaConnectionSettings(
     ];
 
     /// <summary>
-    /// 从连接配置解析设置；非法配置（如显式 None policy、缺失 endpoint 且 Host 为空）抛
+    /// 从连接配置解析设置；非法配置（如显式 None policy 但未获授权、缺失 endpoint 且 Host 为空）抛
     /// <see cref="DeviceIoException"/>（ConfigurationError）。
     /// </summary>
     public static OpcUaConnectionSettings Parse(
@@ -60,6 +64,7 @@ public sealed record OpcUaConnectionSettings(
         }
 
         var securityPolicyUri = ResolveSecurityPolicy(options.DeviceId, extra);
+        var authentication = ResolveAuthenticationProfile(options.DeviceId, extra);
 
         var requestTimeoutMs = options.Timing.RequestTimeoutMs ?? 15_000;
         if (requestTimeoutMs < 100)
@@ -83,11 +88,12 @@ public sealed record OpcUaConnectionSettings(
             driverOptions.CertificateStoreType,
             securityPolicyUri,
             requestTimeoutMs,
-            SessionTimeoutMs: Math.Max(requestTimeoutMs * 4, 60_000),
+            SessionTimeoutMs: Math.Max(ResolveInt(extra, "sessionTimeoutMs") ?? Math.Max(requestTimeoutMs * 4, 10_000), 1_000),
             PublishingIntervalMs: publishingIntervalMs,
             SamplingIntervalMs: options.Timing.SamplingIntervalMs ?? publishingIntervalMs,
             KeepAliveIntervalMs: Math.Max(ResolveInt(extra, "keepAliveIntervalMs") ?? 2_000, 100),
-            ReconnectPeriodMs: Math.Max(ResolveInt(extra, "reconnectPeriodMs") ?? 1_000, 100));
+            ReconnectPeriodMs: Math.Max(ResolveInt(extra, "reconnectPeriodMs") ?? 1_000, 100),
+            Authentication: authentication);
     }
 
     private static string ResolveEndpointUrl(
@@ -146,6 +152,37 @@ public sealed record OpcUaConnectionSettings(
         return configured;
     }
 
+    /// <summary>解析认证模式（默认为现场正式支持的 Anonymous）。</summary>
+    private static OpcUaAuthenticationProfile ResolveAuthenticationProfile(
+        DeviceId deviceId,
+        IReadOnlyDictionary<string, string?> extra)
+    {
+        var authRaw = ResolveString(extra, "authentication") ?? ResolveString(extra, "authType") ?? "Anonymous";
+        if (string.Equals(authRaw, "Anonymous", StringComparison.OrdinalIgnoreCase))
+        {
+            return OpcUaAuthenticationProfile.Anonymous;
+        }
+
+        if (string.Equals(authRaw, "UserNamePassword", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(authRaw, "UserName", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(authRaw, "Password", StringComparison.OrdinalIgnoreCase))
+        {
+            var user = ResolveString(extra, "userName") ?? ResolveString(extra, "username");
+            var pass = ResolveString(extra, "password");
+            return new OpcUaAuthenticationProfile(OpcUaAuthenticationType.UserNamePassword, user, pass);
+        }
+
+        if (string.Equals(authRaw, "Certificate", StringComparison.OrdinalIgnoreCase))
+        {
+            var certPath = ResolveString(extra, "userCertificatePath");
+            return new OpcUaAuthenticationProfile(OpcUaAuthenticationType.Certificate, UserCertificatePath: certPath);
+        }
+
+        throw new DeviceIoException(
+            DeviceIoFaultKind.ConfigurationError,
+            $"设备 {deviceId} 配置了未知的 OPC UA 认证类型 '{authRaw}'（支持 Anonymous、UserNamePassword、Certificate）");
+    }
+
     private static string? ResolveString(IReadOnlyDictionary<string, string?> extra, string key) =>
         extra.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
 
@@ -154,3 +191,4 @@ public sealed record OpcUaConnectionSettings(
             ? parsed
             : null;
 }
+
