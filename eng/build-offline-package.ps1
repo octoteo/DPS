@@ -116,6 +116,7 @@ Copy-Item -Path "$deploySrc\一键卸载.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\退出触控全屏.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\Apply-LabelManagementIncremental.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\upgrade_incremental_label_management.sql" -Destination $OutputDir -Force
+Copy-Item -Path "$deploySrc\0030_align_palletizer_robot_live_points.sql" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\Install-DpsHost.ps1" -Destination $OutputDir -Force
 Copy-Item -Path "$deploySrc\Uninstall-DpsHost.ps1" -Destination $OutputDir -Force
 $icoSrc = Join-Path $repoRoot "frontend\public\assets\domec-app.ico"
@@ -131,18 +132,20 @@ $pkgProdDb = Join-Path $dataDst "production.db"
 if (Test-Path $liveProdDb) {
     Copy-Item -Path $liveProdDb -Destination $pkgProdDb -Force
     # 清理动态写审计流水与业务在途纸箱数据，保留纯净主数据基线 (工艺配方/物料/托盘/标定)
-    sqlite3 $pkgProdDb "DELETE FROM device_write_audit;"
-    sqlite3 $pkgProdDb "DELETE FROM alarms;"
-    sqlite3 $pkgProdDb "DELETE FROM command_records;"
-    sqlite3 $pkgProdDb "DELETE FROM outbox_events;"
-    sqlite3 $pkgProdDb "DELETE FROM device_inbox;"
-    sqlite3 $pkgProdDb "DELETE FROM device_outbox;"
-    sqlite3 $pkgProdDb "DELETE FROM device_dispatch_journal;"
-    sqlite3 $pkgProdDb "DELETE FROM inspection_events;"
-    sqlite3 $pkgProdDb "DELETE FROM side_effect_audit;"
-    sqlite3 $pkgProdDb "DELETE FROM box_flows;"
-    sqlite3 $pkgProdDb "DELETE FROM mes_outbox_events;"
-    sqlite3 $pkgProdDb "VACUUM;"
+    $sqliteTool = Join-Path $repoRoot "tools\sqlite3.exe"
+    if (-not (Test-Path $sqliteTool)) { $sqliteTool = "sqlite3" }
+    & $sqliteTool $pkgProdDb "DELETE FROM device_write_audit;"
+    & $sqliteTool $pkgProdDb "DELETE FROM alarms;"
+    & $sqliteTool $pkgProdDb "DELETE FROM command_records;"
+    & $sqliteTool $pkgProdDb "DELETE FROM outbox_events;"
+    & $sqliteTool $pkgProdDb "DELETE FROM device_inbox;"
+    & $sqliteTool $pkgProdDb "DELETE FROM device_outbox;"
+    & $sqliteTool $pkgProdDb "DELETE FROM device_dispatch_journal;"
+    & $sqliteTool $pkgProdDb "DELETE FROM inspection_events;"
+    & $sqliteTool $pkgProdDb "DELETE FROM side_effect_audit;"
+    & $sqliteTool $pkgProdDb "DELETE FROM box_flows;"
+    & $sqliteTool $pkgProdDb "DELETE FROM mes_outbox_events;"
+    & $sqliteTool $pkgProdDb "VACUUM;"
     Write-HostColor "  ✓ 成功从实机运行环境提取并净化主数据库基线 (已清理审计与业务流水)" Green
 } else {
     $fallbackDb = Join-Path $repoRoot "backend\src\Domec.DPS.Server\data\production.db"

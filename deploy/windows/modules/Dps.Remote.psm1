@@ -127,7 +127,8 @@ function Sync-DpsRemoteAssets {
             "deploy\windows\一键部署.ps1",
             "deploy\windows\退出触控全屏.ps1",
             "deploy\windows\sqlite3.exe",
-            "deploy\windows\upgrade_incremental_label_management.sql"
+            "deploy\windows\upgrade_incremental_label_management.sql",
+            "deploy\windows\0030_align_palletizer_robot_live_points.sql"
         )
         foreach ($s in $scripts) {
             $src = Join-Path $RepoRoot $s

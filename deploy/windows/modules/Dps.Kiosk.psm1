@@ -368,15 +368,14 @@ function Invoke-DpsKioskAutoLogin {
     $shotPath = "C:\ProgramData\Domec\DPS\__autologin_screen.png"
     $logPath = "C:\ProgramData\Domec\DPS\__autologin.log"
 
-    $scriptContent = @'
-param(
-    [string]$Account = "admin",
-    [string]$Secret = "Domec@DPS2026!",
-    [switch]$Capture
-)
+    # 密码特殊字符转义 (保留原始值供 STA 剪贴板真实粘贴，杜绝 SendKeys 字符篡改与 CapsLock 冲突)
+    $cleanPassword = $Password
+    $escaped = $cleanPassword.Replace("{", "{{}").Replace("}", "{}}").Replace("+", "{+}").Replace("^", "{^}").Replace("%", "{%}").Replace("~", "{~}").Replace("!", "{!}").Replace(" ", "")
 
+    $rawTemplate = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName Microsoft.VisualBasic
 
 $code = @"
 using System;
@@ -390,62 +389,104 @@ public class WinAutoHelper {
     [DllImport("user32.dll")]
     public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, int dwExtraInfo);
 
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int keyCode);
+
+    [DllImport("user32.dll")]
+    public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, int dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr ActivateKeyboardLayout(IntPtr hkl, uint Flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
     private const uint MOUSEEVENTF_LEFTDOWN = 0x02;
     private const uint MOUSEEVENTF_LEFTUP = 0x04;
+    private const uint KEYEVENTF_KEYUP = 0x02;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x01;
 
     public static void ClickAt(int x, int y) {
         SetCursorPos(x, y);
-        Thread.Sleep(100);
+        Thread.Sleep(80);
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
         Thread.Sleep(50);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
-        Thread.Sleep(200);
+        Thread.Sleep(150);
+    }
+
+    public static void EnsureCapsLockOff() {
+        if ((GetKeyState(0x14) & 0x0001) != 0) {
+            keybd_event(0x14, 0x45, KEYEVENTF_EXTENDEDKEY, 0);
+            Thread.Sleep(50);
+            keybd_event(0x14, 0x45, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0);
+            Thread.Sleep(100);
+        }
+    }
+
+    public static void SetEnglishKeyboardLayout() {
+        // 0x04090409: 强制激活纯英文 US 键盘布局，彻底免疫中文输入法 (微软拼音 IME) 拦截
+        ActivateKeyboardLayout((IntPtr)0x04090409, 0);
     }
 }
 "@
 
-$shotPath = "C:\ProgramData\Domec\DPS\__autologin_screen.png"
-$logPath = "C:\ProgramData\Domec\DPS\__autologin.log"
+$shotPath = "__SHOTPATH__"
+$logPath = "__LOGPATH__"
 
 try {
     Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
 
+    # 1. 强制激活并置顶前台 Edge 浏览器全屏窗口
+    $edgeProc = Get-Process -Name msedge | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+    if (-not $edgeProc) { $edgeProc = Get-Process -Name msedge | Select-Object -First 1 }
+    if ($edgeProc) {
+        [WinAutoHelper]::SetForegroundWindow($edgeProc.MainWindowHandle)
+        try { [Microsoft.VisualBasic.Interaction]::AppActivate($edgeProc.Id) } catch {}
+    }
+    Start-Sleep -Milliseconds 400
+
+    # 2. 刷新页面恢复初始干净表单状态，杜绝任何历史焦点污染
+    [System.Windows.Forms.SendKeys]::SendWait("{F5}")
+    Start-Sleep -Seconds 3
+
+    # 3. 状态纠偏：自愈工控 CapsLock 大写锁定状态，并强制切换为纯英文 US 键盘布局
+    [WinAutoHelper]::EnsureCapsLockOff()
+    [WinAutoHelper]::SetEnglishKeyboardLayout()
+    Start-Sleep -Milliseconds 150
+
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $cx = [int]($bounds.Width * 0.5)
-    $yAcc = [int]($bounds.Height * 0.46)
-    $yPwd = [int]($bounds.Height * 0.53)
-    $yBtn = [int]($bounds.Height * 0.62)
 
-    # 密码特殊字符转义 (SendKeys 规则: + ^ % ~ { } [ ])
-    $escaped = $Secret
-    $escaped = $escaped.Replace("{", "{{}")
-    $escaped = $escaped.Replace("}", "{}}")
-    $escaped = $escaped.Replace("+", "{+}")
-    $escaped = $escaped.Replace("^", "{^}")
-    $escaped = $escaped.Replace("%", "{%}")
-    $escaped = $escaped.Replace("~", "{~}")
-    $escaped = $escaped.Replace("!", "{!} ")
+    # 4. 激活页面视口并利用工业标准 Tab 链精准导航 (彻底杜绝鼠标漂移与全局 Ctrl+A 文本选中)
+    # 点击卡片上方背景确保浏览器页面获得物理输入焦点
+    [WinAutoHelper]::ClickAt($cx, [int]($bounds.Height * 0.30))
+    Start-Sleep -Milliseconds 200
 
-    # 1. 点击账号框并输入
-    [WinAutoHelper]::ClickAt($cx, $yAcc)
+    # Tab 首次跳转 -> 聚焦账号输入框
+    [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
     Start-Sleep -Milliseconds 150
-    [System.Windows.Forms.SendKeys]::SendWait("^a{BACKSPACE}$Account")
+    Set-Clipboard -Value "__ACCOUNT__"
+    Start-Sleep -Milliseconds 100
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
+    Start-Sleep -Milliseconds 200
+
+    # Tab 再次跳转 -> 聚焦密码输入框
+    [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+    Start-Sleep -Milliseconds 150
+    Set-Clipboard -Value "__RAW_PASSWORD__"
+    Start-Sleep -Milliseconds 100
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
     Start-Sleep -Milliseconds 250
 
-    # 2. 点击密码框并键入
-    [WinAutoHelper]::ClickAt($cx, $yPwd)
-    Start-Sleep -Milliseconds 150
-    [System.Windows.Forms.SendKeys]::SendWait("^a{BACKSPACE}$escaped")
-    Start-Sleep -Milliseconds 250
+    # 5. 回车提交安全登录
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 
-    # 3. 点击【安全登录】按钮
-    [WinAutoHelper]::ClickAt($cx, $yBtn)
+    # 等待前端鉴权与路由跳转
+    Start-Sleep -Seconds 6
 
-    # 等待前端路由跳转与会话同步
-    Start-Sleep -Seconds 5
-
-    # 4. 可选全屏截屏验证
-    if ($Capture) {
+    # 5. 可选全屏截屏验证
+    if (__CAPTURE__) {
         $bmp = New-Object System.Drawing.Bitmap ([int]$bounds.Width), ([int]$bounds.Height)
         $graphics = [System.Drawing.Graphics]::FromImage($bmp)
         $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -459,20 +500,21 @@ try {
     "ERROR|$($_.Exception.Message)" | Out-File $logPath -Encoding UTF8
 }
 '@
-    # 注意把 `{! }` 改为 `{!}`
-    $scriptContent = $scriptContent.Replace("`{! }`"", "`{!}`"")
+
+    $captureVal = if ($TakeScreenshot) { '$true' } else { '$false' }
+    $scriptContent = $rawTemplate.Replace("__SHOTPATH__", $shotPath).Replace("__LOGPATH__", $logPath).Replace("__ACCOUNT__", $User).Replace("__RAW_PASSWORD__", $Password).Replace("__PASSWORD__", $escaped).Replace("__CAPTURE__", $captureVal)
+
     Set-Content -LiteralPath $tempScript -Value $scriptContent -Encoding UTF8
 
     $taskName = "DPS_AutoLogin_Task"
-    $capArg = if ($TakeScreenshot) { "-Capture" } else { "" }
-    $cmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$tempScript`" -Account `"$User`" -Secret `"$Password`" $capArg"
+    $cmd = "powershell.exe -STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$tempScript`""
 
     & schtasks.exe /delete /tn $taskName /f 2>&1 | Out-Null
     & schtasks.exe /create /tn $taskName /tr $cmd /sc once /st "23:59" /ru "Administrator" /it /f 2>&1 | Out-Null
     & schtasks.exe /run /tn $taskName 2>&1 | Out-Null
 
     $waited = 0
-    while (-not (Test-Path -LiteralPath $logPath) -and $waited -lt 24) {
+    while (-not (Test-Path -LiteralPath $logPath) -and $waited -lt 60) {
         Start-Sleep -Milliseconds 500
         $waited++
     }
@@ -496,4 +538,99 @@ try {
     }
 }
 
-Export-ModuleMember -Function Stop-DpsEdgeOrphans, Test-DpsShortcutIcons, Repair-DpsShortcutIcons, Capture-DpsScreen, Invoke-DpsKioskAutoLogin
+function Start-DpsKiosk {
+    <#
+    .SYNOPSIS
+        在一体机 Session 1 交互式物理桌面中启动 Kiosk 全屏触控屏 (支持本地与远程调度)
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$TargetHost = "",
+        [int]$Port = 0
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($TargetHost) -and $TargetHost -ne "localhost" -and $TargetHost -ne "127.0.0.1") {
+        $session = New-DpsRemoteSession -TargetHost $TargetHost
+        try {
+            Write-Host "正在远程调度一体机 ($TargetHost) 启动前台全屏触控屏..." -ForegroundColor Cyan
+            $sb = [scriptblock]::Create("function Start-DpsKiosk { ${function:Start-DpsKiosk} }; Start-DpsKiosk -Port $Port")
+            return Invoke-Command -Session $session -ScriptBlock $sb
+        } finally {
+            Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+        }
+    }
+
+    $installRoot = "C:\Program Files\Domec\DPS\current"
+    $launcherExe = Join-Path $installRoot "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe"
+    if (-not (Test-Path -LiteralPath $launcherExe)) {
+        throw "未找到 KioskLauncher 程序: $launcherExe"
+    }
+
+    if ($Port -le 0) {
+        $Port = 5080
+        $cfgPath = Join-Path $installRoot "server\appsettings.Production.json"
+        if (Test-Path -LiteralPath $cfgPath) {
+            try {
+                $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($cfg.Kestrel.Endpoints.LanHttp.Url -match ":(\d+)") {
+                    $Port = [int]$Matches[1]
+                }
+            } catch { }
+        }
+    }
+
+    $cmdFile = "C:\ProgramData\Domec\DPS\__launch_kiosk.cmd"
+    $lines = @(
+        "@echo off",
+        "start `"`" `"$launcherExe`" --url http://127.0.0.1:$Port/"
+    )
+    [System.IO.File]::WriteAllLines($cmdFile, $lines, [System.Text.Encoding]::ASCII)
+
+    $taskName = "DPS_LaunchKiosk_Interactive"
+    & schtasks.exe /delete /tn $taskName /f 2>&1 | Out-Null
+    & schtasks.exe /create /tn $taskName /tr $cmdFile /sc once /st "23:59" /ru "Administrator" /it /f 2>&1 | Out-Null
+    & schtasks.exe /run /tn $taskName 2>&1 | Out-Null
+
+    Start-Sleep -Seconds 3
+    & schtasks.exe /delete /tn $taskName /f 2>&1 | Out-Null
+    Remove-Item -LiteralPath $cmdFile -Force -ErrorAction SilentlyContinue
+
+    $running = @(Get-Process -Name "msedge", "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue).Count -gt 0
+
+    return [PSCustomObject]@{
+        Status   = if ($running) { "Running" } else { "Launched" }
+        Port     = $Port
+        Launcher = $launcherExe
+    }
+}
+
+function Restart-DpsKiosk {
+    <#
+    .SYNOPSIS
+        平滑自愈并重启前台触控屏：深度查杀孤儿 Edge 与 Launcher，重新在 Session 1 中全屏拉起
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$TargetHost = "",
+        [int]$Port = 0
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($TargetHost) -and $TargetHost -ne "localhost" -and $TargetHost -ne "127.0.0.1") {
+        $session = New-DpsRemoteSession -TargetHost $TargetHost
+        try {
+            Write-Host "正在远程平滑自愈并重启一体机 ($TargetHost) 前台触控屏..." -ForegroundColor Cyan
+            $sb = [scriptblock]::Create("function Stop-DpsEdgeOrphans { ${function:Stop-DpsEdgeOrphans} }; function Start-DpsKiosk { ${function:Start-DpsKiosk} }; function Restart-DpsKiosk { ${function:Restart-DpsKiosk} }; Restart-DpsKiosk -Port $Port")
+            return Invoke-Command -Session $session -ScriptBlock $sb
+        } finally {
+            Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+        }
+    }
+
+    Stop-DpsEdgeOrphans | Out-Null
+    Get-Process -Name "Domec.DPS.KioskLauncher" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+
+    return Start-DpsKiosk -Port $Port
+}
+
+Export-ModuleMember -Function Stop-DpsEdgeOrphans, Test-DpsShortcutIcons, Repair-DpsShortcutIcons, Capture-DpsScreen, Invoke-DpsKioskAutoLogin, Start-DpsKiosk, Restart-DpsKiosk
