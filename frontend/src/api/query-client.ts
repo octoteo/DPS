@@ -45,6 +45,7 @@ import type {
   DeviceTelemetryResponse,
   DeviceConnectionProbeRequest,
   DeviceConnectionProbeResponse,
+  DevicePointsResponse,
 } from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import {
@@ -62,6 +63,7 @@ import {
   DeviceDiagnosticsResponseSchema,
   DeviceTelemetryResponseSchema,
   DeviceConnectionProbeResponseSchema,
+  DevicePointsResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -184,6 +186,7 @@ export interface QueryPort {
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
   deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
+  devicePoints(deviceId: string): Promise<DevicePointsResponse>
   probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse>
   calibrationOverview(): Promise<CalibrationSnapshotResponse>
 }
@@ -452,6 +455,14 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/diagnostics${query}`,
       DeviceDiagnosticsResponseSchema,
+    )
+  }
+
+  async devicePoints(deviceId: string): Promise<DevicePointsResponse> {
+    assertQueryActive('DeviceTelemetry')
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/points`,
+      DevicePointsResponseSchema,
     )
   }
 

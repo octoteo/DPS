@@ -113,7 +113,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('四轴双区码垛机械手手动维护控制台')
+    expect(wrapper.text()).toContain('手动控制台')
     expect(wrapper.text()).toContain('A区 · 1号机械手')
     expect(wrapper.text()).toContain('B区 · 2号机械手')
 

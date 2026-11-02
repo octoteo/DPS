@@ -58,7 +58,7 @@ function toggleVirtualKeyboard(): void {
       globalKeyboard.attach(active)
     } else {
       const candidate = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-        'form[role=\"dialog\"] input:not([readonly]):not([disabled]), .confirm-dialog input:not([readonly]):not([disabled]), main input:not([readonly]):not([disabled])',
+        'form[role="dialog"] input:not([readonly]):not([disabled]), .confirm-dialog input:not([readonly]):not([disabled]), main input:not([readonly]):not([disabled])',
       )
       if (candidate) {
         candidate.focus()
@@ -569,6 +569,7 @@ async function lock(): Promise<void> {
     padding: 0 6px;
     justify-content: center;
   }
+
   .tactile-btn--fullscreen .full-text {
     display: none;
   }

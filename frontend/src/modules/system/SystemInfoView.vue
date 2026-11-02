@@ -24,7 +24,6 @@ const session = useSessionStore()
 const services = inject<AppServices | null>(appServicesKey, null)
 const { t } = useSafeI18n()
 
-
 // 状态定义
 const observability = ref<RuntimeObservability | null>(null)
 const isLoadingObservability = ref(false)
@@ -76,8 +75,7 @@ function formatSchemaVersion(version?: string): string {
 
 // 5 大核心边缘指标计算
 const operatingModeText = computed(() => {
-  const mode =
-    observability.value?.operatingMode ?? runtime.snapshot?.operatingMode
+  const mode = observability.value?.operatingMode ?? runtime.snapshot?.operatingMode
   if (mode === 'Automatic') return '自动生产'
   if (mode === 'Manual') return '手动调试'
   if (runtime.snapshot?.operationalDisabledReasons.length || !runtime.bootstrap?.operationalReady) {

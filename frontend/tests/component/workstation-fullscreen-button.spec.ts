@@ -147,7 +147,6 @@ describe('WorkstationLayout 顶栏手动浏览器全屏按钮交互组件测试'
     expect(exitFsMock).toHaveBeenCalled()
   })
 
-
   it('顶栏渲染屏幕键盘控制按钮，点击可触发虚拟键盘切换', async () => {
     const wrapper = mount(WorkstationLayout, {
       global: {

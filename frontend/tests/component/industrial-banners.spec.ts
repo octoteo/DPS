@@ -167,9 +167,7 @@ describe('Industrial state banners', () => {
       operationalDisabledReasons: ['SIMULATOR_NOT_PRODUCTION', 'SITE-022: Interlock not frozen'],
     })
     session.replaceUser(
-      bootstrap.currentUser
-        ? { ...bootstrap.currentUser, permissions: ['Recovery.Resolve'] }
-        : null,
+      bootstrap.currentUser ? { ...bootstrap.currentUser, permissions: ['Recovery.Resolve'] } : null,
     )
     runtime.$patch({
       clientState: 'Live',
@@ -212,4 +210,4 @@ describe('Industrial state banners', () => {
     await nextTick()
     expect(wrapper.find('.safety-drawer-panel').exists()).toBe(false)
   })
-});
+})

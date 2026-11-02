@@ -11,6 +11,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     colorScheme: 'light',
+    hasTouch: false,
   },
   expect: {
     toHaveScreenshot: { threshold: 0.15, maxDiffPixelRatio: 0.002 },

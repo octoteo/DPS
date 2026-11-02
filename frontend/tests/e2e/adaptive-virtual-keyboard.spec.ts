@@ -56,9 +56,7 @@ test.describe('触控虚拟键盘自适应环境与偏好持久化端到端验�
     await expect(keyboard).toBeHidden()
 
     // 验证 localStorage 持久化为 disabled
-    const stored = await page.evaluate(() =>
-      localStorage.getItem('dps.preference.virtual_keyboard'),
-    )
+    const stored = await page.evaluate(() => localStorage.getItem('dps.preference.virtual_keyboard'))
     expect(stored).toBe('disabled')
 
     // 再次点击输入框，因偏好为 disabled，不再自动唤起

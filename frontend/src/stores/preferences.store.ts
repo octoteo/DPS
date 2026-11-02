@@ -35,17 +35,27 @@ export function resolveAutoVirtualKeyboard(): boolean {
     }
   }
 
-  // 1. 优先硬件与输入设备特征探测：具备任意触控指针或触控事件即激活
+  // 1. 优先硬件与输入设备特征探测
   if (typeof window !== 'undefined') {
     try {
-      const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-      const hasTouchMedia =
-        typeof window.matchMedia === 'function' &&
-        (window.matchMedia('(pointer: coarse)').matches ||
-          window.matchMedia('(any-pointer: coarse)').matches)
-      const hasTouchEvent = 'ontouchstart' in window
+      const hasMatchMedia = typeof window.matchMedia === 'function'
+      const isCoarsePointer = hasMatchMedia && window.matchMedia('(pointer: coarse)').matches
+      const isFinePointer = hasMatchMedia && window.matchMedia('(pointer: fine)').matches
 
-      if (hasTouchPoints || hasTouchMedia || hasTouchEvent) {
+      // 主指针为粗指针（现场纯触控屏终端） -> 自动激活虚拟键盘
+      if (isCoarsePointer) {
+        return true
+      }
+
+      // 若明确检测到高精度主指针（桌面鼠标开发环境），且非纯触屏 -> 静默关闭
+      if (isFinePointer) {
+        return false
+      }
+
+      // 无 matchMedia 模拟环境（如 Vitest/JSDOM 单测）或无鼠标设备，依触控点特征判定
+      const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      const hasTouchEvent = 'ontouchstart' in window
+      if (hasTouchPoints || hasTouchEvent) {
         return true
       }
     } catch {
@@ -71,11 +81,11 @@ export const usePreferencesStore = defineStore('preferences', {
       'comfortable',
     ] as const),
     locale: readStoredLocale(),
-    virtualKeyboard: readSafePreference(
-      allowedKeys.virtualKeyboard,
+    virtualKeyboard: readSafePreference(allowedKeys.virtualKeyboard, 'auto', [
       'auto',
-      ['auto', 'enabled', 'disabled'] as const,
-    ),
+      'enabled',
+      'disabled',
+    ] as const),
     storageDegraded: isStorageDegraded(),
   }),
   getters: {

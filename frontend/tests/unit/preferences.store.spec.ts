@@ -73,4 +73,4 @@ describe('Preferences Store & i18n Synchronization', () => {
     Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
     expect(resolveAutoVirtualKeyboard()).toBe(true)
   })
-});
+})

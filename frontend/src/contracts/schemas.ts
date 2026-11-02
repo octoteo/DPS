@@ -1447,3 +1447,21 @@ export const DeviceConnectionProbeResponseSchema = z.object({
   message: z.string(),
   details: z.string().nullable().optional(),
 })
+
+export const DevicePointItemDtoSchema = z.object({
+  pointKey: nonEmptyText,
+  nodeId: z.string(),
+  category: z.string(),
+  area: z.string(),
+  dataType: z.string(),
+  access: z.enum(['ReadOnly', 'WriteOnly', 'ReadWrite']),
+  currentValue: z.unknown(),
+  sampledAtUtc: timestamp.nullable().optional(),
+})
+
+export const DevicePointsResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  sampledAtUtc: timestamp,
+  totalCount: z.number().int(),
+  points: z.array(DevicePointItemDtoSchema),
+})

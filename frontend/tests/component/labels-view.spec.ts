@@ -936,7 +936,9 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
       failureDetail: '该条码已存在于在途队列或已绑定批次。',
     })
     const services = createMockServices({
-      inFlightLabels: vi.fn().mockResolvedValue({ items: [], totalCount: 0, total: 0, pendingCount: 0, mesConnected: true }),
+      inFlightLabels: vi
+        .fn()
+        .mockResolvedValue({ items: [], totalCount: 0, total: 0, pendingCount: 0, mesConnected: true }),
       recipes: vi.fn().mockResolvedValue({ items: [mockRecipeSummary()], page: 1, pageSize: 200, total: 1 }),
       commands: { submit: submitSpy, get: getSpy },
     })
@@ -971,7 +973,6 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     expect(wrapper.find('.modal-backdrop').exists()).toBe(true)
     expect(wrapper.text()).toContain('该条码已存在于在途队列或已绑定批次。')
   })
-
 })
 
 function makeLabelSummary(overrides: Partial<InFlightLabelSummary> = {}): InFlightLabelSummary {
@@ -1039,4 +1040,3 @@ function createMockServices(overrides: {
     coordinator: {},
   } as unknown as AppServices
 }
-

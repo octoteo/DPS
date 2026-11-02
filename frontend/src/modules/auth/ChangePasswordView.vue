@@ -117,7 +117,11 @@ async function submit(): Promise<void> {
 
 <template>
   <main class="entry-screen">
-    <section class="entry-window" :class="{ 'keyboard-open': globalKeyboard.visible.value }" aria-labelledby="change-password-title">
+    <section
+      class="entry-window"
+      :class="{ 'keyboard-open': globalKeyboard.visible.value }"
+      aria-labelledby="change-password-title"
+    >
       <header>
         <img src="/assets/domec-logo-red.png" alt="DOMEC" />
         <span>首次修改密码</span><span class="grow" /><span class="mono">{{ hmiReleaseId }}</span>

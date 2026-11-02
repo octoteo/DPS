@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 码垛机械手专用设备控制命令与交互负载契约。
  * 对应《码垛机信号交互V1.2》与后端 PalletizerRobotProfile / DeviceCommandExecutors。
  */
@@ -110,4 +110,31 @@ export interface DeviceConnectionProbeResponse {
   latencyMs: number
   message: string
   details?: string | null | undefined
+}
+
+export interface DeviceWritePointPayload {
+  deviceId?: string
+  pointKey: string
+  logicalKey?: string
+  value?: unknown
+  valueText?: string
+  reason?: string | null
+}
+
+export interface DevicePointItemDto {
+  pointKey: string
+  nodeId: string
+  category: string
+  area: string
+  dataType: string
+  access: 'ReadOnly' | 'WriteOnly' | 'ReadWrite'
+  currentValue: unknown
+  sampledAtUtc?: string | null | undefined
+}
+
+export interface DevicePointsResponse {
+  deviceId: string
+  sampledAtUtc: string
+  totalCount: number
+  points: DevicePointItemDto[]
 }

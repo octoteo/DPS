@@ -261,9 +261,7 @@ describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制
     expect(kb.visible.value).toBe(true)
 
     // 触发路由跳转钩子
-    if (afterEachCallback) {
-      ;(afterEachCallback as () => void)()
-    }
+    ;(afterEachCallback as unknown as (() => void) | undefined)?.()
     expect(kb.visible.value).toBe(false)
   })
 
