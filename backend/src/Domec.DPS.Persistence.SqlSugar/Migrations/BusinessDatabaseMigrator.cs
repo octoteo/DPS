@@ -1773,7 +1773,7 @@ internal sealed class BusinessDatabaseMigrator(
                     $"Business database is missing required migration {migration.Version}; current is {CurrentVersion}.");
             }
 
-            if (!string.Equals(checksum, migration.Checksum, StringComparison.Ordinal))
+            if (!migration.MatchesChecksum(checksum))
             {
                 throw new InvalidOperationException(
                     $"Migration checksum mismatch for version {migration.Version}. Database={checksum}, Code={migration.Checksum}.");
@@ -1867,7 +1867,7 @@ internal sealed class BusinessDatabaseMigrator(
         if (existing.Rows.Count == 1)
         {
             var recordedChecksum = Convert.ToString(existing.Rows[0]["checksum"], System.Globalization.CultureInfo.InvariantCulture);
-            if (!string.Equals(recordedChecksum, checksum, StringComparison.Ordinal))
+            if (!migration.MatchesChecksum(recordedChecksum))
             {
                 throw new InvalidOperationException(
                     $"Migration checksum mismatch for version {migration.Version}. Database={recordedChecksum}, Code={checksum}.");
@@ -1910,5 +1910,29 @@ internal sealed class BusinessDatabaseMigrator(
     private sealed record MigrationDefinition(string Version, string Description, string Sql)
     {
         public string Checksum { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Sql)));
+
+        public bool MatchesChecksum(string? recordedChecksum)
+        {
+            if (string.IsNullOrEmpty(recordedChecksum))
+            {
+                return false;
+            }
+
+            if (string.Equals(recordedChecksum, Checksum, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var normalizedSql = Sql.Replace("\r\n", "\n");
+            var lfChecksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedSql)));
+            if (string.Equals(recordedChecksum, lfChecksum, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var crlfSql = normalizedSql.Replace("\n", "\r\n");
+            var crlfChecksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(crlfSql)));
+            return string.Equals(recordedChecksum, crlfChecksum, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }
