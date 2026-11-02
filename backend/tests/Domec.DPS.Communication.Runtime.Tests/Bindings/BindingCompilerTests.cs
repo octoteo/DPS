@@ -221,6 +221,92 @@ public sealed class BindingCompilerTests
     // ---- 批量编译隔离 ----
 
     [Fact]
+    public void CompileAllowsAreaAExclusiveRobotBinding()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+        var robotEntry = TestKit.LedgerEntry(
+            new DeviceId("ROBOT-01"),
+            deviceProfile: PalletizerRobotProfile.ProfileId,
+            bindingProfileId: "PalletizerRobot.V1.Fake");
+
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in PalletizerRobotProfile.Descriptor.Points)
+        {
+            if (p.Key.Contains(".B.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.X2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.Y2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.Z2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.R2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.X2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.Y2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.Z2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.R2.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            points[p.Key] = new PointBindingEntry("Fake", null, null, null, null, null, "ns=3;s=" + p.Key);
+        }
+
+        var binding = new BindingProfile(
+            "PalletizerRobot.V1.Fake",
+            "Fake",
+            points,
+            new Dictionary<string, OperationBindingEntry>());
+
+        var compiled = compiler.Compile(robotEntry, binding);
+        Assert.NotNull(compiled);
+        Assert.Equal(256, compiled.Points.Count);
+        Assert.Equal(new DeviceId("ROBOT-01"), compiled.DeviceId);
+    }
+
+    [Fact]
+    public void CompileRejectsMissingPointInExclusiveArea()
+    {
+        var compiler = CreateCompiler(new FakeProtocolDriver());
+        var robotEntry = TestKit.LedgerEntry(
+            new DeviceId("ROBOT-01"),
+            deviceProfile: PalletizerRobotProfile.ProfileId,
+            bindingProfileId: "PalletizerRobot.V1.Fake");
+
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in PalletizerRobotProfile.Descriptor.Points)
+        {
+            if (p.Key.Contains(".B.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.X2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.Y2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.Z2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Param.R2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.X2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.Y2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.Z2.", StringComparison.Ordinal) ||
+                p.Key.StartsWith("Manual.R2.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // 故意漏掉 A 区的关键点位 Task.A.Request
+            if (p.Key == "Task.A.Request")
+            {
+                continue;
+            }
+
+            points[p.Key] = new PointBindingEntry("Fake", null, null, null, null, null, "ns=3;s=" + p.Key);
+        }
+
+        var binding = new BindingProfile(
+            "PalletizerRobot.V1.Fake",
+            "Fake",
+            points,
+            new Dictionary<string, OperationBindingEntry>());
+
+        var exception = Assert.Throws<DeviceIoException>(() => compiler.Compile(robotEntry, binding));
+        Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
+        Assert.Contains("缺少绑定", exception.Message);
+        Assert.Contains("Task.A.Request", exception.Message);
+    }
+
+    [Fact]
     public void CompileBatchIsolatesPerDeviceFailures()
     {
         var compiler = CreateCompiler(new FakeProtocolDriver());

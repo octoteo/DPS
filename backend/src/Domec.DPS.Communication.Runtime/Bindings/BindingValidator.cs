@@ -54,8 +54,29 @@ internal static class BindingValidator
             errors.Add($"[配置不一致] 台账协议 {protocolId} 与 Binding Profile 协议 {binding.Protocol} 不一致");
         }
 
+        // 针对双工位码垛机器人（PalletizerRobot.V1）：
+        // 现场电气使用单台 PLC 控制两台独立机械手，通过正交点位前缀隔离（ROBOT-01 为 A 区，ROBOT-02 为 B 区）。
+        // 若台账仅绑定了某一分区的点位，则自动判定为该分区的专用物理实体，豁免另一分区的点位绑定要求。
+        var isPalletizer = string.Equals(deviceProfile.ProfileId, PalletizerRobotProfile.ProfileId, StringComparison.OrdinalIgnoreCase);
+        var isAreaAExclusive = isPalletizer &&
+            binding.Points.Keys.Any(IsPalletizerAreaAPoint) &&
+            !binding.Points.Keys.Any(IsPalletizerAreaBPoint);
+        var isAreaBExclusive = isPalletizer &&
+            binding.Points.Keys.Any(IsPalletizerAreaBPoint) &&
+            !binding.Points.Keys.Any(IsPalletizerAreaAPoint);
+
         foreach (var point in deviceProfile.Points)
         {
+            if (isAreaAExclusive && IsPalletizerAreaBPoint(point.Key))
+            {
+                continue;
+            }
+
+            if (isAreaBExclusive && IsPalletizerAreaAPoint(point.Key))
+            {
+                continue;
+            }
+
             if (!binding.Points.ContainsKey(point.Key))
             {
                 errors.Add($"[缺少绑定] 设备 {deviceId}：Profile {deviceProfile.ProfileId} 要求点位 {point.Key}，但 Binding Profile {binding.ProfileId} 缺少该 Binding");
@@ -276,6 +297,28 @@ internal static class BindingValidator
             }
         }
     }
+
+    private static bool IsPalletizerAreaAPoint(string key) =>
+        key.Contains(".A.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.X1.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.Y1.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.Z1.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.R1.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.X1.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.Y1.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.Z1.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.R1.", StringComparison.Ordinal);
+
+    private static bool IsPalletizerAreaBPoint(string key) =>
+        key.Contains(".B.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.X2.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.Y2.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.Z2.", StringComparison.Ordinal) ||
+        key.StartsWith("Param.R2.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.X2.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.Y2.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.Z2.", StringComparison.Ordinal) ||
+        key.StartsWith("Manual.R2.", StringComparison.Ordinal);
 
     private static bool TryMapModbusClrType(string dataType, out Type clrType)
     {
