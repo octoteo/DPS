@@ -78,7 +78,7 @@ public sealed class OpcUaDriver : IProtocolDriver
                 entry,
                 new OpcUaPointTag(
                     ParseNodeId(key, entry.NodeId, "点位"),
-                    ResolveBuiltInType(key, definition.Type)));
+                    ResolveBuiltInType(key, definition.Type, entry.DataType)));
         }
 
         var operations = new Dictionary<string, CompiledOperationBinding>(StringComparer.Ordinal);
@@ -315,8 +315,14 @@ public sealed class OpcUaDriver : IProtocolDriver
         }
     }
 
-    private static BuiltInType ResolveBuiltInType(string key, Type clrType)
+    private static BuiltInType ResolveBuiltInType(string key, Type clrType, string? configuredDataType)
     {
+        if (!string.IsNullOrWhiteSpace(configuredDataType) &&
+            TryParseConfiguredBuiltInType(configuredDataType, out var configuredType))
+        {
+            return configuredType;
+        }
+
         if (!OpcUaValueConverter.TryGetBuiltInType(clrType, out var builtInType))
         {
             throw new DeviceIoException(
@@ -325,5 +331,64 @@ public sealed class OpcUaDriver : IProtocolDriver
         }
 
         return builtInType;
+    }
+
+    private static bool TryParseConfiguredBuiltInType(string dataType, out BuiltInType builtInType)
+    {
+        switch (dataType.Trim().ToLowerInvariant())
+        {
+            case "bool":
+            case "boolean":
+                builtInType = BuiltInType.Boolean;
+                return true;
+            case "sbyte":
+                builtInType = BuiltInType.SByte;
+                return true;
+            case "byte":
+                builtInType = BuiltInType.Byte;
+                return true;
+            case "int16":
+            case "short":
+                builtInType = BuiltInType.Int16;
+                return true;
+            case "uint16":
+            case "ushort":
+                builtInType = BuiltInType.UInt16;
+                return true;
+            case "int32":
+            case "int":
+                builtInType = BuiltInType.Int32;
+                return true;
+            case "uint32":
+            case "uint":
+                builtInType = BuiltInType.UInt32;
+                return true;
+            case "int64":
+            case "long":
+                builtInType = BuiltInType.Int64;
+                return true;
+            case "uint64":
+            case "ulong":
+                builtInType = BuiltInType.UInt64;
+                return true;
+            case "single":
+            case "float":
+            case "float32":
+                builtInType = BuiltInType.Float;
+                return true;
+            case "double":
+            case "float64":
+                builtInType = BuiltInType.Double;
+                return true;
+            case "string":
+                builtInType = BuiltInType.String;
+                return true;
+            case "datetime":
+                builtInType = BuiltInType.DateTime;
+                return true;
+            default:
+                builtInType = BuiltInType.Null;
+                return false;
+        }
     }
 }

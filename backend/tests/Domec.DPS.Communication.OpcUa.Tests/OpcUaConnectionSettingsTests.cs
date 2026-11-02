@@ -33,6 +33,21 @@ public sealed class OpcUaConnectionSettingsTests
     }
 
     [Fact]
+    public void ExplicitNoneSecurityPolicyWithAllowNoneFlagIsAccepted()
+    {
+        var options = OptionsWithExtra(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["endpointUrl"] = "opc.tcp://127.0.0.1:4840/",
+                ["securityPolicyUri"] = SecurityPolicies.None,
+                ["allowNoneSecurityPolicy"] = "true",
+            });
+
+        var settings = OpcUaConnectionSettings.Parse(options, DriverOptions);
+        Assert.Equal(SecurityPolicies.None, settings.SecurityPolicyUri);
+    }
+
+    [Fact]
     public void LegacyWeakPolicyIsRejectedAsConfigurationError()
     {
         var options = OptionsWithExtra(

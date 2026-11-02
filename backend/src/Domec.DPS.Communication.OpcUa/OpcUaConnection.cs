@@ -203,7 +203,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
                     AttributeId = Attributes.Value,
                     Value = new DataValue
                     {
-                        Value = OpcUaValueConverter.ToVariant(value, binding.Definition.Type),
+                        Value = OpcUaValueConverter.ToVariant(value, tag.ExpectedBuiltInType),
                         StatusCode = StatusCodes.Good,
                     },
                 },

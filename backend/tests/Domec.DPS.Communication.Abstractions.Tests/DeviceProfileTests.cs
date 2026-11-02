@@ -155,14 +155,14 @@ public sealed class DeviceProfileTests
                 $"DefaultOpcUaNodeIds 缺少点位映射：{point.Key}");
         }
 
-        Assert.Equal("ns=2;s=A区命令发送.PC发送命令请求", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.Request"]);
-        Assert.Equal("ns=2;s=A区命令回复.PLC回复任务状态", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.TaskStatus"]);
-        Assert.Equal("ns=2;s=上位机读写变量.上位机在线状态", PalletizerRobotProfile.DefaultOpcUaNodeIds["Watchdog.Heartbeat"]);
-        Assert.Equal("ns=2;s=PLC状态变量.X轴当前坐标", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.ActualX"]);
-        Assert.Equal("ns=2;s=PLC状态变量.A区停机报警", PalletizerRobotProfile.DefaultOpcUaNodeIds["Alarm.A.StopAlarms"]);
-        Assert.Equal("ns=2;s=A区输入IO.A区启动按钮", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Input.Start"]);
-        Assert.Equal("ns=2;s=A区输出IO.A区绿灯", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Output.GreenLight"]);
-        Assert.Equal("ns=2;s=参数变量.X1轴定位快速", PalletizerRobotProfile.DefaultOpcUaNodeIds["Param.X1.FastSpeed"]);
-        Assert.Equal("ns=2;s=手动变量.X1轴正转", PalletizerRobotProfile.DefaultOpcUaNodeIds["Manual.X1.Forward"]);
+        Assert.Equal("ns=3;s=\"任务交互\".\"A区命令发送\".\"PC发送命令请求\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.Request"]);
+        Assert.Equal("ns=3;s=\"任务交互\".\"A区命令回复\".\"PLC回复任务状态\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.TaskStatus"]);
+        Assert.Equal("ns=3;s=\"上位机读写变量\".\"上位机在线状态\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Watchdog.Heartbeat"]);
+        Assert.Equal("ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"X轴当前坐标\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.ActualX"]);
+        Assert.Equal("ns=3;s=\"PLC状态变量\".\"A区停机报警\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Alarm.A.StopAlarms"]);
+        Assert.Equal("ns=3;s=\"A区启动按钮\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Input.Start"]);
+        Assert.Equal("ns=3;s=\"A区绿灯\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Output.GreenLight"]);
+        Assert.Equal("ns=3;s=\"X1轴定位快速\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Param.X1.FastSpeed"]);
+        Assert.Equal("ns=3;s=\"X1轴正转\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Manual.X1.Forward"]);
     }
 }

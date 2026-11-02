@@ -181,6 +181,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 确定性等待单飞请求进入 Handler 挂起
         await tcsProbeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        // 给予其余并发任务充分的微秒级调度时间以完成准入判定被拦截
+        await Task.Delay(100);
+
         // 实证：由于单飞（Single Flight）机制，底层发起的网络请求数严格等于 4（前 3 次失败 + 1 次单飞）
         Assert.Equal(4, handler.NetworkCallCount);
 

@@ -121,6 +121,21 @@ public sealed record OpcUaConnectionSettings(
             return null;
         }
 
+        // 工控现场 LAN 隔离设备显式偏离放行（SEC-RISK-001）：需显式声明 allowNoneSecurityPolicy = true
+        var allowNone = string.Equals(ResolveString(extra, "allowNoneSecurityPolicy"), "true", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(configured, SecurityPolicies.None, StringComparison.Ordinal) ||
+            string.Equals(configured, "None", StringComparison.OrdinalIgnoreCase))
+        {
+            if (allowNone)
+            {
+                return SecurityPolicies.None;
+            }
+
+            throw new DeviceIoException(
+                DeviceIoFaultKind.ConfigurationError,
+                $"设备 {deviceId} 配置的 OPC UA 安全策略 '{configured}' 低于安全基线（未签署现场偏离许可，需在 extraOptions 中显式配置 allowNoneSecurityPolicy: 'true'；文档 #46 禁止无许可的 None）");
+        }
+
         if (!AllowedSecurityPolicyUris.Contains(configured, StringComparer.Ordinal))
         {
             throw new DeviceIoException(

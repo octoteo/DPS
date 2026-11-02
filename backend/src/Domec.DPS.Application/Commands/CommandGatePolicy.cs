@@ -52,6 +52,7 @@ public static partial class CommandTypes
     public const string DeviceAcknowledgePlcDialog = "Device.AcknowledgePlcDialog";
     public const string DeviceSetAxisEnable = "Device.SetAxisEnable";
     public const string DeviceResetFlow = "Device.ResetFlow";
+    public const string DeviceWritePoint = "Device.WritePoint";
 }
 
 public enum CommandRiskLevel

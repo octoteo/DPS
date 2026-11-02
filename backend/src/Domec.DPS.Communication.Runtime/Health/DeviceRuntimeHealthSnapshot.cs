@@ -3,7 +3,7 @@ using Domec.DPS.Communication.Runtime.Runtime;
 
 namespace Domec.DPS.Communication.Runtime.Health;
 
-/// <summary>单设备运行时健康条目（文档 #48 的结构子集；HealthCheck 注册留后续任务）。</summary>
+/// <summary>单设备运行时健康条目（包含真实通信链路质量指标）。</summary>
 public sealed record DeviceRuntimeHealthEntry(
     DeviceId DeviceId,
     string ProtocolId,
@@ -11,7 +11,11 @@ public sealed record DeviceRuntimeHealthEntry(
     long ConnectionEpoch,
     int QueueDepth,
     string? LastError,
-    DateTimeOffset? ConnectedSince);
+    DateTimeOffset? ConnectedSince,
+    int ReconnectCount = 0,
+    int ConsecutiveFailures = 0,
+    DateTimeOffset? LastHeartbeatUtc = null,
+    double LatencyMs = 0);
 
 /// <summary>
 /// 全局设备通信健康快照：每设备 State/Epoch/队列深度/最后错误 + 全局就绪统计。

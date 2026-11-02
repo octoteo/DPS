@@ -160,7 +160,60 @@ public static class OpcUaValueConverter
         };
     }
 
-    /// <summary>CLR 写入值 → SDK Variant（DateTimeOffset 先折算为 UTC DateTime；null 写入 Variant.Null）。</summary>
+    /// <summary>
+    /// CLR 写入值 → SDK Variant（按目标 BuiltInType 进行数值/数组安全类型转换，解决西门子 S7-1500 等 PLC 强类型 BadTypeMismatch 拒绝）。
+    /// </summary>
+    public static Variant ToVariant(object? value, BuiltInType targetType)
+    {
+        if (value is null)
+        {
+            return Variant.Null;
+        }
+
+        if (targetType == BuiltInType.Null)
+        {
+            return new Variant(value);
+        }
+
+        // DateTimeOffset 统一处理为 UTC DateTime
+        if (value is DateTimeOffset offset)
+        {
+            return new Variant(offset.UtcDateTime);
+        }
+
+        // 标量/数组类型安全转换
+        var targetClr = GetClrScalarType(targetType);
+        if (targetClr != null)
+        {
+            if (value is Array srcArray && value is not string)
+            {
+                var dstArray = Array.CreateInstance(targetClr, srcArray.Length);
+                for (var i = 0; i < srcArray.Length; i++)
+                {
+                    var item = srcArray.GetValue(i);
+                    dstArray.SetValue(item == null ? null : Convert.ChangeType(item, targetClr, CultureInfo.InvariantCulture), i);
+                }
+                return new Variant(dstArray);
+            }
+
+            if (value.GetType() != targetClr && value is IConvertible)
+            {
+                try
+                {
+                    var converted = Convert.ChangeType(value, targetClr, CultureInfo.InvariantCulture);
+                    return new Variant(converted);
+                }
+                catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
+                {
+                    // 无法安全转换时回退至原始包装
+                }
+            }
+        }
+
+        return new Variant(value);
+    }
+
+    /// <summary>CLR 写入值 → SDK Variant（DateTimeOffset 先折算为 UTC DateTime；null 写入 Variant.Null；兼容基本数值类型跨精度转换）。</summary>
     public static Variant ToVariant(object? value, Type clrType)
     {
         ArgumentNullException.ThrowIfNull(clrType);
@@ -180,8 +233,32 @@ public static class OpcUaValueConverter
             return new Variant(offset.UtcDateTime);
         }
 
+        if (TryGetBuiltInType(clrType, out var builtInType))
+        {
+            return ToVariant(value, builtInType);
+        }
+
         return new Variant(value);
     }
+
+    private static Type? GetClrScalarType(BuiltInType builtInType) => builtInType switch
+    {
+        BuiltInType.Boolean => typeof(bool),
+        BuiltInType.SByte => typeof(sbyte),
+        BuiltInType.Byte => typeof(byte),
+        BuiltInType.Int16 => typeof(short),
+        BuiltInType.UInt16 => typeof(ushort),
+        BuiltInType.Int32 => typeof(int),
+        BuiltInType.UInt32 => typeof(uint),
+        BuiltInType.Int64 => typeof(long),
+        BuiltInType.UInt64 => typeof(ulong),
+        BuiltInType.Float => typeof(float),
+        BuiltInType.Double => typeof(double),
+        BuiltInType.String => typeof(string),
+        BuiltInType.DateTime => typeof(DateTime),
+        BuiltInType.Guid => typeof(Guid),
+        _ => null,
+    };
 
     /// <summary>SDK DateTime（SourceTimestamp/ServerTimestamp）→ 可空 DateTimeOffset；DateTime.MinValue 归一化为 null。</summary>
     public static DateTimeOffset? ToSourceTimestamp(DateTime sourceTimestamp) => sourceTimestamp == DateTime.MinValue

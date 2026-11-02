@@ -132,7 +132,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeAlarmAcknowledge = false,
         bool includeAlarmReset = false,
         bool includeCalibrationRead = false,
-        bool includeCalibrationEdit = false)
+        bool includeCalibrationEdit = false,
+        bool includeDeviceDebug = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -149,7 +150,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
             $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}" +
             $"{Convert.ToInt32(includeAlarmAcknowledge)}{Convert.ToInt32(includeAlarmReset)}" +
-            $"{Convert.ToInt32(includeCalibrationRead)}{Convert.ToInt32(includeCalibrationEdit)}";
+            $"{Convert.ToInt32(includeCalibrationRead)}{Convert.ToInt32(includeCalibrationEdit)}{Convert.ToInt32(includeDeviceDebug)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -326,6 +327,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.CalibrationEdit)));
+            }
+
+            if (includeDeviceDebug)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.DeviceDebug)));
             }
         }
 

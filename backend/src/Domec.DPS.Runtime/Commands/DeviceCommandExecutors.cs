@@ -1,3 +1,5 @@
+﻿using System.Globalization;
+using Domec.DPS.Communication.Abstractions.Io;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
@@ -544,6 +546,119 @@ internal sealed class DeviceResetFlowCommandExecutor(
         // 脉冲下跳沿复位
         await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         await channel.WritePointAsync(targetDevice, flowResetPoint, false, command.Id, cancellationToken).ConfigureAwait(false);
+
+        return CommandExecutionResult.Completed();
+    }
+}
+
+/// <summary>
+/// 手动控制台单点受控写入执行器 (Device.WritePoint)。
+/// </summary>
+internal sealed class DeviceWritePointCommandExecutor(
+    IDeviceWriteChannel channel) : ICommandExecutor
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.DeviceWritePoint;
+
+    public async ValueTask<CommandExecutionResult> ExecuteAsync(
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<DeviceWritePointIntent>(command.PayloadJson, JsonOptions);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId) || string.IsNullOrWhiteSpace(payload.EffectiveKey))
+        {
+            return CommandExecutionResult.Failed("InvalidPayload", "设备编号与逻辑点位标识不能为空。");
+        }
+
+        var deviceId = payload.DeviceId.Trim();
+        var logicalKey = payload.EffectiveKey.Trim();
+        var valueText = payload.EffectiveValueText.Trim();
+
+        var targetDevice = DeviceWriteChannel.NormalizeRobotKey(deviceId);
+
+        // 从 PalletizerRobotProfile 查找点位定义 (匹配 Key)
+        var pointDef = PalletizerRobotProfile.Descriptor.Points.FirstOrDefault(p =>
+            string.Equals(p.Key, logicalKey, StringComparison.OrdinalIgnoreCase));
+
+        if (pointDef is null)
+        {
+            return CommandExecutionResult.Failed("PointNotFound", $"未在码垛机械手点位字典中找到逻辑标识 '{logicalKey}'。");
+        }
+
+        if (pointDef.Access is DeviceAccess.Read or DeviceAccess.ReadObserve)
+        {
+            return CommandExecutionResult.Failed("PointReadOnly", $"点位 '{logicalKey}' 为只读点位，禁止写入。");
+        }
+
+        var profileId = PalletizerRobotProfile.ProfileId;
+        var key = new DevicePointKey(profileId, pointDef.Key);
+
+        DeviceWriteResult writeResult;
+        try
+        {
+            if (pointDef.Type == typeof(bool))
+            {
+                if (!bool.TryParse(valueText, out var bVal))
+                {
+                    bVal = valueText == "1" || string.Equals(valueText, "true", StringComparison.OrdinalIgnoreCase);
+                }
+                var p = new DevicePoint<bool>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, bVal, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else if (pointDef.Type == typeof(short))
+            {
+                if (!short.TryParse(valueText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sVal))
+                {
+                    return CommandExecutionResult.Failed("InvalidDataType", $"点位 '{logicalKey}' 期望 Int16 数值，无法解析 '{valueText}'。");
+                }
+                var p = new DevicePoint<short>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, sVal, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else if (pointDef.Type == typeof(int))
+            {
+                if (!int.TryParse(valueText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iVal))
+                {
+                    return CommandExecutionResult.Failed("InvalidDataType", $"点位 '{logicalKey}' 期望 Int32 数值，无法解析 '{valueText}'。");
+                }
+                var p = new DevicePoint<int>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, iVal, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else if (pointDef.Type == typeof(float))
+            {
+                if (!float.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var fVal))
+                {
+                    return CommandExecutionResult.Failed("InvalidDataType", $"点位 '{logicalKey}' 期望 Single 浮点值，无法解析 '{valueText}'。");
+                }
+                var p = new DevicePoint<float>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, fVal, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else if (pointDef.Type == typeof(double))
+            {
+                if (!double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var dVal))
+                {
+                    return CommandExecutionResult.Failed("InvalidDataType", $"点位 '{logicalKey}' 期望 Double 浮点值，无法解析 '{valueText}'。");
+                }
+                var p = new DevicePoint<double>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, dVal, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var p = new DevicePoint<string>(key, pointDef.Access);
+                writeResult = await channel.WritePointAsync(targetDevice, p, valueText, command.Id, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            return CommandExecutionResult.Failed("WriteExecutionError", $"执行写入发生异常: {ex.Message}");
+        }
+
+        if (writeResult.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return CommandExecutionResult.Failed(
+                writeResult.TransportStatus.ToString(),
+                writeResult.ProtocolStatus ?? $"点位 '{logicalKey}' 写入未成功 ({writeResult.TransportStatus})。");
+        }
 
         return CommandExecutionResult.Completed();
     }

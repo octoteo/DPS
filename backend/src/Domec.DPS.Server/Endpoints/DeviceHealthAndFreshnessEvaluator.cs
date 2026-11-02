@@ -16,6 +16,7 @@ internal static class DeviceHealthAndFreshnessEvaluator
     {
         var now = timeProvider.GetUtcNow();
         var runtimeStateStr = entry.State.ToString();
+        var lastActivity = entry.LastHeartbeatUtc ?? entry.ConnectedSince;
 
         DataQuality quality;
         FreshnessState freshness;
@@ -24,7 +25,8 @@ internal static class DeviceHealthAndFreshnessEvaluator
         {
             case DeviceRuntimeState.Ready:
                 // 检查长连接或报文超时
-                if (entry.ConnectedSince.HasValue && now - entry.ConnectedSince.Value > TimeSpan.FromSeconds(30))
+                // 检查长连接活跃度（若心跳或报文超过 30 秒无更新，判定为 Aging 老化）
+                if (lastActivity.HasValue && now - lastActivity.Value > TimeSpan.FromSeconds(30))
                 {
                     // 超过活动容限
                     quality = DataQuality.Good;
@@ -71,7 +73,7 @@ internal static class DeviceHealthAndFreshnessEvaluator
             runtimeStateStr,
             quality,
             freshness,
-            SourceTimestamp: entry.ConnectedSince ?? now,
+            SourceTimestamp: lastActivity ?? now,
             ReceivedAt: now,
             ConnectionEpoch: entry.ConnectionEpoch,
             Version: 1,

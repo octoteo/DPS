@@ -1,4 +1,4 @@
-using Domec.DPS.Application.Dicts;
+﻿using Domec.DPS.Application.Dicts;
 using Domec.DPS.Application.Pallets;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
@@ -41,7 +41,7 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
         await using var provider = CreateProvider();
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
-        Assert.Equal("0029", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0030", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         var repository = provider.GetRequiredService<IPalletRepository>();
         var dictStore = provider.GetRequiredService<IDictStore>();

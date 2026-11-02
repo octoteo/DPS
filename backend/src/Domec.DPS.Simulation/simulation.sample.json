@@ -9,7 +9,7 @@
       "id": "ROBOT-01",
       "type": "opcua",
       "host": "127.0.0.1",
-      "port": 48410,
+      "port": 48430,
       "preset": "GantryRobot",
       "executionDelayMs": 500,
       "values": {
@@ -25,7 +25,7 @@
       "id": "ROBOT-02",
       "type": "opcua",
       "host": "127.0.0.1",
-      "port": 48411,
+      "port": 48431,
       "preset": "GantryRobot",
       "executionDelayMs": 800
     },
@@ -33,7 +33,7 @@
       "id": "CONVEYOR-01",
       "type": "modbustcp",
       "host": "127.0.0.1",
-      "port": 15020,
+      "port": 25020,
       "unitId": 1,
       // Coil 0/1 = Status.Running/Status.Fault；Holding 100 = 命令字；Input 200/201 = Speed(Float32)；Input 202 = 心跳计数。
       "coils": { "0": false, "1": false },
@@ -50,7 +50,7 @@
       "id": "CAM-01",
       "type": "customtcp",
       "host": "127.0.0.1",
-      "port": 15030,
+      "port": 25030,
       "preset": "CodeReader",
       "pushIntervalMs": 0
     },
@@ -58,7 +58,7 @@
       "id": "CAM-02",
       "type": "customtcp",
       "host": "127.0.0.1",
-      "port": 15031,
+      "port": 25031,
       "preset": "CodeReader",
       "pushIntervalMs": 2000
     },
@@ -66,7 +66,7 @@
       "id": "SCALE-01",
       "type": "customtcp",
       "host": "127.0.0.1",
-      "port": 15040,
+      "port": 25040,
       "preset": "Scale",
       "pushIntervalMs": 500,
       "values": {
@@ -149,25 +149,25 @@
     "ROBOT-01.OpcUa": {
       "protocol": "OpcUa",
       "host": "127.0.0.1",
-      "port": 48410,
+      "port": 48430,
       "extraOptions": {
-        "endpointUrl": "opc.tcp://127.0.0.1:48410/",
+        "endpointUrl": "opc.tcp://127.0.0.1:48430/",
         "securityPolicy": "Basic256Sha256"
       }
     },
     "ROBOT-02.OpcUa": {
       "protocol": "OpcUa",
       "host": "127.0.0.1",
-      "port": 48411,
+      "port": 48431,
       "extraOptions": {
-        "endpointUrl": "opc.tcp://127.0.0.1:48411/",
+        "endpointUrl": "opc.tcp://127.0.0.1:48431/",
         "securityPolicy": "Basic256Sha256"
       }
     },
     "CONVEYOR-01.ModbusTcp": {
       "protocol": "ModbusTcp",
       "host": "127.0.0.1",
-      "port": 15020,
+      "port": 25020,
       "extraOptions": {
         "unitId": "1"
       }
@@ -175,7 +175,7 @@
     "CAM-01.CustomTcp": {
       "protocol": "CustomTcp",
       "host": "127.0.0.1",
-      "port": 15030,
+      "port": 25030,
       "extraOptions": {
         "codecId": "LineDelimitedJson"
       }
@@ -183,7 +183,7 @@
     "CAM-02.CustomTcp": {
       "protocol": "CustomTcp",
       "host": "127.0.0.1",
-      "port": 15031,
+      "port": 25031,
       "extraOptions": {
         "codecId": "LineDelimitedJson"
       }
@@ -191,7 +191,7 @@
     "SCALE-01.CustomTcp": {
       "protocol": "CustomTcp",
       "host": "127.0.0.1",
-      "port": 15040,
+      "port": 25040,
       "extraOptions": {
         "codecId": "LineDelimitedJson"
       }
