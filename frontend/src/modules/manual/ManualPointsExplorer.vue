@@ -25,9 +25,9 @@ const emit = defineEmits<{
   (e: 'refresh'): void
 }>()
 
-// 检索过滤状态
+// 检索过滤状态 (默认严格限制在当前设备 256 个合法绑定测点内)
 const searchQuery = ref('')
-const filterArea = ref<'ALL' | 'A' | 'B' | 'Common'>('ALL')
+const filterScope = ref<'DEVICE' | 'EXCLUSIVE' | 'COMMON' | 'ALL'>('DEVICE')
 const filterCategory = ref<string>('ALL')
 const filterAccess = ref<'ALL' | 'WRITABLE' | 'READONLY'>('ALL')
 
@@ -35,8 +35,8 @@ const filterAccess = ref<'ALL' | 'WRITABLE' | 'READONLY'>('ALL')
 const currentPage = ref(1)
 const pageSize = ref(20)
 
-function selectFilterArea(area: 'ALL' | 'A' | 'B' | 'Common'): void {
-  filterArea.value = area
+function selectFilterScope(scope: 'DEVICE' | 'EXCLUSIVE' | 'COMMON' | 'ALL'): void {
+  filterScope.value = scope
   currentPage.value = 1
 }
 
@@ -45,11 +45,14 @@ function selectFilterAccess(access: 'ALL' | 'WRITABLE' | 'READONLY'): void {
   currentPage.value = 1
 }
 
-// 监听工区切换并双向联动过滤 (可在下拉框中手动切为 ALL 或 Common)
+function isPointBound(point: RobotPointDefinition): boolean {
+  return point.area === props.currentZone || point.area === 'Common'
+}
+
+// 监听工区切换：重置页码并确保过滤生效
 watch(
   () => props.currentZone,
-  (newZone) => {
-    filterArea.value = newZone
+  () => {
     currentPage.value = 1
   },
   { immediate: true },
@@ -72,10 +75,15 @@ const CATEGORIES = [
 // 过滤计算
 const filteredPoints = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
+  const targetZone = props.currentZone
   return ROBOT_POINTS_CATALOG.filter((p) => {
-    // 工区过滤
-    if (filterArea.value !== 'ALL' && p.area !== filterArea.value) {
-      return false
+    // 工区与设备绑定范围过滤
+    if (filterScope.value === 'DEVICE') {
+      if (p.area !== targetZone && p.area !== 'Common') return false
+    } else if (filterScope.value === 'EXCLUSIVE') {
+      if (p.area !== targetZone) return false
+    } else if (filterScope.value === 'COMMON') {
+      if (p.area !== 'Common') return false
     }
 
     // 类别过滤
@@ -246,39 +254,43 @@ function submitWriteModal(): void {
       <div class="toolbar-filters-row">
         <!-- 工区过滤 -->
         <div class="filter-group">
-          <span class="filter-label">工区:</span>
+          <span class="filter-label">范围:</span>
           <div class="seg-pill-box" role="radiogroup">
             <button
               type="button"
               class="seg-pill"
-              :class="{ 'seg-pill--active': filterArea === 'ALL' }"
-              @click="selectFilterArea('ALL')"
+              :class="{ 'seg-pill--active': filterScope === 'DEVICE' }"
+              title="当前机械手台账绑定的全部 256 个点位 (专属+公共)"
+              @click="selectFilterScope('DEVICE')"
             >
-              全部
+              当前设备 (256)
             </button>
             <button
               type="button"
               class="seg-pill"
-              :class="{ 'seg-pill--active': filterArea === 'A' }"
-              @click="selectFilterArea('A')"
+              :class="{ 'seg-pill--active': filterScope === 'EXCLUSIVE' }"
+              :title="currentZone + '区专属绑定的 238 个点位'"
+              @click="selectFilterScope('EXCLUSIVE')"
             >
-              A区
+              {{ currentZone }}区专属 (238)
             </button>
             <button
               type="button"
               class="seg-pill"
-              :class="{ 'seg-pill--active': filterArea === 'B' }"
-              @click="selectFilterArea('B')"
+              :class="{ 'seg-pill--active': filterScope === 'COMMON' }"
+              title="双机械手共享的 18 个公共测点"
+              @click="selectFilterScope('COMMON')"
             >
-              B区
+              公共 (18)
             </button>
             <button
               type="button"
               class="seg-pill"
-              :class="{ 'seg-pill--active': filterArea === 'Common' }"
-              @click="selectFilterArea('Common')"
+              :class="{ 'seg-pill--active': filterScope === 'ALL' }"
+              title="查看全线 S7-1500 PLC 全部 494 个测点字典"
+              @click="selectFilterScope('ALL')"
             >
-              公共
+              全线总览 (494)
             </button>
           </div>
         </div>
@@ -414,7 +426,8 @@ function submitWriteModal(): void {
                   variant="primary"
                   size="compact"
                   class="action-write-btn"
-                  :disabled="disabled"
+                  :disabled="disabled || !isPointBound(p)"
+                  :title="!isPointBound(p) ? '非当前机械手绑定点位，禁止跨设备写入' : '写入测点值'"
                   @click="openWriteModal(p)"
                 >
                   写入

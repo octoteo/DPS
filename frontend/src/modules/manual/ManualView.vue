@@ -34,7 +34,7 @@ const runtime = useRuntimeStore()
 
 // 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
 const currentZone = ref<'A' | 'B'>('A')
-const currentRobotId = computed(() => (currentZone.value === 'A' ? 'Robot1' : 'Robot2'))
+const currentRobotId = computed(() => (currentZone.value === 'A' ? 'ROBOT-01' : 'ROBOT-02'))
 
 // 受控维护操作原因（会话级）
 const PRESET_REASONS = ['现场示教微调', '异常工况排查', '机械原点校准', '自定义原因'] as const
@@ -171,17 +171,50 @@ const calibrateGate = useCommandGate('Device.Calibrate', {
   reason: () => effectiveReason.value,
 })
 
-// 安全回路与伺服使能状态（双区真实遥测驱动 + 软件急停双重闭锁守护）
-const hardwareEmergencyStop = ref(false)
-const softwareEmergencyStop = ref(false)
+// 安全回路与伺服使能状态（双区物理分立，彻底杜绝工区切换时的遥测假象与串扰）
+interface ZoneSafetyState {
+  hardwareEmergencyStop: boolean
+  softwareEmergencyStop: boolean
+  interlockClosed: boolean
+  servoEnabled: boolean
+}
+
+const safetyStateA = ref<ZoneSafetyState>({
+  hardwareEmergencyStop: false,
+  softwareEmergencyStop: false,
+  interlockClosed: true,
+  servoEnabled: true,
+})
+
+const safetyStateB = ref<ZoneSafetyState>({
+  hardwareEmergencyStop: false,
+  softwareEmergencyStop: false,
+  interlockClosed: true,
+  servoEnabled: true,
+})
+
+const currentSafety = computed(() => (currentZone.value === 'A' ? safetyStateA.value : safetyStateB.value))
+
 const emergencyStopActive = computed({
-  get: () => hardwareEmergencyStop.value || softwareEmergencyStop.value,
+  get: () => currentSafety.value.hardwareEmergencyStop || currentSafety.value.softwareEmergencyStop,
   set: (val: boolean) => {
-    softwareEmergencyStop.value = val
+    currentSafety.value.softwareEmergencyStop = val
   },
 })
-const interlockClosed = ref(true)
-const servoEnabled = ref(true)
+
+const interlockClosed = computed({
+  get: () => currentSafety.value.interlockClosed,
+  set: (val: boolean) => {
+    currentSafety.value.interlockClosed = val
+  },
+})
+
+const servoEnabled = computed({
+  get: () => currentSafety.value.servoEnabled,
+  set: (val: boolean) => {
+    currentSafety.value.servoEnabled = val
+  },
+})
 const materialPresentA = ref(false)
 const materialPresentB = ref(false)
 const currentMaterialPresent = computed(() =>
@@ -192,7 +225,9 @@ const currentMaterialPresent = computed(() =>
 const telemetryA = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
 const telemetryB = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
 const currentTelemetry = computed(() => (currentZone.value === 'A' ? telemetryA.value : telemetryB.value))
-const currentSuctionCups = ref<DeviceSuctionCupStatus[]>([])
+const suctionCupsA = ref<DeviceSuctionCupStatus[]>([])
+const suctionCupsB = ref<DeviceSuctionCupStatus[]>([])
+const currentSuctionCups = computed(() => (currentZone.value === 'A' ? suctionCupsA.value : suctionCupsB.value))
 
 // 真实托盘工位列表
 const palletStations = ref<PalletStation[]>([])
@@ -237,14 +272,18 @@ async function pollTelemetry(): Promise<void> {
     if (currentZone.value === 'A') {
       telemetryA.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
       materialPresentA.value = res.materialPresent
+      safetyStateA.value.hardwareEmergencyStop = res.emergencyStop
+      safetyStateA.value.interlockClosed = res.safetyDoorInterlock
+      safetyStateA.value.servoEnabled = res.servoEnabled
+      suctionCupsA.value = res.suctionCups
     } else {
       telemetryB.value = { X: res.actualX, Y: res.actualY, Z: res.actualZ, R: res.actualR }
       materialPresentB.value = res.materialPresent
+      safetyStateB.value.hardwareEmergencyStop = res.emergencyStop
+      safetyStateB.value.interlockClosed = res.safetyDoorInterlock
+      safetyStateB.value.servoEnabled = res.servoEnabled
+      suctionCupsB.value = res.suctionCups
     }
-    hardwareEmergencyStop.value = res.emergencyStop
-    interlockClosed.value = res.safetyDoorInterlock
-    servoEnabled.value = res.servoEnabled
-    currentSuctionCups.value = res.suctionCups
   } catch {
     // 遥测网络抖动时保持上一有效帧
   }
@@ -738,6 +777,7 @@ async function confirmCalibrate(): Promise<void> {
 
 watch(currentZone, () => {
   void pollTelemetry()
+  void fetchDevicePoints()
 })
 
 onMounted(() => {
