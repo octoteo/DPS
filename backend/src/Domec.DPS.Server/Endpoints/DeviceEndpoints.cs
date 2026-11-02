@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+﻿using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text.Json;
 using Domec.DPS.Application.Devices;
@@ -535,7 +535,7 @@ internal static class DeviceEndpoints
         var pointsList = new List<DevicePointItemSnapshot>();
         var now = timeProvider.GetUtcNow();
 
-        // 仅针对 PalletizerRobot 导出 494 点位
+        // 仅针对 PalletizerRobot 导出点位（ROBOT-01 导出 A区与公共点位，ROBOT-02 导出 B区与公共点位）
         foreach (var p in PalletizerRobotProfile.Descriptor.Points)
         {
             PalletizerRobotProfile.DefaultOpcUaNodeIds.TryGetValue(p.Key, out var nodeId);
@@ -543,6 +543,9 @@ internal static class DeviceEndpoints
 
             var zone = p.Key.Contains(".A.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Manual.A.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".X1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Y1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Z1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".R1.", StringComparison.OrdinalIgnoreCase) ? "A" :
                        p.Key.Contains(".B.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Manual.B.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".X2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Y2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Z2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".R2.", StringComparison.OrdinalIgnoreCase) ? "B" : "Common";
+
+            if (isRobotA && zone == "B") continue;
+            if (isRobotB && zone == "A") continue;
 
             var category = p.Key.StartsWith("Manual.", StringComparison.OrdinalIgnoreCase) ? "Motion" :
                            p.Key.StartsWith("Param.", StringComparison.OrdinalIgnoreCase) ? "Param" :

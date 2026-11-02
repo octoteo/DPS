@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Domec.DPS.Persistence.SqlSugar;
@@ -82,7 +82,7 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
             backupMethod: "VACUUM INTO");
 
         Assert.Equal("0.1.0-test", manifest.ReleaseId);
-        Assert.Equal("0030", manifest.DpsDbSchemaVersion);
+        Assert.Equal("0031", manifest.DpsDbSchemaVersion);
         Assert.Equal("20260810162212_InitialIdentity", manifest.IdentityDbSchemaVersion);
         Assert.Equal("VACUUM INTO", manifest.BackupMethod);
         Assert.Equal("test-user", manifest.CreatedBy);
@@ -215,7 +215,7 @@ public sealed class BackupManifestGeneratorTests : IAsyncLifetime
         var version = Convert.ToString(
             await versionCommand.ExecuteScalarAsync(),
             System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("0030", version);
+        Assert.Equal("0031", version);
 
         await using var tableCommand = connection.CreateCommand();
         tableCommand.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='command_records';";
