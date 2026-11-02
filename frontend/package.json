@@ -8,7 +8,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true VITE_ENABLE_CONTRACT_SIMULATOR=true vite",
+    "dev": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true VITE_ENABLE_CONTRACT_SIMULATOR=false vite",
     "build": "vue-tsc -b && vite build && pnpm check:production",
     "build:draft": "pnpm generate:api-types && cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true pnpm build",
     "preview": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true vite preview",
@@ -27,7 +27,8 @@
     "generate:api-types": "node scripts/generate-api-types.mjs",
     "check:production": "node scripts/check-production-build.mjs",
     "check:contract-drift": "node scripts/check-contract-drift.mjs",
-    "test:e2e:real": "playwright test --config playwright.real.config.ts"
+    "test:e2e:real": "playwright test --config playwright.real.config.ts",
+    "dev:mock": "cross-env DPS_ARTIFACT_CLASS=Development DPS_ALLOW_DRAFT_CONTRACT=true VITE_ENABLE_CONTRACT_SIMULATOR=true vite"
   },
   "dependencies": {
     "@microsoft/signalr": "^10.0.0",

@@ -10,6 +10,7 @@ const packageJson = JSON.parse(readFileSync(new URL('./package.json', import.met
 const { releaseId, contractVersion, artifactClass } = resolveReleasePolicy(process.env, packageJson.version)
 
 export default defineConfig({
+  root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [
     vue(),
     {
