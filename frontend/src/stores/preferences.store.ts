@@ -1,4 +1,4 @@
-import { defineStore } from 'pinia'
+﻿import { defineStore } from 'pinia'
 import { i18n, LOCALE_STORAGE_KEY, readStoredLocale, type SupportedLocale } from '@/i18n'
 import { safeSetItem, readSafePreference, isStorageDegraded } from '@/utils/preference-storage'
 
@@ -35,22 +35,41 @@ export function resolveAutoVirtualKeyboard(): boolean {
     }
   }
 
-  // 本地开发调试环境默认静默关闭
+  // 1. 优先硬件与输入设备特征探测
+  if (typeof window !== 'undefined') {
+    try {
+      const hasMatchMedia = typeof window.matchMedia === 'function'
+      const isCoarsePointer = hasMatchMedia && window.matchMedia('(pointer: coarse)').matches
+      const isFinePointer = hasMatchMedia && window.matchMedia('(pointer: fine)').matches
+
+      // 主指针为粗指针（现场纯触控屏终端） -> 自动激活虚拟键盘
+      if (isCoarsePointer) {
+        return true
+      }
+
+      // 若明确检测到高精度主指针（桌面鼠标开发环境），且非纯触屏 -> 静默关闭
+      if (isFinePointer) {
+        return false
+      }
+
+      // 无 matchMedia 模拟环境（如 Vitest/JSDOM 单测）或无鼠标设备，依触控点特征判定
+      const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+      const hasTouchEvent = 'ontouchstart' in window
+      if (hasTouchPoints || hasTouchEvent) {
+        return true
+      }
+    } catch {
+      // 静默降级
+    }
+  }
+
+  // 2. 本地纯开发调试环境默认静默关闭（避免遮挡普通桌面端排版调试）
   if (!import.meta.env.PROD) {
     return false
   }
 
-  // 生产构建环境下，检测真实客户端是否为触控设备（无物理鼠标、触屏优先）
-  if (typeof window === 'undefined') return false
-
-  try {
-    const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-    const isCoarsePointer =
-      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
-    return hasTouchPoints && isCoarsePointer
-  } catch {
-    return false
-  }
+  // 3. 生产发布环境（一体机工控终端）：默认兜底开启，防止现场无外接键盘时操作卡死
+  return true
 }
 
 export const usePreferencesStore = defineStore('preferences', {
@@ -62,11 +81,11 @@ export const usePreferencesStore = defineStore('preferences', {
       'comfortable',
     ] as const),
     locale: readStoredLocale(),
-    virtualKeyboard: readSafePreference(
-      allowedKeys.virtualKeyboard,
+    virtualKeyboard: readSafePreference(allowedKeys.virtualKeyboard, 'auto', [
       'auto',
-      ['auto', 'enabled', 'disabled'] as const,
-    ),
+      'enabled',
+      'disabled',
+    ] as const),
     storageDegraded: isStorageDegraded(),
   }),
   getters: {

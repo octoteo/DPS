@@ -30,18 +30,34 @@ internal static class OpcUaEndpointSelector
             .ThenBy(endpoint => endpoint.SecurityMode, Comparer<MessageSecurityMode>.Default)
             .ToArray();
 
-        if (candidates.Length == 0)
+        if (candidates.Length > 0)
         {
-            var offered = endpoints.Count == 0
-                ? "（服务器未返回任何端点）"
-                : string.Join("; ", endpoints.Select(endpoint =>
-                    $"{endpoint.SecurityMode}/{ShortPolicyName(endpoint.SecurityPolicyUri)}"));
-            throw new DeviceIoException(
-                DeviceIoFaultKind.ConfigurationError,
-                $"设备 {deviceId} 的端点 {offered} 不满足安全基线（要求 SignAndEncrypt 且策略 ≥ Basic256Sha256；文档 #46 禁止 None 与自动信任）");
+            return candidates[0];
         }
 
-        return candidates[0];
+        // 工控现场 LAN 隔离设备回退（TODO_SITE_CONFIRMATION / SEC-RISK-001）：
+        // 仅在显式配置策略为 None 时，允许以 MessageSecurityMode.None 连接，
+        // 默认情况下严格执行安全基线（文档 #46：要求 SignAndEncrypt 且策略 ≥ Basic256Sha256）。
+        if (preferredPolicyUri is not null && string.Equals(preferredPolicyUri, SecurityPolicies.None, StringComparison.Ordinal))
+        {
+            var noneCandidates = endpoints
+                .Where(endpoint => endpoint.SecurityMode == MessageSecurityMode.None &&
+                    (string.IsNullOrEmpty(endpoint.SecurityPolicyUri) ||
+                     string.Equals(endpoint.SecurityPolicyUri, SecurityPolicies.None, StringComparison.Ordinal)))
+                .ToArray();
+            if (noneCandidates.Length > 0)
+            {
+                return noneCandidates[0];
+            }
+        }
+
+        var offered = endpoints.Count == 0
+            ? "（服务器未返回任何端点）"
+            : string.Join("; ", endpoints.Select(endpoint =>
+                $"{endpoint.SecurityMode}/{ShortPolicyName(endpoint.SecurityPolicyUri)}"));
+        throw new DeviceIoException(
+            DeviceIoFaultKind.ConfigurationError,
+            $"设备 {deviceId} 的端点 {offered} 不满足安全基线（要求 SignAndEncrypt 且策略 ≥ Basic256Sha256；文档 #46 禁止 None 与自动信任）");
     }
 
     /// <summary>策略偏好：显式配置 > Basic256Sha256（互操作基线）> Aes256Sha256RsaPss > Aes128Sha256RsaOaep。</summary>

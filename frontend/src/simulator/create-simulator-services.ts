@@ -1,3 +1,4 @@
+import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
 import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
@@ -74,6 +75,7 @@ import type {
   DeviceTelemetryResponse,
   DeviceConnectionProbeRequest,
   DeviceConnectionProbeResponse,
+  DevicePointsResponse,
 } from '@/contracts/devices'
 import type {
   CalibrationSnapshotResponse,
@@ -3265,6 +3267,25 @@ class SimulatorQuery implements QueryPort {
           durationMs: 8,
         },
       ],
+    })
+  }
+
+  devicePoints(deviceId: string): Promise<DevicePointsResponse> {
+    const timestamp = new Date().toISOString()
+    return Promise.resolve({
+      deviceId,
+      sampledAtUtc: timestamp,
+      totalCount: ROBOT_POINTS_CATALOG.length,
+      points: ROBOT_POINTS_CATALOG.map((p) => ({
+        pointKey: p.key,
+        nodeId: p.nodeId,
+        category: p.category,
+        area: p.area,
+        dataType: p.dataType,
+        access: p.access,
+        currentValue: p.dataType === 'Boolean' ? false : p.dataType === 'String' ? '' : 0,
+        sampledAtUtc: timestamp,
+      })),
     })
   }
 

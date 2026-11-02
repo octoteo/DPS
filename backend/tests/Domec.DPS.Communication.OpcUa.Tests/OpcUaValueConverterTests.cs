@@ -182,6 +182,38 @@ public sealed class OpcUaValueConverterTests
         Assert.Equal(local.ToUniversalTime(), localNormalized!.Value.UtcDateTime);
     }
 
+    [Fact]
+    public void ToVariant_ConvertsInt32ToInt16Variant()
+    {
+        var variant = OpcUaValueConverter.ToVariant(123, BuiltInType.Int16);
+        Assert.NotNull(variant.TypeInfo);
+        Assert.Equal(BuiltInType.Int16, variant.TypeInfo.BuiltInType);
+        Assert.IsType<short>(variant.Value);
+        Assert.Equal((short)123, variant.Value);
+    }
+
+    [Fact]
+    public void ToVariant_ConvertsDoubleToFloatVariant()
+    {
+        var variant = OpcUaValueConverter.ToVariant(1200.5, BuiltInType.Float);
+        Assert.NotNull(variant.TypeInfo);
+        Assert.Equal(BuiltInType.Float, variant.TypeInfo.BuiltInType);
+        Assert.IsType<float>(variant.Value);
+        Assert.Equal(1200.5f, variant.Value);
+    }
+
+    [Fact]
+    public void ToVariant_ConvertsInt32ArrayToInt16Array()
+    {
+        int[] input = [10, 20, 30];
+        var variant = OpcUaValueConverter.ToVariant(input, BuiltInType.Int16);
+        Assert.NotNull(variant.TypeInfo);
+        Assert.Equal(BuiltInType.Int16, variant.TypeInfo.BuiltInType);
+        var shortArray = Assert.IsType<short[]>(variant.Value);
+        short[] expected = [10, 20, 30];
+        Assert.Equal(expected, shortArray);
+    }
+
     private static void AssertRoundTrip(object value, Type clrType, BuiltInType expectedBuiltInType, object expected)
     {
         var variant = OpcUaValueConverter.ToVariant(value, clrType);

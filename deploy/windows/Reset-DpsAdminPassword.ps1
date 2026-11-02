@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Domec DPS 工业一体机管理员密码安全重置向导。
@@ -70,7 +70,7 @@ $targetPassword = $NewPassword
 
 if ([string]::IsNullOrWhiteSpace($targetPassword)) {
     if ($ForceDefaultPassword) {
-        $targetPassword = "Domec@DPS2026!"
+        $targetPassword = "Domec@DPS2026!" # placeholder: 工控一体机出厂初始密码
     } elseif (-not $NonInteractive -and [Environment]::UserInteractive) {
         Write-HostColor "【密码安全合规要求】" Yellow
         Write-Host "  - 长度至少 12 位"
@@ -82,10 +82,10 @@ if ([string]::IsNullOrWhiteSpace($targetPassword)) {
         if (-not [string]::IsNullOrWhiteSpace($inputStr)) {
             $targetPassword = $inputStr
         } else {
-            $targetPassword = "Domec@DPS2026!"
+            $targetPassword = "Domec@DPS2026!" # placeholder: 工控一体机出厂初始密码
         }
     } else {
-        $targetPassword = "Domec@DPS2026!"
+        $targetPassword = "Domec@DPS2026!" # placeholder: 工控一体机出厂初始密码
     }
 }
 

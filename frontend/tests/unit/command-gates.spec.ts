@@ -45,6 +45,7 @@ describe('Command gate catalog', () => {
       'Pallet.StartCycle',
       'Pallet.RequestClear',
       'Pallet.ConfirmCleared',
+      'Device.WritePoint',
       'Device.StartJog',
       'Device.StopJog',
       'Device.Home',

@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Domec DPS 工业一体机统一运维命令行工具 (dps CLI)
@@ -18,10 +18,20 @@ param(
     [string]$Target = "192.168.105.160",
 
     [Alias("p", "Password")]
-    [string]$NewPassword = "Domec@DPS2026!",
+    [string]$NewPassword = "Domec@DPS2026!", # placeholder: 推荐工控一体机默认密码
 
     [Alias("u", "UserName")]
     [string]$User = "admin",
+
+    [Alias("o", "Out")]
+    [string]$OutFile = "",
+
+    [int]$WifiIndex = 0,
+    [int]$EthernetIndex = 0,
+    [int]$WifiMetric = 10,
+    [int]$EthernetMetric = 80,
+
+    [switch]$TakeScreenshot,
 
     [switch]$Json,
     [switch]$Help,
@@ -68,11 +78,20 @@ function Show-DpsHelp {
     Write-Host "           reset-admin      沙箱生成加盐哈希，无损重置 Web 密码"
     Write-Host ""
     Write-Host "  kiosk    前台触控守护与品牌 Logo 图标"
+    Write-Host "           start            在一体机 Session 1 交互桌面启动前台全屏触控屏"
+    Write-Host "           restart          平滑自愈并重启前台触控屏 (清理孤儿后重新拉起)"
     Write-Host "           clean-orphans    靶向查杀 Edge 孤儿进程树，解除 Cookies 锁"
-    Write-Host "           inspect-icons    检查操作员桌面官方企业 Logo 快捷方式"
+    Write-Host "           inspect-icons    检查操作员桌面官方企业 Logo 快捷方式与双胞胎"
+    Write-Host "           fix-icons        一键自愈桌面快捷方式，根除用户桌面重复幽灵"
+    Write-Host "           capture-screen   截取一体机 Session 1 交互式桌面当前真实画面"
+    Write-Host "           auto-login       前台全屏触控屏自动键入凭据并提交登录"
     Write-Host ""
     Write-Host "  verify   自动化真机验收驱动"
     Write-Host "           kiosk-remote     执行端到端真机全套闭环验收 (输出 Evidence)"
+    Write-Host ""
+    Write-Host "  net      工控双网卡网络诊断与优先级自愈"
+    Write-Host "           status           深度诊断当前网卡跃点、默认网关与出口抢占隐患"
+    Write-Host "           fix-metric       一键自愈跃点倒挂，锁定 WiFi/VPN 优先，防止产线网劫持"
     Write-Host "============================================================" -ForegroundColor Cyan
     Write-Host ""
 }
@@ -184,13 +203,34 @@ try {
 
         "kiosk" {
             switch ($sv) {
+                "start" {
+                    $res = Start-DpsKiosk -TargetHost $Target
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                "restart" {
+                    $res = Restart-DpsKiosk -TargetHost $Target
+                    Out-DpsResult $res -AsJson:$Json
+                }
                 "clean-orphans" {
                     Assert-DpsAdministrator -ScriptPath $PSCommandPath -Arguments @($Verb, $SubVerb)
                     $res = Stop-DpsEdgeOrphans
                     Out-DpsResult $res -AsJson:$Json
                 }
                 "inspect-icons" {
-                    $res = Test-DpsShortcutIcons
+                    $res = Test-DpsShortcutIcons -TargetHost $Target
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                "fix-icons" {
+                    Assert-DpsAdministrator -ScriptPath $PSCommandPath -Arguments @($Verb, $SubVerb)
+                    $res = Repair-DpsShortcutIcons -TargetHost $Target
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                "capture-screen" {
+                    $res = Capture-DpsScreen -TargetHost $Target -OutFile $OutFile
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                "auto-login" {
+                    $res = Invoke-DpsKioskAutoLogin -TargetHost $Target -User $User -Password $NewPassword -TakeScreenshot:$TakeScreenshot
                     Out-DpsResult $res -AsJson:$Json
                 }
                 default {
@@ -207,6 +247,24 @@ try {
                 }
                 default {
                     Write-DpsFail "未知 verify 子指令: $SubVerb"
+                    Show-DpsHelp
+                }
+            }
+        }
+
+        "net" {
+            switch ($sv) {
+                "status" {
+                    $res = Get-DpsNetworkStatus
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                "fix-metric" {
+                    Assert-DpsAdministrator -ScriptPath $PSCommandPath -Arguments @($Verb, $SubVerb)
+                    $res = Repair-DpsNetworkPriority -WifiIndex $WifiIndex -EthernetIndex $EthernetIndex -WifiMetric $WifiMetric -EthernetMetric $EthernetMetric
+                    Out-DpsResult $res -AsJson:$Json
+                }
+                default {
+                    Write-DpsFail "未知 net 子指令: $SubVerb"
                     Show-DpsHelp
                 }
             }

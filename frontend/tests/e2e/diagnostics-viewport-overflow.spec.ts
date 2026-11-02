@@ -8,7 +8,9 @@ test.describe('设备工程诊断视口防溢出与关键操作保护端到端�
   ]
 
   for (const vp of viewports) {
-    test(`${vp.label} (${vp.width}x${vp.height})：顶栏控制区、右侧操作列与底栏无截断零溢出`, async ({ page }) => {
+    test(`${vp.label} (${String(vp.width)}x${String(vp.height)})：顶栏控制区、右侧操作列与底栏无截断零溢出`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.goto('/diagnostics?deviceId=ROBOT-01')
 

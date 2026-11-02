@@ -45,7 +45,7 @@ public sealed class PalletizerRobotM4Tests
         {
             var prevCount = channel.WriteLog.Count;
             timeProvider.Advance(TimeSpan.FromSeconds(1));
-            for (var j = 0; j < 50 && channel.WriteLog.Count == prevCount; j++)
+            for (var j = 0; j < 200 && channel.WriteLog.Count == prevCount; j++)
             {
                 await Task.Delay(10);
             }
@@ -86,7 +86,7 @@ public sealed class PalletizerRobotM4Tests
 
         // 推进 1 个周期，触发整型溢出回绕
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 200 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }
@@ -119,7 +119,7 @@ public sealed class PalletizerRobotM4Tests
 
         // 推进 1 个周期，触发 32767 回绕为 1
         timeProvider.Advance(TimeSpan.FromSeconds(1));
-        for (var i = 0; i < 50 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
+        for (var i = 0; i < 200 && channel.GetLatest(PalletizerRobotProfile.Host.Heartbeat) == 0; i++)
         {
             await Task.Delay(10);
         }

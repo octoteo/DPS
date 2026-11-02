@@ -210,11 +210,7 @@ const model = computed<BannerModel | null>(() => {
 
     <!-- 侧边安全诊断抽屉 (Safety Diagnosis Drawer) -->
     <Teleport to="body">
-      <div
-        v-if="drawerOpen"
-        class="safety-drawer-backdrop"
-        @click.stop="closeDrawer"
-      />
+      <div v-if="drawerOpen" class="safety-drawer-backdrop" @click.stop="closeDrawer" />
       <aside
         v-if="drawerOpen"
         class="safety-drawer-panel"
@@ -231,12 +227,7 @@ const model = computed<BannerModel | null>(() => {
               <h3>{{ model.title }}</h3>
             </div>
           </div>
-          <button
-            class="drawer-close-btn"
-            type="button"
-            aria-label="关闭安全抽屉"
-            @click.stop="closeDrawer"
-          >
+          <button class="drawer-close-btn" type="button" aria-label="关闭安全抽屉" @click.stop="closeDrawer">
             ✕
           </button>
         </header>
@@ -259,7 +250,8 @@ const model = computed<BannerModel | null>(() => {
           <section class="drawer-card">
             <div class="drawer-card-title">现场受控运行边界说明</div>
             <p class="boundary-tip">
-              ⚠️ 当前自动生产放行命令已被核心 Runtime 阻断。但设备诊断（/devices）与单点手动调试（/manual）仍处于放行状态，请根据上方原因清单完成现场对账与参数签署。
+              ⚠️ 当前自动生产放行命令已被核心 Runtime
+              阻断。但设备诊断（/devices）与单点手动调试（/manual）仍处于放行状态，请根据上方原因清单完成现场对账与参数签署。
             </p>
           </section>
         </div>
@@ -273,9 +265,7 @@ const model = computed<BannerModel | null>(() => {
           >
             {{ model.actionLabel }} <span aria-hidden="true">→</span>
           </RouterLink>
-          <button class="btn-drawer-dismiss" type="button" @click.stop="closeDrawer">
-            关闭
-          </button>
+          <button class="btn-drawer-dismiss" type="button" @click.stop="closeDrawer">关闭</button>
         </footer>
       </aside>
     </Teleport>
@@ -296,6 +286,7 @@ const model = computed<BannerModel | null>(() => {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+
   --pill-bg: var(--dps-warn-bg, #fef3c7);
   --pill-border: var(--dps-warn, #d97706);
   --pill-color: #92400e;
@@ -330,7 +321,8 @@ html[data-theme='dark'] .titlebar-safety-pill {
 }
 
 @keyframes pill-pulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 1px var(--pill-border);
   }
 
@@ -453,8 +445,13 @@ html[data-theme='dark'] .titlebar-safety-pill--blocked {
 }
 
 @keyframes drawer-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .safety-drawer-panel {
@@ -473,8 +470,13 @@ html[data-theme='dark'] .titlebar-safety-pill--blocked {
 }
 
 @keyframes drawer-slide-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
 }
 
 .drawer-header {

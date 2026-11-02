@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from 'pinia'
+﻿import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { routerKey } from 'vue-router'
@@ -145,6 +145,36 @@ describe('WorkstationLayout 顶栏手动浏览器全屏按钮交互组件测试'
     // 再次点击应触发 exitFullscreen
     await fsBtn.trigger('click')
     expect(exitFsMock).toHaveBeenCalled()
+  })
+
+  it('顶栏渲染屏幕键盘控制按钮，点击可触发虚拟键盘切换', async () => {
+    const wrapper = mount(WorkstationLayout, {
+      global: {
+        plugins: [i18n],
+        provide: {
+          [routerKey as symbol]: routerMock,
+          [appServicesKey as symbol]: mockServices,
+        },
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          RouterView: { template: '<div class="stubbed-view" />' },
+          AlarmBanner: { template: '<div class="alarm-banner" />' },
+          RecoveryBanner: { template: '<div class="recovery-banner" />' },
+          RuntimeStatusRail: { template: '<div class="status-rail" />' },
+          WorkstationLockOverlay: { template: '<div />' },
+          PlcAlarmModal: { template: '<div />' },
+          DevSimulationDock: { template: '<div />' },
+        },
+      },
+    })
+
+    const kbBtn = wrapper.find('.tactile-btn--keyboard')
+    expect(kbBtn.exists()).toBe(true)
+    expect(kbBtn.text()).toContain('键盘')
+    expect(kbBtn.attributes('title')).toBe('点击呼出或切换触控虚拟键盘 (Alt+K)')
+
+    await kbBtn.trigger('click')
+    expect(kbBtn.classes()).toContain('active')
   })
 
   it('当浏览器环境不支持全屏时（fullscreenEnabled 为 false），全屏按钮优雅隐藏', () => {

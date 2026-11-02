@@ -101,20 +101,11 @@ async function submit(): Promise<void> {
         </div>
         <label>
           {{ t('auth.account') }}
-          <input
-            v-model="account"
-            autocomplete="username"
-            :disabled="busy"
-          />
+          <input v-model="account" autocomplete="username" :disabled="busy" />
         </label>
         <label>
           {{ t('auth.password') }}
-          <input
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            :disabled="busy"
-          />
+          <input v-model="password" type="password" autocomplete="current-password" :disabled="busy" />
         </label>
         <div class="login-options-row">
           <label class="remember">
@@ -257,7 +248,7 @@ input {
 
 input:focus {
   border-color: var(--dps-primary);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 20%);
 }
 
 .login-options-row {
@@ -295,7 +286,7 @@ p[role='status'] {
   z-index: 999999;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.88);
+  background: rgb(15 23 42 / 88%);
   backdrop-filter: blur(8px);
 }
 
@@ -308,13 +299,13 @@ p[role='status'] {
   background: var(--dps-surface);
   border: 1px solid var(--dps-primary);
   border-radius: 12px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 20px 40px rgb(0 0 0 / 60%);
 }
 
 .kiosk-exit-spinner {
   width: 48px;
   height: 48px;
-  border: 4px solid rgba(255, 255, 255, 0.15);
+  border: 4px solid rgb(255 255 255 / 15%);
   border-top-color: var(--dps-primary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;

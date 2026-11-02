@@ -21,7 +21,7 @@ const globalKeyboard = useGlobalVirtualKeyboard()
 
 // 判断是否为局部受控模式（外部显式传入了 open 或 modelValue 等属性）
 const isControlled = computed(() => {
-  const vnodeProps = instance?.vnode?.props ?? {}
+  const vnodeProps = instance?.vnode.props ?? {}
   return (
     'open' in vnodeProps ||
     'modelValue' in vnodeProps ||
@@ -31,18 +31,18 @@ const isControlled = computed(() => {
 })
 
 // 响应式状态映射（优先受控 props，缺省时自动对齐全局单例）
-const isOpen = computed(() => (isControlled.value ? Boolean(props.open) : globalKeyboard.visible.value))
+const isOpen = computed(() => (isControlled.value ? props.open : globalKeyboard.visible.value))
 const activeTitle = computed(() =>
-  isControlled.value ? props.title ?? '屏幕键盘' : globalKeyboard.fieldTitle.value,
+  isControlled.value ? (props.title ?? '屏幕键盘') : globalKeyboard.fieldTitle.value,
 )
 const isPasswordField = computed(() =>
-  isControlled.value ? Boolean(props.isPassword) : globalKeyboard.isPassword.value,
+  isControlled.value ? props.isPassword : globalKeyboard.isPassword.value,
 )
 const activeDefaultMode = computed(() =>
-  isControlled.value ? props.defaultMode ?? 'letters' : globalKeyboard.defaultMode.value,
+  isControlled.value ? (props.defaultMode ?? 'letters') : globalKeyboard.defaultMode.value,
 )
 const currentText = computed(() =>
-  isControlled.value ? props.modelValue ?? '' : globalKeyboard.currentValue.value,
+  isControlled.value ? (props.modelValue ?? '') : globalKeyboard.currentValue.value,
 )
 
 type KeyboardMode = 'lowercase' | 'uppercase' | 'symbols' | 'numpad'
@@ -184,7 +184,11 @@ const displayValue = computed(() => {
             type="button"
             class="kb-ctrl-btn auto-activation-btn"
             :class="{ active: globalKeyboard.isAutoEnabled.value }"
-            :title="globalKeyboard.isAutoEnabled.value ? '点击关闭自动唤起（快捷键 Alt+K）' : '点击开启自动唤起（快捷键 Alt+K）'"
+            :title="
+              globalKeyboard.isAutoEnabled.value
+                ? '点击关闭自动唤起（快捷键 Alt+K）'
+                : '点击开启自动唤起（快捷键 Alt+K）'
+            "
             @pointerdown.prevent="globalKeyboard.toggleAutoActivation"
           >
             {{ globalKeyboard.isAutoEnabled.value ? '自动唤起: 开' : '自动唤起: 关' }}
@@ -197,13 +201,7 @@ const displayValue = computed(() => {
           >
             {{ mode === 'numpad' ? '全键盘' : '数字键' }}
           </button>
-          <button
-            type="button"
-            class="kb-ctrl-btn danger"
-            @pointerdown.prevent="handleClear"
-          >
-            清空
-          </button>
+          <button type="button" class="kb-ctrl-btn danger" @pointerdown.prevent="handleClear">清空</button>
           <button
             type="button"
             class="kb-ctrl-btn close-btn"
@@ -222,7 +220,11 @@ const displayValue = computed(() => {
           <!-- 第一行 -->
           <div class="kb-row">
             <button
-              v-for="char in (mode === 'symbols' ? symbolRows[0] : (mode === 'uppercase' ? upperRows[0] : lowerRows[0]))"
+              v-for="char in mode === 'symbols'
+                ? symbolRows[0]
+                : mode === 'uppercase'
+                  ? upperRows[0]
+                  : lowerRows[0]"
               :key="'r1-' + char"
               type="button"
               class="kb-key"
@@ -235,7 +237,11 @@ const displayValue = computed(() => {
           <!-- 第二行 -->
           <div class="kb-row indent-row">
             <button
-              v-for="char in (mode === 'symbols' ? symbolRows[1] : (mode === 'uppercase' ? upperRows[1] : lowerRows[1]))"
+              v-for="char in mode === 'symbols'
+                ? symbolRows[1]
+                : mode === 'uppercase'
+                  ? upperRows[1]
+                  : lowerRows[1]"
               :key="'r2-' + char"
               type="button"
               class="kb-key"
@@ -258,7 +264,11 @@ const displayValue = computed(() => {
             </button>
 
             <button
-              v-for="char in (mode === 'symbols' ? symbolRows[2] : (mode === 'uppercase' ? upperRows[2] : lowerRows[2]))"
+              v-for="char in mode === 'symbols'
+                ? symbolRows[2]
+                : mode === 'uppercase'
+                  ? upperRows[2]
+                  : lowerRows[2]"
               :key="'r3-' + char"
               type="button"
               class="kb-key"
@@ -267,38 +277,22 @@ const displayValue = computed(() => {
               {{ char }}
             </button>
 
-            <button
-              type="button"
-              class="kb-key fn-key backspace-key"
-              @pointerdown.prevent="handleBackspace"
-            >
+            <button type="button" class="kb-key fn-key backspace-key" @pointerdown.prevent="handleBackspace">
               ⌫ 退格
             </button>
           </div>
 
           <!-- 第四行（符号切换、空格、回车） -->
           <div class="kb-row">
-            <button
-              type="button"
-              class="kb-key fn-key mode-key"
-              @pointerdown.prevent="toggleSymbols"
-            >
+            <button type="button" class="kb-key fn-key mode-key" @pointerdown.prevent="toggleSymbols">
               {{ mode === 'symbols' ? 'abc 字母' : '?123 符号' }}
             </button>
 
-            <button
-              type="button"
-              class="kb-key space-key"
-              @pointerdown.prevent="handleKeyPress(' ')"
-            >
+            <button type="button" class="kb-key space-key" @pointerdown.prevent="handleKeyPress(' ')">
               空格 (Space)
             </button>
 
-            <button
-              type="button"
-              class="kb-key fn-key enter-key"
-              @pointerdown.prevent="handleDone"
-            >
+            <button type="button" class="kb-key fn-key enter-key" @pointerdown.prevent="handleDone">
               ✓ 完成
             </button>
           </div>
@@ -329,18 +323,10 @@ const displayValue = computed(() => {
               >
                 ⌫ 退格
               </button>
-              <button
-                type="button"
-                class="kb-key fn-key numpad-side-key"
-                @pointerdown.prevent="handleClear"
-              >
+              <button type="button" class="kb-key fn-key numpad-side-key" @pointerdown.prevent="handleClear">
                 清空
               </button>
-              <button
-                type="button"
-                class="kb-key fn-key numpad-side-key"
-                @pointerdown.prevent="toggleNumpad"
-              >
+              <button type="button" class="kb-key fn-key numpad-side-key" @pointerdown.prevent="toggleNumpad">
                 全键盘
               </button>
               <button
@@ -369,7 +355,7 @@ const displayValue = computed(() => {
   flex-direction: column;
   background: var(--dps-surface, #1e293b);
   border-top: 2px solid var(--dps-primary, #2563eb);
-  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 45%);
   user-select: none;
   touch-action: manipulation;
   padding-bottom: max(6px, env(safe-area-inset-bottom));
@@ -447,7 +433,7 @@ const displayValue = computed(() => {
 }
 
 .kb-ctrl-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgb(239 68 68 / 20%);
   border-color: #ef4444;
   color: #ef4444;
 }
@@ -489,8 +475,10 @@ const displayValue = computed(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: transform 0.05s ease, background-color 0.1s ease;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 20%);
+  transition:
+    transform 0.05s ease,
+    background-color 0.1s ease;
 }
 
 .kb-key:active {
@@ -502,7 +490,10 @@ const displayValue = computed(() => {
 .fn-key {
   flex: 1.5;
   font-size: 14px;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
   font-weight: 600;
   background: var(--dps-surface, #0f172a);
 }
@@ -523,7 +514,10 @@ const displayValue = computed(() => {
 .space-key {
   flex: 5;
   font-size: 14px;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
   color: var(--dps-muted, #94a3b8);
 }
 
@@ -580,7 +574,9 @@ const displayValue = computed(() => {
 /* 键盘滑入滑出过渡动画 */
 .kiosk-kb-slide-enter-active,
 .kiosk-kb-slide-leave-active {
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease;
 }
 
 .kiosk-kb-slide-enter-from,

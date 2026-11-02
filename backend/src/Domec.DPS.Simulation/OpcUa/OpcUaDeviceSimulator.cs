@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -1056,6 +1057,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     private const string ResetMethodIdentifier = "Command.Reset";
 
     private readonly Dictionary<string, BaseDataVariableState> _variables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BaseDataVariableState> _lookup = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, OpcUaQualityMode> _qualityModes = new(StringComparer.Ordinal);
     private readonly OpcUaDeviceSimulator _owner;
 
@@ -1077,7 +1079,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     {
         lock (Lock)
         {
-            return _variables.TryGetValue(identifier, out var variable) ? variable.Value : null;
+            return TryGetVariableInternal(identifier, out var variable) ? variable.Value : null;
         }
     }
 
@@ -1086,7 +1088,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     {
         lock (Lock)
         {
-            return _variables.TryGetValue(identifier, out var variable) ? variable.StatusCode : StatusCodes.BadNodeIdUnknown;
+            return TryGetVariableInternal(identifier, out var variable) ? variable.StatusCode : StatusCodes.BadNodeIdUnknown;
         }
     }
 
@@ -1100,7 +1102,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 throw new InvalidOperationException($"节点 {identifier} 为系统保留节点（Object/Method），无法作为变量写入。");
             }
 
-            if (!_variables.TryGetValue(identifier, out var variable))
+            if (!TryGetVariableInternal(identifier, out var variable))
             {
                 throw new InvalidOperationException($"点位 {identifier} 未声明，拒绝自动推断创建；请通过配置声明或携带明确 dataType 创建");
             }
@@ -1109,7 +1111,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
             var converted = ConvertAndValidate(value, targetType, identifier);
 
             variable.Value = converted;
-            variable.StatusCode = ResolveStatusCode(identifier);
+            variable.StatusCode = ResolveStatusCode(variable.NodeId.Identifier?.ToString() ?? identifier);
             variable.Timestamp = DateTime.UtcNow;
             variable.ClearChangeMasks(SystemContext, includeChildren: false);
         }
@@ -1120,7 +1122,125 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     {
         lock (Lock)
         {
-            return _variables.ContainsKey(identifier);
+            return TryGetVariableInternal(identifier, out _);
+        }
+    }
+
+    private bool TryGetVariableInternal(string identifier, [NotNullWhen(true)] out BaseDataVariableState? variable)
+    {
+        if (string.IsNullOrEmpty(identifier))
+        {
+            variable = null;
+            return false;
+        }
+
+        if (_variables.TryGetValue(identifier, out variable))
+        {
+            return true;
+        }
+
+        if (_lookup.TryGetValue(identifier, out variable))
+        {
+            return true;
+        }
+
+        // 剥离可能携带的 ns=\d+;s= 前缀后重试
+        var stripped = StripOpcUaNamespacePrefix(identifier);
+        if (!string.Equals(stripped, identifier, StringComparison.Ordinal))
+        {
+            if (_variables.TryGetValue(stripped, out var vs1))
+            {
+                variable = vs1;
+                return true;
+            }
+            if (_lookup.TryGetValue(stripped, out var vs2))
+            {
+                variable = vs2;
+                return true;
+            }
+        }
+
+        // 剥离双引号重试（西门子 S7-1500 符号双引号）
+        if (identifier.Contains('"'))
+        {
+            var unquoted = string.Join(string.Empty, identifier.Split('"'));
+            if (_variables.TryGetValue(unquoted, out var vu1))
+            {
+                variable = vu1;
+                return true;
+            }
+            if (_lookup.TryGetValue(unquoted, out var vu2))
+            {
+                variable = vu2;
+                return true;
+            }
+        }
+
+        variable = null;
+        return false;
+    }
+
+    private void IndexVariableAliases(string identifier, BaseDataVariableState variable)
+    {
+        _lookup[identifier] = variable;
+
+        // 1. 去除西门子 S7-1500 符号双引号：例如 "\"任务交互\".\"A区命令发送\".\"PC发送命令请求\"" -> "任务交互.A区命令发送.PC发送命令请求"
+        var cleanQuotes = string.Join(string.Empty, identifier.Split('"'));
+        _lookup[cleanQuotes] = variable;
+
+        // 2. 西门子 "任务交互" DB 块剥离短名：
+        // 使得内部剧本和测试用例中的 "A区命令发送.PC发送命令请求" 能够精准匹配到现场西门子节点
+        const string taskPrefix = @"""任务交互"".";
+        if (identifier.StartsWith(taskPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var sub = identifier.Substring(taskPrefix.Length);
+            _lookup[sub] = variable;
+            _lookup[string.Join(string.Empty, sub.Split('"'))] = variable;
+        }
+        else if (cleanQuotes.StartsWith("任务交互.", StringComparison.OrdinalIgnoreCase))
+        {
+            var sub = cleanQuotes.Substring("任务交互.".Length);
+            _lookup[sub] = variable;
+        }
+
+        // 3. 西门子 "PLC状态变量" DB 块别名
+        const string plcPrefix = @"""PLC状态变量"".";
+        if (identifier.StartsWith(plcPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var sub = identifier.Substring(plcPrefix.Length);
+            var cleanSub = string.Join(string.Empty, sub.Split('"'));
+            _lookup["PLC状态变量." + cleanSub] = variable;
+            _lookup[cleanSub] = variable;
+
+            // 若包含中间分组结构体，如 "读取B区变量.X轴当前坐标" -> 增加别名 "PLC状态变量.X轴当前坐标"
+            if (cleanSub.StartsWith("读取B区变量.", StringComparison.OrdinalIgnoreCase))
+            {
+                var leaf = cleanSub.Substring("读取B区变量.".Length);
+                _lookup["PLC状态变量." + leaf] = variable;
+                _lookup[leaf] = variable;
+            }
+            else if (cleanSub.StartsWith("读取A区变量.", StringComparison.OrdinalIgnoreCase))
+            {
+                var leaf = cleanSub.Substring("读取A区变量.".Length);
+                _lookup["PLC状态变量." + leaf] = variable;
+                _lookup[leaf] = variable;
+            }
+        }
+        else if (cleanQuotes.StartsWith("PLC状态变量.", StringComparison.OrdinalIgnoreCase))
+        {
+            var cleanSub = cleanQuotes.Substring("PLC状态变量.".Length);
+            if (cleanSub.StartsWith("读取B区变量.", StringComparison.OrdinalIgnoreCase))
+            {
+                var leaf = cleanSub.Substring("读取B区变量.".Length);
+                _lookup["PLC状态变量." + leaf] = variable;
+                _lookup[leaf] = variable;
+            }
+            else if (cleanSub.StartsWith("读取A区变量.", StringComparison.OrdinalIgnoreCase))
+            {
+                var leaf = cleanSub.Substring("读取A区变量.".Length);
+                _lookup["PLC状态变量." + leaf] = variable;
+                _lookup[leaf] = variable;
+            }
         }
     }
 
@@ -1594,6 +1714,25 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     ];
 
     /// <summary>PalletizerRobot.V1 预置变量（点位对齐 PalletizerRobotProfile，基于《码垛机信号交互V1.2》）。</summary>
+
+    internal static string StripOpcUaNamespacePrefix(string rawNodeId)
+    {
+        if (string.IsNullOrWhiteSpace(rawNodeId))
+        {
+            return string.Empty;
+        }
+
+        if (rawNodeId.StartsWith("ns=", StringComparison.OrdinalIgnoreCase))
+        {
+            var idx = rawNodeId.IndexOf(";s=", StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0 && idx + 3 < rawNodeId.Length)
+            {
+                return rawNodeId.Substring(idx + 3);
+            }
+        }
+
+        return rawNodeId;
+    }
     internal static IReadOnlyList<SimulatedOpcUaVariable> PalletizerRobotPreset()
     {
         var list = new List<SimulatedOpcUaVariable>();
@@ -1604,9 +1743,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
                 continue;
             }
 
-            var identifier = rawNodeId.StartsWith("ns=2;s=", StringComparison.Ordinal)
-                ? rawNodeId[7..]
-                : rawNodeId;
+            var identifier = StripOpcUaNamespacePrefix(rawNodeId);
 
             var writable = point.Access is DeviceAccess.WriteOnly or DeviceAccess.ReadWrite;
             var (builtInType, initialValue) = ResolveBuiltInTypeAndDefault(point.Type);
@@ -1649,6 +1786,7 @@ public sealed class SimulationNodeManager : CustomNodeManager2
         };
         parent.AddChild(variable);
         _variables[definition.Identifier] = variable;
+        IndexVariableAliases(definition.Identifier, variable);
     }
 
     private void CreateResetMethod(BaseObjectState parent)

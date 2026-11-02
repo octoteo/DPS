@@ -321,6 +321,21 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
         Assert.Equal([4, 0, 1], writeOrder);
     }
 
+    [Fact]
+    public async Task CaptureHealth_TracksLatencyAndHeartbeatOnCommandExecution()
+    {
+        var initialHealth = _runtime.CaptureHealth();
+        Assert.Equal(DeviceRuntimeState.Ready, initialHealth.State);
+        Assert.NotNull(initialHealth.LastHeartbeatUtc);
+
+        var outcome = await _runtime.ExecuteCommandAsync(WriteWork(42), TimeSpan.FromSeconds(2), CancellationToken.None);
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, outcome.Status);
+
+        var updatedHealth = _runtime.CaptureHealth();
+        Assert.True(updatedHealth.LatencyMs > 0, "命令执行后往返延迟必须大于 0");
+        Assert.NotNull(updatedHealth.LastHeartbeatUtc);
+    }
+
     private static ProtocolNotification Notification(string pointKey, object? value) => new(
         pointKey,
         value,

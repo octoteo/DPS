@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Contracts.Auth;
@@ -44,7 +44,7 @@ public sealed class ObservabilityTests
         var model = JsonSerializer.Deserialize<ObservabilityResponse>(json, WebJson);
         Assert.NotNull(model);
         Assert.False(string.IsNullOrWhiteSpace(model.ServerEpoch));
-        Assert.Equal("0029", model.DpsDatabase.SchemaVersion);
+        Assert.Equal("0030", model.DpsDatabase.SchemaVersion);
         Assert.Equal("20260906121344_AddIdentityVersionColumns", model.IdentityDatabase.SchemaVersion);
         Assert.True(model.DpsDatabase.Writable);
         Assert.True(model.IdentityDatabase.Writable);

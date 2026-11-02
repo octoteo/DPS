@@ -26,7 +26,7 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
     {
         cancellationToken.ThrowIfCancellationRequested();
         var rows = database.Queryable<DeviceLedgerEntity>()
-            .Where(row => row.ActiveRevision != null)
+            .Where(row => row.ActiveRevision != null && row.Enabled)
             .OrderBy(row => row.DeviceId, OrderByType.Asc)
             .ToList();
         if (rows.Count == 0)
@@ -52,9 +52,9 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
             }
 
             var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(snapshot.ContentJson, ProfileJsonOptions);
-            if (entry is not null && entry.Enabled)
+            if (entry is not null && row.Enabled)
             {
-                entries.Add(entry);
+                entries.Add(entry.Enabled == row.Enabled ? entry : entry with { Enabled = row.Enabled });
             }
         }
 
@@ -66,8 +66,12 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // 候选运行图由两部分组成：
+        // 1. 当前正在被激活/切换的目标候选设备（由本次候选决定）；
+        // 2. 其余当前处于启用状态（row.Enabled == true）且已激活（ActiveRevision != null）的设备。
+        // 未启用的设备严禁被纳入候选运行图进行沙箱握手探测，以支持单机试车与渐进式硬件调试。
         var rows = database.Queryable<DeviceLedgerEntity>()
-            .Where(row => row.ActiveRevision != null || row.DeviceId == identity.DeviceId)
+            .Where(row => row.DeviceId == identity.DeviceId || (row.ActiveRevision != null && row.Enabled))
             .OrderBy(row => row.DeviceId, OrderByType.Asc)
             .ToList();
         if (rows.Count == 0)
@@ -87,11 +91,12 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
         foreach (var row in rows)
         {
             long targetVersion;
-            if (string.Equals(row.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+            var isCandidate = string.Equals(row.DeviceId, identity.DeviceId, StringComparison.Ordinal);
+            if (isCandidate)
             {
                 targetVersion = identity.CandidateRevision;
             }
-            else if (row.ActiveRevision.HasValue)
+            else if (row.ActiveRevision.HasValue && row.Enabled)
             {
                 targetVersion = row.ActiveRevision.Value;
             }
@@ -103,7 +108,7 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
             var key = ($"{row.DeviceId}/profile", targetVersion);
             if (!snapshotByVersion.TryGetValue(key, out var snapshot))
             {
-                if (string.Equals(row.DeviceId, identity.DeviceId, StringComparison.Ordinal))
+                if (isCandidate)
                 {
                     throw new InvalidOperationException(
                         $"Candidate profile asset for device '{identity.DeviceId}' version {identity.CandidateRevision} was not found.");
@@ -112,9 +117,10 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
             }
 
             var entry = JsonSerializer.Deserialize<DeviceLedgerEntry>(snapshot.ContentJson, ProfileJsonOptions);
-            if (entry is not null && entry.Enabled)
+            var effectiveEnabled = isCandidate ? (entry?.Enabled ?? false) : row.Enabled;
+            if (entry is not null && effectiveEnabled)
             {
-                entries.Add(entry);
+                entries.Add(entry.Enabled == effectiveEnabled ? entry : entry with { Enabled = effectiveEnabled });
             }
         }
 

@@ -188,6 +188,7 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, DeviceAcknowledgePlcDialogCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceSetAxisEnableCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceResetFlowCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceWritePointCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelBindMaterialCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelCreateCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelRemoveCommandExecutor>();

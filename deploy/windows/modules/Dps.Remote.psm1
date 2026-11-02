@@ -127,7 +127,8 @@ function Sync-DpsRemoteAssets {
             "deploy\windows\一键部署.ps1",
             "deploy\windows\退出触控全屏.ps1",
             "deploy\windows\sqlite3.exe",
-            "deploy\windows\upgrade_incremental_label_management.sql"
+            "deploy\windows\upgrade_incremental_label_management.sql",
+            "deploy\windows\0030_align_palletizer_robot_live_points.sql"
         )
         foreach ($s in $scripts) {
             $src = Join-Path $RepoRoot $s
@@ -142,6 +143,17 @@ function Sync-DpsRemoteAssets {
             }
         }
 
+        # 同步 CLI 模块目录
+        $modulesSrc = Join-Path $RepoRoot "deploy\windows\modules"
+        if (Test-Path $modulesSrc) {
+            $destModules = Join-Path $RemoteDir "deploy\windows\modules"
+            Invoke-Command -Session $session -ArgumentList $destModules -ScriptBlock {
+                param($m) if (-not (Test-Path $m)) { New-Item -ItemType Directory -Path $m -Force | Out-Null }
+            }
+            Get-ChildItem -Path $modulesSrc -Filter "*.psm1" | ForEach-Object {
+                Copy-Item -Path $_.FullName -Destination (Join-Path $destModules $_.Name) -ToSession $session -Force
+            }
+        }
         # 同步自包含程序集
         $serverPublishDir = Join-Path $RepoRoot "backend\src\Domec.DPS.Server\bin\Release\net10.0\win-x64\publish"
         if (Test-Path $serverPublishDir) {

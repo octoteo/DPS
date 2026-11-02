@@ -45,6 +45,10 @@ internal sealed class DeviceRuntime : IDisposable
     private long _epoch;
     private long _version;
     private long _connectedSinceTicks;
+    private long _lastHeartbeatTicks;
+    private int _reconnectCount;
+    private int _consecutiveFailures;
+    private double _latencyMs;
     private TaskCompletionSource _readySignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _authorizedRetrySignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? _runCts;
@@ -129,6 +133,25 @@ internal sealed class DeviceRuntime : IDisposable
 
     /// <summary>命令排队深度（健康观测）。</summary>
     public int QueueDepth => _queue.Depth;
+
+    /// <summary>累计重连次数（健康观测）。</summary>
+    public int ReconnectCount => Volatile.Read(ref _reconnectCount);
+
+    /// <summary>连续通信失败次数（健康观测）。</summary>
+    public int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
+
+    /// <summary>最后一次交互通信往返延迟（毫秒）。</summary>
+    public double LatencyMs => Volatile.Read(ref _latencyMs);
+
+    /// <summary>最后一次成功通信时间戳（Utc）。</summary>
+    public DateTimeOffset? LastHeartbeatUtc
+    {
+        get
+        {
+            var ticks = Volatile.Read(ref _lastHeartbeatTicks);
+            return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
 
     private int RequestTimeoutMs => _connectionOptions.Timing.RequestTimeoutMs ?? DefaultRequestTimeoutMs;
 
@@ -336,6 +359,7 @@ internal sealed class DeviceRuntime : IDisposable
     public DeviceRuntimeHealthEntry CaptureHealth()
     {
         var ticks = Volatile.Read(ref _connectedSinceTicks);
+        var heartbeatTicks = Volatile.Read(ref _lastHeartbeatTicks);
         return new DeviceRuntimeHealthEntry(
             DeviceId,
             _bindings.ProtocolId,
@@ -343,7 +367,11 @@ internal sealed class DeviceRuntime : IDisposable
             Volatile.Read(ref _epoch),
             _queue.Depth,
             Volatile.Read(ref _lastError),
-            ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
+            ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero),
+            Volatile.Read(ref _reconnectCount),
+            Volatile.Read(ref _consecutiveFailures),
+            heartbeatTicks == 0 ? (ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero)) : new DateTimeOffset(heartbeatTicks, TimeSpan.Zero),
+            Volatile.Read(ref _latencyMs));
     }
 
     /// <inheritdoc />
@@ -356,6 +384,7 @@ internal sealed class DeviceRuntime : IDisposable
     internal ValueTask<long> ApplyNotificationAsync(long sessionEpoch, ProtocolNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        Volatile.Write(ref _lastHeartbeatTicks, _timeProvider.GetUtcNow().UtcTicks);
 
         var currentEpoch = Volatile.Read(ref _epoch);
         if (sessionEpoch != currentEpoch)
@@ -422,11 +451,11 @@ internal sealed class DeviceRuntime : IDisposable
                 }
 
                 var (total, bad) = await SynchronizeAsync(connection, epoch, runToken);
-                if (total > 0 && bad == total)
-                {
-                    throw new DeviceIoException(
-                        DeviceIoFaultKind.ConnectionFailed, $"必需状态同步失败：{total} 个点位全部不可读");
-                }
+                // 平滑降级为 Degraded，不切断物理会话
+
+                consecutiveFailures = 0;
+                Volatile.Write(ref _consecutiveFailures, 0);
+                Volatile.Write(ref _lastHeartbeatTicks, _timeProvider.GetUtcNow().UtcTicks);
 
                 if (bad > 0)
                 {
@@ -479,6 +508,8 @@ internal sealed class DeviceRuntime : IDisposable
         if (exception is not DeviceIoException)
         {
             // Driver 契约错误：直接 Faulted，需授权重试（文档 #22 Contract Error）。
+            Interlocked.Increment(ref _reconnectCount);
+            Volatile.Write(ref _consecutiveFailures, consecutiveFailures + 1);
             TryTransition(
                 DeviceRuntimeState.Reconnecting,
                 exception.Message,
@@ -506,6 +537,8 @@ internal sealed class DeviceRuntime : IDisposable
         }
 
         var failures = consecutiveFailures + 1;
+        Interlocked.Increment(ref _reconnectCount);
+        Volatile.Write(ref _consecutiveFailures, failures);
         if (failures >= _options.MaxConsecutiveReconnects)
         {
             TryTransition(DeviceRuntimeState.Faulted, "连续重连失败达到阈值", DeviceRuntimeState.Reconnecting);
@@ -595,7 +628,11 @@ internal sealed class DeviceRuntime : IDisposable
 
         if (connectionLost.Task.IsCompleted)
         {
-            throw new DeviceIoException(DeviceIoFaultKind.Disconnected, "连接丢失");
+            var detail = Volatile.Read(ref _lastError);
+            var message = !string.IsNullOrWhiteSpace(detail) && detail != "连接丢失"
+                ? detail
+                : "连接丢失";
+            throw new DeviceIoException(DeviceIoFaultKind.Disconnected, message);
         }
     }
 
@@ -750,6 +787,8 @@ internal sealed class DeviceRuntime : IDisposable
     {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
         timeoutSource.CancelAfter(work.Timeout ?? TimeSpan.FromMilliseconds(RequestTimeoutMs));
+        var startedAt = _timeProvider.GetUtcNow();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
 
         try
         {
@@ -767,6 +806,12 @@ internal sealed class DeviceRuntime : IDisposable
                 _ => throw new DeviceIoException(DeviceIoFaultKind.ConfigurationError, $"未知命令种类 {work.Kind}"),
             };
 
+            var elapsedMs = Math.Max(0.1, (_timeProvider.GetUtcNow() - startedAt).TotalMilliseconds);
+            Volatile.Write(ref _latencyMs, elapsedMs);
+            Volatile.Write(ref _lastHeartbeatTicks, _timeProvider.GetUtcNow().UtcTicks);
+
+            sw.Stop();
+            Volatile.Write(ref _latencyMs, sw.Elapsed.TotalMilliseconds);
             return (MapOperationResult(result), false);
         }
         catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
@@ -818,7 +863,8 @@ internal sealed class DeviceRuntime : IDisposable
         }
 
         using var syncSource = CancellationTokenSource.CreateLinkedTokenSource(runToken);
-        syncSource.CancelAfter(TimeSpan.FromMilliseconds(_options.SyncTimeoutMs));
+        var syncTimeoutMs = Math.Max(_options.SyncTimeoutMs, readable.Length * 25);
+        syncSource.CancelAfter(TimeSpan.FromMilliseconds(syncTimeoutMs));
 
         var bad = 0;
         foreach (var binding in readable)

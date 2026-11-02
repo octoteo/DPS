@@ -10,13 +10,13 @@ test('验证通用固定布局：阻断态与就绪态切换下工作区零高�
   const blockedBox = await workspaceLocator.boundingBox()
   expect(blockedBox).not.toBeNull()
   const blockedHeight = blockedBox!.height
-  console.log(`[Evidence] 阻断态下工作区实际渲染高度: ${blockedHeight}px`)
+  console.log(`[Evidence] 阻断态下工作区实际渲染高度: ${String(blockedHeight)}px`)
 
   // 2. 检查顶栏安全胶囊可见
   const pill = page.locator('.titlebar-safety-pill')
   await expect(pill).toBeVisible()
   const pillText = await pill.textContent()
-  console.log(`[Evidence] 顶栏安全胶囊内容: ${pillText?.trim()}`)
+  console.log(`[Evidence] 顶栏安全胶囊内容: ${pillText?.trim() ?? ''}`)
 
   // 3. 点击胶囊测试安全抽屉展开
   await pill.click()
@@ -33,5 +33,7 @@ test('验证通用固定布局：阻断态与就绪态切换下工作区零高�
   // 5. 测量关闭抽屉后的工作区高度，确保高度纹丝不动
   const afterBox = await workspaceLocator.boundingBox()
   expect(afterBox!.height).toBe(blockedHeight)
-  console.log(`[Evidence] 工作区高度差值: ${Math.abs(afterBox!.height - blockedHeight)}px (严格恒定，Zero CLS)`)
+  console.log(
+    `[Evidence] 工作区高度差值: ${String(Math.abs(afterBox!.height - blockedHeight))}px (严格恒定，Zero CLS)`,
+  )
 })

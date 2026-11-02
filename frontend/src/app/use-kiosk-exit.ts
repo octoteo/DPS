@@ -41,7 +41,7 @@ export function useKioskExit() {
       })
 
       if (!response.ok) {
-        exitError.value = `退出全屏失败（HTTP ${response.status}）`
+        exitError.value = `退出全屏失败（HTTP ${String(response.status)}）`
         isExiting.value = false
       }
     } catch (cause) {
@@ -53,7 +53,7 @@ export function useKioskExit() {
   /**
    * 点击 Logo 处理函数：1.5 秒内连续点击达到 5 次时触发退出全屏。
    */
-  function handleLogoClick(_event?: Event): void {
+  function handleLogoClick(): void {
     if (isExiting.value) return
 
     clickCount.value++

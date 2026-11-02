@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Domec.DPS.Application.Devices;
 
 /// <summary>
@@ -84,3 +87,70 @@ public sealed record DeviceSetAxisEnableIntent(
 public sealed record DeviceResetFlowIntent(
     string RobotId = "Robot1");
 
+/// <summary>
+/// 手动控制台单点受控写入命令意图 (Device.WritePoint)。
+/// 支持前端 pointKey/logicalKey 与 value/valueText 多形态反序列化同态。
+/// </summary>
+public sealed record DeviceWritePointIntent
+{
+    [JsonPropertyName("deviceId")]
+    public string DeviceId { get; init; } = string.Empty;
+
+    [JsonPropertyName("pointKey")]
+    public string? PointKey { get; init; }
+
+    [JsonPropertyName("logicalKey")]
+    public string? LogicalKey { get; init; }
+
+    [JsonPropertyName("value")]
+    public JsonElement? Value { get; init; }
+
+    [JsonPropertyName("valueText")]
+    public string? ValueText { get; init; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>
+    /// 获取规范逻辑键名 (优先采用 pointKey，回退 logicalKey)
+    /// </summary>
+    [JsonIgnore]
+    public string EffectiveKey => !string.IsNullOrWhiteSpace(PointKey) ? PointKey : (LogicalKey ?? string.Empty);
+
+    /// <summary>
+    /// 获取解析后的文本格式数值
+    /// </summary>
+    [JsonIgnore]
+    public string EffectiveValueText
+    {
+        get
+        {
+            if (Value.HasValue)
+            {
+                var el = Value.Value;
+                return el.ValueKind switch
+                {
+                    JsonValueKind.String => el.GetString() ?? string.Empty,
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    JsonValueKind.Number => el.GetRawText(),
+                    JsonValueKind.Null => string.Empty,
+                    JsonValueKind.Undefined => string.Empty,
+                    _ => el.GetRawText()
+                };
+            }
+            return ValueText ?? string.Empty;
+        }
+    }
+
+    public DeviceWritePointIntent() { }
+
+    public DeviceWritePointIntent(string deviceId, string logicalKey, string valueText, string? reason = null)
+    {
+        DeviceId = deviceId;
+        LogicalKey = logicalKey;
+        PointKey = logicalKey;
+        ValueText = valueText;
+        Reason = reason;
+    }
+}

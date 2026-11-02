@@ -19,9 +19,7 @@ const alarm = computed(() => (runtime.clientState === 'Live' ? runtime.criticalA
     <span class="pill-icon" aria-hidden="true">⚠</span>
     <span class="pill-signal mono">{{ alarm.code }}</span>
     <strong class="pill-title">{{ alarm.message }}</strong>
-    <RouterLink class="pill-action" to="/alarms">
-      处理报警 <span aria-hidden="true">→</span>
-    </RouterLink>
+    <RouterLink class="pill-action" to="/alarms"> 处理报警 <span aria-hidden="true">→</span> </RouterLink>
   </section>
 </template>
 
@@ -44,7 +42,8 @@ const alarm = computed(() => (runtime.clientState === 'Live' ? runtime.criticalA
 }
 
 @keyframes alarm-pulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 1px #ffb000;
   }
 

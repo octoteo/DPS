@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue'
+﻿import { computed, ref, shallowRef } from 'vue'
 import type { Router } from 'vue-router'
 import { getActivePinia } from 'pinia'
 import {
@@ -28,7 +28,7 @@ export const VIRTUAL_KEYBOARD_STORAGE_KEY = 'dps.preference.virtual_keyboard'
 export function checkVirtualKeyboardAutoEnabled(): boolean {
   if (typeof window === 'undefined') return true
   try {
-    const stored = window.localStorage?.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)
+    const stored = window.localStorage.getItem(VIRTUAL_KEYBOARD_STORAGE_KEY)
     if (stored === 'enabled') return true
     if (stored === 'disabled') return false
   } catch {
@@ -74,15 +74,17 @@ function extractTitle(element: HTMLInputElement | HTMLTextAreaElement): string {
   const parentLabel = element.closest('label')
   if (parentLabel) {
     const clone = parentLabel.cloneNode(true) as HTMLElement
-    clone.querySelectorAll('input, textarea, select, button').forEach((el) => el.remove())
-    const text = clone.textContent?.replace(/[:：\s]/g, '').trim()
+    clone.querySelectorAll('input, textarea, select, button').forEach((el) => {
+      el.remove()
+    })
+    const text = clone.textContent.replace(/[:：\s]/g, '').trim()
     if (text) return text
   }
 
   if (element.id) {
     const boundLabel = document.querySelector(`label[for="${element.id}"]`)
     if (boundLabel) {
-      const text = boundLabel.textContent?.replace(/[:：\s]/g, '').trim()
+      const text = boundLabel.textContent.replace(/[:：\s]/g, '').trim()
       if (text) return text
     }
   }
@@ -139,7 +141,7 @@ function avoidCollision(element: HTMLInputElement | HTMLTextAreaElement): void {
   }
   collisionTimer = setTimeout(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
-    if (!element || !document.body || !document.body.contains(element)) return
+    if (!document.body.contains(element)) return
     const rect = element.getBoundingClientRect()
     // 虚拟键盘底部占用约 300px
     if (rect.bottom > window.innerHeight - 300) {
@@ -153,15 +155,13 @@ function avoidCollision(element: HTMLInputElement | HTMLTextAreaElement): void {
  */
 function attach(element: HTMLInputElement | HTMLTextAreaElement): void {
   activeElement.value = element
-  currentValue.value = element.value ?? ''
+  currentValue.value = element.value
   fieldTitle.value = extractTitle(element)
 
   if (element instanceof HTMLInputElement) {
     isPassword.value = element.type === 'password'
     defaultMode.value =
-      element.type === 'number' ||
-      element.inputMode === 'numeric' ||
-      element.inputMode === 'decimal'
+      element.type === 'number' || element.inputMode === 'numeric' || element.inputMode === 'decimal'
         ? 'numpad'
         : 'letters'
   } else {
@@ -171,6 +171,22 @@ function attach(element: HTMLInputElement | HTMLTextAreaElement): void {
 
   visible.value = true
   avoidCollision(element)
+}
+
+/**
+ * 显式展开呼出虚拟键盘（可选关联指定目标输入框）。
+ */
+function open(element?: HTMLInputElement | HTMLTextAreaElement | null): void {
+  if (element) {
+    attach(element)
+  } else {
+    activeElement.value = null
+    currentValue.value = ''
+    fieldTitle.value = '屏幕触控键盘'
+    isPassword.value = false
+    defaultMode.value = 'letters'
+    visible.value = true
+  }
 }
 
 /**
@@ -193,7 +209,7 @@ function typeChar(char: string): void {
 
   const start = el.selectionStart ?? el.value.length
   const end = el.selectionEnd ?? el.value.length
-  const raw = el.value ?? ''
+  const raw = el.value
   const nextValue = raw.slice(0, start) + char + raw.slice(end)
 
   setNativeInputValue(el, nextValue)
@@ -221,7 +237,7 @@ function backspace(): void {
 
   const start = el.selectionStart ?? el.value.length
   const end = el.selectionEnd ?? el.value.length
-  const raw = el.value ?? ''
+  const raw = el.value
 
   if (start !== end) {
     // 删掉选区
@@ -230,7 +246,9 @@ function backspace(): void {
     currentValue.value = nextValue
     try {
       el.setSelectionRange(start, start)
-    } catch {}
+    } catch {
+      /* ignore */
+    }
     return
   }
 
@@ -241,7 +259,9 @@ function backspace(): void {
     const nextPos = start - 1
     try {
       el.setSelectionRange(nextPos, nextPos)
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -282,8 +302,10 @@ function submit(): void {
 function setAutoActivation(preference: VirtualKeyboardPreference): void {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage?.setItem(VIRTUAL_KEYBOARD_STORAGE_KEY, preference)
-    } catch {}
+      window.localStorage.setItem(VIRTUAL_KEYBOARD_STORAGE_KEY, preference)
+    } catch {
+      /* ignore */
+    }
   }
 
   if (preference === 'enabled') {
@@ -301,7 +323,9 @@ function setAutoActivation(preference: VirtualKeyboardPreference): void {
       if (store.virtualKeyboard !== preference) {
         store.setVirtualKeyboard(preference)
       }
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -418,6 +442,7 @@ export function useGlobalVirtualKeyboard() {
     isAutoEnabled: computed(() => isAutoEnabled.value),
     isAttached: computed(() => activeElement.value !== null),
     attach,
+    open,
     close,
     typeChar,
     backspace,

@@ -26,7 +26,7 @@ export function useKioskKeyboard() {
       })
 
       if (!response.ok) {
-        keyboardError.value = `唤起键盘失败（HTTP ${response.status}）`
+        keyboardError.value = `唤起键盘失败（HTTP ${String(response.status)}）`
       }
     } catch (cause) {
       keyboardError.value = cause instanceof Error ? cause.message : '请求唤起键盘网络失败'

@@ -69,6 +69,7 @@ const ACTIVE_PRODUCTION_STATES = ['Ready', 'Paused'] as const
 const COMMAND_POLICY_DEFINITIONS = {
   'System.Ping': command(PERMISSIONS.systemRead, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
     requiresOperationalReady: false,
+    requiresExpectedVersion: false,
   }),
   'Production.ChangeMode': command(
     PERMISSIONS.productionControl,
@@ -259,6 +260,20 @@ const COMMAND_POLICY_DEFINITIONS = {
     ['Manual'],
     MANUAL_ENGINEERING_STATES,
     { requiresReason: true, requiresOperationalReady: false },
+  ),
+  'Device.WritePoint': command(
+    PERMISSIONS.deviceControl,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresReason: true,
+      requiresGoodFreshDeviceEvidence: true,
+      requiresTargetStateEvidence: true,
+      requiresOperationalReady: false,
+      requiresExpectedVersion: false,
+    },
   ),
   'Device.StartJog': command(
     PERMISSIONS.deviceControl,

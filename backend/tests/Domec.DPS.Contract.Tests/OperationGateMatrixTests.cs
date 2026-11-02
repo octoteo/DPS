@@ -98,7 +98,8 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(53, active.Count);
+        Assert.Equal(54, active.Count);
+        Assert.Contains(CommandTypes.DeviceWritePoint, active.Keys);
         Assert.Contains(CommandTypes.DeviceAcknowledgePlcDialog, active.Keys);
         Assert.Contains(CommandTypes.DeviceStartJog, active.Keys);
         Assert.Contains(CommandTypes.DeviceStopJog, active.Keys);

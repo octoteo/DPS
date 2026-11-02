@@ -10,8 +10,12 @@ import AxisJogPanel from './AxisJogPanel.vue'
 import SuctionGripperPanel from './SuctionGripperPanel.vue'
 import MotionAuxiliaryPanel from './MotionAuxiliaryPanel.vue'
 import PalletStationGrid from './PalletStationGrid.vue'
+import ManualIoPanel from './ManualIoPanel.vue'
+import ManualParamTaskPanel from './ManualParamTaskPanel.vue'
+import ManualPointsExplorer from './ManualPointsExplorer.vue'
 import type {
   DeviceCalibratePayload,
+  DeviceWritePointPayload,
   DeviceManualPositionPayload,
   DeviceResetFlowPayload,
   DeviceSetAxisEnablePayload,
@@ -83,6 +87,84 @@ const confirmClearedGate = useCommandGate('Pallet.ConfirmCleared', {
   targetStateEvidence: true,
   reason: () => effectiveReason.value,
 })
+const writePointGate = useCommandGate('Device.WritePoint', {
+  goodFreshDeviceEvidence: true,
+  targetStateEvidence: true,
+  reason: () => effectiveReason.value,
+})
+
+const activeTab = ref<'motion' | 'io' | 'param' | 'points'>('motion')
+const pointsValues = ref<Record<string, unknown>>({})
+const pointsLoading = ref(false)
+const lastSampledAt = ref('')
+
+async function fetchDevicePoints(): Promise<void> {
+  try {
+    pointsLoading.value = true
+    const res = await services.query.devicePoints(currentRobotId.value)
+    const map: Record<string, unknown> = {}
+    for (const pt of res.points) {
+      map[pt.pointKey] = pt.currentValue
+    }
+    pointsValues.value = map
+    lastSampledAt.value = res.sampledAtUtc
+  } catch {
+    // 遥测网络抖动时保留上一有效快照
+  } finally {
+    pointsLoading.value = false
+  }
+}
+
+async function handleWritePoint(payload: {
+  pointKey: string
+  value: unknown
+  pointName: string
+}): Promise<void> {
+  if (emergencyStopActive.value) {
+    showFeedback('急停回路处于激活状态，安全系统已闭锁单点写入！', 'danger')
+    return
+  }
+  if (!writePointGate.value.allowed) {
+    showFeedback(writePointGate.value.disabledReason ?? '当前安全门禁禁止单点写入。', 'danger')
+    return
+  }
+
+  const req: DeviceWritePointPayload = {
+    deviceId: currentRobotId.value,
+    pointKey: payload.pointKey,
+    logicalKey: payload.pointKey,
+    value: payload.value,
+    valueText: String(payload.value),
+    reason: effectiveReason.value,
+  }
+
+  try {
+    await services.commands.submit(
+      'Device.WritePoint',
+      {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload: req,
+        reason: effectiveReason.value,
+      },
+      {
+        goodFreshDeviceEvidence: true,
+        targetStateEvidence: true,
+      },
+    )
+    showFeedback(
+      `已成功向 PLC 写入点位 ${payload.pointName} (${payload.pointKey}) = ${String(payload.value)}`,
+      'success',
+    )
+    await fetchDevicePoints()
+  } catch (err: unknown) {
+    showFeedback(
+      `写入点位 ${payload.pointName} 失败：${err instanceof Error ? err.message : String(err)}`,
+      'danger',
+    )
+  }
+}
+
 const calibrateGate = useCommandGate('Device.Calibrate', {
   goodFreshDeviceEvidence: true,
   targetStateEvidence: true,
@@ -661,6 +743,7 @@ watch(currentZone, () => {
 onMounted(() => {
   void pollTelemetry()
   void loadPalletStations()
+  void fetchDevicePoints()
   telemetryTimer = setInterval(() => {
     void pollTelemetry()
   }, 300)
@@ -680,7 +763,7 @@ onBeforeUnmount(() => {
     <header class="page-head">
       <div class="page-head-lead">
         <div class="title-with-tag">
-          <h1>四轴双区码垛机械手手动维护控制台</h1>
+          <h1>手动控制台</h1>
           <StatusTag tone="warning" label="受控工程维护台" />
         </div>
         <p class="page-sub">
@@ -769,75 +852,158 @@ onBeforeUnmount(() => {
       <span class="feedback-text">{{ feedbackMessage }}</span>
     </div>
 
-    <!-- 顶部安全状态与全局联锁栏 -->
-    <ManualSafetyBanner
-      :operating-mode="operatingMode"
-      :client-state="clientState"
-      :emergency-stop-active="emergencyStopActive"
-      :interlock-closed="interlockClosed"
-      :material-present="currentMaterialPresent"
-      :servo-enabled="servoEnabled"
-      :actual-z="currentTelemetry.Z"
-      :zone="currentZone"
-      @toggle-servo="handleToggleServo"
-      @reset-step="handleResetStepSequence"
-    />
+    <!-- 手动控制台 4 大分舱导航 Tab (42px~46px 触控级标准标尺) -->
+    <nav class="console-tab-nav" role="tablist" aria-label="手动控制台分舱">
+      <button
+        type="button"
+        role="tab"
+        class="tab-btn"
+        :class="{ 'tab-btn--active': activeTab === 'motion' }"
+        :aria-selected="activeTab === 'motion'"
+        @click="activeTab = 'motion'"
+      >
+        运动与示教控制台
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tab-btn"
+        :class="{ 'tab-btn--active': activeTab === 'io' }"
+        :aria-selected="activeTab === 'io'"
+        @click="activeTab = 'io'"
+      >
+        数字量 I/O 仪表盘
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tab-btn"
+        :class="{ 'tab-btn--active': activeTab === 'param' }"
+        :aria-selected="activeTab === 'param'"
+        @click="activeTab = 'param'"
+      >
+        运动参数与任务交互
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tab-btn"
+        :class="{ 'tab-btn--active': activeTab === 'points' }"
+        :aria-selected="activeTab === 'points'"
+        @click="activeTab = 'points'"
+      >
+        全量点位监视与操控
+      </button>
+    </nav>
 
-    <!-- 主交互网格布局 (min-width: 0 杜绝横向滚动条) -->
-    <div class="manual-content-grid">
-      <!-- 左栏 / 上部：四轴运动控制与 Hold-to-Jog 点动总成 -->
-      <section class="manual-section">
-        <AxisJogPanel
-          :zone="currentZone"
-          :actual-positions="currentTelemetry"
-          :servo-enabled="servoEnabled"
-          :emergency-stop-active="emergencyStopActive"
-          :interlock-closed="interlockClosed"
-          :can-jog="canJog"
-          :jog-disabled-reason="jogDisabledReason"
-          @start-jog="handleStartJog"
-          @stop-jog="handleStopJog"
-        />
-      </section>
+    <!-- Tab 1: 运动与示教控制台 -->
+    <div v-show="activeTab === 'motion'" class="tab-pane motion-pane">
+      <!-- 顶部安全状态与全局联锁栏 -->
+      <ManualSafetyBanner
+        :operating-mode="operatingMode"
+        :client-state="clientState"
+        :emergency-stop-active="emergencyStopActive"
+        :interlock-closed="interlockClosed"
+        :material-present="currentMaterialPresent"
+        :servo-enabled="servoEnabled"
+        :actual-z="currentTelemetry.Z"
+        :zone="currentZone"
+        @toggle-servo="handleToggleServo"
+        @reset-step="handleResetStepSequence"
+      />
 
-      <!-- 中部 / 右栏上部：气动吸盘夹爪分控面板 -->
-      <section class="manual-section">
-        <SuctionGripperPanel
-          :zone="currentZone"
-          :disabled="!servoEnabled || emergencyStopActive"
-          :disabled-reason="jogDisabledReason"
-          :suction-cups="currentSuctionCups"
-          @set-suction="handleSetSuction"
-        />
-      </section>
+      <!-- 主交互网格布局 (min-width: 0 杜绝横向滚动条) -->
+      <div class="manual-content-grid">
+        <!-- 左栏 / 上部：四轴运动控制与 Hold-to-Jog 点动总成 -->
+        <section class="manual-section">
+          <AxisJogPanel
+            :zone="currentZone"
+            :actual-positions="currentTelemetry"
+            :servo-enabled="servoEnabled"
+            :emergency-stop-active="emergencyStopActive"
+            :interlock-closed="interlockClosed"
+            :can-jog="canJog"
+            :jog-disabled-reason="jogDisabledReason"
+            @start-jog="handleStartJog"
+            @stop-jog="handleStopJog"
+          />
+        </section>
 
-      <!-- 中下部：MDI 多轴绝对定位与快捷安全动作总成 -->
-      <section class="manual-section">
-        <MotionAuxiliaryPanel
-          :zone="currentZone"
-          :current-actual="currentTelemetry"
-          :disabled="!canJog"
-          :disabled-reason="jogDisabledReason"
-          :busy="busy"
-          @manual-position="handleManualPosition"
-          @home="handleHome"
-          @park="handlePark"
-          @emergency-stop="handleGlobalEmergencyStop"
-          @request-calibrate="handleRequestCalibrate"
-        />
-      </section>
+        <!-- 中部 / 右栏上部：气动吸盘夹爪分控面板 -->
+        <section class="manual-section">
+          <SuctionGripperPanel
+            :zone="currentZone"
+            :disabled="!servoEnabled || emergencyStopActive"
+            :disabled-reason="jogDisabledReason"
+            :suction-cups="currentSuctionCups"
+            @set-suction="handleSetSuction"
+          />
+        </section>
 
-      <!-- 底部 / 宽屏网格：20 托盘工位维护与状态监视网格 -->
-      <section class="manual-section manual-section--full">
-        <PalletStationGrid
-          :zone="currentZone"
-          :disabled="emergencyStopActive"
-          :disabled-reason="emergencyStopActive ? '急停状态下工位控制已锁定' : null"
-          :stations-data="palletStations"
-          @confirm-station="handleStationConfirm"
-          @clear-station="handleStationClear"
-        />
-      </section>
+        <!-- 中下部：MDI 多轴绝对定位与快捷安全动作总成 -->
+        <section class="manual-section">
+          <MotionAuxiliaryPanel
+            :zone="currentZone"
+            :current-actual="currentTelemetry"
+            :disabled="!canJog"
+            :disabled-reason="jogDisabledReason"
+            :busy="busy"
+            @manual-position="handleManualPosition"
+            @home="handleHome"
+            @park="handlePark"
+            @emergency-stop="handleGlobalEmergencyStop"
+            @request-calibrate="handleRequestCalibrate"
+          />
+        </section>
+
+        <!-- 底部 / 宽屏网格：20 托盘工位维护与状态监视网格 -->
+        <section class="manual-section manual-section--full">
+          <PalletStationGrid
+            :zone="currentZone"
+            :disabled="emergencyStopActive"
+            :disabled-reason="emergencyStopActive ? '急停状态下工位控制已锁定' : null"
+            :stations-data="palletStations"
+            @confirm-station="handleStationConfirm"
+            @clear-station="handleStationClear"
+          />
+        </section>
+      </div>
+    </div>
+
+    <!-- Tab 2: 数字量 I/O 仪表盘 -->
+    <div v-show="activeTab === 'io'" class="tab-pane">
+      <ManualIoPanel
+        :current-zone="currentZone"
+        :robot-id="currentRobotId"
+        :disabled="emergencyStopActive"
+        :points-values="pointsValues"
+        @write-point="handleWritePoint"
+      />
+    </div>
+
+    <!-- Tab 3: 运动参数与任务交互 -->
+    <div v-show="activeTab === 'param'" class="tab-pane">
+      <ManualParamTaskPanel
+        :current-zone="currentZone"
+        :robot-id="currentRobotId"
+        :disabled="emergencyStopActive"
+        :points-values="pointsValues"
+        @write-point="handleWritePoint"
+      />
+    </div>
+
+    <!-- Tab 4: 全量点位监视与操控 -->
+    <div v-show="activeTab === 'points'" class="tab-pane">
+      <ManualPointsExplorer
+        :current-zone="currentZone"
+        :robot-id="currentRobotId"
+        :disabled="emergencyStopActive"
+        :points-values="pointsValues"
+        :last-sampled-at="lastSampledAt"
+        :loading="pointsLoading"
+        @write-point="handleWritePoint"
+        @refresh="fetchDevicePoints"
+      />
     </div>
 
     <!-- 示教基准标定二次确认模态弹窗 -->
@@ -1274,5 +1440,51 @@ onBeforeUnmount(() => {
 
 .mono {
   font-family: var(--dps-font-mono);
+}
+
+/* 4 大分舱导航 Tab 栏 */
+.console-tab-nav {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border, #dfd7c8);
+  border-radius: var(--dps-radius-md, 6px);
+  margin-bottom: var(--dps-space-md, 16px);
+}
+
+.tab-btn {
+  flex: 1;
+  height: 44px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dps-text-secondary, #64748b);
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab-btn:hover {
+  color: var(--dps-text-primary, #1e293b);
+  background: rgb(255 255 255 / 50%);
+}
+
+.tab-btn--active {
+  background: var(--dps-surface, #fcfbf9);
+  color: var(--dps-primary, #b8860b);
+  border-color: var(--dps-border-strong, #cfc4b0);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 6%);
+}
+
+.tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dps-space-md, 16px);
+  width: 100%;
 }
 </style>

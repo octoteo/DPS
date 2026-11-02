@@ -31,6 +31,23 @@ public sealed class OpcUaDriverCompileTests
         Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
 
     [Fact]
+    public void Compile_OverridesBuiltInType_WhenConfiguredDataTypeProvided()
+    {
+        var binding = new BindingProfile(
+            "TestDevice.V1.OpcUa",
+            "OpcUa",
+            new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
+            {
+                ["Request.Seq"] = new(PointBindingEntry.PointKind, "ns=2;s=Device.Seq", null, null, "Int16", null, null),
+            },
+            new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal));
+
+        var compiled = _driver.Compile(binding, Profile);
+        var tag = Assert.IsType<OpcUaPointTag>(compiled.Points["Request.Seq"].Tag);
+        Assert.Equal(BuiltInType.Int16, tag.ExpectedBuiltInType);
+    }
+
+    [Fact]
     public void DriverDeclaresProtocolIdAndCapabilities()
     {
         Assert.Equal("OpcUa", _driver.ProtocolId);

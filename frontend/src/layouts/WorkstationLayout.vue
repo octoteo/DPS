@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -23,6 +23,7 @@ import { lockWorkstation } from '@/app/workstation-lock'
 import { routePermission, type SecuredRoutePath } from '@/security/route-access'
 import { useKioskExit } from '@/app/use-kiosk-exit'
 import { useBrowserFullscreen } from '@/app/use-browser-fullscreen'
+import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
 
 interface NavigationItem {
   to: SecuredRoutePath
@@ -39,6 +40,35 @@ const router = useRouter()
 const { t } = useI18n()
 const { isExiting: isKioskExiting, handleLogoClick } = useKioskExit()
 const { isFullscreen, isSupported: isFullscreenSupported, toggleFullscreen } = useBrowserFullscreen()
+const globalKeyboard = useGlobalVirtualKeyboard()
+const isVirtualKeyboardOpen = computed(() => globalKeyboard.visible.value)
+
+function toggleVirtualKeyboard(): void {
+  if (globalKeyboard.visible.value) {
+    globalKeyboard.close()
+  } else {
+    globalKeyboard.setAutoActivation('enabled')
+    const active = document.activeElement
+    if (
+      active &&
+      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) &&
+      !active.readOnly &&
+      !active.disabled
+    ) {
+      globalKeyboard.attach(active)
+    } else {
+      const candidate = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        'form[role="dialog"] input:not([readonly]):not([disabled]), .confirm-dialog input:not([readonly]):not([disabled]), main input:not([readonly]):not([disabled])',
+      )
+      if (candidate) {
+        candidate.focus()
+        globalKeyboard.attach(candidate)
+      } else {
+        globalKeyboard.open()
+      }
+    }
+  }
+}
 const clock = ref(new Date())
 const logoutBusy = ref(false)
 const logoutError = ref<string | null>(null)
@@ -295,6 +325,23 @@ async function lock(): Promise<void> {
           }}</span>
         </button>
 
+        <!-- 触控控制：手动呼出或切换屏幕虚拟键盘 -->
+        <button
+          :class="['tactile-btn', 'tactile-btn--keyboard', { active: isVirtualKeyboardOpen }]"
+          type="button"
+          :title="isVirtualKeyboardOpen ? t('common.keyboardCloseHint') : t('common.keyboardHint')"
+          :aria-label="isVirtualKeyboardOpen ? t('common.keyboardClose') : t('common.virtualKeyboard')"
+          @click="toggleVirtualKeyboard()"
+        >
+          <svg class="tactile-btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm8 7H9v-2h6v2zm1-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"
+            />
+          </svg>
+          <span class="full-text">{{
+            isVirtualKeyboardOpen ? t('common.keyboardClose') : t('common.virtualKeyboard')
+          }}</span>
+        </button>
         <!-- 生产服务就绪指示灯 (带呼吸灯) -->
         <span
           :class="['led', runtime.bootstrap?.serviceReady ? 'success live' : 'danger']"
@@ -522,6 +569,7 @@ async function lock(): Promise<void> {
     padding: 0 6px;
     justify-content: center;
   }
+
   .tactile-btn--fullscreen .full-text {
     display: none;
   }

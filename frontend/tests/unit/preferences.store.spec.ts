@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+﻿import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { usePreferencesStore } from '@/stores/preferences.store'
+import { resolveAutoVirtualKeyboard, usePreferencesStore } from '@/stores/preferences.store'
 import { i18n, readStoredLocale } from '@/i18n'
 
 describe('Preferences Store & i18n Synchronization', () => {
@@ -57,5 +57,20 @@ describe('Preferences Store & i18n Synchronization', () => {
 
     window.localStorage.setItem('dps.preference.locale', 'invalid-locale')
     expect(readStoredLocale()).toBe('zh-CN')
+  })
+
+  it('resolveAutoVirtualKeyboard respects URL query parameter overrides', () => {
+    delete (window as any).location
+    ;(window as any).location = new URL('http://127.0.0.1:5080/?touch=1')
+    expect(resolveAutoVirtualKeyboard()).toBe(true)
+
+    ;(window as any).location = new URL('http://127.0.0.1:5080/?vk=0')
+    expect(resolveAutoVirtualKeyboard()).toBe(false)
+  })
+
+  it('resolveAutoVirtualKeyboard returns true when touch characteristics detected', () => {
+    ;(window as any).location = new URL('http://127.0.0.1:5080/')
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+    expect(resolveAutoVirtualKeyboard()).toBe(true)
   })
 })

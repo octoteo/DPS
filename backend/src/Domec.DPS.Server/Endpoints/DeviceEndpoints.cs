@@ -51,6 +51,13 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceRead);
 
+        group.MapGet("/{deviceId}/points", GetPointsAsync)
+            .Produces<DevicePointsResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceRead);
+
         group.MapPost("/probe", ProbeConnectionAsync)
             .Produces<DeviceConnectionProbeResponse>()
             .ProducesValidationProblem()
@@ -109,11 +116,12 @@ internal static class DeviceEndpoints
                     {
                         var endpoints = await client.GetEndpointsAsync(null, cts.Token).ConfigureAwait(false);
                         sw.Stop();
+                        var epDetails = string.Join("; ", endpoints.Select(e => $"{e.SecurityMode}/{e.SecurityPolicyUri?.Split('#').LastOrDefault()}"));
                         return Results.Ok(new DeviceConnectionProbeResponse(
                             true,
                             (int)sw.ElapsedMilliseconds,
-                            $"OPC UA 端点协议握手成功，发现 {endpoints.Count} 个可用服务端点。",
-                            $"Endpoint: {endpointUrl}"));
+                            $"OPC UA 端点协议握手成功，发现 {endpoints.Count} 个可用服务端点: {epDetails}。",
+                            $"Endpoint: {endpointUrl} | {epDetails}"));
                     }
                     finally
                     {
@@ -272,7 +280,7 @@ internal static class DeviceEndpoints
             runtimeState = evaluated.RuntimeState;
             connected = healthEntry.State == Domec.DPS.Communication.Runtime.Runtime.DeviceRuntimeState.Ready;
             lastError = healthEntry.LastError;
-            lastHeartbeat = healthEntry.ConnectedSince;
+            lastHeartbeat = healthEntry.LastHeartbeatUtc ?? healthEntry.ConnectedSince;
         }
 
         IReadOnlyList<DeviceWriteAuditItem> audits = [];
@@ -302,10 +310,10 @@ internal static class DeviceEndpoints
             quality,
             freshness,
             connected,
-            ReconnectCount: 0,
-            ConsecutiveFailures: 0,
+            ReconnectCount: healthEntry?.ReconnectCount ?? 0,
+            ConsecutiveFailures: healthEntry?.ConsecutiveFailures ?? 0,
             LastHeartbeatUtc: lastHeartbeat,
-            LatencyMs: 0,
+            LatencyMs: healthEntry?.LatencyMs ?? 0,
             LastError: lastError,
             IsSuspended: isSuspended,
             audits);
@@ -498,4 +506,109 @@ internal static class DeviceEndpoints
 
     private static string NormalizeRobotKey(string? robotId) =>
         IsRobotB(robotId) ? "ROBOT-02" : "ROBOT-01";
+
+    private static async Task<IResult> GetPointsAsync(
+        string deviceId,
+        IDeviceLedgerRepository repository,
+        IDeviceWriteChannel channel,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        bool isRobotA = IsRobotA(deviceId);
+        bool isRobotB = IsRobotB(deviceId);
+
+        if (!isRobotA && !isRobotB)
+        {
+            var draft = await repository.FindAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            if (draft is null)
+            {
+                return Results.NotFound(new ProblemDetails
+                {
+                    Title = "Device not found",
+                    Detail = $"Device '{deviceId}' does not exist in ledger.",
+                    Status = StatusCodes.Status404NotFound
+                });
+            }
+        }
+
+        var targetDevice = NormalizeRobotKey(deviceId);
+        var pointsList = new List<DevicePointItemSnapshot>();
+        var now = timeProvider.GetUtcNow();
+
+        // 仅针对 PalletizerRobot 导出 494 点位
+        foreach (var p in PalletizerRobotProfile.Descriptor.Points)
+        {
+            PalletizerRobotProfile.DefaultOpcUaNodeIds.TryGetValue(p.Key, out var nodeId);
+            nodeId ??= string.Empty;
+
+            var zone = p.Key.Contains(".A.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Manual.A.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".X1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Y1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Z1.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".R1.", StringComparison.OrdinalIgnoreCase) ? "A" :
+                       p.Key.Contains(".B.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Manual.B.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".X2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Y2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".Z2.", StringComparison.OrdinalIgnoreCase) || p.Key.Contains(".R2.", StringComparison.OrdinalIgnoreCase) ? "B" : "Common";
+
+            var category = p.Key.StartsWith("Manual.", StringComparison.OrdinalIgnoreCase) ? "Motion" :
+                           p.Key.StartsWith("Param.", StringComparison.OrdinalIgnoreCase) ? "Param" :
+                           p.Key.StartsWith("IO.A.Input", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("IO.B.Input", StringComparison.OrdinalIgnoreCase) ? "IO_Input" :
+                           p.Key.StartsWith("IO.A.Output", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("IO.B.Output", StringComparison.OrdinalIgnoreCase) ? "IO_Output" :
+                           p.Key.StartsWith("Task.", StringComparison.OrdinalIgnoreCase) ? "Task" :
+                           p.Key.StartsWith("Alarm.", StringComparison.OrdinalIgnoreCase) ? "Alarm" :
+                           p.Key.StartsWith("PalletStation.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Pallet.", StringComparison.OrdinalIgnoreCase) ? "Host" :
+                           p.Key.StartsWith("Status.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Position.", StringComparison.OrdinalIgnoreCase) ? "Status" : "Other";
+
+            var dataType = p.Type == typeof(bool) ? "Boolean" :
+                           p.Type == typeof(short) ? "Int16" :
+                           p.Type == typeof(int) ? "Int32" :
+                           p.Type == typeof(float) ? "Single" :
+                           p.Type == typeof(double) ? "Double" : "String";
+
+            // 采样值
+            object? val = null;
+            if (p.Type == typeof(bool))
+            {
+                var pt = new DevicePoint<bool>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
+                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
+                val = dv.Value;
+            }
+            else if (p.Type == typeof(double))
+            {
+                var pt = new DevicePoint<double>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
+                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
+                val = dv.Value;
+            }
+            else if (p.Type == typeof(short))
+            {
+                var pt = new DevicePoint<short>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
+                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
+                val = dv.Value;
+            }
+
+            pointsList.Add(new DevicePointItemSnapshot(
+                p.Key,
+                nodeId,
+                zone,
+                category,
+                dataType,
+                p.Access.ToString(),
+                val,
+                "Good",
+                now));
+        }
+
+        return Results.Ok(new DevicePointsResponse(deviceId, now, pointsList.Count, pointsList));
+    }
 }
+
+public sealed record DevicePointItemSnapshot(
+    string PointKey,
+    string NodeId,
+    string Area,
+    string Category,
+    string DataType,
+    string Access,
+    object? CurrentValue,
+    string Quality,
+    DateTimeOffset? SampledAtUtc);
+
+public sealed record DevicePointsResponse(
+    string DeviceId,
+    DateTimeOffset SampledAtUtc,
+    int TotalCount,
+    IReadOnlyList<DevicePointItemSnapshot> Points);

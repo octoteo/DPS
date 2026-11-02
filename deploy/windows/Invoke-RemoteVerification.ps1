@@ -194,7 +194,9 @@ try {
             "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0026_pallet_station_calibrations.sql",
             "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0027_conveyor_edgelink_alignment.sql",
             "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0028_label_management_payload_and_recipe.sql",
-            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0029_add_mes_outbox_and_box_flow_mode.sql"
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0029_add_mes_outbox_and_box_flow_mode.sql",
+            "backend\src\Domec.DPS.Persistence.SqlSugar\Migrations\0030_align_palletizer_robot_live_points.sql",
+            "deploy\windows\0030_align_palletizer_robot_live_points.sql"
         )
 
         foreach ($relFile in $filesToSync) {
