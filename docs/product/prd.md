@@ -1,7 +1,7 @@
 ---
 documentId: DPS-PRD
 title: DPS 产品需求
-version: 2.2.0
+version: 2.3.0
 status: Active
 canonical: true
 documentType: product-overview
@@ -441,6 +441,8 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `ROB-001` | ROB | P0 | Robot1 仅服务上层抓取点和第2层区域托盘。 | 越域计划被拒绝。 |
 | `ROB-002` | ROB | P0 | Robot2 仅服务下层抓取点和第1层区域托盘。 | 越域计划被拒绝。 |
+| `ROB-003` | ROB | P0 | ROBOT-01 (二层A区) 与 ROBOT-02 (一层B区) 物理上由单台西门子 S7-1500 PLC 主控承载，通信层复用单物理会话；软件运行时逻辑解耦为两个独立逻辑设备，各自拥有独立状态机与控制台分舱，单区故障或维保不连带阻断另一区。 | 逻辑设备解耦与正交测试通过。 |
+| `ROB-004` | ROB | P0 | 上位机在线心跳看门狗在单物理 PLC 下由 ROBOT-01 维持单向 1Hz 脉冲写，ROBOT-02 被动订阅，杜绝双写竞态导致的看门狗闪烁断连。 | 自动化通信测试通过。 |
 
 ### RTE 能力验收
 

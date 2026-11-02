@@ -1,7 +1,7 @@
 ---
 documentId: DPS-SAD
 title: DPS 系统架构设计
-version: 2.2.0
+version: 2.3.0
 status: Active
 canonical: true
 documentType: architecture-overview
@@ -102,7 +102,7 @@ flowchart TB
     end
 
     subgraph FieldDev["现场设备"]
-        PLC["PLC / 机器人 / 相机 / 称重"]
+        PLC["物理 S7-1500 PLC 主控 (OPC UA: 192.168.105.20:4840)<br/>承载 ROBOT-01 (二层A区) / ROBOT-02 (一层B区) / CONVEYOR-01<br/>以及 相机 (CAM-01 TCP) / 称重 (SCALE-01 TCP)"]
     end
 
     Modules --> CmdUp
@@ -363,6 +363,7 @@ flowchart LR
 | ADR-029 | Terminal Disconnect 不取消已进入 Command Runtime 的一次性命令 |
 | ADR-030 | ForceTakeover 必须先撤销旧 Lease 并确认持续动作收敛，再授予新 Lease |
 | ADR-031 | 所有控制权与设备副作用操作写入统一 Audit Trail，并关联 User/Terminal/Target/Command/Lease/PLC evidence |
+| ADR-032 | 物理单 PLC 承载双码垛机械手（ROBOT-01 与 ROBOT-02），共享底层 ConnectionRuntime，点位正交分区且由 ROBOT-01 单向写入看门狗脉冲（参见 ADR-0010 与 AGENTS.md 不变量第14条） |
 
 Architecture Gate 要求相应测试证明依赖方向、Single Writer、Contract 兼容、Migration、恢复语义与 Production 构建隔离。决策背景与替代方案由 [ADR 索引](../adr/README.md) 提供。
 

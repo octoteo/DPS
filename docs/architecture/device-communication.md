@@ -1,7 +1,7 @@
 ---
 documentId: DPS-ARCH-DEVICE-COMMUNICATION
 title: DPS 统一设备通讯架构
-version: 1.2.0
+version: 1.3.0
 status: Active
 canonical: true
 documentType: integration-architecture
@@ -244,6 +244,36 @@ sequenceDiagram
 - **心跳看门狗**：DPS `DeviceRuntime` 后台服务每秒向 PLC `上位机在线状态` 变量写入数值 `1`（1Hz 周期脉冲），证明上位机在线；PLC 内部看门狗计时器若检测到超时未收到心跳，将自动触发全线安全减速停机，防止上位机失联造成失控。
 - **PLC 模态报警弹窗闭环**：当 PLC 检测到严重故障需人工干预时，置位对应工区的 `A/B区报警弹窗` (BOOL)；HMI 接收到实时遥测后立即弹出不可遮挡的模态确认框；操作员点击后，HMI 通过 Command 经由 `DeviceRuntime` 向 PLC 回传 `报警弹窗是按钮` 或 `报警弹窗否按钮` 的脉冲信号，形成人机双向闭环。
 
+### 4. 单物理 PLC 双机械手正交分区与连接复用机制
+
+现场生产车间配置 1 台物理西门子 S7-1500 PLC 主控（生产 Endpoint: `opc.tcp://192.168.105.20:4840`，本地仿真为 `opc.tcp://127.0.0.1:4840`），集中控制二层 A 区与一层 B 区两台码垛机械手。系统采用“底层连接复用 + 上层逻辑解耦”架构（参见 [ADR-0010](../adr/0010-single-plc-dual-robot-partitioning.md) 与 [AGENTS.md 不变量第14条](../../AGENTS.md)）：
+
+```mermaid
+flowchart TD
+    PLC["物理主控 S7-1500 PLC<br/>(192.168.105.20:4840 / 494 测点)"]
+    Conn["共享 ConnectionRuntime (单 Session)"]
+    R1["ROBOT-01 (二层 A区)<br/>绑定 A区专属(238) + 公共(18)"]
+    R2["ROBOT-02 (一层 B区)<br/>绑定 B区专属(238) + 公共(18)"]
+
+    PLC <==>|OPC UA 协议交互| Conn
+    Conn -->|事件分发 / 读写调度| R1
+    Conn -->|事件分发 / 读写调度| R2
+```
+
+1. **连接与故障域模型**：
+   - `ROBOT-01` 与 `ROBOT-02` 共享同一个底层 `ConnectionRuntime`（OPC UA 客户端会话），节约工控 PLC 连接与内存开销；
+   - 物理断线为公共故障，两台设备同步转为 `Faulted/Reconnecting`；各区专属运动故障与状态机转换严格相互隔离。
+2. **符号点位正交三分类**：
+   - 全量 494 测点统一采用西门子同态符号地址 `ns=3;s="..."` 规范；
+   - **A 区专属（238 点）**：`Task.A.*`、`IO.A.*`、`Param.X1/Y1/Z1/R1.*`、`Manual.A.*` 等，仅绑定至 `ROBOT-01`；
+   - **B 区专属（238 点）**：`Task.B.*`、`IO.B.*`、`Param.X2/Y2/Z2/R2.*`、`Manual.B.*` 等，仅绑定至 `ROBOT-02`；
+   - **公共共享（18 点）**：`Watchdog.*`、`PalletStation.*`、`Status.*` 等，两台设备共享绑定。
+3. **绑定编译器正交专属豁免**：
+   - `BindingValidator` 规则识别工区标识，针对单区机器人豁免对方专属点位绑定校验，放行单区绑定，保障系统原子整图就绪（All-or-Nothing）。
+4. **单写者看门狗仲裁**：
+   - 在线看门狗点位 `ns=3;s="上位机读写变量"."上位机在线状态"` 由 `ROBOT-01` 维持 1Hz 脉冲写入；
+   - `ROBOT-02` 仅以被动订阅监听存活，杜绝双写竞态导致的看门狗闪烁断连。
+
 ## 取消、超时与重试
 
 ```mermaid
@@ -370,6 +400,7 @@ stateDiagram-v2
 | COM-ADR-039 | Error Mapping 中可驱动动作的字段属于受控集成策略，必须版本化审批和合同校验 |
 | COM-ADR-040 | RetryPolicy 必须有次数/总 Deadline 上限，并受 Idempotency/Correlation/TimeoutOutcome 约束 |
 | COM-ADR-041 | 只有入队前的显式拒绝证据可标记 NotDispatched；多步写回已发生任一前序派发后不得降级为 NotDispatched |
+| COM-ADR-042 | 物理单 PLC 承载 ROBOT-01 与 ROBOT-02，共享底层 ConnectionRuntime，点位正交分区且由 ROBOT-01 单向写入看门狗 |
 
 ## Code/API Mapping
 
