@@ -372,6 +372,49 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Close_WithActiveObservationSubscription_GracefullyTerminatesServerSession_ZeroSessionResidual()
+    {
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+        var observed = new[] { compiled.Points["Counter"], compiled.Points["Position"] };
+
+        using var observationCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var notifications = Channel.CreateUnbounded<ProtocolNotification>();
+        var consumeTask = Task.Run(async () =>
+        {
+            await foreach (var notification in connection.StartObservationAsync(observed, observationCts.Token))
+            {
+                await notifications.Writer.WriteAsync(notification, CancellationToken.None);
+            }
+        });
+
+        // 确认客户端与服务端之间已建立真实活跃的 OPC UA 订阅与会话
+        Assert.Equal(1, _server.ActiveSessionCount);
+        _server.SetVariable(InProcOpcUaServer.CounterIdentifier, 123u);
+
+        // 等待订阅首包通知到达，确保服务端会话持有活跃订阅
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var first = await notifications.Reader.ReadAsync(readTimeout.Token);
+        Assert.NotNull(first);
+
+        // 执行关闭（TeardownSessionAsync 必须在总超时预算内统筹移除订阅并关闭 Session）
+        await connection.CloseAsync(CancellationToken.None);
+
+        observationCts.Cancel();
+        notifications.Writer.TryComplete();
+        try
+        {
+            await consumeTask;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        // 断言：即使关闭前存在活跃的观察订阅，服务端 Session 数也必须确定性归 0，无任何残留
+        Assert.Equal(0, _server.ActiveSessionCount);
+    }
+
     private static void TryDeleteDirectory(string path)
     {
         try

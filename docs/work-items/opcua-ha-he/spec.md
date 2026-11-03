@@ -6,7 +6,8 @@
 - **事实源与关联文档**:
   - [主 PRD](../../product/prd.md)
   - [主 SAD](../../architecture/sad.md)
-  - [AGENTS 工程规范](../../../AGENTS.md)
+  - [AGENTS 工程规则](../../../AGENTS.md)
+  - [设备通信架构规范](../../architecture/device-communication.md)
   - [OPC UA HA/HE 计划](../../../.gemini/antigravity/brain/b15cb139-741c-4cfd-a50f-7c2aa8783eb0/opc_ua_ha_he_plan.md)
 
 ---
@@ -17,17 +18,22 @@
 1. **[P1] 断线失鲜真实性保证与缓存防御**：
    - 修复 `DeviceStateStore.MarkDeviceStale` 篡改 `ReceivedAt` 的缺陷，完整保留底层真实的物理数据采样时间戳；
    - 修复 `DeviceIoService.ReadFromCache` 忽略 `Freshness` 状态的漏洞，显式阻断处于 `Stale` 状态的内存快照读取，杜绝过期数据被“洗白”为 `Good/Fresh`。
-2. **[P1] 迟到数据屏障与失效 Epoch 封存**：
-   - 在 `DeviceStateStore` 建立 Epoch 封存门禁机制（`SealedEpoch`）；
-   - 设备发生断线失鲜时原子封存当前 Epoch，严格丢弃并发队列中残余的同 Epoch 迟到数据，彻底杜绝已断线设备点位被旧数据意外刷新为 `Fresh`。
-3. **[P1] 有界异步安全会话清理，根除 PLC Session 残留**：
-   - 修复故障熔断与直接 `Dispose` 导致绕过 OPC UA 协议级 `CloseSession` 的严重缺陷；
-   - 在连接关闭路径中引入有界超时（Timeout-bounded）的异步优雅关闭流程，向服务端显式发送 `CloseSession` 请求注销 Session，最终兜底 `Dispose`，保证 Server 端活跃 Session 计数准确归零，杜绝打爆 PLC 资源配额。
-4. **[P1] 凭证仅保存引用，根除明文密码泄露**：
+2. **[P1] 点位粒度代际判定与无数据断线预封存**：
+   - 修复整机代际前进后丢弃旧 Epoch 失鲜事件导致“新 Epoch 部分同步后旧点位永久保持 Good/Fresh”的漏洞；
+   - 重构 `DeviceStateStore.MarkDeviceStale` 为基于点位粒度（`entry.ConnectionEpoch <= targetEpoch`）的精准失鲜；
+   - 覆盖首次建连但尚未接收到任何点位数据时即断线的边界，通过 `GetOrAdd` 状态预先封存 `SealedEpoch`，坚决拦截随后的迟到旧代际数据。
+3. **[P1] JSON 重复键流式脱敏与严格 Fail-Closed 安全不变量**：
+   - 根除字典/DOM 树解析（`JsonNode.Parse`）在重复键时抛异常并回退泄露明文原始凭据的漏洞；
+   - 重构 `DeviceEndpoints.SanitizeJson` 为基于 `Utf8JsonReader` + `Utf8JsonWriter` 的流式扫描，原生兼容任意重复 JSON 键；
+   - 引入严格的 **Fail-Closed** 安全兜底机制：遇到任何畸形或无法解析的 JSON 时，强制返回 `"{}"`，彻底杜绝凭据外泄。
+4. **[P2] 会话拆卸统一超时预算（统摄订阅删除与 CloseSession）**：
+   - 修复订阅删除（`RemoveSubscriptionAsync`）在预算 CTS 之外执行导致断网时阻塞数十秒的缺陷；
+   - 将总超时预算（`timeoutMs`）统摄到会话拆卸全流程：订阅移除、会话断开、底层 Dispose 均由统一预算 Token 约束，若超时立即熔断退出并在 `finally` 确定性释放资源，保证服务端会话确定性归 0。
+5. **[P1] 凭证仅保存引用，根除明文密码泄露**：
    - 依据 Canonical 规范“凭证仅保存引用（Secret Reference）”，严禁在设备台账配置（`ExtraOptions`）中存储明文密码字段（检测到明文 `password` 直接配置报错拒绝）；
    - 密码认证重构为基于秘密引用（`passwordSecretRef`）；
    - 在 API 查询端点（`DeviceEndpoints`）实施防御性脱敏，确保调用方无法窃取敏感凭据。
-5. **规范化双提交交付闭环**：
+6. **规范化双提交交付闭环**：
    - 依据工程规则第 5 条与第 6 条，完成正式 Work Item 规范与测试覆盖；
    - 通过 `eng/evidence.ps1 -WorkItemId opcua-ha-he -Profile Full` 在干净工作区生成可信 Evidence，执行纯粹的 Evidence Commit 交付。
 
@@ -42,11 +48,20 @@
 
 1. **缓存读取 Respect Freshness 铁律**：
    `DeviceIoService.ReadFromCache` 读取内存快照时，先校验 `entry.Freshness`。若为 `DeviceFreshness.Stale`，必须无条件抛出 `DeviceIoException(DeviceIoFaultKind.Stale, ...)`，严禁仅以时间差 `age` 覆盖计算出伪 `Fresh`。
-2. **Epoch 封存与屏障（Epoch Sealing Barrier）**：
-   当设备脱离正常运行态进入 `Reconnecting` 或 `Faulted` 时，调用 `_store.MarkDeviceStale(deviceId, staleAt, reason, epoch)`。`DeviceStateStore` 将该设备的当前 Epoch 记录为 `SealedEpoch`。后续所有版本数据只要其 `ConnectionEpoch <= SealedEpoch`，一律拒绝入库。新连接重新建连并递增 Epoch 后，自动解封。
-3. **会话两阶段优雅收敛（Graceful Session Tear-Down）**：
-   `OpcUaConnection` 在被标记为断开或调用 `CloseAsync` 时，首先安全移除订阅并注销 KeepAlive，然后在有限超时（1000ms）内尝试调用 `session.CloseAsync(...)` 向服务端告知会话销毁；在 `finally` 块中始终保证调用 `session.Dispose()`，实现优雅关闭与快速释放的统一。
-4. **凭据引用模式（Secret Reference Paradigm）**：
+2. **点位级代际判定与无数据预封存（Point-level Epoch Sealing Barrier）**：
+   - 当设备断线时，无论此前是否收过数据，均通过 `_devices.GetOrAdd` 记录 `SealedEpoch`；
+   - 失鲜遍历点位集合，凡是满足 `entry.Freshness != DeviceFreshness.Stale && (!epoch.HasValue || entry.ConnectionEpoch <= targetEpoch)` 的点位，均原子转换为 `Stale` 与 `Bad`；
+   - 处于新 Epoch 的已同步点位（`entry.ConnectionEpoch > targetEpoch`）安全保留为 `Fresh`，从根本上解决部分同步下的点位状态分裂问题。
+3. **流式 JSON 脱敏与 Fail-Closed 门禁（Streaming Token Masking & Fail-Closed）**：
+   - 使用轻量无堆分配的 `Utf8JsonReader` + `Utf8JsonWriter` 处理对外暴露的设备配置；
+   - 遍历到匹配 `password`、`secret`、`token` 等敏感键名时，强制将其值重写为 `"******"`，不依赖不允许重复键的哈希字典；
+   - 遇到反序列化异常时，严禁 `return json` 回退，坚决返回 `"{}"` 兜底。
+4. **会话两阶段优雅收敛与全局预算统摄（Graceful Session Tear-Down with Budget Token）**：
+   - 入口处立即创建受超时预算控制的 `CancellationTokenSource`；
+   - `RemoveSubscriptionAsync` 传入预算 Token，捕获 `OperationCanceledException` 快速熔断；
+   - 未取消时尝试向 Server 发送 `CloseAsync` 告知注销；
+   - `finally` 块中确定性调用 `session.Dispose()`，实现优雅注销与抗网络挂起的双重防御。
+5. **凭据引用模式（Secret Reference Paradigm）**：
    OPC UA 台账配置仅允许配置 `passwordSecretRef`（例如环境变量或密钥库标识），禁止直接传 `password` 字符串。`DefaultOpcUaUserIdentityFactory` 负责从引用解析实际凭据，彻底杜绝数据库明文持久化与 API 泄露。
 
 ---
@@ -55,13 +70,13 @@
 
 1. **缓存失鲜读取防线验证**：
    在 `DeviceIoServiceTests` 或探针中，过期数据在失鲜前后读取，均严密抛出 `DeviceIoException(DeviceIoFaultKind.Stale)`，绝不再返回 `Good/Fresh`。
-2. **迟到数据封存验证**：
-   在设备处于 `Faulted/Reconnecting` 期间，向数据通道投递当前 Epoch 的排队旧数据，`UpdateAsync` 严格返回 `false`，点位快照保持 `Stale`。
-3. **Server Session 归零验证**：
-   在 `OpcUaConnectionIntegrationTests` 中，模拟正常关闭与故障熔断清理，断言服务端 `_server.CurrentInstance.SessionManager.GetSessions().Count()` 确定性降为 0。
-4. **凭证脱敏与安全门禁验证**：
-   - 传入明文 `password` 时启动或配置报错拒绝；
-   - 传入 `passwordSecretRef` 正常解析；
-   - 查询 `/api/v1/devices` 接口无法获取明文凭据。
+2. **点位级代际判定与预封存验证**：
+   - 新 Epoch 部分同步场景：新同步点位保持 `Fresh/Good`，未同步旧点位在收到旧 Epoch 失鲜事件时正确置为 `Stale/Bad`；
+   - 首次未收数断线场景：空设备封存代际后，同代际排队迟到数据被 `UpdateAsync` 严格拦截返回 `false`。
+3. **重复键脱敏与 Fail-Closed 验证**：
+   - 单元测试与端到端 API 测试均确认重复 `password` 键全部被替换为 `"******"`；
+   - 畸形 JSON 破坏测试中，脱敏输出严格 Fail-Closed 为 `"{}"`。
+4. **带活跃订阅的会话归零验证**：
+   在 `OpcUaConnectionIntegrationTests` 中，包含真实活跃观察订阅的连接被关闭或故障熔断后，在超时预算内完成清理，服务端 `_server.ActiveSessionCount` 确定性降为 0。
 5. **Canonical 全量验证**：
    通过 `eng/evidence.ps1 -WorkItemId opcua-ha-he -Profile Full` 并在 `docs/work-items/opcua-ha-he/evidence.json` 中完整留存证据。

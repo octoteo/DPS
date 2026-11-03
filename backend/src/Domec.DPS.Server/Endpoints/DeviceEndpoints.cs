@@ -607,9 +607,11 @@ internal static class DeviceEndpoints
 
     /// <summary>
     /// 对设备台账对外暴露的配置 JSON 进行防御性脱敏，彻底杜绝明文密码与敏感凭据泄露。
-    /// 遵循 Canonical 架构规范（docs/architecture/device-communication.md §96/§304）。
+    /// 遵循 Canonical 架构规范（docs/architecture/device-communication.md §96/§304）：
+    /// 1. 原生支持重复 JSON 键脱敏（基于 Utf8JsonReader 流式重写，无字典重复键异常）；
+    /// 2. 严格 Fail-Closed：若遇到无法恢复的畸形 JSON，坚决返回安全兜底 "{}"，绝不回退返回未脱敏的原始明文。
     /// </summary>
-    private static string SanitizeJson(string? json)
+    internal static string SanitizeJson(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -618,46 +620,82 @@ internal static class DeviceEndpoints
 
         try
         {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-            if (node is null)
+            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            var reader = new Utf8JsonReader(bytes);
+            using var stream = new MemoryStream(bytes.Length);
+            using (var writer = new Utf8JsonWriter(stream))
             {
-                return json;
+                while (reader.Read())
+                {
+                    switch (reader.TokenType)
+                    {
+                        case JsonTokenType.PropertyName:
+                            var propName = reader.GetString();
+                            writer.WritePropertyName(propName!);
+                            if (propName is not null && SensitiveKeys.Contains(propName))
+                            {
+                                // 命中敏感字段：跳过原值并强制替换为掩码，支持任意多次重复键
+                                if (reader.Read())
+                                {
+                                    if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                                    {
+                                        reader.Skip();
+                                    }
+                                }
+                                writer.WriteStringValue("******");
+                            }
+                            break;
+
+                        case JsonTokenType.StartObject:
+                            writer.WriteStartObject();
+                            break;
+
+                        case JsonTokenType.EndObject:
+                            writer.WriteEndObject();
+                            break;
+
+                        case JsonTokenType.StartArray:
+                            writer.WriteStartArray();
+                            break;
+
+                        case JsonTokenType.EndArray:
+                            writer.WriteEndArray();
+                            break;
+
+                        case JsonTokenType.String:
+                            writer.WriteStringValue(reader.GetString());
+                            break;
+
+                        case JsonTokenType.Number:
+                            using (var doc = JsonDocument.ParseValue(ref reader))
+                            {
+                                doc.WriteTo(writer);
+                            }
+                            break;
+
+                        case JsonTokenType.True:
+                            writer.WriteBooleanValue(true);
+                            break;
+
+                        case JsonTokenType.False:
+                            writer.WriteBooleanValue(false);
+                            break;
+
+                        case JsonTokenType.Null:
+                            writer.WriteNullValue();
+                            break;
+                    }
+                }
+
+                writer.Flush();
             }
 
-            MaskSensitiveNodes(node);
-            return node.ToJsonString();
+            return System.Text.Encoding.UTF8.GetString(stream.ToArray());
         }
         catch
         {
-            return json;
-        }
-    }
-
-    private static void MaskSensitiveNodes(System.Text.Json.Nodes.JsonNode node)
-    {
-        if (node is System.Text.Json.Nodes.JsonObject obj)
-        {
-            foreach (var property in obj.ToArray())
-            {
-                if (SensitiveKeys.Contains(property.Key))
-                {
-                    obj[property.Key] = "******";
-                }
-                else if (property.Value is not null)
-                {
-                    MaskSensitiveNodes(property.Value);
-                }
-            }
-        }
-        else if (node is System.Text.Json.Nodes.JsonArray array)
-        {
-            foreach (var item in array)
-            {
-                if (item is not null)
-                {
-                    MaskSensitiveNodes(item);
-                }
-            }
+            // Fail-Closed 安全不变量：解析失败绝不能返回包含明文密码的原始 json
+            return "{}";
         }
     }
 

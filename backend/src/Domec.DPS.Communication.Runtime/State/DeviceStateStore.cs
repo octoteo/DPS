@@ -103,7 +103,10 @@ public sealed class DeviceStateStore
             {
                 state.Epoch = change.ConnectionEpoch;
                 state.LastVersion = change.Version;
-                state.SealedEpoch = null; // 新会话重连后自动解封
+                if (state.SealedEpoch.HasValue && state.SealedEpoch.Value < change.ConnectionEpoch)
+                {
+                    state.SealedEpoch = null; // 新会话重连后自动解封
+                }
             }
             else
             {
@@ -180,28 +183,23 @@ public sealed class DeviceStateStore
     /// </summary>
     public void MarkDeviceStale(DeviceId device, DateTimeOffset staleAt, string? reason = null, long? epoch = null)
     {
-        if (!_devices.TryGetValue(device, out var state))
-        {
-            return;
-        }
+        // 覆盖“首次缓存尚未建立”的封存边界：即使该设备尚未接收过点位数据，也必须记录 DeviceState 并封存该 Epoch
+        var state = _devices.GetOrAdd(device, _ => new DeviceState());
 
         List<DeviceChange> staleChanges = [];
         lock (state.Gate)
         {
-            if (epoch.HasValue && epoch.Value < state.Epoch)
-            {
-                return;
-            }
-
             var targetEpoch = epoch ?? state.Epoch;
             if (!state.SealedEpoch.HasValue || targetEpoch > state.SealedEpoch.Value)
             {
                 state.SealedEpoch = targetEpoch;
             }
 
+            // 按点位粒度的 ConnectionEpoch 判定失鲜，彻底解决“新 Epoch 部分点位同步后旧点位保持 Good/Fresh”的问题
             foreach (var (key, entry) in state.Points)
             {
-                if (entry.Freshness != DeviceFreshness.Stale)
+                // 若指定了 epoch，则凡是该点位采样属于已失效的代际（entry.ConnectionEpoch <= targetEpoch）且未失鲜，必须执行失鲜
+                if (entry.Freshness != DeviceFreshness.Stale && (!epoch.HasValue || entry.ConnectionEpoch <= targetEpoch))
                 {
                     state.LastVersion++;
                     var staleEntry = entry with

@@ -283,6 +283,97 @@ public sealed class DeviceLedgerApiTests
         Assert.Contains("******", item.ConnectionProfile);
     }
 
+    [Fact]
+    public async Task DeviceLedgerQuery_SanitizesDuplicateKeysInConnectionProfileJson_FailClosed()
+    {
+        // 1. 单元边界验证：重复键脱敏与畸形 JSON 严格 Fail-Closed
+        const string duplicateKeysJson = """
+        {
+            "host": "192.168.1.100",
+            "password": "PasswordAlpha!",
+            "password": "PasswordBeta!",
+            "token": "sensitive-token-123"
+        }
+        """;
+        var sanitizedUnit = Domec.DPS.Server.Endpoints.DeviceEndpoints.SanitizeJson(duplicateKeysJson);
+        Assert.DoesNotContain("PasswordAlpha!", sanitizedUnit);
+        Assert.DoesNotContain("PasswordBeta!", sanitizedUnit);
+        Assert.DoesNotContain("sensitive-token-123", sanitizedUnit);
+        Assert.Contains("192.168.1.100", sanitizedUnit);
+        Assert.Contains("******", sanitizedUnit);
+
+        // 畸形损坏 JSON 必须 Fail-Closed 返回兜底 "{}"，严禁泄露明文
+        const string malformedJson = "{ unclosed bracket, password: \"SecretInMalformedJson\" ";
+        var failClosedResult = Domec.DPS.Server.Endpoints.DeviceEndpoints.SanitizeJson(malformedJson);
+        Assert.Equal("{}", failClosedResult);
+        Assert.DoesNotContain("SecretInMalformedJson", failClosedResult);
+
+        // 2. 端到端 HTTP API 验证：保存含重复键的 ConnectionProfile 并通过查询接口读取
+        using var factory = new DpsWebApplicationFactory();
+        await factory.SeedOperatorAsync(UserName, Password, includeDeviceRead: true, includeDeviceConfigure: true);
+        using var client = Client(factory);
+        await LoginAsync(client, UserName, Password);
+        await SetAntiforgeryAsync(client);
+
+        var saveId = Guid.NewGuid();
+        var rawSaveRequestJson = $$"""
+        {
+            "commandId": "{{saveId}}",
+            "expectedVersion": null,
+            "reason": "test duplicate json keys",
+            "requestedAt": "{{DateTimeOffset.UtcNow:O}}",
+            "payload": {
+                "deviceId": "DUPKEY-DEV-01",
+                "name": "测试重复键脱敏设备",
+                "deviceType": "Conveyor",
+                "deviceProfile": "Conveyor.V1",
+                "protocol": "CustomTcp",
+                "connectionProfile": {
+                    "protocol": "CustomTcp",
+                    "host": "127.0.0.1",
+                    "port": 502,
+                    "extraOptions": {
+                        "password": "FirstSecret123!",
+                        "password": "SecondSecret456!"
+                    }
+                },
+                "bindingProfile": {
+                    "profileId": "Conveyor.V1.CustomTcp",
+                    "protocol": "CustomTcp",
+                    "points": {
+                        "Speed": { "kind": "Point", "source": "speed" }
+                    },
+                    "operations": {}
+                },
+                "timingProfile": {
+                    "requestTimeoutMs": 500,
+                    "pollIntervalMs": 200
+                },
+                "enabled": false,
+                "criticality": "Normal"
+            }
+        }
+        """;
+
+        using var content = new StringContent(rawSaveRequestJson, System.Text.Encoding.UTF8, "application/json");
+        using var saveResponse = await client.PostAsync(
+            $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
+            content);
+        Assert.Equal(HttpStatusCode.Accepted, saveResponse.StatusCode);
+
+        var terminal = await WaitForTerminalAsync(client, saveId);
+        Assert.Equal(CommandState.Completed, terminal.State);
+
+        // 查询台账，断言重复 password 均被彻底掩码，无泄露
+        var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
+        Assert.NotNull(page);
+        var item = Assert.Single(page.Items, d => d.DeviceId == "DUPKEY-DEV-01");
+
+        Assert.DoesNotContain("FirstSecret123!", item.ConnectionProfile);
+        Assert.DoesNotContain("SecondSecret456!", item.ConnectionProfile);
+        Assert.Contains("******", item.ConnectionProfile);
+    }
+
     private static JsonObject SavePayload(
         string deviceId = "CONVEYOR-01",
         bool removeSpeedPoint = false) => new JsonObject

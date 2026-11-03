@@ -187,6 +187,67 @@ public sealed class DeviceStateStoreTests
     }
 
     [Fact]
+    public async Task MarkDeviceStale_PartialSyncInNewEpoch_MarksOldPointsStale_RetainsNewPointsFresh()
+    {
+        // 1. 在 Epoch 1 接收 Speed 和 Status.Running 两个点位
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 15.0, pointKey: "Speed"));
+        await _store.UpdateAsync(Change(epoch: 1, version: 2, true, pointKey: "Status.Running"));
+
+        // 2. 突发重连，进入 Epoch 2，但新连接仅部分同步（只有 Status.Running 更新了，Speed 尚未同步）
+        await _store.UpdateAsync(Change(epoch: 2, version: 1, false, pointKey: "Status.Running"));
+
+        // 此时设备级 state.Epoch 为 2
+        var snapshotBeforeStale = _store.GetSnapshot(Device);
+        Assert.Equal(2, snapshotBeforeStale.ConnectionEpoch);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Status.Running"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Speed"].Freshness);
+
+        // 3. 消费到 Epoch 1 的失鲜事件（如旧通道延迟报告断线或部分点位失鲜请求）
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "Epoch 1 断线失鲜", epoch: 1);
+
+        // 4. 断言：属于 Epoch 1 的 Speed 必须被标记为 Stale/Bad，而属于 Epoch 2 的 Status.Running 必须依然保持 Fresh/Good
+        var speedEntry = _store.GetEntry(Device, "Speed");
+        Assert.NotNull(speedEntry);
+        Assert.Equal(DeviceFreshness.Stale, speedEntry!.Freshness);
+        Assert.Equal(DeviceQuality.Bad, speedEntry.Quality);
+        Assert.Equal(1, speedEntry.ConnectionEpoch);
+
+        var runningEntry = _store.GetEntry(Device, "Status.Running");
+        Assert.NotNull(runningEntry);
+        Assert.Equal(DeviceFreshness.Fresh, runningEntry!.Freshness);
+        Assert.Equal(DeviceQuality.Good, runningEntry.Quality);
+        Assert.Equal(2, runningEntry.ConnectionEpoch);
+    }
+
+    [Fact]
+    public async Task MarkDeviceStale_BeforeAnyDataReceived_SealsEpoch_RejectsLateData()
+    {
+        var freshDevice = new DeviceId("CONV-EMPTY");
+
+        // 1. 设备刚建连（Epoch 1），但在任何点位数据送达 store 之前发生断线
+        _store.MarkDeviceStale(freshDevice, DateTimeOffset.UtcNow, "建连未收数即断线", epoch: 1);
+
+        // 2. 管道中排队的迟到 Epoch 1 数据到达 store
+        var lateChange = new DeviceChange(
+            freshDevice,
+            new DevicePointKey(ConveyorProfile.ProfileId, "Speed"),
+            100.0,
+            DeviceQuality.Good,
+            DeviceFreshness.Fresh,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            ConnectionEpoch: 1,
+            Version: 1);
+
+        var updateResult = await _store.UpdateAsync(lateChange);
+
+        // 3. 断言：封存的 Epoch 1 必须生效，迟到数据坚决被丢弃，快照中点位为空
+        Assert.False(updateResult, "首次缓存建立前封存的代际也必须拦截同代际迟到数据");
+        var snapshot = _store.GetSnapshot(freshDevice);
+        Assert.Empty(snapshot.Points);
+    }
+
+    [Fact]
     public void MarkDeviceStale_UnknownDevice_DoesNotThrow()
     {
         var unknownDevice = new DeviceId("UNKNOWN-PLC");

@@ -415,13 +415,22 @@ internal sealed class OpcUaConnection : IProtocolConnection
         string deviceId,
         CancellationToken cancellationToken)
     {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(timeoutMs);
+        var budgetToken = cts.Token;
+
         try
         {
             foreach (var subscription in session.Subscriptions.ToArray())
             {
                 try
                 {
-                    await session.RemoveSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
+                    await session.RemoveSubscriptionAsync(subscription, budgetToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (budgetToken.IsCancellationRequested)
+                {
+                    // 预算耗尽，立即终止后续订阅网络删除，快速进入释放
+                    break;
                 }
                 catch
                 {
@@ -429,9 +438,10 @@ internal sealed class OpcUaConnection : IProtocolConnection
                 }
             }
 
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(timeoutMs);
-            await session.CloseAsync(timeoutMs, closeChannel: true, cts.Token).ConfigureAwait(false);
+            if (!budgetToken.IsCancellationRequested)
+            {
+                await session.CloseAsync(timeoutMs, closeChannel: true, budgetToken).ConfigureAwait(false);
+            }
         }
         catch (Exception exception)
         {
