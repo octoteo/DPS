@@ -230,7 +230,7 @@
       "id": "TRACE-PICK-PLACE",
       "requirementIds": [
         "PLZ-001..009",
-        "ROB-001..002"
+        "ROB-001..004"
       ],
       "canonicalSources": [
         "docs/product/prd.md",
