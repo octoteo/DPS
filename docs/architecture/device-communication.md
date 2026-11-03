@@ -246,7 +246,9 @@ sequenceDiagram
 
 ### 4. 单物理 PLC 双机械手正交分区与连接复用机制
 
-现场生产车间配置 1 台物理西门子 S7-1500 PLC 主控（生产 Endpoint: `opc.tcp://192.168.105.20:4840`，本地仿真为 `opc.tcp://127.0.0.1:4840`），集中控制二层 A 区与一层 B 区两台码垛机械手。系统采用“底层连接复用 + 上层逻辑解耦”架构（参见 [ADR-0010](../adr/0010-single-plc-dual-robot-partitioning.md) 与 [AGENTS.md 不变量第14条](../../AGENTS.md)）：
+现场生产车间配置 1 台物理西门子 S7-1500 PLC 主控（生产 Endpoint: `opc.tcp://192.168.105.20:4840`，本地仿真为 `opc.tcp://127.0.0.1:4840`），集中控制二层 A 区与一层 B 区两台码垛机械手。
+
+系统采用“底层连接复用 + 上层逻辑解耦”架构（参见 [ADR-0010](../adr/0010-single-plc-dual-robot-partitioning.md) 与 [AGENTS.md 不变量第14条](../../AGENTS.md)）：
 
 ```mermaid
 flowchart TD

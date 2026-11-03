@@ -42,7 +42,7 @@ flowchart TD
     R2 -.->|被动订阅| P_Pub
 ```
 
-| 中文概念 | 英文 / 代码映射 | 架构决策 |
+| 中文概念 | Code / API 映射 | 含义 |
 |---|---|---|
 | 物理 PLC 主控 | Physical Siemens S7-1500 PLC | 现场单台硬件主控，提供统一 OPC UA Server 端口（`192.168.105.20:4840`） |
 | 通信连接运行时 | `ConnectionRuntime` / `OpcUaConnection` | 共享单物理 Session，节约 PLC 会话资源，避免重复握手开销 |
