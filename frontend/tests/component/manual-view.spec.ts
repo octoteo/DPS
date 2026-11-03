@@ -61,8 +61,8 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
 
     mockQuery = {
       deviceTelemetry: vi.fn().mockResolvedValue({
-        deviceId: 'Robot1',
-        robotId: 'Robot1',
+        deviceId: 'ROBOT-01',
+        robotId: 'ROBOT-01',
         actualX: 1250.5,
         actualY: 450.0,
         actualZ: 850.0,
@@ -124,7 +124,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     expect(wrapper.text()).toContain('R1')
   })
 
-  it('switches zone to B: changes axes to X2, Y2, Z2, R2 and robot target to Robot2', async () => {
+  it('switches zone to B: changes axes to X2, Y2, Z2, R2 and robot target to ROBOT-02', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -156,7 +156,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.StartJog',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           axis: 'X1',
           direction: 'Positive',
           isStepJog: false,
@@ -171,7 +171,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.StopJog',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           axis: 'X1',
         }),
       }),
@@ -232,7 +232,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.SetSuction',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           suctionCups: 1,
           action: 'Vacuum',
         }),
@@ -304,7 +304,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.ManualPosition',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           targetZ: 850,
         }),
       }),
@@ -320,7 +320,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.Park',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           safeHeightZ: 850,
         }),
       }),
@@ -336,7 +336,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.Home',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           safeHeightZ: 850,
         }),
       }),
@@ -400,7 +400,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.StopJog',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
         }),
       }),
     )
@@ -446,7 +446,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.objectContaining({
         reason: '现场示教微调',
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           enabled: false,
         }),
       }),
@@ -468,7 +468,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.objectContaining({
         reason: '现场示教微调',
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
         }),
       }),
       expect.anything(),
@@ -477,8 +477,8 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
 
   it('polls telemetry and reflects material present and real coordinates in UI', async () => {
     mockQuery.deviceTelemetry.mockResolvedValueOnce({
-      deviceId: 'Robot1',
-      robotId: 'Robot1',
+      deviceId: 'ROBOT-01',
+      robotId: 'ROBOT-01',
       actualX: 1888.8,
       actualY: 666.6,
       actualZ: 999.9,
@@ -566,7 +566,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       'Device.Calibrate',
       expect.objectContaining({
         payload: expect.objectContaining({
-          robotId: 'Robot1',
+          robotId: 'ROBOT-01',
           targetStationId: 'A101',
           taughtX: 1250.5,
           taughtY: 450,

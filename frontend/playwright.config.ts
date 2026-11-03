@@ -23,7 +23,7 @@ export default defineConfig({
     { name: 'edge-1920', use: { ...devices['Desktop Edge HiDPI'], viewport: { width: 1920, height: 1080 } } },
   ],
   webServer: {
-    command: 'pnpm dev',
+    command: 'pnpm dev:mock',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,
     env: { VITE_ENABLE_CONTRACT_SIMULATOR: 'true' },
