@@ -154,29 +154,30 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
     /// </summary>
     public async Task ScanAlarmsAsync(CancellationToken ct)
     {
-        string plcId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        string robot1Id = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        string robot2Id = _options.Value?.Robot2DeviceId ?? "ROBOT-02";
 
         try
         {
-            var aStopVal = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.AStopAlarms, ct).ConfigureAwait(false);
+            var aStopVal = await _channel.ReadPointAsync(robot1Id, PalletizerRobotProfile.Status.AStopAlarms, ct).ConfigureAwait(false);
             if (aStopVal.Value is not null)
             {
                 await ProcessBitArrayAsync("Upper", "Stop", aStopVal.Value, _prevAStop, "Critical", ct).ConfigureAwait(false);
             }
 
-            var aWarnVal = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.AWarningAlarms, ct).ConfigureAwait(false);
+            var aWarnVal = await _channel.ReadPointAsync(robot1Id, PalletizerRobotProfile.Status.AWarningAlarms, ct).ConfigureAwait(false);
             if (aWarnVal.Value is not null)
             {
                 await ProcessBitArrayAsync("Upper", "Warning", aWarnVal.Value, _prevAWarn, "Warning", ct).ConfigureAwait(false);
             }
 
-            var bStopVal = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.BStopAlarms, ct).ConfigureAwait(false);
+            var bStopVal = await _channel.ReadPointAsync(robot2Id, PalletizerRobotProfile.Status.BStopAlarms, ct).ConfigureAwait(false);
             if (bStopVal.Value is not null)
             {
                 await ProcessBitArrayAsync("Lower", "Stop", bStopVal.Value, _prevBStop, "Critical", ct).ConfigureAwait(false);
             }
 
-            var bWarnVal = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.BWarningAlarms, ct).ConfigureAwait(false);
+            var bWarnVal = await _channel.ReadPointAsync(robot2Id, PalletizerRobotProfile.Status.BWarningAlarms, ct).ConfigureAwait(false);
             if (bWarnVal.Value is not null)
             {
                 await ProcessBitArrayAsync("Lower", "Warning", bWarnVal.Value, _prevBWarn, "Warning", ct).ConfigureAwait(false);

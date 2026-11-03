@@ -131,14 +131,15 @@ public sealed partial class PlcDialogCoordinator : BackgroundService, IPlcDialog
 
     private async Task CheckDialogRequestsAsync(CancellationToken ct)
     {
-        string plcId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        string robot1Id = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        string robot2Id = _options.Value?.Robot2DeviceId ?? "ROBOT-02";
 
         try
         {
-            var aDialog = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.ADialog, ct).ConfigureAwait(false);
+            var aDialog = await _channel.ReadPointAsync(robot1Id, PalletizerRobotProfile.Status.ADialog, ct).ConfigureAwait(false);
             await EvaluateZoneDialogAsync("Upper", aDialog.Value, ct).ConfigureAwait(false);
 
-            var bDialog = await _channel.ReadPointAsync(plcId, PalletizerRobotProfile.Status.BDialog, ct).ConfigureAwait(false);
+            var bDialog = await _channel.ReadPointAsync(robot2Id, PalletizerRobotProfile.Status.BDialog, ct).ConfigureAwait(false);
             await EvaluateZoneDialogAsync("Lower", bDialog.Value, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

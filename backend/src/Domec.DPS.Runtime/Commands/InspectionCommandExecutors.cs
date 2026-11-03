@@ -38,6 +38,9 @@ public sealed class InspectionRuntimeOptions
     /// <summary>码垛机器人设备身份（默认 ROBOT-01，对应 PalletizerRobotProfile 挂载点位）。</summary>
     public string RobotDeviceId { get; set; } = "ROBOT-01";
 
+    /// <summary>码垛机器人2号设备身份（默认 ROBOT-02，对应 B 区挂载点位）。</summary>
+    public string Robot2DeviceId { get; set; } = "ROBOT-02";
+
     /// <summary>输送线设备身份（默认 CONVEYOR-01，对应 ConveyorProfile 挂载点位）。</summary>
     public string ConveyorDeviceId { get; set; } = "CONVEYOR-01";
 }
