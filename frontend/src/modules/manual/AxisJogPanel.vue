@@ -20,6 +20,8 @@ const props = withDefaults(
     interlockClosed?: boolean
     canJog?: boolean
     jogDisabledReason?: string | null
+    lowZThreshold?: number
+    safeHeightZ?: number
   }>(),
   {
     zone: 'A',
@@ -29,6 +31,8 @@ const props = withDefaults(
     interlockClosed: true,
     canJog: true,
     jogDisabledReason: null,
+    lowZThreshold: 500,
+    safeHeightZ: 850,
   },
 )
 
@@ -83,7 +87,7 @@ const axisDefinitions = computed<AxisDefinition[]>(() => {
       unit: 'mm',
       minLimit: 0,
       maxLimit: 1500,
-      defaultPark: 850,
+      defaultPark: props.safeHeightZ,
     },
     {
       key: 'R',
@@ -247,6 +251,9 @@ onBeforeUnmount(() => {
             {{ spd }}%
           </button>
         </div>
+        <span v-if="actualPositions.Z < lowZThreshold" class="low-z-speed-note" title="Z 轴处于低位干涉区，建议优先提升至安全标高">
+          低位受控
+        </span>
       </div>
     </div>
 
@@ -258,6 +265,9 @@ onBeforeUnmount(() => {
           <div class="axis-identity">
             <span class="axis-badge mono">{{ axis.name }}</span>
             <span class="axis-title">{{ axis.fullName }}</span>
+            <span v-if="axis.key === 'Z' && actualPositions.Z < lowZThreshold" class="axis-hazard-badge">
+              低位干涉
+            </span>
           </div>
           <span v-if="activeJog?.axis === axis.name" class="active-jog-pulse">
             正在运行 ({{ activeJog.direction === 'Positive' ? '正向' : '反向' }})

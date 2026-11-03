@@ -544,6 +544,64 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
       expect(wrapper.text()).toContain('350.00 mm')
     })
+
+    it('supports dual-threshold hysteresis filter to prevent critical chattering', async () => {
+      const wrapper = mount(ManualSafetyBanner, {
+        props: {
+          operatingMode: 'Manual',
+          actualZ: 550,
+          lowZThreshold: 500,
+          safeHeightZ: 850,
+          hysteresisMm: 20,
+        },
+      })
+
+      // 初始安全状态 (550mm > 500mm)
+      expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
+      expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
+
+      // 下降至 499.0mm: 触发干涉
+      await wrapper.setProps({ actualZ: 499.0 })
+      expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
+
+      // 回升至 510.0mm (在 500~520mm 滞环缓冲区内): 保持干涉状态，防止临界抖动
+      await wrapper.setProps({ actualZ: 510.0 })
+      expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
+
+      // 彻底升至 520.0mm: 解除干涉
+      await wrapper.setProps({ actualZ: 520.0 })
+      expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
+      expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
+
+      // 在安全状态下轻微回落至 505.0mm (未跌破 500mm): 维持安全状态
+      await wrapper.setProps({ actualZ: 505.0 })
+      expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
+    })
+
+    it('enforces Zero-CLS in-situ reserved slot and reflects dynamic system parameter thresholds', async () => {
+      const wrapper = mount(ManualSafetyBanner, {
+        props: {
+          operatingMode: 'Manual',
+          actualZ: 450,
+          lowZThreshold: 600,
+          safeHeightZ: 950,
+          hysteresisMm: 20,
+        },
+      })
+
+      // 原位固定卡槽始终常驻存在
+      expect(wrapper.find('.collision-hazard-slot').exists()).toBe(true)
+      // 动态反映配置的 600.00mm 门限与 950mm 安全标高
+      expect(wrapper.text()).toContain('600.00 mm')
+      expect(wrapper.text()).toContain('≥950 mm')
+
+      // 切换至安全高度 (1000mm)
+      await wrapper.setProps({ actualZ: 1000 })
+      expect(wrapper.find('.collision-hazard-slot').exists()).toBe(true)
+      expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
+      expect(wrapper.text()).toContain('垂直升降轴标高安全')
+      expect(wrapper.text()).toContain('1000.00 mm')
+    })
   })
 
   // =========================================================================

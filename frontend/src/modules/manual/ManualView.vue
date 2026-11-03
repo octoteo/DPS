@@ -98,6 +98,56 @@ const pointsValues = ref<Record<string, unknown>>({})
 const pointsLoading = ref(false)
 const lastSampledAt = ref('')
 
+// 系统运动学安全配置缓存
+const kinematicConfigs = ref<{
+  lowInterferenceThreshold: number
+  safeElevation: number
+  hysteresisBuffer: number
+  standbyElevation: number
+}>({
+  lowInterferenceThreshold: 500,
+  safeElevation: 850,
+  hysteresisBuffer: 20,
+  standbyElevation: 850,
+})
+
+async function fetchKinematicConfigs(): Promise<void> {
+  if (!services.query || typeof services.query.systemConfigs !== 'function') return
+  try {
+    const res = await services.query.systemConfigs({ group: 'kinematics', pageSize: 50 })
+    for (const item of res.items) {
+      const val = Number(item.value)
+      if (Number.isFinite(val) && val > 0) {
+        if (item.code === 'kinematics.z.lowInterferenceThreshold') {
+          kinematicConfigs.value.lowInterferenceThreshold = val
+        } else if (item.code === 'kinematics.z.safeElevation') {
+          kinematicConfigs.value.safeElevation = val
+        } else if (item.code === 'kinematics.z.hysteresisBuffer') {
+          kinematicConfigs.value.hysteresisBuffer = val
+        } else if (item.code === 'kinematics.z.standbyElevation') {
+          kinematicConfigs.value.standbyElevation = val
+        }
+      }
+    }
+  } catch {
+    // 网络抖动或离线时维持默认安全配置
+  }
+}
+
+// 综合有效安全标高：以系统参数配置为安全底线，优先融合 PLC 现场微调待料位
+const effectiveSafeHeightZ = computed<number>(() => {
+  const plcKey = currentZone.value === 'A' ? 'Param.Z1.StandbyPosition' : 'Param.Z2.StandbyPosition'
+  const plcStandby = Number(pointsValues.value[plcKey])
+  const baseSafe = kinematicConfigs.value.safeElevation
+  if (Number.isFinite(plcStandby) && plcStandby > 0) {
+    return Math.max(baseSafe, plcStandby)
+  }
+  return baseSafe
+})
+
+const effectiveLowZThreshold = computed<number>(() => kinematicConfigs.value.lowInterferenceThreshold)
+const effectiveHysteresisBuffer = computed<number>(() => kinematicConfigs.value.hysteresisBuffer)
+
 async function fetchDevicePoints(): Promise<void> {
   try {
     pointsLoading.value = true
@@ -786,6 +836,7 @@ onMounted(() => {
   void pollTelemetry()
   void loadPalletStations()
   void fetchDevicePoints()
+  void fetchKinematicConfigs()
   telemetryTimer = setInterval(() => {
     void pollTelemetry()
   }, 300)
@@ -950,6 +1001,9 @@ onBeforeUnmount(() => {
         :servo-enabled="servoEnabled"
         :actual-z="currentTelemetry.Z"
         :zone="currentZone"
+        :low-z-threshold="effectiveLowZThreshold"
+        :safe-height-z="effectiveSafeHeightZ"
+        :hysteresis-mm="effectiveHysteresisBuffer"
         @toggle-servo="handleToggleServo"
         @reset-step="handleResetStepSequence"
       />
@@ -966,6 +1020,8 @@ onBeforeUnmount(() => {
             :interlock-closed="interlockClosed"
             :can-jog="canJog"
             :jog-disabled-reason="jogDisabledReason"
+            :low-z-threshold="effectiveLowZThreshold"
+            :safe-height-z="effectiveSafeHeightZ"
             @start-jog="handleStartJog"
             @stop-jog="handleStopJog"
           />
@@ -990,6 +1046,7 @@ onBeforeUnmount(() => {
             :disabled="!canJog"
             :disabled-reason="jogDisabledReason"
             :busy="busy"
+            :safe-height-z="effectiveSafeHeightZ"
             @manual-position="handleManualPosition"
             @home="handleHome"
             @park="handlePark"

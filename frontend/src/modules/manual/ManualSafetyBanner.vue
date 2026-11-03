@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { ClientRuntimeState, OperatingMode } from '@/contracts/runtime'
@@ -14,6 +14,9 @@ const props = withDefaults(
     servoEnabled?: boolean
     actualZ?: number
     zone?: 'A' | 'B'
+    lowZThreshold?: number
+    safeHeightZ?: number
+    hysteresisMm?: number
   }>(),
   {
     operatingMode: 'Manual',
@@ -24,6 +27,9 @@ const props = withDefaults(
     servoEnabled: true,
     actualZ: 850,
     zone: 'A',
+    lowZThreshold: 500,
+    safeHeightZ: 850,
+    hysteresisMm: 0,
   },
 )
 
@@ -32,8 +38,27 @@ const emit = defineEmits<{
   'reset-step': []
 }>()
 
-// Z 轴低位工件防撞干涉互锁：Z < 500mm 进入低位工件干涉区
-const isLowZInterlocked = computed(() => props.actualZ < 500)
+// Z 轴低位工件防撞干涉互锁：带滞环防抖状态机
+const isLowZInterlocked = ref(props.actualZ < props.lowZThreshold)
+
+watch(
+  () => [props.actualZ, props.lowZThreshold, props.hysteresisMm],
+  () => {
+    const z = props.actualZ
+    const threshold = props.lowZThreshold
+    const hyst = props.hysteresisMm
+    if (!isLowZInterlocked.value) {
+      if (z < threshold) {
+        isLowZInterlocked.value = true
+      }
+    } else {
+      if (z >= threshold + hyst) {
+        isLowZInterlocked.value = false
+      }
+    }
+  },
+  { immediate: true },
+)
 
 const modeTone = computed(() => {
   if (props.operatingMode === 'Manual') return 'warning'
@@ -50,15 +75,35 @@ const modeText = computed(() => {
 
 <template>
   <div class="safety-banner-wrapper">
-    <!-- Z 轴低位工件防撞干涉互锁警示条 -->
-    <div v-if="isLowZInterlocked" class="collision-hazard-bar" role="alert" aria-live="assertive">
-      <span class="hazard-icon" aria-hidden="true">⚠</span>
-      <div class="hazard-content">
-        <span class="hazard-title">低位工件防撞干涉互锁已触发</span>
-        <span class="hazard-desc">
-          当前垂直升降轴高度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &lt; 500.00
-          mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≥850 mm）！
-        </span>
+    <!-- 原位固定状态槽 (Zero-CLS In-situ Reserved Slot) -->
+    <div class="collision-hazard-slot">
+      <!-- 干涉激活状态 -->
+      <div
+        v-if="isLowZInterlocked"
+        class="collision-hazard-bar collision-hazard-bar--active"
+        role="alert"
+        aria-live="assertive"
+      >
+        <span class="hazard-icon" aria-hidden="true">⚠</span>
+        <div class="hazard-content">
+          <span class="hazard-title">低位工件防撞干涉互锁已触发</span>
+          <span class="hazard-desc">
+            当前垂直升降轴高度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &lt; {{ lowZThreshold.toFixed(2) }}
+            mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≥{{ safeHeightZ.toFixed(0) }} mm）！
+          </span>
+        </div>
+      </div>
+
+      <!-- 标高正常常态 (原位占位，高度完全一致，绝不引起下方布局偏移) -->
+      <div v-else class="collision-hazard-safe">
+        <span class="safe-icon" aria-hidden="true">🛡️</span>
+        <div class="safe-content">
+          <span class="safe-title">垂直升降轴标高安全</span>
+          <span class="safe-desc">
+            当前高度处于安全区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> ≥ {{ lowZThreshold.toFixed(2) }}
+            mm），已脱离工件与托盘低位干涉包络面。
+          </span>
+        </div>
       </div>
     </div>
 
@@ -130,18 +175,31 @@ const modeText = computed(() => {
   gap: 10px;
 }
 
-/* Z 轴防撞干涉警戒条 */
-.collision-hazard-bar {
+/* 原位卡槽：固定高度标尺，彻底杜绝 CLS 布局偏移 */
+.collision-hazard-slot {
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+}
+
+.collision-hazard-bar,
+.collision-hazard-safe {
+  width: 100%;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 8px 16px;
+  border-radius: var(--dps-radius, 4px);
+  box-sizing: border-box;
+}
+
+/* Z 轴防撞干涉警戒条 */
+.collision-hazard-bar {
   background: color-mix(in srgb, var(--dps-warning) 16%, var(--dps-surface));
   border: 1px solid var(--dps-warning);
   border-left: 5px solid var(--dps-warning);
-  border-radius: var(--dps-radius, 4px);
   color: var(--dps-text);
-  box-sizing: border-box;
   animation: pulse-warn 2s infinite ease-in-out;
 }
 
@@ -179,6 +237,38 @@ const modeText = computed(() => {
   font-size: 12px;
   line-height: 1.5;
   color: var(--dps-text);
+}
+
+/* 标高正常常态卡槽 */
+.collision-hazard-safe {
+  background: var(--dps-surface);
+  border: 1px solid var(--dps-border);
+  border-left: 5px solid var(--dps-success);
+  color: var(--dps-text);
+}
+
+.safe-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.safe-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.safe-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dps-success);
+}
+
+.safe-desc {
+  font-size: 12px;
+  color: var(--dps-muted);
 }
 
 /* 安全监控卡片条 */

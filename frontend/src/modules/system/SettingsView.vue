@@ -220,6 +220,51 @@ const benchmarkCards: BenchmarkCard[] = [
       },
     ],
   },
+  {
+    id: 'kinematics-elevation',
+    title: '运动安全 · 升降轴标高与干涉',
+    subtitle: 'Z-Axis Safety & Interference',
+    icon: '🛡️',
+    badgeText: '运动学安全基准',
+    fields: [
+      {
+        code: 'kinematics.z.lowInterferenceThreshold',
+        name: '低位工件防撞门限',
+        groupCode: 'kinematics',
+        defaultValue: '500',
+        unit: 'mm',
+        description: '低于此高度触发低位防撞互锁，水平轴禁止高速',
+        orderNo: 310,
+      },
+      {
+        code: 'kinematics.z.safeElevation',
+        name: '安全跨越与避让标高',
+        groupCode: 'kinematics',
+        defaultValue: '850',
+        unit: 'mm',
+        description: '水平高速全向平移标高，叉车进站避让安全高度',
+        orderNo: 320,
+      },
+      {
+        code: 'kinematics.z.hysteresisBuffer',
+        name: '防抖滞环缓冲距离',
+        groupCode: 'kinematics',
+        defaultValue: '20',
+        unit: 'mm',
+        description: '临界防振荡滞环（解除干涉需达到门限 + 滞环）',
+        orderNo: 330,
+      },
+      {
+        code: 'kinematics.z.standbyElevation',
+        name: '默认待料停泊标高',
+        groupCode: 'kinematics',
+        defaultValue: '850',
+        unit: 'mm',
+        description: '一键回待料位与回原点的安全抬升基准标高',
+        orderNo: 340,
+      },
+    ],
+  },
 ]
 
 const cardValues = reactive<Record<string, string>>({})

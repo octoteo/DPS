@@ -9,6 +9,7 @@ const props = withDefaults(
     disabled?: boolean
     disabledReason?: string | null
     busy?: boolean
+    safeHeightZ?: number
   }>(),
   {
     zone: 'A',
@@ -16,6 +17,7 @@ const props = withDefaults(
     disabled: false,
     disabledReason: null,
     busy: false,
+    safeHeightZ: 850,
   },
 )
 
@@ -38,7 +40,7 @@ const emit = defineEmits<{
 // MDI 目标坐标输入值（带 36px 高度标尺）
 const targetX = ref<number>(1500)
 const targetY = ref<number>(props.zone === 'A' ? 800 : -800)
-const targetZ = ref<number>(850)
+const targetZ = ref<number>(props.safeHeightZ)
 const targetR = ref<number>(0)
 const speedPercent = ref<number>(20)
 const speedOptions = [10, 20, 30, 50]
@@ -65,12 +67,12 @@ function handleExecutePosition(): void {
 
 function handlePark(): void {
   if (props.disabled || props.busy) return
-  emit('park', { safeHeightZ: 850 })
+  emit('park', { safeHeightZ: props.safeHeightZ })
 }
 
 function handleHome(): void {
   if (props.disabled || props.busy) return
-  emit('home', { safeHeightZ: 850 })
+  emit('home', { safeHeightZ: props.safeHeightZ })
 }
 
 function handleRequestCalibrate(): void {

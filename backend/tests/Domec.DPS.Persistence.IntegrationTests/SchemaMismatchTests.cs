@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0031", exception.Message);
+        Assert.Contains("current is 0032", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0031 schema", exception.Message);
+        Assert.Contains("does not match the required 0032 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -170,7 +170,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
         // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0026"）。
-        const string currentVersion = "0031";
+        const string currentVersion = "0032";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -194,7 +194,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
             // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0030）。
-            Assert.Equal(31, rowCount);
+            Assert.Equal(32, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -204,7 +204,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(31, rowCountAfterRemigrate);
+            Assert.Equal(32, rowCountAfterRemigrate);
         }
     }
 
