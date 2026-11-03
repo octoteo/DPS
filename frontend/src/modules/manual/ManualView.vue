@@ -227,7 +227,9 @@ const telemetryB = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
 const currentTelemetry = computed(() => (currentZone.value === 'A' ? telemetryA.value : telemetryB.value))
 const suctionCupsA = ref<DeviceSuctionCupStatus[]>([])
 const suctionCupsB = ref<DeviceSuctionCupStatus[]>([])
-const currentSuctionCups = computed(() => (currentZone.value === 'A' ? suctionCupsA.value : suctionCupsB.value))
+const currentSuctionCups = computed(() =>
+  currentZone.value === 'A' ? suctionCupsA.value : suctionCupsB.value,
+)
 
 // 真实托盘工位列表
 const palletStations = ref<PalletStation[]>([])
