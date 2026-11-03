@@ -41,6 +41,15 @@
    - 前端真实接入后端主数据，操作员可在独立 Tab 分舱下清晰查看与操作 `ROBOT-01` 与 `ROBOT-02`；
    - 在真实浏览器视口下完成端到端诊断验证，确认双机器人状态均为通信正常（Ready/Good）。
 
+6. **手动控制台双机械手契约对齐与安全回路分立加固**：
+   - 前端 DeviceId 权威化收敛为 `ROBOT-01` 与 `ROBOT-02`；
+   - 安全回路（硬件急停、软件急停、安全门互锁、伺服使能）实现双区独立响应式字典，根除工区切换遥测串扰假象；
+   - 点位监视器（`ManualPointsExplorer.vue`）默认约束在当前设备 256 点，增加专属(238)/公共(18)/全线总览(494)胶囊及未绑定测点禁止跨设备写入物理防呆。
+
+7. **报警扫描与模态弹窗双机械手路由收敛**：
+   - 扩展 `InspectionRuntimeOptions` 增加 `Robot2DeviceId = "ROBOT-02"` 默认配置；
+   - `PalletizerAlarmParserService`、`PlcDialogCoordinator` 与 `DeviceAcknowledgePlcDialogCommandExecutor` 正交分流 A/B 区测点读写，彻底根除跨设备读取异常与日志噪音。
+
 ### 1.2 非目标 (Non-Goals)
 
 - 不改变车间物理现场 PLC 内部 DB 块与符号命名；
@@ -72,5 +81,9 @@
    - 4840 虚拟节点扩充至 1139 个，`ROBOT-01` 与 `ROBOT-02` 测点命中率达到 100.0%（256/256，Bad 测点数为 0）：**PASS**
 4. **前端端到端运行态验证**：
    - 通过 Playwright 真实无头浏览器验证 `/devices` 诊断页，`ROBOT-01` 与 `ROBOT-02` 均呈现“通信已建立、数据质量良好、就绪正常”，延迟 < 20ms：**PASS**
-5. **工程 Canonical Build 验证**：
-   - 运行标准工程验证 `eng/verify.ps1 -Profile Build`，结果为 `VERIFY_STATUS=PASS`：**PASS**
+5. **手动控制台双工区分立与点位监视器防呆**：
+   - 验证 A/B 工区切换、安全回路响应式隔离、256 点绑定约束与非绑定测点禁止写入：**PASS**
+6. **报警扫描与模态弹窗双机械手路由收敛**：
+   - 验证 `PalletizerAlarmParserService` 与 `PlcDialogCoordinator` 针对 ROBOT-01 (A区) 与 ROBOT-02 (B区) 的正交分流读写，无未知设备异常：**PASS**
+7. **工程 Canonical Full 验证**：
+   - 遵循改动风险覆盖规则，运行标准全量工程验证 `eng/evidence.ps1 -WorkItemId split-robot-device-points -Profile Full`：**PASS**
