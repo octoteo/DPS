@@ -217,6 +217,73 @@ public sealed class DeviceStateStoreTests
         Assert.Equal(DeviceFreshness.Fresh, runningEntry!.Freshness);
         Assert.Equal(DeviceQuality.Good, runningEntry.Quality);
         Assert.Equal(2, runningEntry.ConnectionEpoch);
+
+        // 5. 续传断言（验证 P1 缺陷彻底根除）：
+        // 旧代际（Epoch 1）失鲜严禁推进当前/新代际（Epoch 2）的入站版本基线（LastVersion）。
+        // 随后的合法恢复同步数据（如 Speed 在 Epoch 2 同步恢复，version: 2）必须被成功接收，绝不可被误判为版本回退或重复而拒绝。
+        var speedResumed = await _store.UpdateAsync(Change(epoch: 2, version: 2, 25.0, pointKey: "Speed"));
+        Assert.True(speedResumed, "新代际合法续传数据必须成功接收，不得被旧代际失鲜污染的版本基线拒绝");
+
+        var speedAfterResume = _store.GetEntry(Device, "Speed");
+        Assert.NotNull(speedAfterResume);
+        Assert.Equal(DeviceFreshness.Fresh, speedAfterResume!.Freshness);
+        Assert.Equal(DeviceQuality.Good, speedAfterResume.Quality);
+        Assert.Equal(2, speedAfterResume.ConnectionEpoch);
+        Assert.Equal(2, speedAfterResume.Version);
+        Assert.Equal(25.0, speedAfterResume.Value);
+
+        var snapshotAfterResume = _store.GetSnapshot(Device);
+        Assert.Equal(2, snapshotAfterResume.ConnectionEpoch);
+        Assert.Equal(2, snapshotAfterResume.LastVersion);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Speed"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Status.Running"].Freshness);
+    }
+
+    [Fact]
+    public async Task MarkDeviceStale_OldEpochStaleWithManyPoints_DoesNotPolluteNewEpochVersionBaseline_AcceptsLegitimateUpdates()
+    {
+        // 探针全场景复现与防护断言：模拟 28 个点位的工业设备场景
+        // 1. 在 Epoch 1 接收 28 个点位的初始数据（版本 1..28）
+        for (var i = 1; i <= 28; i++)
+        {
+            await _store.UpdateAsync(Change(epoch: 1, version: i, (double)i, pointKey: $"Point_{i}"));
+        }
+
+        // 2. 重连进入 Epoch 2，首条同步点位 Point_1 成功入库（版本 29）
+        var firstSyncResult = await _store.UpdateAsync(Change(epoch: 2, version: 29, 100.0, pointKey: "Point_1"));
+        Assert.True(firstSyncResult);
+
+        var snapshotBeforeStale = _store.GetSnapshot(Device);
+        Assert.Equal(2, snapshotBeforeStale.ConnectionEpoch);
+        Assert.Equal(29, snapshotBeforeStale.LastVersion);
+
+        // 3. 消费到迟到的 Epoch 1 断线失鲜事件（剩余 27 个旧点位被标记为 Stale）
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "迟到的 Epoch 1 断线失鲜", epoch: 1);
+
+        // 断言：Store 的 LastVersion 必须严格保持在 29，严禁被 27 个旧点位失鲜推进到 56！
+        var snapshotAfterStale = _store.GetSnapshot(Device);
+        Assert.Equal(2, snapshotAfterStale.ConnectionEpoch);
+        Assert.Equal(29, snapshotAfterStale.LastVersion);
+
+        // 4. Epoch 2 后续 27 个点位的合法同步数据（版本 30..56）陆续到达，必须全量被接收，绝不得被拒绝！
+        for (var i = 2; i <= 28; i++)
+        {
+            var syncVersion = 28 + i; // 30..56
+            var updateResult = await _store.UpdateAsync(Change(epoch: 2, version: syncVersion, 100.0 + i, pointKey: $"Point_{i}"));
+            Assert.True(updateResult, $"点位 Point_{i} 的版本 {syncVersion} 必须被合法接收");
+        }
+
+        // 5. 断言：最终快照中 28 个点位全量为 Fresh/Good，无任何残留 Stale 点位
+        var finalSnapshot = _store.GetSnapshot(Device);
+        Assert.Equal(2, finalSnapshot.ConnectionEpoch);
+        Assert.Equal(56, finalSnapshot.LastVersion);
+        Assert.Equal(28, finalSnapshot.Points.Count);
+        Assert.All(finalSnapshot.Points.Values, entry =>
+        {
+            Assert.Equal(DeviceFreshness.Fresh, entry.Freshness);
+            Assert.Equal(DeviceQuality.Good, entry.Quality);
+            Assert.Equal(2, entry.ConnectionEpoch);
+        });
     }
 
     [Fact]

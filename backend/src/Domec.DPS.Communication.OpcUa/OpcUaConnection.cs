@@ -31,6 +31,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
 
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<NodeId, NodeId> _methodParents = new();
+    private readonly CancellationTokenSource _connectionCts = new();
     private volatile ProtocolConnectionState _state;
     private ISession? _session;
     private Task? _teardownTask;
@@ -346,13 +347,32 @@ internal sealed class OpcUaConnection : IProtocolConnection
         finally
         {
             subscription.FastDataChangeCallback = null;
+            var timeoutMs = Math.Min(_settings.RequestTimeoutMs, 2000);
+            CancellationTokenSource? cleanupCts = null;
+            CancellationToken budgetToken;
             try
             {
-                await session.RemoveSubscriptionAsync(subscription, CancellationToken.None).ConfigureAwait(false);
+                cleanupCts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token);
+                cleanupCts.CancelAfter(timeoutMs);
+                budgetToken = cleanupCts.Token;
             }
-            catch (Exception exception) when (exception is ServiceResultException or InvalidOperationException)
+            catch (ObjectDisposedException)
             {
-                // 会话已由关闭路径接管时订阅可能已失效，忽略移除失败。
+                cleanupCts = new CancellationTokenSource(timeoutMs);
+                budgetToken = cleanupCts.Token;
+            }
+
+            try
+            {
+                await session.RemoveSubscriptionAsync(subscription, budgetToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is ServiceResultException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+            {
+                // 会话已由关闭路径接管、超时预算耗尽或订阅已失效，忽略移除失败。
+            }
+            finally
+            {
+                cleanupCts?.Dispose();
             }
 
             notifications.Writer.TryComplete();
@@ -368,6 +388,12 @@ internal sealed class OpcUaConnection : IProtocolConnection
             if (_state != ProtocolConnectionState.Closed)
             {
                 _state = ProtocolConnectionState.Closed;
+                try
+                {
+                    _connectionCts.Cancel();
+                }
+                catch { }
+
                 var sessionToClose = _session;
                 _session = null;
                 if (sessionToClose is not null)
@@ -463,6 +489,11 @@ internal sealed class OpcUaConnection : IProtocolConnection
     public async ValueTask DisposeAsync()
     {
         await CloseAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            _connectionCts.Dispose();
+        }
+        catch { }
     }
 
     /// <summary>
@@ -777,6 +808,12 @@ internal sealed class OpcUaConnection : IProtocolConnection
             }
 
             _state = ProtocolConnectionState.Closed;
+            try
+            {
+                _connectionCts.Cancel();
+            }
+            catch { }
+
             sessionToClose = _session;
             _session = null;
 

@@ -195,18 +195,33 @@ public sealed class DeviceStateStore
                 state.SealedEpoch = targetEpoch;
             }
 
+            var isOldEpochStale = epoch.HasValue && epoch.Value < state.Epoch;
+
             // 按点位粒度的 ConnectionEpoch 判定失鲜，彻底解决“新 Epoch 部分点位同步后旧点位保持 Good/Fresh”的问题
             foreach (var (key, entry) in state.Points)
             {
                 // 若指定了 epoch，则凡是该点位采样属于已失效的代际（entry.ConnectionEpoch <= targetEpoch）且未失鲜，必须执行失鲜
                 if (entry.Freshness != DeviceFreshness.Stale && (!epoch.HasValue || entry.ConnectionEpoch <= targetEpoch))
                 {
-                    state.LastVersion++;
+                    long staleVersion;
+                    if (isOldEpochStale || entry.ConnectionEpoch < state.Epoch)
+                    {
+                        // 旧代际失鲜严禁推进当前/新代际的入站版本基线（state.LastVersion），
+                        // 避免导致新代际后续合法同步数据因版本落后于被污染的基线而被全部拒绝。
+                        // 点位条目与失鲜通知在所属旧代际内单调递增版本。
+                        staleVersion = entry.Version + 1;
+                    }
+                    else
+                    {
+                        state.LastVersion++;
+                        staleVersion = state.LastVersion;
+                    }
+
                     var staleEntry = entry with
                     {
                         Freshness = DeviceFreshness.Stale,
                         Quality = DeviceQuality.Bad,
-                        Version = state.LastVersion,
+                        Version = staleVersion,
                     };
                     state.Points[key] = staleEntry;
 
@@ -219,7 +234,7 @@ public sealed class DeviceStateStore
                         entry.SourceTimestamp,
                         entry.ReceivedAt,
                         entry.ConnectionEpoch,
-                        state.LastVersion));
+                        staleVersion));
                 }
             }
         }

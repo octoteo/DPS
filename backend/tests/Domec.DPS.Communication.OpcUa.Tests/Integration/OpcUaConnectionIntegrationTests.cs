@@ -1,4 +1,4 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
@@ -373,8 +373,9 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Close_WithActiveObservationSubscription_GracefullyTerminatesServerSession_ZeroSessionResidual()
+    public async Task Close_ProductionOrder_CancelObservationFirstThenCloseConnection_GracefullyTerminatesServerSession_ZeroSessionResidual()
     {
+        // 生产顺序真实复验：生产路径（ConnectionRuntime）先等待 Observations.DisposeAsync 收尾，之后才进入 CloseAsync
         var connection = await ConnectTrustedAsync();
         var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
         var observed = new[] { compiled.Points["Counter"], compiled.Points["Position"] };
@@ -398,9 +399,7 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         var first = await notifications.Reader.ReadAsync(readTimeout.Token);
         Assert.NotNull(first);
 
-        // 执行关闭（TeardownSessionAsync 必须在总超时预算内统筹移除订阅并关闭 Session）
-        await connection.CloseAsync(CancellationToken.None);
-
+        // 1. 生产路径首步：先取消观察流，触发 StartObservationAsync finally 中的预算拆卸（使用受预算约束的 budgetToken）
         observationCts.Cancel();
         notifications.Writer.TryComplete();
         try
@@ -411,7 +410,52 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         {
         }
 
-        // 断言：即使关闭前存在活跃的观察订阅，服务端 Session 数也必须确定性归 0，无任何残留
+        // 2. 生产路径第二步：进入带预算的 CloseAsync 会话拆卸
+        await connection.CloseAsync(CancellationToken.None);
+
+        // 断言：在严格生产顺序下，服务端 Session 数必须确定性归 0，无任何残留
+        Assert.Equal(0, _server.ActiveSessionCount);
+    }
+
+    [Fact]
+    public async Task Close_DirectCloseFirstThenCancelObservation_GracefullyTerminatesServerSession_ZeroSessionResidual()
+    {
+        // 直接关闭顺序：先调用 CloseAsync 触发统一拆卸与 _connectionCts 取消，再取消观察流
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+        var observed = new[] { compiled.Points["Counter"], compiled.Points["Position"] };
+
+        using var observationCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var notifications = Channel.CreateUnbounded<ProtocolNotification>();
+        var consumeTask = Task.Run(async () =>
+        {
+            await foreach (var notification in connection.StartObservationAsync(observed, observationCts.Token))
+            {
+                await notifications.Writer.WriteAsync(notification, CancellationToken.None);
+            }
+        });
+
+        Assert.Equal(1, _server.ActiveSessionCount);
+        _server.SetVariable(InProcOpcUaServer.CounterIdentifier, 456u);
+
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var first = await notifications.Reader.ReadAsync(readTimeout.Token);
+        Assert.NotNull(first);
+
+        // 先执行会话关闭
+        await connection.CloseAsync(CancellationToken.None);
+
+        // 后取消观察流
+        observationCts.Cancel();
+        notifications.Writer.TryComplete();
+        try
+        {
+            await consumeTask;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
         Assert.Equal(0, _server.ActiveSessionCount);
     }
 
