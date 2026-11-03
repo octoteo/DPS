@@ -195,27 +195,17 @@ public sealed class DeviceStateStore
                 state.SealedEpoch = targetEpoch;
             }
 
-            var isOldEpochStale = epoch.HasValue && epoch.Value < state.Epoch;
-
             // 按点位粒度的 ConnectionEpoch 判定失鲜，彻底解决“新 Epoch 部分点位同步后旧点位保持 Good/Fresh”的问题
             foreach (var (key, entry) in state.Points)
             {
                 // 若指定了 epoch，则凡是该点位采样属于已失效的代际（entry.ConnectionEpoch <= targetEpoch）且未失鲜，必须执行失鲜
                 if (entry.Freshness != DeviceFreshness.Stale && (!epoch.HasValue || entry.ConnectionEpoch <= targetEpoch))
                 {
-                    long staleVersion;
-                    if (isOldEpochStale || entry.ConnectionEpoch < state.Epoch)
-                    {
-                        // 旧代际失鲜严禁推进当前/新代际的入站版本基线（state.LastVersion），
-                        // 避免导致新代际后续合法同步数据因版本落后于被污染的基线而被全部拒绝。
-                        // 点位条目与失鲜通知在所属旧代际内单调递增版本。
-                        staleVersion = entry.Version + 1;
-                    }
-                    else
-                    {
-                        state.LastVersion++;
-                        staleVersion = state.LastVersion;
-                    }
+                    // 点位失鲜严禁推进设备入站版本基线（state.LastVersion），
+                    // 该基线专属于 UpdateAsync 校验来自 DeviceRuntime 的入站数据单调性。
+                    // 无论失鲜发生于旧代际还是当前代际，点位条目与失鲜通知均在所属点位内部单调递增版本（entry.Version + 1），
+                    // 彻底阻断失鲜操作拔高入站水位线，保障重连后续传与全代际数据无损接收。
+                    var staleVersion = entry.Version + 1;
 
                     var staleEntry = entry with
                     {

@@ -332,20 +332,34 @@ internal sealed class OpcUaConnection : IProtocolConnection
 
         subscription.FastDataChangeCallback = OnDataChange;
         session.AddSubscription(subscription);
+
+        CancellationTokenSource? streamCts = null;
+        CancellationToken streamToken;
         try
         {
-            await subscription.CreateAsync(cancellationToken).ConfigureAwait(false);
+            streamCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _connectionCts.Token);
+            streamToken = streamCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            streamToken = cancellationToken;
+        }
+
+        try
+        {
+            await subscription.CreateAsync(streamToken).ConfigureAwait(false);
             OpcUaLog.ObservationStarted(
                 _logger, _deviceId.ToString(), registry.Count,
                 _settings.PublishingIntervalMs, _settings.SamplingIntervalMs);
 
-            await foreach (var notification in notifications.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var notification in notifications.Reader.ReadAllAsync(streamToken).ConfigureAwait(false))
             {
                 yield return notification;
             }
         }
         finally
         {
+            streamCts?.Dispose();
             subscription.FastDataChangeCallback = null;
             var timeoutMs = Math.Min(_settings.RequestTimeoutMs, 2000);
             CancellationTokenSource? cleanupCts = null;

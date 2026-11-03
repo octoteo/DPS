@@ -287,6 +287,88 @@ public sealed class DeviceStateStoreTests
     }
 
     [Fact]
+    public async Task MarkDeviceStale_CurrentEpochStaleBeforeReconnect_DoesNotPolluteVersionBaseline_AcceptsSubsequentEpochUpdates()
+    {
+        // 覆盖在真实生产环境中最普遍的时序：断线失鲜事件在重连建立前即已到达 Store 处理
+        // 1. 在 Epoch 1 接收 28 个点位的初始数据（版本 1..28）
+        for (var i = 1; i <= 28; i++)
+        {
+            await _store.UpdateAsync(Change(epoch: 1, version: i, (double)i, pointKey: $"Point_{i}"));
+        }
+
+        var snapshotBeforeStale = _store.GetSnapshot(Device);
+        Assert.Equal(1, snapshotBeforeStale.ConnectionEpoch);
+        Assert.Equal(28, snapshotBeforeStale.LastVersion);
+
+        // 2. 在重连前触发当前 Epoch 1 的断线失鲜
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "当前 Epoch 1 断线失鲜", epoch: 1);
+
+        // 断言：Store 的 LastVersion 必须严格保持在 28，坚决不可被 28 个点位失鲜推进到 56！
+        var snapshotAfterStale = _store.GetSnapshot(Device);
+        Assert.Equal(1, snapshotAfterStale.ConnectionEpoch);
+        Assert.Equal(28, snapshotAfterStale.LastVersion);
+
+        // 点位本身版本单调递增为 i + 1（例如 Point_1 为 2，Point_28 为 29）
+        Assert.Equal(2, snapshotAfterStale.Points["Point_1"].Version);
+        Assert.Equal(29, snapshotAfterStale.Points["Point_28"].Version);
+
+        // 3. 重连进入 Epoch 2，后续 28 个点位数据（版本 29..56）全部合法到达
+        for (var i = 1; i <= 28; i++)
+        {
+            var syncVersion = 28 + i; // 29..56
+            var updateResult = await _store.UpdateAsync(Change(epoch: 2, version: syncVersion, 200.0 + i, pointKey: $"Point_{i}"));
+            Assert.True(updateResult, $"重连后点位 Point_{i} 的版本 {syncVersion} 必须被合法接收");
+        }
+
+        // 4. 断言：最终 28 个点位全部恢复为 Fresh/Good，LastVersion 准确对齐 56
+        var finalSnapshot = _store.GetSnapshot(Device);
+        Assert.Equal(2, finalSnapshot.ConnectionEpoch);
+        Assert.Equal(56, finalSnapshot.LastVersion);
+        Assert.Equal(28, finalSnapshot.Points.Count);
+        Assert.All(finalSnapshot.Points.Values, entry =>
+        {
+            Assert.Equal(DeviceFreshness.Fresh, entry.Freshness);
+            Assert.Equal(DeviceQuality.Good, entry.Quality);
+            Assert.Equal(2, entry.ConnectionEpoch);
+        });
+    }
+
+    [Fact]
+    public async Task MarkDeviceStale_FlappingEpochsWithoutData_RetainsMonotonicityAndAcceptsFutureData()
+    {
+        // 覆盖极端网络抖动边界：连续代际跳跃且中间代际未同步任何数据即断线
+        // 1. Epoch 1 接收 10 个点位数据（版本 1..10）
+        for (var i = 1; i <= 10; i++)
+        {
+            await _store.UpdateAsync(Change(epoch: 1, version: i, (double)i, pointKey: $"Point_{i}"));
+        }
+
+        // 2. Epoch 1 断线失鲜
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "Epoch 1 断线", epoch: 1);
+        Assert.Equal(10, _store.GetSnapshot(Device).LastVersion);
+
+        // 3. 突发重连至 Epoch 2，但尚未接收任何点位数据网络立即又中断，触发 Epoch 2 失鲜
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "Epoch 2 空数据断线", epoch: 2);
+        Assert.Equal(10, _store.GetSnapshot(Device).LastVersion);
+
+        // 4. 重连至 Epoch 3，10 个点位正常同步（版本 11..20）
+        for (var i = 1; i <= 10; i++)
+        {
+            var updateResult = await _store.UpdateAsync(Change(epoch: 3, version: 10 + i, 300.0 + i, pointKey: $"Point_{i}"));
+            Assert.True(updateResult, $"Epoch 3 点位 Point_{i} 必须成功接收");
+        }
+
+        var finalSnapshot = _store.GetSnapshot(Device);
+        Assert.Equal(3, finalSnapshot.ConnectionEpoch);
+        Assert.Equal(20, finalSnapshot.LastVersion);
+        Assert.All(finalSnapshot.Points.Values, entry =>
+        {
+            Assert.Equal(DeviceFreshness.Fresh, entry.Freshness);
+            Assert.Equal(3, entry.ConnectionEpoch);
+        });
+    }
+
+    [Fact]
     public async Task MarkDeviceStale_BeforeAnyDataReceived_SealsEpoch_RejectsLateData()
     {
         var freshDevice = new DeviceId("CONV-EMPTY");

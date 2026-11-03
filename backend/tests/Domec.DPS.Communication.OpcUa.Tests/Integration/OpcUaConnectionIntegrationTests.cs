@@ -400,6 +400,7 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         Assert.NotNull(first);
 
         // 1. 生产路径首步：先取消观察流，触发 StartObservationAsync finally 中的预算拆卸（使用受预算约束的 budgetToken）
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         observationCts.Cancel();
         notifications.Writer.TryComplete();
         try
@@ -409,11 +410,52 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
         catch (OperationCanceledException)
         {
         }
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"观察流收尾耗时应严格受预算控制，实际耗时 {sw.Elapsed.TotalMilliseconds}ms");
 
         // 2. 生产路径第二步：进入带预算的 CloseAsync 会话拆卸
         await connection.CloseAsync(CancellationToken.None);
 
         // 断言：在严格生产顺序下，服务端 Session 数必须确定性归 0，无任何残留
+        Assert.Equal(0, _server.ActiveSessionCount);
+    }
+
+    [Fact]
+    public async Task Close_WithoutObservationCtsCancellation_DirectCloseTerminatesObservationStream_ZeroSessionResidual()
+    {
+        // 验证生命周期联动：调用 CloseAsync 时，即使调用方未主动取消观察流 Token，观察流也必须因 _connectionCts 取消而立即退出循环，绝不悬挂死锁
+        var connection = await ConnectTrustedAsync();
+        var compiled = _driver.Compile(BindingProfileFor(resetAsMethod: true), DeviceProfile);
+        var observed = new[] { compiled.Points["Counter"], compiled.Points["Position"] };
+
+        var notifications = Channel.CreateUnbounded<ProtocolNotification>();
+        var consumeTask = Task.Run(async () =>
+        {
+            await foreach (var notification in connection.StartObservationAsync(observed, CancellationToken.None))
+            {
+                await notifications.Writer.WriteAsync(notification, CancellationToken.None);
+            }
+        });
+
+        Assert.Equal(1, _server.ActiveSessionCount);
+        _server.SetVariable(InProcOpcUaServer.CounterIdentifier, 789u);
+
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var first = await notifications.Reader.ReadAsync(readTimeout.Token);
+        Assert.NotNull(first);
+
+        // 直接执行连接关闭，观察流传入的是 CancellationToken.None，未主动取消
+        await connection.CloseAsync(CancellationToken.None);
+
+        // 断言：consumeTask 必须在极短时间内因 _connectionCts 联动取消而退出，不得等待超时
+        try
+        {
+            await consumeTask.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
         Assert.Equal(0, _server.ActiveSessionCount);
     }
 

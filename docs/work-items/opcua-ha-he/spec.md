@@ -22,14 +22,14 @@
    - 修复整机代际前进后丢弃旧 Epoch 失鲜事件导致“新 Epoch 部分同步后旧点位永久保持 Good/Fresh”的漏洞；
    - 重构 `DeviceStateStore.MarkDeviceStale` 为基于点位粒度（`entry.ConnectionEpoch <= targetEpoch`）的精准失鲜；
    - 覆盖首次建连但尚未接收到任何点位数据时即断线的边界，通过 `GetOrAdd` 状态预先封存 `SealedEpoch`，坚决拦截随后的迟到旧代际数据；
-   - 修复旧 Epoch 失鲜递增当前设备共用的 `LastVersion` 导致新 Epoch 入站版本基线被污染、后续合法同步数据被全部拒绝的漏洞，严格隔离代际间 Version 单调递增基线。
+   - 修复失鲜操作递增设备共用的 `LastVersion` 导致入站版本基线被污染、后续合法同步数据被拒绝的漏洞，确立入站版本基线绝对隔离铁律：失鲜严禁推进 `state.LastVersion`，仅在单点粒度单调递增版本（`entry.Version + 1`），彻底杜绝基线污染与数据丢弃。
 3. **[P1] JSON 重复键流式脱敏与严格 Fail-Closed 安全不变量**：
    - 根除字典/DOM 树解析（`JsonNode.Parse`）在重复键时抛异常并回退泄露明文原始凭据的漏洞；
    - 重构 `DeviceEndpoints.SanitizeJson` 为基于 `Utf8JsonReader` + `Utf8JsonWriter` 的流式扫描，原生兼容任意重复 JSON 键；
    - 引入严格的 **Fail-Closed** 安全兜底机制：遇到任何畸形或无法解析的 JSON 时，强制返回 `"{}"`，彻底杜绝凭据外泄。
-4. **[P2] 观察收尾与会话拆卸统一超时预算（统摄订阅删除与 CloseSession）**：
+4. **[P2] 观察流全生命周期与会话拆卸统一超时预算（统摄订阅删除与 CloseSession）**：
    - 修复观察流收尾在 `StartObservationAsync` 的 `finally` 块中仍使用不可取消的 `CancellationToken.None` 导致绕过超时预算并在断网/慢删除时挂起的缺陷；
-   - 将总超时预算（`timeoutMs`）与连接生命周期 Token（`_connectionCts`）统摄到观察流收尾与会话拆卸全流程：订阅移除、会话断开、底层 Dispose 均由统一预算 Token 约束，若超时立即熔断退出并在 `finally` 确定性释放资源，保证生产调用顺序（先收尾观察流再关闭会话）下服务端会话同样确定性归 0。
+   - 将总超时预算（`timeoutMs`）与连接生命周期 Token（`_connectionCts`）统摄到观察流与会话拆卸全生命周期：观察循环主动监听 `_connectionCts`，连接关闭即退出循环；订阅移除、会话断开、底层 Dispose 均由统一预算 Token 约束，若超时立即熔断退出并在 `finally` 确定性释放资源，保证生产调用顺序（先收尾观察流再关闭会话）下服务端会话同样确定性归 0。
 5. **[P1] 凭证仅保存引用，根除明文密码泄露**：
    - 依据 Canonical 规范“凭证仅保存引用（Secret Reference）”，严禁在设备台账配置（`ExtraOptions`）中存储明文密码字段（检测到明文 `password` 直接配置报错拒绝）；
    - 密码认证重构为基于秘密引用（`passwordSecretRef`）；
@@ -53,13 +53,14 @@
    - 当设备断线时，无论此前是否收过数据，均通过 `_devices.GetOrAdd` 记录 `SealedEpoch`；
    - 失鲜遍历点位集合，凡是满足 `entry.Freshness != DeviceFreshness.Stale && (!epoch.HasValue || entry.ConnectionEpoch <= targetEpoch)` 的点位，均原子转换为 `Stale` 与 `Bad`；
    - 处于新 Epoch 的已同步点位（`entry.ConnectionEpoch > targetEpoch`）安全保留为 `Fresh`，从根本上解决部分同步下的点位状态分裂问题；
-   - **入站版本基线绝对隔离铁律**：当失鲜事件属于旧代际（`epoch < state.Epoch`）或点位属于旧代际（`entry.ConnectionEpoch < state.Epoch`）时，严禁推进当前设备的 `state.LastVersion`，仅在旧代际内部基于 `entry.Version + 1` 递增单点版本，彻底阻断旧代际失鲜污染新代际的入站水位，保障重连后续传无损接收。
+   - **入站版本基线绝对隔离铁律**：点位失鲜严禁推进设备入站版本基线（`state.LastVersion`），该基线专属于 `UpdateAsync` 校验来自 `DeviceRuntime` 的入站数据单调性。无论失鲜发生于旧代际还是当前代际，点位条目与失鲜通知均在所属点位内部单调递增版本（`entry.Version + 1`），彻底阻断失鲜操作拔高入站水位线，保障重连后续传与全代际数据无损接收。
 3. **流式 JSON 脱敏与 Fail-Closed 门禁（Streaming Token Masking & Fail-Closed）**：
    - 使用轻量无堆分配的 `Utf8JsonReader` + `Utf8JsonWriter` 处理对外暴露的设备配置；
    - 遍历到匹配 `password`、`secret`、`token` 等敏感键名时，强制将其值重写为 `"******"`，不依赖不允许重复键的哈希字典；
    - 遇到反序列化异常时，严禁 `return json` 回退，坚决返回 `"{}"` 兜底。
 4. **会话两阶段优雅收敛与全局预算统摄（Graceful Session Tear-Down with Budget Token）**：
    - 入口处立即创建受超时预算控制的 `CancellationTokenSource`，并联动内部连接生命周期 `_connectionCts`；
+   - 观察流在 `StartObservationAsync` 中将调用方 Token 与 `_connectionCts.Token` 联动为 `streamToken`，当连接关闭或发生断线熔断时立即主动退出读取循环；
    - 观察流收尾在 `finally` 块中通过预算 Token 执行 `RemoveSubscriptionAsync`，并捕获 `OperationCanceledException` 与 `ObjectDisposedException` 快速熔断退出；
    - `CloseAsync` 与 `MarkClosed` 主动取消 `_connectionCts` 快速阻断未完成的观察等待，并在预算 Token 约束下尝试优雅向 Server 发送注销消息；
    - `finally` 块中确定性调用 `session.Dispose()`，实现优雅注销与抗网络挂起的双重防御。
