@@ -250,7 +250,7 @@ public sealed class DeviceLedgerApiTests
     }
 
     [Fact]
-    public async Task DeviceLedgerQuery_SanitizesSensitiveFieldsInConnectionProfileJson()
+    public async Task DeviceLedgerSave_RejectsPlaintextSecretInConnectionProfile_NoSecretStoredInLedgerOrCommandRecord()
     {
         using var factory = new DpsWebApplicationFactory();
         await factory.SeedOperatorAsync(UserName, Password, includeDeviceRead: true, includeDeviceConfigure: true);
@@ -258,29 +258,64 @@ public sealed class DeviceLedgerApiTests
         await LoginAsync(client, UserName, Password);
         await SetAntiforgeryAsync(client);
 
-        var payload = SavePayload("SENSITIVE-DEV-01");
+        // 1. 尝试保存包含明文 password 的配置，必须被 Gate 强力拒绝（409 Conflict，DevicePlaintextSecretNotAllowed）
+        const string rawSecret = "TopSecretPassword999!";
+        var payload = SavePayload("REJECTED-DEV-01");
         var connectionProfile = payload["connectionProfile"]!.AsObject();
         var extra = connectionProfile["extraOptions"]!.AsObject();
-        extra["password"] = "TopSecretPassword999!";
+        extra["password"] = rawSecret;
         extra["token"] = "sensitive_bearer_token";
 
         var saveId = Guid.NewGuid();
-        using var saveResponse = await client.PostAsJsonAsync(
+        using (var saveResponse = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(saveId, null, "save device with secrets", payload));
-        Assert.Equal(HttpStatusCode.Accepted, saveResponse.StatusCode);
+            Request(saveId, null, "save device with plaintext secrets", payload)))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, saveResponse.StatusCode);
+            Assert.Equal("DevicePlaintextSecretNotAllowed", await ProblemCodeAsync(saveResponse));
+        }
 
-        var terminal = await WaitForTerminalAsync(client, saveId);
-        Assert.Equal(CommandState.Completed, terminal.State);
+        // 2. 检查底层数据库：证明无论 device_ledger 还是 command_records 均无秘密落地
+        await using (var connection = new SqliteConnection($"Data Source={Path.Combine(factory.DataRoot, "dps.db")};Mode=ReadOnly"))
+        {
+            await connection.OpenAsync();
 
-        // 查询台账，断言返回的 JSON 中敏感凭据已被脱敏为掩码，绝不泄露明文
+            // 验证 device_ledger 表无该设备记录，且全表不包含明文密码
+            await using var draftCommand = connection.CreateCommand();
+            draftCommand.CommandText = "SELECT COUNT(*) FROM device_ledger WHERE device_id = 'REJECTED-DEV-01' OR connection_profile LIKE '%' || @secret || '%';";
+            draftCommand.Parameters.AddWithValue("@secret", rawSecret);
+            var draftMatches = Convert.ToInt32(await draftCommand.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(0, draftMatches);
+
+            // 验证 command_records 表无该命令记录，且全表不包含明文密码
+            await using var cmdRecordCommand = connection.CreateCommand();
+            cmdRecordCommand.CommandText = "SELECT COUNT(*) FROM command_records WHERE command_id = @cmdId OR payload_json LIKE '%' || @secret || '%';";
+            cmdRecordCommand.Parameters.AddWithValue("@cmdId", saveId.ToString("D"));
+            cmdRecordCommand.Parameters.AddWithValue("@secret", rawSecret);
+            var cmdMatches = Convert.ToInt32(await cmdRecordCommand.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(0, cmdMatches);
+        }
+
+        // 3. 使用受保护的秘密引用（passwordSecretRef）保存，正常放行并落地
+        var validPayload = SavePayload("VALID-SECRETREF-01");
+        var validConn = validPayload["connectionProfile"]!.AsObject();
+        var validExtra = validConn["extraOptions"]!.AsObject();
+        validExtra["passwordSecretRef"] = "OPCUA_PLC01_SECRET_REF";
+
+        var validSaveId = Guid.NewGuid();
+        using (var validSave = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
+            Request(validSaveId, null, "save device with secret ref", validPayload)))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, validSave.StatusCode);
+        }
+
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(client, validSaveId)).State);
+
         var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
         Assert.NotNull(page);
-        var item = Assert.Single(page.Items, d => d.DeviceId == "SENSITIVE-DEV-01");
-
-        Assert.DoesNotContain("TopSecretPassword999!", item.ConnectionProfile);
-        Assert.DoesNotContain("sensitive_bearer_token", item.ConnectionProfile);
-        Assert.Contains("******", item.ConnectionProfile);
+        var item = Assert.Single(page.Items, d => d.DeviceId == "VALID-SECRETREF-01");
+        Assert.Contains("OPCUA_PLC01_SECRET_REF", item.ConnectionProfile);
     }
 
     [Fact]
@@ -308,63 +343,42 @@ public sealed class DeviceLedgerApiTests
         Assert.Equal("{}", failClosedResult);
         Assert.DoesNotContain("SecretInMalformedJson", failClosedResult);
 
-        // 2. 端到端 HTTP API 验证：保存含重复键的 ConnectionProfile 并通过查询接口读取
+        // 2. 端到端查询脱敏验证：模拟历史数据库存在带重复键敏感凭据时，GET /api/v1/devices 返回依然被严格脱敏
         using var factory = new DpsWebApplicationFactory();
         await factory.SeedOperatorAsync(UserName, Password, includeDeviceRead: true, includeDeviceConfigure: true);
         using var client = Client(factory);
         await LoginAsync(client, UserName, Password);
-        await SetAntiforgeryAsync(client);
 
-        var saveId = Guid.NewGuid();
-        var rawSaveRequestJson = $$"""
+        const string rawDuplicateKeyConnProfile = """
         {
-            "commandId": "{{saveId}}",
-            "expectedVersion": null,
-            "reason": "test duplicate json keys",
-            "requestedAt": "{{DateTimeOffset.UtcNow:O}}",
-            "payload": {
-                "deviceId": "DUPKEY-DEV-01",
-                "name": "测试重复键脱敏设备",
-                "deviceType": "Conveyor",
-                "deviceProfile": "Conveyor.V1",
-                "protocol": "CustomTcp",
-                "connectionProfile": {
-                    "protocol": "CustomTcp",
-                    "host": "127.0.0.1",
-                    "port": 502,
-                    "extraOptions": {
-                        "password": "FirstSecret123!",
-                        "password": "SecondSecret456!"
-                    }
-                },
-                "bindingProfile": {
-                    "profileId": "Conveyor.V1.CustomTcp",
-                    "protocol": "CustomTcp",
-                    "points": {
-                        "Speed": { "kind": "Point", "source": "speed" }
-                    },
-                    "operations": {}
-                },
-                "timingProfile": {
-                    "requestTimeoutMs": 500,
-                    "pollIntervalMs": 200
-                },
-                "enabled": false,
-                "criticality": "Normal"
+            "protocol": "CustomTcp",
+            "host": "127.0.0.1",
+            "port": 502,
+            "extraOptions": {
+                "password": "FirstSecret123!",
+                "password": "SecondSecret456!"
             }
         }
         """;
 
-        using var content = new StringContent(rawSaveRequestJson, System.Text.Encoding.UTF8, "application/json");
-        using var saveResponse = await client.PostAsync(
-            $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            content);
-        Assert.Equal(HttpStatusCode.Accepted, saveResponse.StatusCode);
+        var repository = factory.Services.GetRequiredService<IDeviceLedgerRepository>();
+        await repository.SaveDraftAsync(new DeviceLedgerDraft(
+            "DUPKEY-DEV-01",
+            "测试重复键脱敏设备",
+            "Conveyor",
+            "Conveyor.V1",
+            "CustomTcp",
+            rawDuplicateKeyConnProfile,
+            BindingProfileNode(false).ToJsonString(),
+            new JsonObject { ["requestTimeoutMs"] = 500, ["pollIntervalMs"] = 200 }.ToJsonString(),
+            Enabled: false,
+            Criticality: "Normal",
+            Revision: 1,
+            ActiveRevision: null,
+            ConfigurationSha256: null,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow), expectedVersion: null, CancellationToken.None);
 
-        var terminal = await WaitForTerminalAsync(client, saveId);
-        Assert.Equal(CommandState.Completed, terminal.State);
-
-        // 查询台账，断言重复 password 均被彻底掩码，无泄露
         var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
         Assert.NotNull(page);
         var item = Assert.Single(page.Items, d => d.DeviceId == "DUPKEY-DEV-01");
@@ -373,7 +387,6 @@ public sealed class DeviceLedgerApiTests
         Assert.DoesNotContain("SecondSecret456!", item.ConnectionProfile);
         Assert.Contains("******", item.ConnectionProfile);
     }
-
     private static JsonObject SavePayload(
         string deviceId = "CONVEYOR-01",
         bool removeSpeedPoint = false) => new JsonObject

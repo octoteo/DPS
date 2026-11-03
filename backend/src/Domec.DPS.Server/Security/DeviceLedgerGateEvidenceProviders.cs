@@ -15,6 +15,10 @@ internal sealed class DeviceLedgerSaveGateEvidenceProvider(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    private static readonly HashSet<string> PlaintextSecretKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password", "pwd", "secret", "token", "accesstoken", "refreshtoken", "privatekey"
+    };
     public string CommandType => CommandTypes.DeviceLedgerSave;
 
     public async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
@@ -33,6 +37,26 @@ internal sealed class DeviceLedgerSaveGateEvidenceProvider(
 
         if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId))
             return Deny("DeviceIdRequired", "deviceId must not be empty.");
+        Domec.DPS.Communication.Abstractions.Bindings.ConnectionProfileDescriptor? connProfile = null;
+        try
+        {
+            connProfile = payload.ConnectionProfile.Deserialize<Domec.DPS.Communication.Abstractions.Bindings.ConnectionProfileDescriptor>(JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            return Deny("InvalidConnectionProfile", ex.Message);
+        }
+
+        if (connProfile?.ExtraOptions is not null)
+        {
+            foreach (var key in connProfile.ExtraOptions.Keys)
+            {
+                if (PlaintextSecretKeys.Contains(key))
+                {
+                    return Deny("DevicePlaintextSecretNotAllowed", $"设备台账连接配置中严禁存储明文敏感凭据（检测到敏感键 '{key}'），必须通过 passwordSecretRef 配置受保护的秘密引用。");
+                }
+            }
+        }
 
         if (payload.Enabled)
         {

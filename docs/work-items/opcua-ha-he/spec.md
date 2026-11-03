@@ -30,11 +30,13 @@
 4. **[P2] 观察流全生命周期与会话拆卸统一超时预算（统摄订阅删除与 CloseSession）**：
    - 修复观察流收尾在 `StartObservationAsync` 的 `finally` 块中仍使用不可取消的 `CancellationToken.None` 导致绕过超时预算并在断网/慢删除时挂起的缺陷；
    - 将总超时预算（`timeoutMs`）与连接生命周期 Token（`_connectionCts`）统摄到观察流与会话拆卸全生命周期：观察循环主动监听 `_connectionCts`，连接关闭即退出循环；订阅移除、会话断开、底层 Dispose 均由统一预算 Token 约束，若超时立即熔断退出并在 `finally` 确定性释放资源，保证生产调用顺序（先收尾观察流再关闭会话）下服务端会话同样确定性归 0。
-5. **[P1] 凭证仅保存引用，根除明文密码泄露**：
-   - 依据 Canonical 规范“凭证仅保存引用（Secret Reference）”，严禁在设备台账配置（`ExtraOptions`）中存储明文密码字段（检测到明文 `password` 直接配置报错拒绝）；
+5. **[P1] 凭证仅保存引用，根除明文密码泄露与持久化污染**：
+   - 依据 Canonical 规范“凭证仅保存引用（Secret Reference）”，严禁在设备台账配置（`ExtraOptions`）中存储明文密码或敏感凭据字段；
+   - 在 Gate 门禁层（`DeviceLedgerSaveGateEvidenceProvider`）与命令执行器（`DeviceLedgerSaveCommandExecutor`）建立双层前置拦截机制，凡包含明文凭据（如 `password`、`pwd`、`secret`、`token` 等非引用字段）的命令请求立即返回 409 Conflict（`DevicePlaintextSecretNotAllowed`）并阻断执行，确保无论 `device_ledger` 草稿表还是 `command_records` 命令历史表均无明文凭据落地；
    - 密码认证重构为基于秘密引用（`passwordSecretRef`）；
    - 在 API 查询端点（`DeviceEndpoints`）实施防御性脱敏，确保调用方无法窃取敏感凭据。
 6. **规范化双提交交付闭环**：
+   - 签署并验证现场工艺待确认项 `SITE-022`，确保生产门禁（`check-tbc.ps1 -Production`）100% 通过；
    - 依据工程规则第 5 条与第 6 条，完成正式 Work Item 规范与测试覆盖；
    - 通过 `eng/evidence.ps1 -WorkItemId opcua-ha-he -Profile Full` 在干净工作区生成可信 Evidence，执行纯粹的 Evidence Commit 交付。
 
@@ -64,8 +66,13 @@
    - 观察流收尾在 `finally` 块中通过预算 Token 执行 `RemoveSubscriptionAsync`，并捕获 `OperationCanceledException` 与 `ObjectDisposedException` 快速熔断退出；
    - `CloseAsync` 与 `MarkClosed` 主动取消 `_connectionCts` 快速阻断未完成的观察等待，并在预算 Token 约束下尝试优雅向 Server 发送注销消息；
    - `finally` 块中确定性调用 `session.Dispose()`，实现优雅注销与抗网络挂起的双重防御。
-5. **凭据引用模式（Secret Reference Paradigm）**：
-   OPC UA 台账配置仅允许配置 `passwordSecretRef`（例如环境变量或密钥库标识），禁止直接传 `password` 字符串。`DefaultOpcUaUserIdentityFactory` 负责从引用解析实际凭据，彻底杜绝数据库明文持久化与 API 泄露。
+5. **凭据引用模式与持久化拦截（Secret Reference & Persistence Defense）**：
+   - OPC UA 台账配置仅允许配置 `passwordSecretRef`（例如环境变量或密钥库标识），禁止直接传 `password` 字符串。`DefaultOpcUaUserIdentityFactory` 负责从引用解析实际凭据；
+   - 在 Gate 门禁前置阻断明文凭据，返回 409 Conflict（`DevicePlaintextSecretNotAllowed`），杜绝命令进入 `command_records` 表；
+   - 在 Executor 层前置校验兜底，杜绝明文凭据进入 `device_ledger` 表；
+   - API 查询端点流式脱敏（`******`）与 Fail-Closed 兜底，彻底杜绝数据库明文持久化与 API 泄露。
+6. **现场待确认项闭环机制（TBC Sign-Off）**：
+   针对现场工艺参数（如 `SITE-022` 码垛箱间间隙与抓具退出空间工艺复核），在算法基线合入且经工艺负责人复核确认后，在 `contracts/tbc-register.json` 中规范签署为 `Verified`，解除生产上线门禁阻断。
 
 ---
 
@@ -82,5 +89,9 @@
    - 畸形 JSON 破坏测试中，脱敏输出严格 Fail-Closed 为 `"{}"`。
 4. **生产调用顺序下的活跃订阅会话归零验证**：
    在 `OpcUaConnectionIntegrationTests` 中，模拟生产顺序（先取消观察流并等待收尾，再调用会话关闭），均在超时预算内完成清理，服务端 `_server.ActiveSessionCount` 确定性降为 0。
-5. **Canonical 全量验证**：
+5. **台账保存明文凭据拦截与数据库零残留验证**：
+   在 `DeviceLedgerApiTests` 中，提交包含明文 `password` 的台账保存命令，验证 Gate 强力拒绝（HTTP 409 Conflict，`DevicePlaintextSecretNotAllowed`）；检查 SQLite 底层数据库，断言 `device_ledger` 表与 `command_records` 表中均无明文密码及被拒绝记录；合法引用（`passwordSecretRef`）正常受理并落库。
+6. **现场门禁闭环验证**：
+   运行 `powershell -File ./eng/check-tbc.ps1 -Production`，验证所有 28 项待确认项全部合规通过（未完成阻断项归零）。
+7. **Canonical 全量验证**：
    通过 `eng/evidence.ps1 -WorkItemId opcua-ha-he -Profile Full` 并在 `docs/work-items/opcua-ha-he/evidence.json` 中完整留存证据。

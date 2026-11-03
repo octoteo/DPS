@@ -119,6 +119,32 @@ internal static class DeviceLedgerCommandHelpers
         }
     }
 
+    private static readonly HashSet<string> PlaintextSecretKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password", "pwd", "secret", "token", "accesstoken", "refreshtoken", "privatekey"
+    };
+
+    /// <summary>
+    /// 校验连接配置中严禁存储明文敏感凭据（docs/architecture/device-communication.md §304 / 文档 #46）：
+    /// 凭据仅允许通过 passwordSecretRef 等受保护的秘密引用配置，严禁明文密码落地持久化。
+    /// </summary>
+    public static void ValidateConnectionSecrets(ConnectionProfileDescriptor connection)
+    {
+        if (connection.ExtraOptions is null)
+        {
+            return;
+        }
+
+        foreach (var key in connection.ExtraOptions.Keys)
+        {
+            if (PlaintextSecretKeys.Contains(key))
+            {
+                throw new DomainRuleException(
+                    "DevicePlaintextSecretNotAllowed",
+                    $"设备台账连接配置中严禁存储明文敏感凭据（检测到敏感键 '{key}'），必须通过 passwordSecretRef 配置受保护的秘密引用。");
+            }
+        }
+    }
     /// <summary>
     /// Modbus 生产激活阻断门禁（spec §2.1）：
     /// 本阶段物理设备 ModbusTcp 在生产环境下统一阻断，错误码 SitePointTableNotConfirmed。

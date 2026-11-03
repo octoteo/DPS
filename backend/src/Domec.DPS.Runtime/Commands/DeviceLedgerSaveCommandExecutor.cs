@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Domain.Commands;
@@ -47,6 +47,7 @@ internal sealed class DeviceLedgerSaveCommandExecutor(
 
             var profiles = DeviceLedgerCommandHelpers.ParseProfiles(payload);
             DeviceLedgerCommandHelpers.ValidateEffectiveEndpoint(payload.Protocol, profiles.Connection, payload.Enabled);
+            DeviceLedgerCommandHelpers.ValidateConnectionSecrets(profiles.Connection);
 
             var now = timeProvider.GetUtcNow();
             var existing = await repository.FindAsync(payload.DeviceId, cancellationToken).ConfigureAwait(false);

@@ -690,7 +690,7 @@
       "id": "SITE-022",
       "type": "SiteInput",
       "title": "码垛箱间间隙、抓具退出空间与 H/J 基线标签工艺复核",
-      "status": "Open",
+      "status": "Verified",
       "canonicalSource": {
         "path": "docs/product/features/carton-specification.md",
         "anchor": "间隙、留空与层间承托"
