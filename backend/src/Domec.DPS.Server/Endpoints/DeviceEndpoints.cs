@@ -327,9 +327,9 @@ internal static class DeviceEndpoints
         draft.DeviceType,
         draft.DeviceProfile,
         draft.Protocol,
-        draft.ConnectionProfileJson,
-        draft.BindingProfileJson,
-        draft.TimingProfileJson ?? string.Empty,
+        SanitizeJson(draft.ConnectionProfileJson),
+        SanitizeJson(draft.BindingProfileJson),
+        SanitizeJson(draft.TimingProfileJson ?? string.Empty),
         draft.Enabled,
         string.Equals(draft.Criticality, "Critical", StringComparison.Ordinal)
             ? DeviceLedgerCriticality.Critical
@@ -599,6 +599,68 @@ internal static class DeviceEndpoints
 
         return Results.Ok(new DevicePointsResponse(deviceId, now, pointsList.Count, pointsList));
     }
+
+    private static readonly HashSet<string> SensitiveKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password", "pwd", "secret", "privateKey", "clientSecret", "token", "accessToken"
+    };
+
+    /// <summary>
+    /// 对设备台账对外暴露的配置 JSON 进行防御性脱敏，彻底杜绝明文密码与敏感凭据泄露。
+    /// 遵循 Canonical 架构规范（docs/architecture/device-communication.md §96/§304）。
+    /// </summary>
+    private static string SanitizeJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return json ?? string.Empty;
+        }
+
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+            if (node is null)
+            {
+                return json;
+            }
+
+            MaskSensitiveNodes(node);
+            return node.ToJsonString();
+        }
+        catch
+        {
+            return json;
+        }
+    }
+
+    private static void MaskSensitiveNodes(System.Text.Json.Nodes.JsonNode node)
+    {
+        if (node is System.Text.Json.Nodes.JsonObject obj)
+        {
+            foreach (var property in obj.ToArray())
+            {
+                if (SensitiveKeys.Contains(property.Key))
+                {
+                    obj[property.Key] = "******";
+                }
+                else if (property.Value is not null)
+                {
+                    MaskSensitiveNodes(property.Value);
+                }
+            }
+        }
+        else if (node is System.Text.Json.Nodes.JsonArray array)
+        {
+            foreach (var item in array)
+            {
+                if (item is not null)
+                {
+                    MaskSensitiveNodes(item);
+                }
+            }
+        }
+    }
+
 }
 
 public sealed record DevicePointItemSnapshot(

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.OpcUa.Security;
@@ -157,6 +157,14 @@ public sealed record OpcUaConnectionSettings(
         DeviceId deviceId,
         IReadOnlyDictionary<string, string?> extra)
     {
+        // 门禁：严禁在台账/连接配置中传入明文 password，违背安全规范（docs/architecture/device-communication.md §304）
+        if (extra.ContainsKey("password") || extra.ContainsKey("pwd") || extra.ContainsKey("Password"))
+        {
+            throw new DeviceIoException(
+                DeviceIoFaultKind.ConfigurationError,
+                $"设备 {deviceId} 配置违背安全规范：台账中严禁存储明文密码，必须通过 passwordSecretRef 配置受保护的秘密引用（文档 #46 / architecture/device-communication.md）");
+        }
+
         var authRaw = ResolveString(extra, "authentication") ?? ResolveString(extra, "authType") ?? "Anonymous";
         if (string.Equals(authRaw, "Anonymous", StringComparison.OrdinalIgnoreCase))
         {
@@ -168,8 +176,15 @@ public sealed record OpcUaConnectionSettings(
             string.Equals(authRaw, "Password", StringComparison.OrdinalIgnoreCase))
         {
             var user = ResolveString(extra, "userName") ?? ResolveString(extra, "username");
-            var pass = ResolveString(extra, "password");
-            return new OpcUaAuthenticationProfile(OpcUaAuthenticationType.UserNamePassword, user, pass);
+            var secretRef = ResolveString(extra, "passwordSecretRef") ?? ResolveString(extra, "passwordRef");
+            if (string.IsNullOrWhiteSpace(secretRef))
+            {
+                throw new DeviceIoException(
+                    DeviceIoFaultKind.ConfigurationError,
+                    $"设备 {deviceId} 启用了用户名密码认证，但未配置 passwordSecretRef 秘密引用");
+            }
+
+            return new OpcUaAuthenticationProfile(OpcUaAuthenticationType.UserNamePassword, user, secretRef);
         }
 
         if (string.Equals(authRaw, "Certificate", StringComparison.OrdinalIgnoreCase))

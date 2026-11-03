@@ -1,4 +1,4 @@
-using Domec.DPS.Communication.Abstractions.Devices;
+﻿using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Communication.Runtime.State;
@@ -101,6 +101,13 @@ internal sealed class DeviceIoService : IDeviceIo
                 $"设备 {device} 点位 {point.Key.Key} 尚无快照（设备可能未完成同步）");
         }
 
+        if (entry.Freshness == DeviceFreshness.Stale)
+        {
+            throw new DeviceIoException(
+                DeviceIoFaultKind.Stale,
+                $"设备 {device} 点位 {point.Key.Key} 处于失鲜状态（设备故障或断线重连中）");
+        }
+
         ValidateQuality(device, point.Key.Key, entry.Quality, options.MinimumQuality, entry.ProtocolStatus);
 
         var age = _timeProvider.GetUtcNow() - entry.ReceivedAt;
@@ -114,7 +121,7 @@ internal sealed class DeviceIoService : IDeviceIo
 
         var typedValue = ConvertValue<T>(device, point.Key.Key, entry.Value);
 
-        var freshness = age.TotalMilliseconds > DefaultStaleAfterMs / 2 ? DeviceFreshness.Aging : DeviceFreshness.Fresh;
+        var freshness = entry.Freshness == DeviceFreshness.Aging || age.TotalMilliseconds > DefaultStaleAfterMs / 2 ? DeviceFreshness.Aging : DeviceFreshness.Fresh;
         return new DeviceValue<T>(
             typedValue,
             entry.Quality,

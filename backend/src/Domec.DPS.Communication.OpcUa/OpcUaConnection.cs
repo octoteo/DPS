@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
@@ -33,6 +33,7 @@ internal sealed class OpcUaConnection : IProtocolConnection
     private readonly ConcurrentDictionary<NodeId, NodeId> _methodParents = new();
     private volatile ProtocolConnectionState _state;
     private ISession? _session;
+    private Task? _teardownTask;
     private long _epoch;
 
     public OpcUaConnection(
@@ -361,49 +362,90 @@ internal sealed class OpcUaConnection : IProtocolConnection
 
     public async ValueTask CloseAsync(CancellationToken cancellationToken)
     {
-        ISession? sessionToClose = null;
+        Task? teardownTask = null;
         lock (_gate)
         {
-            if (_state == ProtocolConnectionState.Closed)
+            if (_state != ProtocolConnectionState.Closed)
             {
-                return;
+                _state = ProtocolConnectionState.Closed;
+                var sessionToClose = _session;
+                _session = null;
+                if (sessionToClose is not null)
+                {
+                    try
+                    {
+                        sessionToClose.KeepAlive -= OnKeepAlive;
+                    }
+                    catch { }
+
+                    var timeoutMs = Math.Min(_settings.RequestTimeoutMs, 2000);
+                    _teardownTask = TeardownSessionAsync(sessionToClose, timeoutMs, _logger, _deviceId.ToString(), cancellationToken);
+                }
             }
 
-            _state = ProtocolConnectionState.Closed;
-            sessionToClose = _session;
-            _session = null;
+            teardownTask = _teardownTask;
         }
 
         _events.Writer.TryWrite(new ProtocolConnectionEvent(DateTimeOffset.UtcNow, "主动关闭"));
         _events.Writer.TryComplete();
 
-        if (sessionToClose is not null)
+        if (teardownTask is not null)
         {
             try
             {
-                sessionToClose.KeepAlive -= OnKeepAlive;
-                foreach (var subscription in sessionToClose.Subscriptions.ToArray())
-                {
-                    try
-                    {
-                        await sessionToClose.RemoveSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // 忽略单个订阅清理异常
-                    }
-                }
+                await teardownTask.ConfigureAwait(false);
+            }
+            catch
+            {
+                // TeardownSessionAsync 内部已做兜底日志记录，此处避免异常外抛影响上层资源清理
+            }
+        }
+    }
 
-                await sessionToClose.CloseAsync(_settings.RequestTimeoutMs, closeChannel: true, cancellationToken)
-                    .ConfigureAwait(false);
+    /// <summary>
+    /// 统一有界异步会话拆卸：
+    /// 1. 尝试优雅向服务端发送 CloseSession 销毁 Session，避免 PLC/服务端 Session 残留泄露；
+    /// 2. 在有界超时内保护，防止底层网络断开时请求死锁；
+    /// 3. 在 finally 块中绝对保证 Dispose 本地 Client 资源。
+    /// </summary>
+    private static async Task TeardownSessionAsync(
+        ISession session,
+        int timeoutMs,
+        ILogger logger,
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var subscription in session.Subscriptions.ToArray())
+            {
+                try
+                {
+                    await session.RemoveSubscriptionAsync(subscription, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // 忽略单个订阅清理异常
+                }
+            }
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(timeoutMs);
+            await session.CloseAsync(timeoutMs, closeChannel: true, cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            OpcUaLog.CloseFailed(logger, deviceId, exception);
+        }
+        finally
+        {
+            try
+            {
+                session.Dispose();
             }
             catch (Exception exception)
             {
-                OpcUaLog.CloseFailed(_logger, _deviceId.ToString(), exception);
-            }
-            finally
-            {
-                sessionToClose.Dispose();
+                OpcUaLog.CloseFailed(logger, deviceId, exception);
             }
         }
     }
@@ -727,23 +769,17 @@ internal sealed class OpcUaConnection : IProtocolConnection
             _state = ProtocolConnectionState.Closed;
             sessionToClose = _session;
             _session = null;
-        }
 
-        if (sessionToClose is not null)
-        {
-            try
+            if (sessionToClose is not null)
             {
-                sessionToClose.KeepAlive -= OnKeepAlive;
-            }
-            catch { }
+                try
+                {
+                    sessionToClose.KeepAlive -= OnKeepAlive;
+                }
+                catch { }
 
-            try
-            {
-                sessionToClose.Dispose();
-            }
-            catch (Exception exception)
-            {
-                OpcUaLog.CloseFailed(_logger, _deviceId.ToString(), exception);
+                var timeoutMs = Math.Min(_settings.RequestTimeoutMs, 2000);
+                _teardownTask = Task.Run(() => TeardownSessionAsync(sessionToClose, timeoutMs, _logger, _deviceId.ToString(), CancellationToken.None));
             }
         }
 

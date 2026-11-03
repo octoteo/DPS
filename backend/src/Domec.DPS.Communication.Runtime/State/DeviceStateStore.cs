@@ -88,13 +88,27 @@ public sealed class DeviceStateStore
                 return ValueTask.FromResult(false);
             }
 
+            // 严禁已被失鲜封存的 Epoch 迟到数据覆盖失鲜状态
+            if (state.SealedEpoch.HasValue && change.ConnectionEpoch <= state.SealedEpoch.Value)
+            {
+                return ValueTask.FromResult(false);
+            }
+
             if (change.ConnectionEpoch == state.Epoch && change.Version <= state.LastVersion)
             {
                 return ValueTask.FromResult(false);
             }
 
-            state.Epoch = change.ConnectionEpoch;
-            state.LastVersion = change.Version;
+            if (change.ConnectionEpoch > state.Epoch)
+            {
+                state.Epoch = change.ConnectionEpoch;
+                state.LastVersion = change.Version;
+                state.SealedEpoch = null; // 新会话重连后自动解封
+            }
+            else
+            {
+                state.LastVersion = change.Version;
+            }
             entry = new DeviceStateEntry(
                 change.Point.Key,
                 change.Value,
@@ -179,6 +193,12 @@ public sealed class DeviceStateStore
                 return;
             }
 
+            var targetEpoch = epoch ?? state.Epoch;
+            if (!state.SealedEpoch.HasValue || targetEpoch > state.SealedEpoch.Value)
+            {
+                state.SealedEpoch = targetEpoch;
+            }
+
             foreach (var (key, entry) in state.Points)
             {
                 if (entry.Freshness != DeviceFreshness.Stale)
@@ -187,7 +207,7 @@ public sealed class DeviceStateStore
                     var staleEntry = entry with
                     {
                         Freshness = DeviceFreshness.Stale,
-                        ReceivedAt = staleAt,
+                        Quality = DeviceQuality.Bad,
                         Version = state.LastVersion,
                     };
                     state.Points[key] = staleEntry;
@@ -199,7 +219,7 @@ public sealed class DeviceStateStore
                         DeviceQuality.Bad,
                         DeviceFreshness.Stale,
                         entry.SourceTimestamp,
-                        staleAt,
+                        entry.ReceivedAt,
                         entry.ConnectionEpoch,
                         state.LastVersion));
                 }
@@ -247,6 +267,8 @@ public sealed class DeviceStateStore
         public long Epoch;
 
         public long LastVersion;
+
+        public long? SealedEpoch;
 
         public Dictionary<string, DeviceStateEntry> Points { get; } = new(StringComparer.Ordinal);
     }

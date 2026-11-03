@@ -133,11 +133,12 @@ public sealed class DeviceStateStoreTests
         var staleTime = DateTimeOffset.UtcNow;
         _store.MarkDeviceStale(Device, staleTime, "测试断线失鲜");
 
-        // 验证内存快照已被更新为 Stale
+        // 验证内存快照已被更新为 Stale，严格保留真实物理采集时间，不篡改 ReceivedAt，且质量标为 Bad
         var stale = _store.GetEntry(Device, "Speed");
         Assert.NotNull(stale);
         Assert.Equal(DeviceFreshness.Stale, stale!.Freshness);
-        Assert.Equal(staleTime, stale.ReceivedAt);
+        Assert.Equal(DeviceQuality.Bad, stale.Quality);
+        Assert.Equal(initial.ReceivedAt, stale.ReceivedAt);
         Assert.Equal(2, stale.Version); // Version 单调递增
         Assert.Equal(12.5, stale.Value); // 保留最后值
 
@@ -152,6 +153,37 @@ public sealed class DeviceStateStoreTests
         Assert.Equal(ConveyorProfile.ProfileId.ToString(), staleChange.Point.ProfileId);
         Assert.Equal("Speed", staleChange.Point.Key);
         Assert.Equal(2, staleChange.Version);
+    }
+
+    [Fact]
+    public async Task MarkDeviceStale_SealsEpoch_RejectsLateDataFromSameOrOlderEpoch()
+    {
+        // 1. 在 Epoch 1 接收正常数据
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 10.0, pointKey: "Speed"));
+        var entry1 = _store.GetEntry(Device, "Speed");
+        Assert.Equal(DeviceFreshness.Fresh, entry1!.Freshness);
+
+        // 2. 发生断线，显式失鲜并封存 Epoch 1
+        _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "断线失鲜封存", epoch: 1);
+        var entryStale = _store.GetEntry(Device, "Speed");
+        Assert.Equal(DeviceFreshness.Stale, entryStale!.Freshness);
+
+        // 3. 并发队列中旧 Epoch 1 的迟到数据（即使版本号更高为 99）到达，必须被严格拒绝
+        var lateResult = await _store.UpdateAsync(Change(epoch: 1, version: 99, 99.0, pointKey: "Speed"));
+        Assert.False(lateResult, "已封存 Epoch 的迟到数据必须被丢弃");
+
+        // 快照中点位保持 Stale 与原值，杜绝被洗白为 Fresh
+        var entryAfterLate = _store.GetEntry(Device, "Speed");
+        Assert.Equal(DeviceFreshness.Stale, entryAfterLate!.Freshness);
+        Assert.Equal(10.0, entryAfterLate.Value);
+
+        // 4. 新会话重连成功，Epoch 2 数据到达，自动解封并成功写入
+        var newSessionResult = await _store.UpdateAsync(Change(epoch: 2, version: 1, 20.0, pointKey: "Speed"));
+        Assert.True(newSessionResult, "新会话数据应正常被接收");
+
+        var entryNew = _store.GetEntry(Device, "Speed");
+        Assert.Equal(DeviceFreshness.Fresh, entryNew!.Freshness);
+        Assert.Equal(20.0, entryNew.Value);
     }
 
     [Fact]

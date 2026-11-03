@@ -42,7 +42,30 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     {
         await _provider.DisposeAsync();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+        TryDeleteDirectory(_directory);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+                return;
+            }
+            catch (IOException)
+            {
+                Thread.Sleep(50);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     [Fact]

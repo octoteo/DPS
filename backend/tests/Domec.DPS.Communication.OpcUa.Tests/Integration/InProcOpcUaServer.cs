@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using Opc.Ua;
 using Opc.Ua.Configuration;
@@ -38,6 +38,8 @@ public sealed class InProcOpcUaServer : IAsyncLifetime
     public string PkiRoot { get; }
 
     public string EndpointUrl => $"opc.tcp://127.0.0.1:{Port}/";
+
+    public int ActiveSessionCount => _server?.CurrentInstance?.SessionManager?.GetSessions().Count ?? 0;
 
     public TestNodeManager? NodeManager { get; private set; }
 

@@ -19,16 +19,17 @@ public enum OpcUaAuthenticationType
 
 /// <summary>
 /// OPC UA 认证描述快照。
-/// 保存从设备台账 ExtraOptions 或安全配置中解析出的身份凭据。
+/// 保存从设备台账 ExtraOptions 或安全配置中解析出的身份凭据引用。
+/// 遵循 Canonical 规范：台账中严禁存储明文密码，仅保存秘密引用（PasswordSecretRef）。
 /// </summary>
 /// <param name="AuthType">认证类型（默认为 Anonymous）。</param>
 /// <param name="UserName">用户名（UserNamePassword 模式下有效）。</param>
-/// <param name="Password">密码（UserNamePassword 模式下有效）。</param>
+/// <param name="PasswordSecretRef">密码秘密引用（UserNamePassword 模式下有效，例如环境变量名或 KeyStore 键）。</param>
 /// <param name="UserCertificatePath">客户端用户证书路径（Certificate 模式下有效）。</param>
 public sealed record OpcUaAuthenticationProfile(
     OpcUaAuthenticationType AuthType = OpcUaAuthenticationType.Anonymous,
     string? UserName = null,
-    string? Password = null,
+    string? PasswordSecretRef = null,
     string? UserCertificatePath = null)
 {
     /// <summary>默认匿名认证配置。</summary>

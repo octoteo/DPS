@@ -333,6 +333,45 @@ public sealed class OpcUaConnectionIntegrationTests : IAsyncLifetime
             });
     }
 
+    [Fact]
+    public async Task Close_GracefullyTerminatesServerSession_ZeroSessionResidual()
+    {
+        var connection = await ConnectTrustedAsync();
+        Assert.Equal(1, _server.ActiveSessionCount);
+
+        await connection.CloseAsync(CancellationToken.None);
+
+        Assert.Equal(0, _server.ActiveSessionCount);
+    }
+
+    [Fact]
+    public async Task FaultCleanup_GracefullyTerminatesServerSession_ZeroSessionResidualAcrossCycles()
+    {
+        var options = ConnectionOptions();
+        var markClosedMethod = typeof(OpcUaConnection).GetMethod(
+            "MarkClosed",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("未找到 MarkClosed 方法");
+
+        for (var cycle = 1; cycle <= 3; cycle++)
+        {
+            var connection = cycle == 1
+                ? await ConnectTrustedAsync()
+                : await _driver.ConnectAsync(options, CancellationToken.None);
+
+            Assert.Equal(1, _server.ActiveSessionCount);
+
+            // 模拟 KeepAlive 失败或通信中断触发 MarkClosed 熔断
+            markClosedMethod.Invoke(connection, ["KeepAlive 模拟失败"]);
+
+            // 上层 Runtime 在捕获故障后执行优雅关闭
+            await connection.CloseAsync(CancellationToken.None);
+
+            // 根除原先 1、2、3 的累加泄露，断言服务端 Session 确定性清零
+            Assert.Equal(0, _server.ActiveSessionCount);
+        }
+    }
+
     private static void TryDeleteDirectory(string path)
     {
         try

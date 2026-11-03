@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+﻿using System.Threading.Channels;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Health;
@@ -956,11 +956,15 @@ internal sealed class DeviceRuntime : IDisposable
                 _readySignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
-            if (to == DeviceRuntimeState.Faulted)
+            if (to is DeviceRuntimeState.Reconnecting or DeviceRuntimeState.Faulted)
             {
-                // 进入 Faulted 时清空信号，防止授权重试信号陈旧触发；排队命令确定性失败（不关闭入队口）。
-                _authorizedRetrySignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                _queue.DrainPending();
+                DrainChangesQueue();
+                if (to == DeviceRuntimeState.Faulted)
+                {
+                    // 进入 Faulted 时清空信号，防止授权重试信号陈旧触发；排队命令确定性失败（不关闭入队口）。
+                    _authorizedRetrySignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _queue.DrainPending();
+                }
             }
         }
 
@@ -969,6 +973,11 @@ internal sealed class DeviceRuntime : IDisposable
         CommunicationRuntimeLog.StateTransition(_logger, DeviceId.Value, from.ToString(), to.ToString(), reason);
         return true;
     }
+    private void DrainChangesQueue()
+    {
+        while (_changes.Reader.TryRead(out _)) { }
+    }
+
 }
 
 internal sealed record FreshDeviceRead(

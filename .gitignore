@@ -55,6 +55,7 @@ secrets.json
 # Local inputs and IDE files
 .tmp/
 .agents/
+.arts/
 .vs/
 .vscode/
 .idea/

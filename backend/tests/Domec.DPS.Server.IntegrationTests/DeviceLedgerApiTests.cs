@@ -249,6 +249,40 @@ public sealed class DeviceLedgerApiTests
         }
     }
 
+    [Fact]
+    public async Task DeviceLedgerQuery_SanitizesSensitiveFieldsInConnectionProfileJson()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        await factory.SeedOperatorAsync(UserName, Password, includeDeviceRead: true, includeDeviceConfigure: true);
+        using var client = Client(factory);
+        await LoginAsync(client, UserName, Password);
+        await SetAntiforgeryAsync(client);
+
+        var payload = SavePayload("SENSITIVE-DEV-01");
+        var connectionProfile = payload["connectionProfile"]!.AsObject();
+        var extra = connectionProfile["extraOptions"]!.AsObject();
+        extra["password"] = "TopSecretPassword999!";
+        extra["token"] = "sensitive_bearer_token";
+
+        var saveId = Guid.NewGuid();
+        using var saveResponse = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
+            Request(saveId, null, "save device with secrets", payload));
+        Assert.Equal(HttpStatusCode.Accepted, saveResponse.StatusCode);
+
+        var terminal = await WaitForTerminalAsync(client, saveId);
+        Assert.Equal(CommandState.Completed, terminal.State);
+
+        // 查询台账，断言返回的 JSON 中敏感凭据已被脱敏为掩码，绝不泄露明文
+        var page = await client.GetFromJsonAsync<DeviceLedgerPageResponse>("/api/v1/devices");
+        Assert.NotNull(page);
+        var item = Assert.Single(page.Items, d => d.DeviceId == "SENSITIVE-DEV-01");
+
+        Assert.DoesNotContain("TopSecretPassword999!", item.ConnectionProfile);
+        Assert.DoesNotContain("sensitive_bearer_token", item.ConnectionProfile);
+        Assert.Contains("******", item.ConnectionProfile);
+    }
+
     private static JsonObject SavePayload(
         string deviceId = "CONVEYOR-01",
         bool removeSpeedPoint = false) => new JsonObject
