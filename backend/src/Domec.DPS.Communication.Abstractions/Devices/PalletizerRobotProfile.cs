@@ -322,6 +322,55 @@ public static class PalletizerRobotProfile
     /// <summary>PLC 状态变量区（遥测、坐标、报警与弹窗）。</summary>
     public static class Status
     {
+        // A区专属状态与坐标 (正交体系，读取A区变量)
+        public static readonly DevicePoint<bool> AOnline =
+            new(new DevicePointKey(ProfileId, "Status.A.Online"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> ARunState =
+            new(new DevicePointKey(ProfileId, "Status.A.RunState"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> AActualX =
+            new(new DevicePointKey(ProfileId, "Position.A.ActualX"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> AActualY =
+            new(new DevicePointKey(ProfileId, "Position.A.ActualY"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> AActualZ =
+            new(new DevicePointKey(ProfileId, "Position.A.ActualZ"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> AActualR =
+            new(new DevicePointKey(ProfileId, "Position.A.ActualR"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<string> ACurrentPalletCode =
+            new(new DevicePointKey(ProfileId, "Pallet.A.CurrentCode"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> ACurrentTotalLayers =
+            new(new DevicePointKey(ProfileId, "Pallet.A.CurrentTotalLayers"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> ACurrentTotalBoxes =
+            new(new DevicePointKey(ProfileId, "Pallet.A.CurrentTotalBoxes"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> ACurrentLayer =
+            new(new DevicePointKey(ProfileId, "Pallet.A.CurrentLayer"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> ACurrentBox =
+            new(new DevicePointKey(ProfileId, "Pallet.A.CurrentBox"), DeviceAccess.ReadObserve);
+
+        // B区专属状态与坐标 (正交体系，读取B区变量)
+        public static readonly DevicePoint<bool> BOnline =
+            new(new DevicePointKey(ProfileId, "Status.B.Online"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> BRunState =
+            new(new DevicePointKey(ProfileId, "Status.B.RunState"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> BActualX =
+            new(new DevicePointKey(ProfileId, "Position.B.ActualX"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> BActualY =
+            new(new DevicePointKey(ProfileId, "Position.B.ActualY"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> BActualZ =
+            new(new DevicePointKey(ProfileId, "Position.B.ActualZ"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<double> BActualR =
+            new(new DevicePointKey(ProfileId, "Position.B.ActualR"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<string> BCurrentPalletCode =
+            new(new DevicePointKey(ProfileId, "Pallet.B.CurrentCode"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> BCurrentTotalLayers =
+            new(new DevicePointKey(ProfileId, "Pallet.B.CurrentTotalLayers"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> BCurrentTotalBoxes =
+            new(new DevicePointKey(ProfileId, "Pallet.B.CurrentTotalBoxes"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> BCurrentLayer =
+            new(new DevicePointKey(ProfileId, "Pallet.B.CurrentLayer"), DeviceAccess.ReadObserve);
+        public static readonly DevicePoint<int> BCurrentBox =
+            new(new DevicePointKey(ProfileId, "Pallet.B.CurrentBox"), DeviceAccess.ReadObserve);
+
+        // 设备上下文兼容别名 (向后兼容已有运行时读取通道)
         /// <summary>机械手在线状态（0:离线 1:在线）。</summary>
         public static readonly DevicePoint<bool> Online =
             new(new DevicePointKey(ProfileId, "Status.Online"), DeviceAccess.ReadObserve);
@@ -2060,7 +2109,33 @@ public static class PalletizerRobotProfile
         ["PalletStation.CurrentLayers"] = "ns=3;s=\"上位机读写变量\".\"垛当前层数\"",
         ["PalletStation.CurrentBoxes"] = "ns=3;s=\"上位机读写变量\".\"垛当前箱数\"",
 
-        // PLC状态变量
+        // PLC状态变量 - A区专属 (读取A区变量)
+        ["Status.A.Online"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"机械手在线状态\"",
+        ["Status.A.RunState"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"机械手运行状态\"",
+        ["Position.A.ActualX"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"X轴当前坐标\"",
+        ["Position.A.ActualY"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"Y轴当前坐标\"",
+        ["Position.A.ActualZ"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"Z轴当前坐标\"",
+        ["Position.A.ActualR"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"R轴当前坐标\"",
+        ["Pallet.A.CurrentCode"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"当前码垛编号\"",
+        ["Pallet.A.CurrentTotalLayers"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"当前垛总层数\"",
+        ["Pallet.A.CurrentTotalBoxes"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"当前垛总箱数\"",
+        ["Pallet.A.CurrentLayer"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"当前码层数\"",
+        ["Pallet.A.CurrentBox"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"当前码箱数\"",
+
+        // PLC状态变量 - B区专属 (读取B区变量)
+        ["Status.B.Online"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"机械手在线状态\"",
+        ["Status.B.RunState"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"机械手运行状态\"",
+        ["Position.B.ActualX"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"X轴当前坐标\"",
+        ["Position.B.ActualY"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"Y轴当前坐标\"",
+        ["Position.B.ActualZ"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"Z轴当前坐标\"",
+        ["Position.B.ActualR"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"R轴当前坐标\"",
+        ["Pallet.B.CurrentCode"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"当前码垛编号\"",
+        ["Pallet.B.CurrentTotalLayers"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"当前垛总层数\"",
+        ["Pallet.B.CurrentTotalBoxes"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"当前垛总箱数\"",
+        ["Pallet.B.CurrentLayer"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"当前码层数\"",
+        ["Pallet.B.CurrentBox"] = "ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"当前码箱数\"",
+
+        // 向下兼容别名 (设备私有台账上下文可覆盖)
         ["Status.Online"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"机械手在线状态\"",
         ["Status.RunState"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"机械手运行状态\"",
         ["Position.ActualX"] = "ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"X轴当前坐标\"",
@@ -2573,7 +2648,33 @@ public static class PalletizerRobotProfile
             new DevicePointDefinition("PalletStation.CurrentLayers", DeviceAccess.WriteOnly, typeof(int[])),
             new DevicePointDefinition("PalletStation.CurrentBoxes", DeviceAccess.WriteOnly, typeof(int[])),
 
-            // PLC 状态变量
+            // PLC 状态变量 - A区专属 (正交体系)
+            new DevicePointDefinition("Status.A.Online", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Status.A.RunState", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Position.A.ActualX", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.A.ActualY", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.A.ActualZ", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.A.ActualR", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Pallet.A.CurrentCode", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Pallet.A.CurrentTotalLayers", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.A.CurrentTotalBoxes", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.A.CurrentLayer", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.A.CurrentBox", DeviceAccess.ReadObserve, typeof(int)),
+
+            // PLC 状态变量 - B区专属 (正交体系)
+            new DevicePointDefinition("Status.B.Online", DeviceAccess.ReadObserve, typeof(bool)),
+            new DevicePointDefinition("Status.B.RunState", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Position.B.ActualX", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.B.ActualY", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.B.ActualZ", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Position.B.ActualR", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Pallet.B.CurrentCode", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Pallet.B.CurrentTotalLayers", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.B.CurrentTotalBoxes", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.B.CurrentLayer", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Pallet.B.CurrentBox", DeviceAccess.ReadObserve, typeof(int)),
+
+            // 向下兼容别名 (设备私有上下文)
             new DevicePointDefinition("Status.Online", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Status.RunState", DeviceAccess.ReadObserve, typeof(int)),
             new DevicePointDefinition("Position.ActualX", DeviceAccess.ReadObserve, typeof(double)),

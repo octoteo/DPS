@@ -283,6 +283,33 @@ const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
     'PalletStation.TotalBoxes': { type: 'Int32[]', accessMode: 'WriteOnly' },
     'PalletStation.CurrentLayers': { type: 'Int32[]', accessMode: 'WriteOnly' },
     'PalletStation.CurrentBoxes': { type: 'Int32[]', accessMode: 'WriteOnly' },
+    // A区专属 (正交体系)
+    'Status.A.Online': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.A.RunState': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Position.A.ActualX': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualY': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualZ': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualR': { type: 'Double', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentCode': { type: 'String', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentTotalLayers': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentTotalBoxes': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentLayer': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentBox': { type: 'Int32', accessMode: 'ReadOnly' },
+
+    // B区专属 (正交体系)
+    'Status.B.Online': { type: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.B.RunState': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Position.B.ActualX': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualY': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualZ': { type: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualR': { type: 'Double', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentCode': { type: 'String', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentTotalLayers': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentTotalBoxes': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentLayer': { type: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentBox': { type: 'Int32', accessMode: 'ReadOnly' },
+
+    // 兼容别名
     'Status.Online': { type: 'Boolean', accessMode: 'ReadOnly' },
     'Status.RunState': { type: 'Int32', accessMode: 'ReadOnly' },
     'Position.ActualX': { type: 'Double', accessMode: 'ReadOnly' },

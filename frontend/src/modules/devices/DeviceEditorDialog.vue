@@ -450,6 +450,33 @@ const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, PointMetaDef>> = 
     'PalletStation.TotalBoxes': { dataType: 'Int32[]', accessMode: 'WriteOnly' },
     'PalletStation.CurrentLayers': { dataType: 'Int32[]', accessMode: 'WriteOnly' },
     'PalletStation.CurrentBoxes': { dataType: 'Int32[]', accessMode: 'WriteOnly' },
+    // A区专属 (正交体系)
+    'Status.A.Online': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.A.RunState': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Position.A.ActualX': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualY': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualZ': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.A.ActualR': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentCode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentTotalLayers': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentTotalBoxes': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentLayer': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.A.CurrentBox': { dataType: 'Int32', accessMode: 'ReadOnly' },
+
+    // B区专属 (正交体系)
+    'Status.B.Online': { dataType: 'Boolean', accessMode: 'ReadOnly' },
+    'Status.B.RunState': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Position.B.ActualX': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualY': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualZ': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Position.B.ActualR': { dataType: 'Double', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentCode': { dataType: 'String', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentTotalLayers': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentTotalBoxes': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentLayer': { dataType: 'Int32', accessMode: 'ReadOnly' },
+    'Pallet.B.CurrentBox': { dataType: 'Int32', accessMode: 'ReadOnly' },
+
+    // 兼容别名
     'Status.Online': { dataType: 'Boolean', accessMode: 'ReadOnly' },
     'Status.RunState': { dataType: 'Int32', accessMode: 'ReadOnly' },
     'Position.ActualX': { dataType: 'Double', accessMode: 'ReadOnly' },

@@ -199,16 +199,23 @@ internal sealed partial class DeviceWriteChannel(
         CancellationToken cancellationToken = default)
     {
         var targetDevice = NormalizeRobotKey(robotId);
+        var isRobotB = IsRobotB(robotId);
 
         if (deviceIo is not null)
         {
             try
             {
                 var dev = new DeviceId(targetDevice);
-                var x = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualX, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
-                var y = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualY, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
-                var z = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualZ, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
-                var r = await deviceIo.ReadAsync(dev, PalletizerRobotProfile.Status.ActualR, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                // 优先读取正交分区测点（A区或B区专属），失败时安全回退至兼容别名
+                var ptX = isRobotB ? PalletizerRobotProfile.Status.BActualX : PalletizerRobotProfile.Status.AActualX;
+                var ptY = isRobotB ? PalletizerRobotProfile.Status.BActualY : PalletizerRobotProfile.Status.AActualY;
+                var ptZ = isRobotB ? PalletizerRobotProfile.Status.BActualZ : PalletizerRobotProfile.Status.AActualZ;
+                var ptR = isRobotB ? PalletizerRobotProfile.Status.BActualR : PalletizerRobotProfile.Status.AActualR;
+
+                var x = await deviceIo.ReadAsync(dev, ptX, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var y = await deviceIo.ReadAsync(dev, ptY, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var z = await deviceIo.ReadAsync(dev, ptZ, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
+                var r = await deviceIo.ReadAsync(dev, ptR, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
 
                 return ((decimal)x.Value, (decimal)y.Value, (decimal)z.Value, (decimal)r.Value);
             }
@@ -216,7 +223,7 @@ internal sealed partial class DeviceWriteChannel(
             {
                 if (logger is not null)
                 {
-                    LogReadPointFailed(logger, ex, "Position.Actual");
+                    LogReadPointFailed(logger, ex, isRobotB ? "Position.B.Actual" : "Position.A.Actual");
                 }
             }
         }
@@ -246,11 +253,30 @@ internal sealed partial class DeviceWriteChannel(
         CancellationToken cancellationToken = default)
     {
         var key = NormalizeRobotKey(robotId);
+        var isRobotB = IsRobotB(robotId);
         _positions[key] = (x, y, z, r);
+
+        // 同步更新兼容别名与正交测点内存表
         _points[PalletizerRobotProfile.Status.ActualX.Key.Key] = (double)x;
         _points[PalletizerRobotProfile.Status.ActualY.Key.Key] = (double)y;
         _points[PalletizerRobotProfile.Status.ActualZ.Key.Key] = (double)z;
         _points[PalletizerRobotProfile.Status.ActualR.Key.Key] = (double)r;
+
+        if (isRobotB)
+        {
+            _points[PalletizerRobotProfile.Status.BActualX.Key.Key] = (double)x;
+            _points[PalletizerRobotProfile.Status.BActualY.Key.Key] = (double)y;
+            _points[PalletizerRobotProfile.Status.BActualZ.Key.Key] = (double)z;
+            _points[PalletizerRobotProfile.Status.BActualR.Key.Key] = (double)r;
+        }
+        else
+        {
+            _points[PalletizerRobotProfile.Status.AActualX.Key.Key] = (double)x;
+            _points[PalletizerRobotProfile.Status.AActualY.Key.Key] = (double)y;
+            _points[PalletizerRobotProfile.Status.AActualZ.Key.Key] = (double)z;
+            _points[PalletizerRobotProfile.Status.AActualR.Key.Key] = (double)r;
+        }
+
         return ValueTask.CompletedTask;
     }
 

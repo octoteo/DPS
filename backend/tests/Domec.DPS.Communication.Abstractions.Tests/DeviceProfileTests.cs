@@ -113,7 +113,7 @@ public sealed class DeviceProfileTests
         var descriptor = PalletizerRobotProfile.Descriptor;
         Assert.Equal("PalletizerRobot.V1", descriptor.ProfileId);
         Assert.Equal("V1", descriptor.Version);
-        Assert.Equal(494, descriptor.Points.Count);
+        Assert.Equal(516, descriptor.Points.Count);
 
         // 验证 Task A 发送与回复点位权限与类型
         Assert.Equal(DeviceAccess.WriteOnly, PalletizerRobotProfile.TaskA.Request.Access);
@@ -134,6 +134,8 @@ public sealed class DeviceProfileTests
         // 验证 PLC 状态与报警
         Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.Online.Access);
         Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.ActualX.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.AActualZ.Access);
+        Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.BActualZ.Access);
         Assert.Equal(DeviceAccess.ReadObserve, PalletizerRobotProfile.Status.AStopAlarms.Access);
         Assert.Equal(DeviceAccess.ReadWrite, PalletizerRobotProfile.Status.AConfirmBtn.Access);
 
@@ -147,7 +149,7 @@ public sealed class DeviceProfileTests
         Assert.Equal(DeviceAccess.ReadWrite, PalletizerRobotProfile.ManualControl.RobotAVacuum1.Access);
 
         // 验证默认 OPC UA 节点映射与点位字典一致性
-        Assert.Equal(494, PalletizerRobotProfile.DefaultOpcUaNodeIds.Count);
+        Assert.Equal(516, PalletizerRobotProfile.DefaultOpcUaNodeIds.Count);
         foreach (var point in descriptor.Points)
         {
             Assert.True(
@@ -159,6 +161,8 @@ public sealed class DeviceProfileTests
         Assert.Equal("ns=3;s=\"任务交互\".\"A区命令回复\".\"PLC回复任务状态\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Task.A.TaskStatus"]);
         Assert.Equal("ns=3;s=\"上位机读写变量\".\"上位机在线状态\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Watchdog.Heartbeat"]);
         Assert.Equal("ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"X轴当前坐标\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.ActualX"]);
+        Assert.Equal("ns=3;s=\"PLC状态变量\".\"读取A区变量\".\"Z轴当前坐标\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.A.ActualZ"]);
+        Assert.Equal("ns=3;s=\"PLC状态变量\".\"读取B区变量\".\"Z轴当前坐标\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Position.B.ActualZ"]);
         Assert.Equal("ns=3;s=\"PLC状态变量\".\"A区停机报警\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["Alarm.A.StopAlarms"]);
         Assert.Equal("ns=3;s=\"A区启动按钮\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Input.Start"]);
         Assert.Equal("ns=3;s=\"A区绿灯\"", PalletizerRobotProfile.DefaultOpcUaNodeIds["IO.A.Output.GreenLight"]);

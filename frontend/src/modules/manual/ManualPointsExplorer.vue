@@ -72,6 +72,12 @@ const CATEGORIES = [
   '常规控制',
 ] as const
 
+// 动态点位统计计数器 (消除硬编码数字技术债务)
+const totalPointsCount = computed(() => ROBOT_POINTS_CATALOG.length)
+const commonPointsCount = computed(() => ROBOT_POINTS_CATALOG.filter((p) => p.area === 'Common').length)
+const exclusivePointsCount = computed(() => ROBOT_POINTS_CATALOG.filter((p) => p.area === props.currentZone).length)
+const devicePointsCount = computed(() => exclusivePointsCount.value + commonPointsCount.value)
+
 // 过滤计算
 const filteredPoints = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
@@ -260,37 +266,37 @@ function submitWriteModal(): void {
               type="button"
               class="seg-pill"
               :class="{ 'seg-pill--active': filterScope === 'DEVICE' }"
-              title="当前机械手台账绑定的全部 256 个点位 (专属+公共)"
+              title="当前机械手台账绑定的全部点位 (专属+公共)"
               @click="selectFilterScope('DEVICE')"
             >
-              当前设备 (256)
+              当前设备 ({{ devicePointsCount }})
             </button>
             <button
               type="button"
               class="seg-pill"
               :class="{ 'seg-pill--active': filterScope === 'EXCLUSIVE' }"
-              :title="currentZone + '区专属绑定的 238 个点位'"
+              :title="currentZone + '区专属绑定的点位'"
               @click="selectFilterScope('EXCLUSIVE')"
             >
-              {{ currentZone }}区专属 (238)
+              {{ currentZone }}区专属 ({{ exclusivePointsCount }})
             </button>
             <button
               type="button"
               class="seg-pill"
               :class="{ 'seg-pill--active': filterScope === 'COMMON' }"
-              title="双机械手共享的 18 个公共测点"
+              title="双机械手共享的公共测点"
               @click="selectFilterScope('COMMON')"
             >
-              公共 (18)
+              公共 ({{ commonPointsCount }})
             </button>
             <button
               type="button"
               class="seg-pill"
               :class="{ 'seg-pill--active': filterScope === 'ALL' }"
-              title="查看全线 S7-1500 PLC 全部 494 个测点字典"
+              title="查看全线 S7-1500 PLC 全部测点字典"
               @click="selectFilterScope('ALL')"
             >
-              全线总览 (494)
+              全线总览 ({{ totalPointsCount }})
             </button>
           </div>
         </div>

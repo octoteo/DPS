@@ -228,6 +228,33 @@ export const EXACT_PROFILE_POINT_NAMES: Record<string, Record<string, string>> =
     'PalletStation.TotalBoxes': '垛台总箱数矩阵[1..20]',
     'PalletStation.CurrentLayers': '垛台当前层数矩阵[1..20]',
     'PalletStation.CurrentBoxes': '垛台当前箱数矩阵[1..20]',
+    // A区专属 (正交体系)
+    'Status.A.Online': 'A区机械手在线状态',
+    'Status.A.RunState': 'A区机械手运行状态',
+    'Position.A.ActualX': 'A区X轴当前实际坐标',
+    'Position.A.ActualY': 'A区Y轴当前实际坐标',
+    'Position.A.ActualZ': 'A区Z轴当前实际坐标',
+    'Position.A.ActualR': 'A区R轴当前实际坐标',
+    'Pallet.A.CurrentCode': 'A区当前工作垛号',
+    'Pallet.A.CurrentTotalLayers': 'A区当前垛总层数',
+    'Pallet.A.CurrentTotalBoxes': 'A区当前垛总箱数',
+    'Pallet.A.CurrentLayer': 'A区当前已码层数',
+    'Pallet.A.CurrentBox': 'A区当前已码箱数',
+
+    // B区专属 (正交体系)
+    'Status.B.Online': 'B区机械手在线状态',
+    'Status.B.RunState': 'B区机械手运行状态',
+    'Position.B.ActualX': 'B区X轴当前实际坐标',
+    'Position.B.ActualY': 'B区Y轴当前实际坐标',
+    'Position.B.ActualZ': 'B区Z轴当前实际坐标',
+    'Position.B.ActualR': 'B区R轴当前实际坐标',
+    'Pallet.B.CurrentCode': 'B区当前工作垛号',
+    'Pallet.B.CurrentTotalLayers': 'B区当前垛总层数',
+    'Pallet.B.CurrentTotalBoxes': 'B区当前垛总箱数',
+    'Pallet.B.CurrentLayer': 'B区当前已码层数',
+    'Pallet.B.CurrentBox': 'B区当前已码箱数',
+
+    // 兼容别名
     'Status.Online': '机械手在线状态',
     'Status.RunState': '机械手运行状态',
     'Position.ActualX': 'X轴当前实际坐标',
@@ -321,11 +348,12 @@ function parseByStructureRules(key: string): string | null {
     return `手动控制-${translatedSub}`
   }
 
-  // 6. 坐标区：Position.xxx
-  const posMatch = /^Position\.(.+)$/.exec(key)
-  if (posMatch && posMatch[1]) {
-    const axis = posMatch[1].replace(/Actual/i, '')
-    return `${axis}轴实时位置`
+  // 6. 坐标区：Position.A.ActualX 或 Position.ActualX
+  const posMatch = /^Position\.(?:([AB])\.)?(.+)$/.exec(key)
+  if (posMatch && posMatch[2]) {
+    const area = posMatch[1] ? `${posMatch[1]}区` : ''
+    const axis = posMatch[2].replace(/Actual/i, '')
+    return `${area}${axis}轴实时位置`
   }
 
   // 7. 报警区：Alarm.[A|B].xxx
