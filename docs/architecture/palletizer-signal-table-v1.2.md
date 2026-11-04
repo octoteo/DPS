@@ -262,6 +262,8 @@
 ## 3. 工作表三：PLC状态变量表
 > 包含机械手在线状态、运行状态、四轴实时物理坐标、当前码垛进度、A/B区各 100 位停机/警告报警位数组及模态弹窗。
 > **正交分区原则**：西门子 S7-1500 PLC 在物理数据块上严格分立为【读取A区变量】与【读取B区变量】，二层 A 区与一层 B 区物理升降标高及机械手状态完全独立自治，严禁归为 Common 公共共享。点位标准 Key 显式赋予 `.A.` / `.B.` 正交标识；设备私有上下文保留无区属别名兼容已有运行时通道。
+>
+> **现场 PLC 实态与设计规范说明**：在现场西门子 PLC 早期抓取脚本（如 `0030` 迁移记录）中，曾因现场西门子 PLC 工程在调试初期仅编译了 B 区结构体，导致物理节点空间只暴露了 `读取B区变量`。系统设计与点位规范严格遵循设计真实意图：A 区专属状态在 PLC 侧必然对应 `"PLC状态变量"."读取A区变量"`，B 区专属状态对应 `"PLC状态变量"."读取B区变量"`。DPS 运行时与设备仿真器同时具备中间结构体别名自动解析与降级容错能力，既确保架构 100% 物理真实，又具备工控级防御性鲁棒机制。
 
 ### 3.1 A区 PLC 状态变量、实时坐标与报警
 
@@ -275,7 +277,7 @@
 | 6 | `Position.A.ActualR` | `ns=3;s="PLC状态变量"."读取A区变量"."R轴当前坐标"` | Double | ReadOnly | ROBOT-01 (二层A区) | A区机械手 R 轴实时物理反馈旋转角 (°) |
 | 7 | `Pallet.A.CurrentCode` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码垛编号"` | String | ReadOnly | ROBOT-01 (二层A区) | A区当前作业托盘垛编号 |
 | 8 | `Pallet.A.CurrentTotalLayers` | `ns=3;s="PLC状态变量"."读取A区变量"."当前垛总层数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前垛总层数 |
-| 9 | `Pallet.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取A区变量"."当前垛总箱数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前垛总箱数 |
+| 9 | `Pallet.A.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取A区变量"."当前垛总箱数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前垛总箱数 |
 | 10 | `Pallet.A.CurrentLayer` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码层数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前实时已码层数 |
 | 11 | `Pallet.A.CurrentBox` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码箱数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前实时已码箱数 |
 | 12 | `Status.A.CurrentBoxCode` | `ns=3;s="PLC状态变量"."A区机械手当前箱号"` | String | ReadOnly | ROBOT-01 (二层A区) | A区夹爪当前抓取的箱号 (STRING[40]) |

@@ -5,7 +5,7 @@
 - **分层边界与数据流**:
   1. `Domain`: `Domec.DPS.Domain` 维持对基础设施与驱动的零依赖，拥有标定聚合 `PalletStationCalibration`、工位 `PalletStation`、任务模型 `PickTask`/`PlaceTask`（四轴空间坐标与吸盘数）、箱体流转 `BoxFlow`。
   2. `Persistence`: SqlSugar 仓储与实体，最新数据库迁移 `0026_pallet_station_calibrations`。
-  3. `Communication`: 统一抽象层声明 494 个标准现场点位及 `ns=2;s=...` 符号节点，包含 A/B 双区 88 点任务交互、上位机 7 点读写区、PLC 23 点状态报警区及 376 点 HMI 读写区。
+  3. `Communication`: 统一抽象层声明 494 个标准现场点位及西门子 S7-1500 `ns=3;s=...` 符号节点，包含 A/B 双区 88 点任务交互、上位机 7 点读写区、PLC 23 点状态报警区（A/B 双区正交分区）及 376 点 HMI 读写区。
   4. `Runtime`: 包含标定服务、命令网关与执行器（7 个受控设备命令）、`InspectionOrchestrationWorker` 运动学决策、`DeviceIoSideEffectDispatcher` 专机任务下发与 Echo 镜像回读防呆校验、1Hz 看门狗、20 工位基线状态同步器、PLC 报警订阅与模态弹窗双向脉冲闭环。
   5. `Frontend`: Vue 3 + Pinia + TypeScript，严格遵守 `DESIGN.md`（浅色工控暖灰基线 `--dps-desktop: #e8e2d5`、36px/46px 盒模型高度阶梯、盒模型隔离防溢出、纯正规范简体中文、杜绝版本号外露），实现 A/B 双工区手动维护台 `ManualView.vue`、标定维护台 `CalibrationView.vue`、全局 PLC 模态报警弹窗与报警中心。
   6. `E2E Testing`: 独立黑盒测试套件（Tier 1~4），发布 `TEST_READY.md`。
@@ -65,7 +65,7 @@
 - **完成与复位**: `TaskStatus = 10` (取料完成) / `20` (放料完成) / `30` (取料失败)；处理后复位 `Request = false`。
 
 ### Watchdog & Station Matrix ↔ OPC UA
-- 周期 1000ms 递增写入 `Watchdog.Heartbeat` (`ns=2;s=上位机读写变量.上位机在线状态`)。
+- 周期 1000ms 递增写入 `Watchdog.Heartbeat` (`ns=3;s="上位机读写变量"."上位机在线状态"`)。
 - 工位状态变更写入 `PalletStation.Codes`, `Statuses`, `TotalLayers`, `TotalBoxes`, `CurrentLayers`, `CurrentBoxes` 数组。
 
 ### Alarm Center ↔ Frontend Modal Dialog
