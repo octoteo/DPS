@@ -882,7 +882,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Status.Online',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."机械手在线状态"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."机械手在线状态"',
     displayName: '机械手在线状态',
     category: '机械手状态',
     area: 'Common',
@@ -891,7 +891,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Status.RunState',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."机械手运行状态"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."机械手运行状态"',
     displayName: '机械手运行状态',
     category: '机械手状态',
     area: 'Common',
@@ -900,7 +900,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Position.ActualX',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."X轴当前坐标"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."X轴当前坐标"',
     displayName: 'X轴当前坐标',
     category: '空间位姿',
     area: 'Common',
@@ -909,7 +909,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Position.ActualY',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."Y轴当前坐标"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."Y轴当前坐标"',
     displayName: 'Y轴当前坐标',
     category: '空间位姿',
     area: 'Common',
@@ -918,7 +918,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Position.ActualZ',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."Z轴当前坐标"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."Z轴当前坐标"',
     displayName: 'Z轴当前坐标',
     category: '空间位姿',
     area: 'Common',
@@ -927,7 +927,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Position.ActualR',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."R轴当前坐标"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."R轴当前坐标"',
     displayName: 'R轴当前坐标',
     category: '空间位姿',
     area: 'Common',
@@ -936,7 +936,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Pallet.CurrentCode',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."当前码垛编号"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."当前码垛编号"',
     displayName: '当前码垛编号',
     category: '垛台矩阵状态',
     area: 'Common',
@@ -945,7 +945,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Pallet.CurrentTotalLayers',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."当前垛总层数"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."当前垛总层数"',
     displayName: '当前垛总层数',
     category: '垛台矩阵状态',
     area: 'Common',
@@ -954,7 +954,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Pallet.CurrentTotalBoxes',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."当前垛总箱数"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."当前垛总箱数"',
     displayName: '当前垛总箱数',
     category: '垛台矩阵状态',
     area: 'Common',
@@ -963,7 +963,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Pallet.CurrentLayer',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."当前码层数"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."当前码层数"',
     displayName: '当前码层数',
     category: '垛台矩阵状态',
     area: 'Common',
@@ -972,7 +972,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
   },
   {
     key: 'Pallet.CurrentBox',
-    nodeId: 'ns=3;s="PLC状态变量"."读取B区变量"."当前码箱数"',
+    nodeId: 'ns=3;s="PLC状态变量"."读取A区变量"."当前码箱数"',
     displayName: '当前码箱数',
     category: '垛台矩阵状态',
     area: 'Common',

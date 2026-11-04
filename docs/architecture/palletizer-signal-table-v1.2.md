@@ -266,17 +266,17 @@
 
 | 序号 | 点位逻辑 Key (DPS) | OPC UA 符号地址 (NodeId) | 数据类型 | 读写权限 | 设备逻辑归属 | 现场功能与信号语义 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `Status.Online` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手在线状态"` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手在线状态 (0: 离线, 1: 在线) |
-| 2 | `Status.RunState` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手运行状态"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手运行状态机编码 (待机/作业中/故障) |
-| 3 | `Position.ActualX` | `ns=3;s="PLC状态变量"."读取B区变量"."X轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手 X 轴实时物理反馈坐标 (mm) |
-| 4 | `Position.ActualY` | `ns=3;s="PLC状态变量"."读取B区变量"."Y轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手 Y 轴实时物理反馈坐标 (mm) |
-| 5 | `Position.ActualZ` | `ns=3;s="PLC状态变量"."读取B区变量"."Z轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手 Z 轴实时物理反馈坐标 (mm) |
-| 6 | `Position.ActualR` | `ns=3;s="PLC状态变量"."读取B区变量"."R轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | A区机械手 R 轴实时物理反馈旋转角 (°) |
-| 7 | `Pallet.CurrentCode` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码垛编号"` | String | ReadOnly | 公共共享 (ROBOT-01/02) | A区当前作业托盘垛编号 |
-| 8 | `Pallet.CurrentTotalLayers` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总层数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | A区当前垛总层数 |
-| 9 | `Pallet.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总箱数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | A区当前垛总箱数 |
-| 10 | `Pallet.CurrentLayer` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码层数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | A区当前实时已码层数 |
-| 11 | `Pallet.CurrentBox` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码箱数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | A区当前实时已码箱数 |
+| 1 | `Status.Online` | `ns=3;s="PLC状态变量"."读取A区变量"."机械手在线状态"` | Boolean | ReadOnly | ROBOT-01 (二层A区) | A区机械手在线状态 (0: 离线, 1: 在线) |
+| 2 | `Status.RunState` | `ns=3;s="PLC状态变量"."读取A区变量"."机械手运行状态"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区机械手运行状态机编码 (待机/作业中/故障) |
+| 3 | `Position.ActualX` | `ns=3;s="PLC状态变量"."读取A区变量"."X轴当前坐标"` | Double | ReadOnly | ROBOT-01 (二层A区) | A区机械手 X 轴实时物理反馈坐标 (mm) |
+| 4 | `Position.ActualY` | `ns=3;s="PLC状态变量"."读取A区变量"."Y轴当前坐标"` | Double | ReadOnly | ROBOT-01 (二层A区) | A区机械手 Y 轴实时物理反馈坐标 (mm) |
+| 5 | `Position.ActualZ` | `ns=3;s="PLC状态变量"."读取A区变量"."Z轴当前坐标"` | Double | ReadOnly | ROBOT-01 (二层A区) | A区机械手 Z 轴实时物理反馈坐标 (mm) |
+| 6 | `Position.ActualR` | `ns=3;s="PLC状态变量"."读取A区变量"."R轴当前坐标"` | Double | ReadOnly | ROBOT-01 (二层A区) | A区机械手 R 轴实时物理反馈旋转角 (°) |
+| 7 | `Pallet.CurrentCode` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码垛编号"` | String | ReadOnly | ROBOT-01 (二层A区) | A区当前作业托盘垛编号 |
+| 8 | `Pallet.CurrentTotalLayers` | `ns=3;s="PLC状态变量"."读取A区变量"."当前垛总层数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前垛总层数 |
+| 9 | `Pallet.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取A区变量"."当前垛总箱数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前垛总箱数 |
+| 10 | `Pallet.CurrentLayer` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码层数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前实时已码层数 |
+| 11 | `Pallet.CurrentBox` | `ns=3;s="PLC状态变量"."读取A区变量"."当前码箱数"` | Int32 | ReadOnly | ROBOT-01 (二层A区) | A区当前实时已码箱数 |
 | 12 | `Status.A.CurrentBoxCode` | `ns=3;s="PLC状态变量"."A区机械手当前箱号"` | String | ReadOnly | ROBOT-01 (二层A区) | A区夹爪当前抓取的箱号 (STRING[40]) |
 | 13 | `Alarm.A.StopAlarms` | `ns=3;s="PLC状态变量"."A区停机报警"` | Array[0..100] of Bool | ReadOnly | ROBOT-01 (二层A区) | A区 100 位严重停机故障报警位数组 |
 | 14 | `Alarm.A.WarningAlarms` | `ns=3;s="PLC状态变量"."A区警告报警"` | Array[0..100] of Bool | ReadOnly | ROBOT-01 (二层A区) | A区 100 位次要提醒警告报警位数组 |
@@ -288,17 +288,17 @@
 
 | 序号 | 点位逻辑 Key (DPS) | OPC UA 符号地址 (NodeId) | 数据类型 | 读写权限 | 设备逻辑归属 | 现场功能与信号语义 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `Status.Online` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手在线状态"` | Boolean | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手在线状态 (0: 离线, 1: 在线) |
-| 2 | `Status.RunState` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手运行状态"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手运行状态机编码 (待机/作业中/故障) |
-| 3 | `Position.ActualX` | `ns=3;s="PLC状态变量"."读取B区变量"."X轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手 X 轴实时物理反馈坐标 (mm) |
-| 4 | `Position.ActualY` | `ns=3;s="PLC状态变量"."读取B区变量"."Y轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手 Y 轴实时物理反馈坐标 (mm) |
-| 5 | `Position.ActualZ` | `ns=3;s="PLC状态变量"."读取B区变量"."Z轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手 Z 轴实时物理反馈坐标 (mm) |
-| 6 | `Position.ActualR` | `ns=3;s="PLC状态变量"."读取B区变量"."R轴当前坐标"` | Double | ReadOnly | 公共共享 (ROBOT-01/02) | B区机械手 R 轴实时物理反馈旋转角 (°) |
-| 7 | `Pallet.CurrentCode` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码垛编号"` | String | ReadOnly | 公共共享 (ROBOT-01/02) | B区当前作业托盘垛编号 |
-| 8 | `Pallet.CurrentTotalLayers` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总层数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | B区当前垛总层数 |
-| 9 | `Pallet.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总箱数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | B区当前垛总箱数 |
-| 10 | `Pallet.CurrentLayer` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码层数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | B区当前实时已码层数 |
-| 11 | `Pallet.CurrentBox` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码箱数"` | Int32 | ReadOnly | 公共共享 (ROBOT-01/02) | B区当前实时已码箱数 |
+| 1 | `Status.Online` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手在线状态"` | Boolean | ReadOnly | ROBOT-02 (一层B区) | B区机械手在线状态 (0: 离线, 1: 在线) |
+| 2 | `Status.RunState` | `ns=3;s="PLC状态变量"."读取B区变量"."机械手运行状态"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | B区机械手运行状态机编码 (待机/作业中/故障) |
+| 3 | `Position.ActualX` | `ns=3;s="PLC状态变量"."读取B区变量"."X轴当前坐标"` | Double | ReadOnly | ROBOT-02 (一层B区) | B区机械手 X 轴实时物理反馈坐标 (mm) |
+| 4 | `Position.ActualY` | `ns=3;s="PLC状态变量"."读取B区变量"."Y轴当前坐标"` | Double | ReadOnly | ROBOT-02 (一层B区) | B区机械手 Y 轴实时物理反馈坐标 (mm) |
+| 5 | `Position.ActualZ` | `ns=3;s="PLC状态变量"."读取B区变量"."Z轴当前坐标"` | Double | ReadOnly | ROBOT-02 (一层B区) | B区机械手 Z 轴实时物理反馈坐标 (mm) |
+| 6 | `Position.ActualR` | `ns=3;s="PLC状态变量"."读取B区变量"."R轴当前坐标"` | Double | ReadOnly | ROBOT-02 (一层B区) | B区机械手 R 轴实时物理反馈旋转角 (°) |
+| 7 | `Pallet.CurrentCode` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码垛编号"` | String | ReadOnly | ROBOT-02 (一层B区) | B区当前作业托盘垛编号 |
+| 8 | `Pallet.CurrentTotalLayers` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总层数"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | B区当前垛总层数 |
+| 9 | `Pallet.CurrentTotalBoxes` | `ns=3;s="PLC状态变量"."读取B区变量"."当前垛总箱数"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | B区当前垛总箱数 |
+| 10 | `Pallet.CurrentLayer` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码层数"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | B区当前实时已码层数 |
+| 11 | `Pallet.CurrentBox` | `ns=3;s="PLC状态变量"."读取B区变量"."当前码箱数"` | Int32 | ReadOnly | ROBOT-02 (一层B区) | B区当前实时已码箱数 |
 | 12 | `Status.B.CurrentBoxCode` | `ns=3;s="PLC状态变量"."B区机械手当前箱号"` | String | ReadOnly | ROBOT-02 (一层B区) | B区夹爪当前抓取的箱号 (STRING[40]) |
 | 13 | `Alarm.B.StopAlarms` | `ns=3;s="PLC状态变量"."B区停机报警"` | Array[0..100] of Bool | ReadOnly | ROBOT-02 (一层B区) | B区 100 位严重停机故障报警位数组 |
 | 14 | `Alarm.B.WarningAlarms` | `ns=3;s="PLC状态变量"."B区警告报警"` | Array[0..100] of Bool | ReadOnly | ROBOT-02 (一层B区) | B区 100 位次要提醒警告报警位数组 |

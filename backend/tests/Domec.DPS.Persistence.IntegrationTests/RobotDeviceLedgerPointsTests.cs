@@ -130,4 +130,81 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             Assert.Contains("Status.Online", pointsList);
         }
     }
+
+    [Fact]
+    public async Task Migration0033_FixesRobot01PointsToAZoneNamespaceAndPreservesRobot02BZone()
+    {
+        var dbPath = Path.Combine(_directory, "dps-robot-migration0033-test.db");
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Persistence:Dps:DatabasePath"] = dbPath,
+                ["Persistence:Dps:BusyTimeoutSeconds"] = "5",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddDpsPersistence(configuration);
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+
+        SqliteConnection.ClearAllPools();
+
+        await using var connection = new SqliteConnection($"Data Source={dbPath};Cache=Shared;Mode=ReadOnly");
+        await connection.OpenAsync();
+
+        // 1. 验证 ROBOT-01 的 11 个测点已纠偏为 "读取A区变量"
+        var aPoints = new[]
+        {
+            "Status.Online",
+            "Status.RunState",
+            "Position.ActualX",
+            "Position.ActualY",
+            "Position.ActualZ",
+            "Position.ActualR",
+            "Pallet.CurrentCode",
+            "Pallet.CurrentTotalLayers",
+            "Pallet.CurrentTotalBoxes",
+            "Pallet.CurrentLayer",
+            "Pallet.CurrentBox",
+        };
+
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT binding_profile FROM device_ledger WHERE device_id = 'ROBOT-01';";
+            var json = (string)(await cmd.ExecuteScalarAsync())!;
+            using var doc = JsonDocument.Parse(json);
+            var pointsObj = doc.RootElement.GetProperty("points");
+
+            foreach (var pointKey in aPoints)
+            {
+                Assert.True(pointsObj.TryGetProperty(pointKey, out var pointProp), $"ROBOT-01 missing {pointKey}");
+                var nodeId = pointProp.GetProperty("nodeId").GetString();
+                Assert.NotNull(nodeId);
+                Assert.Contains("读取A区变量", nodeId);
+                Assert.DoesNotContain("读取B区变量", nodeId);
+            }
+        }
+
+        // 2. 验证 ROBOT-02 保持 "读取B区变量"
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT binding_profile FROM device_ledger WHERE device_id = 'ROBOT-02';";
+            var json = (string)(await cmd.ExecuteScalarAsync())!;
+            using var doc = JsonDocument.Parse(json);
+            var pointsObj = doc.RootElement.GetProperty("points");
+
+            foreach (var pointKey in aPoints)
+            {
+                Assert.True(pointsObj.TryGetProperty(pointKey, out var pointProp), $"ROBOT-02 missing {pointKey}");
+                var nodeId = pointProp.GetProperty("nodeId").GetString();
+                Assert.NotNull(nodeId);
+                Assert.Contains("读取B区变量", nodeId);
+                Assert.DoesNotContain("读取A区变量", nodeId);
+            }
+        }
+    }
 }

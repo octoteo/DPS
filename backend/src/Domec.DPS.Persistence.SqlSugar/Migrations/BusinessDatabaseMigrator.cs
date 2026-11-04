@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0032";
+    public const string CurrentVersion = "0033";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -1634,6 +1634,23 @@ internal sealed class BusinessDatabaseMigrator(
                 ('kinematics.z.safeElevation', '安全跨越与避让标高', '850', 'kinematics', 1, 320, '水平全速平移标高与叉车离线避让安全高度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('kinematics.z.hysteresisBuffer', '防抖滞环缓冲距离', '20', 'kinematics', 1, 330, '临界防振荡滞环（解除干涉需达到门限 + 滞环）', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('kinematics.z.standbyElevation', '默认待料停泊标高', '850', 'kinematics', 1, 340, '一键回待料位与回原点的安全抬升基准标高', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+            """),
+        new(
+            "0033",
+            "Fix ROBOT-01 A-Zone OPC UA point addresses to read from A-zone PLC block",
+            """
+            -- Migration 0033: Fix ROBOT-01 A-Zone OPC UA point addresses from "读取B区变量" to "读取A区变量"
+            UPDATE device_ledger
+            SET
+                binding_profile = REPLACE(binding_profile, '\"读取B区变量\"', '\"读取A区变量\"'),
+                updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE device_id = 'ROBOT-01';
+
+            -- 同步更新 ROBOT-01 当前活动快照资产
+            UPDATE device_config_assets
+            SET
+                content_json = (SELECT binding_profile FROM device_ledger WHERE device_id = 'ROBOT-01')
+            WHERE asset_key = 'ROBOT-01/binding';
             """),
     ];
 

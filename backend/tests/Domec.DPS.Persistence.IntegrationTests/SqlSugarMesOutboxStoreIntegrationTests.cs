@@ -54,7 +54,7 @@ public sealed class SqlSugarMesOutboxStoreIntegrationTests : IAsyncLifetime
         services.AddDpsPersistence(configuration);
         var provider = services.BuildServiceProvider(validateScopes: true);
 
-        // 执行 0001 ~ 0032 数据库迁移
+        // 执行 0001 ~ 0033 数据库迁移
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
 
