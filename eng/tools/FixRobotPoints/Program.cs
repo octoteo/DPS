@@ -5,19 +5,32 @@ using Microsoft.Data.Sqlite;
 
 namespace Domec.DPS.Eng.Tools;
 
+/// <summary>
+/// ROBOT-01 A 区码垛机械手测点绑定治理与热修复独立工具。
+/// 用于自动化诊断与原子修复生产数据库中 ROBOT-01 误绑的 B 区 OPC UA 测点。
+/// </summary>
 public static class Program
 {
     public static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        var dbPath = args.Length > 0 ? args[0] : @"D:\Dev\Domec\DPS\backend\src\Domec.DPS.Server\data\production.db";
+
+        var dbPath = ResolveDatabasePath(args);
         var checkOnly = args.Length > 1 && bool.TryParse(args[1], out var c) && c;
 
-        if (!File.Exists(dbPath))
+        if (string.IsNullOrWhiteSpace(dbPath) || !File.Exists(dbPath))
         {
-            Console.WriteLine($"[ERROR] 指定的数据库文件不存在: {dbPath}");
+            Console.WriteLine("[ERROR] 未能定位有效的 production.db 数据库文件。");
+            if (!string.IsNullOrWhiteSpace(dbPath))
+            {
+                Console.WriteLine($"        探测路径不存在: {dbPath}");
+            }
+            Console.WriteLine("        请通过命令行参数传入路径: dotnet run -- <path-to-production.db> [checkOnly:true|false]");
+            Console.WriteLine("        或配置 DPS_DATA_ROOT 环境变量。");
             return 1;
         }
+
+        Console.WriteLine($"[INFO] 锁定目标数据库: {dbPath}");
 
         using var conn = new SqliteConnection($"Data Source={dbPath}");
         conn.Open();
@@ -134,5 +147,56 @@ public static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// 智能解析与多级回退探测 production.db 路径。
+    /// 优先级：命令行参数 -> 环境变量 DPS_DATA_ROOT -> 工作目录与程序目录向上回溯探测。
+    /// </summary>
+    private static string? ResolveDatabasePath(string[] args)
+    {
+        // 1. 显式命令行参数第一优先
+        if (args.Length > 0 && !string.IsNullOrWhiteSpace(args[0]))
+        {
+            return Path.GetFullPath(args[0]);
+        }
+
+        // 2. 环境变量 DPS_DATA_ROOT 第二优先
+        var envDataRoot = Environment.GetEnvironmentVariable("DPS_DATA_ROOT");
+        if (!string.IsNullOrWhiteSpace(envDataRoot))
+        {
+            var envCandidate = Path.Combine(envDataRoot, "production.db");
+            if (File.Exists(envCandidate)) return Path.GetFullPath(envCandidate);
+        }
+
+        // 3. 基于当前工作目录及应用程序所在基目录向上回溯探测
+        var searchRoots = new[]
+        {
+            Directory.GetCurrentDirectory(),
+            AppContext.BaseDirectory
+        };
+
+        foreach (var root in searchRoots)
+        {
+            var current = new DirectoryInfo(root);
+            while (current != null)
+            {
+                // 常见开发目录结构
+                var candidateDev = Path.Combine(current.FullName, "backend", "src", "Domec.DPS.Server", "data", "production.db");
+                if (File.Exists(candidateDev)) return candidateDev;
+
+                // 独立部署/发布目录结构
+                var candidateDeploy = Path.Combine(current.FullName, "data", "production.db");
+                if (File.Exists(candidateDeploy)) return candidateDeploy;
+
+                // 就地同级目录结构
+                var candidateLocal = Path.Combine(current.FullName, "production.db");
+                if (File.Exists(candidateLocal)) return candidateLocal;
+
+                current = current.Parent;
+            }
+        }
+
+        return null;
     }
 }
