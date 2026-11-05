@@ -91,7 +91,10 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             Assert.Contains("Param.X1.StandbyPosition", pointsList);
             Assert.Contains("Param.Z1.StandbyPosition", pointsList);
             Assert.Contains("Watchdog.Heartbeat", pointsList);
-            Assert.Contains("Status.Online", pointsList);
+            Assert.Contains("Status.A.Online", pointsList);
+            Assert.Contains("Position.A.ActualX", pointsList);
+            Assert.DoesNotContain("Status.Online", pointsList);
+            Assert.DoesNotContain("Position.ActualX", pointsList);
         }
 
         // 2. 验证 ROBOT-02
@@ -127,7 +130,10 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             Assert.Contains("Param.X2.StandbyPosition", pointsList);
             Assert.Contains("Param.Z2.StandbyPosition", pointsList);
             Assert.Contains("Watchdog.Heartbeat", pointsList);
-            Assert.Contains("Status.Online", pointsList);
+            Assert.Contains("Status.B.Online", pointsList);
+            Assert.Contains("Position.B.ActualX", pointsList);
+            Assert.DoesNotContain("Status.Online", pointsList);
+            Assert.DoesNotContain("Position.ActualX", pointsList);
         }
     }
 
@@ -179,14 +185,17 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             using var doc = JsonDocument.Parse(json);
             var pointsObj = doc.RootElement.GetProperty("points");
 
+            // 验证 11 个旧别名已从台账中彻底剥离
             foreach (var pointKey in aPoints)
             {
-                Assert.True(pointsObj.TryGetProperty(pointKey, out var pointProp), $"ROBOT-01 missing {pointKey}");
-                var nodeId = pointProp.GetProperty("nodeId").GetString();
-                Assert.NotNull(nodeId);
-                Assert.Contains("读取A区变量", nodeId);
-                Assert.DoesNotContain("读取B区变量", nodeId);
+                Assert.False(pointsObj.TryGetProperty(pointKey, out _), $"ROBOT-01 should not contain legacy alias {pointKey}");
             }
+
+            // 验证正交测点挂接正确
+            Assert.True(pointsObj.TryGetProperty("Position.A.ActualX", out var posXProp));
+            Assert.Contains("读取A区变量", posXProp.GetProperty("nodeId").GetString());
+            Assert.True(pointsObj.TryGetProperty("Position.A.ActualZ", out var posZProp));
+            Assert.Contains("读取A区变量", posZProp.GetProperty("nodeId").GetString());
         }
 
         // 2. 验证 ROBOT-02 保持 "读取B区变量"
@@ -197,14 +206,17 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             using var doc = JsonDocument.Parse(json);
             var pointsObj = doc.RootElement.GetProperty("points");
 
+            // 验证 11 个旧别名已从 ROBOT-02 台账中彻底剥离
             foreach (var pointKey in aPoints)
             {
-                Assert.True(pointsObj.TryGetProperty(pointKey, out var pointProp), $"ROBOT-02 missing {pointKey}");
-                var nodeId = pointProp.GetProperty("nodeId").GetString();
-                Assert.NotNull(nodeId);
-                Assert.Contains("读取B区变量", nodeId);
-                Assert.DoesNotContain("读取A区变量", nodeId);
+                Assert.False(pointsObj.TryGetProperty(pointKey, out _), $"ROBOT-02 should not contain legacy alias {pointKey}");
             }
+
+            // 验证 B 区正交测点挂接正确
+            Assert.True(pointsObj.TryGetProperty("Position.B.ActualX", out var posXProp));
+            Assert.Contains("读取B区变量", posXProp.GetProperty("nodeId").GetString());
+            Assert.True(pointsObj.TryGetProperty("Position.B.ActualZ", out var posZProp));
+            Assert.Contains("读取B区变量", posZProp.GetProperty("nodeId").GetString());
         }
     }
 }

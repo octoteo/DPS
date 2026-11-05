@@ -251,7 +251,11 @@ onBeforeUnmount(() => {
             {{ spd }}%
           </button>
         </div>
-        <span v-if="actualPositions.Z < lowZThreshold" class="low-z-speed-note" title="Z 轴处于低位干涉区，建议优先提升至安全标高">
+        <span
+          v-if="actualPositions.Z < lowZThreshold"
+          class="low-z-speed-note"
+          title="Z 轴处于低位干涉区，建议优先提升至安全标高"
+        >
           低位受控
         </span>
       </div>

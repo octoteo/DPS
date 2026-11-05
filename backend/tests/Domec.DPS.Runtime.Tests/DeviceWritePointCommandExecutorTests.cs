@@ -53,7 +53,7 @@ public sealed class DeviceWritePointCommandExecutorTests
         var executor = new DeviceWritePointCommandExecutor(channel);
 
         // 只读点位写入拦截测试
-        var json = "{\"deviceId\":\"Robot1\",\"pointKey\":\"Status.Online\",\"value\":true}";
+        var json = "{\"deviceId\":\"Robot1\",\"pointKey\":\"Status.A.Online\",\"value\":true}";
 
         var command = CreateCommand(CommandTypes.DeviceWritePoint, json);
         var result = await executor.ExecuteAsync(command, CancellationToken.None);

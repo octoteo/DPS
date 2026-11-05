@@ -477,17 +477,6 @@ const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, PointMetaDef>> = 
     'Pallet.B.CurrentBox': { dataType: 'Int32', accessMode: 'ReadOnly' },
 
     // 兼容别名
-    'Status.Online': { dataType: 'Boolean', accessMode: 'ReadOnly' },
-    'Status.RunState': { dataType: 'Int32', accessMode: 'ReadOnly' },
-    'Position.ActualX': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.ActualY': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.ActualZ': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Position.ActualR': { dataType: 'Double', accessMode: 'ReadOnly' },
-    'Pallet.CurrentCode': { dataType: 'String', accessMode: 'ReadOnly' },
-    'Pallet.CurrentTotalLayers': { dataType: 'Int32', accessMode: 'ReadOnly' },
-    'Pallet.CurrentTotalBoxes': { dataType: 'Int32', accessMode: 'ReadOnly' },
-    'Pallet.CurrentLayer': { dataType: 'Int32', accessMode: 'ReadOnly' },
-    'Pallet.CurrentBox': { dataType: 'Int32', accessMode: 'ReadOnly' },
     'Alarm.A.StopAlarms': { dataType: 'Boolean[]', accessMode: 'ReadOnly' },
     'Alarm.A.WarningAlarms': { dataType: 'Boolean[]', accessMode: 'ReadOnly' },
     'Alarm.B.StopAlarms': { dataType: 'Boolean[]', accessMode: 'ReadOnly' },

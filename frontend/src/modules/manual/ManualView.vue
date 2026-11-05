@@ -112,7 +112,6 @@ const kinematicConfigs = ref<{
 })
 
 async function fetchKinematicConfigs(): Promise<void> {
-  if (!services.query || typeof services.query.systemConfigs !== 'function') return
   try {
     const res = await services.query.systemConfigs({ group: 'kinematics', pageSize: 50 })
     for (const item of res.items) {

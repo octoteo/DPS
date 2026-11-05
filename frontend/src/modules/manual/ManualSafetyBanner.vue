@@ -88,8 +88,10 @@ const modeText = computed(() => {
         <div class="hazard-content">
           <span class="hazard-title">低位工件防撞干涉互锁已触发</span>
           <span class="hazard-desc">
-            当前垂直升降轴高度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &lt; {{ lowZThreshold.toFixed(2) }}
-            mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≥{{ safeHeightZ.toFixed(0) }} mm）！
+            当前垂直升降轴高度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &lt;
+            {{ lowZThreshold.toFixed(2) }}
+            mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≥{{ safeHeightZ.toFixed(0) }}
+            mm）！
           </span>
         </div>
       </div>
@@ -100,7 +102,8 @@ const modeText = computed(() => {
         <div class="safe-content">
           <span class="safe-title">垂直升降轴标高安全</span>
           <span class="safe-desc">
-            当前高度处于安全区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> ≥ {{ lowZThreshold.toFixed(2) }}
+            当前高度处于安全区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> ≥
+            {{ lowZThreshold.toFixed(2) }}
             mm），已脱离工件与托盘低位干涉包络面。
           </span>
         </div>

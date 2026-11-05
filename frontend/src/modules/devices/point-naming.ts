@@ -254,18 +254,6 @@ export const EXACT_PROFILE_POINT_NAMES: Record<string, Record<string, string>> =
     'Pallet.B.CurrentLayer': 'B区当前已码层数',
     'Pallet.B.CurrentBox': 'B区当前已码箱数',
 
-    // 兼容别名
-    'Status.Online': '机械手在线状态',
-    'Status.RunState': '机械手运行状态',
-    'Position.ActualX': 'X轴当前实际坐标',
-    'Position.ActualY': 'Y轴当前实际坐标',
-    'Position.ActualZ': 'Z轴当前实际坐标',
-    'Position.ActualR': 'R轴当前实际坐标',
-    'Pallet.CurrentCode': '当前工作垛号',
-    'Pallet.CurrentTotalLayers': '当前垛总层数',
-    'Pallet.CurrentTotalBoxes': '当前垛总箱数',
-    'Pallet.CurrentLayer': '当前已码层数',
-    'Pallet.CurrentBox': '当前已码箱数',
     'Alarm.A.StopAlarms': 'A区停机报警位数组[0..100]',
     'Alarm.A.WarningAlarms': 'A区警告报警位数组[0..100]',
     'Alarm.B.StopAlarms': 'B区停机报警位数组[0..100]',
@@ -348,8 +336,8 @@ function parseByStructureRules(key: string): string | null {
     return `手动控制-${translatedSub}`
   }
 
-  // 6. 坐标区：Position.A.ActualX 或 Position.ActualX
-  const posMatch = /^Position\.(?:([AB])\.)?(.+)$/.exec(key)
+  // 6. 坐标区：Position.A.ActualX 或 Position.B.ActualX
+  const posMatch = /^Position\.([AB])\.(.+)$/.exec(key)
   if (posMatch && posMatch[2]) {
     const area = posMatch[1] ? `${posMatch[1]}区` : ''
     const axis = posMatch[2].replace(/Actual/i, '')

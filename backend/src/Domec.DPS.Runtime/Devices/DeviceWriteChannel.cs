@@ -233,10 +233,15 @@ internal sealed partial class DeviceWriteChannel(
             return pos;
         }
 
-        if (_points.TryGetValue(PalletizerRobotProfile.Status.ActualX.Key.Key, out var px) && px is double dx &&
-            _points.TryGetValue(PalletizerRobotProfile.Status.ActualY.Key.Key, out var py) && py is double dy &&
-            _points.TryGetValue(PalletizerRobotProfile.Status.ActualZ.Key.Key, out var pz) && pz is double dz &&
-            _points.TryGetValue(PalletizerRobotProfile.Status.ActualR.Key.Key, out var pr) && pr is double dr)
+        var actualXKey = isRobotB ? PalletizerRobotProfile.Status.BActualX.Key.Key : PalletizerRobotProfile.Status.AActualX.Key.Key;
+        var actualYKey = isRobotB ? PalletizerRobotProfile.Status.BActualY.Key.Key : PalletizerRobotProfile.Status.AActualY.Key.Key;
+        var actualZKey = isRobotB ? PalletizerRobotProfile.Status.BActualZ.Key.Key : PalletizerRobotProfile.Status.AActualZ.Key.Key;
+        var actualRKey = isRobotB ? PalletizerRobotProfile.Status.BActualR.Key.Key : PalletizerRobotProfile.Status.AActualR.Key.Key;
+
+        if (_points.TryGetValue(actualXKey, out var px) && px is double dx &&
+            _points.TryGetValue(actualYKey, out var py) && py is double dy &&
+            _points.TryGetValue(actualZKey, out var pz) && pz is double dz &&
+            _points.TryGetValue(actualRKey, out var pr) && pr is double dr)
         {
             return ((decimal)dx, (decimal)dy, (decimal)dz, (decimal)dr);
         }
@@ -256,12 +261,7 @@ internal sealed partial class DeviceWriteChannel(
         var isRobotB = IsRobotB(robotId);
         _positions[key] = (x, y, z, r);
 
-        // 同步更新兼容别名与正交测点内存表
-        _points[PalletizerRobotProfile.Status.ActualX.Key.Key] = (double)x;
-        _points[PalletizerRobotProfile.Status.ActualY.Key.Key] = (double)y;
-        _points[PalletizerRobotProfile.Status.ActualZ.Key.Key] = (double)z;
-        _points[PalletizerRobotProfile.Status.ActualR.Key.Key] = (double)r;
-
+        // 同步更新正交测点内存表
         if (isRobotB)
         {
             _points[PalletizerRobotProfile.Status.BActualX.Key.Key] = (double)x;

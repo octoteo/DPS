@@ -75,7 +75,9 @@ const CATEGORIES = [
 // 动态点位统计计数器 (消除硬编码数字技术债务)
 const totalPointsCount = computed(() => ROBOT_POINTS_CATALOG.length)
 const commonPointsCount = computed(() => ROBOT_POINTS_CATALOG.filter((p) => p.area === 'Common').length)
-const exclusivePointsCount = computed(() => ROBOT_POINTS_CATALOG.filter((p) => p.area === props.currentZone).length)
+const exclusivePointsCount = computed(
+  () => ROBOT_POINTS_CATALOG.filter((p) => p.area === props.currentZone).length,
+)
 const devicePointsCount = computed(() => exclusivePointsCount.value + commonPointsCount.value)
 
 // 过滤计算

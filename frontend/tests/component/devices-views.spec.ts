@@ -899,7 +899,7 @@ describe('Devices Views', () => {
           'Task.A.PickCoordX': { nodeId: 'ns=2;s=A区命令发送.发送X轴取料位坐标' },
           'Task.A.ReplyRequest': { nodeId: 'ns=2;s=A区命令回复.PLC回复命令请求' },
           'Task.A.TaskStatus': { nodeId: 'ns=2;s=A区命令回复.PLC回复任务状态' },
-          'Position.ActualX': { nodeId: 'ns=2;s=PLC状态变量.X轴当前坐标' },
+          'Position.A.ActualX': { nodeId: 'ns=2;s=PLC状态变量.读取A区变量.X轴当前坐标' },
           'Alarm.A.ConfirmBtn': { nodeId: 'ns=2;s=PLC状态变量.A区报警弹窗是按钮' },
           'Alarm.A.StopAlarms': { nodeId: 'ns=2;s=PLC状态变量.A区停机报警' },
           'IO.A.Input.Start': { nodeId: 'ns=2;s=A区输入IO.A区启动按钮' },
@@ -1202,7 +1202,7 @@ describe('Devices Views', () => {
           'Task.A.Request': 'ns=2;s=Device.TaskA.Request',
           'Task.A.PickCoordX': 'ns=2;s=Device.TaskA.PickX',
           'Watchdog.Heartbeat': 'ns=2;s=Device.Heartbeat',
-          'Position.ActualX': 'ns=2;s=Device.ActualX',
+          'Position.A.ActualX': 'ns=2;s=Device.ActualX',
           'IO.A.Input.Start': 'ns=2;s=Device.IO.Start',
         },
       }),
@@ -1245,7 +1245,7 @@ describe('Devices Views', () => {
     expect(names).toContain('A区任务-请求')
     expect(names).toContain('A区任务-取料位X坐标')
     expect(names).toContain('上位机心跳看门狗')
-    expect(names).toContain('X轴当前实际坐标')
+    expect(names).toContain('A区X轴当前实际坐标')
     expect(names).toContain('A区输入-启动按钮')
 
     // 验证中文搜索过滤
