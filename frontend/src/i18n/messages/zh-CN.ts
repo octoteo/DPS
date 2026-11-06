@@ -1,4 +1,4 @@
-﻿export const zhCN = {
+export const zhCN = {
   nav: {
     groupBusiness: '生产与业务',
     groupEngineering: '工程与维护',
@@ -109,7 +109,9 @@
     brand: '多麦智能码垛系统',
     account: '账号',
     password: '密码', // i18n label placeholder
-    rememberMe: '保持登录',
+    rememberMe: '记住密码',
+    showPassword: '显示密码',
+    hidePassword: '隐藏密码',
     login: '安全登录',
     loggingIn: '正在安全登录…',
     promptAccountPassword: '请输入由管理员分配的账号和密码。', // i18n label placeholder

@@ -1,4 +1,4 @@
-﻿export const enUS = {
+export const enUS = {
   nav: {
     groupBusiness: 'Operations & Business',
     groupEngineering: 'Engineering & Maintenance',
@@ -111,7 +111,9 @@
     brand: 'DOMEC Intelligent Palletizing System',
     account: 'Account',
     password: 'Password', // i18n label placeholder
-    rememberMe: 'Remember Me',
+    rememberMe: 'Remember Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     login: 'Secure Login',
     loggingIn: 'Signing In…',
     promptAccountPassword: 'Please enter the account and password assigned by the administrator.', // i18n label placeholder

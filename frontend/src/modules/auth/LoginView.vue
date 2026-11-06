@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -12,6 +12,7 @@ import { useSafeI18n } from '@/i18n'
 import { formatProblemCode, toSupportedLocale } from '@/utils/formatters'
 import { useKioskExit } from '@/app/use-kiosk-exit'
 import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
+import { clearSavedCredentials, loadSavedCredentials, saveCredentials } from './remember-credentials'
 
 const services = useServices()
 const route = useRoute()
@@ -25,10 +26,28 @@ const globalKeyboard = useGlobalVirtualKeyboard()
 const account = ref('')
 const password = ref('')
 const rememberMe = ref(false)
+const showPassword = ref(false)
+const passwordInputRef = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
 const message = ref(
   route.query.logout === 'local-only' ? t('auth.localLogoutTip') : t('auth.promptAccountPassword'),
 )
+
+onMounted(() => {
+  const saved = loadSavedCredentials()
+  if (saved && saved.account) {
+    account.value = saved.account
+    password.value = saved.password
+    rememberMe.value = true
+  }
+})
+
+function togglePasswordVisibility(): void {
+  showPassword.value = !showPassword.value
+  if (globalKeyboard.activeElement.value === passwordInputRef.value) {
+    globalKeyboard.isPassword.value = !showPassword.value
+  }
+}
 
 const canSubmit = computed(() => account.value.trim().length > 0 && password.value.length > 0 && !busy.value)
 const disabledReason = computed(() => {
@@ -47,6 +66,14 @@ async function submit(): Promise<void> {
       password: password.value,
       rememberMe: rememberMe.value,
     })
+
+    // 登录成功：根据当前是否勾选记住密码，持久化或清除凭据
+    if (rememberMe.value) {
+      saveCredentials(account.value.trim(), password.value)
+    } else {
+      clearSavedCredentials()
+    }
+
     message.value = t('auth.syncing')
     await services.coordinator.start()
 
@@ -104,8 +131,57 @@ async function submit(): Promise<void> {
           <input v-model="account" autocomplete="username" :disabled="busy" />
         </label>
         <label>
-          {{ t('auth.password') }}
-          <input v-model="password" type="password" autocomplete="current-password" :disabled="busy" />
+          <span>{{ t('auth.password') }}</span>
+          <div class="password-field">
+            <input
+              ref="passwordInputRef"
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              :disabled="busy"
+              class="password-input"
+            />
+            <button
+              type="button"
+              class="password-toggle-btn"
+              :disabled="busy"
+              :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+              :title="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
+              tabindex="-1"
+              @click="togglePasswordVisibility"
+            >
+              <svg
+                v-if="!showPassword"
+                class="toggle-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
+                />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+              <svg
+                v-else
+                class="toggle-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
         </label>
         <div class="login-options-row">
           <label class="remember">
@@ -249,6 +325,54 @@ input {
 input:focus {
   border-color: var(--dps-primary);
   box-shadow: 0 0 0 2px rgb(37 99 235 / 20%);
+}
+
+.password-field {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+
+.password-input {
+  padding-right: 42px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--dps-muted);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.password-toggle-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.password-toggle-btn:hover:not(:disabled) {
+  color: var(--dps-text-bright);
+  background: var(--dps-surface-muted);
+}
+
+.toggle-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .login-options-row {
