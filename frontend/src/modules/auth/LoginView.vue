@@ -148,6 +148,7 @@ async function submit(): Promise<void> {
               :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               :title="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
               tabindex="-1"
+              @pointerdown.prevent
               @click="togglePasswordVisibility"
             >
               <svg

@@ -11,6 +11,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { validatePasswordChange } from './password-change-validation'
 import { useGlobalVirtualKeyboard } from '@/app/use-global-virtual-keyboard'
+import { updateSavedPasswordIfAccountMatches } from './remember-credentials'
 
 const services = useServices()
 const route = useRoute()
@@ -97,6 +98,9 @@ async function submit(): Promise<void> {
         newPassword: newPassword.value,
       })
       passwordChanged.value = true
+      if (session.user?.userName) {
+        updateSavedPasswordIfAccountMatches(session.user.userName, newPassword.value)
+      }
     }
     await synchronizeAfterChange()
   } catch (cause) {
