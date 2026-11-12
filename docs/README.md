@@ -26,6 +26,14 @@ flowchart LR
 | 排布规则架构 | [码垛排布引擎核心规则与一等公民规范](architecture/pallet-layout-engine-rules.md) |
 | Contract 策略 | [版本与兼容策略](../contracts/versioning-policy.md) |
 
+## 待评审需求
+
+| 能力 | 草案入口 |
+|---|---|
+| OPC UA 订阅可靠性与可视化管理 | [功能需求草案](product/features/opcua-subscription-management.md) |
+
+草案用于需求评审，不覆盖当前有效事实源，也不表示已实施或完成生产验收。
+
 ## 工程入口
 
 | 资料 | 入口 |
