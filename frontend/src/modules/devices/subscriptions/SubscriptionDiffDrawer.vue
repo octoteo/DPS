@@ -1,20 +1,78 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { SubscriptionDetailResponse } from '@/contracts/subscriptions'
+import type { SubscriptionDetailResponse, SubscriptionParameterItem } from '@/contracts/subscriptions'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   subscription: SubscriptionDetailResponse | null
+  parameters?: SubscriptionParameterItem[]
   discarding?: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
-  discard: []
+  discard: [deviceId?: string]
   edit: []
   activate: []
 }>()
+
+function formatParamValue(val: unknown, unit?: string): string {
+  if (val === undefined || val === null) return '-'
+  let formatted = ''
+  if (typeof val === 'string') {
+    formatted = val
+  } else if (typeof val === 'number' || typeof val === 'boolean') {
+    formatted = val.toString()
+  } else if (typeof val === 'object') {
+    formatted = JSON.stringify(val)
+  } else {
+    formatted = '-'
+  }
+  return unit ? `${formatted} ${unit}` : formatted
+}
+
+const timingDiffList = computed(() => {
+  if (!props.parameters || props.parameters.length === 0) {
+    const defaultPub = String(props.subscription?.publishingIntervalMs || 100)
+    return [
+      {
+        name: '发布周期 (Publishing Interval)',
+        active: `${defaultPub} ms`,
+        draft: `${defaultPub} ms`,
+        changed: false,
+        note: '当前配置保持不变',
+      },
+      {
+        name: '硬件采样周期 (Sampling Interval)',
+        active: '50 ms',
+        draft: '50 ms',
+        changed: false,
+        note: '当前基准采样保持不变',
+      },
+    ]
+  }
+
+  return props.parameters
+    .filter((p) => p.name === 'publishingInterval' || p.name === 'samplingInterval')
+    .map((p) => {
+      const activeStr =
+        p.activeValue !== undefined && p.activeValue !== null ? formatParamValue(p.activeValue, p.unit) : '-'
+      const draftStr =
+        p.draftValue !== undefined && p.draftValue !== null
+          ? formatParamValue(p.draftValue, p.unit)
+          : activeStr
+      const isChanged = p.draftValue !== undefined && p.draftValue !== p.activeValue
+      return {
+        name: p.displayName,
+        active: activeStr,
+        draft: draftStr,
+        changed: isChanged,
+        note: isChanged ? '草稿待生效调整' : '无变更',
+      }
+    })
+})
 </script>
 
 <template>
@@ -43,75 +101,42 @@ const emit = defineEmits<{
             <thead>
               <tr>
                 <th>参数名称</th>
-                <th>当前运行配置 (Active)</th>
-                <th>待生效草稿配置 (Draft)</th>
-                <th>差异说明</th>
+                <th>当前运行配置</th>
+                <th>待生效草稿配置</th>
+                <th>说明</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td><strong>发布周期 (Publishing Interval)</strong></td>
+              <tr v-for="item in timingDiffList" :key="item.name">
                 <td>
-                  <span class="active-badge">{{ subscription?.publishingIntervalMs ?? 100 }} ms</span>
+                  <strong>{{ item.name }}</strong>
                 </td>
-                <td><span class="draft-badge">200 ms</span></td>
-                <td><span class="text-changed">周期延长 100ms（降低报文频次）</span></td>
-              </tr>
-              <tr>
-                <td><strong>硬件采样周期 (Sampling Interval)</strong></td>
-                <td><span class="active-badge">50 ms</span></td>
-                <td><span class="draft-badge">100 ms</span></td>
-                <td><span class="text-changed">采样间隔放宽 50ms</span></td>
-              </tr>
-              <tr>
-                <td><strong>队列策略 (Discard Oldest)</strong></td>
-                <td><span>true</span></td>
-                <td><span>true</span></td>
-                <td class="text-muted">无变更（固定只读）</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section class="diff-section">
-          <h4 class="diff-title">2. 监控点位清单差异</h4>
-          <table class="diff-table">
-            <thead>
-              <tr>
-                <th>所属设备</th>
-                <th>点位名称</th>
-                <th>原状态</th>
-                <th>草稿状态</th>
-                <th>变更影响</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>ROBOT-01</code></td>
-                <td><code>Param.A.CycleTime</code></td>
-                <td><StatusTag tone="success" label="已订阅" /></td>
-                <td><StatusTag tone="neutral" label="计划移除" /></td>
-                <td><span class="text-warning">停止该设备对节拍周期的单独采样</span></td>
-              </tr>
-              <tr>
-                <td><code>ROBOT-02</code></td>
-                <td>全部点位 (119项)</td>
-                <td><StatusTag tone="success" label="运行中" /></td>
-                <td><StatusTag tone="success" label="保持不变" /></td>
-                <td class="text-muted">共享点位不受影响</td>
+                <td>
+                  <span class="active-badge">{{ item.active }}</span>
+                </td>
+                <td>
+                  <span :class="item.changed ? 'draft-badge--changed' : 'draft-badge'">
+                    {{ item.draft }}
+                  </span>
+                </td>
+                <td>
+                  <span :class="item.changed ? 'text-changed' : 'text-muted'">
+                    {{ item.note }}
+                  </span>
+                </td>
               </tr>
             </tbody>
           </table>
         </section>
 
         <section class="diff-section">
-          <h4 class="diff-title">3. 关联设备台账基础配置</h4>
-          <p class="diff-desc">以下逻辑设备的连接终结点或设备参数在本次草稿中保持一致：</p>
+          <h4 class="diff-title">2. 关联设备台账草稿状态</h4>
+          <p class="diff-desc">查看该订阅所承载的逻辑设备及其草稿变更情况：</p>
           <ul class="device-summary-list">
             <li v-for="dev in subscription?.associatedDevices" :key="dev.deviceId">
               <strong>{{ dev.deviceName }}</strong> (<code>{{ dev.deviceId }}</code
-              >): 当前运行版本 v{{ dev.activeRevision ?? '未激活' }} ·
-              <span v-if="dev.hasDraft" class="text-highlight">当前存在草稿</span>
+              >): 运行状态【{{ dev.activeRevision !== null ? '已激活' : '未激活' }}】·
+              <span v-if="dev.hasDraft" class="text-highlight">有待生效草稿</span>
               <span v-else class="text-muted">无草稿变更</span>
             </li>
           </ul>
@@ -144,12 +169,12 @@ const emit = defineEmits<{
 
 .drawer-container {
   width: 100%;
-  max-width: 680px;
+  max-width: 600px;
   height: 100%;
-  background: #fff;
+  background: var(--dps-surface, #fff);
+  border-left: 1px solid var(--dps-border, #cbd5e1);
   display: flex;
   flex-direction: column;
-  box-shadow: -4px 0 24px rgb(0 0 0 / 15%);
   animation: slide-in 0.25s ease-out;
 }
 
@@ -164,153 +189,163 @@ const emit = defineEmits<{
 }
 
 .drawer-header {
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--dps-border, #e2e8f0);
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  background: #f8fafc;
 }
 
 .drawer-title-group h3 {
-  margin: 0 0 0.25rem;
+  margin: 0;
   font-size: 1.125rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--dps-text-primary, #0f172a);
 }
 
 .drawer-subtitle {
-  margin: 0;
+  margin: 4px 0 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: var(--dps-text-secondary, #64748b);
 }
 
 .close-btn {
-  background: none;
+  background: transparent;
   border: none;
   font-size: 1.5rem;
-  color: #94a3b8;
-  cursor: pointer;
   line-height: 1;
+  color: var(--dps-text-muted, #94a3b8);
+  cursor: pointer;
+  padding: 0 4px;
 }
 
 .close-btn:hover {
-  color: #0f172a;
+  color: var(--dps-text-primary, #0f172a);
 }
 
 .drawer-body {
-  padding: 1.5rem;
+  padding: 20px;
   overflow-y: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 20px;
 }
 
 .notice-banner {
+  padding: 10px 14px;
+  background: var(--dps-desktop, #f8fafc);
+  border: 1px solid var(--dps-border, #e2e8f0);
+  border-radius: 4px;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
+  gap: 10px;
   font-size: 0.8125rem;
-  color: #1e40af;
+  color: var(--dps-text-secondary, #334155);
 }
 
 .diff-section {
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
+  gap: 10px;
 }
 
 .diff-title {
   margin: 0;
   font-size: 0.9375rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--dps-text-primary, #1e293b);
 }
 
 .diff-desc {
   margin: 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: var(--dps-text-secondary, #64748b);
 }
 
 .diff-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8125rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.diff-table th {
-  background: #f8fafc;
-  color: #475569;
-  font-weight: 600;
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #e2e8f0;
   text-align: left;
 }
 
+.diff-table th,
 .diff-table td {
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #f1f5f9;
-  color: #1e293b;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dps-border, #e2e8f0);
+}
+
+.diff-table th {
+  background: var(--dps-desktop, #f8fafc);
+  color: var(--dps-text-secondary, #475569);
+  font-weight: 600;
 }
 
 .active-badge {
-  background: #f1f5f9;
-  padding: 0.125rem 0.375rem;
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--dps-desktop, #f1f5f9);
+  border: 1px solid var(--dps-border, #cbd5e1);
   border-radius: 4px;
-  color: #475569;
+  font-family: var(--dps-font-mono, monospace);
+  color: var(--dps-text-primary, #334155);
 }
 
 .draft-badge {
-  background: #fef3c7;
-  padding: 0.125rem 0.375rem;
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--dps-desktop, #f8fafc);
+  border: 1px solid var(--dps-border, #e2e8f0);
   border-radius: 4px;
+  font-family: var(--dps-font-mono, monospace);
+  color: var(--dps-text-secondary, #475569);
+}
+
+.draft-badge--changed {
+  display: inline-block;
+  padding: 2px 8px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 4px;
+  font-family: var(--dps-font-mono, monospace);
   color: #92400e;
   font-weight: 600;
 }
 
 .text-changed {
-  color: #d97706;
+  color: #b45309;
   font-weight: 500;
 }
 
-.text-warning {
-  color: #ea580c;
+.text-highlight {
+  color: #d97706;
+  font-weight: 600;
 }
 
-.text-highlight {
-  color: #0284c7;
-  font-weight: 600;
+.text-muted {
+  color: var(--dps-text-muted, #94a3b8);
 }
 
 .device-summary-list {
   margin: 0;
-  padding-left: 1.25rem;
-  font-size: 0.8125rem;
-  color: #334155;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--dps-text-secondary, #334155);
 }
 
 .drawer-footer {
-  padding: 1rem 1.5rem;
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
-  display: flex;
-  justify-content: flex-end;
+  padding: 14px 20px;
+  border-top: 1px solid var(--dps-border, #e2e8f0);
+  background: var(--dps-desktop, #f8fafc);
 }
 
 .footer-actions {
   display: flex;
-  gap: 0.75rem;
+  justify-content: flex-end;
+  gap: 10px;
 }
 </style>

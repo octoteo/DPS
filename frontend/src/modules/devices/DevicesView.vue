@@ -112,7 +112,12 @@ async function handleResync(subscriptionId: string) {
   }
 }
 
-async function handleRebuild(subscriptionId: string) {
+async function handleRebuild(payload: { subscriptionId: string; reason?: string | undefined } | string) {
+  const subId = typeof payload === 'string' ? payload : payload.subscriptionId
+  const opReason =
+    typeof payload === 'string'
+      ? '操作员确认重建底层采集资源'
+      : payload.reason?.trim() || '操作员确认重建底层采集资源'
   try {
     await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
@@ -120,13 +125,13 @@ async function handleRebuild(subscriptionId: string) {
       'Observation.Rebuild',
       {
         commandId,
-        reason: '操作员确认重建底层采集资源',
+        reason: opReason,
         clientTimestamp: new Date().toISOString(),
-        payload: { subscriptionId },
+        payload: { subscriptionId: subId },
       },
       { targetStateEvidence: true },
     )
-    showToast(`订阅 ${subscriptionId} 采集资源重建成功。`)
+    showToast(`订阅 ${subId} 采集资源重建成功。`)
   } catch (err) {
     showToast(`重建失败: ${err instanceof Error ? err.message : String(err)}`)
   }

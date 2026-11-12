@@ -568,7 +568,7 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
 
         <template #cell-observationSummary="{ row }">
           <span :class="{ 'text-muted': row.protocol !== 'OpcUa' }">
-            {{ row.observationSummary || (row.protocol === 'OpcUa' ? '[正常采集] 238/238点' : '不适用') }}
+            {{ row.observationSummary || (row.protocol === 'OpcUa' ? '暂无数据' : '不适用') }}
           </span>
         </template>
 

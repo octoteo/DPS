@@ -21,7 +21,7 @@ const emit = defineEmits<{
   back: []
   'activate-device': [deviceId: string]
   'execute-resync': [subscriptionId: string]
-  'execute-rebuild': [subscriptionId: string]
+  'execute-rebuild': [payload: { subscriptionId: string; reason?: string | undefined }]
   'execute-discard': [deviceId: string]
   'execute-save-draft': [payload: { deviceId: string; publishIntervalMs: number; samplingIntervalMs: number }]
 }>()
@@ -139,9 +139,9 @@ async function handleResync() {
   await loadDetail()
 }
 
-async function handleRebuild() {
+async function handleRebuild(reason?: string) {
   rebuildConfirmOpen.value = false
-  emit('execute-rebuild', props.subscriptionId)
+  emit('execute-rebuild', { subscriptionId: props.subscriptionId, reason })
   await loadDetail()
 }
 
@@ -509,8 +509,9 @@ function handleForwardActivate() {
     <SubscriptionDiffDrawer
       :open="diffDrawerOpen"
       :subscription="detail"
+      :parameters="parameters"
       @close="diffDrawerOpen = false"
-      @discard="confirmDiscardDraft()"
+      @discard="confirmDiscardDraft"
       @edit="handleEditFromDiff"
       @activate="handleForwardActivate"
     />
@@ -543,6 +544,9 @@ function handleForwardActivate() {
       :target="subscriptionId"
       :current-state="detail?.statusText || '运行中'"
       impact="底层原生 Subscription 与全部 MonitoredItems 将被安全拆除并重新创建，点位采样将在数秒内瞬时重置。"
+      :requires-reason="true"
+      :requires-reauthentication="true"
+      default-reason="处理点位采集失鲜或通信通道故障"
       @close="rebuildConfirmOpen = false"
       @confirm="handleRebuild"
     >
@@ -559,12 +563,23 @@ function handleForwardActivate() {
     >
       <div class="confirm-dialog-card card">
         <h3>确认放弃草稿配置？</h3>
-        <p>
-          放弃草稿将丢弃已保存的所有未生效采集参数与点位修改，原子恢复为当前正在运行的已激活版本（v{{
-            detail?.associatedDevices[0]?.activeRevision || 1
-          }}）。
-        </p>
-        <p class="text-danger">此操作不可撤销，确定要放弃草稿吗？</p>
+        <p>放弃草稿将丢弃已保存的所有未生效采集参数与点位修改，原子恢复为当前正在运行的已激活配置。</p>
+        <div
+          v-if="detail && detail.associatedDevices.filter((d) => d.hasDraft).length > 1"
+          class="device-select-row"
+        >
+          <label for="select-discard-dev">选择要放弃草稿的设备：</label>
+          <select id="select-discard-dev" v-model="selectedDiscardDeviceId" class="dps-select">
+            <option
+              v-for="d in detail.associatedDevices.filter((dev) => dev.hasDraft)"
+              :key="d.deviceId"
+              :value="d.deviceId"
+            >
+              {{ d.deviceName }} ({{ d.deviceId }})
+            </option>
+          </select>
+        </div>
+        <p class="text-danger">此操作不可撤销，确定要放弃选定设备的草稿配置吗？</p>
         <div class="confirm-actions">
           <IndustrialButton @click="discardConfirmOpen = false">保留草稿</IndustrialButton>
           <IndustrialButton tone="danger" @click="handleDiscardDraft">确认放弃</IndustrialButton>

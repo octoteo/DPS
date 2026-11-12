@@ -10,7 +10,6 @@ import type {
 } from '@/contracts/subscriptions'
 
 let configuredQueryClient: QueryClient | null = null
-let inFlightOverviewPromise: Promise<SubscriptionPageResponse | null> | null = null
 
 export function setSubscriptionQueryClient(client: QueryClient | null): void {
   configuredQueryClient = client
@@ -68,29 +67,20 @@ export const useSubscriptionStore = defineStore('subscription', {
         return null
       }
 
-      if (inFlightOverviewPromise) {
-        return await inFlightOverviewPromise
-      }
-
       this.loading = true
       this.error = null
 
-      inFlightOverviewPromise = (async () => {
-        try {
-          const res = await qc.subscriptions(params)
-          this.overview = res
-          return res
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err)
-          this.error = `拉取订阅列表失败: ${message}`
-          return null
-        } finally {
-          this.loading = false
-          inFlightOverviewPromise = null
-        }
-      })()
-
-      return await inFlightOverviewPromise
+      try {
+        const res = await qc.subscriptions(params)
+        this.overview = res
+        return res
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        this.error = `拉取订阅列表失败: ${message}`
+        return null
+      } finally {
+        this.loading = false
+      }
     },
 
     async loadDetail(

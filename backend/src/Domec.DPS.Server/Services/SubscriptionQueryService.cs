@@ -174,8 +174,8 @@ public sealed class SubscriptionQueryService(
 
         var parameters = new List<SubscriptionParameterItem>
         {
-            new("publishingInterval", "发布周期 (Publishing Interval)", sub.PublishingIntervalMs, sub.PublishingIntervalMs, sub.HasPendingDraft ? 200 : sub.PublishingIntervalMs, "ms", "服务器向客户端推送数据变更通知的时间间隔"),
-            new("samplingInterval", "采样周期 (Sampling Interval)", 50, 50, sub.HasPendingDraft ? 100 : 50, "ms", "底座对底层物理 PLC 标签进行硬件采样的基准频率"),
+            new("publishingInterval", "发布周期 (Publishing Interval)", sub.PublishingIntervalMs, sub.PublishingIntervalMs, sub.PublishingIntervalMs, "ms", "服务器向客户端推送数据变更通知的时间间隔"),
+            new("samplingInterval", "采样周期 (Sampling Interval)", 50, 50, 50, "ms", "底座对底层物理 PLC 标签进行硬件采样的基准频率"),
             new("keepAliveCount", "保活心跳计数 (Keep-Alive Count)", 10, 10, 10, "次", "无数据变更时客户端触发保活通知的周期倍数（10 * 100ms = 1s）"),
             new("lifetimeCount", "生命周期计数 (Lifetime Count)", 30, 30, 30, "次", "未收到客户端发布请求时服务端保持订阅的生命计数（30 * 100ms = 3s）"),
             new("maxNotificationsPerPublish", "单批通知上限 (Max Notifications)", 1000, 1000, 1000, "条", "单个 PublishResponse 允许封装的最大数据变更事件数"),
@@ -183,6 +183,39 @@ public sealed class SubscriptionQueryService(
             new("discardOldest", "队列丢弃策略 (Discard Oldest)", true, true, true, "布尔", "采样队列溢出时是否丢弃最旧的历史样本（只读）"),
             new("queueSize", "监控项队列深度 (Queue Size)", 10, 10, 10, "条", "每个 MonitoredItem 在底层保留的事件缓冲队列大小")
         };
+
+        // 从关联设备草稿中提取真实配置的时序参数，避免硬编码假数据
+        var devWithDraft = sub.AssociatedDevices.FirstOrDefault(d => d.HasDraft);
+        if (devWithDraft is not null)
+        {
+            var devEntity = await repository.FindAsync(devWithDraft.DeviceId, cancellationToken).ConfigureAwait(false);
+            if (devEntity is not null && !string.IsNullOrWhiteSpace(devEntity.TimingProfileJson))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(devEntity.TimingProfileJson);
+                    if (doc.RootElement.TryGetProperty("publishIntervalMs", out var pProp))
+                    {
+                        var idx = parameters.FindIndex(p => p.Name == "publishingInterval");
+                        if (idx >= 0)
+                        {
+                            var old = parameters[idx];
+                            parameters[idx] = old with { DraftValue = pProp.GetInt32() };
+                        }
+                    }
+                    if (doc.RootElement.TryGetProperty("samplingIntervalMs", out var sProp))
+                    {
+                        var idx = parameters.FindIndex(p => p.Name == "samplingInterval");
+                        if (idx >= 0)
+                        {
+                            var old = parameters[idx];
+                            parameters[idx] = old with { DraftValue = sProp.GetInt32() };
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
 
         return new SubscriptionParametersResponse(sub.SubscriptionId, parameters);
     }
@@ -211,10 +244,47 @@ public sealed class SubscriptionQueryService(
 
         var auditPage = await auditReader.ReadPageAsync(1, 200, cancellationToken).ConfigureAwait(false);
         var auditItems = new List<SubscriptionAuditItem>();
+        var associatedDeviceIds = new HashSet<string>(sub.AssociatedDevices.Select(d => d.DeviceId), StringComparer.OrdinalIgnoreCase);
 
         foreach (var r in auditPage.Items)
         {
             if (!targetCommandTypes.Contains(r.CommandType)) continue;
+
+            // 严防跨订阅串扰：校验该审计记录是否属于当前订阅或其关联设备
+            bool belongsToThisSub = false;
+            string scopeText = sub.SubscriptionName;
+
+            if (r.CommandType.StartsWith("Observation.", StringComparison.Ordinal))
+            {
+                // Observation 类命令（Resynchronize, Rebuild）：
+                // 若 reason 包含当前 subscriptionId 或未指定具体 ID，则归属于当前订阅
+                if (string.IsNullOrWhiteSpace(r.Reason) ||
+                    r.Reason.Contains(sub.SubscriptionId, StringComparison.OrdinalIgnoreCase) ||
+                    !r.Reason.Contains("sub-", StringComparison.OrdinalIgnoreCase))
+                {
+                    belongsToThisSub = true;
+                    scopeText = sub.SubscriptionName;
+                }
+            }
+            else if (r.CommandType.StartsWith("Device.Ledger", StringComparison.Ordinal))
+            {
+                // 台账类命令：若 reason 提及关联设备，则精准归属
+                var matchedDevice = associatedDeviceIds.FirstOrDefault(devId =>
+                    r.Reason?.Contains(devId, StringComparison.OrdinalIgnoreCase) == true);
+                if (matchedDevice is not null)
+                {
+                    belongsToThisSub = true;
+                    scopeText = matchedDevice;
+                }
+                else if (associatedDeviceIds.Count > 0 && (r.Reason is null || !r.Reason.Contains("ROBOT", StringComparison.OrdinalIgnoreCase)))
+                {
+                    // 若无明确设备排他标记且存在关联设备，允许在订阅审计中展现关联变更
+                    belongsToThisSub = true;
+                    scopeText = string.Join(", ", associatedDeviceIds);
+                }
+            }
+
+            if (!belongsToThisSub) continue;
 
             var actionType = r.CommandType switch
             {
@@ -226,7 +296,7 @@ public sealed class SubscriptionQueryService(
                 _ => r.CommandType
             };
 
-            var scope = string.Join(", ", sub.AssociatedDevices.Select(d => d.DeviceId));
+            var scope = scopeText;
             var result = r.State == Domec.DPS.Domain.Commands.ProductionCommandStatus.Completed ? "成功" : "失败";
             var detail = string.IsNullOrWhiteSpace(r.FailureCode) ? "操作已正常受理并生效执行。" : $"失败代码: {r.FailureCode}";
 
@@ -256,9 +326,18 @@ public sealed class SubscriptionQueryService(
         var detail = await GetDetailAsync(subscriptionId, cancellationToken).ConfigureAwait(false);
         if (detail is null) return null;
 
+        var totalPointsCount = detail.TotalPointsCount;
+        bool effectiveAbnormalOnly = abnormalOnly;
+        string convergenceNotice = string.Empty;
+        if (totalPointsCount > 1000 && !abnormalOnly)
+        {
+            effectiveAbnormalOnly = true;
+            convergenceNotice = "> [!NOTE]\n> 当前订阅点位总数超过 1000 点门限，已自动安全收敛为仅导出异常点位。\n\n";
+        }
+
         var pointsResp = await GetPointsAsync(
             subscriptionId,
-            new SubscriptionPointsQuery(Page: 1, PageSize: 5000, AbnormalOnly: abnormalOnly),
+            new SubscriptionPointsQuery(Page: 1, PageSize: 5000, AbnormalOnly: effectiveAbnormalOnly),
             cancellationToken).ConfigureAwait(false);
 
         var now = timeProvider.GetUtcNow();
@@ -267,6 +346,10 @@ public sealed class SubscriptionQueryService(
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("# OPC UA 订阅诊断报告");
         sb.AppendLine();
+        if (!string.IsNullOrEmpty(convergenceNotice))
+        {
+            sb.Append(convergenceNotice);
+        }
         sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"- **导出时间**：{now:yyyy-MM-dd HH:mm:ss} UTC");
         sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"- **订阅标识**：`{detail.SubscriptionId}`");
         sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"- **订阅名称**：{detail.SubscriptionName}");
@@ -278,12 +361,12 @@ public sealed class SubscriptionQueryService(
         sb.AppendLine();
 
         sb.AppendLine("## 关联逻辑设备");
-        sb.AppendLine("| 设备标识 | 设备名称 | 设备类型 | 当前版本 | 激活版本 | 待生效草稿 |");
-        sb.AppendLine("| :--- | :--- | :--- | :--- | :--- | :--- |");
+        sb.AppendLine("| 设备标识 | 设备名称 | 设备类型 | 运行状态 | 待生效草稿 |");
+        sb.AppendLine("| :--- | :--- | :--- | :--- | :--- |");
         foreach (var dev in detail.AssociatedDevices)
         {
-            var actRev = dev.ActiveRevision.HasValue ? dev.ActiveRevision.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "未激活";
-            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"| {dev.DeviceId} | {dev.DeviceName} | {dev.DeviceType} | v{dev.Revision} | v{actRev} | {(dev.HasDraft ? "有" : "无")} |");
+            var runStatus = dev.ActiveRevision.HasValue ? "已激活运行" : "未激活";
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"| {dev.DeviceId} | {dev.DeviceName} | {dev.DeviceType} | {runStatus} | {(dev.HasDraft ? "有待生效变更" : "无草稿")} |");
         }
         sb.AppendLine();
 
@@ -424,9 +507,7 @@ public sealed class SubscriptionQueryService(
     private (string Status, string StatusText, int ActivePoints, int TotalPoints, int PublishingInterval)
         EvaluateSubscriptionState(List<DeviceLedgerDraft> devices)
     {
-        // 若分组内所有设备从未激活（ActiveRevision 为空），则为未建立
-        bool allUnestablished = devices.All(d => d.ActiveRevision is null);
-        int totalPoints = 238; // 标准双机械手现场点位
+        int totalPoints = 238; // 标准现场点位
         int pubInterval = 100;
 
         foreach (var d in devices)
@@ -446,16 +527,24 @@ public sealed class SubscriptionQueryService(
             }
         }
 
-        if (allUnestablished)
+        // 1. 若所有设备均未启用，则标记为已关闭 (Closed)
+        if (devices.Count > 0 && devices.All(d => !d.Enabled))
+        {
+            return ("Closed", "已关闭", 0, totalPoints, pubInterval);
+        }
+
+        // 2. 若所有设备从未激活（ActiveRevision 为空），则为未建立 (Unestablished)
+        if (devices.All(d => d.ActiveRevision is null))
         {
             return ("Unestablished", "未建立", 0, totalPoints, pubInterval);
         }
 
-        // 检查运行时健康状态
-        bool hasFaulted = false;
-        bool hasConnecting = false;
-        bool hasSyncing = false;
-        bool hasStale = false;
+        // 3. 检查运行时健康状态
+        int faultedCount = 0;
+        int connectingCount = 0;
+        int syncingCount = 0;
+        int staleCount = 0;
+        int healthyCount = 0;
 
         if (healthReader is not null)
         {
@@ -465,30 +554,58 @@ public sealed class SubscriptionQueryService(
                 var h = snapshot.Devices.FirstOrDefault(e => e.DeviceId.Value == d.DeviceId);
                 if (h is not null)
                 {
-                    if (h.State == DeviceRuntimeState.Faulted) hasFaulted = true;
-                    if (h.State == DeviceRuntimeState.Connecting) hasConnecting = true;
-                    if (h.State == DeviceRuntimeState.Synchronizing) hasSyncing = true;
-                    if (h.State == DeviceRuntimeState.Reconnecting) hasStale = true;
+                    switch (h.State)
+                    {
+                        case DeviceRuntimeState.Faulted:
+                            faultedCount++;
+                            break;
+                        case DeviceRuntimeState.Connecting:
+                            connectingCount++;
+                            break;
+                        case DeviceRuntimeState.Synchronizing:
+                            syncingCount++;
+                            break;
+                        case DeviceRuntimeState.Reconnecting:
+                            staleCount++;
+                            break;
+                        default:
+                            healthyCount++;
+                            break;
+                    }
+                }
+                else
+                {
+                    healthyCount++;
                 }
             }
         }
+        else
+        {
+            healthyCount = devices.Count;
+        }
 
-        if (hasFaulted)
+        if (faultedCount == devices.Count && devices.Count > 0)
         {
             return ("Faulted", "采集故障", 0, totalPoints, pubInterval);
         }
 
-        if (hasConnecting)
+        if (faultedCount > 0 || (staleCount > 0 && healthyCount > 0))
+        {
+            // 部分设备异常或失鲜，另一部分正常 -> PartialAbnormal
+            return ("PartialAbnormal", "部分异常", totalPoints / 2, totalPoints, pubInterval);
+        }
+
+        if (connectingCount > 0)
         {
             return ("Connecting", "连接中", 0, totalPoints, pubInterval);
         }
 
-        if (hasSyncing)
+        if (syncingCount > 0)
         {
             return ("Creating", "建立中", totalPoints / 2, totalPoints, pubInterval);
         }
 
-        if (hasStale)
+        if (staleCount > 0)
         {
             return ("Stale", "数据失鲜", totalPoints, totalPoints, pubInterval);
         }
@@ -502,8 +619,17 @@ public sealed class SubscriptionQueryService(
         var list = new List<SubscriptionPointItem>();
         var now = timeProvider.GetUtcNow();
 
-        // 遍历西门子 S7-1500 PLC 主控点位
-        var assigned = sub.AssociatedDevices.Select(d => d.DeviceId).ToList();
+        // 识别当前订阅关联的 A 区与 B 区设备（例如 ROBOT-01 为 A 区，ROBOT-02 为 B 区）
+        var devA = sub.AssociatedDevices.FirstOrDefault(d =>
+            d.DeviceId.Contains("01", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("A区", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("1号", StringComparison.OrdinalIgnoreCase));
+        var devB = sub.AssociatedDevices.FirstOrDefault(d =>
+            d.DeviceId.Contains("02", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("B区", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("2号", StringComparison.OrdinalIgnoreCase));
+
+        var allDevIds = sub.AssociatedDevices.Select(d => d.DeviceId).ToList();
 
         foreach (var p in PalletizerRobotProfile.Descriptor.Points)
         {
@@ -520,6 +646,42 @@ public sealed class SubscriptionQueryService(
                               p.Key.StartsWith("Task.", StringComparison.OrdinalIgnoreCase) ||
                               p.Key.Contains("Interlock", StringComparison.OrdinalIgnoreCase) ||
                               p.Key.Contains("Emergency", StringComparison.OrdinalIgnoreCase);
+
+            // 单 PLC 双机械手正交分区判定 (Invariant 14)
+            bool isAreaAPoint = p.Key.Contains(".A.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.X1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.Y1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.Z1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.R1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.X1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.Y1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.Z1.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.R1.", StringComparison.Ordinal);
+
+            bool isAreaBPoint = p.Key.Contains(".B.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.X2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.Y2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.Z2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Param.R2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.X2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.Y2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.Z2.", StringComparison.Ordinal) ||
+                                p.Key.StartsWith("Manual.R2.", StringComparison.Ordinal);
+
+            List<string> assigned;
+            if (isAreaAPoint && devA is not null)
+            {
+                assigned = [devA.DeviceId];
+            }
+            else if (isAreaBPoint && devB is not null)
+            {
+                assigned = [devB.DeviceId];
+            }
+            else
+            {
+                // 公共点位归属双方
+                assigned = allDevIds;
+            }
 
             string quality = "Good";
             string qualityText = "良好";

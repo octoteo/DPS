@@ -313,13 +313,33 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
                 throw new DomainRuleException("DeviceNotFound", $"Device '{deviceId}' does not exist in ledger.");
             }
 
+            var now = DateTimeOffset.UtcNow.ToString("O");
+
             if (!entity.ActiveRevision.HasValue)
             {
-                throw new DomainRuleException("NoActiveRevisionToRestore",
-                    $"设备 '{deviceId}' 尚无已激活的运行配置，无法执行放弃草稿。");
+                // 未激活设备放弃草稿：重置草稿变更为初始状态，清理临时资产
+                entity.TimingProfile = string.Empty;
+                entity.StagedRevision = null;
+                entity.StagedSha256 = null;
+                entity.StagedActivationId = null;
+                entity.ActivationPhase = "None";
+                entity.UpdatedAtUtc = now;
+                database.Updateable(entity).ExecuteCommand();
+
+                var tempKeys = new[]
+                {
+                    $"{deviceId}/profile",
+                    $"{deviceId}/connection",
+                    $"{deviceId}/binding",
+                    $"{deviceId}/timing"
+                };
+                database.Deleteable<DeviceConfigAssetEntity>()
+                    .Where(a => tempKeys.Contains(a.AssetKey) && a.Version > 0)
+                    .ExecuteCommand();
+
+                return;
             }
 
-            var now = DateTimeOffset.UtcNow.ToString("O");
             var activeRev = entity.ActiveRevision.Value;
 
             var assets = database.Queryable<DeviceConfigAssetEntity>()
@@ -382,10 +402,7 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
                 entity.BindingProfile = bindingAsset.ContentJson;
             }
 
-            if (timingAsset is not null)
-            {
-                entity.TimingProfile = timingAsset.ContentJson;
-            }
+            entity.TimingProfile = timingAsset?.ContentJson ?? string.Empty;
 
             entity.Revision = activeRev;
             entity.StagedRevision = null;

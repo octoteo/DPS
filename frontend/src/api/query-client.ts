@@ -519,7 +519,7 @@ export class QueryClient implements QueryPort {
   }
 
   async subscriptionDetail(subscriptionId: string): Promise<SubscriptionDetailResponse> {
-    assertQueryActive('DeviceDiagnostics')
+    assertQueryActive('DeviceLedgerList')
     return await this.http.request(
       `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
       SubscriptionDetailResponseSchema,
@@ -537,7 +537,7 @@ export class QueryClient implements QueryPort {
       deviceId?: string
     } = {},
   ): Promise<SubscriptionPointsPageResponse> {
-    assertQueryActive('DeviceTelemetry')
+    assertQueryActive('DeviceLedgerList')
     const params = new URLSearchParams()
     if (request.page) params.set('page', String(request.page))
     if (request.pageSize) params.set('pageSize', String(request.pageSize))
@@ -552,7 +552,7 @@ export class QueryClient implements QueryPort {
   }
 
   async subscriptionParameters(subscriptionId: string): Promise<SubscriptionParametersResponse> {
-    assertQueryActive('DeviceDiagnostics')
+    assertQueryActive('DeviceLedgerList')
     return await this.http.request(
       `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/parameters`,
       SubscriptionParametersResponseSchema,
@@ -564,7 +564,7 @@ export class QueryClient implements QueryPort {
     page = 1,
     pageSize = 50,
   ): Promise<SubscriptionAuditsPageResponse> {
-    assertQueryActive('DeviceDiagnostics')
+    assertQueryActive('DeviceLedgerList')
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
     return await this.http.request(
       `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/audits?${params.toString()}`,
@@ -576,7 +576,7 @@ export class QueryClient implements QueryPort {
     subscriptionId: string,
     abnormalOnly = false,
   ): Promise<SubscriptionDiagnosticsExportResponse> {
-    assertQueryActive('DeviceDiagnostics')
+    assertQueryActive('DeviceLedgerList')
     const params = new URLSearchParams({ abnormalOnly: String(abnormalOnly) })
     return await this.http.request(
       `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/diagnostics/export?${params.toString()}`,

@@ -359,7 +359,22 @@ internal static class DeviceEndpoints
             return "[已关闭] 设备已停用";
         }
 
-        return "[正常采集] 238/238点";
+        int pointsCount = 238;
+        if (!string.IsNullOrWhiteSpace(draft.BindingProfileJson))
+        {
+            try
+            {
+                using var bDoc = System.Text.Json.JsonDocument.Parse(draft.BindingProfileJson);
+                if (bDoc.RootElement.TryGetProperty("points", out var pts) && pts.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    int c = pts.EnumerateObject().Count();
+                    if (c > 0) pointsCount = c;
+                }
+            }
+            catch { }
+        }
+
+        return FormattableString.Invariant($"[正常采集] {pointsCount}/{pointsCount}点");
     }
 
     private static string GeneratePalletizerRobotBindingJson()

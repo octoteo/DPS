@@ -28,6 +28,10 @@ internal sealed class ObservationResynchronizeCommandExecutor : ISingleWriterCom
 
             return ValueTask.FromResult(CommandExecutionResult.Completed());
         }
+        catch (JsonException exception)
+        {
+            return ValueTask.FromResult(CommandExecutionResult.Failed("MalformedObservationPayload", exception.Message));
+        }
         catch (DomainRuleException exception)
         {
             return ValueTask.FromResult(CommandExecutionResult.Failed(exception.Code, exception.Message));
@@ -57,6 +61,10 @@ internal sealed class ObservationRebuildCommandExecutor : ISingleWriterCommandEx
             }
 
             return ValueTask.FromResult(CommandExecutionResult.Completed());
+        }
+        catch (JsonException exception)
+        {
+            return ValueTask.FromResult(CommandExecutionResult.Failed("MalformedObservationPayload", exception.Message));
         }
         catch (DomainRuleException exception)
         {

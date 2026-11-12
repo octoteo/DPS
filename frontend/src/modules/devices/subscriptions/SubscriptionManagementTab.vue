@@ -72,9 +72,9 @@ function clearDeviceFilter() {
   handleSearch()
 }
 
-function openConfig(sub: SubscriptionItem) {
-  // 组装一个临时的 SubscriptionDetailResponse 供弹窗使用
-  selectedSubscription.value = {
+async function openConfig(sub: SubscriptionItem) {
+  const detail = await store.loadDetail(sub.subscriptionId)
+  selectedSubscription.value = detail || {
     ...sub,
     keepAliveCount: 10,
     lifetimeCount: 30,
