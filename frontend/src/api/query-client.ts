@@ -48,6 +48,14 @@ import type {
   DevicePointsResponse,
 } from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
+import type {
+  SubscriptionPageResponse,
+  SubscriptionDetailResponse,
+  SubscriptionPointsPageResponse,
+  SubscriptionParametersResponse,
+  SubscriptionAuditsPageResponse,
+  SubscriptionDiagnosticsExportResponse,
+} from '@/contracts/subscriptions'
 import {
   AlarmHistoryResponseSchema,
   BootstrapResponseSchema,
@@ -64,6 +72,12 @@ import {
   DeviceTelemetryResponseSchema,
   DeviceConnectionProbeResponseSchema,
   DevicePointsResponseSchema,
+  SubscriptionPageResponseSchema,
+  SubscriptionDetailResponseSchema,
+  SubscriptionPointsPageResponseSchema,
+  SubscriptionParametersResponseSchema,
+  SubscriptionAuditsPageResponseSchema,
+  SubscriptionDiagnosticsExportResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -486,6 +500,88 @@ export class QueryClient implements QueryPort {
   async calibrationOverview(): Promise<CalibrationSnapshotResponse> {
     assertQueryActive('CalibrationOverview')
     return await this.http.request('/api/v1/calibration', CalibrationSnapshotResponseSchema)
+  }
+
+  async subscriptions(
+    request: { page?: number; pageSize?: number; keyword?: string; status?: string; deviceId?: string } = {},
+  ): Promise<SubscriptionPageResponse> {
+    assertQueryActive('DeviceLedgerList')
+    const params = new URLSearchParams()
+    if (request.page) params.set('page', String(request.page))
+    if (request.pageSize) params.set('pageSize', String(request.pageSize))
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    if (request.status?.trim()) params.set('status', request.status.trim())
+    if (request.deviceId?.trim()) params.set('deviceId', request.deviceId.trim())
+    return await this.http.request(
+      `/api/v1/subscriptions?${params.toString()}`,
+      SubscriptionPageResponseSchema,
+    )
+  }
+
+  async subscriptionDetail(subscriptionId: string): Promise<SubscriptionDetailResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(
+      `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      SubscriptionDetailResponseSchema,
+    )
+  }
+
+  async subscriptionPoints(
+    subscriptionId: string,
+    request: {
+      page?: number
+      pageSize?: number
+      keyword?: string
+      quality?: string
+      abnormalOnly?: boolean
+      deviceId?: string
+    } = {},
+  ): Promise<SubscriptionPointsPageResponse> {
+    assertQueryActive('DeviceTelemetry')
+    const params = new URLSearchParams()
+    if (request.page) params.set('page', String(request.page))
+    if (request.pageSize) params.set('pageSize', String(request.pageSize))
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    if (request.quality?.trim()) params.set('quality', request.quality.trim())
+    if (request.abnormalOnly !== undefined) params.set('abnormalOnly', String(request.abnormalOnly))
+    if (request.deviceId?.trim()) params.set('deviceId', request.deviceId.trim())
+    return await this.http.request(
+      `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/points?${params.toString()}`,
+      SubscriptionPointsPageResponseSchema,
+    )
+  }
+
+  async subscriptionParameters(subscriptionId: string): Promise<SubscriptionParametersResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(
+      `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/parameters`,
+      SubscriptionParametersResponseSchema,
+    )
+  }
+
+  async subscriptionAudits(
+    subscriptionId: string,
+    page = 1,
+    pageSize = 50,
+  ): Promise<SubscriptionAuditsPageResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+    return await this.http.request(
+      `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/audits?${params.toString()}`,
+      SubscriptionAuditsPageResponseSchema,
+    )
+  }
+
+  async exportSubscriptionDiagnostics(
+    subscriptionId: string,
+    abnormalOnly = false,
+  ): Promise<SubscriptionDiagnosticsExportResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    const params = new URLSearchParams({ abnormalOnly: String(abnormalOnly) })
+    return await this.http.request(
+      `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/diagnostics/export?${params.toString()}`,
+      SubscriptionDiagnosticsExportResponseSchema,
+    )
   }
 }
 

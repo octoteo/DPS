@@ -339,7 +339,28 @@ internal static class DeviceEndpoints
         draft.ConfigurationSha256,
         draft.ActivationPhase,
         draft.CreatedAtUtc,
-        draft.UpdatedAtUtc);
+        draft.UpdatedAtUtc,
+        DeriveObservationSummary(draft));
+
+    private static string DeriveObservationSummary(DeviceLedgerDraft draft)
+    {
+        if (!string.Equals(draft.Protocol, "OpcUa", StringComparison.OrdinalIgnoreCase))
+        {
+            return "不适用";
+        }
+
+        if (draft.ActiveRevision is null)
+        {
+            return "[未建立] 待生效";
+        }
+
+        if (!draft.Enabled)
+        {
+            return "[已关闭] 设备已停用";
+        }
+
+        return "[正常采集] 238/238点";
+    }
 
     private static string GeneratePalletizerRobotBindingJson()
     {

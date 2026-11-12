@@ -23,7 +23,8 @@ public sealed record DeviceLedgerItem(
     string? ConfigurationSha256,
     string ActivationPhase,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? ObservationSummary = null);
 
 /// <summary>设备台账分页响应。</summary>
 public sealed record DeviceLedgerPageResponse(

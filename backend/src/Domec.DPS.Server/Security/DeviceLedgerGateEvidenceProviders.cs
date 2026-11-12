@@ -256,3 +256,71 @@ internal sealed class DeviceLedgerActivateGateEvidenceProvider(
             "Fix the device binding configuration, reload the ledger projection, " +
             "then resubmit with the current revision and a new CommandId.");
 }
+
+/// <summary>
+/// Device.LedgerDraftDiscard 目标证据：payload 合法、设备存在。
+/// </summary>
+internal sealed class DeviceLedgerDraftDiscardGateEvidenceProvider(
+    IDeviceLedgerRepository repository) : ICommandTargetGateEvidenceProvider
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.DeviceLedgerDraftDiscard;
+
+    public async ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request,
+        CancellationToken cancellationToken)
+    {
+        DeviceLedgerDraftDiscardIntent? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<DeviceLedgerDraftDiscardIntent>(request.PayloadJson, JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            return new CommandTargetGateEvidence(true, false, "InvalidDeviceLedgerPayload", exception.Message, "Check payload format.");
+        }
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.DeviceId))
+            return new CommandTargetGateEvidence(true, false, "DeviceIdRequired", "deviceId must not be empty.", "Provide deviceId.");
+
+        var existing = await repository.FindAsync(payload.DeviceId, cancellationToken).ConfigureAwait(false);
+        if (existing is null)
+            return new CommandTargetGateEvidence(true, false, "DeviceNotFound", $"Device '{payload.DeviceId}' does not exist in ledger.", "Reload ledger.");
+
+        return CommandTargetGateEvidence.NotRequired;
+    }
+}
+
+/// <summary>
+/// Observation.Rebuild 目标证据：payload 合法、subscriptionId 非空。
+/// </summary>
+internal sealed class ObservationRebuildGateEvidenceProvider : ICommandTargetGateEvidenceProvider
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.ObservationRebuild;
+
+    public ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request,
+        CancellationToken cancellationToken)
+    {
+        ObservationCommandIntent? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<ObservationCommandIntent>(request.PayloadJson, JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            return ValueTask.FromResult(new CommandTargetGateEvidence(true, false, "InvalidObservationPayload", exception.Message, "Check payload format."));
+        }
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.SubscriptionId))
+            return ValueTask.FromResult(new CommandTargetGateEvidence(true, false, "SubscriptionIdRequired", "subscriptionId must not be empty.", "Provide subscriptionId."));
+
+        return ValueTask.FromResult(CommandTargetGateEvidence.NotRequired);
+    }
+}
+
+internal sealed record DeviceLedgerDraftDiscardIntent(string DeviceId);
+internal sealed record ObservationCommandIntent(string SubscriptionId, string? Reason = null);

@@ -8,7 +8,7 @@ test('登录后完成 Bootstrap 和 Snapshot 并进入生产总览', async ({ pa
   await expect(page).toHaveURL(/\/login$/)
 
   await page.getByLabel('账号').fill('e2e-operator')
-  await page.getByLabel('密码').fill('E2e-Only-Passw0rd!')
+  await page.locator('input.password-input').fill('E2e-Only-Passw0rd!')
   await page.getByRole('button', { name: '安全登录' }).click()
 
   await expect(page).toHaveURL(/\/overview$/)

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Devices;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Communication.Modbus;
 using Domec.DPS.Communication.OpcUa;
@@ -23,6 +24,7 @@ using Domec.DPS.Server.Simulation;
 using Domec.DPS.Server.Middleware;
 using Domec.DPS.Server.OpenApi;
 using Domec.DPS.Server.Realtime;
+using Domec.DPS.Server.Services;
 using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -151,6 +153,8 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilitySaveDra
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, CapabilityActivateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerSaveGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerActivateGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceLedgerDraftDiscardGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, ObservationRebuildGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeSaveDraftGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeCreateRevisionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipePublishGateEvidenceProvider>();
@@ -181,6 +185,7 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceParkGateEvi
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceSetSuctionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceManualPositionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceCalibrateGateEvidenceProvider>();
+builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
 
 builder.Services.AddOptions<ReleaseOptions>()
     .Bind(builder.Configuration.GetSection(ReleaseOptions.SectionName))
@@ -307,6 +312,7 @@ app.MapMaterialEndpoints();
 app.MapPalletEndpoints();
 app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();
+app.MapSubscriptionEndpoints();
 app.MapRecipeEndpoints();
 app.MapProductionEndpoints();
 app.MapTraceSystemEndpoints();
