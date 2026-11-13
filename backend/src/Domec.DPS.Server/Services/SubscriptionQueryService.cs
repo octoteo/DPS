@@ -6,8 +6,11 @@ using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Runtime.Health;
 using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Communication.Runtime.Runtime;
+using Domec.DPS.Communication.Runtime.State;
 using Domec.DPS.Contracts.Devices;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Domain.Devices;
+using CommRuntimeState = Domec.DPS.Communication.Runtime.Runtime.DeviceRuntimeState;
 
 namespace Domec.DPS.Server.Services;
 
@@ -23,7 +26,8 @@ public sealed class SubscriptionQueryService(
     IDeviceLedgerRepository repository,
     TimeProvider timeProvider,
     ICommandAuditReader? auditReader = null,
-    IDeviceRuntimeHealthReader? healthReader = null) : ISubscriptionQueryService
+    IDeviceRuntimeHealthReader? healthReader = null,
+    DeviceStateStore? stateStore = null) : ISubscriptionQueryService
 {
     private static readonly Regex SafeIdRegex = new(@"[^a-z0-9]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -507,7 +511,10 @@ public sealed class SubscriptionQueryService(
     private (string Status, string StatusText, int ActivePoints, int TotalPoints, int PublishingInterval)
         EvaluateSubscriptionState(List<DeviceLedgerDraft> devices)
     {
-        int totalPoints = 238; // 标准现场点位
+        bool hasConveyor = devices.Any(d => string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
+                                            d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase) ||
+                                            d.Name.Contains("输送线", StringComparison.OrdinalIgnoreCase));
+        int totalPoints = hasConveyor ? ConveyorProfile.Descriptor.Points.Count : PalletizerRobotProfile.Descriptor.Points.Count;
         int pubInterval = 100;
 
         foreach (var d in devices)
@@ -556,16 +563,16 @@ public sealed class SubscriptionQueryService(
                 {
                     switch (h.State)
                     {
-                        case DeviceRuntimeState.Faulted:
+                        case CommRuntimeState.Faulted:
                             faultedCount++;
                             break;
-                        case DeviceRuntimeState.Connecting:
+                        case CommRuntimeState.Connecting:
                             connectingCount++;
                             break;
-                        case DeviceRuntimeState.Synchronizing:
+                        case CommRuntimeState.Synchronizing:
                             syncingCount++;
                             break;
-                        case DeviceRuntimeState.Reconnecting:
+                        case CommRuntimeState.Reconnecting:
                             staleCount++;
                             break;
                         default:
@@ -619,15 +626,121 @@ public sealed class SubscriptionQueryService(
         var list = new List<SubscriptionPointItem>();
         var now = timeProvider.GetUtcNow();
 
-        // 识别当前订阅关联的 A 区与 B 区设备（例如 ROBOT-01 为 A 区，ROBOT-02 为 B 区）
+        bool isConveyor = sub.AssociatedDevices.Any(d =>
+            string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("输送线", StringComparison.OrdinalIgnoreCase));
+
+        if (isConveyor)
+        {
+            var conveyorDev = sub.AssociatedDevices.FirstOrDefault(d =>
+                string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
+                d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase))
+                ?? (sub.AssociatedDevices.Count > 0 ? sub.AssociatedDevices[0] : null);
+            var devId = conveyorDev?.DeviceId ?? "CONVEYOR-01";
+            var assigned = new List<string> { devId };
+
+            foreach (var p in ConveyorProfile.Descriptor.Points)
+            {
+                ConveyorProfile.DefaultOpcUaNodeIds.TryGetValue(p.Key, out var nodeId);
+                nodeId ??= $"ns=2;s={p.Key}";
+
+                var dataType = p.Type == typeof(bool) ? "Boolean" :
+                               p.Type == typeof(short) ? "Int16" :
+                               p.Type == typeof(int) ? "Int32" :
+                               p.Type == typeof(float) ? "Single" :
+                               p.Type == typeof(double) ? "Double" : "String";
+
+                bool isRequired = p.Key.StartsWith("Watchdog.", StringComparison.OrdinalIgnoreCase) ||
+                                  p.Key.Contains("Request", StringComparison.OrdinalIgnoreCase) ||
+                                  p.Key.Contains("Barcode", StringComparison.OrdinalIgnoreCase) ||
+                                  p.Key.Contains("Weight", StringComparison.OrdinalIgnoreCase);
+
+                string quality = "Good";
+                string qualityText = "良好";
+                object? val = null;
+                bool isAbnormal = false;
+                string? failReason = null;
+                var lastUpdated = now;
+
+                if (stateStore is not null)
+                {
+                    var entry = stateStore.GetEntry(new DeviceId(devId), p.Key);
+                    if (entry is not null)
+                    {
+                        val = entry.Value;
+                        quality = entry.Quality.ToString();
+                        qualityText = entry.Quality == DeviceQuality.Good ? "良好" : "异常";
+                        isAbnormal = entry.Quality != DeviceQuality.Good || entry.Freshness == DeviceFreshness.Stale;
+                        if (entry.Freshness == DeviceFreshness.Stale)
+                        {
+                            failReason = "数据失鲜";
+                        }
+                        else if (entry.Quality != DeviceQuality.Good)
+                        {
+                            failReason = $"底座采集质量异常 ({entry.Quality})";
+                        }
+                        lastUpdated = entry.ReceivedAt;
+                    }
+                }
+
+                if (val is null)
+                {
+                    if (sub.Status == "Unestablished")
+                    {
+                        quality = "Unknown";
+                        qualityText = "未取得";
+                        isAbnormal = true;
+                        failReason = "设备配置待生效，订阅尚未建立";
+                    }
+                    else if (sub.Status == "Faulted")
+                    {
+                        quality = "Bad";
+                        qualityText = "异常";
+                        isAbnormal = true;
+                        failReason = "底层通信中断，无法从 OPC UA 节点取得有效值";
+                    }
+                    else if (sub.Status == "Stale")
+                    {
+                        quality = "Good";
+                        qualityText = "良好";
+                        isAbnormal = true;
+                        failReason = "看门狗心跳超出阈值，采样数据可能失鲜";
+                    }
+                    else
+                    {
+                        val = p.Type == typeof(bool) ? false : (p.Type == typeof(string) ? string.Empty : 0);
+                    }
+                }
+
+                list.Add(new SubscriptionPointItem(
+                    PointId: p.Key,
+                    PointName: p.Key,
+                    NodeId: nodeId,
+                    DataType: dataType,
+                    Quality: quality,
+                    QualityText: qualityText,
+                    Value: val,
+                    SamplingIntervalMs: 50,
+                    AssignedDevices: assigned,
+                    IsRequired: isRequired,
+                    IsAbnormal: isAbnormal,
+                    FailureReason: failReason,
+                    LastUpdatedUtc: lastUpdated));
+            }
+
+            return list;
+        }
+
+        // 识别当前订阅关联的 A 区与 B 区码垛机器人（例如 ROBOT-01 为 A 区，ROBOT-02 为 B 区）
         var devA = sub.AssociatedDevices.FirstOrDefault(d =>
-            d.DeviceId.Contains("01", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("A区", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("1号", StringComparison.OrdinalIgnoreCase));
+            string.Equals(d.DeviceId, "ROBOT-01", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("1号", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("A区", StringComparison.OrdinalIgnoreCase));
         var devB = sub.AssociatedDevices.FirstOrDefault(d =>
-            d.DeviceId.Contains("02", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("B区", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("2号", StringComparison.OrdinalIgnoreCase));
+            string.Equals(d.DeviceId, "ROBOT-02", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("2号", StringComparison.OrdinalIgnoreCase) ||
+            d.DeviceName.Contains("B区", StringComparison.OrdinalIgnoreCase));
 
         var allDevIds = sub.AssociatedDevices.Select(d => d.DeviceId).ToList();
 
@@ -685,32 +798,66 @@ public sealed class SubscriptionQueryService(
 
             string quality = "Good";
             string qualityText = "良好";
-            object? val = p.Type == typeof(bool) ? false : 0;
+            object? val = null;
             bool isAbnormal = false;
             string? failReason = null;
+            var lastUpdated = now;
 
-            if (sub.Status == "Unestablished")
+            if (stateStore is not null && assigned.Count > 0)
             {
-                quality = "Unknown";
-                qualityText = "未取得";
-                val = null;
-                isAbnormal = true;
-                failReason = "设备配置待生效，订阅尚未建立";
+                // 优先从该点位的分配设备中查找底座实时缓存
+                DeviceStateEntry? entry = null;
+                foreach (var targetDevId in assigned)
+                {
+                    entry = stateStore.GetEntry(new DeviceId(targetDevId), p.Key);
+                    if (entry is not null) break;
+                }
+
+                if (entry is not null)
+                {
+                    val = entry.Value;
+                    quality = entry.Quality.ToString();
+                    qualityText = entry.Quality == DeviceQuality.Good ? "良好" : "异常";
+                    isAbnormal = entry.Quality != DeviceQuality.Good || entry.Freshness == DeviceFreshness.Stale;
+                    if (entry.Freshness == DeviceFreshness.Stale)
+                    {
+                        failReason = "数据失鲜";
+                    }
+                    else if (entry.Quality != DeviceQuality.Good)
+                    {
+                        failReason = $"底座采集质量异常 ({entry.Quality})";
+                    }
+                    lastUpdated = entry.ReceivedAt;
+                }
             }
-            else if (sub.Status == "Faulted")
+
+            if (val is null)
             {
-                quality = "Bad";
-                qualityText = "异常";
-                val = null;
-                isAbnormal = true;
-                failReason = "底层通信中断，无法从 OPC UA 节点取得有效值";
-            }
-            else if (sub.Status == "Stale")
-            {
-                quality = "Good";
-                qualityText = "良好";
-                isAbnormal = true;
-                failReason = "看门狗心跳超出阈值，采样数据可能失鲜";
+                if (sub.Status == "Unestablished")
+                {
+                    quality = "Unknown";
+                    qualityText = "未取得";
+                    isAbnormal = true;
+                    failReason = "设备配置待生效，订阅尚未建立";
+                }
+                else if (sub.Status == "Faulted")
+                {
+                    quality = "Bad";
+                    qualityText = "异常";
+                    isAbnormal = true;
+                    failReason = "底层通信中断，无法从 OPC UA 节点取得有效值";
+                }
+                else if (sub.Status == "Stale")
+                {
+                    quality = "Good";
+                    qualityText = "良好";
+                    isAbnormal = true;
+                    failReason = "看门狗心跳超出阈值，采样数据可能失鲜";
+                }
+                else
+                {
+                    val = p.Type == typeof(bool) ? false : (p.Type == typeof(string) ? string.Empty : 0);
+                }
             }
 
             list.Add(new SubscriptionPointItem(
@@ -726,7 +873,7 @@ public sealed class SubscriptionQueryService(
                 IsRequired: isRequired,
                 IsAbnormal: isAbnormal,
                 FailureReason: failReason,
-                LastUpdatedUtc: now));
+                LastUpdatedUtc: lastUpdated));
         }
 
         return list;

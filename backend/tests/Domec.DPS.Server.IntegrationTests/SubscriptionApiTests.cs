@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.Devices;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -262,6 +265,70 @@ public sealed class SubscriptionApiTests
         Assert.Equal(HttpStatusCode.Accepted, rebuildResp.StatusCode);
         var rebuildTerminal = await WaitForTerminalAsync(client, rebuildCommandId);
         Assert.Equal(CommandState.Completed, rebuildTerminal.State);
+    }
+
+    [Fact]
+    public async Task SubscriptionPoints_DistinguishesConveyorAndRobot_And_ReadsRealtimeValue()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        await factory.SeedOperatorAsync(UserName, Password, includeDeviceRead: true, includeDeviceConfigure: true, includeDeviceDebug: true);
+        using var client = Client(factory);
+        await LoginAsync(client, UserName, Password);
+
+        var overview = await client.GetFromJsonAsync<SubscriptionPageResponse>("/api/v1/subscriptions");
+        Assert.NotNull(overview);
+        Assert.NotEmpty(overview.Items);
+
+        // 1. 查找输送线订阅 (CONVEYOR-01)
+        var conveyorSub = overview.Items.FirstOrDefault(s => s.AssociatedDevices.Any(d => d.DeviceId == "CONVEYOR-01"));
+        if (conveyorSub is not null)
+        {
+            var conveyorPoints = await client.GetFromJsonAsync<SubscriptionPointsPageResponse>(
+                $"/api/v1/subscriptions/{Uri.EscapeDataString(conveyorSub.SubscriptionId)}/points?page=1&pageSize=100");
+            Assert.NotNull(conveyorPoints);
+            // 验证输送线订阅中包含输送线专属点位，且关联设备为 CONVEYOR-01
+            Assert.Contains(conveyorPoints.Items, p => p.PointId == "Station3011.ScanRequest" && p.AssignedDevices.Contains("CONVEYOR-01"));
+            // 验证输送线订阅中绝不包含码垛机器人点位
+            Assert.DoesNotContain(conveyorPoints.Items, p => p.PointId == "Task.A.Request");
+        }
+
+        // 2. 查找码垛机器人订阅 (ROBOT-01)
+        var robotSub = overview.Items.FirstOrDefault(s => s.AssociatedDevices.Any(d => d.DeviceId == "ROBOT-01"));
+        if (robotSub is not null)
+        {
+            var robotPoints = await client.GetFromJsonAsync<SubscriptionPointsPageResponse>(
+                $"/api/v1/subscriptions/{Uri.EscapeDataString(robotSub.SubscriptionId)}/points?page=1&pageSize=300");
+            Assert.NotNull(robotPoints);
+            var reqPoint = robotPoints.Items.FirstOrDefault(p => p.PointId == "Task.A.Request");
+            Assert.NotNull(reqPoint);
+            Assert.Contains("ROBOT-01", reqPoint.AssignedDevices);
+
+            // 3. 验证从 DeviceStateStore 实时读取点位值
+            var store = factory.Services.GetService<Domec.DPS.Communication.Runtime.State.DeviceStateStore>();
+            if (store is not null)
+            {
+                var change = new DeviceChange(
+                    new DeviceId("ROBOT-01"),
+                    new DevicePointKey("PalletizerRobot.V1", "Task.A.Request"),
+                    true,
+                    Domec.DPS.Domain.Devices.DeviceQuality.Good,
+                    Domec.DPS.Domain.Devices.DeviceFreshness.Fresh,
+                    DateTimeOffset.UtcNow,
+                    DateTimeOffset.UtcNow,
+                    100,
+                    1);
+                var updated = await store.UpdateAsync(change);
+                Assert.True(updated, "DeviceStateStore.UpdateAsync returned false");
+
+                // 重新查询点位
+                var refreshedPoints = await client.GetFromJsonAsync<SubscriptionPointsPageResponse>(
+                    $"/api/v1/subscriptions/{Uri.EscapeDataString(robotSub.SubscriptionId)}/points?page=1&pageSize=300");
+                Assert.NotNull(refreshedPoints);
+                var refreshedReq = refreshedPoints.Items.First(p => p.PointId == "Task.A.Request");
+                Assert.True(refreshedReq.Value is not null && ((JsonElement)refreshedReq.Value).GetBoolean());
+                Assert.Equal("良好", refreshedReq.QualityText);
+            }
+        }
     }
 
     private static CommandRequest Request<T>(
