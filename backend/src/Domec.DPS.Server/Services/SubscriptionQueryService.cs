@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Domec.DPS.Application.Auditing;
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Runtime.Health;
 using Domec.DPS.Communication.Runtime.Ledger;
@@ -120,14 +121,14 @@ public sealed class SubscriptionQueryService(
         SubscriptionPointsQuery query,
         CancellationToken cancellationToken)
     {
-        var subscriptions = await BuildAllSubscriptionsAsync(cancellationToken).ConfigureAwait(false);
-        var sub = subscriptions.FirstOrDefault(s => string.Equals(s.SubscriptionId, subscriptionId, StringComparison.OrdinalIgnoreCase));
-        if (sub is null)
+        var groups = await BuildAllSubscriptionGroupsAsync(cancellationToken).ConfigureAwait(false);
+        var targetGroup = groups.FirstOrDefault(g => string.Equals(g.Item.SubscriptionId, subscriptionId, StringComparison.OrdinalIgnoreCase));
+        if (targetGroup is null)
         {
             return new SubscriptionPointsPageResponse([], query.Page, query.PageSize, 0);
         }
 
-        var points = BuildSubscriptionPoints(sub);
+        var points = BuildSubscriptionPoints(targetGroup.Devices, targetGroup.Item.Status);
 
         // 筛选逻辑
         var filtered = points.AsEnumerable();
@@ -390,10 +391,20 @@ public sealed class SubscriptionQueryService(
         return new SubscriptionDiagnosticsExportResponse(subscriptionId, sb.ToString(), fileName, now);
     }
 
+    private sealed record SubscriptionGroup(SubscriptionItem Item, List<DeviceLedgerDraft> Devices);
+    private sealed record BindingPointEntry(string NodeId, string? DataType);
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
     /// <summary>
     /// 从台账与运行时读取全部 OPC UA 设备，并按物理连接（EndpointUrl）进行严格 1:1 归并。
     /// </summary>
     private async Task<List<SubscriptionItem>> BuildAllSubscriptionsAsync(CancellationToken cancellationToken)
+    {
+        var groups = await BuildAllSubscriptionGroupsAsync(cancellationToken).ConfigureAwait(false);
+        return groups.Select(g => g.Item).ToList();
+    }
+
+    private async Task<List<SubscriptionGroup>> BuildAllSubscriptionGroupsAsync(CancellationToken cancellationToken)
     {
         var page = await repository.ReadPageAsync(
             new DeviceLedgerQuery(1, 200, Protocol: "OpcUa"),
@@ -408,7 +419,7 @@ public sealed class SubscriptionQueryService(
         // 按端点归一化分组
         var groups = opcDevices.GroupBy(d => NormalizeEndpointUrl(d.ConnectionProfileJson), StringComparer.OrdinalIgnoreCase);
 
-        var list = new List<SubscriptionItem>();
+        var list = new List<SubscriptionGroup>();
         var now = timeProvider.GetUtcNow();
 
         foreach (var group in groups)
@@ -430,10 +441,10 @@ public sealed class SubscriptionQueryService(
 
             var hasPendingDraft = assocDevices.Any(d => d.HasDraft);
 
-            // 状态与点位数评估
+            // 状态与点位数评估（点位总数完全由该订阅关联设备的 binding_profile 去重得出）
             var (status, statusText, activePoints, totalPoints, pubInterval) = EvaluateSubscriptionState(devices);
 
-            list.Add(new SubscriptionItem(
+            var item = new SubscriptionItem(
                 SubscriptionId: subscriptionId,
                 SubscriptionName: subscriptionName,
                 EndpointUrl: endpointUrl,
@@ -444,7 +455,9 @@ public sealed class SubscriptionQueryService(
                 TotalPointsCount: totalPoints,
                 PublishingIntervalMs: pubInterval,
                 LastPublishTimeUtc: now,
-                HasPendingDraft: hasPendingDraft));
+                HasPendingDraft: hasPendingDraft);
+
+            list.Add(new SubscriptionGroup(item, devices));
         }
 
         return list;
@@ -511,10 +524,17 @@ public sealed class SubscriptionQueryService(
     private (string Status, string StatusText, int ActivePoints, int TotalPoints, int PublishingInterval)
         EvaluateSubscriptionState(List<DeviceLedgerDraft> devices)
     {
-        bool hasConveyor = devices.Any(d => string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
-                                            d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase) ||
-                                            d.Name.Contains("输送线", StringComparison.OrdinalIgnoreCase));
-        int totalPoints = hasConveyor ? ConveyorProfile.Descriptor.Points.Count : PalletizerRobotProfile.Descriptor.Points.Count;
+        // 统计当前物理端点聚合的所有设备在数据库 binding_profile 中配置的点位总数（去重）
+        var pointKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dev in devices)
+        {
+            var pts = ExtractPointsFromBinding(dev);
+            foreach (var k in pts.Keys)
+            {
+                pointKeys.Add(k);
+            }
+        }
+        int totalPoints = pointKeys.Count;
         int pubInterval = 100;
 
         foreach (var d in devices)
@@ -621,180 +641,121 @@ public sealed class SubscriptionQueryService(
         return ("NormalCollecting", "正常采集", totalPoints, totalPoints, pubInterval);
     }
 
-    private List<SubscriptionPointItem> BuildSubscriptionPoints(SubscriptionItem sub)
+    /// <summary>
+    /// 从设备的 binding_profile JSON 字段中安全提取现场配置的点位清单与物理 NodeId。
+    /// 具备三级防护：1. 原生 BindingProfile 反序列化；2. JsonDocument 变体容错；3. 描述符默认点位保底。
+    /// </summary>
+    private static Dictionary<string, BindingPointEntry> ExtractPointsFromBinding(DeviceLedgerDraft device)
     {
-        var list = new List<SubscriptionPointItem>();
-        var now = timeProvider.GetUtcNow();
+        var result = new Dictionary<string, BindingPointEntry>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(device.BindingProfileJson)) return result;
 
-        bool isConveyor = sub.AssociatedDevices.Any(d =>
-            string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("输送线", StringComparison.OrdinalIgnoreCase));
-
-        if (isConveyor)
+        // 1. 优先尝试 System.Text.Json 反序列化 BindingProfile
+        try
         {
-            var conveyorDev = sub.AssociatedDevices.FirstOrDefault(d =>
-                string.Equals(d.DeviceType, "Conveyor", StringComparison.OrdinalIgnoreCase) ||
-                d.DeviceId.StartsWith("CONVEYOR", StringComparison.OrdinalIgnoreCase))
-                ?? (sub.AssociatedDevices.Count > 0 ? sub.AssociatedDevices[0] : null);
-            var devId = conveyorDev?.DeviceId ?? "CONVEYOR-01";
-            var assigned = new List<string> { devId };
-
-            foreach (var p in ConveyorProfile.Descriptor.Points)
+            var binding = JsonSerializer.Deserialize<BindingProfile>(device.BindingProfileJson, WebJsonOptions);
+            if (binding?.Points is not null && binding.Points.Count > 0)
             {
-                ConveyorProfile.DefaultOpcUaNodeIds.TryGetValue(p.Key, out var nodeId);
-                nodeId ??= $"ns=2;s={p.Key}";
-
-                var dataType = p.Type == typeof(bool) ? "Boolean" :
-                               p.Type == typeof(short) ? "Int16" :
-                               p.Type == typeof(int) ? "Int32" :
-                               p.Type == typeof(float) ? "Single" :
-                               p.Type == typeof(double) ? "Double" : "String";
-
-                bool isRequired = p.Key.StartsWith("Watchdog.", StringComparison.OrdinalIgnoreCase) ||
-                                  p.Key.Contains("Request", StringComparison.OrdinalIgnoreCase) ||
-                                  p.Key.Contains("Barcode", StringComparison.OrdinalIgnoreCase) ||
-                                  p.Key.Contains("Weight", StringComparison.OrdinalIgnoreCase);
-
-                string quality = "Good";
-                string qualityText = "良好";
-                object? val = null;
-                bool isAbnormal = false;
-                string? failReason = null;
-                var lastUpdated = now;
-
-                if (stateStore is not null)
+                foreach (var (k, v) in binding.Points)
                 {
-                    var entry = stateStore.GetEntry(new DeviceId(devId), p.Key);
-                    if (entry is not null)
+                    if (!string.IsNullOrWhiteSpace(v.NodeId))
                     {
-                        val = entry.Value;
-                        quality = entry.Quality.ToString();
-                        qualityText = entry.Quality == DeviceQuality.Good ? "良好" : "异常";
-                        isAbnormal = entry.Quality != DeviceQuality.Good || entry.Freshness == DeviceFreshness.Stale;
-                        if (entry.Freshness == DeviceFreshness.Stale)
-                        {
-                            failReason = "数据失鲜";
-                        }
-                        else if (entry.Quality != DeviceQuality.Good)
-                        {
-                            failReason = $"底座采集质量异常 ({entry.Quality})";
-                        }
-                        lastUpdated = entry.ReceivedAt;
+                        result[k] = new BindingPointEntry(v.NodeId, v.DataType);
                     }
                 }
-
-                if (val is null)
-                {
-                    if (sub.Status == "Unestablished")
-                    {
-                        quality = "Unknown";
-                        qualityText = "未取得";
-                        isAbnormal = true;
-                        failReason = "设备配置待生效，订阅尚未建立";
-                    }
-                    else if (sub.Status == "Faulted")
-                    {
-                        quality = "Bad";
-                        qualityText = "异常";
-                        isAbnormal = true;
-                        failReason = "底层通信中断，无法从 OPC UA 节点取得有效值";
-                    }
-                    else if (sub.Status == "Stale")
-                    {
-                        quality = "Good";
-                        qualityText = "良好";
-                        isAbnormal = true;
-                        failReason = "看门狗心跳超出阈值，采样数据可能失鲜";
-                    }
-                    else
-                    {
-                        val = p.Type == typeof(bool) ? false : (p.Type == typeof(string) ? string.Empty : 0);
-                    }
-                }
-
-                list.Add(new SubscriptionPointItem(
-                    PointId: p.Key,
-                    PointName: p.Key,
-                    NodeId: nodeId,
-                    DataType: dataType,
-                    Quality: quality,
-                    QualityText: qualityText,
-                    Value: val,
-                    SamplingIntervalMs: 50,
-                    AssignedDevices: assigned,
-                    IsRequired: isRequired,
-                    IsAbnormal: isAbnormal,
-                    FailureReason: failReason,
-                    LastUpdatedUtc: lastUpdated));
+                if (result.Count > 0) return result;
             }
+        }
+        catch { }
 
-            return list;
+        // 2. 容错解析：采用 JsonDocument 耐受缺少 kind 或简略结构的 points 字典
+        try
+        {
+            using var doc = JsonDocument.Parse(device.BindingProfileJson);
+            if (doc.RootElement.TryGetProperty("points", out var pointsEl) && pointsEl.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in pointsEl.EnumerateObject())
+                {
+                    var pointKey = prop.Name;
+                    string? nodeId = null;
+                    string? dataType = null;
+
+                    if (prop.Value.ValueKind == JsonValueKind.Object)
+                    {
+                        if (prop.Value.TryGetProperty("nodeId", out var nEl) && nEl.ValueKind == JsonValueKind.String)
+                            nodeId = nEl.GetString();
+                        if (prop.Value.TryGetProperty("dataType", out var dEl) && dEl.ValueKind == JsonValueKind.String)
+                            dataType = dEl.GetString();
+                    }
+                    else if (prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        nodeId = prop.Value.GetString();
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(nodeId))
+                    {
+                        result[pointKey] = new BindingPointEntry(nodeId, dataType);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        // 3. 极端防线：若数据库中尚未配置任何点位（如空白草稿），尝试从对应 DeviceProfile 描述符获取默认点位
+        if (result.Count == 0 && !string.IsNullOrWhiteSpace(device.DeviceProfile))
+        {
+            if (DeviceProfileRegistry.TryResolve(device.DeviceProfile, out var descriptor) ||
+                DeviceProfileRegistry.TryResolve(device.DeviceProfile + ".V1", out descriptor))
+            {
+                foreach (var pt in descriptor.Points)
+                {
+                    result[pt.Key] = new BindingPointEntry($"ns=2;s={pt.Key}", null);
+                }
+            }
         }
 
-        // 识别当前订阅关联的 A 区与 B 区码垛机器人（例如 ROBOT-01 为 A 区，ROBOT-02 为 B 区）
-        var devA = sub.AssociatedDevices.FirstOrDefault(d =>
-            string.Equals(d.DeviceId, "ROBOT-01", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("1号", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("A区", StringComparison.OrdinalIgnoreCase));
-        var devB = sub.AssociatedDevices.FirstOrDefault(d =>
-            string.Equals(d.DeviceId, "ROBOT-02", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("2号", StringComparison.OrdinalIgnoreCase) ||
-            d.DeviceName.Contains("B区", StringComparison.OrdinalIgnoreCase));
+        return result;
+    }
 
-        var allDevIds = sub.AssociatedDevices.Select(d => d.DeviceId).ToList();
+    /// <summary>
+    /// 从当前订阅物理连接下的所有关联设备的 binding_profile 动态解析并聚合监控点位清单，
+    /// 并桥接 DeviceStateStore 读取真实最新的实时数值与质量。
+    /// </summary>
+    private List<SubscriptionPointItem> BuildSubscriptionPoints(List<DeviceLedgerDraft> devices, string subStatus)
+    {
+        var now = timeProvider.GetUtcNow();
+        var aggregated = new Dictionary<string, (string NodeId, string? DataType, string? DeviceProfile, List<string> AssignedDevices)>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var p in PalletizerRobotProfile.Descriptor.Points)
+        // 1. 遍历当前物理端点关联的所有设备，聚合各自在数据库中配置的点位
+        foreach (var dev in devices)
         {
-            PalletizerRobotProfile.DefaultOpcUaNodeIds.TryGetValue(p.Key, out var nodeId);
-            nodeId ??= $"ns=3;s=\"Palletizer\".\"{p.Key}\"";
-
-            var dataType = p.Type == typeof(bool) ? "Boolean" :
-                           p.Type == typeof(short) ? "Int16" :
-                           p.Type == typeof(int) ? "Int32" :
-                           p.Type == typeof(float) ? "Single" :
-                           p.Type == typeof(double) ? "Double" : "String";
-
-            bool isRequired = p.Key.StartsWith("Manual.", StringComparison.OrdinalIgnoreCase) ||
-                              p.Key.StartsWith("Task.", StringComparison.OrdinalIgnoreCase) ||
-                              p.Key.Contains("Interlock", StringComparison.OrdinalIgnoreCase) ||
-                              p.Key.Contains("Emergency", StringComparison.OrdinalIgnoreCase);
-
-            // 单 PLC 双机械手正交分区判定 (Invariant 14)
-            bool isAreaAPoint = p.Key.Contains(".A.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.X1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.Y1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.Z1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.R1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.X1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.Y1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.Z1.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.R1.", StringComparison.Ordinal);
-
-            bool isAreaBPoint = p.Key.Contains(".B.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.X2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.Y2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.Z2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Param.R2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.X2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.Y2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.Z2.", StringComparison.Ordinal) ||
-                                p.Key.StartsWith("Manual.R2.", StringComparison.Ordinal);
-
-            List<string> assigned;
-            if (isAreaAPoint && devA is not null)
+            var pointsMap = ExtractPointsFromBinding(dev);
+            foreach (var (pKey, pEntry) in pointsMap)
             {
-                assigned = [devA.DeviceId];
+                if (!aggregated.TryGetValue(pKey, out var existing))
+                {
+                    aggregated[pKey] = (pEntry.NodeId, pEntry.DataType, dev.DeviceProfile, [dev.DeviceId]);
+                }
+                else
+                {
+                    if (!existing.AssignedDevices.Contains(dev.DeviceId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        existing.AssignedDevices.Add(dev.DeviceId);
+                    }
+                    var mergedNodeId = string.IsNullOrWhiteSpace(existing.NodeId) ? pEntry.NodeId : existing.NodeId;
+                    var mergedDataType = string.IsNullOrWhiteSpace(existing.DataType) ? pEntry.DataType : existing.DataType;
+                    aggregated[pKey] = (mergedNodeId, mergedDataType, existing.DeviceProfile ?? dev.DeviceProfile, existing.AssignedDevices);
+                }
             }
-            else if (isAreaBPoint && devB is not null)
-            {
-                assigned = [devB.DeviceId];
-            }
-            else
-            {
-                // 公共点位归属双方
-                assigned = allDevIds;
-            }
+        }
+
+        var list = new List<SubscriptionPointItem>(aggregated.Count);
+
+        // 2. 针对每个聚合后的点位构建视图模型
+        foreach (var (pointKey, (nodeId, rawDataType, deviceProfile, assignedDevices)) in aggregated)
+        {
+            string dataType = ResolveDataType(pointKey, rawDataType, deviceProfile);
+            bool isRequired = IsPointRequired(pointKey);
 
             string quality = "Good";
             string qualityText = "良好";
@@ -803,13 +764,13 @@ public sealed class SubscriptionQueryService(
             string? failReason = null;
             var lastUpdated = now;
 
-            if (stateStore is not null && assigned.Count > 0)
+            // 优先从 DeviceStateStore 实时读取底层驱动推送的最新点位数值与质量
+            if (stateStore is not null && assignedDevices.Count > 0)
             {
-                // 优先从该点位的分配设备中查找底座实时缓存
                 DeviceStateEntry? entry = null;
-                foreach (var targetDevId in assigned)
+                foreach (var devId in assignedDevices)
                 {
-                    entry = stateStore.GetEntry(new DeviceId(targetDevId), p.Key);
+                    entry = stateStore.GetEntry(new DeviceId(devId), pointKey);
                     if (entry is not null) break;
                 }
 
@@ -831,23 +792,24 @@ public sealed class SubscriptionQueryService(
                 }
             }
 
+            // 若尚未取得实时值，根据会话状态计算占位状态
             if (val is null)
             {
-                if (sub.Status == "Unestablished")
+                if (subStatus == "Unestablished")
                 {
                     quality = "Unknown";
                     qualityText = "未取得";
                     isAbnormal = true;
                     failReason = "设备配置待生效，订阅尚未建立";
                 }
-                else if (sub.Status == "Faulted")
+                else if (subStatus == "Faulted")
                 {
                     quality = "Bad";
                     qualityText = "异常";
                     isAbnormal = true;
                     failReason = "底层通信中断，无法从 OPC UA 节点取得有效值";
                 }
-                else if (sub.Status == "Stale")
+                else if (subStatus == "Stale")
                 {
                     quality = "Good";
                     qualityText = "良好";
@@ -856,20 +818,20 @@ public sealed class SubscriptionQueryService(
                 }
                 else
                 {
-                    val = p.Type == typeof(bool) ? false : (p.Type == typeof(string) ? string.Empty : 0);
+                    val = dataType == "Boolean" ? false : (dataType == "String" ? string.Empty : 0);
                 }
             }
 
             list.Add(new SubscriptionPointItem(
-                PointId: p.Key,
-                PointName: p.Key,
+                PointId: pointKey,
+                PointName: pointKey,
                 NodeId: nodeId,
                 DataType: dataType,
                 Quality: quality,
                 QualityText: qualityText,
                 Value: val,
                 SamplingIntervalMs: 50,
-                AssignedDevices: assigned,
+                AssignedDevices: assignedDevices,
                 IsRequired: isRequired,
                 IsAbnormal: isAbnormal,
                 FailureReason: failReason,
@@ -877,5 +839,95 @@ public sealed class SubscriptionQueryService(
         }
 
         return list;
+    }
+
+    private static string ResolveDataType(string pointKey, string? rawDataType, string? deviceProfile)
+    {
+        if (!string.IsNullOrWhiteSpace(rawDataType))
+        {
+            return rawDataType switch
+            {
+                "Bool" or "Boolean" => "Boolean",
+                "Int16" or "Short" => "Int16",
+                "Int32" or "Integer" => "Int32",
+                "Single" or "Float" or "Float32" => "Single",
+                "Double" or "Float64" => "Double",
+                "String" => "String",
+                _ => rawDataType
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(deviceProfile) &&
+            (DeviceProfileRegistry.TryResolve(deviceProfile, out var desc) ||
+             DeviceProfileRegistry.TryResolve(deviceProfile + ".V1", out desc)))
+        {
+            var matched = desc.Points.FirstOrDefault(p => string.Equals(p.Key, pointKey, StringComparison.OrdinalIgnoreCase));
+            if (matched is not null)
+            {
+                return matched.Type == typeof(bool) ? "Boolean" :
+                       matched.Type == typeof(short) ? "Int16" :
+                       matched.Type == typeof(int) ? "Int32" :
+                       matched.Type == typeof(float) ? "Single" :
+                       matched.Type == typeof(double) ? "Double" : "String";
+            }
+        }
+
+        if (pointKey.Contains("Coord", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Position", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Actual", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Weight", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Length", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Width", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Height", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Speed", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Double";
+        }
+
+        if (pointKey.Contains("CommandId", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Layers", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Boxes", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Count", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Status.", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Destination", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Int32";
+        }
+
+        if (pointKey.Contains("Request", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Done", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Ack", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Heartbeat", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Ready", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Running", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Fault", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Flag", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Online", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Calibrate", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Forward", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Reverse", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Vacuum", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Enable", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("Stop", StringComparison.OrdinalIgnoreCase) ||
+            pointKey.Contains("JogMode", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Boolean";
+        }
+
+        return "String";
+    }
+
+    private static bool IsPointRequired(string pointKey)
+    {
+        return pointKey.Contains("Heartbeat", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Watchdog", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Request", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Done", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Barcode", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Weight", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Manual.", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Task.", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Interlock", StringComparison.OrdinalIgnoreCase) ||
+               pointKey.Contains("Emergency", StringComparison.OrdinalIgnoreCase);
     }
 }
