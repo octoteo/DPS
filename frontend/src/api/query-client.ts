@@ -203,6 +203,35 @@ export interface QueryPort {
   devicePoints(deviceId: string): Promise<DevicePointsResponse>
   probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse>
   calibrationOverview(): Promise<CalibrationSnapshotResponse>
+  subscriptions(request?: {
+    page?: number
+    pageSize?: number
+    keyword?: string
+    status?: string
+    deviceId?: string
+  }): Promise<SubscriptionPageResponse>
+  subscriptionDetail(subscriptionId: string): Promise<SubscriptionDetailResponse>
+  subscriptionPoints(
+    subscriptionId: string,
+    request?: {
+      page?: number
+      pageSize?: number
+      keyword?: string
+      quality?: string
+      abnormalOnly?: boolean
+      deviceId?: string
+    },
+  ): Promise<SubscriptionPointsPageResponse>
+  subscriptionParameters(subscriptionId: string): Promise<SubscriptionParametersResponse>
+  subscriptionAudits(
+    subscriptionId: string,
+    page?: number,
+    pageSize?: number,
+  ): Promise<SubscriptionAuditsPageResponse>
+  exportSubscriptionDiagnostics(
+    subscriptionId: string,
+    abnormalOnly?: boolean,
+  ): Promise<SubscriptionDiagnosticsExportResponse>
 }
 
 export class QueryClient implements QueryPort {

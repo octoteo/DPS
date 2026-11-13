@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { useSubscriptionStore } from '@/stores/subscription.store'
+import { useServices } from '@/app/use-services'
+import { useSubscriptionStore, setSubscriptionQueryClient } from '@/stores/subscription.store'
 import type { SubscriptionItem, SubscriptionDetailResponse } from '@/contracts/subscriptions'
 import SubscriptionConfigDialog from './SubscriptionConfigDialog.vue'
 
@@ -16,6 +17,8 @@ const emit = defineEmits<{
   'execute-save-draft': [payload: { deviceId: string; publishIntervalMs: number; samplingIntervalMs: number }]
 }>()
 
+const services = useServices()
+setSubscriptionQueryClient(services.query)
 const store = useSubscriptionStore()
 
 const search = ref('')

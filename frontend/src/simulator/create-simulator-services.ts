@@ -83,8 +83,17 @@ import type {
   PalletStationCalibrationResponse,
   PickPointCalibrationResponse,
 } from '@/contracts/calibration'
+import type {
+  SubscriptionPageResponse,
+  SubscriptionDetailResponse,
+  SubscriptionPointsPageResponse,
+  SubscriptionParametersResponse,
+  SubscriptionAuditsPageResponse,
+  SubscriptionDiagnosticsExportResponse,
+} from '@/contracts/subscriptions'
 import { setDictQueryPort } from '@/stores/dict.store'
 import { setDeviceHealthQueryPort } from '@/stores/device-health.store'
+import { setSubscriptionQueryClient } from '@/stores/subscription.store'
 import { RealtimeEnvelopeSchema, RuntimeSnapshotSchema } from '@/contracts/schemas'
 import type { CommandType } from '@/security/command-gates'
 import { PERMISSIONS } from '@/security/permissions'
@@ -3336,6 +3345,164 @@ class SimulatorQuery implements QueryPort {
       timestamp,
     })
   }
+
+  subscriptions(): Promise<SubscriptionPageResponse> {
+    return Promise.resolve({
+      metrics: {
+        totalPlanned: 1,
+        establishedCount: 1,
+        abnormalCount: 0,
+        unestablishedCount: 0,
+      },
+      items: [
+        {
+          subscriptionId: 'sub-opcua-sim',
+          subscriptionName: '码垛机器人西门子PLC 采集订阅',
+          endpointUrl: 'opc.tcp://127.0.0.1:4840',
+          status: 'NormalCollecting',
+          statusText: '正常采集',
+          activePointsCount: 238,
+          totalPointsCount: 238,
+          publishingIntervalMs: 100,
+          associatedDevices: [
+            {
+              deviceId: 'ROBOT-01',
+              deviceName: '1号码垛机器人',
+              deviceType: 'Robot',
+              revision: 1,
+              activeRevision: 1,
+              hasDraft: false,
+            },
+            {
+              deviceId: 'ROBOT-02',
+              deviceName: '2号码垛机器人',
+              deviceType: 'Robot',
+              revision: 1,
+              activeRevision: 1,
+              hasDraft: false,
+            },
+          ],
+          hasPendingDraft: false,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    })
+  }
+
+  subscriptionDetail(subscriptionId: string): Promise<SubscriptionDetailResponse> {
+    return Promise.resolve({
+      subscriptionId,
+      subscriptionName: '码垛机器人西门子PLC 采集订阅',
+      endpointUrl: 'opc.tcp://127.0.0.1:4840',
+      status: 'NormalCollecting',
+      statusText: '正常采集',
+      activePointsCount: 238,
+      totalPointsCount: 238,
+      publishingIntervalMs: 100,
+      keepAliveCount: 10,
+      lifetimeCount: 30,
+      maxNotificationsPerPublish: 1000,
+      associatedDevices: [
+        {
+          deviceId: 'ROBOT-01',
+          deviceName: '1号码垛机器人',
+          deviceType: 'Robot',
+          revision: 1,
+          activeRevision: 1,
+          hasDraft: false,
+        },
+        {
+          deviceId: 'ROBOT-02',
+          deviceName: '2号码垛机器人',
+          deviceType: 'Robot',
+          revision: 1,
+          activeRevision: 1,
+          hasDraft: false,
+        },
+      ],
+      hasPendingDraft: false,
+    })
+  }
+
+  subscriptionPoints(
+    _subscriptionId: string,
+    request: {
+      page?: number
+      pageSize?: number
+      keyword?: string
+      quality?: string
+      abnormalOnly?: boolean
+      deviceId?: string
+    } = {},
+  ): Promise<SubscriptionPointsPageResponse> {
+    const page = request.page || 1
+    const pageSize = request.pageSize || 50
+    return Promise.resolve({
+      items: [
+        {
+          pointId: 'Watchdog.Heartbeat',
+          pointName: '上位机在线心跳看门狗',
+          nodeId: 'ns=3;s="上位机读写变量"."上位机在线状态"',
+          dataType: 'Boolean',
+          quality: 'Good',
+          qualityText: '良好',
+          samplingIntervalMs: 50,
+          assignedDevices: ['ROBOT-01', 'ROBOT-02'],
+          isRequired: true,
+          isAbnormal: false,
+        },
+      ],
+      page,
+      pageSize,
+      total: 1,
+    })
+  }
+
+  subscriptionParameters(subscriptionId: string): Promise<SubscriptionParametersResponse> {
+    return Promise.resolve({
+      subscriptionId,
+      parameters: [
+        {
+          name: 'publishingInterval',
+          displayName: '发布周期 (Publishing Interval)',
+          activeValue: 100,
+          revisedValue: 100,
+          draftValue: 100,
+          unit: 'ms',
+          description: 'OPC UA 服务端向客户端推送变更通知的周期',
+        },
+        {
+          name: 'samplingInterval',
+          displayName: '硬件采样周期 (Sampling Interval)',
+          activeValue: 50,
+          revisedValue: 50,
+          draftValue: 50,
+          unit: 'ms',
+          description: '底层采集器向 PLC 读取变量的硬件周期',
+        },
+      ],
+    })
+  }
+
+  subscriptionAudits(): Promise<SubscriptionAuditsPageResponse> {
+    return Promise.resolve({
+      items: [],
+      page: 1,
+      pageSize: 50,
+      total: 0,
+    })
+  }
+
+  exportSubscriptionDiagnostics(subscriptionId: string): Promise<SubscriptionDiagnosticsExportResponse> {
+    return Promise.resolve({
+      subscriptionId,
+      fileName: `opcua-diagnostics-${subscriptionId}.md`,
+      content: '# 模拟导出报告',
+      exportedAtUtc: new Date().toISOString(),
+    })
+  }
 }
 
 class SimulatorRealtime implements RealtimePort {
@@ -3625,6 +3792,7 @@ export function createSimulatorServices(): AppServices {
   const query = new SimulatorQuery(state)
   setDictQueryPort(query)
   setDeviceHealthQueryPort(query)
+  setSubscriptionQueryClient(query)
   const commands = new SimulatorCommands(state)
   const realtime = new SimulatorRealtime(state)
   return { auth, query, commands, realtime, coordinator: new RealtimeCoordinator(query, realtime) }

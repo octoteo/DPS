@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { QueryClient } from '@/api/query-client'
+import type { QueryPort } from '@/api/query-client'
 import type {
   SubscriptionPageResponse,
   SubscriptionDetailResponse,
@@ -9,10 +9,14 @@ import type {
   SubscriptionDiagnosticsExportResponse,
 } from '@/contracts/subscriptions'
 
-let configuredQueryClient: QueryClient | null = null
+let configuredQueryPort: QueryPort | null = null
 
-export function setSubscriptionQueryClient(client: QueryClient | null): void {
-  configuredQueryClient = client
+export function setSubscriptionQueryClient(client: QueryPort | null): void {
+  configuredQueryPort = client
+}
+
+export function setSubscriptionQueryPort(port: QueryPort | null): void {
+  configuredQueryPort = port
 }
 
 export interface SubscriptionState {
@@ -59,9 +63,9 @@ export const useSubscriptionStore = defineStore('subscription', {
   actions: {
     async fetchOverview(
       params: { page?: number; pageSize?: number; keyword?: string; status?: string; deviceId?: string } = {},
-      client?: QueryClient,
+      client?: QueryPort,
     ): Promise<SubscriptionPageResponse | null> {
-      const qc = client ?? configuredQueryClient
+      const qc = client ?? configuredQueryPort
       if (!qc) {
         this.error = 'QueryClient 未配置，无法加载订阅列表。'
         return null
@@ -85,9 +89,9 @@ export const useSubscriptionStore = defineStore('subscription', {
 
     async loadDetail(
       subscriptionId: string,
-      client?: QueryClient,
+      client?: QueryPort,
     ): Promise<SubscriptionDetailResponse | null> {
-      const qc = client ?? configuredQueryClient
+      const qc = client ?? configuredQueryPort
       if (!qc) {
         this.error = 'QueryClient 未配置，无法加载订阅详情。'
         return null
@@ -122,9 +126,9 @@ export const useSubscriptionStore = defineStore('subscription', {
         abnormalOnly?: boolean
         deviceId?: string
       } = {},
-      client?: QueryClient,
+      client?: QueryPort,
     ): Promise<SubscriptionPointsPageResponse | null> {
-      const qc = client ?? configuredQueryClient
+      const qc = client ?? configuredQueryPort
       if (!qc) {
         return null
       }
@@ -147,9 +151,9 @@ export const useSubscriptionStore = defineStore('subscription', {
       subscriptionId: string,
       page = 1,
       pageSize = 50,
-      client?: QueryClient,
+      client?: QueryPort,
     ): Promise<SubscriptionAuditsPageResponse | null> {
-      const qc = client ?? configuredQueryClient
+      const qc = client ?? configuredQueryPort
       if (!qc) return null
 
       try {
@@ -166,9 +170,9 @@ export const useSubscriptionStore = defineStore('subscription', {
     async exportDiagnostics(
       subscriptionId: string,
       abnormalOnly = false,
-      client?: QueryClient,
+      client?: QueryPort,
     ): Promise<SubscriptionDiagnosticsExportResponse | null> {
-      const qc = client ?? configuredQueryClient
+      const qc = client ?? configuredQueryPort
       if (!qc) return null
 
       try {
