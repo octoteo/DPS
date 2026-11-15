@@ -43,6 +43,8 @@ internal sealed class InspectionOrchestrationWorker(
 
     private IInspectionRepository? InspectionRepository => provider.GetService<IInspectionRepository>();
 
+    private IPeripheralObservabilityService? Observability => provider.GetService<IPeripheralObservabilityService>();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.OrchestrationEnabled || DeviceIo is not { } deviceIo)
@@ -333,6 +335,17 @@ internal sealed class InspectionOrchestrationWorker(
                 {
                     _pendingQrReqSeq = null;
                     _pollStartedAt.TryRemove(pendingSeq.Value, out _);
+                    Observability?.RecordObservation(new PeripheralRecord(
+                        pendingSeq.Value,
+                        camera.Value,
+                        read.ReceivedAt,
+                        code,
+                        null,
+                        null,
+                        null,
+                        read.Quality.ToString(),
+                        read.Freshness.ToString(),
+                        "S1 扫码生产触发"));
                     await SubmitSignalAsync(new InspectionSignalIntent(
                         InspectionSignalKinds.QrResult,
                         pendingSeq.Value,
@@ -390,6 +403,17 @@ internal sealed class InspectionOrchestrationWorker(
                 if (!string.IsNullOrWhiteSpace(code))
                 {
                     _pendingRoutingRequest = null;
+                    Observability?.RecordObservation(new PeripheralRecord(
+                        pending.Seq,
+                        camera.Value,
+                        read.ReceivedAt,
+                        code,
+                        null,
+                        null,
+                        null,
+                        read.Quality.ToString(),
+                        read.Freshness.ToString(),
+                        "S2 分流二次扫码"));
                     await SubmitSignalAsync(new InspectionSignalIntent(
                         InspectionSignalKinds.RoutingResult,
                         pending.Seq,
@@ -532,11 +556,27 @@ internal sealed class InspectionOrchestrationWorker(
         var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        var weightVal = weight.Value is > 0
+            ? Convert.ToDouble(weight.Value, System.Globalization.CultureInfo.InvariantCulture) * (double)(options.Value.ScaleWeightFactor > 0 ? options.Value.ScaleWeightFactor : 1.0m)
+            : (double?)null;
+
+        Observability?.RecordObservation(new PeripheralRecord(
+            payload.ScaleReqSeq,
+            scale.Value,
+            weight.ReceivedAt,
+            payload.Barcode,
+            weightVal,
+            unit.Value,
+            stable.Value == true,
+            weight.Quality.ToString(),
+            weight.Freshness.ToString(),
+            "S1 称重生产触发"));
+
         await SubmitSignalAsync(new InspectionSignalIntent(
             InspectionSignalKinds.ScaleResult,
             payload.ScaleReqSeq,
             Barcode: payload.Barcode,
-            WeightKg: weight.Value is > 0 ? Convert.ToDecimal(weight.Value) : null,
+            WeightKg: weightVal is not null ? Convert.ToDecimal(weightVal.Value, System.Globalization.CultureInfo.InvariantCulture) : null,
             WeightUnit: unit.Value,
             Quality: weight.Quality.ToString(),
             Freshness: weight.Freshness.ToString(),

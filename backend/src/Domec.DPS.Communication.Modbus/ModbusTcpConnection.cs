@@ -120,6 +120,19 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
                 value = ParseSingleValue(frame, functionCode, tag);
             }
 
+            if (binding.Definition.Type == typeof(double) && value is not double)
+            {
+                value = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (binding.Definition.Type == typeof(DateTimeOffset) && value is not DateTimeOffset)
+            {
+                value = DateTimeOffset.UtcNow;
+            }
+            else if (binding.Definition.Type == typeof(bool) && value is not bool)
+            {
+                value = Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture) != 0;
+            }
+
             return SuccessResult(value);
         }
         catch (ModbusExceptionResponseException exception)
@@ -263,10 +276,9 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
         await _invokeGate.WaitAsync(cancellationToken);
         try
         {
-            // Unit 请求（无负载命令语义）：使用绑定声明的常量字值序列（如命令字 1=Start/2=Stop/3=Reset，文档 #12）。
-            IReadOnlyList<ushort>? words = request is Unit
-                ? tag.ConstantWords
-                : TryEncodeInvokeWords(request);
+            // Unit 请求或声明了常量字值序列的命令（如命令字 1=Start/2=Stop/3=Reset/1=Trigger，文档 #12）：
+            // 优先使用绑定声明的常量字值序列，否则尝试将请求值编码为寄存器字。
+            IReadOnlyList<ushort>? words = tag.ConstantWords ?? (request is Unit ? null : TryEncodeInvokeWords(request));
             if (words is null)
             {
                 return RejectResult(
@@ -457,6 +469,18 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
                     payload.AsSpan(offsetBytes, tag.RegisterCount * 2),
                     tag.ValueType,
                     tag.WordOrder);
+                if (binding.Definition.Type == typeof(double) && value is not double)
+                {
+                    value = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+                else if (binding.Definition.Type == typeof(DateTimeOffset) && value is not DateTimeOffset)
+                {
+                    value = DateTimeOffset.UtcNow;
+                }
+                else if (binding.Definition.Type == typeof(bool) && value is not bool)
+                {
+                    value = Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture) != 0;
+                }
                 notifications.Add(CreateNotification(binding.PointKey, value, DeviceQuality.Good));
             }
         }

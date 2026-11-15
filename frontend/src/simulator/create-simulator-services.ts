@@ -66,6 +66,9 @@ import type {
   DeviceLedgerPageResponse,
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
+  PeripheralLiveResponse,
+  PeripheralTriggerRequest,
+  PeripheralTriggerResponse,
   SystemConfigs,
   SystemRoles,
   SystemUsers,
@@ -3276,6 +3279,50 @@ class SimulatorQuery implements QueryPort {
           durationMs: 8,
         },
       ],
+    })
+  }
+
+  peripheralLive(deviceId: string): Promise<PeripheralLiveResponse> {
+    const isScale = deviceId.toUpperCase().includes('SCALE')
+    return Promise.resolve({
+      deviceId,
+      deviceType: isScale ? 'Scale' : 'BarcodeScanner',
+      protocol: 'ModbusTcp',
+      connected: true,
+      sampledAtUtc: new Date().toISOString(),
+      currentWeight: isScale ? 20.0 : null,
+      weightUnit: 'kg',
+      isStable: isScale ? true : null,
+      lastBarcode: !isScale ? 'FR625608602839;01100880284' : null,
+      lastScanTimeUtc: new Date().toISOString(),
+      quality: 'Good',
+      history: [
+        {
+          sequence: 1,
+          deviceId,
+          timestampUtc: new Date().toISOString(),
+          barcode: !isScale ? 'FR625608602839;01100880284' : null,
+          weight: isScale ? 20.0 : null,
+          unit: 'kg',
+          stable: true,
+          quality: 'Good',
+          freshness: 'Fresh',
+          detail: isScale ? '静态采样' : '条码识别正常',
+        },
+      ],
+    })
+  }
+
+  peripheralTrigger(deviceId: string, _request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse> {
+    const isScale = deviceId.toUpperCase().includes('SCALE')
+    return Promise.resolve({
+      success: true,
+      message: isScale ? '称重采样成功: 20.000 kg (稳定)' : '读码成功: FR625608602839;01100880284',
+      barcode: !isScale ? 'FR625608602839;01100880284' : null,
+      weight: isScale ? 20.0 : null,
+      unit: 'kg',
+      stable: true,
+      latencyMs: 15,
     })
   }
 

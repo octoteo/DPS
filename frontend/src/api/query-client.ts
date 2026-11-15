@@ -40,6 +40,9 @@ import type {
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
   InFlightLabelsResponse,
+  PeripheralLiveResponse,
+  PeripheralTriggerRequest,
+  PeripheralTriggerResponse,
 } from '@/contracts/production'
 import type {
   DeviceTelemetryResponse,
@@ -72,6 +75,8 @@ import {
   DeviceTelemetryResponseSchema,
   DeviceConnectionProbeResponseSchema,
   DevicePointsResponseSchema,
+  PeripheralLiveResponseSchema,
+  PeripheralTriggerResponseSchema,
   SubscriptionPageResponseSchema,
   SubscriptionDetailResponseSchema,
   SubscriptionPointsPageResponseSchema,
@@ -199,6 +204,8 @@ export interface QueryPort {
   deviceLedger(request?: DeviceLedgerPageRequest): Promise<DeviceLedgerPageResponse>
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
+  peripheralLive(deviceId: string): Promise<PeripheralLiveResponse>
+  peripheralTrigger(deviceId: string, request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse>
   deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
   devicePoints(deviceId: string): Promise<DevicePointsResponse>
   probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse>
@@ -498,6 +505,27 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/diagnostics${query}`,
       DeviceDiagnosticsResponseSchema,
+    )
+  }
+
+  async peripheralLive(deviceId: string): Promise<PeripheralLiveResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/peripheral-live`,
+      PeripheralLiveResponseSchema,
+    )
+  }
+
+  async peripheralTrigger(deviceId: string, request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/peripheral-trigger`,
+      PeripheralTriggerResponseSchema,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request ?? {}),
+      },
     )
   }
 

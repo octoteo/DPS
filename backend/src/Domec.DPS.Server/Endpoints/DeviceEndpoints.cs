@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.Text.Json;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Health;
 using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Devices;
 using Domec.DPS.Contracts.Runtime;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Inspection;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Domec.DPS.Server.Endpoints;
@@ -64,6 +66,20 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceRead);
+
+        group.MapGet("/{deviceId}/peripheral-live", GetPeripheralLiveAsync)
+            .Produces<PeripheralLiveResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceRead);
+
+        group.MapPost("/{deviceId}/peripheral-trigger", TriggerPeripheralAsync)
+            .Produces<PeripheralTriggerResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceDebug);
 
         return endpoints;
     }
@@ -567,6 +583,55 @@ internal static class DeviceEndpoints
                     Status = StatusCodes.Status404NotFound
                 });
             }
+
+            // 支持非 Robot 设备（如 SCALE-01, CAM-01, CAM-02, CONVEYOR-01）的点位列表与采样
+            if (DeviceProfileRegistry.TryResolve(draft.DeviceProfile, out var profileDesc))
+            {
+                var nonRobotPoints = new List<DevicePointItemSnapshot>();
+                var readNow = timeProvider.GetUtcNow();
+                foreach (var p in profileDesc.Points)
+                {
+                    object? val = null;
+                    try
+                    {
+                        if (p.Type == typeof(bool))
+                        {
+                            var pt = new DevicePoint<bool>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
+                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                            val = dv.Value;
+                        }
+                        else if (p.Type == typeof(double))
+                        {
+                            var pt = new DevicePoint<double>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
+                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                            val = dv.Value;
+                        }
+                        else if (p.Type == typeof(string))
+                        {
+                            var pt = new DevicePoint<string>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
+                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                            val = dv.Value;
+                        }
+                    }
+                    catch
+                    {
+                        // 单点读取失败不阻断，继续展示结构
+                    }
+
+                    nonRobotPoints.Add(new DevicePointItemSnapshot(
+                        p.Key,
+                        p.Key,
+                        "Common",
+                        p.Key.StartsWith("Status", StringComparison.OrdinalIgnoreCase) ? "Status" : "Data",
+                        p.Type.Name,
+                        p.Access.ToString(),
+                        val,
+                        val is not null ? "Good" : "Unknown",
+                        readNow));
+                }
+
+                return Results.Ok(new DevicePointsResponse(deviceId, readNow, nonRobotPoints.Count, nonRobotPoints));
+            }
         }
 
         var targetDevice = NormalizeRobotKey(deviceId);
@@ -732,6 +797,267 @@ internal static class DeviceEndpoints
         {
             // Fail-Closed 安全不变量：解析失败绝不能返回包含明文密码的原始 json
             return "{}";
+        }
+    }
+
+    private static async Task<IResult> GetPeripheralLiveAsync(
+        string deviceId,
+        IDeviceLedgerRepository repository,
+        [FromServices] IDeviceIo? deviceIo,
+        [FromServices] IPeripheralObservabilityService? observability,
+        [FromServices] IDeviceRuntimeHealthReader? healthReader,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var draft = await repository.FindAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (draft is null)
+        {
+            return Results.NotFound(new ProblemDetails
+            {
+                Title = "Device not found",
+                Detail = $"Device '{deviceId}' does not exist in ledger.",
+                Status = StatusCodes.Status404NotFound
+            });
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var healthSnapshot = healthReader?.CaptureSnapshot();
+        var healthEntry = healthSnapshot?.Devices.FirstOrDefault(d => string.Equals(d.DeviceId.Value, deviceId, StringComparison.OrdinalIgnoreCase));
+        bool connected = healthEntry?.State == Domec.DPS.Communication.Runtime.Runtime.DeviceRuntimeState.Ready;
+
+        double? currentWeight = null;
+        string? weightUnit = "kg";
+        bool? isStable = null;
+        string? lastBarcode = null;
+        DateTimeOffset? lastScanTime = null;
+        string quality = connected ? "Good" : "Bad";
+
+        var isScale = string.Equals(draft.DeviceType, "Scale", StringComparison.OrdinalIgnoreCase);
+        var isCamera = string.Equals(draft.DeviceType, "BarcodeScanner", StringComparison.OrdinalIgnoreCase);
+
+        if (deviceIo is not null && connected)
+        {
+            try
+            {
+                var options = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+                if (isScale)
+                {
+                    var w = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Weight, options, cancellationToken).ConfigureAwait(false);
+                    var s = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Status.Stable, options, cancellationToken).ConfigureAwait(false);
+                    var u = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Unit, options, cancellationToken).ConfigureAwait(false);
+                    if (w.Quality is Domain.Devices.DeviceQuality.Good)
+                    {
+                        currentWeight = w.Value;
+                    }
+                    if (s.Quality is Domain.Devices.DeviceQuality.Good)
+                    {
+                        isStable = s.Value;
+                    }
+                    if (u.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(u.Value))
+                    {
+                        weightUnit = u.Value;
+                    }
+                    quality = w.Quality.ToString();
+                }
+                else if (isCamera)
+                {
+                    var c = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastCode, options, cancellationToken).ConfigureAwait(false);
+                    var t = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastReadTime, options, cancellationToken).ConfigureAwait(false);
+                    if (c.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(c.Value))
+                    {
+                        lastBarcode = c.Value;
+                    }
+                    if (t.Quality is Domain.Devices.DeviceQuality.Good && t.Value != default)
+                    {
+                        lastScanTime = t.Value;
+                    }
+                    quality = c.Quality.ToString();
+                }
+            }
+            catch
+            {
+                // 实时探测异常不阻断，继续回退历史
+            }
+        }
+
+        var latest = observability?.GetLatest(deviceId);
+        if (latest is not null)
+        {
+            currentWeight ??= latest.Weight;
+            isStable ??= latest.Stable;
+            weightUnit ??= latest.Unit ?? "kg";
+            lastBarcode ??= latest.Barcode;
+            lastScanTime ??= latest.TimestampUtc;
+        }
+
+        var history = observability?.GetHistory(deviceId) ?? [];
+        var historyItems = history.Select(h => new PeripheralRecordItem(
+            h.Sequence,
+            h.DeviceId,
+            h.TimestampUtc,
+            h.Barcode,
+            h.Weight,
+            h.Unit,
+            h.Stable,
+            h.Quality,
+            h.Freshness,
+            h.Detail)).ToArray();
+
+        return Results.Ok(new PeripheralLiveResponse(
+            deviceId,
+            draft.DeviceType,
+            draft.Protocol,
+            connected,
+            now,
+            currentWeight,
+            weightUnit,
+            isStable,
+            lastBarcode,
+            lastScanTime,
+            quality,
+            historyItems));
+    }
+
+    private static async Task<IResult> TriggerPeripheralAsync(
+        string deviceId,
+        [FromBody] PeripheralTriggerRequest? request,
+        IDeviceLedgerRepository repository,
+        [FromServices] IDeviceIo? deviceIo,
+        [FromServices] IPeripheralObservabilityService? observability,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var draft = await repository.FindAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (draft is null)
+        {
+            return Results.NotFound(new ProblemDetails
+            {
+                Title = "Device not found",
+                Detail = $"Device '{deviceId}' does not exist in ledger.",
+                Status = StatusCodes.Status404NotFound
+            });
+        }
+
+        if (deviceIo is null)
+        {
+            return Results.BadRequest(new ProblemDetails
+            {
+                Title = "Device I/O Unavailable",
+                Detail = "Device I/O subsystem is not active.",
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var sw = Stopwatch.StartNew();
+        var isScale = string.Equals(draft.DeviceType, "Scale", StringComparison.OrdinalIgnoreCase);
+        var isCamera = string.Equals(draft.DeviceType, "BarcodeScanner", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            var context = new DeviceIoContext(
+                Guid.NewGuid(),
+                Guid.NewGuid().ToString("N"),
+                "operator:manual-trigger",
+                DeviceIoPriority.P1Control);
+
+            if (isCamera)
+            {
+                var invokeResult = await deviceIo.InvokeAsync(
+                    new DeviceId(deviceId),
+                    CodeReaderProfile.Operation.Trigger,
+                    request?.Parameter ?? string.Empty,
+                    context,
+                    cancellationToken).ConfigureAwait(false);
+
+                await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+
+                var readCode = await deviceIo.ReadAsync(
+                    new DeviceId(deviceId),
+                    CodeReaderProfile.Data.LastCode,
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                    cancellationToken).ConfigureAwait(false);
+
+                sw.Stop();
+                var barcode = readCode.Value;
+                var record = new PeripheralRecord(
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    deviceId,
+                    now,
+                    barcode,
+                    null,
+                    null,
+                    null,
+                    readCode.Quality.ToString(),
+                    readCode.Freshness.ToString(),
+                    "手动在线读码触发");
+                observability?.RecordObservation(record);
+
+                return Results.Ok(new PeripheralTriggerResponse(
+                    true,
+                    string.IsNullOrWhiteSpace(barcode) ? "相机已触发但未读出有效条码" : $"读码成功: {barcode}",
+                    Barcode: barcode,
+                    LatencyMs: (int)sw.ElapsedMilliseconds));
+            }
+            else if (isScale)
+            {
+                var w = await deviceIo.ReadAsync(
+                    new DeviceId(deviceId),
+                    ScaleProfile.Data.Weight,
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                    cancellationToken).ConfigureAwait(false);
+                var s = await deviceIo.ReadAsync(
+                    new DeviceId(deviceId),
+                    ScaleProfile.Status.Stable,
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                    cancellationToken).ConfigureAwait(false);
+                var u = await deviceIo.ReadAsync(
+                    new DeviceId(deviceId),
+                    ScaleProfile.Data.Unit,
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                    cancellationToken).ConfigureAwait(false);
+
+                sw.Stop();
+                double? weight = w.Quality is Domain.Devices.DeviceQuality.Good ? w.Value : null;
+                bool? stable = s.Quality is Domain.Devices.DeviceQuality.Good ? s.Value : null;
+                string unit = !string.IsNullOrWhiteSpace(u.Value) ? u.Value : "kg";
+
+                var record = new PeripheralRecord(
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    deviceId,
+                    now,
+                    null,
+                    weight,
+                    unit,
+                    stable,
+                    w.Quality.ToString(),
+                    w.Freshness.ToString(),
+                    "手动在线采样称重");
+                observability?.RecordObservation(record);
+
+                return Results.Ok(new PeripheralTriggerResponse(
+                    true,
+                    $"称重采样成功: {weight:F3} {unit} ({(stable == true ? "稳定" : "未稳")})",
+                    Weight: weight,
+                    Unit: unit,
+                    Stable: stable,
+                    LatencyMs: (int)sw.ElapsedMilliseconds));
+            }
+
+            return Results.BadRequest(new ProblemDetails
+            {
+                Title = "Unsupported Device Type",
+                Detail = $"Device type '{draft.DeviceType}' does not support peripheral trigger testing.",
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return Results.Ok(new PeripheralTriggerResponse(
+                false,
+                $"触发测试异常: {ex.Message}",
+                LatencyMs: (int)sw.ElapsedMilliseconds));
         }
     }
 

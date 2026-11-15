@@ -69,6 +69,7 @@ public static class DependencyInjection
                 : new UnavailableDeviceSideEffectDispatcher());
         services.TryAddSingleton<IDeviceWriteChannel>(provider =>
             new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));
+        services.AddSingleton<IPeripheralObservabilityService, Domec.DPS.Runtime.Inspection.PeripheralObservabilityService>();
         services.AddSingleton<InspectionOrchestrationWorker>();
         services.AddSingleton<PalletizerOrchestrationWorker>();
         services.AddSingleton<ISideEffectResultObserver>(provider => provider.GetRequiredService<InspectionOrchestrationWorker>());

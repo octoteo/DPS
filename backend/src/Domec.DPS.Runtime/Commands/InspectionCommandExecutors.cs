@@ -43,6 +43,9 @@ public sealed class InspectionRuntimeOptions
 
     /// <summary>输送线设备身份（默认 CONVEYOR-01，对应 ConveyorProfile 挂载点位）。</summary>
     public string ConveyorDeviceId { get; set; } = "CONVEYOR-01";
+
+    /// <summary>称重示值缩放系数（默认 1.0m，现场根据传感器精度/标定配置，如 0.001 对应克转千克）。</summary>
+    public decimal ScaleWeightFactor { get; set; } = 1.0m;
 }
 
 /// <summary>版本化重量判定策略配置（SITE-001）。任一字段缺失时判定 fail-closed。</summary>
@@ -392,9 +395,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         var barcode = intent.Barcode?.Trim();
-        var flow = string.IsNullOrEmpty(barcode)
-            ? null
-            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        var flow = !string.IsNullOrEmpty(barcode)
+            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Identified, cancellationToken).ConfigureAwait(false);
         if (flow is null || (flow.Stage != BoxFlowStage.Identified && !(flow.Stage == BoxFlowStage.Weighing && flow.ScaleReqSeq == intent.Seq)))
         {
             return await RejectScaleRequestAsync(
@@ -436,9 +439,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         CancellationToken cancellationToken)
     {
         var barcode = intent.Barcode?.Trim();
-        var flow = string.IsNullOrEmpty(barcode)
-            ? null
-            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        var flow = !string.IsNullOrEmpty(barcode)
+            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Weighing, cancellationToken).ConfigureAwait(false);
         if (flow is null || flow.Stage != BoxFlowStage.Weighing || flow.ScaleReqSeq != intent.Seq)
         {
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
@@ -624,9 +627,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         var barcode = intent.Barcode?.Trim();
-        var flow = string.IsNullOrEmpty(barcode)
-            ? null
-            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        var flow = !string.IsNullOrEmpty(barcode)
+            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Weighed, cancellationToken).ConfigureAwait(false);
         if (flow is null || (flow.Stage != BoxFlowStage.Weighed && !(flow.Stage == BoxFlowStage.Routing && flow.RoutingReqSeq == intent.Seq)))
         {
             return await RejectRoutingRequestAsync(
@@ -668,9 +671,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         CancellationToken cancellationToken)
     {
         var barcode = intent.Barcode?.Trim();
-        var flow = string.IsNullOrEmpty(barcode)
-            ? null
-            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        var flow = !string.IsNullOrEmpty(barcode)
+            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Routing, cancellationToken).ConfigureAwait(false);
         if (flow is null || flow.Stage != BoxFlowStage.Routing || flow.RoutingReqSeq != intent.Seq)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(

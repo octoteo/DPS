@@ -1368,6 +1368,44 @@ export const DeviceDiagnosticsResponseSchema = z.object({
   latestWriteAudits: z.array(DeviceWriteAuditItemSchema),
 })
 
+export const PeripheralRecordItemSchema = z.object({
+  sequence: z.number(),
+  deviceId: nonEmptyText,
+  timestampUtc: timestamp,
+  barcode: z.string().nullable(),
+  weight: z.number().nullable(),
+  unit: z.string().nullable(),
+  stable: z.boolean().nullable(),
+  quality: nonEmptyText,
+  freshness: nonEmptyText,
+  detail: z.string().nullable(),
+})
+
+export const PeripheralLiveResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  deviceType: nonEmptyText,
+  protocol: nonEmptyText,
+  connected: z.boolean(),
+  sampledAtUtc: timestamp,
+  currentWeight: z.number().nullable(),
+  weightUnit: z.string().nullable(),
+  isStable: z.boolean().nullable(),
+  lastBarcode: z.string().nullable(),
+  lastScanTimeUtc: timestamp.nullable(),
+  quality: nonEmptyText,
+  history: z.array(PeripheralRecordItemSchema),
+})
+
+export const PeripheralTriggerResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string(),
+  barcode: z.string().nullable().optional(),
+  weight: z.number().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  stable: z.boolean().nullable().optional(),
+  latencyMs: z.number().optional(),
+})
+
 export const PalletStationCalibrationResponseSchema = z.object({
   stationId: nonEmptyText,
   area: z.enum(['A', 'B']),

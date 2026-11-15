@@ -122,3 +122,45 @@ public sealed record DeviceConnectionProbeResponse(
     int LatencyMs,
     string Message,
     string? Details = null);
+
+/// <summary>外设单次历史流水记录（扫码/称重）。</summary>
+public sealed record PeripheralRecordItem(
+    long Sequence,
+    string DeviceId,
+    DateTimeOffset TimestampUtc,
+    string? Barcode,
+    double? Weight,
+    string? Unit,
+    bool? Stable,
+    string Quality,
+    string Freshness,
+    string? Detail);
+
+/// <summary>外设实时可观测性与最新状态响应。</summary>
+public sealed record PeripheralLiveResponse(
+    string DeviceId,
+    string DeviceType,
+    string Protocol,
+    bool Connected,
+    DateTimeOffset SampledAtUtc,
+    double? CurrentWeight,
+    string? WeightUnit,
+    bool? IsStable,
+    string? LastBarcode,
+    DateTimeOffset? LastScanTimeUtc,
+    string Quality,
+    IReadOnlyList<PeripheralRecordItem> History);
+
+/// <summary>外设单次手动测试触发请求。</summary>
+public sealed record PeripheralTriggerRequest(
+    string? Parameter = null);
+
+/// <summary>外设单次手动测试触发响应。</summary>
+public sealed record PeripheralTriggerResponse(
+    bool Success,
+    string Message,
+    string? Barcode = null,
+    double? Weight = null,
+    string? Unit = null,
+    bool? Stable = null,
+    int LatencyMs = 0);

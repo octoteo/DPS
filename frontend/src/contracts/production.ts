@@ -634,6 +634,48 @@ export interface DeviceDiagnosticsResponse {
   latestWriteAudits: DeviceWriteAuditItem[]
 }
 
+export interface PeripheralRecordItem {
+  sequence: number
+  deviceId: string
+  timestampUtc: string
+  barcode: string | null
+  weight: number | null
+  unit: string | null
+  stable: boolean | null
+  quality: string
+  freshness: string
+  detail: string | null
+}
+
+export interface PeripheralLiveResponse {
+  deviceId: string
+  deviceType: string
+  protocol: string
+  connected: boolean
+  sampledAtUtc: string
+  currentWeight: number | null
+  weightUnit: string | null
+  isStable: boolean | null
+  lastBarcode: string | null
+  lastScanTimeUtc: string | null
+  quality: string
+  history: PeripheralRecordItem[]
+}
+
+export interface PeripheralTriggerRequest {
+  parameter?: string | null | undefined
+}
+
+export interface PeripheralTriggerResponse {
+  success: boolean
+  message: string
+  barcode?: string | null | undefined
+  weight?: number | null | undefined
+  unit?: string | null | undefined
+  stable?: boolean | null | undefined
+  latencyMs?: number | undefined
+}
+
 export interface DeviceLedgerSavePayload {
   deviceId: string
   name: string

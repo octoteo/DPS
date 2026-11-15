@@ -5,6 +5,7 @@ import { useServices } from '@/app/use-services'
 import DataTable from '@/components/DataTable.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import PeripheralObservabilityCard from './components/PeripheralObservabilityCard.vue'
 import type {
   DeviceDiagnosticsResponse,
   DeviceLedgerItem,
@@ -43,6 +44,20 @@ const pointSearch = ref('')
 
 // 写审计结果过滤
 const auditFilter = ref<'' | 'Success' | 'Failed'>('')
+
+// 判断当前选中的设备是否为外设（称重机或读码器）
+const isPeripheralDevice = computed(() => {
+  if (!diagnostics.value) return false
+  const t = (diagnostics.value.deviceType || '').toLowerCase()
+  const id = (diagnostics.value.deviceId || '').toUpperCase()
+  return (
+    t === 'scale' ||
+    t.includes('scanner') ||
+    t.includes('camera') ||
+    id.includes('SCALE') ||
+    id.includes('CAM')
+  )
+})
 
 let activeAbortController: AbortController | null = null
 let pollTimer: ReturnType<typeof setTimeout> | null = null
@@ -1154,6 +1169,16 @@ function formatProtocol(protocol: string | null | undefined): string {
               </dd>
             </dl>
           </section>
+
+          <!-- 外围设备实时专属可观测性看板 (动态称重 / 扫码相机) -->
+          <PeripheralObservabilityCard
+            v-if="isPeripheralDevice"
+            :device-id="diagnostics.deviceId"
+            :device-type="diagnostics.deviceType"
+            :device-name="diagnostics.name"
+            :protocol="diagnostics.protocol"
+            :connected="diagnostics.connected"
+          />
 
           <!-- 逻辑点位通信配置与状态监控 -->
           <section class="card points-card">
