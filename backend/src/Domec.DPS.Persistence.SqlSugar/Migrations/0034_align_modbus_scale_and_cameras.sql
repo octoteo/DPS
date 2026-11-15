@@ -43,14 +43,29 @@ SET
 WHERE device_id = 'CAM-02';
 
 -- 4. 同步更新设备配置快照资产 (device_config_assets)
-INSERT OR REPLACE INTO device_config_assets (asset_key, kind, content_json, version, updated_at_utc)
-VALUES
-    ('SCALE-01/connection', 'ConnectionProfile', (SELECT connection_profile FROM device_ledger WHERE device_id = 'SCALE-01'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    ('SCALE-01/binding', 'BindingProfile', (SELECT binding_profile FROM device_ledger WHERE device_id = 'SCALE-01'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    ('CAM-01/connection', 'ConnectionProfile', (SELECT connection_profile FROM device_ledger WHERE device_id = 'CAM-01'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    ('CAM-01/binding', 'BindingProfile', (SELECT binding_profile FROM device_ledger WHERE device_id = 'CAM-01'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    ('CAM-02/connection', 'ConnectionProfile', (SELECT connection_profile FROM device_ledger WHERE device_id = 'CAM-02'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    ('CAM-02/binding', 'BindingProfile', (SELECT binding_profile FROM device_ledger WHERE device_id = 'CAM-02'), 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+UPDATE device_config_assets
+SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'SCALE-01')
+WHERE asset_key = 'SCALE-01/connection';
+
+UPDATE device_config_assets
+SET content_json = (SELECT binding_profile FROM device_ledger WHERE device_id = 'SCALE-01')
+WHERE asset_key = 'SCALE-01/binding';
+
+UPDATE device_config_assets
+SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'CAM-01')
+WHERE asset_key = 'CAM-01/connection';
+
+UPDATE device_config_assets
+SET content_json = (SELECT binding_profile FROM device_ledger WHERE device_id = 'CAM-01')
+WHERE asset_key = 'CAM-01/binding';
+
+UPDATE device_config_assets
+SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'CAM-02')
+WHERE asset_key = 'CAM-02/connection';
+
+UPDATE device_config_assets
+SET content_json = (SELECT binding_profile FROM device_ledger WHERE device_id = 'CAM-02')
+WHERE asset_key = 'CAM-02/binding';
 
 -- 5. 初始化称重仪有效小数位数参数 (process.scale.decimals)
 INSERT OR REPLACE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
