@@ -1394,6 +1394,7 @@ export const PeripheralLiveResponseSchema = z.object({
   lastScanTimeUtc: timestamp.nullable(),
   quality: nonEmptyText,
   history: z.array(PeripheralRecordItemSchema),
+  decimals: z.number().int().optional(),
 })
 
 export const PeripheralTriggerResponseSchema = z.object({
@@ -1404,6 +1405,7 @@ export const PeripheralTriggerResponseSchema = z.object({
   unit: z.string().nullable().optional(),
   stable: z.boolean().nullable().optional(),
   latencyMs: z.number().optional(),
+  decimals: z.number().int().optional(),
 })
 
 export const PalletStationCalibrationResponseSchema = z.object({

@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text.Json;
+using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
@@ -806,6 +808,7 @@ internal static class DeviceEndpoints
         [FromServices] IDeviceIo? deviceIo,
         [FromServices] IPeripheralObservabilityService? observability,
         [FromServices] IDeviceRuntimeHealthReader? healthReader,
+        [FromServices] ISystemConfigReader? configReader,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -819,6 +822,17 @@ internal static class DeviceEndpoints
                 Status = StatusCodes.Status404NotFound
             });
         }
+
+        var decimals = 3;
+        if (configReader is not null)
+        {
+            var configuredDecimals = await configReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);
+            if (configuredDecimals.HasValue)
+            {
+                decimals = Math.Clamp(configuredDecimals.Value, 0, 4);
+            }
+        }
+        var scaleFactor = Math.Pow(10, -decimals);
 
         var now = timeProvider.GetUtcNow();
         var healthSnapshot = healthReader?.CaptureSnapshot();
@@ -849,9 +863,9 @@ internal static class DeviceEndpoints
                     var w = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Weight, options, probeToken).ConfigureAwait(false);
                     var s = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Status.Stable, options, probeToken).ConfigureAwait(false);
                     var u = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Unit, options, probeToken).ConfigureAwait(false);
-                    if (w.Quality is Domain.Devices.DeviceQuality.Good)
+                    if (w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0)
                     {
-                        currentWeight = w.Value;
+                        currentWeight = w.Value * scaleFactor;
                     }
                     if (s.Quality is Domain.Devices.DeviceQuality.Good)
                     {
@@ -919,7 +933,8 @@ internal static class DeviceEndpoints
             lastBarcode,
             lastScanTime,
             quality,
-            historyItems));
+            historyItems,
+            Decimals: decimals));
     }
 
     private static async Task<IResult> TriggerPeripheralAsync(
@@ -928,6 +943,7 @@ internal static class DeviceEndpoints
         IDeviceLedgerRepository repository,
         [FromServices] IDeviceIo? deviceIo,
         [FromServices] IPeripheralObservabilityService? observability,
+        [FromServices] ISystemConfigReader? configReader,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -1021,8 +1037,21 @@ internal static class DeviceEndpoints
                     new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
                     cancellationToken).ConfigureAwait(false);
 
+                var decimals = 3;
+                if (configReader is not null)
+                {
+                    var configuredDecimals = await configReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);
+                    if (configuredDecimals.HasValue)
+                    {
+                        decimals = Math.Clamp(configuredDecimals.Value, 0, 4);
+                    }
+                }
+                var scaleFactor = Math.Pow(10, -decimals);
+
                 sw.Stop();
-                double? weight = w.Quality is Domain.Devices.DeviceQuality.Good ? w.Value : null;
+                double? weight = w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0
+                    ? w.Value * scaleFactor
+                    : null;
                 bool? stable = s.Quality is Domain.Devices.DeviceQuality.Good ? s.Value : null;
                 string unit = !string.IsNullOrWhiteSpace(u.Value) ? u.Value : "kg";
 
@@ -1041,11 +1070,12 @@ internal static class DeviceEndpoints
 
                 return Results.Ok(new PeripheralTriggerResponse(
                     true,
-                    $"称重采样成功: {weight:F3} {unit} ({(stable == true ? "稳定" : "未稳")})",
+                    $"称重采样成功: {weight?.ToString($"F{decimals}", CultureInfo.InvariantCulture) ?? "--"} {unit} ({(stable == true ? "稳定" : "未稳")})",
                     Weight: weight,
                     Unit: unit,
                     Stable: stable,
-                    LatencyMs: (int)sw.ElapsedMilliseconds));
+                    LatencyMs: (int)sw.ElapsedMilliseconds,
+                    Decimals: decimals));
             }
 
             return Results.BadRequest(new ProblemDetails

@@ -660,6 +660,7 @@ export interface PeripheralLiveResponse {
   lastScanTimeUtc: string | null
   quality: string
   history: PeripheralRecordItem[]
+  decimals?: number | undefined
 }
 
 export interface PeripheralTriggerRequest {
@@ -674,6 +675,7 @@ export interface PeripheralTriggerResponse {
   unit?: string | null | undefined
   stable?: boolean | null | undefined
   latencyMs?: number | undefined
+  decimals?: number | undefined
 }
 
 export interface DeviceLedgerSavePayload {

@@ -222,8 +222,8 @@ onBeforeUnmount(() => {
             <span class="weight-number">
               {{
                 liveData?.currentWeight !== null && liveData?.currentWeight !== undefined
-                  ? liveData.currentWeight.toFixed(3)
-                  : '--.---'
+                  ? liveData.currentWeight.toFixed(liveData.decimals ?? 3)
+                  : '--'
               }}
             </span>
             <span class="weight-unit">{{ liveData?.weightUnit || 'kg' }}</span>
@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
               <td class="mono">#{{ item.sequence }}</td>
               <td class="mono">{{ formatTime(item.timestampUtc) }}</td>
               <td v-if="isScale" class="mono weight-val">
-                {{ item.weight !== null && item.weight !== undefined ? item.weight.toFixed(3) : '--' }}
+                {{ item.weight !== null && item.weight !== undefined ? item.weight.toFixed(liveData?.decimals ?? 3) : '--' }}
                 {{ item.unit || 'kg' }}
               </td>
               <td v-if="isScale">

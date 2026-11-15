@@ -3310,6 +3310,7 @@ class SimulatorQuery implements QueryPort {
           detail: isScale ? '静态采样' : '条码识别正常',
         },
       ],
+      decimals: 3,
     })
   }
 
@@ -3323,6 +3324,7 @@ class SimulatorQuery implements QueryPort {
       unit: 'kg',
       stable: true,
       latencyMs: 15,
+      decimals: 3,
     })
   }
 

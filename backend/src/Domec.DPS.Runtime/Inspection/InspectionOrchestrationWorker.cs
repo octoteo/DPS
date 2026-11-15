@@ -45,6 +45,8 @@ internal sealed class InspectionOrchestrationWorker(
 
     private IPeripheralObservabilityService? Observability => provider.GetService<IPeripheralObservabilityService>();
 
+    private ISystemConfigReader? ConfigReader => provider.GetService<ISystemConfigReader>();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.OrchestrationEnabled || DeviceIo is not { } deviceIo)
@@ -556,8 +558,19 @@ internal sealed class InspectionOrchestrationWorker(
         var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        var decimals = 3;
+        if (ConfigReader is not null)
+        {
+            var configuredDecimals = await ConfigReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);
+            if (configuredDecimals.HasValue)
+            {
+                decimals = Math.Clamp(configuredDecimals.Value, 0, 4);
+            }
+        }
+        var scaleFactor = Math.Pow(10, -decimals) * (double)(options.Value.ScaleWeightFactor > 0 && options.Value.ScaleWeightFactor != 1.0m ? options.Value.ScaleWeightFactor : 1.0m);
+
         var weightVal = weight.Value is > 0
-            ? Convert.ToDouble(weight.Value, System.Globalization.CultureInfo.InvariantCulture) * (double)(options.Value.ScaleWeightFactor > 0 ? options.Value.ScaleWeightFactor : 1.0m)
+            ? Convert.ToDouble(weight.Value, System.Globalization.CultureInfo.InvariantCulture) * scaleFactor
             : (double?)null;
 
         Observability?.RecordObservation(new PeripheralRecord(

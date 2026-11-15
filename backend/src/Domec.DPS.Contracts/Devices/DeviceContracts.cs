@@ -149,7 +149,8 @@ public sealed record PeripheralLiveResponse(
     string? LastBarcode,
     DateTimeOffset? LastScanTimeUtc,
     string Quality,
-    IReadOnlyList<PeripheralRecordItem> History);
+    IReadOnlyList<PeripheralRecordItem> History,
+    int Decimals = 3);
 
 /// <summary>外设单次手动测试触发请求。</summary>
 public sealed record PeripheralTriggerRequest(
@@ -163,4 +164,5 @@ public sealed record PeripheralTriggerResponse(
     double? Weight = null,
     string? Unit = null,
     bool? Stable = null,
-    int LatencyMs = 0);
+    int LatencyMs = 0,
+    int Decimals = 3);
