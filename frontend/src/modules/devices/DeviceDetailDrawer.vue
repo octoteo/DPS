@@ -5,6 +5,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import type { DeviceLedgerItem, DeviceProfileTemplate } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { resolvePointChineseName } from './point-naming'
+import PeripheralObservabilityCard from './components/PeripheralObservabilityCard.vue'
 
 const props = defineProps<{
   open: boolean
@@ -23,6 +24,19 @@ const runtime = useRuntimeStore()
 const liveHealth = computed(() => {
   if (!props.device) return null
   return runtime.snapshot?.devices.find((d) => d.deviceId === props.device?.deviceId) ?? null
+})
+
+const isPeripheralDevice = computed(() => {
+  if (!props.device) return false
+  const t = props.device.deviceType.toLowerCase()
+  const id = props.device.deviceId.toUpperCase()
+  return (
+    t.includes('scale') ||
+    t.includes('camera') ||
+    t.includes('barcodescanner') ||
+    id.includes('SCALE') ||
+    id.includes('CAM')
+  )
 })
 
 const matchedProfile = computed(() => {
@@ -206,6 +220,17 @@ function formatProtocol(p: string): string {
               </template>
             </div>
           </div>
+        </section>
+
+        <!-- 外设专属可观测看板 (称重仪表 / 读码相机) -->
+        <section v-if="isPeripheralDevice && device" class="drawer-peripheral-section">
+          <PeripheralObservabilityCard
+            :device-id="device.deviceId"
+            :device-type="device.deviceType"
+            :device-name="device.name"
+            :protocol="device.protocol"
+            :connected="liveHealth?.quality === 'Good' || device.enabled"
+          />
         </section>
 
         <!-- 待生效草稿变更对比提示 -->
@@ -467,6 +492,12 @@ function formatProtocol(p: string): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.drawer-peripheral-section {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .status-overview-card {

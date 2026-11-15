@@ -161,8 +161,8 @@ onBeforeUnmount(() => {
     <header class="peripheral-card__head">
       <div class="peripheral-card__title">
         <span class="icon">{{ isScale ? '⚖️' : '📷' }}</span>
-        <div>
-          <h3>{{ isScale ? '动态称重仪表可观测性看板' : '智能读码相机可观测性看板' }}</h3>
+        <div class="title-wrap">
+          <h3 class="card-headline">{{ isScale ? '动态称重仪表可观测看板' : '智能读码相机可观测看板' }}</h3>
           <p class="sub-desc">
             实机现场通信实时示值、示值稳定判定、瞬态触发调试与历史流水
           </p>
@@ -194,8 +194,8 @@ onBeforeUnmount(() => {
         'trigger-banner--fail': !triggerResult.success,
       }"
     >
-      <span>{{ triggerResult.success ? '✓' : '⚠️' }} {{ triggerResult.message }}</span>
-      <span v-if="triggerResult.latencyMs !== undefined" class="mono">
+      <span class="banner-msg">{{ triggerResult.success ? '✓' : '⚠️' }} {{ triggerResult.message }}</span>
+      <span v-if="triggerResult.latencyMs !== undefined" class="banner-latency mono">
         响应耗时 {{ triggerResult.latencyMs }} ms
       </span>
     </div>
@@ -206,7 +206,7 @@ onBeforeUnmount(() => {
       <template v-if="isScale">
         <div class="meter-panel">
           <div class="meter-panel__meta">
-            <span class="meter-label">实时称重读数</span>
+            <span class="meter-label">实时称重示值</span>
             <span
               class="stability-badge"
               :class="{
@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="weight-display">
-            <span class="weight-number">
+            <span class="weight-number mono">
               {{
                 liveData?.currentWeight !== null && liveData?.currentWeight !== undefined
                   ? liveData.currentWeight.toFixed(liveData.decimals ?? 3)
@@ -230,8 +230,8 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="meter-footer">
-            <span>采样时效: {{ formatTime(liveData?.sampledAtUtc) }}</span>
-            <span>数据质量: <b class="quality-text">{{ liveData?.quality || 'Good' }}</b></span>
+            <span class="meta-item">采样时效: <b class="mono">{{ formatTime(liveData?.sampledAtUtc) }}</b></span>
+            <span class="meta-item">数据质量: <b class="quality-text mono">{{ liveData?.quality || 'Good' }}</b></span>
           </div>
         </div>
       </template>
@@ -241,11 +241,11 @@ onBeforeUnmount(() => {
         <div class="scanner-panel">
           <div class="scanner-panel__meta">
             <span class="meter-label">最近识别条码 / 二维码</span>
-            <span class="meter-time">识别时间: {{ formatTime(liveData?.lastScanTimeUtc) }}</span>
+            <span class="meter-time">识别时间: <b class="mono">{{ formatTime(liveData?.lastScanTimeUtc) }}</b></span>
           </div>
 
           <div class="barcode-display">
-            <span class="barcode-text" :class="{ empty: !liveData?.lastBarcode }">
+            <span class="barcode-text mono" :class="{ empty: !liveData?.lastBarcode }">
               {{ liveData?.lastBarcode || '等待触发读码…' }}
             </span>
             <button
@@ -282,20 +282,20 @@ onBeforeUnmount(() => {
     <div class="history-section">
       <header class="history-head">
         <h4>最近采样与操作流水 (最近 10 次)</h4>
-        <small class="mono">自动刷新中</small>
+        <small class="mono">现场实时流水</small>
       </header>
 
       <div class="history-table-wrapper">
         <table class="history-table">
           <thead>
             <tr>
-              <th style="width: 70px">序号</th>
-              <th style="width: 100px">时间</th>
-              <th v-if="isScale" style="width: 130px">重量示值</th>
-              <th v-if="isScale" style="width: 110px">稳定状态</th>
-              <th v-if="isCamera">条码内容</th>
-              <th style="width: 100px">数据质量</th>
-              <th>触发来源 / 描述</th>
+              <th class="col-seq">序号</th>
+              <th class="col-time">时间</th>
+              <th v-if="isScale" class="col-weight">重量示值</th>
+              <th v-if="isScale" class="col-status">稳定状态</th>
+              <th v-if="isCamera" class="col-barcode">条码内容</th>
+              <th class="col-quality">质量</th>
+              <th class="col-desc">触发来源 / 描述</th>
             </tr>
           </thead>
           <tbody>
@@ -304,9 +304,9 @@ onBeforeUnmount(() => {
                 暂无采样流水记录，可在右上角点击手动测试
               </td>
             </tr>
-            <tr v-for="item in liveData?.history?.slice(0, 10)" :key="item.sequence">
-              <td class="mono">#{{ item.sequence }}</td>
-              <td class="mono">{{ formatTime(item.timestampUtc) }}</td>
+            <tr v-for="(item, idx) in liveData?.history?.slice(0, 10)" :key="item.sequence">
+              <td class="mono seq-cell">#{{ String(idx + 1).padStart(2, '0') }}</td>
+              <td class="mono time-cell">{{ formatTime(item.timestampUtc) }}</td>
               <td v-if="isScale" class="mono weight-val">
                 {{ item.weight !== null && item.weight !== undefined ? item.weight.toFixed(liveData?.decimals ?? 3) : '--' }}
                 {{ item.unit || 'kg' }}
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
                   {{ item.quality }}
                 </span>
               </td>
-              <td class="desc-cell">{{ item.detail || '生产节拍采集' }}</td>
+              <td class="desc-cell" :title="item.detail || '生产节拍采集'">{{ item.detail || '生产节拍采集' }}</td>
             </tr>
           </tbody>
         </table>
@@ -340,100 +340,122 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 严格遵循 DESIGN.MD 工控暖灰基线与盒模型规范，禁止根节点外部 margin */
 .peripheral-card {
-  margin-bottom: 20px;
-  background: var(--color-bg-card, #1e222b);
-  border: 1px solid var(--color-border-card, #2e3542);
-  border-radius: 8px;
-  padding: 18px 22px;
-  color: var(--color-text, #f0f3f8);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--dps-surface, #fcfbf9);
+  border: 1px solid var(--dps-border, #dfd7c8);
+  border-radius: var(--dps-radius-md, 6px);
+  padding: 18px 20px;
+  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05));
+  color: var(--dps-text, #1c1917);
 }
 
 .peripheral-card__head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
   margin-bottom: 16px;
   padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-border-subtle, #2a303c);
+  border-bottom: 1px solid var(--dps-border, #dfd7c8);
 }
 
 .peripheral-card__title {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 .peripheral-card__title .icon {
-  font-size: 28px;
+  font-size: 26px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
-.peripheral-card__title h3 {
+.title-wrap {
+  min-width: 0;
+}
+
+.card-headline {
   margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--dps-text, #1c1917);
+  line-height: 1.3;
 }
 
-.peripheral-card__title .sub-desc {
+.sub-desc {
   margin: 3px 0 0 0;
   font-size: 12px;
-  color: #8b949e;
+  color: var(--dps-text-subtle, #78716c);
 }
 
 .peripheral-card__actions {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
 }
 
+/* 触发测试反馈横幅 */
 .trigger-banner {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 8px 14px;
-  border-radius: 6px;
+  border-radius: var(--dps-radius-sm, 4px);
   font-size: 13px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .trigger-banner--success {
-  background: rgba(46, 160, 67, 0.15);
-  border: 1px solid #2ea043;
-  color: #56d364;
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid var(--dps-success, #16a34a);
+  color: #15803d;
 }
 
 .trigger-banner--fail {
-  background: rgba(248, 81, 73, 0.15);
-  border: 1px solid #f85149;
-  color: #ff7b72;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid var(--dps-danger, #dc2626);
+  color: var(--dps-danger, #dc2626);
+}
+
+.banner-msg {
+  font-weight: 600;
+}
+
+.banner-latency {
+  font-size: 12px;
 }
 
 .peripheral-dashboard {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
-/* 称重仪表高亮显示面板 */
+/* 称重仪表显示面板：温润工业高对比仪器视窗 */
 .meter-panel {
-  background: #14171d;
-  border: 1px solid #29303d;
-  border-radius: 8px;
-  padding: 18px 24px;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3);
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  border-radius: var(--dps-radius-md, 6px);
+  padding: 16px 20px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
 .meter-panel__meta {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .meter-label {
   font-size: 13px;
-  font-weight: 600;
-  color: #8b949e;
+  font-weight: 700;
+  color: var(--dps-text-subtle, #78716c);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -446,212 +468,219 @@ onBeforeUnmount(() => {
 }
 
 .stability-badge--stable {
-  background: rgba(35, 134, 54, 0.2);
-  border: 1px solid #3fb950;
-  color: #3fb950;
+  background: rgba(22, 163, 74, 0.12);
+  border: 1px solid var(--dps-success, #16a34a);
+  color: #15803d;
 }
 
 .stability-badge--unstable {
-  background: rgba(210, 153, 34, 0.2);
-  border: 1px solid #d29922;
-  color: #e3b341;
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid var(--dps-warn, #d97706);
+  color: #b45309;
 }
 
 .weight-display {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin: 8px 0 14px 0;
+  margin: 6px 0 12px 0;
 }
 
 .weight-number {
-  font-family: 'Consolas', 'Menlo', monospace;
-  font-size: 46px;
+  font-size: 44px;
   font-weight: 700;
-  color: #58a6ff;
-  letter-spacing: 2px;
+  color: var(--dps-text, #1c1917);
+  letter-spacing: 1px;
   line-height: 1;
-  text-shadow: 0 0 16px rgba(88, 166, 255, 0.35);
 }
 
 .weight-unit {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
-  color: #8b949e;
+  color: var(--dps-text-subtle, #78716c);
 }
 
 .meter-footer {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #7d8590;
-  border-top: 1px solid #21262d;
-  padding-top: 10px;
+  color: var(--dps-text-subtle, #78716c);
+  border-top: 1px solid var(--dps-border, #dfd7c8);
+  padding-top: 8px;
 }
 
 .quality-text {
-  color: #3fb950;
+  color: #15803d;
 }
 
-/* 扫码相机高亮显示面板 */
+/* 读码相机高亮显示面板 */
 .scanner-panel {
-  background: #14171d;
-  border: 1px solid #29303d;
-  border-radius: 8px;
-  padding: 18px 24px;
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  border-radius: var(--dps-radius-md, 6px);
+  padding: 16px 20px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
 .scanner-panel__meta {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .meter-time {
   font-size: 12px;
-  color: #8b949e;
+  color: var(--dps-text-subtle, #78716c);
 }
 
 .barcode-display {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #0d1117;
-  border: 1px solid #30363d;
-  border-radius: 6px;
-  padding: 12px 18px;
-  margin-bottom: 14px;
+  background: var(--dps-surface, #fcfbf9);
+  border: 1px solid var(--dps-border, #dfd7c8);
+  border-radius: var(--dps-radius-sm, 4px);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  min-width: 0;
 }
 
 .barcode-text {
-  font-family: 'Consolas', 'Menlo', monospace;
-  font-size: 20px;
-  font-weight: 600;
-  color: #7ee787;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f766e;
   word-break: break-all;
 }
 
 .barcode-text.empty {
-  color: #6e7681;
-  font-size: 16px;
+  color: var(--dps-text-subtle, #78716c);
+  font-size: 15px;
   font-style: italic;
 }
 
 .copy-btn {
-  background: #21262d;
-  border: 1px solid #363b42;
-  color: #c9d1d9;
-  padding: 5px 12px;
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  color: var(--dps-text, #1c1917);
+  padding: 4px 10px;
   font-size: 12px;
-  border-radius: 4px;
+  font-weight: 500;
+  border-radius: var(--dps-radius-sm, 4px);
   cursor: pointer;
-  margin-left: 14px;
+  margin-left: 12px;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
 }
 
 .copy-btn:hover {
-  background: #30363d;
-  color: #fff;
+  background: var(--dps-border, #dfd7c8);
 }
 
 .payload-breakdown {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
   padding-top: 10px;
-  border-top: 1px solid #21262d;
+  border-top: 1px solid var(--dps-border, #dfd7c8);
 }
 
 .payload-item {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  background: #161b22;
+  background: var(--dps-surface, #fcfbf9);
   padding: 8px 12px;
-  border-radius: 6px;
-  border: 1px solid #21262d;
+  border-radius: var(--dps-radius-sm, 4px);
+  border: 1px solid var(--dps-border, #dfd7c8);
+  min-width: 0;
 }
 
 .payload-item__label {
   font-size: 11px;
-  color: #8b949e;
+  color: var(--dps-text-subtle, #78716c);
 }
 
 .payload-item__val {
   font-size: 13px;
   font-weight: 600;
-  color: #f0f6fc;
+  color: var(--dps-text, #1c1917);
+  word-break: break-all;
 }
 
 /* 历史流水表格 */
 .history-section {
-  border-top: 1px solid #2a303c;
-  padding-top: 16px;
+  border-top: 1px solid var(--dps-border, #dfd7c8);
+  padding-top: 14px;
 }
 
 .history-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .history-head h4 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #c9d1d9;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dps-text, #1c1917);
 }
 
 .history-head small {
-  color: #8b949e;
+  color: var(--dps-text-subtle, #78716c);
   font-size: 11px;
 }
 
 .history-table-wrapper {
   overflow-x: auto;
+  border: 1px solid var(--dps-border, #dfd7c8);
+  border-radius: var(--dps-radius-sm, 4px);
 }
 
 .history-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
+  background: var(--dps-surface, #fcfbf9);
 }
 
 .history-table th {
   text-align: left;
   padding: 8px 10px;
-  background: #161b22;
-  color: #8b949e;
-  font-weight: 600;
-  border-bottom: 1px solid #30363d;
+  background: var(--dps-surface-2, #f3efe6);
+  color: var(--dps-text-muted, #57534e);
+  font-weight: 700;
+  border-bottom: 1px solid var(--dps-border-strong, #cfc4b0);
 }
 
 .history-table td {
   padding: 8px 10px;
-  border-bottom: 1px solid #21262d;
-  color: #c9d1d9;
+  border-bottom: 1px solid var(--dps-border, #dfd7c8);
+  color: var(--dps-text, #1c1917);
 }
 
 .history-table tr:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--dps-surface-2, #f3efe6);
 }
 
 .empty-cell {
   text-align: center;
-  color: #6e7681;
-  padding: 24px 0 !important;
+  color: var(--dps-text-subtle, #78716c);
+  padding: 20px 0 !important;
   font-style: italic;
 }
 
 .weight-val {
-  font-weight: 600;
-  color: #58a6ff;
+  font-weight: 700;
+  color: #0369a1;
 }
 
 .barcode-cell {
-  color: #7ee787;
+  color: #0f766e;
+  font-weight: 600;
 }
 
 .mini-stable-tag {
@@ -662,15 +691,15 @@ onBeforeUnmount(() => {
 }
 
 .mini-stable-tag--stable {
-  background: rgba(35, 134, 54, 0.2);
-  color: #3fb950;
-  border: 1px solid #238636;
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border: 1px solid var(--dps-success, #16a34a);
 }
 
 .mini-stable-tag--unstable {
-  background: rgba(210, 153, 34, 0.2);
-  color: #d29922;
-  border: 1px solid #9e6a03;
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border: 1px solid var(--dps-warn, #d97706);
 }
 
 .quality-badge {
@@ -678,16 +707,67 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   font-size: 11px;
   border-radius: 4px;
-  background: rgba(35, 134, 54, 0.15);
-  color: #3fb950;
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
 }
 
 .quality-badge.bad {
-  background: rgba(248, 81, 73, 0.15);
-  color: #f85149;
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--dps-danger, #dc2626);
+}
+
+.desc-cell {
+  color: var(--dps-text-subtle, #78716c);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 140px;
+}
+
+.col-seq {
+  width: 44px;
+  white-space: nowrap;
+}
+
+.seq-cell {
+  color: var(--dps-text-subtle, #78716c);
+}
+
+.col-time {
+  width: 76px;
+  white-space: nowrap;
+}
+
+.time-cell {
+  white-space: nowrap;
+}
+
+.col-weight {
+  width: 86px;
+  white-space: nowrap;
+}
+
+.col-status {
+  width: 68px;
+  white-space: nowrap;
+}
+
+.col-barcode {
+  min-width: 110px;
+  max-width: 180px;
+}
+
+.col-quality {
+  width: 58px;
+  white-space: nowrap;
+}
+
+.col-desc {
+  min-width: 110px;
+  white-space: nowrap;
 }
 
 .mono {
-  font-family: 'Consolas', 'Menlo', monospace;
+  font-family: var(--dps-font-mono, 'JetBrains Mono', 'SFMono-Regular', monospace);
 }
 </style>

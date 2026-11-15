@@ -908,6 +908,52 @@ internal static class DeviceEndpoints
             lastScanTime ??= latest.TimestampUtc;
         }
 
+        if (currentWeight is null && isScale && string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                directCts.CancelAfter(TimeSpan.FromMilliseconds(800));
+                var sample = await DirectModbusScaleSampleAsync(draft, decimals, directCts.Token).ConfigureAwait(false);
+                if (sample.Weight.HasValue)
+                {
+                    currentWeight = sample.Weight;
+                    isStable = sample.Stable;
+                    weightUnit = sample.Unit;
+                    quality = "Good";
+                    connected = true;
+
+                    var record = new PeripheralRecord(
+                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                        deviceId,
+                        now,
+                        null,
+                        currentWeight,
+                        weightUnit,
+                        isStable,
+                        quality,
+                        "Fresh",
+                        "在线轮询直连采样");
+                    observability?.RecordObservation(record);
+                }
+            }
+            catch { }
+        }
+
+        if (!connected && string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var (h, p, _) = ParseModbusConnection(draft.ConnectionProfileJson);
+                using var probeClient = new System.Net.Sockets.TcpClient();
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromMilliseconds(500));
+                await probeClient.ConnectAsync(h, p, cts.Token).ConfigureAwait(false);
+                connected = probeClient.Connected;
+            }
+            catch { }
+        }
+
         var history = observability?.GetHistory(deviceId) ?? [];
         var historyItems = history.Select(h => new PeripheralRecordItem(
             h.Sequence,
@@ -983,23 +1029,43 @@ internal static class DeviceEndpoints
 
             if (isCamera)
             {
-                var invokeResult = await deviceIo.InvokeAsync(
-                    new DeviceId(deviceId),
-                    CodeReaderProfile.Operation.Trigger,
-                    request?.Parameter ?? string.Empty,
-                    context,
-                    cancellationToken).ConfigureAwait(false);
+                string? barcode = null;
+                int latencyMs = 0;
+                var quality = "Good";
+                var freshness = "Fresh";
 
-                await Task.Delay(300, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var invokeResult = await deviceIo.InvokeAsync(
+                        new DeviceId(deviceId),
+                        CodeReaderProfile.Operation.Trigger,
+                        request?.Parameter ?? string.Empty,
+                        context,
+                        cancellationToken).ConfigureAwait(false);
 
-                var readCode = await deviceIo.ReadAsync(
-                    new DeviceId(deviceId),
-                    CodeReaderProfile.Data.LastCode,
-                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                    cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(300, cancellationToken).ConfigureAwait(false);
 
-                sw.Stop();
-                var barcode = readCode.Value;
+                    var readCode = await deviceIo.ReadAsync(
+                        new DeviceId(deviceId),
+                        CodeReaderProfile.Data.LastCode,
+                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                        cancellationToken).ConfigureAwait(false);
+
+                    sw.Stop();
+                    barcode = readCode.Value;
+                    quality = readCode.Quality.ToString();
+                    freshness = readCode.Freshness.ToString();
+                    latencyMs = (int)sw.ElapsedMilliseconds;
+                }
+                catch (Exception) when (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    // deviceIo 异常或运行时未就绪时，降级采用原生 Direct Modbus TCP 触发与回读
+                    var directRes = await DirectModbusCameraTriggerAsync(draft, cancellationToken).ConfigureAwait(false);
+                    sw.Stop();
+                    barcode = directRes.Barcode;
+                    latencyMs = directRes.LatencyMs;
+                }
+
                 var record = new PeripheralRecord(
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     deviceId,
@@ -1008,8 +1074,8 @@ internal static class DeviceEndpoints
                     null,
                     null,
                     null,
-                    readCode.Quality.ToString(),
-                    readCode.Freshness.ToString(),
+                    quality,
+                    freshness,
                     "手动在线读码触发");
                 observability?.RecordObservation(record);
 
@@ -1017,26 +1083,10 @@ internal static class DeviceEndpoints
                     true,
                     string.IsNullOrWhiteSpace(barcode) ? "相机已触发但未读出有效条码" : $"读码成功: {barcode}",
                     Barcode: barcode,
-                    LatencyMs: (int)sw.ElapsedMilliseconds));
+                    LatencyMs: latencyMs));
             }
             else if (isScale)
             {
-                var w = await deviceIo.ReadAsync(
-                    new DeviceId(deviceId),
-                    ScaleProfile.Data.Weight,
-                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                    cancellationToken).ConfigureAwait(false);
-                var s = await deviceIo.ReadAsync(
-                    new DeviceId(deviceId),
-                    ScaleProfile.Status.Stable,
-                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                    cancellationToken).ConfigureAwait(false);
-                var u = await deviceIo.ReadAsync(
-                    new DeviceId(deviceId),
-                    ScaleProfile.Data.Unit,
-                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                    cancellationToken).ConfigureAwait(false);
-
                 var decimals = 3;
                 if (configReader is not null)
                 {
@@ -1048,12 +1098,51 @@ internal static class DeviceEndpoints
                 }
                 var scaleFactor = Math.Pow(10, -decimals);
 
-                sw.Stop();
-                double? weight = w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0
-                    ? w.Value * scaleFactor
-                    : null;
-                bool? stable = s.Quality is Domain.Devices.DeviceQuality.Good ? s.Value : null;
-                string unit = !string.IsNullOrWhiteSpace(u.Value) ? u.Value : "kg";
+                double? weight = null;
+                bool? stable = null;
+                string unit = "kg";
+                int latencyMs = 0;
+                var quality = "Good";
+                var freshness = "Fresh";
+
+                try
+                {
+                    var w = await deviceIo.ReadAsync(
+                        new DeviceId(deviceId),
+                        ScaleProfile.Data.Weight,
+                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                        cancellationToken).ConfigureAwait(false);
+                    var s = await deviceIo.ReadAsync(
+                        new DeviceId(deviceId),
+                        ScaleProfile.Status.Stable,
+                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                        cancellationToken).ConfigureAwait(false);
+                    var u = await deviceIo.ReadAsync(
+                        new DeviceId(deviceId),
+                        ScaleProfile.Data.Unit,
+                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
+                        cancellationToken).ConfigureAwait(false);
+
+                    sw.Stop();
+                    weight = w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0
+                        ? w.Value * scaleFactor
+                        : null;
+                    stable = s.Quality is Domain.Devices.DeviceQuality.Good ? s.Value : null;
+                    unit = !string.IsNullOrWhiteSpace(u.Value) ? u.Value : "kg";
+                    quality = w.Quality.ToString();
+                    freshness = w.Freshness.ToString();
+                    latencyMs = (int)sw.ElapsedMilliseconds;
+                }
+                catch (Exception) when (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    // deviceIo 异常或运行时未就绪时，降级采用原生 Direct Modbus TCP 保持寄存器采样
+                    var directRes = await DirectModbusScaleSampleAsync(draft, decimals, cancellationToken).ConfigureAwait(false);
+                    sw.Stop();
+                    weight = directRes.Weight;
+                    stable = directRes.Stable;
+                    unit = directRes.Unit;
+                    latencyMs = directRes.LatencyMs;
+                }
 
                 var record = new PeripheralRecord(
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1063,8 +1152,8 @@ internal static class DeviceEndpoints
                     weight,
                     unit,
                     stable,
-                    w.Quality.ToString(),
-                    w.Freshness.ToString(),
+                    quality,
+                    freshness,
                     "手动在线采样称重");
                 observability?.RecordObservation(record);
 
@@ -1074,7 +1163,7 @@ internal static class DeviceEndpoints
                     Weight: weight,
                     Unit: unit,
                     Stable: stable,
-                    LatencyMs: (int)sw.ElapsedMilliseconds,
+                    LatencyMs: latencyMs,
                     Decimals: decimals));
             }
 
@@ -1095,6 +1184,96 @@ internal static class DeviceEndpoints
         }
     }
 
+    private static (string Host, int Port, int UnitId) ParseModbusConnection(string connectionProfile)
+    {
+        var host = "127.0.0.1";
+        var port = 502;
+        var unitId = 1;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(connectionProfile);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("host", out var h) && h.GetString() is { } hs) host = hs;
+            if (root.TryGetProperty("port", out var p) && p.TryGetInt32(out var pt)) port = pt;
+            if (root.TryGetProperty("extraOptions", out var ext) && ext.TryGetProperty("unitId", out var u) && u.TryGetInt32(out var uid)) unitId = uid;
+        }
+        catch { }
+        return (host, port, unitId);
+    }
+
+    private static async Task<(string? Barcode, int LatencyMs)> DirectModbusCameraTriggerAsync(
+        DeviceLedgerDraft draft,
+        CancellationToken cancellationToken)
+    {
+        var (host, port, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
+        var sw = Stopwatch.StartNew();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(3000));
+
+        using var client = new System.Net.Sockets.TcpClient { NoDelay = true };
+        await client.ConnectAsync(host, port, cts.Token).ConfigureAwait(false);
+        using var stream = client.GetStream();
+
+        // 1. 发送写保持寄存器 0 进行单次触发 (功能码 0x06, UnitId, 寄存器 0, 值 1)
+        byte[] trigger = [0x00, 0x01, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x06, 0x00, 0x00, 0x00, 0x01];
+        await stream.WriteAsync(trigger, cts.Token).ConfigureAwait(false);
+        byte[] resp = new byte[256];
+        _ = await stream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
+
+        // 2. 延时 300ms 等待相机完成曝光与条码解码
+        await Task.Delay(300, cts.Token).ConfigureAwait(false);
+
+        // 3. 读取条码保持寄存器 3 开始的 20 个寄存器 (功能码 0x03, 数量 20)
+        byte[] readCmd = [0x00, 0x02, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x03, 0x00, 0x03, 0x00, 0x14];
+        await stream.WriteAsync(readCmd, cts.Token).ConfigureAwait(false);
+        int read = await stream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
+        sw.Stop();
+
+        string? barcode = null;
+        if (read >= 9 && resp[7] == 0x03)
+        {
+            int byteCount = resp[8];
+            if (read >= 9 + byteCount)
+            {
+                var span = resp.AsSpan(9, byteCount);
+                int nullIdx = span.IndexOf((byte)0);
+                int len = nullIdx >= 0 ? nullIdx : span.Length;
+                barcode = System.Text.Encoding.ASCII.GetString(span[..len]).Trim();
+            }
+        }
+        return (barcode, (int)sw.ElapsedMilliseconds);
+    }
+
+    private static async Task<(double? Weight, bool? Stable, string Unit, int LatencyMs)> DirectModbusScaleSampleAsync(
+        DeviceLedgerDraft draft,
+        int decimals,
+        CancellationToken cancellationToken)
+    {
+        var (host, port, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
+        var sw = Stopwatch.StartNew();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(2000));
+
+        using var client = new System.Net.Sockets.TcpClient { NoDelay = true };
+        await client.ConnectAsync(host, port, cts.Token).ConfigureAwait(false);
+        using var stream = client.GetStream();
+
+        // 读保持寄存器 0 (重量, 数量 1)
+        byte[] readCmd = [0x00, 0x01, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x03, 0x00, 0x00, 0x00, 0x01];
+        await stream.WriteAsync(readCmd, cts.Token).ConfigureAwait(false);
+        byte[] resp = new byte[256];
+        int read = await stream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
+        sw.Stop();
+
+        double? weight = null;
+        if (read >= 11 && resp[7] == 0x03)
+        {
+            ushort raw = (ushort)((resp[9] << 8) | resp[10]);
+            var scaleFactor = Math.Pow(10, -decimals);
+            weight = raw * scaleFactor;
+        }
+        return (weight, true, "kg", (int)sw.ElapsedMilliseconds);
+    }
 }
 
 public sealed record DevicePointItemSnapshot(

@@ -19,6 +19,7 @@ internal sealed partial class DeviceWriteChannel(
 
     private readonly ConcurrentDictionary<string, object> _points = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (decimal X, decimal Y, decimal Z, decimal R)> _positions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, long> _lastReadErrorLogTicks = new(StringComparer.OrdinalIgnoreCase);
 
     public async ValueTask<DeviceWriteResult> WritePointAsync<T>(
         string deviceId,
@@ -93,7 +94,13 @@ internal sealed partial class DeviceWriteChannel(
             {
                 if (logger is not null)
                 {
-                    LogReadPointFailed(logger, ex, point.Key.Key);
+                    var nowTicks = Environment.TickCount64;
+                    var lastTicks = _lastReadErrorLogTicks.GetOrAdd(point.Key.Key, 0);
+                    if (nowTicks - lastTicks > 5000)
+                    {
+                        _lastReadErrorLogTicks[point.Key.Key] = nowTicks;
+                        LogReadPointFailed(logger, ex, point.Key.Key);
+                    }
                 }
             }
         }
