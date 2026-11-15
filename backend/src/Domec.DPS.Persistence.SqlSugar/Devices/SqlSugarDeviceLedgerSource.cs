@@ -146,6 +146,7 @@ internal sealed class SqlSugarDeviceLedgerSource(ISqlSugarClient database) : IDe
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new LenientStringDictionaryConverter());
         return options;
     }
 }
@@ -227,6 +228,54 @@ internal sealed class SqlSugarCommunicationProfileSource(ISqlSugarClient databas
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new LenientStringDictionaryConverter());
         return options;
+    }
+}
+
+internal sealed class LenientStringDictionaryConverter : JsonConverter<IReadOnlyDictionary<string, string?>>
+{
+    public override IReadOnlyDictionary<string, string?> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                break;
+            }
+
+            if (reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var key = reader.GetString()!;
+                reader.Read();
+                string? value = reader.TokenType switch
+                {
+                    JsonTokenType.String => reader.GetString(),
+                    JsonTokenType.Number => reader.TryGetInt64(out var l) ? l.ToString(System.Globalization.CultureInfo.InvariantCulture) : reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    JsonTokenType.True => "true",
+                    JsonTokenType.False => "false",
+                    JsonTokenType.Null => null,
+                    _ => reader.GetString()
+                };
+                result[key] = value;
+            }
+        }
+        return result;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<string, string?> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (k, v) in value)
+        {
+            writer.WriteString(k, v);
+        }
+        writer.WriteEndObject();
     }
 }

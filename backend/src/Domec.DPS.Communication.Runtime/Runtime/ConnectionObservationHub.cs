@@ -278,10 +278,11 @@ internal sealed class ConnectionObservationHub : IAsyncDisposable
             while (!cancellationToken.IsCancellationRequested)
             {
                 var cycleStartedAt = _timeProvider.GetUtcNow();
+                var opTimeout = TimeSpan.FromMilliseconds(Math.Max(interval.TotalMilliseconds, 3000));
                 foreach (var binding in _bindings)
                 {
                     using var operationTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    operationTimeout.CancelAfter(interval);
+                    operationTimeout.CancelAfter(opTimeout);
                     try
                     {
                         var result = await _scheduler.ScheduleAsync(

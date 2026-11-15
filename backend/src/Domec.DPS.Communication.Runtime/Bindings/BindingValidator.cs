@@ -215,15 +215,16 @@ internal static class BindingValidator
                 continue;
             }
 
-            var isScaleWidening = string.Equals(deviceProfile.ProfileId, ScaleProfile.ProfileId, StringComparison.OrdinalIgnoreCase) &&
-                pointType == typeof(double) &&
-                (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int) || clrType == typeof(float) || clrType == typeof(double));
+            var isScaleCompatible = string.Equals(deviceProfile.ProfileId, ScaleProfile.ProfileId, StringComparison.OrdinalIgnoreCase) &&
+                ((pointType == typeof(double) && (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int) || clrType == typeof(float) || clrType == typeof(double))) ||
+                 (pointType == typeof(bool) && (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int))) ||
+                 (pointType == typeof(string) && (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int) || clrType == typeof(string))));
 
             var isCodeReaderCompatible = string.Equals(deviceProfile.ProfileId, CodeReaderProfile.ProfileId, StringComparison.OrdinalIgnoreCase) &&
                 ((pointType == typeof(bool) && (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int))) ||
                  (pointType == typeof(DateTimeOffset) && (clrType == typeof(ushort) || clrType == typeof(short) || clrType == typeof(uint) || clrType == typeof(int) || clrType == typeof(string))));
 
-            if (clrType != pointType && !isScaleWidening && !isCodeReaderCompatible)
+            if (clrType != pointType && !isScaleCompatible && !isCodeReaderCompatible)
             {
                 errors.Add($"[类型不兼容] 设备 {deviceId}：Modbus 点位 {key} 的 DataType '{entry.DataType}'（占 {entry.RegisterCount} 寄存器）与逻辑类型 {pointType.Name} 不匹配");
             }

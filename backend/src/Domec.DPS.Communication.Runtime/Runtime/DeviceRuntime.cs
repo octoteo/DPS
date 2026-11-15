@@ -595,7 +595,8 @@ internal sealed class DeviceRuntime : IDisposable
             var completed = await Task.WhenAny(connectionLost.Task, cancellation);
             if (completed == connectionLost.Task && !runToken.IsCancellationRequested)
             {
-                CommunicationRuntimeLog.ConnectionLost(_logger, DeviceId.Value, epoch, "连接事件流报告丢失");
+                var reason = Volatile.Read(ref _lastError);
+                CommunicationRuntimeLog.ConnectionLost(_logger, DeviceId.Value, epoch, string.IsNullOrWhiteSpace(reason) ? "连接事件流报告丢失" : reason);
             }
         }
         finally
@@ -643,8 +644,9 @@ internal sealed class DeviceRuntime : IDisposable
     {
         try
         {
-            await foreach (var _ in connection.ConnectionEvents.ReadAllAsync(sessionToken))
+            await foreach (var connectionEvent in connection.ConnectionEvents.ReadAllAsync(sessionToken))
             {
+                Volatile.Write(ref _lastError, connectionEvent.Reason);
                 connectionLost.TrySetResult();
             }
 

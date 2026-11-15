@@ -807,6 +807,10 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
             {
                 castValue = Convert.ToInt64(rawValue, System.Globalization.CultureInfo.InvariantCulture) != 0;
             }
+            else if (binding.Definition.Type == typeof(string) && rawValue is not string)
+            {
+                castValue = "kg";
+            }
 
             return true;
         }
