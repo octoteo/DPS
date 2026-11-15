@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -136,7 +136,22 @@ watch(
   { immediate: true },
 )
 
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'visible') {
+    if (props.deviceId && !pollTimer) {
+      startPolling()
+    }
+  } else {
+    stopPolling()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   stopPolling()
 })
 </script>
@@ -161,6 +176,8 @@ onBeforeUnmount(() => {
         <IndustrialButton
           tone="primary"
           :busy="triggering"
+          :disabled="!connected"
+          :title="!connected ? '外设离线，无法下发测试' : ''"
           @click="handleManualTrigger"
         >
           {{ isScale ? '⚡ 单次称重采样' : '⚡ 单次读码测试' }}

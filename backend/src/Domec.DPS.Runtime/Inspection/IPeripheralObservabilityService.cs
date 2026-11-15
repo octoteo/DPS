@@ -44,14 +44,20 @@ public sealed class PeripheralObservabilityService : IPeripheralObservabilitySer
     private readonly ConcurrentDictionary<string, PeripheralRecord> _latest =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly ConcurrentDictionary<string, long> _deviceSequences =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public void RecordObservation(PeripheralRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        _latest[record.DeviceId] = record;
+        var autoSeq = _deviceSequences.AddOrUpdate(record.DeviceId, 1, (_, current) => current + 1);
+        var effectiveRecord = record.Sequence > 0 ? record : record with { Sequence = autoSeq };
 
-        var queue = _history.GetOrAdd(record.DeviceId, _ => new ConcurrentQueue<PeripheralRecord>());
-        queue.Enqueue(record);
+        _latest[effectiveRecord.DeviceId] = effectiveRecord;
+
+        var queue = _history.GetOrAdd(effectiveRecord.DeviceId, _ => new ConcurrentQueue<PeripheralRecord>());
+        queue.Enqueue(effectiveRecord);
 
         while (queue.Count > MaxHistoryPerDevice && queue.TryDequeue(out _))
         {

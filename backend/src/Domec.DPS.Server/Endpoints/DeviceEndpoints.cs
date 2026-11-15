@@ -839,12 +839,16 @@ internal static class DeviceEndpoints
         {
             try
             {
+                using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                probeCts.CancelAfter(TimeSpan.FromMilliseconds(1200));
+                var probeToken = probeCts.Token;
+
                 var options = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
                 if (isScale)
                 {
-                    var w = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Weight, options, cancellationToken).ConfigureAwait(false);
-                    var s = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Status.Stable, options, cancellationToken).ConfigureAwait(false);
-                    var u = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Unit, options, cancellationToken).ConfigureAwait(false);
+                    var w = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Weight, options, probeToken).ConfigureAwait(false);
+                    var s = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Status.Stable, options, probeToken).ConfigureAwait(false);
+                    var u = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Unit, options, probeToken).ConfigureAwait(false);
                     if (w.Quality is Domain.Devices.DeviceQuality.Good)
                     {
                         currentWeight = w.Value;
@@ -861,8 +865,8 @@ internal static class DeviceEndpoints
                 }
                 else if (isCamera)
                 {
-                    var c = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastCode, options, cancellationToken).ConfigureAwait(false);
-                    var t = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastReadTime, options, cancellationToken).ConfigureAwait(false);
+                    var c = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastCode, options, probeToken).ConfigureAwait(false);
+                    var t = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastReadTime, options, probeToken).ConfigureAwait(false);
                     if (c.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(c.Value))
                     {
                         lastBarcode = c.Value;
@@ -876,7 +880,7 @@ internal static class DeviceEndpoints
             }
             catch
             {
-                // 实时探测异常不阻断，继续回退历史
+                // 实时探测异常或超时不阻断，平滑回退至内存缓存中的最新采样
             }
         }
 

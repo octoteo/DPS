@@ -120,20 +120,12 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
                 value = ParseSingleValue(frame, functionCode, tag);
             }
 
-            if (binding.Definition.Type == typeof(double) && value is not double)
+            if (!TryCastPointValue(binding, value, out var castValue, out var castError))
             {
-                value = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            else if (binding.Definition.Type == typeof(DateTimeOffset) && value is not DateTimeOffset)
-            {
-                value = DateTimeOffset.UtcNow;
-            }
-            else if (binding.Definition.Type == typeof(bool) && value is not bool)
-            {
-                value = Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture) != 0;
+                return RejectResult(castError!);
             }
 
-            return SuccessResult(value);
+            return SuccessResult(castValue);
         }
         catch (ModbusExceptionResponseException exception)
         {
@@ -469,19 +461,12 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
                     payload.AsSpan(offsetBytes, tag.RegisterCount * 2),
                     tag.ValueType,
                     tag.WordOrder);
-                if (binding.Definition.Type == typeof(double) && value is not double)
+                if (!TryCastPointValue(binding, value, out var castValue, out _))
                 {
-                    value = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                    notifications.Add(CreateNotification(binding.PointKey, null, DeviceQuality.Bad));
+                    continue;
                 }
-                else if (binding.Definition.Type == typeof(DateTimeOffset) && value is not DateTimeOffset)
-                {
-                    value = DateTimeOffset.UtcNow;
-                }
-                else if (binding.Definition.Type == typeof(bool) && value is not bool)
-                {
-                    value = Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture) != 0;
-                }
-                notifications.Add(CreateNotification(binding.PointKey, value, DeviceQuality.Good));
+                notifications.Add(CreateNotification(binding.PointKey, castValue, DeviceQuality.Good));
             }
         }
 
@@ -798,4 +783,37 @@ internal sealed class ModbusTcpConnection : IProtocolConnection, IRuntimePolledO
             null,
             $"Modbus 连接不可用：{_lossReason}",
             Quality: DeviceQuality.Bad);
+
+    private static bool TryCastPointValue(CompiledPointBinding binding, object? rawValue, out object? castValue, out string? errorMessage)
+    {
+        castValue = rawValue;
+        errorMessage = null;
+        if (rawValue is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            if (binding.Definition.Type == typeof(double) && rawValue is not double)
+            {
+                castValue = Convert.ToDouble(rawValue, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (binding.Definition.Type == typeof(DateTimeOffset) && rawValue is not DateTimeOffset)
+            {
+                castValue = DateTimeOffset.UtcNow;
+            }
+            else if (binding.Definition.Type == typeof(bool) && rawValue is not bool)
+            {
+                castValue = Convert.ToInt64(rawValue, System.Globalization.CultureInfo.InvariantCulture) != 0;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"点位 {binding.PointKey} 类型转换失败: {ex.Message}";
+            return false;
+        }
+    }
 }
