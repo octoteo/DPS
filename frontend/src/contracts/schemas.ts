@@ -1313,6 +1313,7 @@ export const DeviceLedgerItemSchema = z.object({
   activationPhase: z.string(),
   createdAtUtc: timestamp,
   updatedAtUtc: timestamp,
+  observationSummary: z.string().nullable().optional(),
 })
 
 export const DeviceLedgerPageResponseSchema = z.object({
@@ -1464,4 +1465,138 @@ export const DevicePointsResponseSchema = z.object({
   sampledAtUtc: timestamp,
   totalCount: z.number().int(),
   points: z.array(DevicePointItemDtoSchema),
+})
+
+export const SubscriptionMetricsSchema = z.object({
+  totalPlanned: z.number().int(),
+  establishedCount: z.number().int(),
+  abnormalCount: z.number().int(),
+  unestablishedCount: z.number().int(),
+})
+
+export const SubscriptionAssociatedDeviceSchema = z.object({
+  deviceId: z.string(),
+  deviceName: z.string(),
+  deviceType: z.string(),
+  revision: z.number().int(),
+  activeRevision: z.number().int().nullable(),
+  hasDraft: z.boolean(),
+})
+
+export const SubscriptionStatusSchema = z.enum([
+  'NormalCollecting',
+  'Connecting',
+  'Creating',
+  'PartialAbnormal',
+  'Unestablished',
+  'Faulted',
+  'Stale',
+  'Closed',
+])
+
+export const PointQualitySchema = z.enum(['Good', 'Bad', 'Uncertain', 'Unknown'])
+
+export const SubscriptionItemSchema = z.object({
+  subscriptionId: z.string(),
+  subscriptionName: z.string(),
+  endpointUrl: z.string(),
+  associatedDevices: z.array(SubscriptionAssociatedDeviceSchema),
+  status: SubscriptionStatusSchema,
+  statusText: z.string(),
+  activePointsCount: z.number().int(),
+  totalPointsCount: z.number().int(),
+  publishingIntervalMs: z.number().int(),
+  lastPublishTimeUtc: timestamp.nullable().optional(),
+  hasPendingDraft: z.boolean(),
+})
+
+export const SubscriptionPageResponseSchema = z.object({
+  metrics: SubscriptionMetricsSchema,
+  items: z.array(SubscriptionItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+})
+
+export const SubscriptionDetailResponseSchema = z.object({
+  subscriptionId: z.string(),
+  subscriptionName: z.string(),
+  endpointUrl: z.string(),
+  status: z.string(),
+  statusText: z.string(),
+  associatedDevices: z.array(SubscriptionAssociatedDeviceSchema),
+  activePointsCount: z.number().int(),
+  totalPointsCount: z.number().int(),
+  publishingIntervalMs: z.number().int(),
+  keepAliveCount: z.number().int(),
+  lifetimeCount: z.number().int(),
+  maxNotificationsPerPublish: z.number().int(),
+  lastPublishTimeUtc: timestamp.nullable().optional(),
+  hasPendingDraft: z.boolean(),
+  pendingDraftSummary: z.string().nullable().optional(),
+  connectionEpoch: z.string().nullable().optional(),
+  lastError: z.string().nullable().optional(),
+})
+
+export const SubscriptionPointItemSchema = z.object({
+  pointId: z.string(),
+  pointName: z.string(),
+  nodeId: z.string(),
+  dataType: z.string(),
+  quality: PointQualitySchema,
+  qualityText: z.string(),
+  value: z.unknown().optional(),
+  samplingIntervalMs: z.number().int(),
+  assignedDevices: z.array(z.string()),
+  isRequired: z.boolean(),
+  isAbnormal: z.boolean(),
+  failureReason: z.string().nullable().optional(),
+  lastUpdatedUtc: timestamp.nullable().optional(),
+})
+
+export const SubscriptionPointsPageResponseSchema = z.object({
+  items: z.array(SubscriptionPointItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+})
+
+export const SubscriptionParameterItemSchema = z.object({
+  name: z.string(),
+  displayName: z.string(),
+  activeValue: z.unknown().optional(),
+  revisedValue: z.unknown().optional(),
+  draftValue: z.unknown().optional(),
+  unit: z.string(),
+  description: z.string(),
+})
+
+export const SubscriptionParametersResponseSchema = z.object({
+  subscriptionId: z.string(),
+  parameters: z.array(SubscriptionParameterItemSchema),
+})
+
+export const SubscriptionAuditItemSchema = z.object({
+  auditId: z.string(),
+  timestampUtc: timestamp,
+  operator: z.string(),
+  actionType: z.string(),
+  reason: z.string(),
+  scope: z.string(),
+  result: z.string(),
+  detail: z.string(),
+})
+
+export const SubscriptionAuditsPageResponseSchema = z.object({
+  items: z.array(SubscriptionAuditItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+})
+
+export const SubscriptionDiagnosticsExportResponseSchema = z.object({
+  subscriptionId: z.string(),
+  content: z.string(),
+  fileName: z.string(),
+  exportedAtUtc: timestamp,
 })

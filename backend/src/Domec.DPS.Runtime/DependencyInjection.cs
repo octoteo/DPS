@@ -136,6 +136,9 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICommandExecutor, DeviceLedgerSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, DeviceLedgerActivateCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, DeviceLedgerDraftDiscardCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ObservationResynchronizeCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, ObservationRebuildCommandExecutor>();
         services.AddHostedService<DeviceActivationRecoveryService>();
         return services;
     }

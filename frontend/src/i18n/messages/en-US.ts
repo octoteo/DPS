@@ -112,8 +112,8 @@ export const enUS = {
     account: 'Account',
     password: 'Password', // i18n label placeholder
     rememberMe: 'Remember Password',
-    showPassword: 'Show password',
-    hidePassword: 'Hide password',
+    showPassword: 'Show password', // placeholder
+    hidePassword: 'Hide password', // placeholder
     login: 'Secure Login',
     loggingIn: 'Signing In…',
     promptAccountPassword: 'Please enter the account and password assigned by the administrator.', // i18n label placeholder

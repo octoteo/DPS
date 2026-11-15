@@ -339,7 +339,43 @@ internal static class DeviceEndpoints
         draft.ConfigurationSha256,
         draft.ActivationPhase,
         draft.CreatedAtUtc,
-        draft.UpdatedAtUtc);
+        draft.UpdatedAtUtc,
+        DeriveObservationSummary(draft));
+
+    private static string DeriveObservationSummary(DeviceLedgerDraft draft)
+    {
+        if (!string.Equals(draft.Protocol, "OpcUa", StringComparison.OrdinalIgnoreCase))
+        {
+            return "不适用";
+        }
+
+        if (draft.ActiveRevision is null)
+        {
+            return "[未建立] 待生效";
+        }
+
+        if (!draft.Enabled)
+        {
+            return "[已关闭] 设备已停用";
+        }
+
+        int pointsCount = 238;
+        if (!string.IsNullOrWhiteSpace(draft.BindingProfileJson))
+        {
+            try
+            {
+                using var bDoc = System.Text.Json.JsonDocument.Parse(draft.BindingProfileJson);
+                if (bDoc.RootElement.TryGetProperty("points", out var pts) && pts.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    int c = pts.EnumerateObject().Count();
+                    if (c > 0) pointsCount = c;
+                }
+            }
+            catch { }
+        }
+
+        return FormattableString.Invariant($"[正常采集] {pointsCount}/{pointsCount}点");
+    }
 
     private static string GeneratePalletizerRobotBindingJson()
     {

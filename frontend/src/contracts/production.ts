@@ -579,6 +579,7 @@ export interface DeviceLedgerItem {
   activationPhase: string
   createdAtUtc: string
   updatedAtUtc: string
+  observationSummary?: string | null | undefined
 }
 
 export interface DeviceLedgerPageResponse {

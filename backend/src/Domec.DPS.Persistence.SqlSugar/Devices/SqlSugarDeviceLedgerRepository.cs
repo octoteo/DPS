@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Devices;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Domain.Common;
 using SqlSugar;
@@ -297,6 +298,142 @@ internal sealed class SqlSugarDeviceLedgerRepository(ISqlSugarClient database) :
             .Where(row => row.DeviceId == deviceId)
             .First();
         return ValueTask.FromResult(entity?.ActiveRevision);
+    }
+
+    public ValueTask DiscardDraftAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = database.Ado.UseTran(() =>
+        {
+            var entity = database.Queryable<DeviceLedgerEntity>()
+                .Where(row => row.DeviceId == deviceId)
+                .First();
+            if (entity is null)
+            {
+                throw new DomainRuleException("DeviceNotFound", $"Device '{deviceId}' does not exist in ledger.");
+            }
+
+            var now = DateTimeOffset.UtcNow.ToString("O");
+
+            if (!entity.ActiveRevision.HasValue)
+            {
+                // 未激活设备放弃草稿：重置草稿变更为初始状态，清理临时资产
+                entity.TimingProfile = string.Empty;
+                entity.StagedRevision = null;
+                entity.StagedSha256 = null;
+                entity.StagedActivationId = null;
+                entity.ActivationPhase = "None";
+                entity.UpdatedAtUtc = now;
+                database.Updateable(entity).ExecuteCommand();
+
+                var tempKeys = new[]
+                {
+                    $"{deviceId}/profile",
+                    $"{deviceId}/connection",
+                    $"{deviceId}/binding",
+                    $"{deviceId}/timing"
+                };
+                database.Deleteable<DeviceConfigAssetEntity>()
+                    .Where(a => tempKeys.Contains(a.AssetKey) && a.Version > 0)
+                    .ExecuteCommand();
+
+                return;
+            }
+
+            var activeRev = entity.ActiveRevision.Value;
+
+            var assets = database.Queryable<DeviceConfigAssetEntity>()
+                .Where(a => a.Version == activeRev &&
+                            (a.AssetKey == $"{deviceId}/profile" ||
+                             a.AssetKey == $"{deviceId}/connection" ||
+                             a.AssetKey == $"{deviceId}/binding" ||
+                             a.AssetKey == $"{deviceId}/timing"))
+                .ToList();
+
+            var profileAsset = assets.FirstOrDefault(a => a.Kind == "Profile");
+            var connAsset = assets.FirstOrDefault(a => a.Kind == "ConnectionProfile");
+            var bindingAsset = assets.FirstOrDefault(a => a.Kind == "BindingProfile");
+            var timingAsset = assets.FirstOrDefault(a => a.Kind == "TimingProfile");
+
+            if (profileAsset is not null)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(profileAsset.ContentJson);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    entity.Name = nameProp.GetString() ?? entity.Name;
+                }
+
+                if (root.TryGetProperty("deviceType", out var typeProp) && typeProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    entity.DeviceType = typeProp.GetString() ?? entity.DeviceType;
+                }
+
+                if (root.TryGetProperty("deviceProfile", out var profProp) && profProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    entity.DeviceProfile = profProp.GetString() ?? entity.DeviceProfile;
+                }
+
+                if (root.TryGetProperty("protocol", out var protoProp) && protoProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    entity.Protocol = protoProp.GetString() ?? entity.Protocol;
+                }
+
+                if (root.TryGetProperty("enabled", out var enabledProp) && (enabledProp.ValueKind == System.Text.Json.JsonValueKind.True || enabledProp.ValueKind == System.Text.Json.JsonValueKind.False))
+                {
+                    entity.Enabled = enabledProp.GetBoolean();
+                }
+
+                if (root.TryGetProperty("criticality", out var critProp))
+                {
+                    entity.Criticality = critProp.ToString();
+                }
+
+                entity.ConfigurationSha256 = profileAsset.Sha256;
+            }
+
+            if (connAsset is not null)
+            {
+                entity.ConnectionProfile = connAsset.ContentJson;
+            }
+
+            if (bindingAsset is not null)
+            {
+                entity.BindingProfile = bindingAsset.ContentJson;
+            }
+
+            entity.TimingProfile = timingAsset?.ContentJson ?? string.Empty;
+
+            entity.Revision = activeRev;
+            entity.StagedRevision = null;
+            entity.StagedSha256 = null;
+            entity.StagedActivationId = null;
+            entity.ActivationPhase = "None";
+            entity.UpdatedAtUtc = now;
+            database.Updateable(entity).ExecuteCommand();
+
+            // 清理大于当前激活版本的临时候选资产
+            var keys = new[]
+            {
+                $"{deviceId}/profile",
+                $"{deviceId}/binding",
+                $"{deviceId}/connection",
+                $"{deviceId}/timing",
+            };
+
+            database.Deleteable<DeviceConfigAssetEntity>()
+                .Where(a => a.Version > activeRev && keys.Contains(a.AssetKey))
+                .ExecuteCommand();
+        });
+
+        if (!result.IsSuccess)
+        {
+            throw result.ErrorException is DomainRuleException domainRule
+                ? domainRule
+                : result.ErrorException ?? new InvalidOperationException("Device ledger discard draft transaction failed.");
+        }
+
+        return ValueTask.CompletedTask;
     }
 
     private static DomainRuleException VersionConflict(string deviceId, long expectedVersion) =>

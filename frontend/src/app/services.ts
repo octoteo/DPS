@@ -10,6 +10,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { useDictStore, setDictQueryPort } from '@/stores/dict.store'
 import { useDeviceHealthStore, setDeviceHealthQueryPort } from '@/stores/device-health.store'
+import { setSubscriptionQueryClient } from '@/stores/subscription.store'
 import { currentCommandGateContext } from '@/security/current-command-gate'
 
 export interface AppServices {
@@ -43,6 +44,7 @@ export async function createAppServices(): Promise<AppServices> {
   const query = new QueryClient(http)
   setDictQueryPort(query)
   setDeviceHealthQueryPort(query)
+  setSubscriptionQueryClient(query)
   const commands = new CommandClient(http, currentCommandGateContext)
   const realtime = new SignalRClient()
   coordinator = new RealtimeCoordinator(query, realtime, undefined, invalidateSession)

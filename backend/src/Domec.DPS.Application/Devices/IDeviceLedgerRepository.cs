@@ -112,4 +112,9 @@ public interface IDeviceLedgerRepository
 
     /// <summary>读取当前激活 Revision（未激活返回 null；用于设备运行定义投影）。</summary>
     ValueTask<int?> GetActiveRevisionAsync(string deviceId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 放弃未生效草稿：若设备已有运行激活版本（active_revision != null），从不可变配置资产覆盖回退草稿并重置阶段；若未激活过则重置或清理草稿。
+    /// </summary>
+    ValueTask DiscardDraftAsync(string deviceId, CancellationToken cancellationToken);
 }

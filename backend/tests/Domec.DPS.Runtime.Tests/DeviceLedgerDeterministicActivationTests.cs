@@ -460,6 +460,25 @@ public sealed class DeviceLedgerDeterministicActivationTests
 
         public ValueTask<int?> GetActiveRevisionAsync(string deviceId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(_devices.GetValueOrDefault(deviceId)?.ActiveRevision);
+
+        public ValueTask DiscardDraftAsync(string deviceId, CancellationToken cancellationToken)
+        {
+            if (_devices.TryGetValue(deviceId, out var draft))
+            {
+                if (draft.ActiveRevision.HasValue)
+                {
+                    _devices[deviceId] = draft with
+                    {
+                        Revision = draft.ActiveRevision.Value,
+                        StagedRevision = null,
+                        StagedActivationId = null,
+                        StagedSha256 = null,
+                        ActivationPhase = "None"
+                    };
+                }
+            }
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FakeCatalogReloader : IDeviceCatalogReloader

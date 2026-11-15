@@ -19,4 +19,13 @@ public static partial class CommandTypes
 
     /// <summary>标签属性（物料换绑/修正重量）更新命令。</summary>
     public const string LabelUpdate = "Label.Update";
+
+    /// <summary>设备台账草稿放弃并还原命令。</summary>
+    public const string DeviceLedgerDraftDiscard = "Device.LedgerDraftDiscard";
+
+    /// <summary>OPC UA / 连接观察基线重新同步命令。</summary>
+    public const string ObservationResynchronize = "Observation.Resynchronize";
+
+    /// <summary>OPC UA / 连接观察底层资源重建命令。</summary>
+    public const string ObservationRebuild = "Observation.Rebuild";
 }
