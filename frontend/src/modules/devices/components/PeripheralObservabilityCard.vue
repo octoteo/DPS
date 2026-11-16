@@ -88,19 +88,6 @@ const parsedBarcodePayload = computed<ParsedBarcodePayload | null>(() => {
   return null
 })
 
-function formatBarcodeDisplay(code: string | null | undefined): string {
-  if (!code) return '--'
-  if (code.includes(';')) {
-    const parts = code.split(';').map((s) => s.trim()).filter(Boolean)
-    if (parts.length >= 2 && parts[1]) {
-      return parts[1]
-    }
-  }
-  const match = code.match(/条码\s*[:：]\s*([a-zA-Z0-9_-]+)/)
-  if (match && match[1]) return match[1]
-  return code
-}
-
 async function fetchLiveData(): Promise<void> {
   if (!props.deviceId) return
   try {
@@ -350,7 +337,7 @@ onBeforeUnmount(() => {
               <th class="col-time">时间</th>
               <th v-if="isScale" class="col-weight">重量示值</th>
               <th v-if="isScale" class="col-status">稳定状态</th>
-              <th v-if="isCamera" class="col-barcode">条码内容</th>
+              <th v-if="isCamera" class="col-barcode">内容</th>
               <th class="col-quality">质量</th>
               <th class="col-desc">触发来源 / 描述</th>
             </tr>
@@ -380,7 +367,7 @@ onBeforeUnmount(() => {
                 </span>
               </td>
               <td v-if="isCamera" class="mono barcode-cell" :title="item.barcode || '--'">
-                {{ formatBarcodeDisplay(item.barcode) }}
+                {{ item.barcode || '--' }}
               </td>
               <td>
                 <span class="quality-badge" :class="item.quality.toLowerCase()">
@@ -738,6 +725,10 @@ onBeforeUnmount(() => {
 .barcode-cell {
   color: #0f766e;
   font-weight: 600;
+  word-break: break-all;
+  white-space: pre-wrap;
+  line-height: 1.4;
+  font-size: 11px;
 }
 
 .mini-stable-tag {
@@ -810,8 +801,8 @@ onBeforeUnmount(() => {
 }
 
 .col-barcode {
-  min-width: 110px;
-  max-width: 180px;
+  min-width: 140px;
+  max-width: 320px;
 }
 
 .col-quality {
