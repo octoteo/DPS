@@ -663,6 +663,14 @@ export interface PeripheralLiveResponse {
   decimals?: number | undefined
 }
 
+export interface PeripheralHistoryResponse {
+  deviceId: string
+  page: number
+  pageSize: number
+  totalCount: number
+  items: PeripheralRecordItem[]
+}
+
 export interface PeripheralTriggerRequest {
   parameter?: string | null | undefined
 }

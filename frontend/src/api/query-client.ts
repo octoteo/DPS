@@ -41,6 +41,7 @@ import type {
   DeviceDiagnosticsResponse,
   InFlightLabelsResponse,
   PeripheralLiveResponse,
+  PeripheralHistoryResponse,
   PeripheralTriggerRequest,
   PeripheralTriggerResponse,
 } from '@/contracts/production'
@@ -76,6 +77,7 @@ import {
   DeviceConnectionProbeResponseSchema,
   DevicePointsResponseSchema,
   PeripheralLiveResponseSchema,
+  PeripheralHistoryResponseSchema,
   PeripheralTriggerResponseSchema,
   SubscriptionPageResponseSchema,
   SubscriptionDetailResponseSchema,
@@ -205,6 +207,7 @@ export interface QueryPort {
   deviceProfiles(): Promise<DeviceProfilesResponse>
   deviceDiagnostics(deviceId: string, limit?: number): Promise<DeviceDiagnosticsResponse>
   peripheralLive(deviceId: string): Promise<PeripheralLiveResponse>
+  peripheralHistory(deviceId: string, page?: number, pageSize?: number): Promise<PeripheralHistoryResponse>
   peripheralTrigger(deviceId: string, request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse>
   deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
   devicePoints(deviceId: string): Promise<DevicePointsResponse>
@@ -513,6 +516,18 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/peripheral-live`,
       PeripheralLiveResponseSchema,
+    )
+  }
+
+  async peripheralHistory(deviceId: string, page: number = 1, pageSize: number = 10): Promise<PeripheralHistoryResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    })
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/peripheral-history?${params.toString()}`,
+      PeripheralHistoryResponseSchema,
     )
   }
 

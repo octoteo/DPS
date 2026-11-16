@@ -76,6 +76,14 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceRead);
 
+        group.MapGet("/{deviceId}/peripheral-history", GetPeripheralHistoryAsync)
+            .Produces<PeripheralHistoryResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceRead);
+
         group.MapPost("/{deviceId}/peripheral-trigger", TriggerPeripheralAsync)
             .Produces<PeripheralTriggerResponse>()
             .Produces(StatusCodes.Status404NotFound)
@@ -965,7 +973,7 @@ internal static class DeviceEndpoints
         }
 
         var history = observability?.GetHistory(deviceId) ?? [];
-        var historyItems = history.Select(h => new PeripheralRecordItem(
+        var historyItems = history.Take(5).Select(h => new PeripheralRecordItem(
             h.Sequence,
             h.DeviceId,
             h.TimestampUtc,
@@ -991,6 +999,53 @@ internal static class DeviceEndpoints
             quality,
             historyItems,
             Decimals: decimals));
+    }
+
+    private static async Task<IResult> GetPeripheralHistoryAsync(
+        string deviceId,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        IDeviceLedgerRepository repository,
+        [FromServices] IPeripheralObservabilityService? observability,
+        CancellationToken cancellationToken)
+    {
+        var draft = await repository.FindAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (draft is null)
+        {
+            return Results.NotFound(new ProblemDetails
+            {
+                Title = "Device not found",
+                Detail = $"Device '{deviceId}' does not exist in ledger.",
+                Status = StatusCodes.Status404NotFound
+            });
+        }
+
+        var requestedPage = page ?? 1;
+        var requestedPageSize = pageSize ?? 10;
+        var errors = new Dictionary<string, string[]>();
+        if (requestedPage < 1) errors["page"] = ["page must be greater than or equal to 1."];
+        if (requestedPageSize is < 1 or > 100) errors["pageSize"] = ["pageSize must be between 1 and 100."];
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+        var (items, totalCount) = observability?.GetHistoryPaged(deviceId, requestedPage, requestedPageSize) ?? ([], 0);
+        var recordItems = items.Select(h => new PeripheralRecordItem(
+            h.Sequence,
+            h.DeviceId,
+            h.TimestampUtc,
+            h.Barcode,
+            h.Weight,
+            h.Unit,
+            h.Stable,
+            h.Quality,
+            h.Freshness,
+            h.Detail)).ToArray();
+
+        return Results.Ok(new PeripheralHistoryResponse(
+            deviceId,
+            requestedPage,
+            requestedPageSize,
+            totalCount,
+            recordItems));
     }
 
     private static async Task<IResult> TriggerPeripheralAsync(

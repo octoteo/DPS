@@ -1397,6 +1397,14 @@ export const PeripheralLiveResponseSchema = z.object({
   decimals: z.number().int().optional(),
 })
 
+export const PeripheralHistoryResponseSchema = z.object({
+  deviceId: nonEmptyText,
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  totalCount: z.number().int(),
+  items: z.array(PeripheralRecordItemSchema),
+})
+
 export const PeripheralTriggerResponseSchema = z.object({
   success: z.boolean(),
   message: z.string(),

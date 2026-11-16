@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
+import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { PeripheralLiveResponse } from '@/contracts/production'
+import type { PeripheralLiveResponse, PeripheralRecordItem } from '@/contracts/production'
 
 const props = defineProps<{
   deviceId: string
@@ -18,6 +19,13 @@ const liveData = ref<PeripheralLiveResponse | null>(null)
 const triggering = ref(false)
 const triggerResult = ref<{ success: boolean; message: string; latencyMs?: number | undefined } | null>(null)
 const copied = ref(false)
+
+// 历史流水真分页状态（方案 B 动静分离，后端保留最近 100 条）
+const historyPage = ref(1)
+const historyPageSize = ref(10)
+const historyTotal = ref(0)
+const historyLoading = ref(false)
+const historyItems = ref<PeripheralRecordItem[]>([])
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -92,10 +100,47 @@ async function fetchLiveData(): Promise<void> {
   if (!props.deviceId) return
   try {
     const res = await services.query.peripheralLive(props.deviceId)
+    const prevLatestSeq = liveData.value?.history?.[0]?.sequence
     liveData.value = res
+    const newLatestSeq = res.history?.[0]?.sequence
+
+    // 若操作员正处于第 1 页且有新流水产生，自动联动刷新第一页保持同步
+    if (historyPage.value === 1 && newLatestSeq !== prevLatestSeq) {
+      void fetchHistory(1, historyPageSize.value)
+    }
   } catch {
     // 轮询异常静默重试
   }
+}
+
+async function fetchHistory(
+  page: number = historyPage.value,
+  pageSize: number = historyPageSize.value,
+): Promise<void> {
+  if (!props.deviceId) return
+  historyLoading.value = true
+  try {
+    const res = await services.query.peripheralHistory(props.deviceId, page, pageSize)
+    historyItems.value = res.items
+    historyTotal.value = res.totalCount
+    historyPage.value = res.page
+    historyPageSize.value = res.pageSize
+  } catch {
+    // 静默保留当前流水
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function handlePageChange(newPage: number): void {
+  historyPage.value = newPage
+  void fetchHistory(newPage, historyPageSize.value)
+}
+
+function handlePageSizeChange(newPageSize: number): void {
+  historyPageSize.value = newPageSize
+  historyPage.value = 1
+  void fetchHistory(1, newPageSize)
 }
 
 async function handleManualTrigger(): Promise<void> {
@@ -109,8 +154,9 @@ async function handleManualTrigger(): Promise<void> {
       message: res.message,
       latencyMs: res.latencyMs,
     }
-    // 立即刷新一次最新采样
+    // 立即刷新最新仪表与历史流水
     await fetchLiveData()
+    await fetchHistory(historyPage.value, historyPageSize.value)
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : '触发测试失败'
     triggerResult.value = { success: false, message: msg }
@@ -167,8 +213,12 @@ watch(
   (newId) => {
     liveData.value = null
     triggerResult.value = null
+    historyItems.value = []
+    historyTotal.value = 0
+    historyPage.value = 1
     if (newId) {
       startPolling()
+      void fetchHistory(1, historyPageSize.value)
     } else {
       stopPolling()
     }
@@ -322,10 +372,10 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- 最近历史流水表格 -->
+    <!-- 最近历史流水表格（方案 B 动静分离，支持 100 条真分页） -->
     <div class="history-section">
       <header class="history-head">
-        <h4>最近采样与操作流水 (最近 10 次)</h4>
+        <h4>最近采样与操作流水 (保留最近 100 条)</h4>
         <small class="mono">现场实时流水</small>
       </header>
 
@@ -343,13 +393,13 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-if="!liveData?.history?.length">
+            <tr v-if="!historyItems.length">
               <td :colspan="isScale ? 6 : 5" class="empty-cell">
                 暂无采样流水记录，可在右上角点击手动测试
               </td>
             </tr>
-            <tr v-for="(item, idx) in liveData?.history?.slice(0, 10)" :key="item.sequence">
-              <td class="mono seq-cell">#{{ String(idx + 1).padStart(2, '0') }}</td>
+            <tr v-for="(item, idx) in historyItems" :key="item.sequence">
+              <td class="mono seq-cell">#{{ String((historyPage - 1) * historyPageSize + idx + 1).padStart(2, '0') }}</td>
               <td class="mono time-cell">{{ formatTime(item.timestampUtc) }}</td>
               <td v-if="isScale" class="mono weight-val">
                 {{ item.weight !== null && item.weight !== undefined ? item.weight.toFixed(liveData?.decimals ?? 3) : '--' }}
@@ -378,6 +428,21 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- 工业级标准分页器 -->
+      <div v-if="historyTotal > 0" class="history-pagination">
+        <IndustrialPagination
+          :page="historyPage"
+          :page-size="historyPageSize"
+          :total="historyTotal"
+          :page-size-options="[10, 20, 50]"
+          size="dense"
+          layout="standard"
+          :loading="historyLoading"
+          @update:page="handlePageChange"
+          @update:page-size="handlePageSizeChange"
+        />
       </div>
     </div>
   </section>
@@ -817,5 +882,14 @@ onBeforeUnmount(() => {
 
 .mono {
   font-family: var(--dps-font-mono, 'JetBrains Mono', 'SFMono-Regular', monospace);
+}
+
+.history-pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--dps-border, #dfd7c8);
 }
 </style>

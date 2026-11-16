@@ -152,6 +152,14 @@ public sealed record PeripheralLiveResponse(
     IReadOnlyList<PeripheralRecordItem> History,
     int Decimals = 3);
 
+/// <summary>外设历史采样流水分页响应（方案 B 动静分离）。</summary>
+public sealed record PeripheralHistoryResponse(
+    string DeviceId,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    IReadOnlyList<PeripheralRecordItem> Items);
+
 /// <summary>外设单次手动测试触发请求。</summary>
 public sealed record PeripheralTriggerRequest(
     string? Parameter = null);

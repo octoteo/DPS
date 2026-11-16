@@ -67,6 +67,8 @@ import type {
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
   PeripheralLiveResponse,
+  PeripheralHistoryResponse,
+  PeripheralRecordItem,
   PeripheralTriggerRequest,
   PeripheralTriggerResponse,
   SystemConfigs,
@@ -3311,6 +3313,34 @@ class SimulatorQuery implements QueryPort {
         },
       ],
       decimals: 3,
+    })
+  }
+
+  peripheralHistory(deviceId: string, page: number = 1, pageSize: number = 10): Promise<PeripheralHistoryResponse> {
+    const isScale = deviceId.toUpperCase().includes('SCALE')
+    const total = 25
+    const mockItems: PeripheralRecordItem[] = Array.from({ length: total }, (_, i) => ({
+      sequence: total - i,
+      deviceId,
+      timestampUtc: new Date(Date.now() - i * 5000).toISOString(),
+      barcode: !isScale ? `FR6256086028${39 - i};01100880284` : null,
+      weight: isScale ? +(20.0 + i * 0.05).toFixed(3) : null,
+      unit: 'kg',
+      stable: true,
+      quality: 'Good',
+      freshness: 'Fresh',
+      detail: isScale ? '模拟称重采样' : '模拟条码识别',
+    }))
+    const safePage = Math.max(1, page)
+    const safePageSize = Math.max(1, pageSize)
+    const start = (safePage - 1) * safePageSize
+    const paged = mockItems.slice(start, start + safePageSize)
+    return Promise.resolve({
+      deviceId,
+      page: safePage,
+      pageSize: safePageSize,
+      totalCount: total,
+      items: paged,
     })
   }
 

@@ -27,16 +27,19 @@ public interface IPeripheralObservabilityService
     /// <summary>获取指定外设的最近流水历史（按时间倒序）。</summary>
     IReadOnlyList<PeripheralRecord> GetHistory(string deviceId);
 
+    /// <summary>按分页获取指定外设的流水历史（按时间倒序）。</summary>
+    (IReadOnlyList<PeripheralRecord> Items, int TotalCount) GetHistoryPaged(string deviceId, int page, int pageSize);
+
     /// <summary>获取指定外设的最新一次采样记录。</summary>
     PeripheralRecord? GetLatest(string deviceId);
 }
 
 /// <summary>
-/// 内存环形缓冲区实现（保留各设备最近 20 条流水）。
+/// 内存环形缓冲区实现（保留各设备最近 100 条流水）。
 /// </summary>
 public sealed class PeripheralObservabilityService : IPeripheralObservabilityService
 {
-    private const int MaxHistoryPerDevice = 20;
+    private const int MaxHistoryPerDevice = 100;
 
     private readonly ConcurrentDictionary<string, ConcurrentQueue<PeripheralRecord>> _history =
         new(StringComparer.OrdinalIgnoreCase);
@@ -77,6 +80,26 @@ public sealed class PeripheralObservabilityService : IPeripheralObservabilitySer
         }
 
         return [];
+    }
+
+    public (IReadOnlyList<PeripheralRecord> Items, int TotalCount) GetHistoryPaged(string deviceId, int page, int pageSize)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return ([], 0);
+        }
+
+        if (_history.TryGetValue(deviceId, out var queue))
+        {
+            var all = queue.Reverse().ToArray();
+            var totalCount = all.Length;
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, 100);
+            var pagedItems = all.Skip((safePage - 1) * safePageSize).Take(safePageSize).ToArray();
+            return (pagedItems, totalCount);
+        }
+
+        return ([], 0);
     }
 
     public PeripheralRecord? GetLatest(string deviceId)
