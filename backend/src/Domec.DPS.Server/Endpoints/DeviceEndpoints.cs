@@ -903,8 +903,8 @@ internal static class DeviceEndpoints
         {
             if (!string.IsNullOrWhiteSpace(latest.Barcode))
             {
-                // 若 latest 包含更完整丰富的条码（如毛重/净重或多段载荷），优先保留最新采样，防空值或截断覆盖
-                if (string.IsNullOrWhiteSpace(lastBarcode) || latest.Barcode.Contains("毛重") || latest.Barcode.Length > lastBarcode.Length)
+                // 仅当实时探测未能取得条码时，才平滑回退至最新观测快照，严禁依据长度盲目覆盖硬件实时读出的新条码
+                if (string.IsNullOrWhiteSpace(lastBarcode))
                 {
                     lastBarcode = SanitizeModbusBarcode(latest.Barcode);
                     lastScanTime = latest.TimestampUtc;
@@ -1217,15 +1217,38 @@ internal static class DeviceEndpoints
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromMilliseconds(4000));
 
-        // 1. 建立 TCP 2001 连接并发送裸字符串 "start" 触发相机抓拍
+        // 1. 建立 TCP 2001 连接并下发采集启动与海康官方软件触发指令
         try
         {
             using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
             await triggerClient.ConnectAsync(host, 2001, cts.Token).ConfigureAwait(false);
             using var triggerStream = triggerClient.GetStream();
-            byte[] cmd = System.Text.Encoding.ASCII.GetBytes("start");
-            await triggerStream.WriteAsync(cmd, cts.Token).ConfigureAwait(false);
+
+            // 1.1 确保读码器处于采集状态（Acq=1），若未开启采集外部软触发会被忽略
+            byte[] acqCmd = System.Text.Encoding.ASCII.GetBytes("<Set,Acq,1>");
+            await triggerStream.WriteAsync(acqCmd, cts.Token).ConfigureAwait(false);
             await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+            await Task.Delay(50, cts.Token).ConfigureAwait(false);
+
+            // 1.2 发送海康 IDMVS 官方标准软件触发指令 <Exec,TriSoft>（实机返回 <Exec,TriSoft,OK>）
+            byte[] softTriCmd = System.Text.Encoding.ASCII.GetBytes("<Exec,TriSoft>");
+            await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
+
+            // 1.3 兼容发送配置的裸触发字符串 "start"
+            byte[] startCmd = System.Text.Encoding.ASCII.GetBytes("start");
+            await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
+            await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+            // 尝试读取一次应答以确保指令送达
+            byte[] buf = new byte[256];
+            using var readTimeoutCts = new CancellationTokenSource(300);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token);
+            try
+            {
+                await triggerStream.ReadAsync(buf, linked.Token).ConfigureAwait(false);
+            }
+            catch { }
         }
         catch
         {

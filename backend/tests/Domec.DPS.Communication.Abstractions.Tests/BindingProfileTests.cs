@@ -52,6 +52,7 @@ public sealed class BindingProfileTests
             {
                 ["Status.Running"] = PointBindingEntry.Modbus(ModbusArea.DiscreteInput, 100, "Bool"),
                 ["Request.Seq"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 200, "UInt32", "HighLow"),
+                ["Data.StringPayload"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 300, "String", registerCount: 16),
             },
             new Dictionary<string, OperationBindingEntry>
             {
@@ -72,6 +73,11 @@ public sealed class BindingProfileTests
         Assert.Equal("HighLow", seq.WordOrder);
         Assert.Equal((ushort)2, seq.RegisterCount);
         Assert.Null(seq.NodeId);
+
+        var payload = roundTripped.Points["Data.StringPayload"];
+        Assert.Equal(ModbusArea.HoldingRegister, payload.Area);
+        Assert.Equal((ushort)16, payload.RegisterCount);
+        Assert.Equal((ushort)16, payload.RegisterCountOverride);
 
         var start = roundTripped.Operations["Command.Start"];
         Assert.NotNull(start.WriteSequence);

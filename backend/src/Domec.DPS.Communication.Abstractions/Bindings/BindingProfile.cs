@@ -47,6 +47,7 @@ public sealed record PointBindingEntry(
     /// Modbus 寄存器占用数量（优先使用显式 registerCount，否则按 DataType 推算）。
     /// 仅对 HoldingRegister/InputRegister 区域有意义；Coil/DiscreteInput 按位访问不占寄存器。
     /// </summary>
+    [JsonIgnore]
     public ushort RegisterCount => (RegisterCountOverride.HasValue && RegisterCountOverride.Value > 0)
         ? RegisterCountOverride.Value
         : (DataType switch
