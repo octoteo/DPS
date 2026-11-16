@@ -67,8 +67,8 @@ const parsedBarcodePayload = computed<ParsedBarcodePayload | null>(() => {
     if (segments.length >= 2) {
       // 现场标准复合格式：segments[0] 为生产单号 (如 1100879010)，segments[1] 为物料条码 (如 RF2665800682922)
       return {
-        orderNo: segments[0],
-        barcode: explicitBarcode ?? segments[1],
+        orderNo: segments[0] ?? null,
+        barcode: explicitBarcode ?? segments[1] ?? code,
         grossWeight,
         netWeight,
       }
@@ -92,12 +92,12 @@ function formatBarcodeDisplay(code: string | null | undefined): string {
   if (!code) return '--'
   if (code.includes(';')) {
     const parts = code.split(';').map((s) => s.trim()).filter(Boolean)
-    if (parts.length >= 2) {
+    if (parts.length >= 2 && parts[1]) {
       return parts[1]
     }
   }
   const match = code.match(/条码\s*[:：]\s*([a-zA-Z0-9_-]+)/)
-  if (match) return match[1]
+  if (match && match[1]) return match[1]
   return code
 }
 

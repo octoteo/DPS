@@ -1055,7 +1055,7 @@ internal static class DeviceEndpoints
                     null,
                     null,
                     null,
-                    "Good",
+                    isNoRead || string.IsNullOrWhiteSpace(barcode) ? "Bad" : "Good",
                     "Fresh",
                     "手动在线读码触发");
                 observability?.RecordObservation(record);
@@ -1228,6 +1228,13 @@ internal static class DeviceEndpoints
     {
         var header = new byte[6];
         await stream.ReadExactlyAsync(header.AsMemory(0, 6), cancellationToken).ConfigureAwait(false);
+
+        // 校验 Modbus TCP 协议标识符（bytes 2..3 恒为 0x0000）
+        if (header[2] != 0 || header[3] != 0)
+        {
+            throw new InvalidOperationException($"Modbus 响应报头协议标识符非法: 0x{header[2]:X2}{header[3]:X2}");
+        }
+
         int remainingLength = (header[4] << 8) | header[5];
         if (remainingLength is <= 0 or > 300)
         {
@@ -1390,6 +1397,9 @@ internal static class DeviceEndpoints
                     int effectiveLen = regLen > 0 ? regLen : detectedStrLen;
                     int maxPayloadBytes = byteCount - 6;
 
+                    // 严密防脏读防御：仅当硬件实际回写了有效长度（strLen > 0）时，才按其指定长度截取并字内字节对调解码；
+                    // 若 effectiveLen == 0（说明轮询超时且保持寄存器 2 仍为清零水印 0），说明相机未完成曝光或视野内无码，
+                    // 坚决不读取后续未清零数据区，彻底杜绝历史残留条码复活。
                     if (effectiveLen > 0 && effectiveLen <= maxPayloadBytes)
                     {
                         var rawBytes = new byte[effectiveLen];
@@ -1398,20 +1408,6 @@ internal static class DeviceEndpoints
                             int regOffset = i / 2;
                             int idx = 15 + regOffset * 2;
                             // 字内低字节在前，高字节在后 (Byte Swap)
-                            rawBytes[i] = (i % 2 == 0)
-                                ? ((idx + 1 < 9 + byteCount) ? resp[idx + 1] : (byte)0)
-                                : ((idx < 9 + byteCount) ? resp[idx] : (byte)0);
-                        }
-                        barcode = System.Text.Encoding.UTF8.GetString(rawBytes).Trim('\0', ' ', '\r', '\n');
-                    }
-                    else if (maxPayloadBytes > 0)
-                    {
-                        // 若未定义有效长度，降级对整个数据区执行字内字节交换 UTF-8 解码
-                        var rawBytes = new byte[maxPayloadBytes];
-                        for (int i = 0; i < maxPayloadBytes; i++)
-                        {
-                            int regOffset = i / 2;
-                            int idx = 15 + regOffset * 2;
                             rawBytes[i] = (i % 2 == 0)
                                 ? ((idx + 1 < 9 + byteCount) ? resp[idx + 1] : (byte)0)
                                 : ((idx < 9 + byteCount) ? resp[idx] : (byte)0);
