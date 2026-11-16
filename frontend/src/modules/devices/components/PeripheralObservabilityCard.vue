@@ -36,38 +36,70 @@ const isCamera = computed(() => {
   )
 })
 
-// 解析条码内的复合载荷（支持多行键值“毛重:xx/净重:xx”及标准分号复合格式）
-const parsedBarcodePayload = computed(() => {
+interface ParsedBarcodePayload {
+  orderNo: string | null
+  barcode: string
+  grossWeight: string | null
+  netWeight: string | null
+}
+
+// 解析条码内的复合载荷（现场规范：1100879010 为生产单号，RF2665800682922 为物料条码，并附带毛重/净重）
+const parsedBarcodePayload = computed<ParsedBarcodePayload | null>(() => {
   const code = liveData.value?.lastBarcode
   if (!code) return null
 
-  // 1. 优先匹配键值对模式（如现场二维码：条码:xx \n 毛重:18.3 \n 净重:17.3）
+  // 1. 优先提取毛重与净重键值对
   const grossMatch = code.match(/毛重\s*[:：]\s*([0-9.]+)/)
   const netMatch = code.match(/净重\s*[:：]\s*([0-9.]+)/)
-  if (grossMatch || netMatch) {
-    const lines = code.split(/[\r\n]+/)
-    const firstLine = lines[0] ?? code
-    const segments = firstLine.split(';')
-    const mainCode = (segments[0] ?? firstLine).trim()
-    return {
-      rawBarcode: mainCode,
-      grossWeight: grossMatch?.[1] ?? null,
-      netWeight: netMatch?.[1] ?? null,
+  const grossWeight = grossMatch?.[1] ?? null
+  const netWeight = netMatch?.[1] ?? null
+
+  // 2. 匹配显式条码标签（条码:RFxxx）
+  const explicitBarcodeMatch = code.match(/条码\s*[:：]\s*([a-zA-Z0-9_-]+)/)
+  const explicitBarcode = explicitBarcodeMatch?.[1] ?? null
+
+  // 3. 按分号拆解首行段落
+  const lines = code.split(/[\r\n]+/)
+  const firstLine = lines[0] ?? code
+
+  if (firstLine.includes(';')) {
+    const segments = firstLine.split(';').map((s) => s.trim()).filter(Boolean)
+    if (segments.length >= 2) {
+      // 现场标准复合格式：segments[0] 为生产单号 (如 1100879010)，segments[1] 为物料条码 (如 RF2665800682922)
+      return {
+        orderNo: segments[0],
+        barcode: explicitBarcode ?? segments[1],
+        grossWeight,
+        netWeight,
+      }
     }
   }
 
-  // 2. 标准分号复合模式（code;gross;net）
-  if (code.includes(';')) {
-    const segments = code.split(';').map((s) => s.trim())
+  // 4. 若无分号但匹配到显式条码或重量
+  if (explicitBarcode || grossWeight || netWeight) {
     return {
-      rawBarcode: segments[0] || code,
-      grossWeight: segments[1] || null,
-      netWeight: segments[2] || null,
+      orderNo: null,
+      barcode: explicitBarcode ?? code,
+      grossWeight,
+      netWeight,
     }
   }
 
   return null
 })
+
+function formatBarcodeDisplay(code: string | null | undefined): string {
+  if (!code) return '--'
+  if (code.includes(';')) {
+    const parts = code.split(';').map((s) => s.trim()).filter(Boolean)
+    if (parts.length >= 2) {
+      return parts[1]
+    }
+  }
+  const match = code.match(/条码\s*[:：]\s*([a-zA-Z0-9_-]+)/)
+  if (match) return match[1]
+  return code
+}
 
 async function fetchLiveData(): Promise<void> {
   if (!props.deviceId) return
@@ -282,9 +314,13 @@ onBeforeUnmount(() => {
 
           <!-- 载荷结构拆解 -->
           <div v-if="parsedBarcodePayload" class="payload-breakdown">
+            <div v-if="parsedBarcodePayload.orderNo" class="payload-item">
+              <span class="payload-item__label">生产单号</span>
+              <span class="payload-item__val mono">{{ parsedBarcodePayload.orderNo }}</span>
+            </div>
             <div class="payload-item">
-              <span class="payload-item__label">主物料条码</span>
-              <span class="payload-item__val mono">{{ parsedBarcodePayload.rawBarcode }}</span>
+              <span class="payload-item__label">条码</span>
+              <span class="payload-item__val mono">{{ parsedBarcodePayload.barcode }}</span>
             </div>
             <div v-if="parsedBarcodePayload.grossWeight" class="payload-item">
               <span class="payload-item__label">标称毛重</span>
@@ -343,8 +379,8 @@ onBeforeUnmount(() => {
                   {{ item.stable ? '稳定' : '未稳' }}
                 </span>
               </td>
-              <td v-if="isCamera" class="mono barcode-cell">
-                {{ item.barcode || '--' }}
+              <td v-if="isCamera" class="mono barcode-cell" :title="item.barcode || '--'">
+                {{ formatBarcodeDisplay(item.barcode) }}
               </td>
               <td>
                 <span class="quality-badge" :class="item.quality.toLowerCase()">
