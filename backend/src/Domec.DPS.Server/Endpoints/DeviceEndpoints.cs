@@ -1202,88 +1202,198 @@ internal static class DeviceEndpoints
             var root = doc.RootElement;
             if (root.TryGetProperty("host", out var h) && h.GetString() is { } hs) host = hs;
             if (root.TryGetProperty("port", out var p) && p.TryGetInt32(out var pt)) port = pt;
-            if (root.TryGetProperty("extraOptions", out var ext) && ext.TryGetProperty("unitId", out var u) && u.TryGetInt32(out var uid)) unitId = uid;
+            if (root.TryGetProperty("extraOptions", out var ext) && ext.TryGetProperty("unitId", out var u))
+            {
+                if (u.ValueKind == System.Text.Json.JsonValueKind.Number && u.TryGetInt32(out var uid))
+                {
+                    unitId = uid;
+                }
+                else if (u.ValueKind == System.Text.Json.JsonValueKind.String && int.TryParse(u.GetString(), out var uidStr))
+                {
+                    unitId = uidStr;
+                }
+            }
         }
         catch { }
         return (host, port, unitId);
     }
 
+    private static int _cameraModbusTransactionId = 1;
+
+    /// <summary>
+    /// 从网络流中防御性完整读取一帧 Modbus TCP 响应报文（处理 TCP 分包与断裂）。
+    /// 先完整读取 6 字节 MBAP 报头获取长度字段，再按其声称的长度完整拉取后续数据。
+    /// </summary>
+    private static async Task<byte[]> ReadModbusResponseAsync(System.Net.Sockets.NetworkStream stream, CancellationToken cancellationToken)
+    {
+        var header = new byte[6];
+        await stream.ReadExactlyAsync(header.AsMemory(0, 6), cancellationToken).ConfigureAwait(false);
+        int remainingLength = (header[4] << 8) | header[5];
+        if (remainingLength is <= 0 or > 300)
+        {
+            throw new InvalidOperationException($"Modbus 响应报头长度字段异常: {remainingLength}");
+        }
+
+        var fullFrame = new byte[6 + remainingLength];
+        Buffer.BlockCopy(header, 0, fullFrame, 0, 6);
+        await stream.ReadExactlyAsync(fullFrame.AsMemory(6, remainingLength), cancellationToken).ConfigureAwait(false);
+        return fullFrame;
+    }
+
+    /// <summary>
+    /// 直接触发海康智能读码相机并回读条码：
+    /// 1. 连接 Modbus TCP 502 端口，首先使用 FC 06 向保持寄存器 2（有效长度）写入 0，建立清零水印；
+    /// 2. 建立独立 TCP 2001 连接，独占下发海康官方软件触发指令 &lt;Exec,TriSoft&gt;（严禁粘包），并确认回包 &lt;Exec,TriSoft,OK&gt;；若未收到则独立降级尝试裸 start；
+    /// 3. 在 502 链路上动态轮询保持寄存器 2（步进 30ms，超时 2000ms），一旦检测到 strLen > 0，立即拉取 64 寄存器完整结果；
+    /// 4. 采用带 MBAP 头部长度保护的流式读取辅助函数 ReadModbusResponseAsync 防御 TCP 分包断裂；
+    /// 5. 对读取到的结果进行字内字节对调 (Byte Swap) 及 UTF-8 解码；
+    /// 6. 若视野内未读到有效条码（条码为 NoRead），规范化反馈 NoRead。
+    /// </summary>
     private static async Task<(string? Barcode, int LatencyMs)> DirectModbusCameraTriggerAsync(
         DeviceLedgerDraft draft,
         CancellationToken cancellationToken)
     {
-        var (host, _, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
+        var (host, port, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
         var sw = Stopwatch.StartNew();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(4000));
+        cts.CancelAfter(TimeSpan.FromMilliseconds(4500));
 
-        // 1. 建立 TCP 2001 连接并下发采集启动与海康官方软件触发指令
-        try
-        {
-            using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
-            await triggerClient.ConnectAsync(host, 2001, cts.Token).ConfigureAwait(false);
-            using var triggerStream = triggerClient.GetStream();
-
-            // 1.1 确保读码器处于采集状态（Acq=1），若未开启采集外部软触发会被忽略
-            byte[] acqCmd = System.Text.Encoding.ASCII.GetBytes("<Set,Acq,1>");
-            await triggerStream.WriteAsync(acqCmd, cts.Token).ConfigureAwait(false);
-            await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
-
-            await Task.Delay(50, cts.Token).ConfigureAwait(false);
-
-            // 1.2 发送海康 IDMVS 官方标准软件触发指令 <Exec,TriSoft>（实机返回 <Exec,TriSoft,OK>）
-            byte[] softTriCmd = System.Text.Encoding.ASCII.GetBytes("<Exec,TriSoft>");
-            await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
-
-            // 1.3 兼容发送配置的裸触发字符串 "start"
-            byte[] startCmd = System.Text.Encoding.ASCII.GetBytes("start");
-            await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
-            await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
-
-            // 尝试读取一次应答以确保指令送达
-            byte[] buf = new byte[256];
-            using var readTimeoutCts = new CancellationTokenSource(300);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token);
-            try
-            {
-                await triggerStream.ReadAsync(buf, linked.Token).ConfigureAwait(false);
-            }
-            catch { }
-        }
-        catch
-        {
-            // 若 2001 端口未能连通，记录并继续尝试回读
-        }
-
-        // 2. 延时 400ms 等待相机曝光、解码并同步写入 Modbus 保持寄存器
-        await Task.Delay(400, cts.Token).ConfigureAwait(false);
-
-        // 3. 连接到 Modbus TCP 502 端口，回读保持寄存器
         string? barcode = null;
+
         try
         {
+            // 步骤 1：连接 Modbus TCP 502 端口，首先使用 FC 06 向保持寄存器 2（有效长度）写入 0，建立清零水印
             using var modbusClient = new System.Net.Sockets.TcpClient { NoDelay = true };
-            await modbusClient.ConnectAsync(host, 502, cts.Token).ConfigureAwait(false);
+            await modbusClient.ConnectAsync(host, port, cts.Token).ConfigureAwait(false);
             using var modbusStream = modbusClient.GetStream();
 
-            // 读保持寄存器 0 开始的 64 个寄存器 (UnitId 1, FC 0x03, Start 0, Count 64 = 0x40)
-            byte[] readCmd = [0x00, 0x01, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x03, 0x00, 0x00, 0x00, 0x40];
-            await modbusStream.WriteAsync(readCmd, cts.Token).ConfigureAwait(false);
-            byte[] resp = new byte[512];
-            int read = await modbusStream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
+            ushort clearTxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+            byte[] clearWatermarkCmd = [
+                (byte)(clearTxId >> 8), (byte)(clearTxId & 0xFF),
+                0x00, 0x00, // Protocol ID: Modbus (0)
+                0x00, 0x06, // Length: UnitId(1) + PDU(5) = 6
+                (byte)unitId,
+                0x06,       // FC 06 写单寄存器 (Preset Single Register)
+                0x00, 0x02, // 保持寄存器 2 (地址 0x0002)
+                0x00, 0x00  // 写入值 0
+            ];
+            await modbusStream.WriteAsync(clearWatermarkCmd, cts.Token).ConfigureAwait(false);
+            await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+            // 完整读取并消费 FC 06 响应以维持 Modbus TCP 会话报文对齐
+            var clearResp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
+
+            // 步骤 2：建立独立 TCP 2001 连接，独占下发海康官方软件触发指令 <Exec,TriSoft>（严禁粘包），并确认回包 <Exec,TriSoft,OK>；若未确认收到则独立降级尝试裸 start
+            try
+            {
+                using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
+                await triggerClient.ConnectAsync(host, 2001, cts.Token).ConfigureAwait(false);
+                using var triggerStream = triggerClient.GetStream();
+
+                byte[] softTriCmd = System.Text.Encoding.ASCII.GetBytes("<Exec,TriSoft>");
+                await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
+                await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+                bool triggerConfirmed = false;
+                byte[] replyBuf = new byte[256];
+                using (var readTimeoutCts = new CancellationTokenSource(300))
+                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token))
+                {
+                    try
+                    {
+                        int readBytes = await triggerStream.ReadAsync(replyBuf, linkedCts.Token).ConfigureAwait(false);
+                        if (readBytes > 0)
+                        {
+                            string reply = System.Text.Encoding.ASCII.GetString(replyBuf, 0, readBytes);
+                            if (reply.Contains("<Exec,TriSoft,OK>", StringComparison.OrdinalIgnoreCase))
+                            {
+                                triggerConfirmed = true;
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested && !cts.IsCancellationRequested)
+                    {
+                        // 300ms 内未收到标准触发确认响应
+                    }
+                }
+
+                if (!triggerConfirmed)
+                {
+                    // 独立降级下发裸 start 指令
+                    byte[] startCmd = System.Text.Encoding.ASCII.GetBytes("start");
+                    await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
+                    await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+                    await Task.Delay(30, cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // TCP 2001 指令通道异常不阻断后续 Modbus 状态轮询
+            }
+
+            // 步骤 3：在 502 链路上动态轮询保持寄存器 2（步进 30ms，超时 2000ms），一旦检测到 strLen > 0，立即拉取 64 寄存器完整结果
+            var pollSw = Stopwatch.StartNew();
+            int detectedStrLen = 0;
+            while (pollSw.ElapsedMilliseconds < 2000 && !cts.IsCancellationRequested)
+            {
+                await Task.Delay(30, cts.Token).ConfigureAwait(false);
+
+                ushort pollTxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+                byte[] pollReq = [
+                    (byte)(pollTxId >> 8), (byte)(pollTxId & 0xFF),
+                    0x00, 0x00,
+                    0x00, 0x06,
+                    (byte)unitId,
+                    0x03,       // FC 03 读保持寄存器
+                    0x00, 0x02, // 保持寄存器 2 (地址 0x0002)
+                    0x00, 0x01  // 读取 1 个寄存器
+                ];
+                await modbusStream.WriteAsync(pollReq, cts.Token).ConfigureAwait(false);
+                await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+                var pollResp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
+                if (pollResp.Length >= 11 && pollResp[7] == 0x03 && pollResp[8] == 0x02)
+                {
+                    int curLen = (pollResp[9] << 8) | pollResp[10];
+                    if (curLen > 0)
+                    {
+                        detectedStrLen = curLen;
+                        break;
+                    }
+                }
+            }
+
+            // 步骤 4 & 5：拉取保持寄存器 0 开始的 64 个寄存器（128 字节），进行字内字节对调 (Byte Swap) 及 UTF-8 解码
+            ushort read64TxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+            byte[] read64Req = [
+                (byte)(read64TxId >> 8), (byte)(read64TxId & 0xFF),
+                0x00, 0x00,
+                0x00, 0x06,
+                (byte)unitId,
+                0x03,       // FC 03 读保持寄存器
+                0x00, 0x00, // 起始地址 0
+                0x00, 0x40  // 读取 64 个寄存器 (0x40 = 64)
+            ];
+            await modbusStream.WriteAsync(read64Req, cts.Token).ConfigureAwait(false);
+            await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+            var resp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
             sw.Stop();
 
-            if (read >= 9 && resp[7] == 0x03)
+            if (resp.Length >= 9 && resp[7] == 0x03)
             {
                 int byteCount = resp[8];
-                if (read >= 9 + byteCount && byteCount >= 6)
+                if (resp.Length >= 9 + byteCount && byteCount >= 6)
                 {
                     // R2 (字节偏移 13..14) 为条码字符串有效长度
-                    int strLen = (resp[13] << 8) | resp[14];
-                    if (strLen > 0 && strLen <= byteCount - 6)
+                    int regLen = (resp[13] << 8) | resp[14];
+                    int effectiveLen = regLen > 0 ? regLen : detectedStrLen;
+                    int maxPayloadBytes = byteCount - 6;
+
+                    if (effectiveLen > 0 && effectiveLen <= maxPayloadBytes)
                     {
-                        var rawBytes = new byte[strLen];
-                        for (int i = 0; i < strLen; i++)
+                        var rawBytes = new byte[effectiveLen];
+                        for (int i = 0; i < effectiveLen; i++)
                         {
                             int regOffset = i / 2;
                             int idx = 15 + regOffset * 2;
@@ -1294,12 +1404,11 @@ internal static class DeviceEndpoints
                         }
                         barcode = System.Text.Encoding.UTF8.GetString(rawBytes).Trim('\0', ' ', '\r', '\n');
                     }
-                    else
+                    else if (maxPayloadBytes > 0)
                     {
-                        // 若 R2 未定义有效长度，尝试直接对 R3.. 进行字内字节交换 UTF-8 解码
-                        int availableBytes = byteCount - 6;
-                        var rawBytes = new byte[availableBytes];
-                        for (int i = 0; i < availableBytes; i++)
+                        // 若未定义有效长度，降级对整个数据区执行字内字节交换 UTF-8 解码
+                        var rawBytes = new byte[maxPayloadBytes];
+                        for (int i = 0; i < maxPayloadBytes; i++)
                         {
                             int regOffset = i / 2;
                             int idx = 15 + regOffset * 2;
@@ -1315,6 +1424,16 @@ internal static class DeviceEndpoints
         catch
         {
             sw.Stop();
+        }
+
+        // 步骤 6：如果相机视野未读到码（条码为 NoRead），规范化反馈 NoRead
+        if (!string.IsNullOrWhiteSpace(barcode))
+        {
+            if (string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase) ||
+                barcode.StartsWith("NoRead", StringComparison.OrdinalIgnoreCase))
+            {
+                barcode = "NoRead";
+            }
         }
 
         return (barcode, (int)sw.ElapsedMilliseconds);
