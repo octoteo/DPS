@@ -26,7 +26,8 @@ public sealed record PointBindingEntry(
     [property: JsonPropertyName("address")] ushort? Address,
     [property: JsonPropertyName("dataType")] string? DataType,
     [property: JsonPropertyName("wordOrder")] string? WordOrder,
-    [property: JsonPropertyName("source")] string? Source)
+    [property: JsonPropertyName("source")] string? Source,
+    [property: JsonPropertyName("registerCount")] ushort? RegisterCountOverride = null)
 {
     public const string PointKind = "Point";
 
@@ -34,26 +35,28 @@ public sealed record PointBindingEntry(
     public static PointBindingEntry OpcUa(string nodeId) =>
         new(PointKind, nodeId, null, null, null, null, null);
 
-    /// <summary>Modbus 点绑定（区域 + 地址 + 数据类型 + 可选字序）。</summary>
-    public static PointBindingEntry Modbus(ModbusArea area, ushort address, string dataType, string? wordOrder = null) =>
-        new(PointKind, null, area, address, dataType, wordOrder, null);
+    /// <summary>Modbus 点绑定（区域 + 地址 + 数据类型 + 可选字序 + 可选寄存器数量）。</summary>
+    public static PointBindingEntry Modbus(ModbusArea area, ushort address, string dataType, string? wordOrder = null, ushort? registerCount = null) =>
+        new(PointKind, null, area, address, dataType, wordOrder, null, registerCount);
 
     /// <summary>Custom TCP 点绑定（Codec 数据源名）。</summary>
     public static PointBindingEntry CustomTcp(string source) =>
         new(PointKind, null, null, null, null, null, source);
 
     /// <summary>
-    /// Modbus 寄存器占用数量（按 DataType 推算）。
+    /// Modbus 寄存器占用数量（优先使用显式 registerCount，否则按 DataType 推算）。
     /// 仅对 HoldingRegister/InputRegister 区域有意义；Coil/DiscreteInput 按位访问不占寄存器。
     /// </summary>
-    public ushort RegisterCount => DataType switch
-    {
-        "UInt16" or "Int16" => 1,
-        "UInt32" or "Int32" or "Float32" => 2,
-        "UInt64" or "Int64" or "Float64" or "Double" => 4,
-        "String" => 20,
-        _ => 1,
-    };
+    public ushort RegisterCount => (RegisterCountOverride.HasValue && RegisterCountOverride.Value > 0)
+        ? RegisterCountOverride.Value
+        : (DataType switch
+        {
+            "UInt16" or "Int16" => (ushort)1,
+            "UInt32" or "Int32" or "Float32" => (ushort)2,
+            "UInt64" or "Int64" or "Float64" or "Double" => (ushort)4,
+            "String" => (ushort)64,
+            _ => (ushort)1,
+        });
 }
 
 /// <summary>

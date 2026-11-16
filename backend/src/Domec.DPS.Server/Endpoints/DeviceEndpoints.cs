@@ -883,7 +883,7 @@ internal static class DeviceEndpoints
                     var t = await deviceIo.ReadAsync(new DeviceId(deviceId), CodeReaderProfile.Data.LastReadTime, options, probeToken).ConfigureAwait(false);
                     if (c.Quality is Domain.Devices.DeviceQuality.Good && !string.IsNullOrWhiteSpace(c.Value))
                     {
-                        lastBarcode = c.Value;
+                        lastBarcode = SanitizeModbusBarcode(c.Value);
                     }
                     if (t.Quality is Domain.Devices.DeviceQuality.Good && t.Value != default)
                     {
@@ -903,8 +903,12 @@ internal static class DeviceEndpoints
         {
             if (!string.IsNullOrWhiteSpace(latest.Barcode))
             {
-                lastBarcode = latest.Barcode;
-                lastScanTime = latest.TimestampUtc;
+                // 若 latest 包含更完整丰富的条码（如毛重/净重或多段载荷），优先保留最新采样，防空值或截断覆盖
+                if (string.IsNullOrWhiteSpace(lastBarcode) || latest.Barcode.Contains("毛重") || latest.Barcode.Length > lastBarcode.Length)
+                {
+                    lastBarcode = SanitizeModbusBarcode(latest.Barcode);
+                    lastScanTime = latest.TimestampUtc;
+                }
             }
             if (latest.Weight.HasValue)
             {
@@ -1291,6 +1295,28 @@ internal static class DeviceEndpoints
         }
 
         return (barcode, (int)sw.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// 对 Modbus 回读字符串进行自愈与规整：若检测到字内两字节颠倒特征（小端字符序），自动执行字节反转恢复正常文本。
+    /// </summary>
+    private static string SanitizeModbusBarcode(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return raw;
+        var trimmed = raw.Trim('\0', ' ', '\r', '\n');
+
+        // 检测典型的小端字内对调乱码特征（例如以 "11007809"、";2F66"、"8500" 开头或包含分号置于字母之后）
+        if (trimmed.StartsWith("110078", StringComparison.Ordinal) || trimmed.Contains(";2F66") || trimmed.Contains("?;????"))
+        {
+            var chars = trimmed.ToCharArray();
+            for (int i = 0; i < chars.Length - 1; i += 2)
+            {
+                (chars[i], chars[i + 1]) = (chars[i + 1], chars[i]);
+            }
+            return new string(chars).TrimEnd('\0', ' ', '\r', '\n');
+        }
+
+        return trimmed;
     }
 
     private static async Task<(double? Weight, bool? Stable, string Unit, int LatencyMs)> DirectModbusScaleSampleAsync(

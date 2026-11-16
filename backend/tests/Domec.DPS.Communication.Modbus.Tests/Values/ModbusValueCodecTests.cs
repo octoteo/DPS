@@ -14,7 +14,7 @@ public sealed class ModbusValueCodecTests
         Assert.Equal(2, ModbusValueCodec.RegisterCount(ModbusValueType.Int32));
         Assert.Equal(2, ModbusValueCodec.RegisterCount(ModbusValueType.Float32));
         Assert.Equal(4, ModbusValueCodec.RegisterCount(ModbusValueType.Float64));
-        Assert.Equal(20, ModbusValueCodec.RegisterCount(ModbusValueType.String));
+        Assert.Equal(64, ModbusValueCodec.RegisterCount(ModbusValueType.String));
     }
 
     [Theory]
@@ -54,6 +54,8 @@ public sealed class ModbusValueCodecTests
     [Theory]
     [InlineData("HighLow", "HighLow")]
     [InlineData("LowHigh", "LowHigh")]
+    [InlineData("ByteSwap", "ByteSwap")]
+    [InlineData("WordAndByteSwap", "WordAndByteSwap")]
     public void TryParseWordOrder_MapsKnownNames(string wordOrder, string expectedName)
     {
         Assert.True(ModbusValueCodec.TryParseWordOrder(wordOrder, out var parsed));
@@ -207,8 +209,28 @@ public sealed class ModbusValueCodecTests
     {
         var text = "BOX-2026-TEST";
         var encoded = ModbusValueCodec.Encode(text, ModbusValueType.String, ModbusWordOrder.HighLow);
-        Assert.Equal(40, encoded.Length);
+        Assert.Equal(128, encoded.Length);
         var decoded = Assert.IsType<string>(ModbusValueCodec.Decode(encoded, ModbusValueType.String, ModbusWordOrder.HighLow));
         Assert.Equal(text, decoded);
+    }
+
+    [Fact]
+    public void Decode_String_ByteSwap_And_Utf8_DecodesCorrectly()
+    {
+        // 模拟海康相机小端字节存储的中文与条码：条码:RF123
+        var utf8Bytes = System.Text.Encoding.UTF8.GetBytes("条码:RF123");
+        var rawRegisters = new byte[utf8Bytes.Length + (utf8Bytes.Length % 2)];
+        Array.Copy(utf8Bytes, rawRegisters, utf8Bytes.Length);
+
+        // 模拟字内两字节在 Modbus 传输时高低颠倒
+        var swapped = new byte[rawRegisters.Length];
+        for (int i = 0; i < rawRegisters.Length; i += 2)
+        {
+            swapped[i] = rawRegisters[i + 1];
+            swapped[i + 1] = rawRegisters[i];
+        }
+
+        var decoded = Assert.IsType<string>(ModbusValueCodec.Decode(swapped, ModbusValueType.String, ModbusWordOrder.ByteSwap));
+        Assert.Equal("条码:RF123", decoded);
     }
 }

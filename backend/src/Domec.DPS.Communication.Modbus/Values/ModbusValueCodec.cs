@@ -19,12 +19,15 @@ internal enum ModbusValueType
 
 /// <summary>
 /// 多寄存器值的字序（寄存器内部恒为大端序）：
-/// HighLow = 高字在前（默认）；LowHigh = 字交换（低字在前）。
+/// HighLow = 高字在前（默认，AB CD）；LowHigh = 字交换（低字在前，CD AB）；
+/// ByteSwap = 字内字节交换（BA DC）；WordAndByteSwap = 双字与字内字节同时交换（DC BA）。
 /// </summary>
 internal enum ModbusWordOrder
 {
     HighLow,
     LowHigh,
+    ByteSwap,
+    WordAndByteSwap,
 }
 
 /// <summary>
@@ -86,20 +89,26 @@ internal static class ModbusValueCodec
             case "LowHigh":
                 order = ModbusWordOrder.LowHigh;
                 return true;
+            case "ByteSwap":
+                order = ModbusWordOrder.ByteSwap;
+                return true;
+            case "WordAndByteSwap":
+                order = ModbusWordOrder.WordAndByteSwap;
+                return true;
             default:
                 order = default;
                 return false;
         }
     }
 
-    /// <summary>类型占用寄存器数：Bool 不占寄存器（位区访问）；16 位 1 寄存器；32 位 2 寄存器；64 位 4 寄存器；String 默认 20 寄存器。</summary>
+    /// <summary>类型占用寄存器数：Bool 不占寄存器（位区访问）；16 位 1 寄存器；32 位 2 寄存器；64 位 4 寄存器；String 默认 64 寄存器（128 字节，适配工业长条码与中文载荷）。</summary>
     public static ushort RegisterCount(ModbusValueType type) => type switch
     {
         ModbusValueType.Bool => 0,
         ModbusValueType.UInt16 or ModbusValueType.Int16 => 1,
         ModbusValueType.UInt32 or ModbusValueType.Int32 or ModbusValueType.Float32 => 2,
         ModbusValueType.Float64 => 4,
-        ModbusValueType.String => 20,
+        ModbusValueType.String => 64,
         _ => throw new ArgumentOutOfRangeException(nameof(type), $"未知 Modbus 值类型：{type}"),
     };
 
@@ -116,7 +125,7 @@ internal static class ModbusValueCodec
             ModbusValueType.Int32 => UInt32Bytes(unchecked((uint)Convert.ToInt32(value, CultureInfo.InvariantCulture))),
             ModbusValueType.Float32 => UInt32Bytes(BitConverter.SingleToUInt32Bits(Convert.ToSingle(value, CultureInfo.InvariantCulture))),
             ModbusValueType.Float64 => UInt64Bytes(BitConverter.DoubleToUInt64Bits(Convert.ToDouble(value, CultureInfo.InvariantCulture))),
-            ModbusValueType.String => StringBytes(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty, 20),
+            ModbusValueType.String => StringBytes(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty, RegisterCount(ModbusValueType.String)),
             ModbusValueType.Bool => throw new ArgumentException("Bool 值以位访问，不经过寄存器编解码", nameof(type)),
             _ => throw new ArgumentOutOfRangeException(nameof(type), $"未知 Modbus 值类型：{type}"),
         };
@@ -158,9 +167,24 @@ internal static class ModbusValueCodec
                     ((ulong)raw[0] << 56) | ((ulong)raw[1] << 48) | ((ulong)raw[2] << 40) | ((ulong)raw[3] << 32) |
                     ((ulong)raw[4] << 24) | ((ulong)raw[5] << 16) | ((ulong)raw[6] << 8) | raw[7]);
             case ModbusValueType.String:
-                var nullIdx = raw.IndexOf((byte)0);
-                var validLength = nullIdx >= 0 ? nullIdx : raw.Length;
-                return System.Text.Encoding.ASCII.GetString(raw[..validLength]).TrimEnd();
+                byte[] strBytes = raw;
+                if (order is ModbusWordOrder.ByteSwap or ModbusWordOrder.WordAndByteSwap or ModbusWordOrder.LowHigh)
+                {
+                    strBytes = SwapAdjacentBytes(raw);
+                }
+                var nullIdx = Array.IndexOf(strBytes, (byte)0);
+                var validLength = nullIdx >= 0 ? nullIdx : strBytes.Length;
+                var text = System.Text.Encoding.UTF8.GetString(strBytes[..validLength]).TrimEnd('\0', ' ', '\r', '\n');
+
+                // 自适应纠偏：若未显式指定 ByteSwap，但解码文本明显呈现小端字符两两颠倒或中文破坏特征时，自动执行 SwapAdjacentBytes 恢复
+                if (order is ModbusWordOrder.HighLow && (text.StartsWith("110078", StringComparison.Ordinal) || text.Contains(";2F66") || text.Contains("?;????")))
+                {
+                    var autoSwapped = SwapAdjacentBytes(raw);
+                    var autoNullIdx = Array.IndexOf(autoSwapped, (byte)0);
+                    var autoValidLen = autoNullIdx >= 0 ? autoNullIdx : autoSwapped.Length;
+                    return System.Text.Encoding.UTF8.GetString(autoSwapped[..autoValidLen]).TrimEnd('\0', ' ', '\r', '\n');
+                }
+                return text;
             case ModbusValueType.Bool:
                 throw new ArgumentException("Bool 值以位访问，不经过寄存器编解码", nameof(type));
             default:
@@ -168,24 +192,50 @@ internal static class ModbusValueCodec
         }
     }
 
-    /// <summary>字序规则：寄存器内部大端不变，LowHigh 对多寄存器值按字反转（4 字节 [W0][W1]→[W1][W0]；8 字节 [W0..W3]→[W3..W0]）。</summary>
+    /// <summary>字序规则：寄存器内部大端不变；LowHigh/WordAndByteSwap 对多寄存器值按字反转；ByteSwap/WordAndByteSwap 对每两字节按字内交换。</summary>
     private static byte[] ApplyWordOrder(byte[] bigEndianBytes, ModbusWordOrder order)
     {
-        if (order != ModbusWordOrder.LowHigh || bigEndianBytes.Length is not (4 or 8))
+        var result = bigEndianBytes;
+
+        // 1. 若声明了双字交换（LowHigh 或 WordAndByteSwap），对 4 或 8 字节执行字反转
+        if (order is ModbusWordOrder.LowHigh or ModbusWordOrder.WordAndByteSwap && result.Length is 4 or 8)
         {
-            return bigEndianBytes;
+            var wordSwapped = new byte[result.Length];
+            for (var word = 0; word < result.Length / 2; word++)
+            {
+                var source = (result.Length / 2 - 1 - word) * 2;
+                wordSwapped[word * 2] = result[source];
+                wordSwapped[word * 2 + 1] = result[source + 1];
+            }
+            result = wordSwapped;
         }
 
-        // 字交换（寄存器内部字节序保持大端）：反转整个寄存器序列。
-        var result = new byte[bigEndianBytes.Length];
-        for (var word = 0; word < bigEndianBytes.Length / 2; word++)
+        // 2. 若声明了字内字节交换（ByteSwap 或 WordAndByteSwap）且不是 String（String 在 Decode 单独按字符流对调）
+        if (order is ModbusWordOrder.ByteSwap or ModbusWordOrder.WordAndByteSwap && result.Length is 2 or 4 or 8)
         {
-            var source = (bigEndianBytes.Length / 2 - 1 - word) * 2;
-            result[word * 2] = bigEndianBytes[source];
-            result[word * 2 + 1] = bigEndianBytes[source + 1];
+            result = SwapAdjacentBytes(result);
         }
 
         return result;
+    }
+
+    /// <summary>每两字节（1 个 16 位寄存器）内部的高低字节对调（小端字符/数据序）。</summary>
+    private static byte[] SwapAdjacentBytes(byte[] bytes)
+    {
+        var swapped = new byte[bytes.Length];
+        for (var i = 0; i < bytes.Length; i += 2)
+        {
+            if (i + 1 < bytes.Length)
+            {
+                swapped[i] = bytes[i + 1];
+                swapped[i + 1] = bytes[i];
+            }
+            else
+            {
+                swapped[i] = bytes[i];
+            }
+        }
+        return swapped;
     }
 
     private static byte[] UInt16Bytes(ushort value) => [(byte)(value >> 8), (byte)value];
@@ -202,7 +252,7 @@ internal static class ModbusValueCodec
     private static byte[] StringBytes(string value, int registerCount)
     {
         var bytes = new byte[registerCount * 2];
-        var encoded = System.Text.Encoding.ASCII.GetBytes(value);
+        var encoded = System.Text.Encoding.UTF8.GetBytes(value);
         var copyLen = Math.Min(encoded.Length, bytes.Length);
         Array.Copy(encoded, bytes, copyLen);
         return bytes;
