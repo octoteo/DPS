@@ -18,6 +18,7 @@ export interface HttpPort {
 
 export interface DpsRequestInit extends RequestInit {
   preserveSessionOnUnauthorized?: boolean
+  skipAntiForgeryToken?: boolean
 }
 
 export class SameOriginHttpClient {
@@ -37,13 +38,13 @@ export class SameOriginHttpClient {
     const url = new URL(path, window.location.origin)
     if (url.origin !== window.location.origin) throw new Error('Cross-origin API access is prohibited.')
 
-    const { preserveSessionOnUnauthorized = false, ...fetchInit } = init
+    const { preserveSessionOnUnauthorized = false, skipAntiForgeryToken = false, ...fetchInit } = init
     const headers = new Headers(fetchInit.headers)
     const method = (fetchInit.method ?? 'GET').toUpperCase()
     const sideEffect = !['GET', 'HEAD', 'OPTIONS'].includes(method)
     headers.set('Accept', 'application/json')
     if (fetchInit.body !== undefined) headers.set('Content-Type', 'application/json')
-    if (sideEffect && !this.antiForgery) {
+    if (sideEffect && !skipAntiForgeryToken && !this.antiForgery) {
       throw new ApplicationError({
         type: 'about:blank',
         title: '请求被前端安全门禁阻断',

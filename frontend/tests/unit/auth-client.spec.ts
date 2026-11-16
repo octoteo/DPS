@@ -213,4 +213,28 @@ describe('Auth Client', () => {
       http.request('/api/v1/auth/logout', z.undefined(), { method: 'POST' }),
     ).rejects.toBeInstanceOf(ApplicationError)
   })
+
+  it('allows POST requests without antiforgery token when skipAntiForgeryToken is true', async () => {
+    const fetchMock = vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ success: true, message: 'Sampling success' }),
+    )
+    const http = new SameOriginHttpClient()
+    const result = await http.request(
+      '/api/v1/devices/SCALE-01/peripheral-trigger',
+      z.object({ success: z.boolean(), message: z.string() }),
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+        skipAntiForgeryToken: true,
+      },
+    )
+
+    expect(result.success).toBe(true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const call = fetchMock.mock.calls[0]
+    expect(call && requestUrl(call[0]).endsWith('/api/v1/devices/SCALE-01/peripheral-trigger')).toBe(true)
+    const init = call?.[1]
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).has('X-DPS-CSRF')).toBe(false)
+  })
 })

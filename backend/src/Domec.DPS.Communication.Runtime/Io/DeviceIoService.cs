@@ -1,4 +1,5 @@
-﻿using Domec.DPS.Communication.Abstractions.Devices;
+﻿using System.Globalization;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Communication.Runtime.State;
@@ -388,12 +389,49 @@ internal sealed class DeviceIoService : IDeviceIo
             return default;
         }
 
-        if (value is not T typed)
+        if (value is T typed)
+        {
+            return typed;
+        }
+
+        try
+        {
+            if (typeof(T) == typeof(string))
+            {
+                return (T)(object)value.ToString()!;
+            }
+
+            if (typeof(T) == typeof(double) && value is IConvertible)
+            {
+                return (T)(object)Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            }
+
+            if (typeof(T) == typeof(float) && value is IConvertible)
+            {
+                return (T)(object)Convert.ToSingle(value, CultureInfo.InvariantCulture);
+            }
+
+            if (typeof(T) == typeof(int) && value is IConvertible)
+            {
+                return (T)(object)Convert.ToInt32(value, CultureInfo.InvariantCulture);
+            }
+
+            if (typeof(T) == typeof(long) && value is IConvertible)
+            {
+                return (T)(object)Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            }
+
+            if (typeof(T) == typeof(bool) && value is IConvertible)
+            {
+                return (T)(object)(Convert.ToInt64(value, CultureInfo.InvariantCulture) != 0);
+            }
+
+            return (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture);
+        }
+        catch
         {
             throw CreateValueMismatch(device, pointKey, value.GetType().Name, typeof(T).Name);
         }
-
-        return typed;
     }
 
     private static void ValidateQuality(

@@ -863,7 +863,7 @@ internal static class DeviceEndpoints
                     var w = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Weight, options, probeToken).ConfigureAwait(false);
                     var s = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Status.Stable, options, probeToken).ConfigureAwait(false);
                     var u = await deviceIo.ReadAsync(new DeviceId(deviceId), ScaleProfile.Data.Unit, options, probeToken).ConfigureAwait(false);
-                    if (w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0)
+                    if (w.Quality is Domain.Devices.DeviceQuality.Good)
                     {
                         currentWeight = w.Value * scaleFactor;
                     }
@@ -1107,24 +1107,28 @@ internal static class DeviceEndpoints
 
                 try
                 {
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    readCts.CancelAfter(TimeSpan.FromMilliseconds(2000));
+                    var readToken = readCts.Token;
+
                     var w = await deviceIo.ReadAsync(
                         new DeviceId(deviceId),
                         ScaleProfile.Data.Weight,
                         new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                        cancellationToken).ConfigureAwait(false);
+                        readToken).ConfigureAwait(false);
                     var s = await deviceIo.ReadAsync(
                         new DeviceId(deviceId),
                         ScaleProfile.Status.Stable,
                         new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                        cancellationToken).ConfigureAwait(false);
+                        readToken).ConfigureAwait(false);
                     var u = await deviceIo.ReadAsync(
                         new DeviceId(deviceId),
                         ScaleProfile.Data.Unit,
                         new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                        cancellationToken).ConfigureAwait(false);
+                        readToken).ConfigureAwait(false);
 
                     sw.Stop();
-                    weight = w.Quality is Domain.Devices.DeviceQuality.Good && w.Value > 0
+                    weight = w.Quality is Domain.Devices.DeviceQuality.Good
                         ? w.Value * scaleFactor
                         : null;
                     stable = s.Quality is Domain.Devices.DeviceQuality.Good ? s.Value : null;
@@ -1135,13 +1139,35 @@ internal static class DeviceEndpoints
                 }
                 catch (Exception) when (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
                 {
-                    // deviceIo 异常或运行时未就绪时，降级采用原生 Direct Modbus TCP 保持寄存器采样
-                    var directRes = await DirectModbusScaleSampleAsync(draft, decimals, cancellationToken).ConfigureAwait(false);
-                    sw.Stop();
-                    weight = directRes.Weight;
-                    stable = directRes.Stable;
-                    unit = directRes.Unit;
-                    latencyMs = directRes.LatencyMs;
+                    // 若 deviceIo 发生超时或连接被断，优先回退到 DeviceIo 缓存（避免第二 TCP 会话抢占串口服务器）
+                    try
+                    {
+                        var cachedW = await deviceIo.ReadAsync(
+                            new DeviceId(deviceId),
+                            ScaleProfile.Data.Weight,
+                            new DeviceIoOptions { ReadMode = ReadMode.PreferCache },
+                            cancellationToken).ConfigureAwait(false);
+                        var cachedS = await deviceIo.ReadAsync(
+                            new DeviceId(deviceId),
+                            ScaleProfile.Status.Stable,
+                            new DeviceIoOptions { ReadMode = ReadMode.PreferCache },
+                            cancellationToken).ConfigureAwait(false);
+                        sw.Stop();
+                        weight = cachedW.Quality is Domain.Devices.DeviceQuality.Good ? cachedW.Value * scaleFactor : null;
+                        stable = cachedS.Quality is Domain.Devices.DeviceQuality.Good ? cachedS.Value : null;
+                        quality = cachedW.Quality.ToString();
+                        latencyMs = (int)sw.ElapsedMilliseconds;
+                    }
+                    catch
+                    {
+                        // 降级尝试原生单次采样
+                        var directRes = await DirectModbusScaleSampleAsync(draft, decimals, cancellationToken).ConfigureAwait(false);
+                        sw.Stop();
+                        weight = directRes.Weight;
+                        stable = directRes.Stable;
+                        unit = directRes.Unit;
+                        latencyMs = directRes.LatencyMs;
+                    }
                 }
 
                 var record = new PeripheralRecord(

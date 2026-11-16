@@ -525,6 +525,7 @@ export class QueryClient implements QueryPort {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request ?? {}),
+        skipAntiForgeryToken: true,
       },
     )
   }
@@ -551,6 +552,7 @@ export class QueryClient implements QueryPort {
       method: 'POST',
       body: JSON.stringify(request),
       headers: { 'Content-Type': 'application/json' },
+      skipAntiForgeryToken: true,
     })
   }
 
