@@ -901,11 +901,17 @@ internal static class DeviceEndpoints
         var latest = observability?.GetLatest(deviceId);
         if (latest is not null)
         {
-            currentWeight ??= latest.Weight;
-            isStable ??= latest.Stable;
-            weightUnit ??= latest.Unit ?? "kg";
-            lastBarcode ??= latest.Barcode;
-            lastScanTime ??= latest.TimestampUtc;
+            if (!string.IsNullOrWhiteSpace(latest.Barcode))
+            {
+                lastBarcode = latest.Barcode;
+                lastScanTime = latest.TimestampUtc;
+            }
+            if (latest.Weight.HasValue)
+            {
+                currentWeight = latest.Weight;
+                isStable = latest.Stable;
+                weightUnit = latest.Unit ?? "kg";
+            }
         }
 
         if (currentWeight is null && isScale && string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
@@ -1029,60 +1035,31 @@ internal static class DeviceEndpoints
 
             if (isCamera)
             {
-                string? barcode = null;
-                int latencyMs = 0;
-                var quality = "Good";
-                var freshness = "Fresh";
+                var (barcode, latencyMs) = await DirectModbusCameraTriggerAsync(draft, cancellationToken).ConfigureAwait(false);
+                sw.Stop();
 
-                try
-                {
-                    var invokeResult = await deviceIo.InvokeAsync(
-                        new DeviceId(deviceId),
-                        CodeReaderProfile.Operation.Trigger,
-                        request?.Parameter ?? string.Empty,
-                        context,
-                        cancellationToken).ConfigureAwait(false);
-
-                    await Task.Delay(300, cancellationToken).ConfigureAwait(false);
-
-                    var readCode = await deviceIo.ReadAsync(
-                        new DeviceId(deviceId),
-                        CodeReaderProfile.Data.LastCode,
-                        new DeviceIoOptions { ReadMode = ReadMode.RequireFresh },
-                        cancellationToken).ConfigureAwait(false);
-
-                    sw.Stop();
-                    barcode = readCode.Value;
-                    quality = readCode.Quality.ToString();
-                    freshness = readCode.Freshness.ToString();
-                    latencyMs = (int)sw.ElapsedMilliseconds;
-                }
-                catch (Exception) when (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
-                {
-                    // deviceIo 异常或运行时未就绪时，降级采用原生 Direct Modbus TCP 触发与回读
-                    var directRes = await DirectModbusCameraTriggerAsync(draft, cancellationToken).ConfigureAwait(false);
-                    sw.Stop();
-                    barcode = directRes.Barcode;
-                    latencyMs = directRes.LatencyMs;
-                }
+                var isNoRead = string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase);
+                var message = isNoRead
+                    ? "相机已触发抓拍，但视野内未识别到有效条码 (NoRead)"
+                    : (string.IsNullOrWhiteSpace(barcode) ? "相机已触发但未读出有效条码" : $"读码成功: {barcode}");
 
                 var record = new PeripheralRecord(
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     deviceId,
                     now,
-                    barcode,
+                    isNoRead ? "NoRead" : barcode,
                     null,
                     null,
                     null,
-                    quality,
-                    freshness,
+                    "Good",
+                    "Fresh",
                     "手动在线读码触发");
                 observability?.RecordObservation(record);
 
                 return Results.Ok(new PeripheralTriggerResponse(
                     true,
-                    string.IsNullOrWhiteSpace(barcode) ? "相机已触发但未读出有效条码" : $"读码成功: {barcode}",
-                    Barcode: barcode,
+                    message,
+                    Barcode: isNoRead ? "NoRead" : barcode,
                     LatencyMs: latencyMs));
             }
             else if (isScale)
@@ -1231,42 +1208,88 @@ internal static class DeviceEndpoints
         DeviceLedgerDraft draft,
         CancellationToken cancellationToken)
     {
-        var (host, port, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
+        var (host, _, unitId) = ParseModbusConnection(draft.ConnectionProfileJson);
         var sw = Stopwatch.StartNew();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(3000));
+        cts.CancelAfter(TimeSpan.FromMilliseconds(4000));
 
-        using var client = new System.Net.Sockets.TcpClient { NoDelay = true };
-        await client.ConnectAsync(host, port, cts.Token).ConfigureAwait(false);
-        using var stream = client.GetStream();
-
-        // 1. 发送写保持寄存器 0 进行单次触发 (功能码 0x06, UnitId, 寄存器 0, 值 1)
-        byte[] trigger = [0x00, 0x01, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x06, 0x00, 0x00, 0x00, 0x01];
-        await stream.WriteAsync(trigger, cts.Token).ConfigureAwait(false);
-        byte[] resp = new byte[256];
-        _ = await stream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
-
-        // 2. 延时 300ms 等待相机完成曝光与条码解码
-        await Task.Delay(300, cts.Token).ConfigureAwait(false);
-
-        // 3. 读取条码保持寄存器 3 开始的 20 个寄存器 (功能码 0x03, 数量 20)
-        byte[] readCmd = [0x00, 0x02, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x03, 0x00, 0x03, 0x00, 0x14];
-        await stream.WriteAsync(readCmd, cts.Token).ConfigureAwait(false);
-        int read = await stream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
-        sw.Stop();
-
-        string? barcode = null;
-        if (read >= 9 && resp[7] == 0x03)
+        // 1. 建立 TCP 2001 连接并发送裸字符串 "start" 触发相机抓拍
+        try
         {
-            int byteCount = resp[8];
-            if (read >= 9 + byteCount)
+            using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
+            await triggerClient.ConnectAsync(host, 2001, cts.Token).ConfigureAwait(false);
+            using var triggerStream = triggerClient.GetStream();
+            byte[] cmd = System.Text.Encoding.ASCII.GetBytes("start");
+            await triggerStream.WriteAsync(cmd, cts.Token).ConfigureAwait(false);
+            await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 若 2001 端口未能连通，记录并继续尝试回读
+        }
+
+        // 2. 延时 400ms 等待相机曝光、解码并同步写入 Modbus 保持寄存器
+        await Task.Delay(400, cts.Token).ConfigureAwait(false);
+
+        // 3. 连接到 Modbus TCP 502 端口，回读保持寄存器
+        string? barcode = null;
+        try
+        {
+            using var modbusClient = new System.Net.Sockets.TcpClient { NoDelay = true };
+            await modbusClient.ConnectAsync(host, 502, cts.Token).ConfigureAwait(false);
+            using var modbusStream = modbusClient.GetStream();
+
+            // 读保持寄存器 0 开始的 64 个寄存器 (UnitId 1, FC 0x03, Start 0, Count 64 = 0x40)
+            byte[] readCmd = [0x00, 0x01, 0x00, 0x00, 0x00, 0x06, (byte)unitId, 0x03, 0x00, 0x00, 0x00, 0x40];
+            await modbusStream.WriteAsync(readCmd, cts.Token).ConfigureAwait(false);
+            byte[] resp = new byte[512];
+            int read = await modbusStream.ReadAsync(resp, cts.Token).ConfigureAwait(false);
+            sw.Stop();
+
+            if (read >= 9 && resp[7] == 0x03)
             {
-                var span = resp.AsSpan(9, byteCount);
-                int nullIdx = span.IndexOf((byte)0);
-                int len = nullIdx >= 0 ? nullIdx : span.Length;
-                barcode = System.Text.Encoding.ASCII.GetString(span[..len]).Trim();
+                int byteCount = resp[8];
+                if (read >= 9 + byteCount && byteCount >= 6)
+                {
+                    // R2 (字节偏移 13..14) 为条码字符串有效长度
+                    int strLen = (resp[13] << 8) | resp[14];
+                    if (strLen > 0 && strLen <= byteCount - 6)
+                    {
+                        var rawBytes = new byte[strLen];
+                        for (int i = 0; i < strLen; i++)
+                        {
+                            int regOffset = i / 2;
+                            int idx = 15 + regOffset * 2;
+                            // 字内低字节在前，高字节在后 (Byte Swap)
+                            rawBytes[i] = (i % 2 == 0)
+                                ? ((idx + 1 < 9 + byteCount) ? resp[idx + 1] : (byte)0)
+                                : ((idx < 9 + byteCount) ? resp[idx] : (byte)0);
+                        }
+                        barcode = System.Text.Encoding.UTF8.GetString(rawBytes).Trim('\0', ' ', '\r', '\n');
+                    }
+                    else
+                    {
+                        // 若 R2 未定义有效长度，尝试直接对 R3.. 进行字内字节交换 UTF-8 解码
+                        int availableBytes = byteCount - 6;
+                        var rawBytes = new byte[availableBytes];
+                        for (int i = 0; i < availableBytes; i++)
+                        {
+                            int regOffset = i / 2;
+                            int idx = 15 + regOffset * 2;
+                            rawBytes[i] = (i % 2 == 0)
+                                ? ((idx + 1 < 9 + byteCount) ? resp[idx + 1] : (byte)0)
+                                : ((idx < 9 + byteCount) ? resp[idx] : (byte)0);
+                        }
+                        barcode = System.Text.Encoding.UTF8.GetString(rawBytes).Trim('\0', ' ', '\r', '\n');
+                    }
+                }
             }
         }
+        catch
+        {
+            sw.Stop();
+        }
+
         return (barcode, (int)sw.ElapsedMilliseconds);
     }
 

@@ -36,16 +36,37 @@ const isCamera = computed(() => {
   )
 })
 
-// 解析条码内的复合载荷（如条码;毛重;净重）
+// 解析条码内的复合载荷（支持多行键值“毛重:xx/净重:xx”及标准分号复合格式）
 const parsedBarcodePayload = computed(() => {
   const code = liveData.value?.lastBarcode
-  if (!code || !code.includes(';')) return null
-  const segments = code.split(';').map((s) => s.trim())
-  return {
-    rawBarcode: segments[0] || code,
-    grossWeight: segments[1] || null,
-    netWeight: segments[2] || null,
+  if (!code) return null
+
+  // 1. 优先匹配键值对模式（如现场二维码：条码:xx \n 毛重:18.3 \n 净重:17.3）
+  const grossMatch = code.match(/毛重\s*[:：]\s*([0-9.]+)/)
+  const netMatch = code.match(/净重\s*[:：]\s*([0-9.]+)/)
+  if (grossMatch || netMatch) {
+    const lines = code.split(/[\r\n]+/)
+    const firstLine = lines[0] ?? code
+    const segments = firstLine.split(';')
+    const mainCode = (segments[0] ?? firstLine).trim()
+    return {
+      rawBarcode: mainCode,
+      grossWeight: grossMatch?.[1] ?? null,
+      netWeight: netMatch?.[1] ?? null,
+    }
   }
+
+  // 2. 标准分号复合模式（code;gross;net）
+  if (code.includes(';')) {
+    const segments = code.split(';').map((s) => s.trim())
+    return {
+      rawBarcode: segments[0] || code,
+      grossWeight: segments[1] || null,
+      netWeight: segments[2] || null,
+    }
+  }
+
+  return null
 })
 
 async function fetchLiveData(): Promise<void> {
