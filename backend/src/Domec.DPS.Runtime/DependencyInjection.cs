@@ -3,6 +3,7 @@ using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
@@ -11,6 +12,7 @@ using Domec.DPS.Runtime.Production;
 using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Runtime.Realtime;
 using Domec.DPS.Runtime.Recipes;
+using Domec.DPS.Runtime.Watchdog;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -87,7 +89,38 @@ public static class DependencyInjection
         services.AddSingleton<PalletStationMatrixSynchronizer>();
         services.AddSingleton<IPalletStationMatrixSynchronizer>(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
         services.AddHostedService(provider => provider.GetRequiredService<PalletStationMatrixSynchronizer>());
-        services.AddHostedService<PalletizerWatchdogService>();
+        // 通用设备心跳脉冲看门狗服务 (Universal Watchdog Pulse Service)
+        // 1. 码垛设备 (ROBOT-01)：固定脉冲置位模式（每秒写入常数 1，由 PLC 消费并清零）
+        services.AddSingleton<IPulseTarget>(provider =>
+        {
+            var options = provider.GetService<IOptions<InspectionRuntimeOptions>>();
+            var deviceId = options?.Value?.RobotDeviceId ?? "ROBOT-01";
+            return new PulseTarget<int>(
+                deviceId,
+                PalletizerRobotProfile.Host.Heartbeat,
+                new ConstantPulseGenerator<int>(1),
+                TimeSpan.FromSeconds(1));
+        });
+
+        // 2. 主输送线设备 (CONVEYOR-01)：布尔交替翻转模式（每秒 true/false 方波脉冲）
+        services.AddSingleton<IPulseTarget>(provider =>
+        {
+            var options = provider.GetService<IOptions<InspectionRuntimeOptions>>();
+            var deviceId = options?.Value?.ConveyorDeviceId ?? "CONVEYOR-01";
+            return new PulseTarget<bool>(
+                deviceId,
+                ConveyorProfile.Watchdog.RemoteHeartbeat,
+                new BooleanToggleGenerator(),
+                TimeSpan.FromSeconds(1));
+        });
+
+        services.AddSingleton<UniversalWatchdogService>();
+        services.AddSingleton<IWatchdogPulseManager>(provider => provider.GetRequiredService<UniversalWatchdogService>());
+        services.AddHostedService(provider => provider.GetRequiredService<UniversalWatchdogService>());
+
+        // 码垛看门狗兼容门面（委托给 UniversalWatchdogService，保持既有单测与诊断接口零回归）
+        services.AddSingleton<PalletizerWatchdogService>();
+        services.AddHostedService(provider => provider.GetRequiredService<PalletizerWatchdogService>());
         services.AddSingleton<PalletizerAlarmParserService>();
         services.AddSingleton<IPalletizerAlarmParserService>(provider => provider.GetRequiredService<PalletizerAlarmParserService>());
         services.AddHostedService(provider => provider.GetRequiredService<PalletizerAlarmParserService>());

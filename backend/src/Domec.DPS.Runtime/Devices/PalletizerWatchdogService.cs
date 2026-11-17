@@ -1,6 +1,7 @@
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Watchdog;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,31 +10,128 @@ namespace Domec.DPS.Runtime.Devices;
 
 /// <summary>
 /// 1Hz 码垛机械手 PLC 上位机在线心跳看门狗服务 (Feature 12)。
-/// 每 1000ms 向 Watchdog.Heartbeat 写入单调递增计数器，支持溢出回绕、软重连与优雅退出。
+/// 向 Watchdog.Heartbeat 写入心跳脉冲，支持溢出回绕、软重连、优雅退出并支持委托接入 UniversalWatchdogService。
 /// </summary>
-public sealed partial class PalletizerWatchdogService : BackgroundService
+public sealed partial class PalletizerWatchdogService : BackgroundService, IWatchdogPulseManager
 {
     private readonly IDeviceWriteChannel _channel;
     private readonly IOptions<InspectionRuntimeOptions> _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PalletizerWatchdogService> _logger;
+    private readonly IWatchdogPulseManager? _pulseManager;
     private int _heartbeatCounter;
     private int _consecutiveFailures;
 
-    public int CurrentHeartbeat => Volatile.Read(ref _heartbeatCounter);
-    public bool IsHealthy => Volatile.Read(ref _consecutiveFailures) < 3;
-    public int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
+    public int CurrentHeartbeat
+    {
+        get
+        {
+            if (_pulseManager != null)
+            {
+                var deviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+                if (_pulseManager.GetTelemetry(deviceId)?.LastWrittenValue is int val)
+                {
+                    return val;
+                }
+            }
+            return Volatile.Read(ref _heartbeatCounter);
+        }
+    }
+
+    public bool IsHealthy
+    {
+        get
+        {
+            if (_pulseManager != null)
+            {
+                var deviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+                return _pulseManager.IsHealthy(deviceId);
+            }
+            return Volatile.Read(ref _consecutiveFailures) < 3;
+        }
+    }
+
+    public int ConsecutiveFailures
+    {
+        get
+        {
+            if (_pulseManager != null)
+            {
+                var deviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+                return _pulseManager.GetConsecutiveFailures(deviceId);
+            }
+            return Volatile.Read(ref _consecutiveFailures);
+        }
+    }
 
     public PalletizerWatchdogService(
         IDeviceWriteChannel channel,
         IOptions<InspectionRuntimeOptions> options,
         ILogger<PalletizerWatchdogService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IWatchdogPulseManager? pulseManager = null)
     {
         _channel = channel;
         _options = options;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _pulseManager = pulseManager;
+    }
+
+    bool IWatchdogPulseManager.IsHealthy(string deviceId)
+    {
+        if (_pulseManager != null)
+        {
+            return _pulseManager.IsHealthy(deviceId);
+        }
+        var targetDevice = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        return string.Equals(deviceId, targetDevice, StringComparison.OrdinalIgnoreCase) && IsHealthy;
+    }
+
+    int IWatchdogPulseManager.GetConsecutiveFailures(string deviceId)
+    {
+        if (_pulseManager != null)
+        {
+            return _pulseManager.GetConsecutiveFailures(deviceId);
+        }
+        var targetDevice = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        return string.Equals(deviceId, targetDevice, StringComparison.OrdinalIgnoreCase) ? ConsecutiveFailures : 0;
+    }
+
+    PulseTargetTelemetry? IWatchdogPulseManager.GetTelemetry(string deviceId)
+    {
+        if (_pulseManager != null)
+        {
+            return _pulseManager.GetTelemetry(deviceId);
+        }
+        var targetDevice = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        if (!string.Equals(deviceId, targetDevice, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return new PulseTargetTelemetry(
+            targetDevice,
+            PalletizerRobotProfile.Host.Heartbeat.Key.Key,
+            TimeSpan.FromSeconds(1),
+            CurrentHeartbeat,
+            null,
+            null,
+            ConsecutiveFailures,
+            IsHealthy,
+            null);
+    }
+
+    IReadOnlyDictionary<string, PulseTargetTelemetry> IWatchdogPulseManager.GetAllTelemetries()
+    {
+        if (_pulseManager != null)
+        {
+            return _pulseManager.GetAllTelemetries();
+        }
+        var targetDevice = _options.Value?.RobotDeviceId ?? "ROBOT-01";
+        var t = ((IWatchdogPulseManager)this).GetTelemetry(targetDevice);
+        return t != null
+            ? new Dictionary<string, PulseTargetTelemetry>(StringComparer.OrdinalIgnoreCase) { [targetDevice] = t }
+            : new Dictionary<string, PulseTargetTelemetry>();
     }
 
     /// <summary>
@@ -46,6 +144,20 @@ public sealed partial class PalletizerWatchdogService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (_pulseManager != null)
+        {
+            // 已由 UniversalWatchdogService 统一驱动多设备心跳，本类作为兼容门面挂起等待关机，避免双写竞态
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // 优雅退出
+            }
+            return;
+        }
+
         LogStarted(_logger);
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), _timeProvider);
