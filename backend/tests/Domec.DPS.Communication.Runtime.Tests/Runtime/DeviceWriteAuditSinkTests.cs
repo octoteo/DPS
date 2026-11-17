@@ -25,10 +25,10 @@ public sealed class DeviceWriteAuditSinkTests : IAsyncLifetime, IDisposable
 
     public async Task InitializeAsync()
     {
-        var bindings = _driver.Compile(TestKit.ConveyorFakeBinding(), ConveyorProfile.Descriptor)
-            with { DeviceId = TestKit.ConveyorId };
+        var bindings = _driver.Compile(TestKit.RobotFakeBinding(), GantryRobotProfile.Descriptor)
+            with { DeviceId = TestKit.RobotId };
         var connectionOptions = new ProtocolConnectionOptions(
-            TestKit.ConveyorId,
+            TestKit.RobotId,
             TestKit.ConnectionProfile(),
             new TimingProfile(null, null, null, 200, 1, 4));
         _runtime = new DeviceRuntime(
@@ -59,7 +59,7 @@ public sealed class DeviceWriteAuditSinkTests : IAsyncLifetime, IDisposable
             commandId,
             DeviceCommandKind.Write,
             DeviceIoPriority.P1Control,
-            point: _runtime.Bindings.Points["Speed"],
+            point: _runtime.Bindings.Points["Position.X"],
             operation: null,
             42.5,
             correlationId: "corr-audit-1",
@@ -70,8 +70,8 @@ public sealed class DeviceWriteAuditSinkTests : IAsyncLifetime, IDisposable
 
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, outcome.Status);
         var entry = await _sink.WaitForEntryAsync();
-        Assert.Equal("CONV-01", entry.DeviceId);
-        Assert.Equal("Speed", entry.LogicalKey);
+        Assert.Equal(TestKit.RobotId.Value, entry.DeviceId);
+        Assert.Equal("Position.X", entry.LogicalKey);
         Assert.Equal("Write", entry.OperationKind);
         Assert.Equal("42.5", entry.ValueSummary);
         Assert.Equal("Fake", entry.Protocol);
@@ -91,8 +91,8 @@ public sealed class DeviceWriteAuditSinkTests : IAsyncLifetime, IDisposable
             DeviceCommandKind.Invoke,
             DeviceIoPriority.P1Control,
             point: null,
-            operation: _runtime.Bindings.Operations["Command.Start"],
-            "start-request",
+            operation: _runtime.Bindings.Operations["Command.Reset"],
+            "reset-request",
             correlationId: null,
             DateTimeOffset.UtcNow,
             user: null);
@@ -100,9 +100,10 @@ public sealed class DeviceWriteAuditSinkTests : IAsyncLifetime, IDisposable
         var outcome = await _runtime.ExecuteCommandAsync(work, TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, outcome.Status);
         var entry = await _sink.WaitForEntryAsync();
-        Assert.Equal("Command.Start", entry.LogicalKey);
+        Assert.Equal(TestKit.RobotId.Value, entry.DeviceId);
+        Assert.Equal("Command.Reset", entry.LogicalKey);
         Assert.Equal("Invoke", entry.OperationKind);
-        Assert.Equal("start-request", entry.ValueSummary);
+        Assert.Equal("reset-request", entry.ValueSummary);
         Assert.Null(entry.User);
     }
 

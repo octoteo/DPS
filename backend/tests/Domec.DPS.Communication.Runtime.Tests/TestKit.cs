@@ -9,6 +9,7 @@ internal static class TestKit
 {
     public static readonly DeviceId ConveyorId = new("CONV-01");
     public static readonly DeviceId SecondConveyorId = new("CONV-02");
+    public static readonly DeviceId RobotId = new("ROBOT-01");
 
     public static ConnectionProfileDescriptor ConnectionProfile(string protocol = FakeProtocolDriver.DriverProtocolId) =>
         new(protocol, "127.0.0.1", 502, new Dictionary<string, string?>());
@@ -47,6 +48,46 @@ internal static class TestKit
         }
         var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
         foreach (var o in ConveyorProfile.Descriptor.Operations)
+        {
+            operations[o.Key] = OperationBindingEntry.CustomTcpCommand(o.Key.ToLowerInvariant());
+        }
+
+        mutate?.Invoke(points, operations);
+        return new BindingProfile(profileId, FakeProtocolDriver.DriverProtocolId, points, operations);
+    }
+
+    /// <summary>GantryRobot.V1 的 CustomTcp 协议完整绑定（包含 Command.Reset 等操作）。</summary>
+    public static BindingProfile RobotCustomTcpBinding(
+        string profileId = "GantryRobot.V1.CustomTcp",
+        Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
+    {
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in GantryRobotProfile.Descriptor.Points)
+        {
+            points[p.Key] = PointBindingEntry.CustomTcp(p.Key.ToLowerInvariant());
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        foreach (var o in GantryRobotProfile.Descriptor.Operations)
+        {
+            operations[o.Key] = OperationBindingEntry.CustomTcpCommand(o.Key.ToLowerInvariant());
+        }
+
+        mutate?.Invoke(points, operations);
+        return new BindingProfile(profileId, "CustomTcp", points, operations);
+    }
+
+    /// <summary>GantryRobot.V1 的 Fake 协议完整绑定（包含 Command.Reset 等操作）。</summary>
+    public static BindingProfile RobotFakeBinding(
+        string profileId = "GantryRobot.V1.Fake",
+        Action<Dictionary<string, PointBindingEntry>, Dictionary<string, OperationBindingEntry>>? mutate = null)
+    {
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        foreach (var p in GantryRobotProfile.Descriptor.Points)
+        {
+            points[p.Key] = PointBindingEntry.CustomTcp(p.Key.ToLowerInvariant());
+        }
+        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal);
+        foreach (var o in GantryRobotProfile.Descriptor.Operations)
         {
             operations[o.Key] = OperationBindingEntry.CustomTcpCommand(o.Key.ToLowerInvariant());
         }

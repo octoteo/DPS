@@ -36,9 +36,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
     private DeviceRuntimeHost _host = null!;
     private DeviceIoService _service = null!;
     private static readonly DeviceId Device = TestKit.ConveyorId;
-    private static readonly DevicePoint<double> SpeedPoint = new(
-        new DevicePointKey(ConveyorProfile.ProfileId, "Speed"),
-        DeviceAccess.ReadWrite);
+    private static readonly DevicePoint<double> BoxLengthPoint = ConveyorProfile.Recipe.BoxLength;
 
     public async Task InitializeAsync()
     {
@@ -88,7 +86,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
         // 1. 写入初态点位快照
         var updated = await _store.UpdateAsync(new DeviceChange(
             Device,
-            SpeedPoint.Key,
+            BoxLengthPoint.Key,
             12.5,
             DeviceQuality.Good,
             DeviceFreshness.Fresh,
@@ -99,7 +97,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
         Assert.True(updated, "初态快照应写入成功");
 
         // 验证初态正常读取
-        var freshRead = await _service.ReadAsync(Device, SpeedPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
+        var freshRead = await _service.ReadAsync(Device, BoxLengthPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
         Assert.Equal(12.5, freshRead.Value);
         Assert.Equal(DeviceFreshness.Fresh, freshRead.Freshness);
         Assert.Equal(DeviceQuality.Good, freshRead.Quality);
@@ -109,7 +107,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
 
         // 3. 通过 IDeviceIo 缓存读取，必须坚决抛出 Stale 异常，绝不能因为时间差小而洗白为 Good/Fresh
         var exception = await Assert.ThrowsAsync<DeviceIoException>(() =>
-            _service.ReadAsync(Device, SpeedPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None).AsTask());
+            _service.ReadAsync(Device, BoxLengthPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None).AsTask());
 
         Assert.Equal(DeviceIoFaultKind.Stale, exception.FaultKind);
         Assert.Contains("失鲜状态", exception.Message);
@@ -125,7 +123,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
 
         var updated = await _store.UpdateAsync(new DeviceChange(
             Device,
-            SpeedPoint.Key,
+            BoxLengthPoint.Key,
             25.0,
             DeviceQuality.Good,
             DeviceFreshness.Fresh,
@@ -135,7 +133,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
             nextVersion));
         Assert.True(updated, "初态快照应写入成功");
 
-        var result = await _service.ReadAsync(Device, SpeedPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
+        var result = await _service.ReadAsync(Device, BoxLengthPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
 
         Assert.Equal(25.0, result.Value);
         Assert.Equal(DeviceQuality.Good, result.Quality);

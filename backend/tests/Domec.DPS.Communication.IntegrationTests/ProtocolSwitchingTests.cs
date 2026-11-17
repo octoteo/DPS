@@ -266,47 +266,23 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task 协议切换_ModbusTcp到CustomTcp_同一Write与Invoke用例零修改通过()
+    public async Task 协议切换_ModbusTcp到CustomTcp_同一Write与Read用例零修改通过()
     {
         var conveyor = CommunicationTestKit.ConveyorId;
         var context = new DeviceIoContext(User: "acceptance-engineer", Priority: DeviceIoPriority.P1Control);
 
         // ---- Application 调用代码：切换前后一字不改（文档 #59 验收口径，第二用例）----
-        async Task<DeviceWriteResult> WriteRunningAsync(bool value) =>
-            await _host.Io.WriteAsync(conveyor, ConveyorProfile.Status.Running, value, context);
+        async Task<DeviceWriteResult> WriteHeartbeatAsync(bool value) =>
+            await _host.Io.WriteAsync(conveyor, ConveyorProfile.Watchdog.RemoteHeartbeat, value, context);
 
-        async Task<DeviceInvokeResult<Unit>> StartAsync() =>
-            await _host.Io.InvokeAsync(conveyor, ConveyorProfile.Command.Start, new Unit(), context);
-
-        // ---- 阶段一：Modbus TCP（Coil 0 写 + Holding 100 命令字）----
+        // ---- 阶段一：Modbus TCP（Coil 写心跳）----
         var modbusReady = await _host.WaitForReadyAsync(conveyor);
         Assert.Equal("ModbusTcp", modbusReady.ProtocolId);
         _output.WriteLine($"阶段一 ModbusTcp Ready：epoch={modbusReady.ConnectionEpoch}");
 
-        var writeBefore = await WriteRunningAsync(true);
+        var writeBefore = await WriteHeartbeatAsync(true);
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, writeBefore.TransportStatus);
-
-        var startBefore = await StartAsync();
-        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, startBefore.TransportStatus);
-
-        // Modbus 周期读计划（PollIntervalMs=200）将 Coil 0=true 读回快照：ReadAsync 观察到写入生效。
-        var runningObserved = false;
-        using var pollDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!pollDeadline.IsCancellationRequested && !runningObserved)
-        {
-            try
-            {
-                runningObserved = (await _host.Io.ReadAsync(conveyor, ConveyorProfile.Status.Running)).Value;
-            }
-            catch (DeviceIoException)
-            {
-                // 快照尚未生成（初始同步前的窗口）：继续轮询。
-                await Task.Delay(50, pollDeadline.Token);
-            }
-        }
-
-        Assert.True(runningObserved, "阶段一写入 Status.Running=true 应经周期读计划反映到快照");
-        _output.WriteLine($"阶段一 Write/Invoke 成功，Status.Running=true（Modbus Coil 0）");
+        _output.WriteLine("阶段一 Write 成功，RemoteHeartbeat=true（Modbus Coil）");
 
         // ---- 阶段二：台账切换 protocol=CustomTcp（Echo 剧本）→ 在线重载（文档 #43）----
         _host.Ledger.SetEntries([
@@ -319,27 +295,23 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
         Assert.Equal(DeviceRuntimeState.Ready, customTcpReady.State);
         _output.WriteLine($"阶段二 CustomTcp Ready：epoch={customTcpReady.ConnectionEpoch}");
 
-        // ---- 同一 Write / Invoke 调用代码一字不改再次通过（协议已替换为 Custom TCP 帧）----
-        var writeAfter = await WriteRunningAsync(true);
+        // ---- 同一 Write 调用代码一字不改再次通过（协议已替换为 Custom TCP 帧）----
+        var writeAfter = await WriteHeartbeatAsync(true);
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, writeAfter.TransportStatus);
 
-        var startAfter = await StartAsync();
-        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, startAfter.TransportStatus);
+        // Echo 剧本副作用：write 帧写入模拟器内存字典（source=Watchdog.RemoteHeartbeat）。
+        Assert.True((bool)_conveyorTcpSimulator.GetPointValue("Watchdog.RemoteHeartbeat")!, "写入应落到 Custom TCP 模拟器内存");
+        _output.WriteLine($"阶段二 Write 成功，模拟器 RemoteHeartbeat={_conveyorTcpSimulator.GetPointValue("Watchdog.RemoteHeartbeat")}");
 
-        // Echo 剧本副作用：write 帧写入模拟器内存字典（source=Status.Running）。
-        Assert.True((bool)_conveyorTcpSimulator.GetPointValue("Status.Running")!, "写入应落到 Custom TCP 模拟器内存");
-        _output.WriteLine($"阶段二 Write/Invoke 成功，模拟器 Status.Running={_conveyorTcpSimulator.GetPointValue("Status.Running")}");
-
-        // 初始同步（Synchronizing）后 CustomTcp 快照可读：Speed 初值 1.25（Echo read 语义）。
-        // 重载后 Store 基线重置，新会话快照可能尚未泵入（DeviceIoException）：轮询至可读。
-        DeviceValue<double>? speed = null;
+        // 初始同步（Synchronizing）后 CustomTcp 快照可读：BoxLength 初值 1.25（Echo read 语义）。
+        DeviceValue<double>? boxLength = null;
         using (var readDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
         {
             while (!readDeadline.IsCancellationRequested)
             {
                 try
                 {
-                    speed = await _host.Io.ReadAsync(conveyor, ConveyorProfile.Speed);
+                    boxLength = await _host.Io.ReadAsync(conveyor, ConveyorProfile.Station3028.BoxLength);
                     break;
                 }
                 catch (DeviceIoException)
@@ -349,10 +321,10 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
             }
         }
 
-        Assert.NotNull(speed);
-        Assert.Equal(1.25, speed!.Value);
-        Assert.Equal(DeviceQuality.Good, speed.Quality);
-        _output.WriteLine($"阶段二 Read Speed={speed.Value}（Custom TCP Echo 初值）");
+        Assert.NotNull(boxLength);
+        Assert.Equal(1.25, boxLength!.Value);
+        Assert.Equal(DeviceQuality.Good, boxLength.Quality);
+        _output.WriteLine($"阶段二 Read BoxLength={boxLength.Value}（Custom TCP Echo 初值）");
     }
 
     /// <summary>从观察流等待首条满足条件的变化（超时抛 TimeoutException）。</summary>

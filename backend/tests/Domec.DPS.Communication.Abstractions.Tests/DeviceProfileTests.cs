@@ -50,9 +50,9 @@ public sealed class DeviceProfileTests
     public void BuiltInProfilesExposeDocumentedMembers()
     {
         Assert.Equal("Conveyor.V1", ConveyorProfile.ProfileId);
-        Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Status.Running.Access);
-        Assert.Equal("Speed", ConveyorProfile.Speed.Key.Key);
-        Assert.Equal("Command.Start", ConveyorProfile.Command.Start.Key);
+        Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Watchdog.LocalHeartbeat.Access);
+        Assert.Equal("Watchdog.RemoteHeartbeat", ConveyorProfile.Watchdog.RemoteHeartbeat.Key.Key);
+        Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Recipe.BoxLength.Access);
 
         Assert.Equal("CodeReader.V1", CodeReaderProfile.ProfileId);
         Assert.Equal("Data.LastCode", CodeReaderProfile.Data.LastCode.Key.Key);

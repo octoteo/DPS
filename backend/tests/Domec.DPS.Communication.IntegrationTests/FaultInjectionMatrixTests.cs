@@ -81,7 +81,7 @@ public sealed class FaultInjectionMatrixTests : IAsyncLifetime
     private async Task<DeviceWriteResult> WriteConveyorRunningAsync(bool value) =>
         await _host.Io.WriteAsync(
             CommunicationTestKit.ConveyorId,
-            ConveyorProfile.Status.Running,
+            ConveyorProfile.Watchdog.RemoteHeartbeat,
             value,
             new DeviceIoContext(User: "fault-matrix", Priority: DeviceIoPriority.P1Control));
 

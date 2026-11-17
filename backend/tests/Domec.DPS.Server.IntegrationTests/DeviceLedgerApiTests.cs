@@ -103,7 +103,7 @@ public sealed class DeviceLedgerApiTests
         await LoginAsync(client, UserName, Password);
         await SetAntiforgeryAsync(client);
 
-        // 设备 A：合法 CustomTcp 绑定；设备 B：缺点位（缺 Speed）的非法绑定。
+        // 设备 A：合法 CustomTcp 绑定；设备 B：缺点位（缺 Watchdog.LocalHeartbeat）的非法绑定。
         var validId = Guid.NewGuid();
         using (var saved = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
@@ -116,7 +116,7 @@ public sealed class DeviceLedgerApiTests
         var invalidId = Guid.NewGuid();
         using (var saved = await client.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.DeviceLedgerSave}",
-            Request(invalidId, null, "invalid conveyor draft", SavePayload("CONVEYOR-TEST-02", removeSpeedPoint: true))))
+            Request(invalidId, null, "invalid conveyor draft", SavePayload("CONVEYOR-TEST-02", removePoint: true))))
         {
             Assert.Equal(HttpStatusCode.Accepted, saved.StatusCode);
         }
@@ -186,7 +186,7 @@ public sealed class DeviceLedgerApiTests
         var completedAt = requestedAt.AddMilliseconds(37);
         await recorder.AppendAsync(
             new DeviceWriteAuditEntry(
-                "CONVEYOR-01", "Speed", "Write", "12.5", "CustomTcp",
+                "CONVEYOR-01", "Station3028.BoxLength", "Write", "12.5", "CustomTcp",
                 "corr-test-1", "cmd-test-1", "engineer-1",
                 requestedAt, completedAt, 37, "ProtocolSucceeded", "ok"),
             CancellationToken.None);
@@ -205,7 +205,7 @@ public sealed class DeviceLedgerApiTests
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         Assert.Equal("CONVEYOR-01", reader.GetString(0));
-        Assert.Equal("Speed", reader.GetString(1));
+        Assert.Equal("Station3028.BoxLength", reader.GetString(1));
         Assert.Equal("Write", reader.GetString(2));
         Assert.Equal("12.5", reader.GetString(3));
         Assert.Equal("CustomTcp", reader.GetString(4));
@@ -389,7 +389,7 @@ public sealed class DeviceLedgerApiTests
     }
     private static JsonObject SavePayload(
         string deviceId = "CONVEYOR-01",
-        bool removeSpeedPoint = false) => new JsonObject
+        bool removePoint = false) => new JsonObject
     {
         ["deviceId"] = deviceId,
         ["name"] = $"测试输送线 {deviceId}",
@@ -403,7 +403,7 @@ public sealed class DeviceLedgerApiTests
             ["port"] = 502,
             ["extraOptions"] = new JsonObject(),
         },
-        ["bindingProfile"] = BindingProfileNode(removeSpeedPoint),
+        ["bindingProfile"] = BindingProfileNode(removePoint),
         ["timingProfile"] = new JsonObject
         {
             ["requestTimeoutMs"] = 500,
@@ -413,28 +413,23 @@ public sealed class DeviceLedgerApiTests
         ["criticality"] = "Normal",
     };
 
-    private static JsonObject BindingProfileNode(bool removeSpeedPoint)
+    private static JsonObject BindingProfileNode(bool removePoint)
     {
         var points = new JsonObject();
         foreach (var point in ConveyorProfile.Descriptor.Points)
         {
             points[point.Key] = new JsonObject { ["kind"] = "Point", ["source"] = point.Key.ToLowerInvariant() };
         }
-        if (removeSpeedPoint)
+        if (removePoint)
         {
-            points.Remove("Speed");
+            points.Remove("Watchdog.LocalHeartbeat");
         }
         return new JsonObject
         {
             ["profileId"] = "Conveyor.V1.CustomTcp",
             ["protocol"] = "CustomTcp",
             ["points"] = points,
-            ["operations"] = new JsonObject
-            {
-                ["Command.Start"] = new JsonObject { ["kind"] = "Operation", ["command"] = "do.start" },
-                ["Command.Stop"] = new JsonObject { ["kind"] = "Operation", ["command"] = "do.stop" },
-                ["Command.Reset"] = new JsonObject { ["kind"] = "Operation", ["command"] = "do.reset" },
-            },
+            ["operations"] = new JsonObject(),
         };
     }
 

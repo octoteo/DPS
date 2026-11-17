@@ -85,18 +85,19 @@ public sealed class ConveyorProfileTests
         Assert.Equal("Conveyor.V1", descriptor.ProfileId);
         Assert.Equal("V1", descriptor.Version);
 
-        // 44个日丰现场点位(含3011扫码失败) + 3个原有状态点位 = 47个点位
-        Assert.Equal(47, descriptor.Points.Count);
-        Assert.Equal(3, descriptor.Operations.Count);
+        // 44个真实西门子现场点位（严格清洗无多余虚拟/兼容节点）
+        Assert.Equal(44, descriptor.Points.Count);
+        Assert.Empty(descriptor.Operations);
 
         // 确保所有点位键名无重复
         var uniqueKeys = descriptor.Points.Select(p => p.Key).Distinct(StringComparer.Ordinal).Count();
-        Assert.Equal(47, uniqueKeys);
+        Assert.Equal(44, uniqueKeys);
 
         // 确保能从 DeviceProfileRegistry 正常解析
         var resolved = DeviceProfileRegistry.Resolve("Conveyor.V1");
         Assert.NotNull(resolved);
-        Assert.Equal(47, resolved.Points.Count);
+        Assert.Equal(44, resolved.Points.Count);
+        Assert.Empty(resolved.Operations);
 
         // 验证西门子现场 OPC UA NodeId 映射格式对齐 (ns=3, 带引号语法)
         Assert.All(ConveyorProfile.DefaultOpcUaNodeIds.Values, nodeId =>

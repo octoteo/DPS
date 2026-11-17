@@ -93,7 +93,7 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
             Guid.NewGuid(),
             DeviceCommandKind.Write,
             priority,
-            point: _runtime.Bindings.Points["Speed"],
+            point: _runtime.Bindings.Points["Station3028.BoxLength"],
             operation: null,
             value,
             correlationId: null,
@@ -121,10 +121,10 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
     {
         var connection = _driver.Connections.Single();
 
-        connection.PublishNotification("Status.Fault", true, DeviceQuality.Bad);
+        connection.PublishNotification("Watchdog.LocalHeartbeat", false, DeviceQuality.Bad);
         await WaitForStateAsync(DeviceRuntimeState.Degraded);
 
-        connection.PublishNotification("Status.Fault", false, DeviceQuality.Good);
+        connection.PublishNotification("Watchdog.LocalHeartbeat", true, DeviceQuality.Good);
         await WaitForStateAsync(DeviceRuntimeState.Ready);
     }
 
@@ -211,12 +211,12 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
         }
 
         // 当前会话通知：进入 Changes 流。
-        await _runtime.ApplyNotificationAsync(1, Notification("Speed", 3.14));
+        await _runtime.ApplyNotificationAsync(1, Notification("Station3028.BoxLength", 3.14));
         var accepted = await ReadSingleChangeAsync();
         Assert.Equal(3.14, accepted!.Value);
 
         // 旧 Epoch（< 当前 1）通知：直接丢弃。
-        await _runtime.ApplyNotificationAsync(0, Notification("Speed", 9.99));
+        await _runtime.ApplyNotificationAsync(0, Notification("Station3028.BoxLength", 9.99));
         Assert.False(_runtime.Changes.TryRead(out _), "旧 Epoch 通知必须被丢弃");
     }
 

@@ -16,7 +16,7 @@ public sealed class DeviceStateStoreTests
         long epoch,
         long version,
         object? value,
-        string pointKey = "Speed",
+        string pointKey = "Recipe.BoxLength",
         DeviceQuality quality = DeviceQuality.Good) =>
         new(
             Device,
@@ -35,7 +35,7 @@ public sealed class DeviceStateStoreTests
         Assert.True(await _store.UpdateAsync(Change(epoch: 2, version: 1, 1.0)));
         Assert.False(await _store.UpdateAsync(Change(epoch: 1, version: 5, 2.0)), "旧 Epoch 必须被拒绝（文档 #23）");
 
-        var entry = _store.GetEntry(Device, "Speed");
+        var entry = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.Equal(1.0, entry!.Value);
     }
 
@@ -46,7 +46,7 @@ public sealed class DeviceStateStoreTests
         Assert.False(await _store.UpdateAsync(Change(epoch: 1, version: 5, 2.0)), "重复 Version 必须被拒绝");
         Assert.False(await _store.UpdateAsync(Change(epoch: 1, version: 4, 3.0)), "回退 Version 必须被拒绝");
 
-        Assert.Equal(1.0, _store.GetEntry(Device, "Speed")!.Value);
+        Assert.Equal(1.0, _store.GetEntry(Device, "Recipe.BoxLength")!.Value);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class DeviceStateStoreTests
         var snapshot = _store.GetSnapshot(Device);
         Assert.Equal(2, snapshot.ConnectionEpoch);
         Assert.Equal(1, snapshot.LastVersion);
-        Assert.Equal(2.0, snapshot.Points["Speed"].Value);
+        Assert.Equal(2.0, snapshot.Points["Recipe.BoxLength"].Value);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class DeviceStateStoreTests
     [Fact]
     public async Task SlowSubscriberDropsOldestAndKeepsLatest()
     {
-        using var subscription = _store.Subscribe(Device, ["Speed"]);
+        using var subscription = _store.Subscribe(Device, ["Recipe.BoxLength"]);
 
         // 灌入 300 条更新（订阅通道容量 128）：慢消费者不读取。
         for (var version = 1; version <= 300; version++)
@@ -100,15 +100,15 @@ public sealed class DeviceStateStoreTests
     [Fact]
     public async Task SubscribeFiltersByDeviceAndPoint()
     {
-        using var speedSubscription = _store.Subscribe(Device, ["Speed"]);
-        using var otherDeviceSubscription = _store.Subscribe(new DeviceId("OTHER-01"), ["Speed"]);
+        using var speedSubscription = _store.Subscribe(Device, ["Recipe.BoxLength"]);
+        using var otherDeviceSubscription = _store.Subscribe(new DeviceId("OTHER-01"), ["Recipe.BoxLength"]);
 
         await _store.UpdateAsync(Change(epoch: 1, version: 1, true, pointKey: "Status.Running"));
-        await _store.UpdateAsync(Change(epoch: 1, version: 2, 9.9, pointKey: "Speed"));
+        await _store.UpdateAsync(Change(epoch: 1, version: 2, 9.9, pointKey: "Recipe.BoxLength"));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var received = await speedSubscription.Reader.ReadAsync(cts.Token);
-        Assert.Equal("Speed", received.Point.Key);
+        Assert.Equal("Recipe.BoxLength", received.Point.Key);
         Assert.Equal(9.9, received.Value);
 
         Assert.False(speedSubscription.Reader.TryRead(out _), "非订阅点位不得投递");
@@ -118,12 +118,12 @@ public sealed class DeviceStateStoreTests
     [Fact]
     public async Task MarkDeviceStale_MarksExistingPointsAsStaleAndPublishesChange()
     {
-        using var subscription = _store.Subscribe(Device, ["Speed"]);
+        using var subscription = _store.Subscribe(Device, ["Recipe.BoxLength"]);
 
-        await _store.UpdateAsync(Change(epoch: 1, version: 1, 12.5, pointKey: "Speed"));
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 12.5, pointKey: "Recipe.BoxLength"));
 
         // 验证初态为 Fresh
-        var initial = _store.GetEntry(Device, "Speed");
+        var initial = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.NotNull(initial);
         Assert.Equal(DeviceFreshness.Fresh, initial!.Freshness);
         Assert.Equal(12.5, initial.Value);
@@ -134,7 +134,7 @@ public sealed class DeviceStateStoreTests
         _store.MarkDeviceStale(Device, staleTime, "测试断线失鲜");
 
         // 验证内存快照已被更新为 Stale，严格保留真实物理采集时间，不篡改 ReceivedAt，且质量标为 Bad
-        var stale = _store.GetEntry(Device, "Speed");
+        var stale = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.NotNull(stale);
         Assert.Equal(DeviceFreshness.Stale, stale!.Freshness);
         Assert.Equal(DeviceQuality.Bad, stale.Quality);
@@ -151,7 +151,7 @@ public sealed class DeviceStateStoreTests
         Assert.Equal(DeviceFreshness.Stale, staleChange.Freshness);
         Assert.Equal(DeviceQuality.Bad, staleChange.Quality);
         Assert.Equal(ConveyorProfile.ProfileId.ToString(), staleChange.Point.ProfileId);
-        Assert.Equal("Speed", staleChange.Point.Key);
+        Assert.Equal("Recipe.BoxLength", staleChange.Point.Key);
         Assert.Equal(2, staleChange.Version);
     }
 
@@ -159,29 +159,29 @@ public sealed class DeviceStateStoreTests
     public async Task MarkDeviceStale_SealsEpoch_RejectsLateDataFromSameOrOlderEpoch()
     {
         // 1. 在 Epoch 1 接收正常数据
-        await _store.UpdateAsync(Change(epoch: 1, version: 1, 10.0, pointKey: "Speed"));
-        var entry1 = _store.GetEntry(Device, "Speed");
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 10.0, pointKey: "Recipe.BoxLength"));
+        var entry1 = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.Equal(DeviceFreshness.Fresh, entry1!.Freshness);
 
         // 2. 发生断线，显式失鲜并封存 Epoch 1
         _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "断线失鲜封存", epoch: 1);
-        var entryStale = _store.GetEntry(Device, "Speed");
+        var entryStale = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.Equal(DeviceFreshness.Stale, entryStale!.Freshness);
 
         // 3. 并发队列中旧 Epoch 1 的迟到数据（即使版本号更高为 99）到达，必须被严格拒绝
-        var lateResult = await _store.UpdateAsync(Change(epoch: 1, version: 99, 99.0, pointKey: "Speed"));
+        var lateResult = await _store.UpdateAsync(Change(epoch: 1, version: 99, 99.0, pointKey: "Recipe.BoxLength"));
         Assert.False(lateResult, "已封存 Epoch 的迟到数据必须被丢弃");
 
         // 快照中点位保持 Stale 与原值，杜绝被洗白为 Fresh
-        var entryAfterLate = _store.GetEntry(Device, "Speed");
+        var entryAfterLate = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.Equal(DeviceFreshness.Stale, entryAfterLate!.Freshness);
         Assert.Equal(10.0, entryAfterLate.Value);
 
         // 4. 新会话重连成功，Epoch 2 数据到达，自动解封并成功写入
-        var newSessionResult = await _store.UpdateAsync(Change(epoch: 2, version: 1, 20.0, pointKey: "Speed"));
+        var newSessionResult = await _store.UpdateAsync(Change(epoch: 2, version: 1, 20.0, pointKey: "Recipe.BoxLength"));
         Assert.True(newSessionResult, "新会话数据应正常被接收");
 
-        var entryNew = _store.GetEntry(Device, "Speed");
+        var entryNew = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.Equal(DeviceFreshness.Fresh, entryNew!.Freshness);
         Assert.Equal(20.0, entryNew.Value);
     }
@@ -189,30 +189,30 @@ public sealed class DeviceStateStoreTests
     [Fact]
     public async Task MarkDeviceStale_PartialSyncInNewEpoch_MarksOldPointsStale_RetainsNewPointsFresh()
     {
-        // 1. 在 Epoch 1 接收 Speed 和 Status.Running 两个点位
-        await _store.UpdateAsync(Change(epoch: 1, version: 1, 15.0, pointKey: "Speed"));
-        await _store.UpdateAsync(Change(epoch: 1, version: 2, true, pointKey: "Status.Running"));
+        // 1. 在 Epoch 1 接收 Recipe.BoxLength 和 Watchdog.RemoteHeartbeat 两个点位
+        await _store.UpdateAsync(Change(epoch: 1, version: 1, 15.0, pointKey: "Recipe.BoxLength"));
+        await _store.UpdateAsync(Change(epoch: 1, version: 2, true, pointKey: "Watchdog.RemoteHeartbeat"));
 
-        // 2. 突发重连，进入 Epoch 2，但新连接仅部分同步（只有 Status.Running 更新了，Speed 尚未同步）
-        await _store.UpdateAsync(Change(epoch: 2, version: 1, false, pointKey: "Status.Running"));
+        // 2. 突发重连，进入 Epoch 2，但新连接仅部分同步（只有 Watchdog.RemoteHeartbeat 更新了，Recipe.BoxLength 尚未同步）
+        await _store.UpdateAsync(Change(epoch: 2, version: 1, false, pointKey: "Watchdog.RemoteHeartbeat"));
 
         // 此时设备级 state.Epoch 为 2
         var snapshotBeforeStale = _store.GetSnapshot(Device);
         Assert.Equal(2, snapshotBeforeStale.ConnectionEpoch);
-        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Status.Running"].Freshness);
-        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Speed"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Watchdog.RemoteHeartbeat"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotBeforeStale.Points["Recipe.BoxLength"].Freshness);
 
         // 3. 消费到 Epoch 1 的失鲜事件（如旧通道延迟报告断线或部分点位失鲜请求）
         _store.MarkDeviceStale(Device, DateTimeOffset.UtcNow, "Epoch 1 断线失鲜", epoch: 1);
 
-        // 4. 断言：属于 Epoch 1 的 Speed 必须被标记为 Stale/Bad，而属于 Epoch 2 的 Status.Running 必须依然保持 Fresh/Good
-        var speedEntry = _store.GetEntry(Device, "Speed");
+        // 4. 断言：属于 Epoch 1 的 Recipe.BoxLength 必须被标记为 Stale/Bad，而属于 Epoch 2 的 Watchdog.RemoteHeartbeat 必须依然保持 Fresh/Good
+        var speedEntry = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.NotNull(speedEntry);
         Assert.Equal(DeviceFreshness.Stale, speedEntry!.Freshness);
         Assert.Equal(DeviceQuality.Bad, speedEntry.Quality);
         Assert.Equal(1, speedEntry.ConnectionEpoch);
 
-        var runningEntry = _store.GetEntry(Device, "Status.Running");
+        var runningEntry = _store.GetEntry(Device, "Watchdog.RemoteHeartbeat");
         Assert.NotNull(runningEntry);
         Assert.Equal(DeviceFreshness.Fresh, runningEntry!.Freshness);
         Assert.Equal(DeviceQuality.Good, runningEntry.Quality);
@@ -220,11 +220,11 @@ public sealed class DeviceStateStoreTests
 
         // 5. 续传断言（验证 P1 缺陷彻底根除）：
         // 旧代际（Epoch 1）失鲜严禁推进当前/新代际（Epoch 2）的入站版本基线（LastVersion）。
-        // 随后的合法恢复同步数据（如 Speed 在 Epoch 2 同步恢复，version: 2）必须被成功接收，绝不可被误判为版本回退或重复而拒绝。
-        var speedResumed = await _store.UpdateAsync(Change(epoch: 2, version: 2, 25.0, pointKey: "Speed"));
+        // 随后的合法恢复同步数据（如 Recipe.BoxLength 在 Epoch 2 同步恢复，version: 2）必须被成功接收，绝不可被误判为版本回退或重复而拒绝。
+        var speedResumed = await _store.UpdateAsync(Change(epoch: 2, version: 2, 25.0, pointKey: "Recipe.BoxLength"));
         Assert.True(speedResumed, "新代际合法续传数据必须成功接收，不得被旧代际失鲜污染的版本基线拒绝");
 
-        var speedAfterResume = _store.GetEntry(Device, "Speed");
+        var speedAfterResume = _store.GetEntry(Device, "Recipe.BoxLength");
         Assert.NotNull(speedAfterResume);
         Assert.Equal(DeviceFreshness.Fresh, speedAfterResume!.Freshness);
         Assert.Equal(DeviceQuality.Good, speedAfterResume.Quality);
@@ -235,8 +235,8 @@ public sealed class DeviceStateStoreTests
         var snapshotAfterResume = _store.GetSnapshot(Device);
         Assert.Equal(2, snapshotAfterResume.ConnectionEpoch);
         Assert.Equal(2, snapshotAfterResume.LastVersion);
-        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Speed"].Freshness);
-        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Status.Running"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Recipe.BoxLength"].Freshness);
+        Assert.Equal(DeviceFreshness.Fresh, snapshotAfterResume.Points["Watchdog.RemoteHeartbeat"].Freshness);
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public sealed class DeviceStateStoreTests
         // 2. 管道中排队的迟到 Epoch 1 数据到达 store
         var lateChange = new DeviceChange(
             freshDevice,
-            new DevicePointKey(ConveyorProfile.ProfileId, "Speed"),
+            new DevicePointKey(ConveyorProfile.ProfileId, "Recipe.BoxLength"),
             100.0,
             DeviceQuality.Good,
             DeviceFreshness.Fresh,

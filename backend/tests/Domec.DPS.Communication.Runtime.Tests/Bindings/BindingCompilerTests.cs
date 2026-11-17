@@ -19,24 +19,24 @@ public sealed class BindingCompilerTests
     public void CompileRejectsMissingPointBinding()
     {
         var compiler = CreateCompiler(new FakeProtocolDriver());
-        var binding = TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Speed"));
+        var binding = TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Watchdog.LocalHeartbeat"));
 
         var exception = Assert.Throws<DeviceIoException>(
             () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), binding));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("缺少绑定", exception.Message);
-        Assert.Contains("Speed", exception.Message);
+        Assert.Contains("Watchdog.LocalHeartbeat", exception.Message);
     }
 
     [Fact]
     public void CompileRejectsMissingOperationBinding()
     {
         var compiler = CreateCompiler(new FakeProtocolDriver());
-        var binding = TestKit.ConveyorFakeBinding(mutate: static (_, operations) => operations.Remove("Command.Reset"));
+        var binding = TestKit.RobotFakeBinding(mutate: static (_, operations) => operations.Remove("Command.Reset"));
 
         var exception = Assert.Throws<DeviceIoException>(
-            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), binding));
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.RobotId, deviceProfile: GantryRobotProfile.ProfileId), binding));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("缺少绑定", exception.Message);
@@ -51,14 +51,14 @@ public sealed class BindingCompilerTests
         // 文档 #17 示例：UInt32 点位但 DataType 只占 1 寄存器（UInt16）。
         var compiler = CreateCompiler(new ScriptedDriver("ModbusTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
         var binding = TestKit.ConveyorModbusBinding(mutate: static (points, _) =>
-            points["Speed"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 100, "UInt16"));
+            points["Recipe.BoxLength"] = PointBindingEntry.Modbus(ModbusArea.HoldingRegister, 100, "UInt16"));
 
         var exception = Assert.Throws<DeviceIoException>(
             () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "ModbusTcp", bindingProfileId: "Conveyor.V1.ModbusTcp"), binding));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("类型不兼容", exception.Message);
-        Assert.Contains("Speed", exception.Message);
+        Assert.Contains("Recipe.BoxLength", exception.Message);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class BindingCompilerTests
     {
         var compiler = CreateCompiler(new ScriptedDriver("ModbusTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
         var binding = TestKit.ConveyorModbusBinding(mutate: static (points, _) =>
-            points["Speed"] = PointBindingEntry.Modbus(ModbusArea.Coil, 20, "Bool"));
+            points["Recipe.BoxLength"] = PointBindingEntry.Modbus(ModbusArea.Coil, 20, "Bool"));
 
         var exception = Assert.Throws<DeviceIoException>(
             () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "ModbusTcp", bindingProfileId: "Conveyor.V1.ModbusTcp"), binding));
@@ -80,7 +80,7 @@ public sealed class BindingCompilerTests
     {
         var compiler = CreateCompiler(new ScriptedDriver("OpcUa", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
         var binding = TestKit.ConveyorOpcUaBinding(mutate: static (points, _) =>
-            points["Speed"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, "ignored"));
+            points["Recipe.BoxLength"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, "ignored"));
 
         var exception = Assert.Throws<DeviceIoException>(
             () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "OpcUa", bindingProfileId: "Conveyor.V1.OpcUa"), binding));
@@ -95,7 +95,7 @@ public sealed class BindingCompilerTests
     {
         var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
         var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (points, _) =>
-            points["Speed"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, null));
+            points["Recipe.BoxLength"] = new PointBindingEntry(PointBindingEntry.PointKind, null, null, null, null, null, null));
 
         var exception = Assert.Throws<DeviceIoException>(
             () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
@@ -134,7 +134,7 @@ public sealed class BindingCompilerTests
         var compiler = CreateCompiler(driver);
 
         var exception = Assert.Throws<DeviceIoException>(
-            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId), TestKit.ConveyorFakeBinding()));
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.RobotId, deviceProfile: GantryRobotProfile.ProfileId), TestKit.RobotFakeBinding()));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("协议能力不足", exception.Message);
@@ -147,26 +147,26 @@ public sealed class BindingCompilerTests
     public void CompileRejectsCustomTcpOperationWithoutCommand()
     {
         var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
-        var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (_, operations) =>
-            operations["Command.Start"] = new OperationBindingEntry(OperationBindingEntry.OperationKind, null, null, null, null));
+        var binding = TestKit.RobotCustomTcpBinding(mutate: static (_, operations) =>
+            operations["Command.Reset"] = new OperationBindingEntry(OperationBindingEntry.OperationKind, null, null, null, null));
 
         var exception = Assert.Throws<DeviceIoException>(
-            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.RobotId, deviceProfile: GantryRobotProfile.ProfileId, protocol: "CustomTcp", bindingProfileId: "GantryRobot.V1.CustomTcp"), binding));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("Codec 缺失", exception.Message);
-        Assert.Contains("Command.Start", exception.Message);
+        Assert.Contains("Command.Reset", exception.Message);
     }
 
     [Fact]
     public void CompileRejectsCustomTcpOperationWithWhitespaceCommand()
     {
         var compiler = CreateCompiler(new ScriptedDriver("CustomTcp", ProtocolCapabilities.Read | ProtocolCapabilities.Write | ProtocolCapabilities.Observe | ProtocolCapabilities.Invoke));
-        var binding = TestKit.ConveyorCustomTcpBinding(mutate: static (_, operations) =>
-            operations["Command.Stop"] = OperationBindingEntry.CustomTcpCommand("   "));
+        var binding = TestKit.RobotCustomTcpBinding(mutate: static (_, operations) =>
+            operations["Command.Reset"] = OperationBindingEntry.CustomTcpCommand("   "));
 
         var exception = Assert.Throws<DeviceIoException>(
-            () => compiler.Compile(TestKit.LedgerEntry(TestKit.ConveyorId, protocol: "CustomTcp", bindingProfileId: "Conveyor.V1.CustomTcp"), binding));
+            () => compiler.Compile(TestKit.LedgerEntry(TestKit.RobotId, deviceProfile: GantryRobotProfile.ProfileId, protocol: "CustomTcp", bindingProfileId: "GantryRobot.V1.CustomTcp"), binding));
 
         Assert.Equal(DeviceIoFaultKind.ConfigurationError, exception.FaultKind);
         Assert.Contains("Codec 缺失", exception.Message);
@@ -198,7 +198,7 @@ public sealed class BindingCompilerTests
         Assert.Equal(FakeProtocolDriver.DriverProtocolId, compiled.ProtocolId);
         Assert.Equal(ConveyorProfile.ProfileId, compiled.DeviceProfileId);
         Assert.Equal(ConveyorProfile.Descriptor.Points.Count, compiled.Points.Count);
-        Assert.Equal(3, compiled.Operations.Count);
+        Assert.Equal(ConveyorProfile.Descriptor.Operations.Count, compiled.Operations.Count);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public sealed class BindingCompilerTests
         var results = compiler.CompileBatch(
         [
             (goodEntry, TestKit.ConveyorFakeBinding()),
-            (badEntry, TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Speed")) with { ProfileId = "Conveyor.V1.Broken" }),
+            (badEntry, TestKit.ConveyorFakeBinding(mutate: static (points, _) => points.Remove("Recipe.BoxLength")) with { ProfileId = "Conveyor.V1.Broken" }),
         ]);
 
         Assert.Equal(2, results.Count);

@@ -127,7 +127,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         var exception = await Assert.ThrowsAsync<DeviceCommandNotDispatchedException>(
             () => _io.WriteAsync(
                 new DeviceId("GHOST-01"),
-                new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Speed"), DeviceAccess.ReadObserve),
+                new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Recipe.BoxLength"), DeviceAccess.WriteOnly),
                 1.0,
                 new DeviceIoContext()).AsTask());
 
@@ -145,25 +145,25 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         var connection = _driver.Connections.Single();
 
         // 全链路：协议通知 → Runtime 聚合 → StateStore → ReadAsync 快照读（文档 #31）。
-        connection.PublishNotification("Speed", 2.5);
+        connection.PublishNotification("Station3028.BoxLength", 2.5);
         await TestKit.WaitForAsync(
-            () => _store.GetEntry(TestKit.ConveyorId, "Speed") is { Value: 2.5 },
-            context: "StateStore 收到 Speed=2.5");
+            () => _store.GetEntry(TestKit.ConveyorId, "Station3028.BoxLength") is { Value: 2.5 },
+            context: "StateStore 收到 Station3028.BoxLength=2.5");
 
         var value = await _io.ReadAsync(
             TestKit.ConveyorId,
-            new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Speed"), DeviceAccess.ReadObserve));
+            ConveyorProfile.Station3028.BoxLength);
         Assert.Equal(2.5, value.Value);
         Assert.Equal(DeviceQuality.Good, value.Quality);
 
         // WriteAsync 走队列 → Fake 连接记录写入。
         var write = await _io.WriteAsync(
             TestKit.ConveyorId,
-            new DevicePoint<double>(new DevicePointKey(ConveyorProfile.ProfileId, "Speed"), DeviceAccess.ReadObserve),
+            ConveyorProfile.Station3028.BoxLength,
             3.75,
             new DeviceIoContext(CommandId: Guid.NewGuid(), Priority: DeviceIoPriority.P1Control));
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, write.TransportStatus);
-        Assert.Contains(connection.Writes, entry => entry.PointKey == "Speed" && Equals(entry.Value, 3.75));
+        Assert.Contains(connection.Writes, entry => entry.PointKey == "Station3028.BoxLength" && Equals(entry.Value, 3.75));
     }
 
     [Fact]
@@ -175,28 +175,26 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
             context: "设备 Ready");
 
         var connection = _driver.Connections.Single();
-        var speed = new DevicePoint<double>(
-            new DevicePointKey(ConveyorProfile.ProfileId, "Speed"),
-            DeviceAccess.ReadObserve);
+        var boxLength = ConveyorProfile.Station3028.BoxLength;
 
-        connection.PublishNotification("Speed", 1.5);
+        connection.PublishNotification("Station3028.BoxLength", 1.5);
         await TestKit.WaitForAsync(
-            () => _store.GetEntry(TestKit.ConveyorId, "Speed") is { Value: 1.5 },
+            () => _store.GetEntry(TestKit.ConveyorId, "Station3028.BoxLength") is { Value: 1.5 },
             context: "缓存写入 1.5");
 
-        connection.ScriptedReads["Speed"] = new ProtocolOperationResult(
+        connection.ScriptedReads["Station3028.BoxLength"] = new ProtocolOperationResult(
             DeviceTransportStatus.ProtocolSucceeded,
             9.25,
             Quality: DeviceQuality.Good);
 
-        var cached = await _io.ReadAsync(TestKit.ConveyorId, speed);
+        var cached = await _io.ReadAsync(TestKit.ConveyorId, boxLength);
         var fresh = await _io.ReadAsync(
             TestKit.ConveyorId,
-            speed,
+            boxLength,
             new DeviceIoOptions { ReadMode = ReadMode.RequireFresh, Timeout = TimeSpan.FromSeconds(1) });
         var syncFresh = _io.Read(
             TestKit.ConveyorId,
-            speed,
+            boxLength,
             new DeviceIoOptions { ReadMode = ReadMode.RequireFresh, Timeout = TimeSpan.FromSeconds(1) });
 
         Assert.Equal(1.5, cached.Value);
@@ -218,7 +216,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
 
         var observed = _io.ObserveAsync(
             TestKit.ConveyorId,
-            [new DevicePointKey(ConveyorProfile.ProfileId, "Speed")],
+            [ConveyorProfile.Station3028.BoxLength.Key],
             observeSource.Token);
 
         var enumerator = observed.GetAsyncEnumerator(observeSource.Token);
@@ -226,10 +224,10 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         // 触发一次 MoveNextAsync 使订阅真正建立（async iterator 延迟执行），再推送通知。
         var firstMove = enumerator.MoveNextAsync();
         await Task.Delay(100, observeSource.Token);
-        connection.PublishNotification("Speed", 8.8);
+        connection.PublishNotification("Station3028.BoxLength", 8.8);
 
         Assert.True(await firstMove);
-        Assert.Equal("Speed", enumerator.Current.Point.Key);
+        Assert.Equal("Station3028.BoxLength", enumerator.Current.Point.Key);
         Assert.Equal(8.8, enumerator.Current.Value);
         Assert.Equal(TestKit.ConveyorId, enumerator.Current.DeviceId);
 
@@ -242,7 +240,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         // CONV-01 绑定缺失点位（编译失败、不激活）；CONV-02 正常。
         var brokenBinding = TestKit.ConveyorFakeBinding(
             profileId: "Conveyor.V1.Broken",
-            mutate: static (points, _) => points.Remove("Speed"));
+            mutate: static (points, _) => points.Remove("Recipe.BoxLength"));
         _profiles.RegisterBindingProfile(brokenBinding);
         _profiles.RegisterConnectionProfile("Conveyor.V1.Broken.Connection", TestKit.ConnectionProfile());
         _profiles.RegisterTimingProfile("Conveyor.V1.Broken.Timing", new TimingProfile(null, null, null, 200, 1, 4));
@@ -270,7 +268,7 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
 
         var brokenBinding = TestKit.ConveyorFakeBinding(
             profileId: "Conveyor.V1.ReloadBroken",
-            mutate: static (points, _) => points.Remove("Speed"));
+            mutate: static (points, _) => points.Remove("Recipe.BoxLength"));
         _profiles.RegisterBindingProfile(brokenBinding);
         _profiles.RegisterConnectionProfile("Conveyor.V1.ReloadBroken.Connection", TestKit.ConnectionProfile());
         _profiles.RegisterTimingProfile(

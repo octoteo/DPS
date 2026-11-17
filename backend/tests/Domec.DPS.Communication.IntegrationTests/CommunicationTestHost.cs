@@ -323,20 +323,14 @@ internal static class CommunicationTestKit
                 $"ns={namespaceIndex};s=Command.Reset", useRequestAsInput: false),
         });
 
-    /// <summary>Conveyor.V1 的 Modbus 绑定（Speed = InputRegister 200 起 Float64，4 寄存器，与逻辑类型 double 对齐）。</summary>
+    /// <summary>Conveyor.V1 的 Modbus 绑定（基于 Descriptor.Points 动态生成）。</summary>
     public static BindingProfile ConveyorModbusBinding()
     {
-        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal)
-        {
-            ["Status.Running"] = PointBindingEntry.Modbus(ModbusArea.Coil, 0, "Bool"),
-            ["Status.Fault"] = PointBindingEntry.Modbus(ModbusArea.Coil, 1, "Bool"),
-            ["Speed"] = PointBindingEntry.Modbus(ModbusArea.InputRegister, 200, "Float64"),
-        };
-        ushort coil = 2;
-        ushort reg = 300;
+        var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
+        ushort coil = 0;
+        ushort reg = 100;
         foreach (var p in ConveyorProfile.Descriptor.Points)
         {
-            if (points.ContainsKey(p.Key)) continue;
             if (p.Type == typeof(bool))
             {
                 points[p.Key] = PointBindingEntry.Modbus(ModbusArea.Coil, coil++, "Bool");
@@ -366,17 +360,10 @@ internal static class CommunicationTestKit
                 reg += 2;
             }
         }
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
-        {
-            // Unit 请求的命令语义：命令字寄存器 Holding 100 写 1=Start/2=Stop/3=Reset（writeValues 常量字值）。
-            ["Command.Start"] = OperationBindingEntry.ModbusWriteSequence([100], [1]),
-            ["Command.Stop"] = OperationBindingEntry.ModbusWriteSequence([100], [2]),
-            ["Command.Reset"] = OperationBindingEntry.ModbusWriteSequence([100], [3]),
-        };
-        return new(ConveyorModbusBindingId, "ModbusTcp", points, operations);
+        return new(ConveyorModbusBindingId, "ModbusTcp", points, new Dictionary<string, OperationBindingEntry>());
     }
 
-    /// <summary>Conveyor.V1 的 CustomTcp 绑定（source 同名；操作命令对齐 Echo 剧本空应答语义）。</summary>
+    /// <summary>Conveyor.V1 的 CustomTcp 绑定（source 同名）。</summary>
     public static BindingProfile ConveyorCustomTcpBinding()
     {
         var points = new Dictionary<string, PointBindingEntry>(StringComparer.Ordinal);
@@ -384,13 +371,7 @@ internal static class CommunicationTestKit
         {
             points[p.Key] = PointBindingEntry.CustomTcp(p.Key);
         }
-        var operations = new Dictionary<string, OperationBindingEntry>(StringComparer.Ordinal)
-        {
-            ["Command.Start"] = OperationBindingEntry.CustomTcpCommand("do.start"),
-            ["Command.Stop"] = OperationBindingEntry.CustomTcpCommand("do.stop"),
-            ["Command.Reset"] = OperationBindingEntry.CustomTcpCommand("do.reset"),
-        };
-        return new(ConveyorCustomTcpBindingId, "CustomTcp", points, operations);
+        return new(ConveyorCustomTcpBindingId, "CustomTcp", points, new Dictionary<string, OperationBindingEntry>());
     }
 
     /// <summary>GantryRobot.V1 的 OpcUa 绑定（对齐 simulation.sample.json）。</summary>
@@ -526,9 +507,7 @@ internal static class CommunicationTestKit
     {
         var values = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal)
         {
-            ["Status.Running"] = System.Text.Json.JsonSerializer.SerializeToElement(false),
-            ["Status.Fault"] = System.Text.Json.JsonSerializer.SerializeToElement(false),
-            ["Speed"] = System.Text.Json.JsonSerializer.SerializeToElement(1.25),
+            ["Station3028.BoxLength"] = System.Text.Json.JsonSerializer.SerializeToElement(1.25),
         };
         foreach (var p in ConveyorProfile.Descriptor.Points)
         {

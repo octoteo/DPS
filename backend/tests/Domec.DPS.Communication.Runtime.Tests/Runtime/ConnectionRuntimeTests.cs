@@ -126,12 +126,12 @@ public sealed class ConnectionRuntimeTests
             () => connection.ObservationStarts == 1,
             context: "共享协议观察泵已启动");
         Assert.Equal(1, connection.ObservationStarts);
-        connection.PublishNotification("Speed", 12.5d);
+        connection.PublishNotification("Station3028.BoxLength", 12.5d);
 
         var notifications = await Task.WhenAll(firstRead, secondRead);
         Assert.All(notifications, notification =>
         {
-            Assert.Equal("Speed", notification.PointKey);
+            Assert.Equal("Station3028.BoxLength", notification.PointKey);
             Assert.Equal(12.5d, notification.Value);
             Assert.Equal(first.CurrentEpoch, notification.ConnectionEpoch);
         });
@@ -141,7 +141,7 @@ public sealed class ConnectionRuntimeTests
     public async Task PendingOperationsFromOldEpochAreFailedAndNeverReplayed()
     {
         var driver = new FakeProtocolDriver();
-        var binding = driver.Compile(TestKit.ConveyorFakeBinding(), ConveyorProfile.Descriptor).Points["Speed"];
+        var binding = driver.Compile(TestKit.ConveyorFakeBinding(), ConveyorProfile.Descriptor).Points["Recipe.BoxLength"];
         await using var runtime = new ConnectionRuntime(
             "PLC-01.OPCUA",
             driver,
