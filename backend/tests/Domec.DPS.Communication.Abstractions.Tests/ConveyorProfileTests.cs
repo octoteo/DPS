@@ -22,6 +22,8 @@ public sealed class ConveyorProfileTests
         Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3011.ScanRequest.Access);
         Assert.Equal("Station3011.ScanDone", ConveyorProfile.Station3011.ScanDone.Key.Key);
         Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3011.ScanDone.Access);
+        Assert.Equal("Station3011.ScanFailed", ConveyorProfile.Station3011.ScanFailed.Key.Key);
+        Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3011.ScanFailed.Access);
         Assert.Equal("Station3011.Barcode", ConveyorProfile.Station3011.Barcode.Key.Key);
         Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3011.Barcode.Access);
 
@@ -83,17 +85,27 @@ public sealed class ConveyorProfileTests
         Assert.Equal("Conveyor.V1", descriptor.ProfileId);
         Assert.Equal("V1", descriptor.Version);
 
-        // 43个日丰现场点位 + 3个原有状态点位 = 46个点位
-        Assert.Equal(46, descriptor.Points.Count);
+        // 44个日丰现场点位(含3011扫码失败) + 3个原有状态点位 = 47个点位
+        Assert.Equal(47, descriptor.Points.Count);
         Assert.Equal(3, descriptor.Operations.Count);
 
         // 确保所有点位键名无重复
         var uniqueKeys = descriptor.Points.Select(p => p.Key).Distinct(StringComparer.Ordinal).Count();
-        Assert.Equal(46, uniqueKeys);
+        Assert.Equal(47, uniqueKeys);
 
         // 确保能从 DeviceProfileRegistry 正常解析
         var resolved = DeviceProfileRegistry.Resolve("Conveyor.V1");
         Assert.NotNull(resolved);
-        Assert.Equal(46, resolved.Points.Count);
+        Assert.Equal(47, resolved.Points.Count);
+
+        // 验证西门子现场 OPC UA NodeId 映射格式对齐 (ns=3, 带引号语法)
+        Assert.All(ConveyorProfile.DefaultOpcUaNodeIds.Values, nodeId =>
+        {
+            Assert.StartsWith("ns=3;s=\"", nodeId, StringComparison.Ordinal);
+            Assert.True(nodeId.Contains("PLC_TO", StringComparison.Ordinal) || nodeId.Contains("TO_PLC", StringComparison.Ordinal));
+        });
+        Assert.Equal("ns=3;s=\"PLC_TO\".\"本站通讯心跳\"", ConveyorProfile.DefaultOpcUaNodeIds["Watchdog.LocalHeartbeat"]);
+        Assert.Equal("ns=3;s=\"TO_PLC\".\"远程通讯心跳\"", ConveyorProfile.DefaultOpcUaNodeIds["Watchdog.RemoteHeartbeat"]);
+        Assert.Equal("ns=3;s=\"TO_PLC\".\"3011扫码失败\"", ConveyorProfile.DefaultOpcUaNodeIds["Station3011.ScanFailed"]);
     }
 }

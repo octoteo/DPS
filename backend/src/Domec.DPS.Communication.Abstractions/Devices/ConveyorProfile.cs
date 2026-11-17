@@ -51,6 +51,10 @@ public static class ConveyorProfile
         public static readonly DevicePoint<bool> ScanDone =
             new(new DevicePointKey(ProfileId, "Station3011.ScanDone"), DeviceAccess.WriteOnly);
 
+        /// <summary>3011 扫码失败应答 (DPS -> PLC，用于 NoRead / 读码异常放行)。</summary>
+        public static readonly DevicePoint<bool> ScanFailed =
+            new(new DevicePointKey(ProfileId, "Station3011.ScanFailed"), DeviceAccess.WriteOnly);
+
         /// <summary>3011 识别条码回传 (DPS -> PLC, STRING[40])。</summary>
         public static readonly DevicePoint<string> Barcode =
             new(new DevicePointKey(ProfileId, "Station3011.Barcode"), DeviceAccess.WriteOnly);
@@ -276,6 +280,7 @@ public static class ConveyorProfile
             // 1# 扫码工位 (3011)
             new DevicePointDefinition("Station3011.ScanRequest", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3011.ScanDone", DeviceAccess.WriteOnly, typeof(bool)),
+            new DevicePointDefinition("Station3011.ScanFailed", DeviceAccess.WriteOnly, typeof(bool)),
             new DevicePointDefinition("Station3011.Barcode", DeviceAccess.WriteOnly, typeof(string)),
 
             // 称重工位 (3012)
@@ -334,54 +339,55 @@ public static class ConveyorProfile
             new DeviceOperationDefinition("Command.Reset", typeof(Unit), typeof(Unit)),
         ]);
 
-    /// <summary>输送线在 EdgeLink 现场环境下的默认 OPC UA NodeId 映射（对齐 Migration 0027）。</summary>
+    /// <summary>输送线在现场西门子 S7-1500 PLC 环境下的默认 OPC UA NodeId 映射（对齐 Migration 0035 与生产环境 192.168.105.50）。</summary>
     public static IReadOnlyDictionary<string, string> DefaultOpcUaNodeIds { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Watchdog.LocalHeartbeat"] = "ns=2;s=本站通讯心跳",
-        ["Watchdog.RemoteHeartbeat"] = "ns=2;s=远程通讯心跳",
-        ["Recipe.BoxLength"] = "ns=2;s=箱子长度",
-        ["Recipe.BoxWidth"] = "ns=2;s=箱子宽度",
-        ["Recipe.BoxHeight"] = "ns=2;s=箱子高度",
-        ["Station3011.ScanRequest"] = "ns=2;s=3011扫码请求",
-        ["Station3011.ScanDone"] = "ns=2;s=3011扫码完成",
-        ["Station3011.Barcode"] = "ns=2;s=3011条码",
-        ["Station3012.ScaleRequest"] = "ns=2;s=3012称重请求",
-        ["Station3012.DataRequest"] = "ns=2;s=3012数据请求",
-        ["Station3012.DataAck"] = "ns=2;s=3012数据接收完成",
-        ["Station3012.ScaleDone"] = "ns=2;s=3012称重完成",
-        ["Station3012.GrossWeight"] = "ns=2;s=毛重",
-        ["Station3012.NetWeight"] = "ns=2;s=净重",
-        ["Station3012.QualityFlag"] = "ns=2;s=3012不良品标识",
-        ["Station3022.ScanRequest"] = "ns=2;s=3022扫码请求",
-        ["Station3022.DataRequest"] = "ns=2;s=3022数据请求",
-        ["Station3022.DataAck"] = "ns=2;s=3022数据接收完成",
-        ["Station3022.ScanDone"] = "ns=2;s=3022扫码完成",
-        ["Station3022.Barcode"] = "ns=2;s=3022条码",
-        ["Station3026.Destination"] = "ns=2;s=3026目的地",
-        ["Station3028.DataReady"] = "ns=2;s=3028数据发送",
-        ["Station3028.PickRequest"] = "ns=2;s=3028取料请求",
-        ["Station3028.Barcode"] = "ns=2;s=3028条码",
-        ["Station3028.GrossWeight"] = "ns=2;s=3028毛重",
-        ["Station3028.NetWeight"] = "ns=2;s=3028净重",
-        ["Station3028.BoxLength"] = "ns=2;s=3028箱子长度",
-        ["Station3028.BoxWidth"] = "ns=2;s=3028箱子宽度",
-        ["Station3028.BoxHeight"] = "ns=2;s=3028箱子高度",
-        ["Station3028.DataAck"] = "ns=2;s=3028数据接收完成",
-        ["Station3028.PickDone"] = "ns=2;s=3028取料完成",
-        ["Station3028.QualityFlag"] = "ns=2;s=3028不良品标识",
-        ["Station3032.DataReady"] = "ns=2;s=3032数据发送",
-        ["Station3032.PickRequest"] = "ns=2;s=3032取料请求",
-        ["Station3032.Barcode"] = "ns=2;s=3032条码",
-        ["Station3032.GrossWeight"] = "ns=2;s=3032毛重",
-        ["Station3032.NetWeight"] = "ns=2;s=3032净重",
-        ["Station3032.BoxLength"] = "ns=2;s=3032箱子长度",
-        ["Station3032.BoxWidth"] = "ns=2;s=3032箱子宽度",
-        ["Station3032.BoxHeight"] = "ns=2;s=3032箱子高度",
-        ["Station3032.QualityFlag"] = "ns=2;s=3032不良品标识",
-        ["Station3032.DataAck"] = "ns=2;s=3032数据接收完成",
-        ["Station3032.PickDone"] = "ns=2;s=3032取料完成",
-        ["Status.Running"] = "ns=2;s=Status.Running",
-        ["Status.Fault"] = "ns=2;s=Status.Fault",
-        ["Speed"] = "ns=2;s=Speed"
+        ["Watchdog.LocalHeartbeat"] = "ns=3;s=\"PLC_TO\".\"本站通讯心跳\"",
+        ["Watchdog.RemoteHeartbeat"] = "ns=3;s=\"TO_PLC\".\"远程通讯心跳\"",
+        ["Recipe.BoxLength"] = "ns=3;s=\"TO_PLC\".\"箱子长度\"",
+        ["Recipe.BoxWidth"] = "ns=3;s=\"TO_PLC\".\"箱子宽度\"",
+        ["Recipe.BoxHeight"] = "ns=3;s=\"TO_PLC\".\"箱子高度\"",
+        ["Station3011.ScanRequest"] = "ns=3;s=\"PLC_TO\".\"3011扫码请求\"",
+        ["Station3011.ScanDone"] = "ns=3;s=\"TO_PLC\".\"3011扫码完成\"",
+        ["Station3011.ScanFailed"] = "ns=3;s=\"TO_PLC\".\"3011扫码失败\"",
+        ["Station3011.Barcode"] = "ns=3;s=\"TO_PLC\".\"3011条码\"",
+        ["Station3012.ScaleRequest"] = "ns=3;s=\"PLC_TO\".\"3012称重请求\"",
+        ["Station3012.DataRequest"] = "ns=3;s=\"PLC_TO\".\"3012数据请求\"",
+        ["Station3012.DataAck"] = "ns=3;s=\"PLC_TO\".\"3012数据接收完成\"",
+        ["Station3012.ScaleDone"] = "ns=3;s=\"TO_PLC\".\"3012称重完成\"",
+        ["Station3012.GrossWeight"] = "ns=3;s=\"TO_PLC\".\"毛重\"",
+        ["Station3012.NetWeight"] = "ns=3;s=\"TO_PLC\".\"净重\"",
+        ["Station3012.QualityFlag"] = "ns=3;s=\"TO_PLC\".\"3012不良品标识\"",
+        ["Station3022.ScanRequest"] = "ns=3;s=\"PLC_TO\".\"3022扫码请求\"",
+        ["Station3022.DataRequest"] = "ns=3;s=\"PLC_TO\".\"3022数据请求\"",
+        ["Station3022.DataAck"] = "ns=3;s=\"PLC_TO\".\"3022数据接收完成\"",
+        ["Station3022.ScanDone"] = "ns=3;s=\"TO_PLC\".\"3022扫码完成\"",
+        ["Station3022.Barcode"] = "ns=3;s=\"TO_PLC\".\"3022条码\"",
+        ["Station3026.Destination"] = "ns=3;s=\"TO_PLC\".\"3026目的地\"",
+        ["Station3028.DataReady"] = "ns=3;s=\"PLC_TO\".\"3028数据发送\"",
+        ["Station3028.PickRequest"] = "ns=3;s=\"PLC_TO\".\"3028取料请求\"",
+        ["Station3028.Barcode"] = "ns=3;s=\"PLC_TO\".\"3028条码\"",
+        ["Station3028.GrossWeight"] = "ns=3;s=\"PLC_TO\".\"3028毛重\"",
+        ["Station3028.NetWeight"] = "ns=3;s=\"PLC_TO\".\"3028净重\"",
+        ["Station3028.BoxLength"] = "ns=3;s=\"PLC_TO\".\"3028箱子长度\"",
+        ["Station3028.BoxWidth"] = "ns=3;s=\"PLC_TO\".\"3028箱子宽度\"",
+        ["Station3028.BoxHeight"] = "ns=3;s=\"PLC_TO\".\"3028箱子高度\"",
+        ["Station3028.DataAck"] = "ns=3;s=\"TO_PLC\".\"3028数据接收完成\"",
+        ["Station3028.PickDone"] = "ns=3;s=\"TO_PLC\".\"3028取料完成\"",
+        ["Station3028.QualityFlag"] = "ns=3;s=\"TO_PLC\".\"3028不良品标识\"",
+        ["Station3032.DataReady"] = "ns=3;s=\"PLC_TO\".\"3032数据发送\"",
+        ["Station3032.PickRequest"] = "ns=3;s=\"PLC_TO\".\"3032取料请求\"",
+        ["Station3032.Barcode"] = "ns=3;s=\"PLC_TO\".\"3032条码\"",
+        ["Station3032.GrossWeight"] = "ns=3;s=\"PLC_TO\".\"3032毛重\"",
+        ["Station3032.NetWeight"] = "ns=3;s=\"PLC_TO\".\"3032净重\"",
+        ["Station3032.BoxLength"] = "ns=3;s=\"PLC_TO\".\"3032箱子长度\"",
+        ["Station3032.BoxWidth"] = "ns=3;s=\"PLC_TO\".\"3032箱子宽度\"",
+        ["Station3032.BoxHeight"] = "ns=3;s=\"PLC_TO\".\"3032箱子高度\"",
+        ["Station3032.QualityFlag"] = "ns=3;s=\"PLC_TO\".\"3032不良品标识\"",
+        ["Station3032.DataAck"] = "ns=3;s=\"TO_PLC\".\"3032数据接收完成\"",
+        ["Station3032.PickDone"] = "ns=3;s=\"TO_PLC\".\"3032取料完成\"",
+        ["Status.Running"] = "ns=3;s=\"PLC_TO\".\"本站通讯心跳\"",
+        ["Status.Fault"] = "ns=3;s=\"PLC_TO\".\"本站通讯心跳\"",
+        ["Speed"] = "ns=3;s=\"PLC_TO\".\"3028箱子长度\""
     };
 }
