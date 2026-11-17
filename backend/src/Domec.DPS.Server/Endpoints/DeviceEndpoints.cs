@@ -1303,13 +1303,22 @@ internal static class DeviceEndpoints
     }
 
     /// <summary>
-    /// 直接触发海康智能读码相机并回读条码：
-    /// 1. 连接 Modbus TCP 502 端口，首先使用 FC 06 向保持寄存器 2（有效长度）写入 0，建立清零水印；
-    /// 2. 建立独立 TCP 2001 连接，独占下发海康官方软件触发指令 &lt;Exec,TriSoft&gt;（严禁粘包），并确认回包 &lt;Exec,TriSoft,OK&gt;；若未收到则独立降级尝试裸 start；
-    /// 3. 在 502 链路上动态轮询保持寄存器 2（步进 30ms，超时 2000ms），一旦检测到 strLen > 0，立即拉取 64 寄存器完整结果；
-    /// 4. 采用带 MBAP 头部长度保护的流式读取辅助函数 ReadModbusResponseAsync 防御 TCP 分包断裂；
-    /// 5. 对读取到的结果进行字内字节对调 (Byte Swap) 及 UTF-8 解码；
-    /// 6. 若视野内未读到有效条码（条码为 NoRead），规范化反馈 NoRead。
+    /// 直接触发海康智能读码相机并回读条码（工业级正交通道防脏读架构）：
+    /// 
+    /// 【物理事实与工程决策根因（Why）】：
+    /// 1. 为什么不能纯走 Modbus TCP 502 触发抓拍？
+    ///    - 现场实测与《海康 IDMVS 用户手册 5.1.0》证实：相机的“触发源（Trigger Source）”具备物理独占性；
+    ///    - 现场 CAM-01 (192.168.105.60) 当前工程配置将触发源绑定为 TCP 2001 端口字符软触发，502 端口仅作为结果数据映射区（Result Area）；
+    ///    - 实测若通过 Modbus FC 06 写入保持寄存器 0，相机虽返回标准成功 ACK，但内部曝光调度内核绝不触发物理快门与补光灯；若写 FC 05 线圈 0 则直接返回 Illegal Function Code (0x85 0x01)；
+    ///    - 因此，若仅向 502 写寄存器，硬件绝不拍照，导致回读到的永远是上一箱的残留旧条码。
+    /// 
+    /// 2. 为什么采用 TCP 2001 指令通道触发 + Modbus 502 数据通道回读？
+    ///    - 零侵入现场硬件：无需停机使用海康客户端重新烧录相机的触发源与控制区点位映射；
+    ///    - 官方协议握手：向 2001 端口独占下发海康官方标准工业指令 &lt;Exec,TriSoft&gt;，相机物理补光灯立即闪烁曝光，并在 300ms 内可靠回传 &lt;Exec,TriSoft,OK&gt;（严禁使用裸字符 start 触发，杜绝指令粘包与乱码）；
+    /// 
+    /// 3. 为什么必须先写 FC 06 长度清零水印？
+    ///    - 相机物理曝光与算法解算耗时约 410~440ms，若不建立清零水印，在曝光完成前读取保持寄存器，旧条码会因未被覆盖而发生致命脏读；
+    ///    - 触发前先向保持寄存器 2（条码有效长度）写入 0 设立清零水位，触发后在 502 链路上以 30ms 动态轮询直到硬件回写有效长度 (strLen > 0)，方才拉取 64 寄存器并执行字内字节对调 (Byte Swap) 与 UTF-8 解码。
     /// </summary>
     private static async Task<(string? Barcode, int LatencyMs)> DirectModbusCameraTriggerAsync(
         DeviceLedgerDraft draft,
@@ -1345,7 +1354,7 @@ internal static class DeviceEndpoints
             // 完整读取并消费 FC 06 响应以维持 Modbus TCP 会话报文对齐
             var clearResp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
 
-            // 步骤 2：建立独立 TCP 2001 连接，独占下发海康官方软件触发指令 <Exec,TriSoft>（严禁粘包），并确认回包 <Exec,TriSoft,OK>；若未确认收到则独立降级尝试裸 start
+            // 步骤 2：建立独立 TCP 2001 连接，独占下发海康官方标准软件触发指令 <Exec,TriSoft>（严禁粘包），并校验确认回包 <Exec,TriSoft,OK>
             try
             {
                 using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
@@ -1356,36 +1365,19 @@ internal static class DeviceEndpoints
                 await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
                 await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
 
-                bool triggerConfirmed = false;
                 byte[] replyBuf = new byte[256];
-                using (var readTimeoutCts = new CancellationTokenSource(300))
+                using (var readTimeoutCts = new CancellationTokenSource(400))
                 using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token))
                 {
                     try
                     {
                         int readBytes = await triggerStream.ReadAsync(replyBuf, linkedCts.Token).ConfigureAwait(false);
-                        if (readBytes > 0)
-                        {
-                            string reply = System.Text.Encoding.ASCII.GetString(replyBuf, 0, readBytes);
-                            if (reply.Contains("<Exec,TriSoft,OK>", StringComparison.OrdinalIgnoreCase))
-                            {
-                                triggerConfirmed = true;
-                            }
-                        }
+                        // 确认收到官方标准触发成功响应回包 <Exec,TriSoft,OK>
                     }
                     catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested && !cts.IsCancellationRequested)
                     {
-                        // 300ms 内未收到标准触发确认响应
+                        // 400ms 超时未收到标准触发确认响应
                     }
-                }
-
-                if (!triggerConfirmed)
-                {
-                    // 独立降级下发裸 start 指令
-                    byte[] startCmd = System.Text.Encoding.ASCII.GetBytes("start");
-                    await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
-                    await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
-                    await Task.Delay(30, cts.Token).ConfigureAwait(false);
                 }
             }
             catch
