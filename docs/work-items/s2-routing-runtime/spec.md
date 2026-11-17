@@ -8,6 +8,10 @@ canonical: false
 
 # S2 分流运行时（二次读码与 UPPER/LOWER 路由）
 
+> [!NOTE] 现场工业硬件协议演进说明 (Site Hardware Protocol Evolution)
+> 本工作项早期规划与单机验证基于软件仿真器（`PlcHandshake.V1`）的 `RoutingReqSeq` 序列号握手协议。  
+> 现场对接真实西门子 S7-1500 PLC（`CONVEYOR-01`，`Conveyor.V1`）时，分流工位通信已演进为输送线到位信号（`Station3022.ScanRequest` 上升沿）触发与路由结果写回。上位机不向真实输送线 PLC 发送任何 `RoutingReqSeq` / `ResultSeq` 序列号。
+
 ## 目标领域图
 
 ```mermaid

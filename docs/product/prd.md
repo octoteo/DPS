@@ -223,12 +223,12 @@ stateDiagram-v2
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `INS-001` | INS | P0 | PLC 通过独立 QrReqSeq 通知二维码工位到位，DPS 幂等创建/推进 BoxFlow。 | 重复 Seq 不重复触发相机和不生成第二个业务效果。 |
+| `INS-001` | INS | P0 | PLC 通过输送线工位到位信号（`Station3011.ScanRequest`）上升沿通知到位，DPS 执行四步握手与自愈复位，幂等创建/推进 BoxFlow。 | 信号电平抖动或重复上升沿不重复触发相机和不生成第二个业务效果。 |
 | `INS-002` | INS | P0 | DPS 只在二维码到位请求有效时触发 CAM-01。 | 相机后台数据不自行开启生产事务。 |
-| `INS-003` | INS | P0 | 成功 Barcode 必须形成 `BoxFlowId=Barcode` 并持久化，再通过 OPC UA 返回 PLC。 | Server 重启后不需要重复读码才能恢复身份。 |
-| `INS-004` | INS | P0 | PLC 在称重工位通过独立 ScaleReqSeq 提供当前 Barcode；DPS 必须先验证身份再触发 SCALE-01。 | 身份不一致时不称重或不判正常结果。 |
+| `INS-003` | INS | P0 | 成功 Barcode 必须形成 `BoxFlowId=Barcode` 并持久化，再通过 OPC UA 写入 `Station3011.Barcode` 并置位 `ScanDone`（失败置位 `ScanFailed`）返回 PLC。 | Server 重启后不需要重复读码才能恢复身份。 |
+| `INS-004` | INS | P0 | PLC 在称重工位通过称重请求信号（`Station3012.ScaleRequest`）上升沿通知到位；DPS 必须先依据在途箱流验证当前箱体身份再触发 SCALE-01。 | 身份不一致时不称重或不判正常结果。 |
 | `INS-005` | INS | P0 | SCALE-01 的实际重量必须满足新鲜度、Stable、Quality 要求。 | Bad/Stale/Unstable 不可被当作有效重量。 |
-| `INS-006` | INS | P0 | DPS 输出 CONTINUE/NG 及原因，并通过独立结果 Seq 返回 PLC。 | Write 成功不记物理完成。 |
+| `INS-006` | INS | P0 | DPS 输出 CONTINUE/NG 及原因，先写回毛重/净重与良品标识（`QualityFlag`），再置位 `Station3012.ScaleDone` 完成标志返回 PLC。 | Write 成功不记物理完成；PLC 下降沿触发上位机清零复位自愈。 |
 | `INS-007` | INS | P0 | PLC 必须返回物理继续/NG 的完成证据；DPS 消费完成后提交业务完成事实。 | 重复完成反馈不重复提交。 |
 | `INS-008` | INS | P0 | 读码失败、称重超时、解析失败、IdentityMismatch 均不得默认判 OK。 | 进入明确失败/Unknown/Recovery。 |
 | `INS-009` | INS | P0 | NG 业务结果与设备故障报警分离。 | 重量不合格不等于通讯故障。 |
@@ -315,7 +315,7 @@ stateDiagram-v2
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `NFR-OBS-001` | 关联 | P0 | S1/S2/Pick/Robot/API/TCP/OPC UA/DB/升级均可通过 CorrelationId/BoxFlowId/ReqSeq/CommandId/done_seq 等关联。 | 支持包演练。 |
+| `NFR-OBS-001` | 关联 | P0 | S1/S2/Pick/Robot/API/TCP/OPC UA/DB/升级均可通过 CorrelationId/BoxFlowId/CommandId/done_seq 等关联。 | 支持包演练。 |
 | `NFR-OBS-002` | 质量 | P0 | 设备状态必须显示 Connection + Quality + Freshness，不能只显示“Connected”。 | 断线与旧值测试。 |
 
 ### NFR-PERF 能力验收
@@ -343,7 +343,7 @@ stateDiagram-v2
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
 |---|---|---|---|---|
-| `NFR-REL-001` | 幂等 | P0 | 重复 ReqSeq、ResultSeq、CommandId、done_seq 不产生重复分流、重复码放或重复计产。 | 100 次重复注入。 |
+| `NFR-REL-001` | 幂等 | P0 | 重复到位信号、CommandId、done_seq 不产生重复分流、重复码放或重复计产。 | 100 次重复注入。 |
 | `NFR-REL-002` | 断线 | P0 | OPC UA/TCP/SignalR 断线重连不能使用旧数据冒充新数据。 | Stale/Freshness 测试。 |
 | `NFR-REL-003` | 崩溃 | P0 | Server 在 Tx A/外部发送/Accepted/Executing/Completed/Tx B/Ack 任意关键点崩溃后可明确恢复或进入 Recovery。 | 崩溃点矩阵。 |
 | `NFR-REL-004` | UI 隔离 | P0 | Edge 强杀/刷新不造成生产事实丢失。 | Web 专项故障测试。 |

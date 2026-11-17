@@ -8,6 +8,10 @@ canonical: false
 
 # S1 检测运行时（读码与称重）
 
+> [!NOTE] 现场工业硬件协议演进说明 (Site Hardware Protocol Evolution)
+> 本工作项早期规划与单机验证基于软件仿真器（`PlcHandshake.V1`）的 `QrReqSeq` / `ScaleReqSeq` 序列号握手协议。  
+> 现场对接真实西门子 S7-1500 PLC（`CONVEYOR-01`，`Conveyor.V1`）时，输送线通信已全面重构为符合工业现场规范的**电平边沿到位请求（`Station3011.ScanRequest` / `Station3012.ScaleRequest` 上升沿）**、**数据先行写入（`Barcode`、`GrossWeight`、`NetWeight`、`QualityFlag`）**、**标志在后置位（`ScanDone` / `ScanFailed` / `ScaleDone`）**及**下降沿自动复位清零自愈**的工业级四步握手状态机。上位机不再向真实输送线 PLC 发送任何 `ReqSeq` / `ResultSeq` 序列号。
+
 ## 目标领域图
 
 ```mermaid

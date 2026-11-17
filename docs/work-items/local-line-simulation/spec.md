@@ -10,6 +10,10 @@ canonical: false
 
 ## 目标
 
+> [!NOTE] 仿真专用协议定位
+> 本模拟器基于 `PLC-01` 虚拟设备与 `PlcHandshake.V1` 序列号握手协议，专门用于在无真实 PLC 的离线单元测试与本地 CI 环境中驱动无人自动化跑箱。  
+> 现场生产环境（`CONVEYOR-01`，`Conveyor.V1`）使用真实西门子 S7-1500 PLC 的电平到位信号（`ScanRequest`/`ScaleRequest`）与标志位四步握手，两者共存且职责隔离。
+
 在开发/FAAT 环境用进程内模拟器完整替代现场设备，使产线**无人干预自动跑箱**：
 PLC-01 握手状态机驱动 QrReqSeq→ScaleReqSeq→DoneSeq→RoutingReqSeq→RoutingDone→PickReqSeq→
 PickAccepted→PickDone→PlaceAccepted→PlaceDone 全握手，DPS 编排 Worker 自动响应，
