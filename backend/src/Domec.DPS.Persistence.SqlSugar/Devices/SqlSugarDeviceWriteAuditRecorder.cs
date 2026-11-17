@@ -14,26 +14,31 @@ namespace Domec.DPS.Persistence.SqlSugar.Devices;
 internal sealed class SqlSugarDeviceWriteAuditRecorder(ISqlSugarClient database)
     : IDeviceWriteAuditRecorder, IDeviceWriteAuditSink, IDeviceWriteAuditReader
 {
+    private readonly object _syncLock = new();
+
     public ValueTask AppendAsync(DeviceWriteAuditEntry entry, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        database.Insertable(new DeviceWriteAuditEntity
+        lock (_syncLock)
         {
-            AuditId = Guid.NewGuid().ToString("D"),
-            DeviceId = entry.DeviceId,
-            LogicalKey = entry.LogicalKey,
-            OperationKind = entry.OperationKind,
-            ValueSummary = entry.ValueSummary,
-            Protocol = entry.Protocol,
-            CorrelationId = entry.CorrelationId,
-            CommandId = entry.CommandId,
-            User = entry.User,
-            RequestedAtUtc = entry.RequestedAtUtc.ToString("O"),
-            CompletedAtUtc = entry.CompletedAtUtc.ToString("O"),
-            DurationMs = entry.DurationMs,
-            ResultTransportStatus = entry.ResultTransportStatus,
-            ProtocolStatus = entry.ProtocolStatus,
-        }).ExecuteCommand();
+            database.Insertable(new DeviceWriteAuditEntity
+            {
+                AuditId = Guid.NewGuid().ToString("D"),
+                DeviceId = entry.DeviceId,
+                LogicalKey = entry.LogicalKey,
+                OperationKind = entry.OperationKind,
+                ValueSummary = entry.ValueSummary,
+                Protocol = entry.Protocol,
+                CorrelationId = entry.CorrelationId,
+                CommandId = entry.CommandId,
+                User = entry.User,
+                RequestedAtUtc = entry.RequestedAtUtc.ToString("O"),
+                CompletedAtUtc = entry.CompletedAtUtc.ToString("O"),
+                DurationMs = entry.DurationMs,
+                ResultTransportStatus = entry.ResultTransportStatus,
+                ProtocolStatus = entry.ProtocolStatus,
+            }).ExecuteCommand();
+        }
         return ValueTask.CompletedTask;
     }
 
@@ -53,13 +58,16 @@ internal sealed class SqlSugarDeviceWriteAuditRecorder(ISqlSugarClient database)
         }
 
         var safeLimit = Math.Min(limit, 50);
-        var entities = await database.Queryable<DeviceWriteAuditEntity>()
-            .Where(item => item.DeviceId == deviceId)
-            .OrderBy(item => item.RequestedAtUtc, OrderByType.Desc)
-            .OrderBy(item => item.AuditId, OrderByType.Desc)
-            .Take(safeLimit)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        List<DeviceWriteAuditEntity> entities;
+        lock (_syncLock)
+        {
+            entities = database.Queryable<DeviceWriteAuditEntity>()
+                .Where(item => item.DeviceId == deviceId)
+                .OrderBy(item => item.RequestedAtUtc, OrderByType.Desc)
+                .OrderBy(item => item.AuditId, OrderByType.Desc)
+                .Take(safeLimit)
+                .ToList();
+        }
 
         return entities.Select(entity => new DeviceWriteAuditRecord(
             entity.AuditId,

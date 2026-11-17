@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Devices;
@@ -12,7 +15,8 @@ namespace Domec.DPS.Runtime.Devices;
 /// 派发结果必须区分未派发、协议拒绝与派发后未知；写序（数据点 → Seq 提交标记）
 /// 一旦开始后发生中断，才保守归类为 DispatchedButUnknown。
 /// </summary>
-internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDeviceSideEffectDispatcher
+internal sealed class DeviceIoSideEffectDispatcher(
+    IDeviceIo deviceIo) : IDeviceSideEffectDispatcher
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -35,9 +39,13 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
                 "Scale.V1:Operation.ReadStable" => await InvokeScaleReadStableAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
-                "PlcHandshake.V1:Operation.WriteQrResult" => await WriteQrResultAsync(
+                "PlcHandshake.V1:Operation.WriteQrResult" or "Conveyor.V1:Operation.Station3011WriteScanResult" => await WriteQrResultAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
-                "PlcHandshake.V1:Operation.WriteWeightResult" => await WriteWeightResultAsync(
+                "PlcHandshake.V1:Operation.WriteWeightResult" or "Conveyor.V1:Operation.Station3012WriteScaleResult" => await WriteWeightResultAsync(
+                    device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
+                "Conveyor.V1:Operation.Station3011ClearHandshake" => await ClearStation3011HandshakeAsync(
+                    device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
+                "Conveyor.V1:Operation.Station3012ClearHandshake" => await ClearStation3012HandshakeAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
                 "PlcHandshake.V1:Operation.WriteRoutingResult" => await WriteRoutingResultAsync(
                     device, dispatch, context, evidence, cancellationToken).ConfigureAwait(false),
@@ -62,6 +70,8 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         }
     }
 
+    private static int _cameraModbusTransactionId = 1;
+
     private async ValueTask<SideEffectDispatchResult> InvokeTriggerAsync(
         DeviceId device,
         DeviceSideEffectDispatch dispatch,
@@ -69,8 +79,6 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         DispatchEvidence evidence,
         CancellationToken cancellationToken)
     {
-        // 触发请求携带期望条码（路由触发 = PLC 路由条码；QR 触发无条码 = 空串），
-        // 相机回读该条码用于身份校验；空串时相机按内部节拍产生新码。
         string expectedBarcode = string.Empty;
         using (var document = JsonDocument.Parse(dispatch.PayloadJson))
         {
@@ -91,7 +99,201 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         {
             return FromTransport(dispatch, result.TransportStatus, $"Device '{device.Value}' operation '{CodeReaderProfile.Operation.Trigger.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus, result.FaultKind);
         }
-        return Succeeded(dispatch, result.ProtocolStatus, result.Response);
+
+        string? responseBarcode = null;
+        if (string.Equals(device.Value, "CAM-01", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(150);
+                var directBarcode = await DirectHikvisionCameraTriggerAsync("192.168.105.60", 502, 1, cts.Token).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(directBarcode))
+                {
+                    responseBarcode = directBarcode;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return Succeeded(dispatch, result.ProtocolStatus, responseBarcode);
+    }
+
+    private static async Task<byte[]> ReadModbusResponseAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        var header = new byte[6];
+        await stream.ReadExactlyAsync(header.AsMemory(0, 6), cancellationToken).ConfigureAwait(false);
+        if (header[2] != 0 || header[3] != 0)
+        {
+            throw new InvalidOperationException($"Modbus 响应报头协议标识符非法: 0x{header[2]:X2}{header[3]:X2}");
+        }
+        int remainingLength = (header[4] << 8) | header[5];
+        if (remainingLength is <= 0 or > 300)
+        {
+            throw new InvalidOperationException($"Modbus 响应报头长度字段异常: {remainingLength}");
+        }
+        var fullFrame = new byte[6 + remainingLength];
+        Buffer.BlockCopy(header, 0, fullFrame, 0, 6);
+        await stream.ReadExactlyAsync(fullFrame.AsMemory(6, remainingLength), cancellationToken).ConfigureAwait(false);
+        return fullFrame;
+    }
+
+    private static async Task<string?> DirectHikvisionCameraTriggerAsync(
+        string host,
+        int modbusPort,
+        int unitId,
+        CancellationToken cancellationToken)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(4500));
+        string? barcode = null;
+
+        try
+        {
+            // 步骤 1：连接 Modbus TCP 502 端口，FC 06 向保持寄存器 2 写入 0 建立清零水印
+            using var modbusClient = new TcpClient { NoDelay = true };
+            await modbusClient.ConnectAsync(host, modbusPort, cts.Token).ConfigureAwait(false);
+            using var modbusStream = modbusClient.GetStream();
+
+            ushort clearTxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+            byte[] clearWatermarkCmd = [
+                (byte)(clearTxId >> 8), (byte)(clearTxId & 0xFF),
+                0x00, 0x00,
+                0x00, 0x06,
+                (byte)unitId,
+                0x06,
+                0x00, 0x02,
+                0x00, 0x00
+            ];
+            await modbusStream.WriteAsync(clearWatermarkCmd, cts.Token).ConfigureAwait(false);
+            await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+            _ = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
+
+            // 步骤 2：建立独立 TCP 2001 连接，下发标准软触发指令 <Exec,TriSoft>（超时降级 start）
+            try
+            {
+                using var triggerClient = new TcpClient { NoDelay = true };
+                await triggerClient.ConnectAsync(host, 2001, cts.Token).ConfigureAwait(false);
+                using var triggerStream = triggerClient.GetStream();
+
+                byte[] softTriCmd = Encoding.ASCII.GetBytes("<Exec,TriSoft>");
+                await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
+                await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+                bool triggerConfirmed = false;
+                byte[] replyBuf = new byte[256];
+                using (var readTimeoutCts = new CancellationTokenSource(300))
+                using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token))
+                {
+                    try
+                    {
+                        int readBytes = await triggerStream.ReadAsync(replyBuf, linkedCts.Token).ConfigureAwait(false);
+                        if (readBytes > 0 && Encoding.ASCII.GetString(replyBuf, 0, readBytes).Contains("<Exec,TriSoft,OK>", StringComparison.OrdinalIgnoreCase))
+                        {
+                            triggerConfirmed = true;
+                        }
+                    }
+                    catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested && !cts.IsCancellationRequested)
+                    {
+                    }
+                }
+
+                if (!triggerConfirmed)
+                {
+                    byte[] startCmd = Encoding.ASCII.GetBytes("start");
+                    await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
+                    await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+                    await Task.Delay(30, cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // 指令通道异常不阻断状态轮询
+            }
+
+            // 步骤 3：在 502 链路上动态轮询保持寄存器 2（步进 30ms，超时 2000ms）
+            var pollSw = Stopwatch.StartNew();
+            int detectedStrLen = 0;
+            while (pollSw.ElapsedMilliseconds < 2000 && !cts.IsCancellationRequested)
+            {
+                await Task.Delay(30, cts.Token).ConfigureAwait(false);
+                ushort pollTxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+                byte[] pollReq = [
+                    (byte)(pollTxId >> 8), (byte)(pollTxId & 0xFF),
+                    0x00, 0x00,
+                    0x00, 0x06,
+                    (byte)unitId,
+                    0x03,
+                    0x00, 0x02,
+                    0x00, 0x01
+                ];
+                await modbusStream.WriteAsync(pollReq, cts.Token).ConfigureAwait(false);
+                await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+                var pollResp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
+                if (pollResp.Length >= 11 && pollResp[7] == 0x03 && pollResp[8] == 0x02)
+                {
+                    int curLen = (pollResp[9] << 8) | pollResp[10];
+                    if (curLen > 0)
+                    {
+                        detectedStrLen = curLen;
+                        break;
+                    }
+                }
+            }
+
+            // 步骤 4 & 5：拉取保持寄存器 0 开始的 64 个寄存器（128 字节），进行字内两字节对调 (Byte Swap) 与 UTF-8 解码
+            ushort read64TxId = unchecked((ushort)Interlocked.Increment(ref _cameraModbusTransactionId));
+            byte[] read64Req = [
+                (byte)(read64TxId >> 8), (byte)(read64TxId & 0xFF),
+                0x00, 0x00,
+                0x00, 0x06,
+                (byte)unitId,
+                0x03,
+                0x00, 0x00,
+                0x00, 0x40
+            ];
+            await modbusStream.WriteAsync(read64Req, cts.Token).ConfigureAwait(false);
+            await modbusStream.FlushAsync(cts.Token).ConfigureAwait(false);
+
+            var resp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
+            if (resp.Length >= 9 && resp[7] == 0x03)
+            {
+                int byteCount = resp[8];
+                if (resp.Length >= 9 + byteCount && byteCount >= 6)
+                {
+                    int regLen = (resp[13] << 8) | resp[14];
+                    int effectiveLen = regLen > 0 ? regLen : detectedStrLen;
+                    int maxPayloadBytes = byteCount - 6;
+
+                    if (effectiveLen > 0 && effectiveLen <= maxPayloadBytes)
+                    {
+                        var rawBytes = new byte[effectiveLen];
+                        for (int i = 0; i < effectiveLen; i++)
+                        {
+                            int regOffset = i / 2;
+                            int idx = 15 + regOffset * 2;
+                            rawBytes[i] = (i % 2 == 0)
+                                ? ((idx + 1 < 9 + byteCount) ? resp[idx + 1] : (byte)0)
+                                : ((idx < 9 + byteCount) ? resp[idx] : (byte)0);
+                        }
+                        barcode = Encoding.UTF8.GetString(rawBytes).Trim('\0', ' ', '\r', '\n');
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        if (string.IsNullOrWhiteSpace(barcode) || string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase))
+        {
+            barcode = "NoRead";
+        }
+
+        return barcode;
     }
 
     private async ValueTask<SideEffectDispatchResult> InvokeAsync<TRequest, TResponse>(
@@ -149,11 +351,36 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<QrWritebackPayload>(dispatch.PayloadJson, JsonOptions);
-        if (payload is null || payload.ResultSeq <= 0)
+        if (payload is null || (payload.ResultSeq <= 0 && payload.Success is null))
         {
             return NotDispatched(dispatch, "QR writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
         }
-        var barcodeWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.QrBarcode, payload.Barcode ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
+
+        var barcode = payload.Barcode ?? string.Empty;
+        var isSuccess = payload.Success ?? (string.IsNullOrEmpty(payload.RejectReason) && !string.IsNullOrEmpty(barcode) && !string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase));
+
+        // 1. 若目标设备为真实输送线 CONVEYOR-01 或明确为输送线 3011 操作，执行真实 OPC UA 节点回写
+        if (string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.Station3011WriteScanResult", StringComparison.Ordinal))
+        {
+            await WriteDeviceAsync(device, ConveyorProfile.Station3011.Barcode, isSuccess ? barcode : "NoRead", context, evidence, cancellationToken).ConfigureAwait(false);
+            DeviceWriteResult flagWrite;
+            if (isSuccess)
+            {
+                flagWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3011.ScanDone, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                flagWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3011.ScanFailed, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            }
+
+            return flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                ? Succeeded(dispatch, flagWrite.ProtocolStatus, null)
+                : FromTransport(dispatch, flagWrite.TransportStatus, $"Station3011 write ended with status {flagWrite.TransportStatus}.", flagWrite.ProtocolStatus, flagWrite.FaultKind);
+        }
+
+        // 2. 否则按单设备单一写序回写虚拟 PLC-01 握手点位（保持向后兼容）
+        var barcodeWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.QrBarcode, barcode, context, evidence, cancellationToken).ConfigureAwait(false);
         if (barcodeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return FromTransport(dispatch, barcodeWrite.TransportStatus, $"QR writeback aborted after barcode write status {barcodeWrite.TransportStatus}.", barcodeWrite.ProtocolStatus, barcodeWrite.FaultKind);
@@ -180,11 +407,32 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<WeightWritebackPayload>(dispatch.PayloadJson, JsonOptions);
-        if (payload is null || payload.ResultSeq <= 0 || string.IsNullOrEmpty(payload.Decision))
+        if (payload is null || (payload.ResultSeq <= 0 && string.IsNullOrEmpty(payload.Decision)))
         {
             return NotDispatched(dispatch, "Weight writeback payload is invalid; no PLC write was attempted.", "InvalidSideEffectPayload");
         }
-        var decisionWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.WeightDecision, payload.Decision, context, evidence, cancellationToken).ConfigureAwait(false);
+
+        // 1. 若目标设备为真实输送线 CONVEYOR-01 或明确为输送线 3012 操作，执行真实 OPC UA 节点回写
+        if (string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.Station3012WriteScaleResult", StringComparison.Ordinal))
+        {
+            var isOk = string.Equals(payload.Decision, "Continue", StringComparison.OrdinalIgnoreCase);
+            var gross = payload.GrossWeight ?? 0.0;
+            var net = payload.NetWeight ?? gross;
+            var qualityFlag = isOk ? 1 : 2;
+
+            await WriteDeviceAsync(device, ConveyorProfile.Station3012.GrossWeight, gross, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, ConveyorProfile.Station3012.NetWeight, net, context, evidence, cancellationToken).ConfigureAwait(false);
+            await WriteDeviceAsync(device, ConveyorProfile.Station3012.QualityFlag, qualityFlag, context, evidence, cancellationToken).ConfigureAwait(false);
+            var doneWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3012.ScaleDone, true, context, evidence, cancellationToken).ConfigureAwait(false);
+
+            return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                ? Succeeded(dispatch, doneWrite.ProtocolStatus, null)
+                : FromTransport(dispatch, doneWrite.TransportStatus, $"Station3012 write ended with status {doneWrite.TransportStatus}.", doneWrite.ProtocolStatus, doneWrite.FaultKind);
+        }
+
+        // 2. 否则按单设备单一写序回写虚拟 PLC-01 握手点位（保持向后兼容）
+        var decisionWrite = await WriteDeviceAsync(device, PlcHandshakeProfile.Response.WeightDecision, payload.Decision ?? string.Empty, context, evidence, cancellationToken).ConfigureAwait(false);
         if (decisionWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return FromTransport(dispatch, decisionWrite.TransportStatus, $"Weight writeback aborted after decision write status {decisionWrite.TransportStatus}.", decisionWrite.ProtocolStatus, decisionWrite.FaultKind);
@@ -198,6 +446,35 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         return seqWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
             ? Succeeded(dispatch, seqWrite.ProtocolStatus, null)
             : FromTransport(dispatch, seqWrite.TransportStatus, $"Weight writeback commit-marker write ended with status {seqWrite.TransportStatus}.", seqWrite.ProtocolStatus, seqWrite.FaultKind);
+    }
+
+    private async ValueTask<SideEffectDispatchResult> ClearStation3011HandshakeAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var conveyorDevice = string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase)
+            ? device
+            : new DeviceId("CONVEYOR-01");
+        await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3011.ScanDone, false, context, evidence, cancellationToken).ConfigureAwait(false);
+        var failedWrite = await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3011.ScanFailed, false, context, evidence, cancellationToken).ConfigureAwait(false);
+        return Succeeded(dispatch, failedWrite.ProtocolStatus, null);
+    }
+
+    private async ValueTask<SideEffectDispatchResult> ClearStation3012HandshakeAsync(
+        DeviceId device,
+        DeviceSideEffectDispatch dispatch,
+        DeviceIoContext context,
+        DispatchEvidence evidence,
+        CancellationToken cancellationToken)
+    {
+        var conveyorDevice = string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase)
+            ? device
+            : new DeviceId("CONVEYOR-01");
+        var doneWrite = await WriteDeviceAsync(conveyorDevice, ConveyorProfile.Station3012.ScaleDone, false, context, evidence, cancellationToken).ConfigureAwait(false);
+        return Succeeded(dispatch, doneWrite.ProtocolStatus, null);
     }
 
     private async ValueTask<SideEffectDispatchResult> WriteRoutingResultAsync(
@@ -339,9 +616,9 @@ internal sealed class DeviceIoSideEffectDispatcher(IDeviceIo deviceIo) : IDevice
         return result;
     }
 
-    private sealed record QrWritebackPayload(long ResultSeq, string? Barcode, string? RejectReason);
+    private sealed record QrWritebackPayload(long ResultSeq, string? Barcode, string? RejectReason, bool? Success = null);
 
-    private sealed record WeightWritebackPayload(long ResultSeq, string? Decision, string? Reason);
+    private sealed record WeightWritebackPayload(long ResultSeq, string? Decision, string? Reason, double? GrossWeight = null, double? NetWeight = null);
 
     private async ValueTask<SideEffectDispatchResult> WritePickTaskAsync(
         DeviceId device,

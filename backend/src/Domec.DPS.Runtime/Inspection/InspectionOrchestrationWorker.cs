@@ -133,6 +133,40 @@ internal sealed class InspectionOrchestrationWorker(
                     var qrPayload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
                     if (qrPayload is { QrReqSeq: >= 0 })
                     {
+                        var directCode = result.ResponseJson?.Trim();
+                        if (!string.IsNullOrWhiteSpace(directCode))
+                        {
+                            var camera = new DeviceId(options.Value.CameraDeviceId);
+                            var isNoRead = string.Equals(directCode, "NOREAD", StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(directCode, "ERROR", StringComparison.OrdinalIgnoreCase);
+
+                            var quality = isNoRead ? DeviceQuality.Bad : DeviceQuality.Good;
+                            var freshness = DeviceFreshness.Fresh;
+                            var now = DateTimeOffset.UtcNow;
+
+                            Observability?.RecordObservation(new PeripheralRecord(
+                                qrPayload.QrReqSeq,
+                                camera.Value,
+                                now,
+                                isNoRead ? null : directCode,
+                                null,
+                                null,
+                                null,
+                                quality.ToString(),
+                                freshness.ToString(),
+                                isNoRead ? "S1 扫码失败 (NoRead/Timeout)" : "S1 扫码直通读取成功"));
+
+                            await SubmitSignalAsync(new InspectionSignalIntent(
+                                InspectionSignalKinds.QrResult,
+                                qrPayload.QrReqSeq,
+                                Code: isNoRead ? null : directCode,
+                                Quality: quality.ToString(),
+                                Freshness: freshness.ToString(),
+                                SourceTimestamp: now,
+                                ObservedAt: now), cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+
                         _pollStartedAt[qrPayload.QrReqSeq] = DateTimeOffset.UtcNow;
                         _pendingQrReqSeq = qrPayload.QrReqSeq;
                     }
@@ -162,6 +196,11 @@ internal sealed class InspectionOrchestrationWorker(
     private async Task RecoverStartupSequencesAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var plc = new DeviceId(options.Value.PlcDeviceId);
+        if (string.Equals(plc.Value, options.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase))
+        {
+            // 真实输送线模式：不依赖虚拟 PlcHandshake 游标，工位事件由 ObserveConveyorAsync 实时驱动
+            return;
+        }
         var qrReqSeq = await deviceIo.ReadAsync(plc, PlcHandshakeProfile.Inspection.QrReqSeq, FreshReadOptions, stoppingToken).ConfigureAwait(false);
         if (qrReqSeq.Value is long qrSeq && qrSeq >= 0 && qrReqSeq.Quality is Domain.Devices.DeviceQuality.Good)
         {
@@ -214,6 +253,11 @@ internal sealed class InspectionOrchestrationWorker(
     private async Task ObservePlcAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
         var plc = new DeviceId(options.Value.PlcDeviceId);
+        if (string.Equals(plc.Value, options.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase))
+        {
+            // 真实输送线模式由 ObserveConveyorAsync 负责监听
+            return;
+        }
         var keys = new[]
         {
             PlcHandshakeProfile.Inspection.QrReqSeq.Key,
@@ -656,6 +700,11 @@ internal sealed class InspectionOrchestrationWorker(
         };
 
         long syntheticSeq = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        bool last3011ScanRequest = false;
+        bool last3012ScaleRequest = false;
+        bool last3022ScanRequest = false;
+        bool last3028PickRequest = false;
+        bool last3032PickRequest = false;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -663,42 +712,110 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
                 {
-                    if (change.Value is not bool isTriggered || !isTriggered)
-                    {
-                        continue;
-                    }
+                    var isTriggered = change.Value is bool b && b;
 
-                    var currentSeq = Interlocked.Increment(ref syntheticSeq);
                     switch (change.Point.Key)
                     {
                         case "Station3011.ScanRequest":
-                            await SubmitSignalAsync(
-                                new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
-                                stoppingToken).ConfigureAwait(false);
+                            if (isTriggered && !last3011ScanRequest)
+                            {
+                                // 上升沿：触发 3011 扫码请求
+                                last3011ScanRequest = true;
+                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
+                                    stoppingToken).ConfigureAwait(false);
+                            }
+                            else if (!isTriggered && last3011ScanRequest)
+                            {
+                                // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScanDone 与 ScanFailed 为 false
+                                last3011ScanRequest = false;
+                                try
+                                {
+                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-clear", "system:inspection");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3011-clear", ex);
+                                }
+                            }
                             break;
+
                         case "Station3012.ScaleRequest":
-                            await SubmitSignalAsync(
-                                new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
-                                stoppingToken).ConfigureAwait(false);
+                            if (isTriggered && !last3012ScaleRequest)
+                            {
+                                // 上升沿：触发 3012 称重请求
+                                last3012ScaleRequest = true;
+                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
+                                    stoppingToken).ConfigureAwait(false);
+                            }
+                            else if (!isTriggered && last3012ScaleRequest)
+                            {
+                                // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
+                                last3012ScaleRequest = false;
+                                try
+                                {
+                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-clear", "system:inspection");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-clear", ex);
+                                }
+                            }
                             break;
+
                         case "Station3022.ScanRequest":
-                            await SubmitSignalAsync(
-                                new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
-                                stoppingToken).ConfigureAwait(false);
+                            if (isTriggered && !last3022ScanRequest)
+                            {
+                                last3022ScanRequest = true;
+                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
+                                    stoppingToken).ConfigureAwait(false);
+                            }
+                            else if (!isTriggered)
+                            {
+                                last3022ScanRequest = false;
+                            }
                             break;
+
                         case "Station3028.PickRequest":
-                            var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                            var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
-                            await SubmitSignalAsync(
-                                new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper"),
-                                stoppingToken).ConfigureAwait(false);
+                            if (isTriggered && !last3028PickRequest)
+                            {
+                                last3028PickRequest = true;
+                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                                var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                                var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper"),
+                                    stoppingToken).ConfigureAwait(false);
+                            }
+                            else if (!isTriggered)
+                            {
+                                last3028PickRequest = false;
+                            }
                             break;
+
                         case "Station3032.PickRequest":
-                            var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                            var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
-                            await SubmitSignalAsync(
-                                new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower"),
-                                stoppingToken).ConfigureAwait(false);
+                            if (isTriggered && !last3032PickRequest)
+                            {
+                                last3032PickRequest = true;
+                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
+                                var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                                var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
+                                await SubmitSignalAsync(
+                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower"),
+                                    stoppingToken).ConfigureAwait(false);
+                            }
+                            else if (!isTriggered)
+                            {
+                                last3032PickRequest = false;
+                            }
                             break;
                     }
                 }

@@ -39,7 +39,23 @@ public sealed class PalletizerOrchestrationWorker(
             return;
         }
 
-        var plc = new DeviceId(options.Value.PlcDeviceId);
+        var robot1Id = new DeviceId(!string.IsNullOrWhiteSpace(options.Value.RobotDeviceId) ? options.Value.RobotDeviceId : options.Value.PlcDeviceId);
+        var robot2Id = new DeviceId(!string.IsNullOrWhiteSpace(options.Value.Robot2DeviceId) ? options.Value.Robot2DeviceId : robot1Id.Value);
+
+        if (robot1Id == robot2Id)
+        {
+            await ObserveCombinedAsync(deviceIo, robot1Id, stoppingToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var taskA = ObserveAreaAAsync(deviceIo, robot1Id, stoppingToken);
+            var taskB = ObserveAreaBAsync(deviceIo, robot2Id, stoppingToken);
+            await Task.WhenAll(taskA, taskB).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ObserveCombinedAsync(IDeviceIo deviceIo, DeviceId plc, CancellationToken stoppingToken)
+    {
         var keys = new[]
         {
             PalletizerRobotProfile.TaskA.ReplyRequest.Key,
@@ -72,6 +88,88 @@ public sealed class PalletizerOrchestrationWorker(
                             break;
                         case "Task.A.ErrorCode" when ToInt(change.Value) is { } errA and > 0:
                             await HandleErrorCodeAlertAsync("Robot1", errA, stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Task.B.ErrorCode" when ToInt(change.Value) is { } errB and > 0:
+                            await HandleErrorCodeAlertAsync("Robot2", errB, stoppingToken).ConfigureAwait(false);
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.PalletizerObserveError(logger, ex);
+                await Task.Delay(3000, stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ObserveAreaAAsync(IDeviceIo deviceIo, DeviceId robot1, CancellationToken stoppingToken)
+    {
+        var keys = new[]
+        {
+            PalletizerRobotProfile.TaskA.ReplyRequest.Key,
+            PalletizerRobotProfile.TaskA.TaskStatus.Key,
+            PalletizerRobotProfile.TaskA.ErrorCode.Key,
+        };
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var change in deviceIo.ObserveAsync(robot1, keys, stoppingToken).ConfigureAwait(false))
+                {
+                    switch (change.Point.Key)
+                    {
+                        case "Task.A.ReplyRequest" when IsTrue(change.Value):
+                            await HandleReplyRequestAsync(deviceIo, robot1, "Upper", "Robot1", stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Task.A.TaskStatus" when ToInt(change.Value) is { } status and > 0:
+                            await HandleTaskStatusAsync(deviceIo, robot1, "Upper", "Robot1", status, stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Task.A.ErrorCode" when ToInt(change.Value) is { } errA and > 0:
+                            await HandleErrorCodeAlertAsync("Robot1", errA, stoppingToken).ConfigureAwait(false);
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.PalletizerObserveError(logger, ex);
+                await Task.Delay(3000, stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ObserveAreaBAsync(IDeviceIo deviceIo, DeviceId robot2, CancellationToken stoppingToken)
+    {
+        var keys = new[]
+        {
+            PalletizerRobotProfile.TaskB.ReplyRequest.Key,
+            PalletizerRobotProfile.TaskB.TaskStatus.Key,
+            PalletizerRobotProfile.TaskB.ErrorCode.Key,
+        };
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var change in deviceIo.ObserveAsync(robot2, keys, stoppingToken).ConfigureAwait(false))
+                {
+                    switch (change.Point.Key)
+                    {
+                        case "Task.B.ReplyRequest" when IsTrue(change.Value):
+                            await HandleReplyRequestAsync(deviceIo, robot2, "Lower", "Robot2", stoppingToken).ConfigureAwait(false);
+                            break;
+                        case "Task.B.TaskStatus" when ToInt(change.Value) is { } statusB and > 0:
+                            await HandleTaskStatusAsync(deviceIo, robot2, "Lower", "Robot2", statusB, stoppingToken).ConfigureAwait(false);
                             break;
                         case "Task.B.ErrorCode" when ToInt(change.Value) is { } errB and > 0:
                             await HandleErrorCodeAlertAsync("Robot2", errB, stoppingToken).ConfigureAwait(false);

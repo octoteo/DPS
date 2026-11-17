@@ -212,6 +212,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var rawCode = intent.Code?.Trim();
             var readValid = !string.IsNullOrWhiteSpace(rawCode) &&
                 rawCode.Length <= 4096 &&
+                !string.Equals(rawCode, "NoRead", StringComparison.OrdinalIgnoreCase) &&
                 quality == DeviceQuality.Good &&
                 freshness == DeviceFreshness.Fresh;
             if (!readValid)
@@ -298,7 +299,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             }
 
             return CommandExecutionResult.RequiresDispatch(
-                WriteQrResultPlan(command, resultSeq, flow.Id, null));
+                WriteQrResultPlan(command, resultSeq, flow.Id, null, isSuccess: true));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -522,8 +523,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var resultSeq = await inspectionRepository.CommitWeightResultAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (judgment is WeightJudgmentOutcome.Judged judged)
         {
+            var grossVal = intent.WeightKg.HasValue ? (double)intent.WeightKg.Value : (double?)null;
+            var netVal = flow.NetWeightKg.HasValue ? (double)flow.NetWeightKg.Value : grossVal;
             return CommandExecutionResult.RequiresDispatch(
-                WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason));
+                WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason, grossVal, netVal));
         }
         // NotJudgable：fail-closed，不向 PLC 输出业务判定；流程已 Blocked，等待恢复处置。
         return CommandExecutionResult.Completed();
@@ -1419,7 +1422,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteQrResultPlan(command, rejection.ResultSeq, null, code));
+            WriteQrResultPlan(command, rejection.ResultSeq, "NoRead", code, isSuccess: false));
     }
 
     private async ValueTask<CommandExecutionResult> RejectScaleRequestAsync(
@@ -1438,14 +1441,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteWeightResultPlan(command, rejection.ResultSeq, WeightVerdict.Ng, detail));
+            WriteWeightResultPlan(command, rejection.ResultSeq, WeightVerdict.Ng, detail, 0.0, 0.0));
     }
 
     private ProductionSideEffectPlan WriteQrResultPlan(
         ProductionCommand command,
         long resultSeq,
         string? barcode,
-        string? rejectReason) => Plan(
+        string? rejectReason,
+        bool isSuccess = true) => Plan(
         command,
         "Inspection.QrWriteback",
         PlcDeviceId,
@@ -1455,13 +1459,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             resultSeq,
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
+            success = isSuccess,
         }, JsonOptions));
 
     private ProductionSideEffectPlan WriteWeightResultPlan(
         ProductionCommand command,
         long resultSeq,
         WeightVerdict decision,
-        string reason) => Plan(
+        string reason,
+        double? grossWeight = null,
+        double? netWeight = null) => Plan(
         command,
         "Inspection.WeightWriteback",
         PlcDeviceId,
@@ -1471,6 +1478,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             resultSeq,
             decision = decision.ToString(),
             reason,
+            grossWeight,
+            netWeight,
         }, JsonOptions));
 
     private ProductionSideEffectPlan Plan(
