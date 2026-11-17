@@ -1314,7 +1314,8 @@ internal static class DeviceEndpoints
     /// 
     /// 2. 为什么采用 TCP 2001 指令通道触发 + Modbus 502 数据通道回读？
     ///    - 零侵入现场硬件：无需停机使用海康客户端重新烧录相机的触发源与控制区点位映射；
-    ///    - 官方协议握手：向 2001 端口独占下发海康官方标准工业指令 &lt;Exec,TriSoft&gt;，相机物理补光灯立即闪烁曝光，并在 300ms 内可靠回传 &lt;Exec,TriSoft,OK&gt;（严禁使用裸字符 start 触发，杜绝指令粘包与乱码）；
+    ///    - 官方协议优先：向 2001 端口下发海康官方标准工业指令 &lt;Exec,TriSoft&gt;，相机物理补光灯立即闪烁曝光，并在 300ms 内回传 &lt;Exec,TriSoft,OK&gt;；
+    ///    - 降级兼容保护：若 300ms 内未收到标准回显（例如现场操作员在 IDMVS 客户端中将软触发字符自定义配置为简单字符串），则独立降级尝试下发裸字符 "start" 进行二次兼容探测；
     /// 
     /// 3. 为什么必须先写 FC 06 长度清零水印？
     ///    - 相机物理曝光与算法解算耗时约 410~440ms，若不建立清零水印，在曝光完成前读取保持寄存器，旧条码会因未被覆盖而发生致命脏读；
@@ -1354,7 +1355,7 @@ internal static class DeviceEndpoints
             // 完整读取并消费 FC 06 响应以维持 Modbus TCP 会话报文对齐
             var clearResp = await ReadModbusResponseAsync(modbusStream, cts.Token).ConfigureAwait(false);
 
-            // 步骤 2：建立独立 TCP 2001 连接，独占下发海康官方标准软件触发指令 <Exec,TriSoft>（严禁粘包），并校验确认回包 <Exec,TriSoft,OK>
+            // 步骤 2：建立独立 TCP 2001 连接，独占下发海康官方标准软件触发指令 <Exec,TriSoft>（严禁粘包），并校验确认回包 <Exec,TriSoft,OK>；若未确认收到则降级尝试裸 start
             try
             {
                 using var triggerClient = new System.Net.Sockets.TcpClient { NoDelay = true };
@@ -1365,19 +1366,36 @@ internal static class DeviceEndpoints
                 await triggerStream.WriteAsync(softTriCmd, cts.Token).ConfigureAwait(false);
                 await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
 
+                bool triggerConfirmed = false;
                 byte[] replyBuf = new byte[256];
-                using (var readTimeoutCts = new CancellationTokenSource(400))
+                using (var readTimeoutCts = new CancellationTokenSource(300))
                 using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, readTimeoutCts.Token))
                 {
                     try
                     {
                         int readBytes = await triggerStream.ReadAsync(replyBuf, linkedCts.Token).ConfigureAwait(false);
-                        // 确认收到官方标准触发成功响应回包 <Exec,TriSoft,OK>
+                        if (readBytes > 0)
+                        {
+                            string reply = System.Text.Encoding.ASCII.GetString(replyBuf, 0, readBytes);
+                            if (reply.Contains("<Exec,TriSoft,OK>", StringComparison.OrdinalIgnoreCase))
+                            {
+                                triggerConfirmed = true;
+                            }
+                        }
                     }
                     catch (OperationCanceledException) when (readTimeoutCts.IsCancellationRequested && !cts.IsCancellationRequested)
                     {
-                        // 400ms 超时未收到标准触发确认响应
+                        // 300ms 内未收到标准触发确认响应
                     }
+                }
+
+                // 若未收到官方标准回显，降级尝试下发常见的自定义软触发字符 "start"，兼容现场非标配置
+                if (!triggerConfirmed)
+                {
+                    byte[] startCmd = System.Text.Encoding.ASCII.GetBytes("start");
+                    await triggerStream.WriteAsync(startCmd, cts.Token).ConfigureAwait(false);
+                    await triggerStream.FlushAsync(cts.Token).ConfigureAwait(false);
+                    await Task.Delay(30, cts.Token).ConfigureAwait(false);
                 }
             }
             catch
