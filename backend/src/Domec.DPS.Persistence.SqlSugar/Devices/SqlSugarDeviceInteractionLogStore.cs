@@ -137,22 +137,38 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
         var count = await database.Queryable<DeviceInteractionLogEntity>().CountAsync(cancellationToken).ConfigureAwait(false);
         if (count <= maxRows) return 0;
 
+        int totalDeleted = 0;
         int excess = count - maxRows;
-        int toDelete = Math.Min(excess + batchDeleteCount, 10000); // 一次最多分批清理 10000 条
+        int chunkSize = Math.Min(batchDeleteCount, 2000); // 每次提交限制在 2000 条以内，释放 SQLite 写排他锁窗口
 
-        var oldestIds = await database.Queryable<DeviceInteractionLogEntity>()
-            .OrderBy(item => item.LogId, OrderByType.Asc)
-            .Take(toDelete)
-            .Select(item => item.LogId)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        while (excess > 0 && !cancellationToken.IsCancellationRequested)
+        {
+            int currentBatch = Math.Min(excess, chunkSize);
+            var oldestIds = await database.Queryable<DeviceInteractionLogEntity>()
+                .OrderBy(item => item.LogId, OrderByType.Asc)
+                .Take(currentBatch)
+                .Select(item => item.LogId)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
 
-        if (oldestIds.Count == 0) return 0;
+            if (oldestIds.Count == 0) break;
 
-        return await database.Deleteable<DeviceInteractionLogEntity>()
-            .In(oldestIds)
-            .ExecuteCommandAsync(cancellationToken)
-            .ConfigureAwait(false);
+            var deleted = await database.Deleteable<DeviceInteractionLogEntity>()
+                .In(oldestIds)
+                .ExecuteCommandAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            totalDeleted += deleted;
+            excess -= deleted;
+
+            // 若仍有待清理记录，短暂让出时间片，保障生产核心线程写入零排队
+            if (excess > 0)
+            {
+                await Task.Yield();
+            }
+        }
+
+        return totalDeleted;
     }
 
     public async ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
@@ -160,19 +176,30 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
         cancellationToken.ThrowIfCancellationRequested();
         var todayStartStr = todayStartUtc.ToString("O", CultureInfo.InvariantCulture);
 
-        var todayLogs = await database.Queryable<DeviceInteractionLogEntity>()
-            .Where(item => string.Compare(item.OccurredAtUtc, todayStartStr, StringComparison.Ordinal) >= 0)
-            .Select(item => new { item.InteractionType, item.DurationMs, item.Status })
-            .ToListAsync(cancellationToken)
+        var baseQuery = database.Queryable<DeviceInteractionLogEntity>()
+            .Where(item => string.Compare(item.OccurredAtUtc, todayStartStr, StringComparison.Ordinal) >= 0);
+
+        var totalCount = await baseQuery.CountAsync(cancellationToken).ConfigureAwait(false);
+        if (totalCount == 0)
+        {
+            return new DeviceLogStatistics(0, 0, 0, 0);
+        }
+
+        // 聚合下推：直接在 SQLite/数据库端计算平均值与计数，不将实体对象拉入应用层，避免大并发与高日志量下的 GC 抖动
+        var avgScan = (int)await baseQuery
+            .Where(item => item.InteractionType == nameof(DeviceInteractionType.TriggerRead) && item.DurationMs > 0)
+            .AvgAsync(item => item.DurationMs)
             .ConfigureAwait(false);
 
-        int totalCount = todayLogs.Count;
-        var scanLogs = todayLogs.Where(l => l.InteractionType == nameof(DeviceInteractionType.TriggerRead) && l.DurationMs > 0).ToList();
-        var scaleLogs = todayLogs.Where(l => l.InteractionType == nameof(DeviceInteractionType.ScaleAcquire) && l.DurationMs > 0).ToList();
-        int rescueCount = todayLogs.Count(l => l.InteractionType == nameof(DeviceInteractionType.WatchdogRescue) || l.Status == nameof(InteractionStatus.Rescued));
+        var avgScale = (int)await baseQuery
+            .Where(item => item.InteractionType == nameof(DeviceInteractionType.ScaleAcquire) && item.DurationMs > 0)
+            .AvgAsync(item => item.DurationMs)
+            .ConfigureAwait(false);
 
-        int avgScan = scanLogs.Count > 0 ? (int)scanLogs.Average(l => l.DurationMs) : 0;
-        int avgScale = scaleLogs.Count > 0 ? (int)scaleLogs.Average(l => l.DurationMs) : 0;
+        var rescueCount = await baseQuery
+            .Where(item => item.InteractionType == nameof(DeviceInteractionType.WatchdogRescue) || item.Status == nameof(InteractionStatus.Rescued))
+            .CountAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         return new DeviceLogStatistics(totalCount, avgScan, avgScale, rescueCount);
     }
