@@ -31,7 +31,7 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
             DurationMs = e.DurationMs,
             PayloadSummary = e.PayloadSummary,
             Detail = e.Detail,
-            OccurredAtUtc = e.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture),
+            OccurredAtUtc = e.OccurredAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
         }).ToList();
 
         await database.Insertable(entities).ExecuteCommandAsync(cancellationToken).ConfigureAwait(false);
@@ -80,13 +80,13 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
 
         if (fromUtc.HasValue)
         {
-            var fromStr = fromUtc.Value.ToString("O", CultureInfo.InvariantCulture);
+            var fromStr = fromUtc.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
             query = query.Where(item => string.Compare(item.OccurredAtUtc, fromStr, StringComparison.Ordinal) >= 0);
         }
 
         if (toUtc.HasValue)
         {
-            var toStr = toUtc.Value.ToString("O", CultureInfo.InvariantCulture);
+            var toStr = toUtc.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
             query = query.Where(item => string.Compare(item.OccurredAtUtc, toStr, StringComparison.Ordinal) <= 0);
         }
 
@@ -174,7 +174,7 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
     public async ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var todayStartStr = todayStartUtc.ToString("O", CultureInfo.InvariantCulture);
+        var todayStartStr = todayStartUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
         var baseQuery = database.Queryable<DeviceInteractionLogEntity>()
             .Where(item => string.Compare(item.OccurredAtUtc, todayStartStr, StringComparison.Ordinal) >= 0);

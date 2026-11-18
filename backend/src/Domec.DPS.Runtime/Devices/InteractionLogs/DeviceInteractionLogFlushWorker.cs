@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Domec.DPS.Application.Devices;
@@ -109,22 +111,64 @@ public sealed class DeviceInteractionLogFlushWorker : BackgroundService
     private async ValueTask FlushBatchAsync(List<DeviceInteractionEntry> batch, CancellationToken cancellationToken)
     {
         if (batch.Count == 0) return;
+
+        const int maxRetries = 3;
+        var delay = TimeSpan.FromMilliseconds(50);
+        bool persisted = false;
+
+        for (int attempt = 1; attempt <= maxRetries; attempt++)
+        {
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var store = scope.ServiceProvider.GetService<IDeviceInteractionLogStore>();
+                if (store is not null)
+                {
+                    await store.AppendBatchAsync(batch, cancellationToken).ConfigureAwait(false);
+                    persisted = true;
+                    break;
+                }
+            }
+            catch (Exception ex) when (attempt < maxRetries && !cancellationToken.IsCancellationRequested)
+            {
+                RuntimeLog.DeviceInteractionFlushError(_log, ex);
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                delay *= 2; // 指数退避：50ms -> 100ms -> 200ms
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.DeviceInteractionFlushError(_log, ex);
+                break;
+            }
+        }
+
+        if (!persisted)
+        {
+            // 数据库重试耗尽，紧急转储本地 NDJSON 磁盘文件，绝不丢失数据
+            await SpilloverToLocalDiskAsync(batch).ConfigureAwait(false);
+        }
+
+        batch.Clear();
+    }
+
+    private async Task SpilloverToLocalDiskAsync(List<DeviceInteractionEntry> entries)
+    {
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            var store = scope.ServiceProvider.GetService<IDeviceInteractionLogStore>();
-            if (store is not null)
+            var dir = Path.Combine(AppContext.BaseDirectory, "data", "spillover");
+            Directory.CreateDirectory(dir);
+            var filePath = Path.Combine(dir, $"telemetry-{DateTime.UtcNow:yyyyMMdd}.ndjson");
+            var lines = new List<string>(entries.Count);
+            foreach (var item in entries)
             {
-                await store.AppendBatchAsync(batch, cancellationToken).ConfigureAwait(false);
+                lines.Add(JsonSerializer.Serialize(item));
             }
+            await File.AppendAllLinesAsync(filePath, lines).ConfigureAwait(false);
+            RuntimeLog.DeviceInteractionSpilloverSaved(_log, entries.Count, filePath);
         }
         catch (Exception ex)
         {
-            RuntimeLog.DeviceInteractionFlushError(_log, ex);
-        }
-        finally
-        {
-            batch.Clear();
+            RuntimeLog.DeviceInteractionSpilloverError(_log, ex);
         }
     }
 }

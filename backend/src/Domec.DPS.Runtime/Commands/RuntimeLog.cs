@@ -172,5 +172,11 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1043, LogLevel.Information, "设备交互日志防膨胀清理完成: TTL淘汰={deletedTtl}行(保留{retentionDays}天), 容量熔断淘汰={deletedCap}行(硬上限{maxRows}行)")]
     public static partial void DeviceInteractionRetentionSummary(ILogger logger, int deletedTtl, int deletedCap, int retentionDays, int maxRows);
+
+    [LoggerMessage(1044, LogLevel.Warning, "设备交互日志数据库批量落库重试耗尽，已紧急转储 {count} 条日志至本地磁盘: {filePath}")]
+    public static partial void DeviceInteractionSpilloverSaved(ILogger logger, int count, string filePath);
+
+    [LoggerMessage(1045, LogLevel.Error, "设备交互日志紧急本地转储失败")]
+    public static partial void DeviceInteractionSpilloverError(ILogger logger, Exception exception);
 }
 

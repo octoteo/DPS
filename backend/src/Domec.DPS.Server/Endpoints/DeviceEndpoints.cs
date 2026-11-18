@@ -1615,28 +1615,31 @@ internal static class DeviceEndpoints
         [FromServices] IDeviceInteractionLogger? interactionLogger = null,
         CancellationToken cancellationToken = default)
     {
+        // 关键时区对齐：将本地自然日零点转换为绝对 UTC 时间点，
+        // 确保与数据库中以 +00:00 保存的 ISO-8601 字符串字典序及时间戳比对在夜班（00:00-08:00）时 100% 精确一致。
         var localTodayZero = DateTime.Today;
-        var todayStart = new DateTimeOffset(localTodayZero);
+        var todayStartUtc = new DateTimeOffset(localTodayZero, TimeZoneInfo.Local.GetUtcOffset(localTodayZero)).ToUniversalTime();
 
         DeviceLogStatistics stats = new(0, 0, 0, 0);
         if (logStore is not null)
         {
-            stats = await logStore.GetStatisticsAsync(todayStart, cancellationToken).ConfigureAwait(false);
+            stats = await logStore.GetStatisticsAsync(todayStartUtc, cancellationToken).ConfigureAwait(false);
         }
 
         // 若数据库中今日记录尚处于 Flush 间隙或条数为 0，且内存热区有实时事件，则从内存热区计算真实指标
         if (stats.TodayTotal == 0 && interactionLogger is not null)
         {
             var inMemory = interactionLogger.GetRecentInMemory(200);
-            if (inMemory.Count > 0)
+            var todayInMemory = inMemory.Where(l => l.OccurredAtUtc >= todayStartUtc).ToList();
+            if (todayInMemory.Count > 0)
             {
-                var scanLogs = inMemory.Where(l => l.InteractionType == DeviceInteractionType.TriggerRead && l.DurationMs > 0).ToList();
-                var scaleLogs = inMemory.Where(l => l.InteractionType == DeviceInteractionType.ScaleAcquire && l.DurationMs > 0).ToList();
-                var rescueCount = inMemory.Count(l => l.InteractionType == DeviceInteractionType.WatchdogRescue || l.Status == InteractionStatus.Rescued);
+                var scanLogs = todayInMemory.Where(l => l.InteractionType == DeviceInteractionType.TriggerRead && l.DurationMs > 0).ToList();
+                var scaleLogs = todayInMemory.Where(l => l.InteractionType == DeviceInteractionType.ScaleAcquire && l.DurationMs > 0).ToList();
+                var rescueCount = todayInMemory.Count(l => l.InteractionType == DeviceInteractionType.WatchdogRescue || l.Status == InteractionStatus.Rescued);
                 int avgScan = scanLogs.Count > 0 ? (int)scanLogs.Average(l => l.DurationMs) : 0;
                 int avgScale = scaleLogs.Count > 0 ? (int)scaleLogs.Average(l => l.DurationMs) : 0;
 
-                stats = new DeviceLogStatistics(inMemory.Count, avgScan, avgScale, rescueCount);
+                stats = new DeviceLogStatistics(todayInMemory.Count, avgScan, avgScale, rescueCount);
             }
         }
 

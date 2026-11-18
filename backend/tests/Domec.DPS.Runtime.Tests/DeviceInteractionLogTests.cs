@@ -79,6 +79,67 @@ public sealed class DeviceInteractionLogTests
         Assert.Contains(mockStore.AppendedEntries, e => e.CorrelationId == "FLUSH-01" && e.InteractionType == DeviceInteractionType.ScaleAcquire);
     }
 
+    [Fact]
+    public async Task DeviceInteractionLogFlushWorker_ShouldRetryAndSpilloverOnPersistentFailure()
+    {
+        // Arrange
+        var logger = new DeviceInteractionLogger();
+        var failingStore = new FailingDeviceInteractionLogStore();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceInteractionLogStore>(failingStore);
+        var provider = services.BuildServiceProvider();
+
+        using var worker = new DeviceInteractionLogFlushWorker(logger, provider, NullLogger<DeviceInteractionLogFlushWorker>.Instance);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+
+        var spilloverDir = System.IO.Path.Combine(AppContext.BaseDirectory, "data", "spillover");
+        var expectedFile = System.IO.Path.Combine(spilloverDir, $"telemetry-{DateTime.UtcNow:yyyyMMdd}.ndjson");
+        if (System.IO.File.Exists(expectedFile))
+        {
+            try { System.IO.File.Delete(expectedFile); } catch { }
+        }
+
+        // Act
+        logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", "SPILLOVER-TEST-01");
+
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(1200, cts.Token); // 等待重试退避 50+100+200ms 并写入 NDJSON
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert: 验证重试了 3 次，且本地 NDJSON 文件生成，内容包含 SPILLOVER-TEST-01
+        Assert.True(failingStore.AttemptCount >= 3, $"Expected at least 3 attempts, got {failingStore.AttemptCount}");
+        Assert.True(System.IO.File.Exists(expectedFile), $"Expected spillover file to exist at {expectedFile}");
+        var content = await System.IO.File.ReadAllTextAsync(expectedFile);
+        Assert.Contains("SPILLOVER-TEST-01", content);
+
+        // Cleanup
+        try { System.IO.File.Delete(expectedFile); } catch { }
+    }
+
+    private sealed class FailingDeviceInteractionLogStore : IDeviceInteractionLogStore
+    {
+        public int AttemptCount { get; private set; }
+
+        public ValueTask AppendBatchAsync(IReadOnlyList<DeviceInteractionEntry> entries, CancellationToken cancellationToken)
+        {
+            AttemptCount++;
+            throw new InvalidOperationException("Simulated SQLite database lock failure (SQLITE_BUSY)");
+        }
+
+        public ValueTask<(IReadOnlyList<DeviceInteractionEntry> Items, int TotalCount)> QueryLogsAsync(
+            string? deviceId, string? stationId, string? correlationId, string? status,
+            DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int page, int pageSize, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public ValueTask<IReadOnlyList<DeviceInteractionEntry>> GetTimelineByCorrelationIdAsync(string correlationId, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> EnforceMaxRowCountAsync(int maxRows, int batchDeleteCount, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+    }
+
     private sealed class FakeDeviceInteractionLogStore : IDeviceInteractionLogStore
     {
         public List<DeviceInteractionEntry> AppendedEntries { get; } = [];

@@ -273,10 +273,10 @@ function formatStatusLabel(status: string): string {
 }
 
 function formatDirectionLabel(dir: string, device: string): string {
-  if (dir === 'Inbound') return 'PLC → 上位机'
-  if (dir === 'Outbound') return '上位机 → PLC'
   if (device === 'CAM-01') return '上位机 → 相机'
   if (device === 'SCALE-01') return '上位机 → 称重机'
+  if (dir === 'Inbound') return 'PLC → 上位机'
+  if (dir === 'Outbound') return '上位机 → PLC'
   return dir
 }
 

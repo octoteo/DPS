@@ -876,6 +876,8 @@ internal sealed class InspectionOrchestrationWorker(
 
         DateTimeOffset? scanDoneTrueSince = null;
         DateTimeOffset? scaleDoneTrueSince = null;
+        DateTimeOffset? scanDoneCooldownUntil = null;
+        DateTimeOffset? scaleDoneCooldownUntil = null;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -894,19 +896,34 @@ internal sealed class InspectionOrchestrationWorker(
                 if (!isReq3011 && isDone3011)
                 {
                     scanDoneTrueSince ??= DateTimeOffset.UtcNow;
-                    if (DateTimeOffset.UtcNow - scanDoneTrueSince.Value > timeout)
+                    var now = DateTimeOffset.UtcNow;
+                    if (now - scanDoneTrueSince.Value > timeout && (scanDoneCooldownUntil is null || now >= scanDoneCooldownUntil.Value))
                     {
-                        RuntimeLog.WatchdogScanDoneCleared(logger, timeout.TotalMilliseconds);
-                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3011", detail: "3011 工位残留完成标志超过阈值，看门狗强制清零自愈");
-                        var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3011-clear", "system:inspection");
-                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
-                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
-                        scanDoneTrueSince = null;
+                        try
+                        {
+                            RuntimeLog.WatchdogScanDoneCleared(logger, timeout.TotalMilliseconds);
+                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3011", detail: "3011 工位残留完成标志超过阈值，看门狗强制清零自愈");
+                            var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3011-clear", "system:inspection");
+                            await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                            await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                        {
+                            RuntimeLog.WatchdogCheckDebug(logger, ex);
+                            // 发生通信异常时施加 5 秒自愈冷却，避免 500ms 极短周期内疯狂重试与刷库
+                            scanDoneCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(5);
+                        }
+                        finally
+                        {
+                            // 无论写入成功与否，清空本次超期计时基准，杜绝遗留时间戳引发死循环
+                            scanDoneTrueSince = null;
+                        }
                     }
                 }
                 else
                 {
                     scanDoneTrueSince = null;
+                    scanDoneCooldownUntil = null;
                 }
 
                 // 2. 巡检 3012 称重工位完成信号残留
@@ -919,18 +936,33 @@ internal sealed class InspectionOrchestrationWorker(
                 if (!isReq3012 && isDone3012)
                 {
                     scaleDoneTrueSince ??= DateTimeOffset.UtcNow;
-                    if (DateTimeOffset.UtcNow - scaleDoneTrueSince.Value > timeout)
+                    var now = DateTimeOffset.UtcNow;
+                    if (now - scaleDoneTrueSince.Value > timeout && (scaleDoneCooldownUntil is null || now >= scaleDoneCooldownUntil.Value))
                     {
-                        RuntimeLog.WatchdogScaleDoneCleared(logger, timeout.TotalMilliseconds);
-                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3012", detail: "3012 工位残留称重完成标志超过阈值，看门狗强制清零自愈");
-                        var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3012-clear", "system:inspection");
-                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
-                        scaleDoneTrueSince = null;
+                        try
+                        {
+                            RuntimeLog.WatchdogScaleDoneCleared(logger, timeout.TotalMilliseconds);
+                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3012", detail: "3012 工位残留称重完成标志超过阈值，看门狗强制清零自愈");
+                            var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3012-clear", "system:inspection");
+                            await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                        {
+                            RuntimeLog.WatchdogCheckDebug(logger, ex);
+                            // 发生通信异常时施加 5 秒自愈冷却，避免 500ms 极短周期内疯狂重试与刷库
+                            scaleDoneCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(5);
+                        }
+                        finally
+                        {
+                            // 无论写入成功与否，清空本次超期计时基准，杜绝遗留时间戳引发死循环
+                            scaleDoneTrueSince = null;
+                        }
                     }
                 }
                 else
                 {
                     scaleDoneTrueSince = null;
+                    scaleDoneCooldownUntil = null;
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
