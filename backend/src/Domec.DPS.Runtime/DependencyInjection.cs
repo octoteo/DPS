@@ -7,6 +7,8 @@ using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.Camera;
+using Domec.DPS.Runtime.Devices.StationHandlers;
 using Domec.DPS.Runtime.Inspection;
 using Domec.DPS.Runtime.Production;
 using Domec.DPS.Runtime.Projection;
@@ -62,12 +64,28 @@ public static class DependencyInjection
         // 内存回退实现先注册；AddDpsPersistence 后注册真实 SqlSugar 实现覆盖。
         services.TryAddSingleton<IAlarmStore, InMemoryAlarmStore>();
         services.AddSingleton<ICommandExecutorCatalog, CommandExecutorCatalog>();
+        services.AddOptions<InspectionHardwareOptions>()
+            .BindConfiguration(InspectionHardwareOptions.SectionName);
+
+        // 注册受管相机长连接保活会话与专属驱动
+        services.AddSingleton<IHikvisionCameraSession, HikvisionCameraSession>();
+        services.AddSingleton<ICameraDriver, HikvisionModbusCameraDriver>();
+
+        // 注册工位复合操作策略处理器 (开闭原则 OCP)
+        services.AddSingleton<IStationOperationHandler, Station3011WriteScanResultHandler>();
+        services.AddSingleton<IStationOperationHandler, Station3012WriteScaleResultHandler>();
+        services.AddSingleton<IStationOperationHandler, Station3011ClearHandshakeHandler>();
+        services.AddSingleton<IStationOperationHandler, Station3012ClearHandshakeHandler>();
+
         services.TryAddSingleton<IProductionSideEffectStore, UnavailableProductionSideEffectStore>();
         // 真实派发器仅在宿主注册了统一设备 I/O 时启用，否则回退占位实现（不尝试任何 I/O）；
         // TryAdd 保证调用方预注册的派发器（如测试替身）不被覆盖。
         services.TryAddSingleton<IDeviceSideEffectDispatcher>(provider =>
             provider.GetService<IDeviceIo>() is { } deviceIo
-                ? new DeviceIoSideEffectDispatcher(deviceIo)
+                ? new DeviceIoSideEffectDispatcher(
+                    deviceIo,
+                    provider.GetService<ICameraDriver>(),
+                    provider.GetServices<IStationOperationHandler>())
                 : new UnavailableDeviceSideEffectDispatcher());
         services.TryAddSingleton<IDeviceWriteChannel>(provider =>
             new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));

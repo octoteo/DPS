@@ -23,6 +23,7 @@ internal sealed class InspectionOrchestrationWorker(
     IServiceProvider provider,
     IProductionCoordinator coordinator,
     IOptions<InspectionRuntimeOptions> options,
+    IOptions<InspectionHardwareOptions>? hardwareOptions,
     ILogger<InspectionOrchestrationWorker> logger) : BackgroundService, ISideEffectResultObserver
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -76,9 +77,10 @@ internal sealed class InspectionOrchestrationWorker(
         var conveyorTask = ObserveConveyorAsync(deviceIo, stoppingToken);
         var qrPollTask = PollQrCameraAsync(deviceIo, stoppingToken);
         var routingPollTask = PollRoutingCameraAsync(deviceIo, stoppingToken);
+        var watchdogTask = WatchdogAuditAsync(deviceIo, stoppingToken);
         try
         {
-            await Task.WhenAll(plcTask, conveyorTask, qrPollTask, routingPollTask).ConfigureAwait(false);
+            await Task.WhenAll(plcTask, conveyorTask, qrPollTask, routingPollTask, watchdogTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -721,6 +723,22 @@ internal sealed class InspectionOrchestrationWorker(
                             {
                                 // 上升沿：触发 3011 扫码请求
                                 last3011ScanRequest = true;
+
+                                // 前置防重清理：若前次发生网络丢沿导致 ScanDone 仍为 true，先防御性拉低
+                                try
+                                {
+                                    var preDone = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3011.ScanDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                                    if (preDone.Value is bool pdb && pdb)
+                                    {
+                                        var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-pre-clear", "system:inspection");
+                                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
+                                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, preCtx, stoppingToken).ConfigureAwait(false);
+                                    }
+                                }
+                                catch
+                                {
+                                }
+
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
@@ -828,6 +846,91 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 RuntimeLog.InspectionOrchestrationRetry(logger, "conveyor-observe", ex);
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 四步握手看门狗自愈卫兵：
+    /// 解决工业现场因网络抖动或 OPC UA 断线重连导致下降沿事件丢失的边缘死锁风险。
+    /// 当检测到 PLC 请求已为 false，而上位机完成标志仍残留为 true 超过超时阈值时，自动兜底清零。
+    /// </summary>
+    private async Task WatchdogAuditAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
+    {
+        var watchdogOpts = hardwareOptions?.Value.Handshake ?? new HandshakeWatchdogOptions();
+        if (!watchdogOpts.Enabled)
+        {
+            return;
+        }
+
+        var conveyor = new DeviceId(options.Value.ConveyorDeviceId);
+        var timeout = TimeSpan.FromMilliseconds(watchdogOpts.AutoClearTimeoutMs);
+        var interval = TimeSpan.FromMilliseconds(watchdogOpts.CheckIntervalMs);
+
+        DateTimeOffset? scanDoneTrueSince = null;
+        DateTimeOffset? scaleDoneTrueSince = null;
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(interval, stoppingToken).ConfigureAwait(false);
+
+                // 1. 巡检 3011 扫码工位完成信号残留
+                var req3011 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3011.ScanRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var done3011 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3011.ScanDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var failed3011 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+
+                bool isReq3011 = req3011.Value is bool rb && rb;
+                bool isDone3011 = (done3011.Value is bool db && db) || (failed3011.Value is bool fb && fb);
+
+                if (!isReq3011 && isDone3011)
+                {
+                    scanDoneTrueSince ??= DateTimeOffset.UtcNow;
+                    if (DateTimeOffset.UtcNow - scanDoneTrueSince.Value > timeout)
+                    {
+                        RuntimeLog.WatchdogScanDoneCleared(logger, timeout.TotalMilliseconds);
+                        var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3011-clear", "system:inspection");
+                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                        scanDoneTrueSince = null;
+                    }
+                }
+                else
+                {
+                    scanDoneTrueSince = null;
+                }
+
+                // 2. 巡检 3012 称重工位完成信号残留
+                var req3012 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3012.ScaleRequest, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var done3012 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+
+                bool isReq3012 = req3012.Value is bool r12 && r12;
+                bool isDone3012 = done3012.Value is bool d12 && d12;
+
+                if (!isReq3012 && isDone3012)
+                {
+                    scaleDoneTrueSince ??= DateTimeOffset.UtcNow;
+                    if (DateTimeOffset.UtcNow - scaleDoneTrueSince.Value > timeout)
+                    {
+                        RuntimeLog.WatchdogScaleDoneCleared(logger, timeout.TotalMilliseconds);
+                        var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3012-clear", "system:inspection");
+                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                        scaleDoneTrueSince = null;
+                    }
+                }
+                else
+                {
+                    scaleDoneTrueSince = null;
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.WatchdogCheckDebug(logger, ex);
             }
         }
     }

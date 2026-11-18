@@ -130,5 +130,38 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1029, LogLevel.Debug, "Reset Request signal to false for {zone}")]
     public static partial void PalletizerRequestReset(ILogger logger, string zone);
+
+    [LoggerMessage(1030, LogLevel.Warning, "CAM-01 物理通信失败: 无法连接至相机 {host}:{port} 或套接字被拒绝 (耗时 {latencyMs}ms)")]
+    public static partial void CameraConnectFailed(ILogger logger, string host, int port, long latencyMs);
+
+    [LoggerMessage(1031, LogLevel.Warning, "CAM-01 清零水印写入异常，套接字重置 (耗时 {latencyMs}ms)")]
+    public static partial void CameraWatermarkFailed(ILogger logger, long latencyMs, Exception exception);
+
+    [LoggerMessage(1032, LogLevel.Debug, "CAM-01 指令通道触发警告，降级依赖保持寄存器")]
+    public static partial void CameraCommandChannelWarn(ILogger logger, Exception exception);
+
+    [LoggerMessage(1033, LogLevel.Warning, "CAM-01 轮询期间网络断开 (耗时 {latencyMs}ms)")]
+    public static partial void CameraPollDisconnected(ILogger logger, long latencyMs, Exception exception);
+
+    [LoggerMessage(1034, LogLevel.Warning, "CAM-01 软触发超时: 在 {timeoutMs}ms 内未检测到条码数据写入 (总耗时 {latencyMs}ms)")]
+    public static partial void CameraTriggerTimeout(ILogger logger, int timeoutMs, long latencyMs);
+
+    [LoggerMessage(1035, LogLevel.Error, "CAM-01 发生未处理异常 (耗时 {latencyMs}ms)")]
+    public static partial void CameraUnexpectedError(ILogger logger, long latencyMs, Exception exception);
+
+    [LoggerMessage(1036, LogLevel.Warning, "CAM-01 受管长连接建立失败: {host}:{port}")]
+    public static partial void CameraSessionConnectFailed(ILogger logger, string host, int port, Exception exception);
+
+    [LoggerMessage(1037, LogLevel.Information, "CAM-01 受管长连接成功建立并激活: {host} (Modbus:{modbusPort}, Command:{cmdPort})")]
+    public static partial void CameraSessionConnected(ILogger logger, string host, int modbusPort, int cmdPort);
+
+    [LoggerMessage(1038, LogLevel.Information, "四步握手看门狗自愈触发: 3011 工位残留完成标志超过 {timeoutMs}ms，强制清零")]
+    public static partial void WatchdogScanDoneCleared(ILogger logger, double timeoutMs);
+
+    [LoggerMessage(1039, LogLevel.Information, "四步握手看门狗自愈触发: 3012 工位残留称重完成标志超过 {timeoutMs}ms，强制清零")]
+    public static partial void WatchdogScaleDoneCleared(ILogger logger, double timeoutMs);
+
+    [LoggerMessage(1040, LogLevel.Debug, "四步握手看门狗巡检等待或跳过")]
+    public static partial void WatchdogCheckDebug(ILogger logger, Exception exception);
 }
 
