@@ -53,18 +53,21 @@ Copy-Item -LiteralPath $TargetDbPath -Destination $backupPath -Force
 # 5. 执行 SQLite 事务更新
 Write-Host "[4/5] 正在更新 ROBOT-01 与 ROBOT-02 端点至 $PlcEndpoint..." -ForegroundColor Cyan
 
-$sqliteExe = "V:\SDK\Android\platform-tools\sqlite3.exe"
-if (-not (Test-Path -LiteralPath $sqliteExe)) {
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$sqliteCandidate = Join-Path $repoRoot "deploy\windows\sqlite3.exe"
+if (Test-Path -LiteralPath $sqliteCandidate) {
+    $sqliteExe = $sqliteCandidate
+} else {
     $sqliteCmd = Get-Command sqlite3 -ErrorAction SilentlyContinue
     if ($sqliteCmd) {
         $sqliteExe = $sqliteCmd.Source
     } else {
-        Write-Error "未找到 sqlite3.exe"
+        Write-Error "未找到 sqlite3.exe，请确认 deploy\windows\sqlite3.exe 存在或已将 sqlite3 加入系统 PATH"
         exit 1
     }
 }
 
-$connProfileJson = '{"protocol":"OpcUa","host":"' + $PlcHost + '","port":' + $PlcPort + ',"extraOptions":{"endpointUrl":"' + $PlcEndpoint + '","keepAliveIntervalMs":"5000","reconnectPeriodMs":"5000"}}'
+$connProfileJson = '{"protocol":"OpcUa","host":"' + $PlcHost + '","port":' + $PlcPort + ',"extraOptions":{"endpointUrl":"' + $PlcEndpoint + '","securityPolicyUri":"http://opcfoundation.org/UA/SecurityPolicy#None","allowNoneSecurityPolicy":"true","keepAliveIntervalMs":"5000","reconnectPeriodMs":"5000"}}'
 
 $sqlStatements = @"
 BEGIN TRANSACTION;

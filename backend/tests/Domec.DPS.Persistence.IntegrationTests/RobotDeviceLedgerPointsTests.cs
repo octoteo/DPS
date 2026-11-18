@@ -71,6 +71,8 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             Assert.Equal("192.168.105.20", connDoc.RootElement.GetProperty("host").GetString());
             Assert.Equal(4840, connDoc.RootElement.GetProperty("port").GetInt32());
             Assert.Equal("opc.tcp://192.168.105.20:4840/", connDoc.RootElement.GetProperty("extraOptions").GetProperty("endpointUrl").GetString());
+            Assert.Equal("http://opcfoundation.org/UA/SecurityPolicy#None", connDoc.RootElement.GetProperty("extraOptions").GetProperty("securityPolicyUri").GetString());
+            Assert.Equal("true", connDoc.RootElement.GetProperty("extraOptions").GetProperty("allowNoneSecurityPolicy").GetString());
 
             var bindingJson = reader.GetString(2);
             using var bindingDoc = JsonDocument.Parse(bindingJson);
@@ -111,6 +113,8 @@ public sealed class RobotDeviceLedgerPointsTests : IAsyncLifetime
             Assert.Equal("192.168.105.20", connDoc.RootElement.GetProperty("host").GetString());
             Assert.Equal(4840, connDoc.RootElement.GetProperty("port").GetInt32());
             Assert.Equal("opc.tcp://192.168.105.20:4840/", connDoc.RootElement.GetProperty("extraOptions").GetProperty("endpointUrl").GetString());
+            Assert.Equal("http://opcfoundation.org/UA/SecurityPolicy#None", connDoc.RootElement.GetProperty("extraOptions").GetProperty("securityPolicyUri").GetString());
+            Assert.Equal("true", connDoc.RootElement.GetProperty("extraOptions").GetProperty("allowNoneSecurityPolicy").GetString());
 
             var bindingJson = reader.GetString(2);
             using var bindingDoc = JsonDocument.Parse(bindingJson);

@@ -256,7 +256,7 @@ function submitEditParam(): void {
                   type="button"
                   class="param-cell-btn limit-btn"
                   :disabled="disabled"
-                  @click="openEditParam(`${row.axisKeyPrefix}.SoftLimitPositive`, `${row.axisName} 正向限位`)"
+                  @click="openEditParam(`${row.axisKeyPrefix}.PositiveSoftLimit`, `${row.axisName} 正向限位`)"
                 >
                   {{ formatNumVal(row.positiveLimit, '+') }}
                 </button>
@@ -266,7 +266,7 @@ function submitEditParam(): void {
                   type="button"
                   class="param-cell-btn limit-btn"
                   :disabled="disabled"
-                  @click="openEditParam(`${row.axisKeyPrefix}.SoftLimitNegative`, `${row.axisName} 反向限位`)"
+                  @click="openEditParam(`${row.axisKeyPrefix}.NegativeSoftLimit`, `${row.axisName} 反向限位`)"
                 >
                   {{ formatNumVal(row.negativeLimit) }}
                 </button>
