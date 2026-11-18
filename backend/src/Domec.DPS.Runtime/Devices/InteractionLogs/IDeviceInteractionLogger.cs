@@ -31,4 +31,7 @@ public interface IDeviceInteractionLogger
 
     /// <summary>供 FlushWorker 批量消费的通道读取端。</summary>
     ChannelReader<DeviceInteractionEntry> Reader { get; }
+
+    /// <summary>累计被滑动窗口指纹去重器抑制的重复事件计数。</summary>
+    long SuppressedCount { get; }
 }

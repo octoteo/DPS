@@ -80,6 +80,7 @@ public static class DependencyInjection
 
         // 注册设备通信与交互日志 (无锁内存通道 + 环形热区 + 后台批量刷盘与双重滚动淘汰)
         services.AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>();
+        services.AddSingleton<TraceRegistry>();
         services.AddHostedService<DeviceInteractionLogFlushWorker>();
         services.AddHostedService<DeviceInteractionLogRetentionWorker>();
 

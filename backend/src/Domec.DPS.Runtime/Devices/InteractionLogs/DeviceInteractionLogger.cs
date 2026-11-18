@@ -20,6 +20,8 @@ public sealed class DeviceInteractionLogger : IDeviceInteractionLogger
 
     private readonly Channel<DeviceInteractionEntry> _channel;
     private readonly ConcurrentQueue<DeviceInteractionEntry> _hotBuffer = new();
+    private readonly SlidingFingerprintDeduplicator _deduplicator = new();
+    private static readonly TimeSpan DeduplicateWindow = TimeSpan.FromMilliseconds(300);
     private long _idSequence;
 
     public DeviceInteractionLogger()
@@ -34,6 +36,8 @@ public sealed class DeviceInteractionLogger : IDeviceInteractionLogger
     }
 
     public ChannelReader<DeviceInteractionEntry> Reader => _channel.Reader;
+
+    public long SuppressedCount => _deduplicator.SuppressedCount;
 
     public void Log(
         string deviceId,
@@ -65,6 +69,19 @@ public sealed class DeviceInteractionLogger : IDeviceInteractionLogger
 
     public void Log(DeviceInteractionEntry entry)
     {
+        // 0. 滑动窗口指纹去重：短时间（300ms）内的同设备同工位完全相同事件予以抑制丢弃
+        if (_deduplicator.ShouldSuppress(
+            entry.DeviceId,
+            entry.StationId,
+            entry.InteractionType.ToString(),
+            entry.CorrelationId,
+            entry.Status.ToString(),
+            entry.OccurredAtUtc,
+            DeduplicateWindow))
+        {
+            return;
+        }
+
         // 1. 尝试无锁推入落库通道
         _channel.Writer.TryWrite(entry);
 

@@ -158,6 +158,90 @@ public sealed class DeviceInteractionLogTests
         Assert.False(System.IO.File.Exists(testFile), "Spillover file should be deleted after successful replay");
     }
 
+    [Fact]
+    public void SignalDebounceFilter_ShouldFilterGlitchesAndDetectValidEdges()
+    {
+        // Arrange: 设置 80ms 消抖窗口
+        var filter = new SignalDebounceFilter(TimeSpan.FromMilliseconds(80), initialPhysicalState: false);
+        var baseTime = DateTimeOffset.UtcNow;
+
+        // Act & Assert 1: 瞬态毛刺 (高电平持续 30ms 后恢复为低电平)
+        var edge1 = filter.Update(true, baseTime);
+        Assert.Equal(EdgeTransition.None, edge1);
+        Assert.False(filter.StableState);
+
+        var edge2 = filter.Update(true, baseTime.AddMilliseconds(30));
+        Assert.Equal(EdgeTransition.None, edge2); // 未达 80ms，消抖中
+
+        var edge3 = filter.Update(false, baseTime.AddMilliseconds(40));
+        Assert.Equal(EdgeTransition.None, edge3); // 毛刺消失，恢复为稳定低电平
+        Assert.False(filter.StableState);
+
+        // Act & Assert 2: 真实有效上升沿 (高电平持续超过 80ms)
+        var edge4 = filter.Update(true, baseTime.AddMilliseconds(100));
+        Assert.Equal(EdgeTransition.None, edge4); // 首次检测到候选高电平
+
+        var edge5 = filter.Update(true, baseTime.AddMilliseconds(150));
+        Assert.Equal(EdgeTransition.None, edge5); // 持续 50ms，未达 80ms
+
+        var edge6 = filter.Update(true, baseTime.AddMilliseconds(190));
+        Assert.Equal(EdgeTransition.Rising, edge6); // 持续 90ms (>= 80ms)，确认上升沿翻转！
+        Assert.True(filter.StableState);
+
+        // Act & Assert 3: 基线重置同步
+        filter.Reset(false);
+        Assert.False(filter.StableState);
+    }
+
+    [Fact]
+    public void SlidingFingerprintDeduplicator_ShouldSuppressDuplicateEventsInWindow()
+    {
+        // Arrange
+        var deduplicator = new SlidingFingerprintDeduplicator();
+        var now = DateTimeOffset.UtcNow;
+        var window = TimeSpan.FromMilliseconds(300);
+
+        // Act & Assert 1: 首次事件放行
+        bool suppressed1 = deduplicator.ShouldSuppress("CONVEYOR-01", "3011", "ArrivalRequest", "BOX-01", "Success", now, window);
+        Assert.False(suppressed1);
+        Assert.Equal(0, deduplicator.SuppressedCount);
+
+        // Act & Assert 2: 50ms 内完全相同的事件予以抑制
+        bool suppressed2 = deduplicator.ShouldSuppress("CONVEYOR-01", "3011", "ArrivalRequest", "BOX-01", "Success", now.AddMilliseconds(50), window);
+        Assert.True(suppressed2);
+        Assert.Equal(1, deduplicator.SuppressedCount);
+
+        // Act & Assert 3: 状态改变（如变成 Failed），即使在窗口内也放行
+        bool suppressed3 = deduplicator.ShouldSuppress("CONVEYOR-01", "3011", "ArrivalRequest", "BOX-01", "Failed", now.AddMilliseconds(100), window);
+        Assert.False(suppressed3);
+
+        // Act & Assert 4: 超过 300ms 窗口后再次发送相同事件，放行
+        bool suppressed4 = deduplicator.ShouldSuppress("CONVEYOR-01", "3011", "ArrivalRequest", "BOX-01", "Success", now.AddMilliseconds(350), window);
+        Assert.False(suppressed4);
+    }
+
+    [Fact]
+    public void TraceRegistry_ShouldCreateAndResolveTraceWithAliases()
+    {
+        // Arrange
+        var registry = new TraceRegistry();
+
+        // Act 1: 创建工位周期追踪号
+        var traceId = registry.CreateTraceId("3011");
+        Assert.StartsWith("TRC-3011-", traceId);
+
+        // Act 2: 绑定业务条码别名
+        registry.BindAlias(traceId, "690123456789");
+
+        // Assert: 双向检索
+        var resolvedTraceId = registry.GetTraceIdByAlias("690123456789");
+        Assert.Equal(traceId, resolvedTraceId);
+
+        var aliases = registry.GetAliasesByTraceId(traceId);
+        Assert.Single(aliases);
+        Assert.Equal("690123456789", aliases[0]);
+    }
+
     private sealed class FailingDeviceInteractionLogStore : IDeviceInteractionLogStore
     {
         public int AttemptCount { get; private set; }

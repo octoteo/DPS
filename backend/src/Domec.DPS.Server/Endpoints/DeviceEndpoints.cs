@@ -1653,16 +1653,69 @@ internal static class DeviceEndpoints
     private static async Task<IResult> GetDeviceLogFlowAsync(
         string correlationId,
         [FromServices] IDeviceInteractionLogStore? logStore = null,
+        [FromServices] IDeviceInteractionLogger? interactionLogger = null,
+        [FromServices] TraceRegistry? traceRegistry = null,
         CancellationToken cancellationToken = default)
     {
-        if (logStore is null || string.IsNullOrWhiteSpace(correlationId))
+        if (string.IsNullOrWhiteSpace(correlationId))
         {
             return Results.Ok(Array.Empty<DeviceLogItem>());
         }
 
-        var items = await logStore.GetTimelineByCorrelationIdAsync(correlationId, cancellationToken).ConfigureAwait(false);
-        var contractItems = items.Select(MapToContract).ToList();
-        return Results.Ok(contractItems);
+        var searchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { correlationId.Trim() };
+
+        if (traceRegistry is not null)
+        {
+            var linkedTraceId = traceRegistry.GetTraceIdByAlias(correlationId);
+            if (!string.IsNullOrEmpty(linkedTraceId))
+            {
+                searchKeys.Add(linkedTraceId);
+            }
+
+            var linkedAliases = traceRegistry.GetAliasesByTraceId(correlationId);
+            foreach (var alias in linkedAliases)
+            {
+                searchKeys.Add(alias);
+            }
+        }
+
+        var results = new Dictionary<long, DeviceLogItem>();
+
+        // 1. 从数据库检索所有相关关联标识的日志
+        if (logStore is not null)
+        {
+            foreach (var key in searchKeys)
+            {
+                var dbItems = await logStore.GetTimelineByCorrelationIdAsync(key, cancellationToken).ConfigureAwait(false);
+                foreach (var item in dbItems)
+                {
+                    results[item.LogId] = MapToContract(item);
+                }
+            }
+        }
+
+        // 2. 从内存热区补充尚在 Flush 缓冲间隙中的最新时序
+        if (interactionLogger is not null)
+        {
+            var inMem = interactionLogger.GetRecentInMemory(200);
+            foreach (var item in inMem)
+            {
+                if (item.CorrelationId is not null && searchKeys.Contains(item.CorrelationId))
+                {
+                    if (!results.ContainsKey(item.LogId))
+                    {
+                        results[item.LogId] = MapToContract(item);
+                    }
+                }
+            }
+        }
+
+        var sorted = results.Values
+            .OrderBy(e => e.OccurredAtUtc)
+            .ThenBy(e => e.LogId)
+            .ToList();
+
+        return Results.Ok(sorted);
     }
 
     private static DeviceLogItem MapToContract(Domec.DPS.Domain.Devices.DeviceInteractionEntry entry) => new(

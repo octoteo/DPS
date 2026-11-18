@@ -51,6 +51,10 @@ internal sealed class InspectionOrchestrationWorker(
 
     private IDeviceInteractionLogger? InteractionLogger => provider.GetService<IDeviceInteractionLogger>();
 
+    private TraceRegistry TraceRegistry => provider.GetService<TraceRegistry>() ?? _fallbackTraceRegistry;
+
+    private readonly TraceRegistry _fallbackTraceRegistry = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.OrchestrationEnabled || DeviceIo is not { } deviceIo)
@@ -711,22 +715,35 @@ internal sealed class InspectionOrchestrationWorker(
         bool last3028PickRequest = false;
         bool last3032PickRequest = false;
 
+        // 工业物理信号 80ms 消抖滤波器 (过滤传感器振动与反光毛刺)
+        var debounce3011 = new SignalDebounceFilter(TimeSpan.FromMilliseconds(80));
+        var debounce3012 = new SignalDebounceFilter(TimeSpan.FromMilliseconds(80));
+        string? current3011TraceId = null;
+        string? current3012TraceId = null;
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                // 每次建立订阅或断线重连时，同步基线电平
+                debounce3011.Reset(false);
+                debounce3012.Reset(false);
+
                 await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
                 {
                     var isTriggered = change.Value is bool b && b;
+                    var sampleTime = change.SourceTimestamp ?? change.ReceivedAt;
 
                     switch (change.Point.Key)
                     {
                         case "Station3011.ScanRequest":
-                            if (isTriggered && !last3011ScanRequest)
+                            var edge3011 = debounce3011.Update(isTriggered, sampleTime);
+                            if (edge3011 == EdgeTransition.Rising && !last3011ScanRequest)
                             {
-                                // 上升沿：触发 3011 扫码请求
+                                // 上升沿：触发 3011 扫码请求，生成全局唯一工位周期追踪号 (TraceId)
                                 last3011ScanRequest = true;
-                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", detail: "3011 扫码工位纸箱到位请求上升沿到达");
+                                current3011TraceId = TraceRegistry.CreateTraceId("3011");
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: current3011TraceId, detail: "3011 扫码工位纸箱到位请求上升沿到达");
 
                                 // 前置防重清理：若前次发生网络丢沿导致 ScanDone 仍为 true，先防御性拉低
                                 try
@@ -748,11 +765,12 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered && last3011ScanRequest)
+                            else if (edge3011 == EdgeTransition.Falling && last3011ScanRequest)
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScanDone 与 ScanFailed 为 false
                                 last3011ScanRequest = false;
-                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3011", detail: "3011 扫码完成标志清零复位");
+                                var traceId = current3011TraceId;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3011", correlationId: traceId, detail: "3011 扫码完成标志清零复位");
                                 try
                                 {
                                     var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-clear", "system:inspection");
@@ -767,21 +785,24 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3012.ScaleRequest":
-                            if (isTriggered && !last3012ScaleRequest)
+                            var edge3012 = debounce3012.Update(isTriggered, sampleTime);
+                            if (edge3012 == EdgeTransition.Rising && !last3012ScaleRequest)
                             {
-                                // 上升沿：触发 3012 称重请求
+                                // 上升沿：触发 3012 称重请求，生成工位周期追踪号 (TraceId)
                                 last3012ScaleRequest = true;
-                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3012", detail: "3012 称重工位纸箱到位请求上升沿到达");
+                                current3012TraceId = TraceRegistry.CreateTraceId("3012");
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3012", correlationId: current3012TraceId, detail: "3012 称重工位纸箱到位请求上升沿到达");
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered && last3012ScaleRequest)
+                            else if (edge3012 == EdgeTransition.Falling && last3012ScaleRequest)
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
                                 last3012ScaleRequest = false;
-                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", detail: "3012 称重完成标志清零复位");
+                                var traceId = current3012TraceId;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", correlationId: traceId, detail: "3012 称重完成标志清零复位");
                                 try
                                 {
                                     var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-clear", "system:inspection");
