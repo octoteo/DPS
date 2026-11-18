@@ -97,6 +97,11 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/observability', '通信观测', true),
   },
   {
+    path: '/device-logs',
+    component: () => import('@/modules/devices/DeviceLogsView.vue'),
+    meta: accessMeta('/device-logs', '设备日志', true),
+  },
+  {
     path: '/alarms',
     component: () => import('@/modules/alarms/AlarmsView.vue'),
     meta: accessMeta('/alarms', '报警中心'),

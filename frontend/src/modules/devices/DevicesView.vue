@@ -235,6 +235,13 @@ async function handleSaveDraft(payload: {
         >
           订阅管理
         </button>
+        <button
+          type="button"
+          class="nav-tab-btn"
+          @click="router?.push('/device-logs')"
+        >
+          设备日志
+        </button>
       </nav>
     </header>
 

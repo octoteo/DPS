@@ -88,6 +88,7 @@ public static class DependencyInjection
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();
         services.AddSingleton<IPalletStationCalibrationRepository, SqlSugarPalletStationCalibrationRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
+        services.AddSingleton<IDeviceInteractionLogStore, SqlSugarDeviceInteractionLogStore>();
         services.AddSingleton<IDeviceWriteAuditReader>(static provider =>
             provider.GetRequiredService<IDeviceWriteAuditRecorder>() is SqlSugarDeviceWriteAuditRecorder recorder
                 ? recorder

@@ -6,6 +6,7 @@ using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -47,6 +48,8 @@ internal sealed class InspectionOrchestrationWorker(
     private IPeripheralObservabilityService? Observability => provider.GetService<IPeripheralObservabilityService>();
 
     private ISystemConfigReader? ConfigReader => provider.GetService<ISystemConfigReader>();
+
+    private IDeviceInteractionLogger? InteractionLogger => provider.GetService<IDeviceInteractionLogger>();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -723,6 +726,7 @@ internal sealed class InspectionOrchestrationWorker(
                             {
                                 // 上升沿：触发 3011 扫码请求
                                 last3011ScanRequest = true;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", detail: "3011 扫码工位纸箱到位请求上升沿到达");
 
                                 // 前置防重清理：若前次发生网络丢沿导致 ScanDone 仍为 true，先防御性拉低
                                 try
@@ -748,6 +752,7 @@ internal sealed class InspectionOrchestrationWorker(
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScanDone 与 ScanFailed 为 false
                                 last3011ScanRequest = false;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3011", detail: "3011 扫码完成标志清零复位");
                                 try
                                 {
                                     var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-clear", "system:inspection");
@@ -766,6 +771,7 @@ internal sealed class InspectionOrchestrationWorker(
                             {
                                 // 上升沿：触发 3012 称重请求
                                 last3012ScaleRequest = true;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3012", detail: "3012 称重工位纸箱到位请求上升沿到达");
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
@@ -775,6 +781,7 @@ internal sealed class InspectionOrchestrationWorker(
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
                                 last3012ScaleRequest = false;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", detail: "3012 称重完成标志清零复位");
                                 try
                                 {
                                     var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-clear", "system:inspection");
@@ -890,6 +897,7 @@ internal sealed class InspectionOrchestrationWorker(
                     if (DateTimeOffset.UtcNow - scanDoneTrueSince.Value > timeout)
                     {
                         RuntimeLog.WatchdogScanDoneCleared(logger, timeout.TotalMilliseconds);
+                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3011", detail: "3011 工位残留完成标志超过阈值，看门狗强制清零自愈");
                         var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3011-clear", "system:inspection");
                         await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
                         await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
@@ -914,6 +922,7 @@ internal sealed class InspectionOrchestrationWorker(
                     if (DateTimeOffset.UtcNow - scaleDoneTrueSince.Value > timeout)
                     {
                         RuntimeLog.WatchdogScaleDoneCleared(logger, timeout.TotalMilliseconds);
+                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.WatchdogRescue, InteractionDirection.Internal, InteractionStatus.Rescued, durationMs: (int)timeout.TotalMilliseconds, stationId: "3012", detail: "3012 工位残留称重完成标志超过阈值，看门狗强制清零自愈");
                         var resetCtx = new DeviceIoContext(Guid.NewGuid(), "watchdog:station3012-clear", "system:inspection");
                         await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
                         scaleDoneTrueSince = null;

@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Domec.DPS.Application.Devices;
+using Domec.DPS.Domain.Devices;
+using Domec.DPS.Runtime.Commands;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Domec.DPS.Runtime.Devices.InteractionLogs;
+
+/// <summary>
+/// 设备通信与交互日志异步批量落库后台服务：
+/// 1. 每 500ms 或达到 100 条执行一次单事务批量插入，将磁盘 I/O 放大降至最低；
+/// 2. 宿主优雅停机时清空通道中剩余日志，保证数据完整不丢。
+/// </summary>
+public sealed class DeviceInteractionLogFlushWorker : BackgroundService
+{
+    private const int BatchSizeThreshold = 100;
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(500);
+
+    private readonly IDeviceInteractionLogger _logger;
+    private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger<DeviceInteractionLogFlushWorker> _log;
+
+    public DeviceInteractionLogFlushWorker(
+        IDeviceInteractionLogger logger,
+        IServiceProvider serviceProvider,
+        ILogger<DeviceInteractionLogFlushWorker> log)
+    {
+        _logger = logger;
+        _serviceProvider = serviceProvider;
+        _log = log;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var batch = new List<DeviceInteractionEntry>(BatchSizeThreshold);
+        var sw = Stopwatch.StartNew();
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                // 等待有日志可读或超时刷盘
+                while (_logger.Reader.TryRead(out var item))
+                {
+                    batch.Add(item);
+                    if (batch.Count >= BatchSizeThreshold)
+                    {
+                        break;
+                    }
+                }
+
+                if (batch.Count >= BatchSizeThreshold || (batch.Count > 0 && sw.Elapsed >= FlushInterval))
+                {
+                    await FlushBatchAsync(batch, stoppingToken).ConfigureAwait(false);
+                    sw.Restart();
+                }
+
+                if (batch.Count == 0)
+                {
+                    using var timeoutCts = new CancellationTokenSource(FlushInterval);
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeoutCts.Token);
+                    try
+                    {
+                        if (await _logger.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false))
+                        {
+                            // 唤醒后直接进入下一轮读取
+                            continue;
+                        }
+                    }
+                    catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+                    {
+                        // 周期性超时唤醒检测
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.DeviceInteractionFlushError(_log, ex);
+                await Task.Delay(1000, stoppingToken).ConfigureAwait(false);
+            }
+        }
+
+        // 停机最终清刷 (Drain remaining logs)
+        while (_logger.Reader.TryRead(out var remaining))
+        {
+            batch.Add(remaining);
+            if (batch.Count >= BatchSizeThreshold)
+            {
+                await FlushBatchAsync(batch, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
+        if (batch.Count > 0)
+        {
+            await FlushBatchAsync(batch, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask FlushBatchAsync(List<DeviceInteractionEntry> batch, CancellationToken cancellationToken)
+    {
+        if (batch.Count == 0) return;
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var store = scope.ServiceProvider.GetService<IDeviceInteractionLogStore>();
+            if (store is not null)
+            {
+                await store.AppendBatchAsync(batch, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.DeviceInteractionFlushError(_log, ex);
+        }
+        finally
+        {
+            batch.Clear();
+        }
+    }
+}

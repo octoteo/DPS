@@ -12,6 +12,7 @@ using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Devices;
 using Domec.DPS.Contracts.Runtime;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Inspection;
 using Microsoft.AspNetCore.Mvc;
 
@@ -90,6 +91,22 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceDebug);
+
+        group.MapGet("/logs", GetDeviceLogsAsync)
+            .Produces<DeviceLogPageResponse>()
+            .RequireAuthorization(Permissions.DeviceRead);
+
+        group.MapGet("/logs/recent", GetRecentDeviceLogsAsync)
+            .Produces<IReadOnlyList<DeviceLogItem>>()
+            .RequireAuthorization(Permissions.DeviceRead);
+
+        group.MapGet("/logs/statistics", GetDeviceLogStatisticsAsync)
+            .Produces<DeviceLogStatisticsResponse>()
+            .RequireAuthorization(Permissions.DeviceRead);
+
+        group.MapGet("/logs/flow/{correlationId}", GetDeviceLogFlowAsync)
+            .Produces<IReadOnlyList<DeviceLogItem>>()
+            .RequireAuthorization(Permissions.DeviceRead);
 
         return endpoints;
     }
@@ -1554,6 +1571,89 @@ internal static class DeviceEndpoints
         }
         return (weight, true, "kg", (int)sw.ElapsedMilliseconds);
     }
+
+    private static async Task<IResult> GetDeviceLogsAsync(
+        [FromQuery] string? deviceId,
+        [FromQuery] string? stationId,
+        [FromQuery] string? correlationId,
+        [FromQuery] string? status,
+        [FromQuery] DateTimeOffset? fromUtc,
+        [FromQuery] DateTimeOffset? toUtc,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromServices] IDeviceInteractionLogStore? logStore = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (logStore is null)
+        {
+            return Results.Ok(new DeviceLogPageResponse([], 1, 20, 0));
+        }
+
+        var (items, total) = await logStore.QueryLogsAsync(
+            deviceId, stationId, correlationId, status, fromUtc, toUtc, page, pageSize, cancellationToken).ConfigureAwait(false);
+
+        var contractItems = items.Select(MapToContract).ToList();
+        return Results.Ok(new DeviceLogPageResponse(contractItems, page, pageSize, total));
+    }
+
+    private static IResult GetRecentDeviceLogsAsync(
+        [FromQuery] int count = 50,
+        [FromServices] IDeviceInteractionLogger? logger = null)
+    {
+        if (logger is null)
+        {
+            return Results.Ok(Array.Empty<DeviceLogItem>());
+        }
+
+        var items = logger.GetRecentInMemory(count).Select(MapToContract).ToList();
+        return Results.Ok(items);
+    }
+
+    private static async Task<IResult> GetDeviceLogStatisticsAsync(
+        [FromServices] IDeviceInteractionLogStore? logStore = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (logStore is null)
+        {
+            return Results.Ok(new DeviceLogStatisticsResponse(0, 0, 0, 0));
+        }
+
+        var todayStart = DateTimeOffset.UtcNow.Date;
+        var stats = await logStore.GetStatisticsAsync(todayStart, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(new DeviceLogStatisticsResponse(
+            stats.TodayTotal,
+            stats.AvgScanLatencyMs,
+            stats.AvgScaleLatencyMs,
+            stats.WatchdogRescueCount));
+    }
+
+    private static async Task<IResult> GetDeviceLogFlowAsync(
+        string correlationId,
+        [FromServices] IDeviceInteractionLogStore? logStore = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (logStore is null || string.IsNullOrWhiteSpace(correlationId))
+        {
+            return Results.Ok(Array.Empty<DeviceLogItem>());
+        }
+
+        var items = await logStore.GetTimelineByCorrelationIdAsync(correlationId, cancellationToken).ConfigureAwait(false);
+        var contractItems = items.Select(MapToContract).ToList();
+        return Results.Ok(contractItems);
+    }
+
+    private static DeviceLogItem MapToContract(Domec.DPS.Domain.Devices.DeviceInteractionEntry entry) => new(
+        entry.LogId,
+        entry.CorrelationId,
+        entry.DeviceId,
+        entry.StationId,
+        entry.InteractionType.ToString(),
+        entry.Direction.ToString(),
+        entry.Status.ToString(),
+        entry.DurationMs,
+        entry.PayloadSummary,
+        entry.Detail,
+        entry.OccurredAtUtc);
 }
 
 public sealed record DevicePointItemSnapshot(

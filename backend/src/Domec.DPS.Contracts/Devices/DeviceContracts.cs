@@ -174,3 +174,32 @@ public sealed record PeripheralTriggerResponse(
     bool? Stable = null,
     int LatencyMs = 0,
     int Decimals = 3);
+
+/// <summary>设备通信与交互日志项契约（双向握手与工控交互一等公民）。</summary>
+public sealed record DeviceLogItem(
+    long LogId,
+    string? CorrelationId,
+    string DeviceId,
+    string? StationId,
+    string InteractionType,
+    string Direction,
+    string Status,
+    int DurationMs,
+    string? PayloadSummary,
+    string? Detail,
+    DateTimeOffset OccurredAtUtc);
+
+/// <summary>设备日志分页检索响应。</summary>
+public sealed record DeviceLogPageResponse(
+    IReadOnlyList<DeviceLogItem> Items,
+    int Page,
+    int PageSize,
+    int TotalCount);
+
+/// <summary>设备日志顶栏关键指标统计。</summary>
+public sealed record DeviceLogStatisticsResponse(
+    int TodayTotal,
+    int AvgScanLatencyMs,
+    int AvgScaleLatencyMs,
+    int WatchdogRescueCount);
+

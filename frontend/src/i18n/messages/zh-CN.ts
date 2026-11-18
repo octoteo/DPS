@@ -20,6 +20,7 @@ export const zhCN = {
     calibration: '标定管理',
     diagnostics: '设备诊断',
     observability: '通信观测',
+    deviceLogs: '设备日志',
     system: '系统管理',
     systemInfo: '系统概览',
     users: '用户管理',

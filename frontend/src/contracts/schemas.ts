@@ -1648,3 +1648,33 @@ export const SubscriptionDiagnosticsExportResponseSchema = z.object({
   fileName: z.string(),
   exportedAtUtc: timestamp,
 })
+
+export const DeviceLogItemSchema = z.object({
+  logId: z.number(),
+  correlationId: z.string().nullable(),
+  deviceId: z.string(),
+  stationId: z.string().nullable(),
+  interactionType: z.string(),
+  direction: z.string(),
+  status: z.string(),
+  durationMs: z.number(),
+  payloadSummary: z.string().nullable(),
+  detail: z.string().nullable(),
+  occurredAtUtc: timestamp,
+})
+
+export const DeviceLogItemListSchema = z.array(DeviceLogItemSchema)
+
+export const DeviceLogPageResponseSchema = z.object({
+  items: z.array(DeviceLogItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  totalCount: z.number().int(),
+})
+
+export const DeviceLogStatisticsResponseSchema = z.object({
+  todayTotal: z.number(),
+  avgScanLatencyMs: z.number(),
+  avgScaleLatencyMs: z.number(),
+  watchdogRescueCount: z.number(),
+})

@@ -163,5 +163,14 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1040, LogLevel.Debug, "四步握手看门狗巡检等待或跳过")]
     public static partial void WatchdogCheckDebug(ILogger logger, Exception exception);
+
+    [LoggerMessage(1041, LogLevel.Warning, "设备交互日志批量落库异常")]
+    public static partial void DeviceInteractionFlushError(ILogger logger, Exception exception);
+
+    [LoggerMessage(1042, LogLevel.Warning, "设备交互日志滚动淘汰清理周期异常")]
+    public static partial void DeviceInteractionRetentionError(ILogger logger, Exception exception);
+
+    [LoggerMessage(1043, LogLevel.Information, "设备交互日志防膨胀清理完成: TTL淘汰={deletedTtl}行(保留{retentionDays}天), 容量熔断淘汰={deletedCap}行(硬上限{maxRows}行)")]
+    public static partial void DeviceInteractionRetentionSummary(ILogger logger, int deletedTtl, int deletedCap, int retentionDays, int maxRows);
 }
 

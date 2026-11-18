@@ -71,6 +71,9 @@ import type {
   PeripheralRecordItem,
   PeripheralTriggerRequest,
   PeripheralTriggerResponse,
+  DeviceLogItem,
+  DeviceLogPageResponse,
+  DeviceLogStatisticsResponse,
   SystemConfigs,
   SystemRoles,
   SystemUsers,
@@ -3407,13 +3410,128 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
-  probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse> {
-    const isMockSuccess = request.port !== 48412
+  deviceLogs(request?: {
+    deviceId?: string
+    stationId?: string
+    correlationId?: string
+    status?: string
+    fromUtc?: string
+    toUtc?: string
+    page?: number
+    pageSize?: number
+  }): Promise<DeviceLogPageResponse> {
+    const mockLogs: DeviceLogItem[] = [
+      {
+        logId: 101,
+        correlationId: '690123456789',
+        deviceId: 'CONVEYOR-01',
+        stationId: '3011',
+        interactionType: 'ArrivalRequest',
+        direction: 'Inbound',
+        status: 'Success',
+        durationMs: 0,
+        payloadSummary: null,
+        detail: '3011 扫码工位纸箱到位请求上升沿到达',
+        occurredAtUtc: new Date(Date.now() - 3000).toISOString(),
+      },
+      {
+        logId: 102,
+        correlationId: '690123456789',
+        deviceId: 'CAM-01',
+        stationId: '3011',
+        interactionType: 'TriggerRead',
+        direction: 'Outbound',
+        status: 'Success',
+        durationMs: 180,
+        payloadSummary: '{"barcode":"690123456789"}',
+        detail: '条码识别成功',
+        occurredAtUtc: new Date(Date.now() - 2800).toISOString(),
+      },
+      {
+        logId: 103,
+        correlationId: '690123456789',
+        deviceId: 'CONVEYOR-01',
+        stationId: '3011',
+        interactionType: 'ResultWriteback',
+        direction: 'Outbound',
+        status: 'Success',
+        durationMs: 15,
+        payloadSummary: '{"barcode":"690123456789","success":true}',
+        detail: '3011 扫码结果写回 (ProtocolSucceeded)',
+        occurredAtUtc: new Date(Date.now() - 2750).toISOString(),
+      },
+      {
+        logId: 104,
+        correlationId: '690123456789',
+        deviceId: 'CONVEYOR-01',
+        stationId: '3011',
+        interactionType: 'HandshakeClear',
+        direction: 'Internal',
+        status: 'Success',
+        durationMs: 0,
+        payloadSummary: null,
+        detail: '3011 扫码完成标志清零复位',
+        occurredAtUtc: new Date(Date.now() - 2500).toISOString(),
+      },
+      {
+        logId: 105,
+        correlationId: '690123456789',
+        deviceId: 'CONVEYOR-01',
+        stationId: '3012',
+        interactionType: 'ArrivalRequest',
+        direction: 'Inbound',
+        status: 'Success',
+        durationMs: 0,
+        payloadSummary: null,
+        detail: '3012 称重工位纸箱到位请求上升沿到达',
+        occurredAtUtc: new Date(Date.now() - 1500).toISOString(),
+      },
+      {
+        logId: 106,
+        correlationId: '690123456789',
+        deviceId: 'SCALE-01',
+        stationId: '3012',
+        interactionType: 'ScaleAcquire',
+        direction: 'Outbound',
+        status: 'Success',
+        durationMs: 620,
+        payloadSummary: '{"weight":20.45}',
+        detail: '称重采集结果: ProtocolSucceeded',
+        occurredAtUtc: new Date(Date.now() - 880).toISOString(),
+      },
+    ]
+
     return Promise.resolve({
-      success: isMockSuccess,
-      latencyMs: isMockSuccess ? 12 : 3000,
-      message: isMockSuccess ? '通信链路握手成功（沙箱模拟）' : '无法连接到目标端点（沙箱模拟超时）',
-      details: isMockSuccess ? '协议握手正常完成。' : '目标端口无响应。',
+      items: mockLogs,
+      page: request?.page ?? 1,
+      pageSize: request?.pageSize ?? 20,
+      totalCount: mockLogs.length,
+    })
+  }
+
+  deviceLogStatistics(): Promise<DeviceLogStatisticsResponse> {
+    return Promise.resolve({
+      todayTotal: 1250,
+      avgScanLatencyMs: 185,
+      avgScaleLatencyMs: 610,
+      watchdogRescueCount: 0,
+    })
+  }
+
+  deviceLogFlow(correlationId: string): Promise<DeviceLogItem[]> {
+    return this.deviceLogs({ correlationId }).then(res => res.items)
+  }
+
+  deviceLogsRecent(count: number = 50): Promise<DeviceLogItem[]> {
+    return this.deviceLogs({ pageSize: count }).then(res => res.items)
+  }
+
+  probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse> {
+    return Promise.resolve({
+      success: true,
+      latencyMs: 12,
+      message: `Simulator: 模拟端点 ${request.endpointUrl ?? `${request.host}:${request.port}`} 探测成功`,
+      details: null,
     })
   }
 

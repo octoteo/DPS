@@ -20,6 +20,7 @@ export const enUS = {
     calibration: 'Calibration',
     diagnostics: 'Device Diagnostics',
     observability: 'Observability',
+    deviceLogs: 'Device Logs',
     system: 'System Management',
     systemInfo: 'System Overview',
     users: 'User Management',

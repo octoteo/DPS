@@ -702,3 +702,31 @@ export interface DeviceLedgerSavePayload {
 export interface DeviceLedgerActivatePayload {
   deviceId: string
 }
+
+export interface DeviceLogItem {
+  logId: number
+  correlationId: string | null
+  deviceId: string
+  stationId: string | null
+  interactionType: string
+  direction: string
+  status: string
+  durationMs: number
+  payloadSummary: string | null
+  detail: string | null
+  occurredAtUtc: string
+}
+
+export interface DeviceLogPageResponse {
+  items: DeviceLogItem[]
+  page: number
+  pageSize: number
+  totalCount: number
+}
+
+export interface DeviceLogStatisticsResponse {
+  todayTotal: number
+  avgScanLatencyMs: number
+  avgScaleLatencyMs: number
+  watchdogRescueCount: number
+}

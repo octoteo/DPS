@@ -203,6 +203,11 @@ internal sealed class BusinessDatabaseMigrator(
                 "x", "y", "z", "r", "version", "updated_by", "created_at", "updated_at",
                 "remark",
             ],
+            ["device_interaction_logs"] =
+            [
+                "log_id", "correlation_id", "device_id", "station_id", "interaction_type",
+                "direction", "status", "duration_ms", "payload_summary", "detail", "occurred_at_utc",
+            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -261,6 +266,9 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_box_flows_active",
         "ix_mes_outbox_events_pending",
         "ix_mes_outbox_events_aggregate",
+        "ix_dev_inter_time",
+        "ix_dev_inter_dev_station",
+        "ix_dev_inter_correlation",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -1766,6 +1774,36 @@ internal sealed class BusinessDatabaseMigrator(
             UPDATE device_config_assets
             SET content_json = json_set(content_json, '$.name', '主输送线')
             WHERE asset_key = 'CONVEYOR-01/profile';
+            """),
+        new(
+            "0036",
+            "Create device_interaction_logs table for bidirectional handshake flow telemetry",
+            """
+            -- Migration 0036: Create device_interaction_logs table for bidirectional handshake flow telemetry
+            CREATE TABLE IF NOT EXISTS device_interaction_logs (
+                log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                correlation_id VARCHAR(64),
+                device_id VARCHAR(32) NOT NULL,
+                station_id VARCHAR(16),
+                interaction_type VARCHAR(32) NOT NULL,
+                direction VARCHAR(16) NOT NULL,
+                status VARCHAR(16) NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                payload_summary VARCHAR(512),
+                detail VARCHAR(256),
+                occurred_at_utc TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_dev_inter_time ON device_interaction_logs(occurred_at_utc DESC);
+            CREATE INDEX IF NOT EXISTS ix_dev_inter_dev_station ON device_interaction_logs(device_id, station_id, occurred_at_utc DESC);
+            CREATE INDEX IF NOT EXISTS ix_dev_inter_correlation ON device_interaction_logs(correlation_id);
+
+            -- 插入设备日志滚动清理与容量上限系统参数默认值
+            INSERT OR REPLACE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
+            VALUES ('device.log.retention.days', '设备日志保留天数', '7', 'device', 1, 30, '设备日志滚动保留时间窗口(天)', 1, 'system', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            INSERT OR REPLACE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
+            VALUES ('device.log.max.rows', '设备日志最大行数上限', '100000', 'device', 1, 31, '设备日志物理硬上限最大行数(Cap)', 1, 'system', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
     ];
 

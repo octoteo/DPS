@@ -44,6 +44,9 @@ import type {
   PeripheralHistoryResponse,
   PeripheralTriggerRequest,
   PeripheralTriggerResponse,
+  DeviceLogItem,
+  DeviceLogPageResponse,
+  DeviceLogStatisticsResponse,
 } from '@/contracts/production'
 import type {
   DeviceTelemetryResponse,
@@ -85,6 +88,9 @@ import {
   SubscriptionParametersResponseSchema,
   SubscriptionAuditsPageResponseSchema,
   SubscriptionDiagnosticsExportResponseSchema,
+  DeviceLogItemListSchema,
+  DeviceLogPageResponseSchema,
+  DeviceLogStatisticsResponseSchema,
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
@@ -242,6 +248,19 @@ export interface QueryPort {
     subscriptionId: string,
     abnormalOnly?: boolean,
   ): Promise<SubscriptionDiagnosticsExportResponse>
+  deviceLogs(request?: {
+    deviceId?: string | undefined
+    stationId?: string | undefined
+    correlationId?: string | undefined
+    status?: string | undefined
+    fromUtc?: string | undefined
+    toUtc?: string | undefined
+    page?: number | undefined
+    pageSize?: number | undefined
+  }): Promise<DeviceLogPageResponse>
+  deviceLogStatistics(): Promise<DeviceLogStatisticsResponse>
+  deviceLogFlow(correlationId: string): Promise<DeviceLogItem[]>
+  deviceLogsRecent(count?: number): Promise<DeviceLogItem[]>
 }
 
 export class QueryClient implements QueryPort {
@@ -656,6 +675,48 @@ export class QueryClient implements QueryPort {
       `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/diagnostics/export?${params.toString()}`,
       SubscriptionDiagnosticsExportResponseSchema,
     )
+  }
+
+  async deviceLogs(request?: {
+    deviceId?: string | undefined
+    stationId?: string | undefined
+    correlationId?: string | undefined
+    status?: string | undefined
+    fromUtc?: string | undefined
+    toUtc?: string | undefined
+    page?: number | undefined
+    pageSize?: number | undefined
+  }): Promise<DeviceLogPageResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    const params = new URLSearchParams()
+    if (request?.deviceId) params.set('deviceId', request.deviceId)
+    if (request?.stationId) params.set('stationId', request.stationId)
+    if (request?.correlationId) params.set('correlationId', request.correlationId)
+    if (request?.status) params.set('status', request.status)
+    if (request?.fromUtc) params.set('fromUtc', request.fromUtc)
+    if (request?.toUtc) params.set('toUtc', request.toUtc)
+    if (request?.page !== undefined) params.set('page', String(request.page))
+    if (request?.pageSize !== undefined) params.set('pageSize', String(request.pageSize))
+    const query = params.toString() ? `?${params.toString()}` : ''
+    return await this.http.request(`/api/v1/devices/logs${query}`, DeviceLogPageResponseSchema)
+  }
+
+  async deviceLogStatistics(): Promise<DeviceLogStatisticsResponse> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request('/api/v1/devices/logs/statistics', DeviceLogStatisticsResponseSchema)
+  }
+
+  async deviceLogFlow(correlationId: string): Promise<DeviceLogItem[]> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(
+      `/api/v1/devices/logs/flow/${encodeURIComponent(correlationId)}`,
+      DeviceLogItemListSchema,
+    )
+  }
+
+  async deviceLogsRecent(count: number = 50): Promise<DeviceLogItem[]> {
+    assertQueryActive('DeviceDiagnostics')
+    return await this.http.request(`/api/v1/devices/logs/recent?count=${count}`, DeviceLogItemListSchema)
   }
 }
 

@@ -8,6 +8,7 @@ using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Devices.Camera;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Devices.StationHandlers;
 using Domec.DPS.Runtime.Inspection;
 using Domec.DPS.Runtime.Production;
@@ -77,6 +78,11 @@ public static class DependencyInjection
         services.AddSingleton<IStationOperationHandler, Station3011ClearHandshakeHandler>();
         services.AddSingleton<IStationOperationHandler, Station3012ClearHandshakeHandler>();
 
+        // 注册设备通信与交互日志 (无锁内存通道 + 环形热区 + 后台批量刷盘与双重滚动淘汰)
+        services.AddSingleton<IDeviceInteractionLogger, DeviceInteractionLogger>();
+        services.AddHostedService<DeviceInteractionLogFlushWorker>();
+        services.AddHostedService<DeviceInteractionLogRetentionWorker>();
+
         services.TryAddSingleton<IProductionSideEffectStore, UnavailableProductionSideEffectStore>();
         // 真实派发器仅在宿主注册了统一设备 I/O 时启用，否则回退占位实现（不尝试任何 I/O）；
         // TryAdd 保证调用方预注册的派发器（如测试替身）不被覆盖。
@@ -85,7 +91,8 @@ public static class DependencyInjection
                 ? new DeviceIoSideEffectDispatcher(
                     deviceIo,
                     provider.GetService<ICameraDriver>(),
-                    provider.GetServices<IStationOperationHandler>())
+                    provider.GetServices<IStationOperationHandler>(),
+                    provider.GetService<IDeviceInteractionLogger>())
                 : new UnavailableDeviceSideEffectDispatcher());
         services.TryAddSingleton<IDeviceWriteChannel>(provider =>
             new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));

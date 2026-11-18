@@ -5,14 +5,16 @@ using System.Threading.Tasks;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 
 namespace Domec.DPS.Runtime.Devices.StationHandlers;
 
 /// <summary>
 /// 3011 扫码结果写回处理器（先写条码，后写完成/失败标志）。
 /// </summary>
-internal sealed class Station3011WriteScanResultHandler : IStationOperationHandler
+internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -63,6 +65,16 @@ internal sealed class Station3011WriteScanResultHandler : IStationOperationHandl
         {
             flagWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3011.ScanFailed, true, context, cancellationToken).ConfigureAwait(false);
         }
+
+        logger?.Log(
+            conveyorDevice.Value,
+            DeviceInteractionType.ResultWriteback,
+            InteractionDirection.Outbound,
+            flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            stationId: "3011",
+            correlationId: barcode,
+            payloadSummary: $"{{\"barcode\":\"{barcode}\",\"success\":{isSuccess.ToString().ToLowerInvariant()}}}",
+            detail: $"3011 扫码结果写回 ({flagWrite.TransportStatus})");
 
         return flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
             ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, flagWrite.ProtocolStatus, null)

@@ -7,7 +7,9 @@ using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Devices.Camera;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Devices.StationHandlers;
 
 namespace Domec.DPS.Runtime.Devices;
@@ -23,16 +25,19 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
     private readonly IDeviceIo _deviceIo;
     private readonly ICameraDriver? _cameraDriver;
     private readonly Dictionary<string, IStationOperationHandler> _stationHandlers;
+    private readonly IDeviceInteractionLogger? _interactionLogger;
 
     public DeviceIoSideEffectDispatcher(
         IDeviceIo deviceIo,
         ICameraDriver? cameraDriver = null,
-        IEnumerable<IStationOperationHandler>? stationHandlers = null)
+        IEnumerable<IStationOperationHandler>? stationHandlers = null,
+        IDeviceInteractionLogger? interactionLogger = null)
     {
         _deviceIo = deviceIo;
         _cameraDriver = cameraDriver;
         _stationHandlers = stationHandlers?.ToDictionary(h => h.OperationKey, StringComparer.Ordinal)
             ?? new Dictionary<string, IStationOperationHandler>(StringComparer.Ordinal);
+        _interactionLogger = interactionLogger;
     }
 
     public async ValueTask<SideEffectDispatchResult> DispatchAsync(
@@ -123,6 +128,23 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                 _ => DeviceTransportStatus.ProtocolRejected
             };
 
+            var interStatus = camResult.Status switch
+            {
+                CameraExecutionStatus.Success => InteractionStatus.Success,
+                CameraExecutionStatus.OpticalNoRead => InteractionStatus.Warning,
+                _ => InteractionStatus.Failed
+            };
+            _interactionLogger?.Log(
+                "CAM-01",
+                DeviceInteractionType.TriggerRead,
+                InteractionDirection.Outbound,
+                interStatus,
+                (int)camResult.LatencyMs,
+                stationId: "3011",
+                correlationId: barcode,
+                payloadSummary: $"{{\"barcode\":\"{barcode}\"}}",
+                detail: camResult.Detail);
+
             if (transportStatus != DeviceTransportStatus.ProtocolSucceeded)
             {
                 return FromTransport(
@@ -186,6 +208,16 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         var result = await InvokeDeviceAsync(device, ScaleProfile.Operation.ReadStable, barcode, context, evidence, cancellationToken).ConfigureAwait(false);
+        _interactionLogger?.Log(
+            device.Value,
+            DeviceInteractionType.ScaleAcquire,
+            InteractionDirection.Outbound,
+            result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            stationId: "3012",
+            correlationId: barcode,
+            payloadSummary: $"{{\"weight\":{result.Response}}}",
+            detail: $"称重采集结果: {result.TransportStatus}");
+
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return FromTransport(dispatch, result.TransportStatus, $"Device '{device.Value}' operation '{ScaleProfile.Operation.ReadStable.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus, result.FaultKind);

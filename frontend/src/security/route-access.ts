@@ -26,6 +26,7 @@ export const ROUTE_ACCESS = {
   '/manual': policy(PERMISSIONS.deviceControl, true, false, 'ReadProjection'),
   '/diagnostics': policy(PERMISSIONS.deviceDebug, true, true, 'ReadProjection'),
   '/observability': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
+  '/device-logs': policy(PERMISSIONS.deviceRead, true, true, 'ReadProjection'),
   '/alarms': policy(PERMISSIONS.alarmRead, true, true, 'ReadProjection'),
   '/traceability': policy(PERMISSIONS.traceRead, true, true, 'ReadProjection'),
   '/reports': policy(PERMISSIONS.reportRead, true, true, 'ReadProjection'),

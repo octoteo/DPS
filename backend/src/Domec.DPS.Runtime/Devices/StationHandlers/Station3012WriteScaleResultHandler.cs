@@ -5,14 +5,16 @@ using System.Threading.Tasks;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 
 namespace Domec.DPS.Runtime.Devices.StationHandlers;
 
 /// <summary>
 /// 3012 称重结果写回处理器（先写毛重、净重、良品标识，后写称重完成标志）。
 /// </summary>
-internal sealed class Station3012WriteScaleResultHandler : IStationOperationHandler
+internal sealed class Station3012WriteScaleResultHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -67,6 +69,15 @@ internal sealed class Station3012WriteScaleResultHandler : IStationOperationHand
 
         // 2. 标志在后：置位 ScaleDone 完成标志
         var doneWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.ScaleDone, true, context, cancellationToken).ConfigureAwait(false);
+
+        logger?.Log(
+            conveyorDevice.Value,
+            DeviceInteractionType.ResultWriteback,
+            InteractionDirection.Outbound,
+            doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            stationId: "3012",
+            payloadSummary: $"{{\"gross\":{gross},\"net\":{net},\"flag\":{qualityFlag}}}",
+            detail: $"3012 称重结果写回 ({doneWrite.TransportStatus})");
 
         return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
             ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, doneWrite.ProtocolStatus, null)
