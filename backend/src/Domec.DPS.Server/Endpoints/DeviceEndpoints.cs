@@ -11,6 +11,7 @@ using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Devices;
 using Domec.DPS.Contracts.Runtime;
+using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Inspection;
@@ -1611,15 +1612,34 @@ internal static class DeviceEndpoints
 
     private static async Task<IResult> GetDeviceLogStatisticsAsync(
         [FromServices] IDeviceInteractionLogStore? logStore = null,
+        [FromServices] IDeviceInteractionLogger? interactionLogger = null,
         CancellationToken cancellationToken = default)
     {
-        if (logStore is null)
+        var localTodayZero = DateTime.Today;
+        var todayStart = new DateTimeOffset(localTodayZero);
+
+        DeviceLogStatistics stats = new(0, 0, 0, 0);
+        if (logStore is not null)
         {
-            return Results.Ok(new DeviceLogStatisticsResponse(0, 0, 0, 0));
+            stats = await logStore.GetStatisticsAsync(todayStart, cancellationToken).ConfigureAwait(false);
         }
 
-        var todayStart = DateTimeOffset.UtcNow.Date;
-        var stats = await logStore.GetStatisticsAsync(todayStart, cancellationToken).ConfigureAwait(false);
+        // 若数据库中今日记录尚处于 Flush 间隙或条数为 0，且内存热区有实时事件，则从内存热区计算真实指标
+        if (stats.TodayTotal == 0 && interactionLogger is not null)
+        {
+            var inMemory = interactionLogger.GetRecentInMemory(200);
+            if (inMemory.Count > 0)
+            {
+                var scanLogs = inMemory.Where(l => l.InteractionType == DeviceInteractionType.TriggerRead && l.DurationMs > 0).ToList();
+                var scaleLogs = inMemory.Where(l => l.InteractionType == DeviceInteractionType.ScaleAcquire && l.DurationMs > 0).ToList();
+                var rescueCount = inMemory.Count(l => l.InteractionType == DeviceInteractionType.WatchdogRescue || l.Status == InteractionStatus.Rescued);
+                int avgScan = scanLogs.Count > 0 ? (int)scanLogs.Average(l => l.DurationMs) : 0;
+                int avgScale = scaleLogs.Count > 0 ? (int)scaleLogs.Average(l => l.DurationMs) : 0;
+
+                stats = new DeviceLogStatistics(inMemory.Count, avgScan, avgScale, rescueCount);
+            }
+        }
+
         return Results.Ok(new DeviceLogStatisticsResponse(
             stats.TodayTotal,
             stats.AvgScanLatencyMs,

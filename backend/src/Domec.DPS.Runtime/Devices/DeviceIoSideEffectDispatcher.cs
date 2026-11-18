@@ -207,16 +207,19 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             }
         }
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await InvokeDeviceAsync(device, ScaleProfile.Operation.ReadStable, barcode, context, evidence, cancellationToken).ConfigureAwait(false);
+        sw.Stop();
         _interactionLogger?.Log(
             device.Value,
             DeviceInteractionType.ScaleAcquire,
             InteractionDirection.Outbound,
             result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            durationMs: (int)sw.ElapsedMilliseconds,
             stationId: "3012",
             correlationId: barcode,
             payloadSummary: $"{{\"weight\":{result.Response}}}",
-            detail: $"称重采集结果: {result.TransportStatus}");
+            detail: $"称重采集结果: {result.TransportStatus} (耗时 {sw.ElapsedMilliseconds}ms)");
 
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {

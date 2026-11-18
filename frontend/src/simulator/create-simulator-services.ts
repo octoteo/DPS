@@ -1802,6 +1802,87 @@ class SimulatorAuth implements AuthPort {
   }
 }
 
+const SIMULATOR_MOCK_DEVICE_LOGS: DeviceLogItem[] = [
+  {
+    logId: 101,
+    correlationId: '690123456789',
+    deviceId: 'CONVEYOR-01',
+    stationId: '3011',
+    interactionType: 'ArrivalRequest',
+    direction: 'Inbound',
+    status: 'Success',
+    durationMs: 0,
+    payloadSummary: null,
+    detail: '3011 扫码工位纸箱到位请求上升沿到达',
+    occurredAtUtc: new Date(Date.now() - 3000).toISOString(),
+  },
+  {
+    logId: 102,
+    correlationId: '690123456789',
+    deviceId: 'CAM-01',
+    stationId: '3011',
+    interactionType: 'TriggerRead',
+    direction: 'Outbound',
+    status: 'Success',
+    durationMs: 180,
+    payloadSummary: '{"barcode":"690123456789"}',
+    detail: '条码识别成功',
+    occurredAtUtc: new Date(Date.now() - 2800).toISOString(),
+  },
+  {
+    logId: 103,
+    correlationId: '690123456789',
+    deviceId: 'CONVEYOR-01',
+    stationId: '3011',
+    interactionType: 'ResultWriteback',
+    direction: 'Outbound',
+    status: 'Success',
+    durationMs: 15,
+    payloadSummary: '{"barcode":"690123456789","success":true}',
+    detail: '3011 扫码结果写回 (ProtocolSucceeded)',
+    occurredAtUtc: new Date(Date.now() - 2750).toISOString(),
+  },
+  {
+    logId: 104,
+    correlationId: '690123456789',
+    deviceId: 'CONVEYOR-01',
+    stationId: '3011',
+    interactionType: 'HandshakeClear',
+    direction: 'Internal',
+    status: 'Success',
+    durationMs: 0,
+    payloadSummary: null,
+    detail: '3011 扫码完成标志清零复位',
+    occurredAtUtc: new Date(Date.now() - 2500).toISOString(),
+  },
+  {
+    logId: 105,
+    correlationId: '690123456789',
+    deviceId: 'CONVEYOR-01',
+    stationId: '3012',
+    interactionType: 'ArrivalRequest',
+    direction: 'Inbound',
+    status: 'Success',
+    durationMs: 0,
+    payloadSummary: null,
+    detail: '3012 称重工位纸箱到位请求上升沿到达',
+    occurredAtUtc: new Date(Date.now() - 1500).toISOString(),
+  },
+  {
+    logId: 106,
+    correlationId: '690123456789',
+    deviceId: 'SCALE-01',
+    stationId: '3012',
+    interactionType: 'ScaleAcquire',
+    direction: 'Outbound',
+    status: 'Success',
+    durationMs: 620,
+    payloadSummary: '{"weight":20.45}',
+    detail: '称重采集结果: ProtocolSucceeded',
+    occurredAtUtc: new Date(Date.now() - 880).toISOString(),
+  },
+]
+
 class SimulatorQuery implements QueryPort {
   constructor(private readonly state: SimulatorState) {}
 
@@ -3420,101 +3501,25 @@ class SimulatorQuery implements QueryPort {
     page?: number
     pageSize?: number
   }): Promise<DeviceLogPageResponse> {
-    const mockLogs: DeviceLogItem[] = [
-      {
-        logId: 101,
-        correlationId: '690123456789',
-        deviceId: 'CONVEYOR-01',
-        stationId: '3011',
-        interactionType: 'ArrivalRequest',
-        direction: 'Inbound',
-        status: 'Success',
-        durationMs: 0,
-        payloadSummary: null,
-        detail: '3011 扫码工位纸箱到位请求上升沿到达',
-        occurredAtUtc: new Date(Date.now() - 3000).toISOString(),
-      },
-      {
-        logId: 102,
-        correlationId: '690123456789',
-        deviceId: 'CAM-01',
-        stationId: '3011',
-        interactionType: 'TriggerRead',
-        direction: 'Outbound',
-        status: 'Success',
-        durationMs: 180,
-        payloadSummary: '{"barcode":"690123456789"}',
-        detail: '条码识别成功',
-        occurredAtUtc: new Date(Date.now() - 2800).toISOString(),
-      },
-      {
-        logId: 103,
-        correlationId: '690123456789',
-        deviceId: 'CONVEYOR-01',
-        stationId: '3011',
-        interactionType: 'ResultWriteback',
-        direction: 'Outbound',
-        status: 'Success',
-        durationMs: 15,
-        payloadSummary: '{"barcode":"690123456789","success":true}',
-        detail: '3011 扫码结果写回 (ProtocolSucceeded)',
-        occurredAtUtc: new Date(Date.now() - 2750).toISOString(),
-      },
-      {
-        logId: 104,
-        correlationId: '690123456789',
-        deviceId: 'CONVEYOR-01',
-        stationId: '3011',
-        interactionType: 'HandshakeClear',
-        direction: 'Internal',
-        status: 'Success',
-        durationMs: 0,
-        payloadSummary: null,
-        detail: '3011 扫码完成标志清零复位',
-        occurredAtUtc: new Date(Date.now() - 2500).toISOString(),
-      },
-      {
-        logId: 105,
-        correlationId: '690123456789',
-        deviceId: 'CONVEYOR-01',
-        stationId: '3012',
-        interactionType: 'ArrivalRequest',
-        direction: 'Inbound',
-        status: 'Success',
-        durationMs: 0,
-        payloadSummary: null,
-        detail: '3012 称重工位纸箱到位请求上升沿到达',
-        occurredAtUtc: new Date(Date.now() - 1500).toISOString(),
-      },
-      {
-        logId: 106,
-        correlationId: '690123456789',
-        deviceId: 'SCALE-01',
-        stationId: '3012',
-        interactionType: 'ScaleAcquire',
-        direction: 'Outbound',
-        status: 'Success',
-        durationMs: 620,
-        payloadSummary: '{"weight":20.45}',
-        detail: '称重采集结果: ProtocolSucceeded',
-        occurredAtUtc: new Date(Date.now() - 880).toISOString(),
-      },
-    ]
-
     return Promise.resolve({
-      items: mockLogs,
+      items: SIMULATOR_MOCK_DEVICE_LOGS,
       page: request?.page ?? 1,
       pageSize: request?.pageSize ?? 20,
-      totalCount: mockLogs.length,
+      totalCount: SIMULATOR_MOCK_DEVICE_LOGS.length,
     })
   }
 
   deviceLogStatistics(): Promise<DeviceLogStatisticsResponse> {
+    const total = SIMULATOR_MOCK_DEVICE_LOGS.length
+    const scanLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'TriggerRead' && l.durationMs > 0)
+    const scaleLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'ScaleAcquire' && l.durationMs > 0)
+    const rescueLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'WatchdogRescue' || l.status === 'Rescued')
+
     return Promise.resolve({
-      todayTotal: 1250,
-      avgScanLatencyMs: 185,
-      avgScaleLatencyMs: 610,
-      watchdogRescueCount: 0,
+      todayTotal: total,
+      avgScanLatencyMs: scanLogs.length ? Math.round(scanLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scanLogs.length) : 0,
+      avgScaleLatencyMs: scaleLogs.length ? Math.round(scaleLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scaleLogs.length) : 0,
+      watchdogRescueCount: rescueLogs.length,
     })
   }
 
