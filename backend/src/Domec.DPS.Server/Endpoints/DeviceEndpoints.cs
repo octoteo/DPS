@@ -848,7 +848,7 @@ internal static class DeviceEndpoints
             });
         }
 
-        var decimals = 3;
+        var decimals = 2;
         if (configReader is not null)
         {
             var configuredDecimals = await configReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);
@@ -1140,7 +1140,7 @@ internal static class DeviceEndpoints
             }
             else if (isScale)
             {
-                var decimals = 3;
+                var decimals = 2;
                 if (configReader is not null)
                 {
                     var configuredDecimals = await configReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);

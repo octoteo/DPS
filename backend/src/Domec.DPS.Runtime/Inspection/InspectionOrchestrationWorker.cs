@@ -607,7 +607,7 @@ internal sealed class InspectionOrchestrationWorker(
         var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, FreshReadOptions, cancellationToken).ConfigureAwait(false);
         var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
-        var decimals = 3;
+        var decimals = 2;
         if (ConfigReader is not null)
         {
             var configuredDecimals = await ConfigReader.GetValueAsync<int>("process.scale.decimals", cancellationToken).ConfigureAwait(false);

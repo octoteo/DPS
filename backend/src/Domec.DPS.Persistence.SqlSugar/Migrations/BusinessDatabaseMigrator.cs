@@ -1736,7 +1736,7 @@ internal sealed class BusinessDatabaseMigrator(
             VALUES (
                 'process.scale.decimals',
                 '称重仪有效小数位数',
-                '3',
+                '2',
                 'process',
                 1,
                 25,
@@ -1804,6 +1804,11 @@ internal sealed class BusinessDatabaseMigrator(
 
             INSERT OR REPLACE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
             VALUES ('device.log.max.rows', '设备日志最大行数上限', '100000', 'device', 1, 31, '设备日志物理硬上限最大行数(Cap)', 1, 'system', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+            -- 将称重仪有效小数位数默认值更新为 2
+            UPDATE system_configs
+            SET value = '2'
+            WHERE code = 'process.scale.decimals' AND value = '3';
             """),
     ];
 

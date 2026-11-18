@@ -132,7 +132,7 @@ const benchmarkCards: BenchmarkCard[] = [
         code: 'process.scale.decimals',
         name: '称重仪有效小数位数',
         groupCode: 'process',
-        defaultValue: '3',
+        defaultValue: '2',
         unit: '位',
         description: 'Modbus 称重仪表原始整型寄存器值缩放小数位数（3 代表 0.001，2 代表 0.01）',
         orderNo: 80,

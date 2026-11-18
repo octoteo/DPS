@@ -76,7 +76,7 @@ INSERT OR REPLACE INTO system_configs (code, name, value, group_code, is_system,
 VALUES (
     'process.scale.decimals',
     '称重仪有效小数位数',
-    '3',
+    '2',
     'process',
     1,
     25,
