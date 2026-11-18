@@ -178,5 +178,8 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1045, LogLevel.Error, "设备交互日志紧急本地转储失败")]
     public static partial void DeviceInteractionSpilloverError(ILogger logger, Exception exception);
+
+    [LoggerMessage(1046, LogLevel.Information, "设备交互日志本地容灾文件已成功补偿补录入库: {count} 行, 文件={filePath}")]
+    public static partial void DeviceInteractionSpilloverReplayed(ILogger logger, int count, string filePath);
 }
 

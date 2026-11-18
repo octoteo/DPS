@@ -116,6 +116,48 @@ public sealed class DeviceInteractionLogTests
         try { System.IO.File.Delete(expectedFile); } catch { }
     }
 
+    [Fact]
+    public async Task DeviceInteractionLogFlushWorker_ShouldReplaySpilloverFilesOnStartup()
+    {
+        // Arrange: 预先在 spillover 目录放置一个容灾 ndjson 文件
+        var spilloverDir = System.IO.Path.Combine(AppContext.BaseDirectory, "data", "spillover");
+        System.IO.Directory.CreateDirectory(spilloverDir);
+        var testFile = System.IO.Path.Combine(spilloverDir, "telemetry-startup-replay.ndjson");
+
+        var dummyEntry = new DeviceInteractionEntry(
+            LogId: 999,
+            CorrelationId: "REPLAY-STARTUP-01",
+            DeviceId: "CONVEYOR-01",
+            StationId: "3011",
+            InteractionType: DeviceInteractionType.ArrivalRequest,
+            Direction: InteractionDirection.Inbound,
+            Status: InteractionStatus.Success,
+            DurationMs: 0,
+            PayloadSummary: null,
+            Detail: "启动前遗留的容灾日志",
+            OccurredAtUtc: DateTimeOffset.UtcNow);
+
+        await System.IO.File.WriteAllLinesAsync(testFile, [System.Text.Json.JsonSerializer.Serialize(dummyEntry)]);
+
+        var logger = new DeviceInteractionLogger();
+        var mockStore = new FakeDeviceInteractionLogStore();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceInteractionLogStore>(mockStore);
+        var provider = services.BuildServiceProvider();
+
+        using var worker = new DeviceInteractionLogFlushWorker(logger, provider, NullLogger<DeviceInteractionLogFlushWorker>.Instance);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+
+        // Act: 启动 FlushWorker，触发启动补偿重放
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(500, cts.Token);
+        await worker.StopAsync(CancellationToken.None);
+
+        // Assert: 验证遗留数据已被补入数据库，且磁盘上的 ndjson 文件已被安全清理
+        Assert.Contains(mockStore.AppendedEntries, e => e.CorrelationId == "REPLAY-STARTUP-01");
+        Assert.False(System.IO.File.Exists(testFile), "Spillover file should be deleted after successful replay");
+    }
+
     private sealed class FailingDeviceInteractionLogStore : IDeviceInteractionLogStore
     {
         public int AttemptCount { get; private set; }
