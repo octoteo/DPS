@@ -13,7 +13,7 @@ namespace Domec.DPS.Persistence.SqlSugar.Devices;
 /// <summary>
 /// 基于 SqlSugar 的设备通信与交互日志存储实现（双向握手、异步批量落库与双重滚动淘汰）。
 /// </summary>
-internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database) : IDeviceInteractionLogStore
+internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient database) : IDeviceInteractionLogStore
 {
     public async ValueTask AppendBatchAsync(IReadOnlyList<DeviceInteractionEntry> entries, CancellationToken cancellationToken)
     {
@@ -81,13 +81,13 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
         if (fromUtc.HasValue)
         {
             var fromStr = fromUtc.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            query = query.Where(item => string.Compare(item.OccurredAtUtc, fromStr, StringComparison.Ordinal) >= 0);
+            query = query.Where(item => item.OccurredAtUtc.CompareTo(fromStr) >= 0);
         }
 
         if (toUtc.HasValue)
         {
             var toStr = toUtc.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            query = query.Where(item => string.Compare(item.OccurredAtUtc, toStr, StringComparison.Ordinal) <= 0);
+            query = query.Where(item => item.OccurredAtUtc.CompareTo(toStr) <= 0);
         }
 
         RefAsync<int> total = 0;
@@ -124,7 +124,7 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
 
         var cutoffUtc = DateTimeOffset.UtcNow.Subtract(retentionWindow).ToString("O", CultureInfo.InvariantCulture);
         return await database.Deleteable<DeviceInteractionLogEntity>()
-            .Where(item => string.Compare(item.OccurredAtUtc, cutoffUtc, StringComparison.Ordinal) < 0)
+            .Where(item => item.OccurredAtUtc.CompareTo(cutoffUtc) < 0)
             .ExecuteCommandAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -177,7 +177,7 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
         var todayStartStr = todayStartUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
         var baseQuery = database.Queryable<DeviceInteractionLogEntity>()
-            .Where(item => string.Compare(item.OccurredAtUtc, todayStartStr, StringComparison.Ordinal) >= 0);
+            .Where(item => item.OccurredAtUtc.CompareTo(todayStartStr) >= 0);
 
         var totalCount = await baseQuery.CountAsync(cancellationToken).ConfigureAwait(false);
         if (totalCount == 0)
@@ -202,6 +202,13 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ISqlSugarClient database
             .ConfigureAwait(false);
 
         return new DeviceLogStatistics(totalCount, avgScan, avgScale, rescueCount);
+    }
+
+    public async ValueTask<int> VacuumIncrementalAsync(int pageCount = 1000, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var safePages = Math.Clamp(pageCount, 100, 10000);
+        return await database.Ado.ExecuteCommandAsync($"PRAGMA incremental_vacuum({safePages});", new List<SugarParameter>(), cancellationToken).ConfigureAwait(false);
     }
 
     private static DeviceInteractionEntry MapToDomain(DeviceInteractionLogEntity entity)

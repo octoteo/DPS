@@ -91,6 +91,8 @@ public sealed class DeviceInteractionLogRetentionWorker : BackgroundService
         if (deletedTtl > 0 || deletedCap > 0)
         {
             RuntimeLog.DeviceInteractionRetentionSummary(_log, deletedTtl, deletedCap, retentionDays, maxRows);
+            // 3. 增量整理向操作系统物理归还释放的数据页 (Incremental Vacuum)
+            await store.VacuumIncrementalAsync(1000, cancellationToken).ConfigureAwait(false);
         }
     }
 }

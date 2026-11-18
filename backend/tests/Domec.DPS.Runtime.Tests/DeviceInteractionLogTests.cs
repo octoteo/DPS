@@ -262,6 +262,7 @@ public sealed class DeviceInteractionLogTests
 
         public ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask<int> EnforceMaxRowCountAsync(int maxRows, int batchDeleteCount, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> VacuumIncrementalAsync(int pageCount = 1000, CancellationToken cancellationToken = default) => ValueTask.FromResult(0);
         public ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
             => throw new NotImplementedException();
     }
@@ -292,6 +293,8 @@ public sealed class DeviceInteractionLogTests
         public ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken) => ValueTask.FromResult(0);
 
         public ValueTask<int> EnforceMaxRowCountAsync(int maxRows, int batchDeleteCount, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+
+        public ValueTask<int> VacuumIncrementalAsync(int pageCount = 1000, CancellationToken cancellationToken = default) => ValueTask.FromResult(0);
 
         public ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
         {

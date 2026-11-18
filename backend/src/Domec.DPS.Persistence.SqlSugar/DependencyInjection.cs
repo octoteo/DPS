@@ -88,6 +88,62 @@ public static class DependencyInjection
         services.AddSingleton<IControlLeaseRepository, SqlSugarControlLeaseRepository>();
         services.AddSingleton<IPalletStationCalibrationRepository, SqlSugarPalletStationCalibrationRepository>();
         services.AddSingleton<IDeviceWriteAuditRecorder, SqlSugarDeviceWriteAuditRecorder>();
+
+        // 注册专用于遥测时序数据库 (telemetry.db) 的 SqlSugar 客户端与存储器，彻底与主生产库解耦
+        services.AddSingleton<ITelemetrySqlSugarClient>(provider =>
+        {
+            var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<DpsDatabaseOptions>>().Value;
+            var path = Path.GetFullPath(options.DatabasePath, AppContext.BaseDirectory);
+            var dir = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(dir);
+            var telemetryPath = Path.Combine(dir, options.TelemetryDatabasePath);
+            var connectionString = $"Data Source={telemetryPath};Cache=Shared;Pooling=True;Default Timeout={options.BusyTimeoutSeconds}";
+
+            var client = new TelemetrySqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = connectionString,
+                DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true,
+                InitKeyType = InitKeyType.Attribute,
+                MoreSettings = new ConnMoreSettings
+                {
+                    IsAutoRemoveDataCache = true,
+                },
+            });
+
+            try
+            {
+                client.Ado.ExecuteCommand("PRAGMA journal_mode = WAL;");
+                client.Ado.ExecuteCommand("PRAGMA synchronous = NORMAL;");
+                client.Ado.ExecuteCommand("PRAGMA auto_vacuum = INCREMENTAL;");
+
+                client.Ado.ExecuteCommand(@"
+                    CREATE TABLE IF NOT EXISTS device_interaction_logs (
+                        log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        correlation_id VARCHAR(64),
+                        device_id VARCHAR(32) NOT NULL,
+                        station_id VARCHAR(16),
+                        interaction_type VARCHAR(32) NOT NULL,
+                        direction VARCHAR(16) NOT NULL,
+                        status VARCHAR(16) NOT NULL,
+                        duration_ms INTEGER NOT NULL DEFAULT 0,
+                        payload_summary VARCHAR(512),
+                        detail VARCHAR(256),
+                        occurred_at_utc TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_dev_inter_time ON device_interaction_logs(occurred_at_utc DESC);
+                    CREATE INDEX IF NOT EXISTS ix_dev_inter_dev_station ON device_interaction_logs(device_id, station_id, occurred_at_utc DESC);
+                    CREATE INDEX IF NOT EXISTS ix_dev_inter_correlation ON device_interaction_logs(correlation_id);
+                ");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Telemetry db init warning: {ex.Message}");
+            }
+
+            return client;
+        });
+
         services.AddSingleton<IDeviceInteractionLogStore, SqlSugarDeviceInteractionLogStore>();
         services.AddSingleton<IDeviceWriteAuditReader>(static provider =>
             provider.GetRequiredService<IDeviceWriteAuditRecorder>() is SqlSugarDeviceWriteAuditRecorder recorder
