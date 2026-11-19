@@ -561,6 +561,78 @@ public sealed class DeviceCommandExecutorsTests
         Assert.False(JogWatchdogCoordinator.IsJogActive("ROBOT-01"), "滑动租约最终到期后必须自动熔断。");
     }
 
+    [Fact]
+    public async Task SetSuction_MultipleCupsReleasingInSuccession_AutoResetsEachIndependently()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        // 1. 下发吸盘 1 破空释放
+        var cmd1 = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 1, "Release")));
+        var res1 = await executor.ExecuteAsync(cmd1, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res1.FinalState);
+
+        // 2. 50ms 后下发吸盘 2 破空释放 (验证吸盘 1 的倒计时不被吸盘 2 冲刷取消)
+        await Task.Delay(50);
+        var cmd2 = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 2, "Release")));
+        var res2 = await executor.ExecuteAsync(cmd2, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res2.FinalState);
+
+        // 验证两个吸盘初始状态均导通
+        var brk1Init = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        var brk2Init = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum2);
+        Assert.True(brk1Init.Value);
+        Assert.True(brk2Init.Value);
+
+        // 3. 等待 350ms (此时两者的 300ms 脉冲均已到期)
+        await Task.Delay(350);
+
+        var brk1After = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        var brk2After = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum2);
+        Assert.False(brk1After.Value, "吸盘 1 破真空必须独立自动复位，不可被后续吸盘动作取消。");
+        Assert.False(brk2After.Value, "吸盘 2 破真空必须独立自动复位。");
+    }
+
+    [Fact]
+    public async Task HomeAsync_AbortsImmediately_WhenEmergencyStopIsActive()
+    {
+        var channel = new DeviceWriteChannel();
+        // 模拟触发急停
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+
+        var executor = new DeviceHomeCommandExecutor(channel);
+        var cmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 850m)));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
+        Assert.Equal("EmergencyStopActive", res.FailureCode);
+    }
+
+    [Fact]
+    public async Task Park_StandbyPositionValuesSanitized_AgainstSoftLimits()
+    {
+        var channel = new DeviceWriteChannel();
+        // 预设超出软限位的非法 PLC 标定点位 (X=-500, Y=9999, R=360)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1StandbyPosition, -500.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 9999.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 360.0, Guid.NewGuid());
+
+        var parkExecutor = new DeviceParkCommandExecutor(channel);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 900m);
+        var parkRes = await parkExecutor.ExecuteAsync(
+            CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, parkRes.FinalState);
+
+        var posAfter = await channel.GetCurrentPositionAsync("Robot1");
+        // 非法值必须安全回退至安全待料默认标定 (X=1200, Y=300, R=0)
+        Assert.Equal(1200m, posAfter.X);
+        Assert.Equal(300m, posAfter.Y);
+        Assert.Equal(900m, posAfter.Z);
+        Assert.Equal(0m, posAfter.R);
+    }
+
     private static ProductionCommand CreateCommand(string commandType, string payloadJson, long? expectedVersion = null)
     {
         var cmd = ProductionCommand.Create(

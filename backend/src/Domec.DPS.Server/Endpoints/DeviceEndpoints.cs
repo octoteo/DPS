@@ -111,6 +111,7 @@ internal static class DeviceEndpoints
 
         group.MapPost("/{deviceId}/jog/renew-lease", RenewJogLeaseAsync)
             .Produces<DeviceJogRenewLeaseResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
@@ -123,6 +124,15 @@ internal static class DeviceEndpoints
         string deviceId,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new DeviceJogRenewLeaseResponse(
+                Success: false,
+                DeviceId: string.Empty,
+                RemainingMs: 0,
+                Message: "设备标识不能为空。"));
+        }
+
         bool renewed = JogWatchdogCoordinator.Renew(deviceId);
         if (!renewed)
         {

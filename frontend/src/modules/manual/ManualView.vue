@@ -418,9 +418,11 @@ function handleStopJog(payload: { axis: string }): void {
 // P1-2: 点动安全租约心跳续期
 function handleRenewJogLease(): void {
   if (!isJogPressed.value) return
-  services.query.renewJogLease(currentRobotId.value).catch((err: unknown) => {
-    console.warn(`[JogLease] 租约心跳续期失败:`, err)
-  })
+  if (typeof services.query?.renewJogLease === 'function') {
+    services.query.renewJogLease(currentRobotId.value).catch((err: unknown) => {
+      console.warn(`[JogLease] 租约心跳续期失败:`, err)
+    })
+  }
 }
 
 // 气动吸盘分控

@@ -8,6 +8,7 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Devices;
+using Microsoft.Extensions.Logging;
 
 namespace Domec.DPS.Runtime.Commands;
 
@@ -15,7 +16,8 @@ namespace Domec.DPS.Runtime.Commands;
 /// 点动开始执行器 (Device.StartJog)。
 /// </summary>
 internal sealed class DeviceStartJogCommandExecutor(
-    IDeviceWriteChannel channel) : ICommandExecutor
+    IDeviceWriteChannel channel,
+    ILogger<DeviceStartJogCommandExecutor>? logger = null) : ICommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -100,7 +102,7 @@ internal sealed class DeviceStartJogCommandExecutor(
         }
 
         // F-01: 注册服务端点动安全看门狗租约（默认 3000ms），防止客户端断网失联造成飞车撞机
-        JogWatchdogCoordinator.Register(robotId, channel);
+        JogWatchdogCoordinator.Register(robotId, channel, logger: logger);
 
         return CommandExecutionResult.Completed();
     }

@@ -215,7 +215,7 @@ internal sealed partial class DeviceWriteChannel(
             try
             {
                 var dev = new DeviceId(targetDevice);
-                // 优先读取正交分区测点（A区或B区专属），失败时安全回退至兼容别名
+                // 优先读取正交分区测点（A区或B区专属），失败时安全回退至内部状态
                 var ptX = isRobotB ? PalletizerRobotProfile.Status.BActualX : PalletizerRobotProfile.Status.AActualX;
                 var ptY = isRobotB ? PalletizerRobotProfile.Status.BActualY : PalletizerRobotProfile.Status.AActualY;
                 var ptZ = isRobotB ? PalletizerRobotProfile.Status.BActualZ : PalletizerRobotProfile.Status.AActualZ;
@@ -315,13 +315,6 @@ internal sealed partial class DeviceWriteChannel(
         bool isRobotB = IsRobotB(robotId);
         var targetDevice = NormalizeRobotKey(robotId);
 
-        // 取消该工区既有的破真空自动复位倒计时
-        if (_breakVacuumResetCts.TryRemove(targetDevice, out var pendingCts))
-        {
-            try { pendingCts.Cancel(); } catch (ObjectDisposedException) { }
-            pendingCts.Dispose();
-        }
-
         bool cup1 = (suctionCups & 1) != 0;
         bool cup2 = (suctionCups & 2) != 0;
         bool cup3 = (suctionCups & 4) != 0;
@@ -337,6 +330,7 @@ internal sealed partial class DeviceWriteChannel(
         {
             if (cup1)
             {
+                CancelBreakVacuumTimer(targetDevice, 1);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotAVacuum1, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum1, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -344,6 +338,7 @@ internal sealed partial class DeviceWriteChannel(
             }
             if (cup2)
             {
+                CancelBreakVacuumTimer(targetDevice, 2);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotAVacuum2, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum2, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -351,6 +346,7 @@ internal sealed partial class DeviceWriteChannel(
             }
             if (cup3)
             {
+                CancelBreakVacuumTimer(targetDevice, 3);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotAVacuum3, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum3, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -361,6 +357,7 @@ internal sealed partial class DeviceWriteChannel(
         {
             if (cup1)
             {
+                CancelBreakVacuumTimer(targetDevice, 1);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBVacuum1, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum1, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -368,6 +365,7 @@ internal sealed partial class DeviceWriteChannel(
             }
             if (cup2)
             {
+                CancelBreakVacuumTimer(targetDevice, 2);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBVacuum2, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum2, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -375,6 +373,7 @@ internal sealed partial class DeviceWriteChannel(
             }
             if (cup3)
             {
+                CancelBreakVacuumTimer(targetDevice, 3);
                 var r1 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBVacuum3, targetVacuum, commandId, cancellationToken).ConfigureAwait(false);
                 if (r1.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return r1;
                 var r2 = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum3, targetBreakVacuum, commandId, cancellationToken).ConfigureAwait(false);
@@ -382,50 +381,71 @@ internal sealed partial class DeviceWriteChannel(
             }
         }
 
-        // P0-2: 下发释放/吹气后，异步延时 300ms 自动复位 BreakVacuum=false，切断正压吹气进入全关空闲态
+        // P0-2: 下发释放/吹气后，按吸盘独立启动 300ms 异步单稳态复位，切断正压吹气进入全关空闲态 (防串扰与线圈烧毁)
         if (isReleaseOrBlow)
         {
-            var cts = new CancellationTokenSource();
-            _breakVacuumResetCts[targetDevice] = cts;
-
-            _ = Task.Run(async () =>
+            if (cup1)
             {
-                try
-                {
-                    await Task.Delay(300, cts.Token).ConfigureAwait(false);
-                    if (!isRobotB)
-                    {
-                        if (cup1) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum1, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                        if (cup2) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum2, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                        if (cup3) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotABreakVacuum3, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        if (cup1) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum1, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                        if (cup2) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum2, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                        if (cup3) await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.RobotBBreakVacuum3, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-                catch (OperationCanceledException) { }
-                catch (Exception ex)
-                {
-                    if (logger is not null)
-                    {
-                        LogBreakVacuumResetFailed(logger, ex, robotId);
-                    }
-                }
-                finally
-                {
-                    if (_breakVacuumResetCts.TryGetValue(targetDevice, out var cur) && ReferenceEquals(cur, cts))
-                    {
-                        _breakVacuumResetCts.TryRemove(targetDevice, out _);
-                    }
-                    cts.Dispose();
-                }
-            }, CancellationToken.None);
+                var pt1 = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum1 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum1;
+                ScheduleBreakVacuumReset(targetDevice, robotId, 1, pt1);
+            }
+            if (cup2)
+            {
+                var pt2 = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum2 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum2;
+                ScheduleBreakVacuumReset(targetDevice, robotId, 2, pt2);
+            }
+            if (cup3)
+            {
+                var pt3 = isRobotB ? PalletizerRobotProfile.ManualControl.RobotBBreakVacuum3 : PalletizerRobotProfile.ManualControl.RobotABreakVacuum3;
+                ScheduleBreakVacuumReset(targetDevice, robotId, 3, pt3);
+            }
         }
 
         return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow);
+    }
+
+    private void ScheduleBreakVacuumReset(string targetDevice, string robotId, int cupIndex, DevicePoint<bool> breakVacuumPoint)
+    {
+        var key = $"{targetDevice}:{cupIndex}";
+        CancelBreakVacuumTimer(targetDevice, cupIndex);
+
+        var cts = new CancellationTokenSource();
+        _breakVacuumResetCts[key] = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, cts.Token).ConfigureAwait(false);
+                await WritePointAsync(targetDevice, breakVacuumPoint, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (logger is not null)
+                {
+                    LogBreakVacuumResetFailed(logger, ex, $"{robotId}:cup{cupIndex}");
+                }
+            }
+            finally
+            {
+                if (_breakVacuumResetCts.TryGetValue(key, out var cur) && ReferenceEquals(cur, cts))
+                {
+                    _breakVacuumResetCts.TryRemove(key, out _);
+                }
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    private void CancelBreakVacuumTimer(string targetDevice, int cupIndex)
+    {
+        var key = $"{targetDevice}:{cupIndex}";
+        if (_breakVacuumResetCts.TryRemove(key, out var cts))
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
     }
 
     // P0-3 & P1-3: 定位触发脉冲 200ms 单稳态自动复位 + 真实写入 ManualSpeed 速度参数
@@ -527,20 +547,25 @@ internal sealed partial class DeviceWriteChannel(
             }
         }, CancellationToken.None);
 
-        await SetCurrentPositionAsync(robotId, x, y, z, r, cancellationToken).ConfigureAwait(false);
+        if (deviceIo is null)
+        {
+            await SetCurrentPositionAsync(robotId, x, y, z, r, cancellationToken).ConfigureAwait(false);
+        }
+
         return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow);
     }
 
     /// <summary>
     /// P0-1: 物理到位轮询状态机。以 100ms 周期采样实际反馈 ActualZ，
-    /// 严格判定 |ActualZ - targetZ| &lt;= 1.0mm 且持续稳定至少 200ms (连续 2 次采样合格)。
+    /// 严格判定 |ActualZ - targetZ| &lt;= 1.0mm 且持续稳定至少 200ms。
+    /// 轮询期间严格监听急停回路，急停激活立即阻断，杜绝无意义等待与撞机。
     /// </summary>
     private async ValueTask<DeviceWriteResult> WaitForZArrivalAsync(
         string robotId,
         decimal targetZ,
         CancellationToken cancellationToken = default)
     {
-        int stableCount = 0;
+        long firstStableTicks = 0;
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
@@ -548,19 +573,48 @@ internal sealed partial class DeviceWriteChannel(
         {
             while (!linkedCts.IsCancellationRequested)
             {
-                var pos = await GetCurrentPositionAsync(robotId, linkedCts.Token).ConfigureAwait(false);
-                if (Math.Abs(pos.Z - targetZ) <= 1.0m)
+                // 1. 物理急停即时检查：急停激活时立即阻断，杜绝盲目等待与撞机
+                if (await IsEmergencyStopActiveAsync(robotId, linkedCts.Token).ConfigureAwait(false))
                 {
-                    stableCount++;
-                    if (stableCount >= 2)
+                    return new DeviceWriteResult(
+                        DeviceTransportStatus.ProtocolRejected,
+                        "急停回路处于动作断开状态，终止 Z 轴安全到位等待以防撞机。",
+                        DateTimeOffset.UtcNow);
+                }
+
+                decimal actualZ;
+                try
+                {
+                    var pos = await GetCurrentPositionAsync(robotId, linkedCts.Token).ConfigureAwait(false);
+                    actualZ = pos.Z;
+                }
+                catch (Exception ex)
+                {
+                    firstStableTicks = 0;
+                    if (logger is not null)
                     {
-                        // 达成物理到位证据：连续 2 次间隔 100ms 采样均在公差范围内 (持续稳定 >= 200ms)
+                        LogReadPointFailed(logger, ex, "ActualZ");
+                    }
+                    await Task.Delay(100, linkedCts.Token).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (Math.Abs(actualZ - targetZ) <= 1.0m)
+                {
+                    var now = Environment.TickCount64;
+                    if (firstStableTicks == 0)
+                    {
+                        firstStableTicks = now;
+                    }
+                    else if (now - firstStableTicks >= 200)
+                    {
+                        // 达成物理到位证据：在公差范围内持续稳定 >= 200ms
                         return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow);
                     }
                 }
                 else
                 {
-                    stableCount = 0;
+                    firstStableTicks = 0;
                 }
 
                 await Task.Delay(100, linkedCts.Token).ConfigureAwait(false);
@@ -650,10 +704,11 @@ internal sealed partial class DeviceWriteChannel(
         var valY = await ReadPointAsync(targetDevice, ptY, cancellationToken).ConfigureAwait(false);
         var valR = await ReadPointAsync(targetDevice, ptR, cancellationToken).ConfigureAwait(false);
 
-        // 若 PLC 未标定或测点返回零值，安全回退到默认工区待料位
-        decimal parkX = valX.Value != 0 ? (decimal)valX.Value : 1200m;
-        decimal parkY = valY.Value != 0 ? (decimal)valY.Value : (isRobotB ? -300m : 300m);
-        decimal parkR = (decimal)valR.Value;
+        // 若 PLC 未标定、测点返回零值或超出物理软限位，安全回退到默认工区待料位
+        decimal parkX = (valX.Value > 0 && valX.Value <= 3000) ? (decimal)valX.Value : 1200m;
+        var (minY, maxY) = isRobotB ? (-2000.0, 2000.0) : (0.0, 2000.0);
+        decimal parkY = (valY.Value >= minY && valY.Value <= maxY && valY.Value != 0) ? (decimal)valY.Value : (isRobotB ? -300m : 300m);
+        decimal parkR = (valR.Value >= -180 && valR.Value <= 180) ? (decimal)valR.Value : 0m;
 
         // 在安全标高平移至待料位 (parkX, parkY, targetZ, parkR)
         return await MoveToPositionAsync(robotId, parkX, parkY, targetZ, parkR, 20m, commandId, cancellationToken).ConfigureAwait(false);

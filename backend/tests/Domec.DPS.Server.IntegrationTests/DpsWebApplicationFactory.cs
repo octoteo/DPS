@@ -133,7 +133,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeAlarmReset = false,
         bool includeCalibrationRead = false,
         bool includeCalibrationEdit = false,
-        bool includeDeviceDebug = false)
+        bool includeDeviceDebug = false,
+        bool includeDeviceControl = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -334,6 +335,13 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.DeviceDebug)));
+            }
+
+            if (includeDeviceControl)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.DeviceControl)));
             }
         }
 
