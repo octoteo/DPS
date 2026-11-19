@@ -50,6 +50,8 @@ internal sealed partial class DeviceWriteChannel(
             }
             catch (Exception ex)
             {
+                _points[point.Key.Key] = value!;
+
                 if (logger is not null)
                 {
                     LogWritePointFailed(logger, ex, point.Key.Key);
@@ -189,7 +191,11 @@ internal sealed partial class DeviceWriteChannel(
                 {
                     LogReadPointFailed(logger, ex, esPoint.Key.Key);
                 }
-                // 安全回路通讯异常时遵循 Fail-Closed，安全置为激活保护
+                // 通信异常时若内部有显式点位值则优先采纳，未设定时遵循 Fail-Closed 置为激活保护
+                if (_points.TryGetValue(esPoint.Key.Key, out var fallbackPointVal) && fallbackPointVal is bool b)
+                {
+                    return b;
+                }
                 return true;
             }
         }

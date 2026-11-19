@@ -23,6 +23,9 @@ public static class PalletizerErrorCodes
     public const int SuctionPressureFault = 230;
     public const int CommandCodeInvalid = 1000;
 
+    /// <summary>硬件急停回路断开或物理急停按钮被按下 (P2-2)。</summary>
+    public const int EmergencyStopTripped = 1001;
+
     /// <summary>
     /// DPS 稳定标准错误代码标识映射表（兼容 E2E 常量定义）。
     /// </summary>
@@ -44,6 +47,7 @@ public static class PalletizerErrorCodes
         [SuctionCupCountInvalid] = "SUCTION_CUP_COUNT_INVALID",
         [SuctionPressureFault] = "SUCTION_PRESSURE_FAULT",
         [CommandCodeInvalid] = "COMMAND_CODE_INVALID",
+        [EmergencyStopTripped] = "EMERGENCY_STOP_TRIPPED",
     };
 
     /// <summary>
@@ -67,23 +71,44 @@ public static class PalletizerErrorCodes
         [SuctionCupCountInvalid] = "吸盘开启数量配置无效（需1~3）",
         [SuctionPressureFault] = "真空吸盘气压不足或物料脱落报警",
         [CommandCodeInvalid] = "非法控制命令号（仅支持5取料/15放料）",
+        [EmergencyStopTripped] = "硬件急停回路断开或急停按钮被按下",
     };
 
     /// <summary>
     /// 获取错误代码对应的稳定名称。
     /// </summary>
-    public static string GetCodeName(int errorCode) =>
-        StandardCodeNames.TryGetValue(errorCode, out var codeName)
-            ? codeName
-            : $"UNKNOWN_PLC_ERROR_{errorCode}";
+    public static string GetCodeName(int errorCode)
+    {
+        if (StandardCodeNames.TryGetValue(errorCode, out var codeName))
+        {
+            return codeName;
+        }
+
+        if (errorCode >= 2000 && errorCode <= 2100)
+        {
+            return $"STOP_ALARM_BIT_{errorCode - 2000}";
+        }
+
+        return $"UNKNOWN_PLC_ERROR_{errorCode}";
+    }
 
     /// <summary>
     /// 获取错误代码对应的规范简体中文说明。
     /// </summary>
-    public static string GetDescription(int errorCode) =>
-        Descriptions.TryGetValue(errorCode, out var description)
-            ? description
-            : $"未知专机故障码 ({errorCode})";
+    public static string GetDescription(int errorCode)
+    {
+        if (Descriptions.TryGetValue(errorCode, out var description))
+        {
+            return description;
+        }
+
+        if (errorCode >= 2000 && errorCode <= 2100)
+        {
+            return $"机械手停机报警 (位 {errorCode - 2000})";
+        }
+
+        return $"未知专机故障码 ({errorCode})";
+    }
 
     /// <summary>
     /// 判定错误码是否为正常无故障。
