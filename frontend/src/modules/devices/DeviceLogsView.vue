@@ -223,6 +223,13 @@ function formatTypeLabel(type: string): string {
     ResultWriteback: '结果回写',
     HandshakeClear: '复位清零',
     WatchdogRescue: '超时自愈',
+    DeviceAlert: '设备告警',
+    RobotCommand: '机械手指令',
+    RobotFeedback: '机械手状态',
+    ConveyorDivert: '分流摆臂',
+    PalletAction: '托盘机构',
+    IoPointWrite: '点位写入',
+    IoPointRead: '点位读取',
   }
   return map[type] ?? type
 }
@@ -230,16 +237,24 @@ function formatTypeLabel(type: string): string {
 function formatTypeTone(type: string): 'info' | 'success' | 'warning' | 'danger' | 'neutral' {
   switch (type) {
     case 'ArrivalRequest':
+    case 'RobotCommand':
+    case 'ConveyorDivert':
       return 'info'
     case 'TriggerRead':
     case 'ScaleAcquire':
+    case 'RobotFeedback':
+    case 'IoPointRead':
       return 'neutral'
     case 'ResultWriteback':
+    case 'PalletAction':
       return 'success'
     case 'HandshakeClear':
+    case 'IoPointWrite':
       return 'neutral'
     case 'WatchdogRescue':
       return 'warning'
+    case 'DeviceAlert':
+      return 'danger'
     default:
       return 'neutral'
   }
@@ -275,6 +290,12 @@ function formatStatusLabel(status: string): string {
 function formatDirectionLabel(dir: string, device: string): string {
   if (device === 'CAM-01') return '上位机 → 相机'
   if (device === 'SCALE-01') return '上位机 → 称重机'
+  if (device.startsWith('ROBOT')) {
+    return dir === 'Inbound' ? '机械手 → 上位机' : '上位机 → 机械手'
+  }
+  if (device.startsWith('PALLET')) {
+    return dir === 'Inbound' ? '托盘工位 → 上位机' : '上位机 → 托盘工位'
+  }
   if (dir === 'Inbound') return 'PLC → 上位机'
   if (dir === 'Outbound') return '上位机 → PLC'
   return dir
@@ -368,6 +389,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
             <option value="CONVEYOR-01">输送线 (CONVEYOR-01)</option>
             <option value="CAM-01">扫码相机 (CAM-01)</option>
             <option value="SCALE-01">动态称重 (SCALE-01)</option>
+            <option value="ROBOT-01">1号机械手 (ROBOT-01 · 二层A区)</option>
+            <option value="ROBOT-02">2号机械手 (ROBOT-02 · 一层B区)</option>
+            <option value="PALLET">托盘工位机构 (PALLET-01~20)</option>
           </select>
         </div>
 
@@ -378,6 +402,8 @@ function extractBarcode(item: DeviceLogItem): string | null {
             <option value="3011">3011 (扫码工位)</option>
             <option value="3012">3012 (称重工位)</option>
             <option value="3013">3013 (剔废分流)</option>
+            <option value="ZoneA">A区码垛工位 (ZoneA)</option>
+            <option value="ZoneB">B区码垛工位 (ZoneB)</option>
           </select>
         </div>
 

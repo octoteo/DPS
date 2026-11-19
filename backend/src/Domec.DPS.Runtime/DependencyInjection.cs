@@ -263,4 +263,50 @@ public static class DependencyInjection
         services.AddHostedService<Domec.DPS.Runtime.Mes.MesOutboxWorker>();
         return services;
     }
+
+    /// <summary>
+    /// 将容器中已注册的 IDeviceIo 动态包装为具备耗时度量与时序遥测能力的 TelemetryDeviceIoDecorator。
+    /// 自动覆盖西门子双机械手 (ROBOT-01/02)、输送线分流 (CONVEYOR-01)、扫码称重与 20 个托盘工位。
+    /// </summary>
+    public static IServiceCollection AddDeviceIoTelemetryDecorator(this IServiceCollection services)
+    {
+        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IDeviceIo));
+        if (descriptor != null)
+        {
+            services.Remove(descriptor);
+
+            if (descriptor.ImplementationType != null)
+            {
+                services.AddSingleton(descriptor.ImplementationType);
+                services.AddSingleton<IDeviceIo>(sp =>
+                {
+                    var inner = (IDeviceIo)sp.GetRequiredService(descriptor.ImplementationType);
+                    var logger = sp.GetRequiredService<IDeviceInteractionLogger>();
+                    var traceRegistry = sp.GetService<TraceRegistry>();
+                    return new TelemetryDeviceIoDecorator(inner, logger, traceRegistry);
+                });
+            }
+            else if (descriptor.ImplementationFactory != null)
+            {
+                services.AddSingleton<IDeviceIo>(sp =>
+                {
+                    var inner = (IDeviceIo)descriptor.ImplementationFactory(sp);
+                    var logger = sp.GetRequiredService<IDeviceInteractionLogger>();
+                    var traceRegistry = sp.GetService<TraceRegistry>();
+                    return new TelemetryDeviceIoDecorator(inner, logger, traceRegistry);
+                });
+            }
+            else if (descriptor.ImplementationInstance != null)
+            {
+                var inner = (IDeviceIo)descriptor.ImplementationInstance;
+                services.AddSingleton<IDeviceIo>(sp =>
+                {
+                    var logger = sp.GetRequiredService<IDeviceInteractionLogger>();
+                    var traceRegistry = sp.GetService<TraceRegistry>();
+                    return new TelemetryDeviceIoDecorator(inner, logger, traceRegistry);
+                });
+            }
+        }
+        return services;
+    }
 }

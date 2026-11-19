@@ -135,6 +135,7 @@ builder.Services.AddDpsCommunicationRuntime(builder.Configuration)
     })
     .AddDpsModbusTcpDriver()
     .AddDpsCustomTcpDriver();
+builder.Services.AddDeviceIoTelemetryDecorator();
 #if INCLUDE_SIMULATOR
     // R13 模拟产线：仅模拟构建暴露 InMemory 具体类型供 Bootstrapper 使用。
     builder.Services.AddSingleton<InMemoryDeviceLedgerSource>(sp =>

@@ -181,5 +181,8 @@ internal static partial class RuntimeLog
 
     [LoggerMessage(1046, LogLevel.Information, "设备交互日志本地容灾文件已成功补偿补录入库: {count} 行, 文件={filePath}")]
     public static partial void DeviceInteractionSpilloverReplayed(ILogger logger, int count, string filePath);
+
+    [LoggerMessage(1047, LogLevel.Information, "设备交互历史日志已流式压缩归档: 文件={filePath}, 条数={count}, 压缩体积={bytes}字节")]
+    public static partial void DeviceInteractionArchived(ILogger logger, string filePath, int count, long bytes);
 }
 

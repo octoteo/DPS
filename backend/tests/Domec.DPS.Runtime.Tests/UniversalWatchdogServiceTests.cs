@@ -170,7 +170,11 @@ public sealed class UniversalWatchdogServiceTests
         using var cts = new CancellationTokenSource();
         var runTask = service.StartAsync(cts.Token);
 
-        await Task.Delay(250);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (service.GetConsecutiveFailures("CONVEYOR-01") < 2 && sw.ElapsedMilliseconds < 1000)
+        {
+            await Task.Delay(20);
+        }
         cts.Cancel();
         await runTask;
 

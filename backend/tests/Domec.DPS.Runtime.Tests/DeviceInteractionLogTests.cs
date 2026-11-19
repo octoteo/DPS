@@ -261,6 +261,10 @@ public sealed class DeviceInteractionLogTests
             => throw new NotImplementedException();
 
         public ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> ExportExpiredLogsAsync(
+            TimeSpan retentionWindow,
+            Func<IReadOnlyList<DeviceInteractionEntry>, Task> chunkHandler,
+            CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask<int> EnforceMaxRowCountAsync(int maxRows, int batchDeleteCount, CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask<int> VacuumIncrementalAsync(int pageCount = 1000, CancellationToken cancellationToken = default) => ValueTask.FromResult(0);
         public ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken)
@@ -291,6 +295,19 @@ public sealed class DeviceInteractionLogTests
         }
 
         public ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+
+        public async ValueTask<int> ExportExpiredLogsAsync(
+            TimeSpan retentionWindow,
+            Func<IReadOnlyList<DeviceInteractionEntry>, Task> chunkHandler,
+            CancellationToken cancellationToken)
+        {
+            if (AppendedEntries.Count > 0 && chunkHandler is not null)
+            {
+                await chunkHandler(AppendedEntries).ConfigureAwait(false);
+                return AppendedEntries.Count;
+            }
+            return 0;
+        }
 
         public ValueTask<int> EnforceMaxRowCountAsync(int maxRows, int batchDeleteCount, CancellationToken cancellationToken) => ValueTask.FromResult(0);
 

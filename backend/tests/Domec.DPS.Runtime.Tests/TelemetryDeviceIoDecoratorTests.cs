@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Domain.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Domec.DPS.Runtime.Tests;
+
+public sealed class TelemetryDeviceIoDecoratorTests
+{
+    [Fact]
+    public async Task WriteAsync_WithHeartbeat_ShouldFilterOutAndNotEmit()
+    {
+        // Arrange
+        var fakeIo = new FakeDeviceIo();
+        var fakeLogger = new FakeInteractionLogger();
+        var decorator = new TelemetryDeviceIoDecorator(fakeIo, fakeLogger);
+
+        var point = new DevicePoint<short>(new DevicePointKey("Robot.V1", "Watchdog.Heartbeat"), DeviceAccess.WriteOnly);
+
+        // Act
+        var result = await decorator.WriteAsync(
+            new DeviceId("ROBOT-01"),
+            point,
+            (short)1,
+            new DeviceIoContext { CorrelationId = "TEST-CORR" },
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, result.TransportStatus);
+        Assert.Empty(fakeLogger.LoggedEntries); // 心跳被过滤，不产生遥测
+    }
+
+    [Fact]
+    public async Task WriteAsync_WithRobotCommand_ShouldEmitRobotCommandLog()
+    {
+        // Arrange
+        var fakeIo = new FakeDeviceIo();
+        var fakeLogger = new FakeInteractionLogger();
+        var decorator = new TelemetryDeviceIoDecorator(fakeIo, fakeLogger);
+
+        var point = new DevicePoint<float>(new DevicePointKey("Robot.V1", "Task.B.PickCoordX"), DeviceAccess.WriteOnly);
+
+        // Act
+        var result = await decorator.WriteAsync(
+            new DeviceId("ROBOT-02"),
+            point,
+            1250.5f,
+            new DeviceIoContext { CorrelationId = "BOX-8899" },
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, result.TransportStatus);
+        Assert.Single(fakeLogger.LoggedEntries);
+
+        var entry = fakeLogger.LoggedEntries[0];
+        Assert.Equal("ROBOT-02", entry.DeviceId);
+        Assert.Equal(DeviceInteractionType.RobotCommand, entry.InteractionType);
+        Assert.Equal(InteractionDirection.Outbound, entry.Direction);
+        Assert.Equal(InteractionStatus.Success, entry.Status);
+        Assert.Equal("BOX-8899", entry.CorrelationId);
+        Assert.Equal("ZoneB", entry.StationId);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WithCameraTrigger_ShouldEmitTriggerReadLog()
+    {
+        // Arrange
+        var fakeIo = new FakeDeviceIo();
+        var fakeLogger = new FakeInteractionLogger();
+        var decorator = new TelemetryDeviceIoDecorator(fakeIo, fakeLogger);
+
+        var op = new DeviceOperation<string, string>("Camera.V1", "TriggerRead");
+
+        // Act
+        var result = await decorator.InvokeAsync(
+            new DeviceId("CAM-01"),
+            op,
+            "SOFT_TRIGGER",
+            new DeviceIoContext { CorrelationId = "BARCODE-001" },
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, result.TransportStatus);
+        Assert.Single(fakeLogger.LoggedEntries);
+
+        var entry = fakeLogger.LoggedEntries[0];
+        Assert.Equal("CAM-01", entry.DeviceId);
+        Assert.Equal(DeviceInteractionType.TriggerRead, entry.InteractionType);
+        Assert.Equal(InteractionDirection.Outbound, entry.Direction);
+        Assert.Equal(InteractionStatus.Success, entry.Status);
+        Assert.Equal("BARCODE-001", entry.CorrelationId);
+    }
+
+    [Fact]
+    public async Task WriteAsync_WhenUnderlyingThrows_ShouldEmitFailedLogAndRethrow()
+    {
+        // Arrange
+        var fakeIo = new FakeDeviceIo { ThrowOnWrite = true };
+        var fakeLogger = new FakeInteractionLogger();
+        var decorator = new TelemetryDeviceIoDecorator(fakeIo, fakeLogger);
+
+        var point = new DevicePoint<bool>(new DevicePointKey("Conveyor.V1", "Conveyor.Divert.Arm1"), DeviceAccess.WriteOnly);
+
+        // Act & Assert: 异常透明传播
+        var ex = await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            await decorator.WriteAsync(
+                new DeviceId("CONVEYOR-01"),
+                point,
+                true,
+                new DeviceIoContext { CorrelationId = "BOX-ERROR" },
+                CancellationToken.None);
+        });
+
+        Assert.Equal("PLC 硬件连接超时", ex.Message);
+        Assert.Single(fakeLogger.LoggedEntries);
+
+        var entry = fakeLogger.LoggedEntries[0];
+        Assert.Equal("CONVEYOR-01", entry.DeviceId);
+        Assert.Equal(DeviceInteractionType.ConveyorDivert, entry.InteractionType);
+        Assert.Equal(InteractionDirection.Outbound, entry.Direction);
+        Assert.Equal(InteractionStatus.Failed, entry.Status);
+        Assert.Contains("写入点位失败", entry.Detail);
+    }
+
+    [Fact]
+    public void AddDeviceIoTelemetryDecorator_ShouldWrapRegisteredService()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo, FakeDeviceIo>();
+        services.AddSingleton<IDeviceInteractionLogger, FakeInteractionLogger>();
+        services.AddSingleton<TraceRegistry>();
+
+        // Act
+        services.AddDeviceIoTelemetryDecorator();
+        var provider = services.BuildServiceProvider();
+        var resolvedIo = provider.GetRequiredService<IDeviceIo>();
+
+        // Assert
+        Assert.IsType<TelemetryDeviceIoDecorator>(resolvedIo);
+    }
+
+    private sealed class FakeInteractionLogger : IDeviceInteractionLogger
+    {
+        public List<LoggedRecord> LoggedEntries { get; } = [];
+
+        public void Log(
+            string deviceId,
+            DeviceInteractionType interactionType,
+            InteractionDirection direction,
+            InteractionStatus status,
+            int durationMs = 0,
+            string? stationId = null,
+            string? correlationId = null,
+            string? payloadSummary = null,
+            string? detail = null)
+        {
+            LoggedEntries.Add(new LoggedRecord(deviceId, interactionType, direction, status, durationMs, stationId, correlationId, payloadSummary, detail));
+        }
+
+        public void Log(DeviceInteractionEntry entry) => throw new NotImplementedException();
+        public IReadOnlyList<DeviceInteractionEntry> GetRecentInMemory(int count = 50) => Array.Empty<DeviceInteractionEntry>();
+        public System.Threading.Channels.ChannelReader<DeviceInteractionEntry> Reader => throw new NotImplementedException();
+        public long SuppressedCount => 0;
+
+        public sealed record LoggedRecord(
+            string DeviceId,
+            DeviceInteractionType InteractionType,
+            InteractionDirection Direction,
+            InteractionStatus Status,
+            int DurationMs,
+            string? StationId,
+            string? CorrelationId,
+            string? PayloadSummary,
+            string? Detail);
+    }
+
+    private sealed class FakeDeviceIo : IDeviceIo
+    {
+        public bool ThrowOnWrite { get; set; }
+
+        public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(new DeviceValue<T>(
+                default!,
+                DeviceQuality.Good,
+                DeviceFreshness.Fresh,
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow,
+                1,
+                1,
+                null));
+        }
+
+        public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, CancellationToken cancellationToken = default)
+            => WriteAsync(device, point, value, context, DeviceIoOptions.Default, cancellationToken);
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnWrite)
+            {
+                throw new IOException("PLC 硬件连接超时");
+            }
+
+            return ValueTask.FromResult(new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow));
+        }
+
+        public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, CancellationToken cancellationToken = default)
+            => InvokeAsync(device, operation, request, context, DeviceIoOptions.Default, cancellationToken);
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(new DeviceInvokeResult<TResponse>(
+                DeviceTransportStatus.ProtocolSucceeded,
+                default,
+                "OK",
+                DateTimeOffset.UtcNow));
+        }
+
+        public IDisposable Observe(DeviceId device, IReadOnlyCollection<DevicePointKey> points, Action<DeviceChange> callback, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+    }
+}

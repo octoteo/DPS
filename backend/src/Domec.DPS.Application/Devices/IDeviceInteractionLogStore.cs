@@ -47,6 +47,12 @@ public interface IDeviceInteractionLogStore
     /// <summary>获取今日关键指标统计（总交互、平均扫码耗时、平均称重耗时、看门狗自愈数）。</summary>
     ValueTask<DeviceLogStatistics> GetStatisticsAsync(DateTimeOffset todayStartUtc, CancellationToken cancellationToken);
 
+    /// <summary>分批流式导出待归档的过期日志条目（供 RetentionWorker 压缩落盘为 gzip 归档包）。</summary>
+    ValueTask<int> ExportExpiredLogsAsync(
+        TimeSpan retentionWindow,
+        Func<IReadOnlyList<DeviceInteractionEntry>, Task> chunkHandler,
+        CancellationToken cancellationToken);
+
     /// <summary>执行增量物理整理 (PRAGMA incremental_vacuum)，主动向工控机操作系统归还释放的物理磁盘页。</summary>
     ValueTask<int> VacuumIncrementalAsync(int pageCount = 1000, CancellationToken cancellationToken = default);
 }

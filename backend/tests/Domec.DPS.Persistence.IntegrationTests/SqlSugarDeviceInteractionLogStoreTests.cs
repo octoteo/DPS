@@ -103,6 +103,66 @@ public sealed class SqlSugarDeviceInteractionLogStoreTests : IAsyncLifetime
         Assert.True(vacuumResult >= 0);
     }
 
+    [Fact]
+    public async Task ExportExpiredLogsAsync_ShouldStreamOutExpiredRecords_AndSupportGzipArchiving()
+    {
+        // Arrange: 插入 8 天前的过期数据与今天的活跃数据
+        var oldEntry = new DeviceInteractionEntry(
+            101, "OLD-01", "ROBOT-01", "ZoneA",
+            DeviceInteractionType.RobotCommand,
+            InteractionDirection.Outbound,
+            InteractionStatus.Success,
+            25, "{\"coordX\":100.5}", "机械手坐标",
+            DateTimeOffset.UtcNow.AddDays(-8));
+
+        var freshEntry = new DeviceInteractionEntry(
+            102, "FRESH-01", "ROBOT-02", "ZoneB",
+            DeviceInteractionType.RobotFeedback,
+            InteractionDirection.Inbound,
+            InteractionStatus.Success,
+            10, "{\"status\":\"Ready\"}", "机械手状态",
+            DateTimeOffset.UtcNow);
+
+        await _store.AppendBatchAsync([oldEntry, freshEntry], CancellationToken.None);
+
+        // Act 1: 流式导出保留期为 7 天的过期记录
+        var exportedList = new List<DeviceInteractionEntry>();
+        var gzFile = Path.Combine(_testDir, "test-archive.ndjson.gz");
+
+        await using (var fs = new FileStream(gzFile, FileMode.Create, FileAccess.Write))
+        await using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Optimal))
+        await using (var sw = new StreamWriter(gz, System.Text.Encoding.UTF8))
+        {
+            var count = await _store.ExportExpiredLogsAsync(
+                TimeSpan.FromDays(7),
+                async chunk =>
+                {
+                    exportedList.AddRange(chunk);
+                    foreach (var item in chunk)
+                    {
+                        var json = System.Text.Json.JsonSerializer.Serialize(item);
+                        await sw.WriteLineAsync(json).ConfigureAwait(false);
+                    }
+                },
+                CancellationToken.None);
+
+            Assert.Equal(1, count);
+        }
+
+        // Assert 1: 仅 8 天前记录被导出
+        Assert.Single(exportedList);
+        Assert.Equal("OLD-01", exportedList[0].CorrelationId);
+        Assert.True(File.Exists(gzFile));
+        Assert.True(new FileInfo(gzFile).Length > 0);
+
+        // Act 2: 清理并执行空间回收
+        var deleted = await _store.CleanupExpiredLogsAsync(TimeSpan.FromDays(7), CancellationToken.None);
+        Assert.Equal(1, deleted);
+
+        var vacuum = await _store.VacuumIncrementalAsync(100);
+        Assert.True(vacuum >= 0);
+    }
+
     public async Task DisposeAsync()
     {
         if (_provider is not null)

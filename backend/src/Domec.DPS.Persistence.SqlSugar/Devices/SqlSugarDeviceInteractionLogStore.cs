@@ -117,6 +117,45 @@ internal sealed class SqlSugarDeviceInteractionLogStore(ITelemetrySqlSugarClient
         return entities.Select(MapToDomain).ToList();
     }
 
+    public async ValueTask<int> ExportExpiredLogsAsync(
+        TimeSpan retentionWindow,
+        Func<IReadOnlyList<DeviceInteractionEntry>, Task> chunkHandler,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (retentionWindow <= TimeSpan.Zero || chunkHandler is null) return 0;
+
+        var cutoffUtc = DateTimeOffset.UtcNow.Subtract(retentionWindow).ToString("O", CultureInfo.InvariantCulture);
+        var baseQuery = database.Queryable<DeviceInteractionLogEntity>()
+            .Where(item => item.OccurredAtUtc.CompareTo(cutoffUtc) < 0)
+            .OrderBy(item => item.LogId, OrderByType.Asc);
+
+        var totalExpired = await baseQuery.CountAsync(cancellationToken).ConfigureAwait(false);
+        if (totalExpired == 0) return 0;
+
+        const int chunkSize = 1000;
+        int page = 1;
+        int exported = 0;
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var entities = await baseQuery
+                .ToPageListAsync(page, chunkSize, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (entities.Count == 0) break;
+
+            var domainItems = entities.Select(MapToDomain).ToList();
+            await chunkHandler(domainItems).ConfigureAwait(false);
+
+            exported += domainItems.Count;
+            if (entities.Count < chunkSize) break;
+            page++;
+        }
+
+        return exported;
+    }
+
     public async ValueTask<int> CleanupExpiredLogsAsync(TimeSpan retentionWindow, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

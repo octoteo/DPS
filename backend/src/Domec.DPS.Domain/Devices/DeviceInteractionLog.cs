@@ -27,6 +27,24 @@ public enum DeviceInteractionType
 
     /// <summary>设备报警、异常停机或 PLC 拒绝。</summary>
     DeviceAlert,
+
+    /// <summary>码垛机械手命令下发与参数注入（发送取放料坐标、层数、箱数、吸盘启用）。</summary>
+    RobotCommand,
+
+    /// <summary>码垛机械手状态回读、到位确认与任务状态应答。</summary>
+    RobotFeedback,
+
+    /// <summary>输送线分流摆臂导向控制与旁路溢流。</summary>
+    ConveyorDivert,
+
+    /// <summary>托盘工位就绪、满垛确认、清托与声光警示控制。</summary>
+    PalletAction,
+
+    /// <summary>底层关键业务点位受控写入。</summary>
+    IoPointWrite,
+
+    /// <summary>底层关键业务点位主动读取。</summary>
+    IoPointRead,
 }
 
 /// <summary>
