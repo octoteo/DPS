@@ -1829,7 +1829,6 @@ internal sealed class BusinessDatabaseMigrator(
             SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'ROBOT-02')
             WHERE asset_key = 'ROBOT-02/connection';
             """),
-            """),
     ];
 
     public async Task MigrateAsync(CancellationToken cancellationToken)
@@ -2154,7 +2153,7 @@ internal sealed class BusinessDatabaseMigrator(
                 return true;
             }
 
-            if (HistoricalChecksums != null)
+                        if (HistoricalChecksums != null)
             {
                 foreach (var historical in HistoricalChecksums)
                 {
@@ -2163,7 +2162,6 @@ internal sealed class BusinessDatabaseMigrator(
                         return true;
                     }
                 }
-            }
             }
 
             var normalizedSql = Sql.Replace("\r\n", "\n");
