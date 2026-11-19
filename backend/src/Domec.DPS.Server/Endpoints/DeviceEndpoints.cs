@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text.Json;
@@ -109,7 +109,35 @@ internal static class DeviceEndpoints
             .Produces<IReadOnlyList<DeviceLogItem>>()
             .RequireAuthorization(Permissions.DeviceRead);
 
+        group.MapPost("/{deviceId}/jog/renew-lease", RenewJogLeaseAsync)
+            .Produces<DeviceJogRenewLeaseResponse>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceControl);
+
         return endpoints;
+    }
+
+    private static IResult RenewJogLeaseAsync(
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        bool renewed = JogWatchdogCoordinator.Renew(deviceId);
+        if (!renewed)
+        {
+            return Results.NotFound(new DeviceJogRenewLeaseResponse(
+                Success: false,
+                DeviceId: deviceId,
+                RemainingMs: 0,
+                Message: $"机械手 '{deviceId}' 当前不存在活动的点动看门狗租约。"));
+        }
+
+        return Results.Ok(new DeviceJogRenewLeaseResponse(
+            Success: true,
+            DeviceId: deviceId,
+            RemainingMs: JogWatchdogCoordinator.DefaultTimeout.TotalMilliseconds,
+            Message: "点动看门狗租约续期成功。"));
     }
 
     private static async Task<IResult> ProbeConnectionAsync(

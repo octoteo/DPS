@@ -47,6 +47,7 @@ const emit = defineEmits<{
     },
   ]
   'stop-jog': [payload: { axis: string }]
+  'renew-lease': []
 }>()
 
 // 点动模式：false 为连续点动 (Hold to Jog)，true 为寸动步进 (Inching)
@@ -140,6 +141,27 @@ function canExecuteJog(axis: AxisDefinition, direction: 'Positive' | 'Negative')
   return getButtonDisabledReason(axis, direction) === null
 }
 
+// P1-2: 连续点动期间滑动窗口定时续租心跳 (每 1000ms 触发一次)
+let renewTimer: ReturnType<typeof setInterval> | null = null
+
+function startLeaseRenewal(): void {
+  stopLeaseRenewal()
+  renewTimer = setInterval(() => {
+    if (activeJog.value && !isStepJog.value) {
+      emit('renew-lease')
+    } else {
+      stopLeaseRenewal()
+    }
+  }, 1000)
+}
+
+function stopLeaseRenewal(): void {
+  if (renewTimer !== null) {
+    clearInterval(renewTimer)
+    renewTimer = null
+  }
+}
+
 // Hold-to-Jog 长按安全控制链路
 function handlePressStart(axis: AxisDefinition, direction: 'Positive' | 'Negative', event: Event): void {
   // 阻止触摸默认滚动行为与右键菜单
@@ -147,6 +169,9 @@ function handlePressStart(axis: AxisDefinition, direction: 'Positive' | 'Negativ
   if (!canExecuteJog(axis, direction)) return
 
   activeJog.value = { axis: axis.name, direction }
+  if (!isStepJog.value) {
+    startLeaseRenewal()
+  }
   emit('start-jog', {
     axis: axis.name,
     direction,
@@ -159,6 +184,7 @@ function handlePressStart(axis: AxisDefinition, direction: 'Positive' | 'Negativ
 function handlePressEnd(axis: AxisDefinition, direction: 'Positive' | 'Negative', event?: Event): void {
   if (event) event.preventDefault()
   if (activeJog.value?.axis === axis.name && activeJog.value.direction === direction) {
+    stopLeaseRenewal()
     activeJog.value = null
     // 寸动（Step-Jog）模式下为单次脉冲步进，松手不发送 StopJog 截断 PLC 步进插补
     if (!isStepJog.value) {
@@ -168,6 +194,7 @@ function handlePressEnd(axis: AxisDefinition, direction: 'Positive' | 'Negative'
 }
 
 function handleGlobalStopAll(): void {
+  stopLeaseRenewal()
   if (activeJog.value) {
     const axis = activeJog.value.axis
     const wasStepJog = isStepJog.value
@@ -187,6 +214,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopLeaseRenewal()
   window.removeEventListener('mouseup', handleGlobalStopAll)
   window.removeEventListener('blur', handleGlobalStopAll)
   window.removeEventListener('touchend', handleGlobalStopAll)

@@ -1497,6 +1497,13 @@ export const DeviceConnectionProbeResponseSchema = z.object({
   details: z.string().nullable().optional(),
 })
 
+export const DeviceJogRenewLeaseResponseSchema = z.object({
+  success: z.boolean(),
+  deviceId: nonEmptyText,
+  remainingMs: z.number(),
+  message: z.string(),
+})
+
 export const DevicePointItemDtoSchema = z.object({
   pointKey: nonEmptyText,
   nodeId: z.string(),

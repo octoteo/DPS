@@ -29,7 +29,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'set-suction': [payload: { suctionCups: number; action: 'Vacuum' | 'Release' }]
+  'set-suction': [payload: { suctionCups: number; action: 'Vacuum' | 'Release' | 'Blow' | 'Off' }]
 }>()
 
 watch(

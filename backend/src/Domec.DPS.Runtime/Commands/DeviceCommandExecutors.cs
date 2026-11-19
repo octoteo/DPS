@@ -48,15 +48,16 @@ internal sealed class DeviceStartJogCommandExecutor(
         }
 
         // 寸动参数设置
+        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
+        var jogModePoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BJogMode
+            : PalletizerRobotProfile.ManualControl.AJogMode;
+
         if (payload is { IsStepJog: true })
         {
-            bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
             var jogDistPoint = isRobotB
                 ? PalletizerRobotProfile.ManualControl.BJogDistance
                 : PalletizerRobotProfile.ManualControl.AJogDistance;
-            var jogModePoint = isRobotB
-                ? PalletizerRobotProfile.ManualControl.BJogMode
-                : PalletizerRobotProfile.ManualControl.AJogMode;
 
             var rDist = await channel.WritePointAsync(robotId, jogDistPoint, (double)payload.StepDistanceMm, command.Id, cancellationToken).ConfigureAwait(false);
             if (rDist.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
@@ -70,6 +71,27 @@ internal sealed class DeviceStartJogCommandExecutor(
                 return CommandExecutionResult.Failed(rMode.TransportStatus.ToString(), rMode.ProtocolStatus ?? "切换寸动模式失败。");
             }
         }
+        else
+        {
+            // P1-1: 寸动切回连续点动 JogMode 复位，显式写入 JogMode=false，消除单步锁死
+            var rMode = await channel.WritePointAsync(robotId, jogModePoint, false, command.Id, cancellationToken).ConfigureAwait(false);
+            if (rMode.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+            {
+                return CommandExecutionResult.Failed(rMode.TransportStatus.ToString(), rMode.ProtocolStatus ?? "复位连续点动模式失败。");
+            }
+        }
+
+        // P1-3: 点动速度参数真实写入 PLC Param.*.ManualSpeed，消除脱缰全速运动隐患
+        var speedPoint = ResolveManualSpeedPoint(robotId, axis);
+        if (speedPoint is not null)
+        {
+            double speedVal = payload?.SpeedPercent > 0m ? (double)payload.SpeedPercent : 10.0;
+            var rSpeed = await channel.WritePointAsync(robotId, speedPoint, speedVal, command.Id, cancellationToken).ConfigureAwait(false);
+            if (rSpeed.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+            {
+                return CommandExecutionResult.Failed(rSpeed.TransportStatus.ToString(), rSpeed.ProtocolStatus ?? "写入点动速度参数失败。");
+            }
+        }
 
         var rJog = await channel.WritePointAsync(robotId, resolution.Point!, resolution.Value, command.Id, cancellationToken).ConfigureAwait(false);
         if (rJog.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
@@ -81,6 +103,29 @@ internal sealed class DeviceStartJogCommandExecutor(
         JogWatchdogCoordinator.Register(robotId, channel);
 
         return CommandExecutionResult.Completed();
+    }
+
+    private static DevicePoint<double>? ResolveManualSpeedPoint(string robotId, string axis)
+    {
+        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
+        string norm = axis.Trim().TrimEnd('+', '-', '−').ToUpperInvariant();
+        if (norm is "X" or "X1" or "X2")
+        {
+            return isRobotB ? PalletizerRobotProfile.MotionParams.X2ManualSpeed : PalletizerRobotProfile.MotionParams.X1ManualSpeed;
+        }
+        if (norm is "Y" or "Y1" or "Y2")
+        {
+            return isRobotB ? PalletizerRobotProfile.MotionParams.Y2ManualSpeed : PalletizerRobotProfile.MotionParams.Y1ManualSpeed;
+        }
+        if (norm is "Z" or "Z1" or "Z2")
+        {
+            return isRobotB ? PalletizerRobotProfile.MotionParams.Z2ManualSpeed : PalletizerRobotProfile.MotionParams.Z1ManualSpeed;
+        }
+        if (norm is "R" or "R1" or "R2")
+        {
+            return isRobotB ? PalletizerRobotProfile.MotionParams.R2ManualSpeed : PalletizerRobotProfile.MotionParams.R1ManualSpeed;
+        }
+        return null;
     }
 
     private static (bool Success, DevicePoint<bool>? Point, bool Value, string ErrorCode, string ErrorMessage) ResolveJogPoint(
