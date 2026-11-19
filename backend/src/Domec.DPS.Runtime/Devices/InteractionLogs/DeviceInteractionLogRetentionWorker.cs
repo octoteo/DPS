@@ -115,7 +115,15 @@ public sealed class DeviceInteractionLogRetentionWorker : BackgroundService
         }
 
         // 5. 冷归档历史压缩包老化淘汰
-        CleanupOldArchives(archiveRetentionDays);
+        CleanupOldArchives(archiveRetentionDays, GetArchiveDirectory());
+    }
+
+    private string GetArchiveDirectory()
+    {
+        var config = _serviceProvider.GetService<Microsoft.Extensions.Configuration.IConfiguration>();
+        var dataRoot = config?["Paths:DataRoot"];
+        var root = !string.IsNullOrWhiteSpace(dataRoot) ? dataRoot : AppContext.BaseDirectory;
+        return Path.Combine(root, "data", "archives", "telemetry");
     }
 
     private async Task ArchiveExpiredLogsAsync(
@@ -125,7 +133,7 @@ public sealed class DeviceInteractionLogRetentionWorker : BackgroundService
     {
         try
         {
-            var archiveDir = Path.Combine(AppContext.BaseDirectory, "data", "archives", "telemetry");
+            var archiveDir = GetArchiveDirectory();
             Directory.CreateDirectory(archiveDir);
 
             var timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
@@ -171,11 +179,10 @@ public sealed class DeviceInteractionLogRetentionWorker : BackgroundService
         }
     }
 
-    private static void CleanupOldArchives(int archiveRetentionDays)
+    private static void CleanupOldArchives(int archiveRetentionDays, string archiveDir)
     {
         try
         {
-            var archiveDir = Path.Combine(AppContext.BaseDirectory, "data", "archives", "telemetry");
             if (!Directory.Exists(archiveDir)) return;
 
             var cutoff = DateTime.UtcNow.AddDays(-archiveRetentionDays);

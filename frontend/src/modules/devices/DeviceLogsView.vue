@@ -301,6 +301,11 @@ function formatDirectionLabel(dir: string, device: string): string {
   return dir
 }
 
+function formatStation(stationId?: string | null): string {
+  if (!stationId) return ''
+  return stationId.startsWith('Zone') || stationId.startsWith('S') ? stationId : `S${stationId}`
+}
+
 function formatJsonPretty(raw: string | null): string {
   if (!raw) return '无详细报文'
   try {
@@ -490,7 +495,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
               </td>
               <td class="col-device">
                 <span class="device-pill mono">{{ row.deviceId }}</span>
-                <span v-if="row.stationId" class="station-pill mono">S{{ row.stationId }}</span>
+                <span v-if="row.stationId" class="station-pill mono">{{ formatStation(row.stationId) }}</span>
               </td>
               <td class="col-type">
                 <StatusTag :tone="formatTypeTone(row.interactionType)" :label="formatTypeLabel(row.interactionType)" />
@@ -599,7 +604,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
                 <div class="step-card__head">
                   <div class="step-title">
                     <span class="step-name">{{ formatTypeLabel(step.interactionType) }}</span>
-                    <span class="step-device mono">{{ step.deviceId }} · S{{ step.stationId ?? '--' }}</span>
+                    <span class="step-device mono">{{ step.deviceId }} · {{ formatStation(step.stationId) || '--' }}</span>
                   </div>
                   <div class="step-right">
                     <span class="mono text-muted">{{ formatTime(step.occurredAtUtc) }}</span>
@@ -901,6 +906,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
   background: color-mix(in srgb, var(--dps-danger) 6%, transparent);
 }
 
+.col-device {
+  white-space: nowrap;
+}
+
 .device-pill {
   display: inline-block;
   padding: 1px 5px;
@@ -913,7 +922,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
 
 .station-pill {
   display: inline-block;
-  margin-left: 4px;
+  margin-left: 6px;
   padding: 1px 5px;
   font-size: 11px;
   font-weight: 600;

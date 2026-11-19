@@ -124,7 +124,7 @@ public sealed class SqlSugarCommandStoreTests : IAsyncLifetime
         Assert.Equal(17_000, database.Ado.GetInt("PRAGMA busy_timeout;"));
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.True(status.Writable);
-        Assert.Equal("0035", status.Version);
+        Assert.Equal("0036", status.Version);
         Assert.Equal(
             appliedAtBefore,
             database.Ado.GetString("SELECT applied_at FROM schema_history WHERE version = '0007';"));

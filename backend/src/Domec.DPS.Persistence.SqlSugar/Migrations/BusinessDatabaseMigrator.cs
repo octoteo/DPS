@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0035";
+    public const string CurrentVersion = "0036";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -203,11 +203,6 @@ internal sealed class BusinessDatabaseMigrator(
                 "x", "y", "z", "r", "version", "updated_by", "created_at", "updated_at",
                 "remark",
             ],
-            ["device_interaction_logs"] =
-            [
-                "log_id", "correlation_id", "device_id", "station_id", "interaction_type",
-                "direction", "status", "duration_ms", "payload_summary", "detail", "occurred_at_utc",
-            ],
         };
 
     private static readonly string[] RequiredIndexes =
@@ -266,9 +261,6 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_box_flows_active",
         "ix_mes_outbox_events_pending",
         "ix_mes_outbox_events_aggregate",
-        "ix_dev_inter_time",
-        "ix_dev_inter_dev_station",
-        "ix_dev_inter_correlation",
     ];
 
     private static readonly MigrationDefinition[] Migrations =
@@ -2105,6 +2097,27 @@ internal sealed class BusinessDatabaseMigrator(
             }
 
             if (string.Equals(recordedChecksum, Checksum, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 兼容工控现场历史版本 0030 在点位正交化微调前已入库的已知校验和
+            if (string.Equals(Version, "0030", StringComparison.Ordinal) &&
+                string.Equals(recordedChecksum, "37195FE3A844E808C25D8BB793B737E73B03802C13E70B466F82409399B1675F", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 兼容工控现场历史版本 0034 在点位正交微调前已入库的已知校验和
+            if (string.Equals(Version, "0034", StringComparison.Ordinal) &&
+                string.Equals(recordedChecksum, "ACEB517B4F84FA7570E3AFDB390174882A68EB235167D8BF40864F9B896A2FC4", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 兼容工控现场历史版本 0036 在称重小数位调整前已入库的已知校验和
+            if (string.Equals(Version, "0036", StringComparison.Ordinal) &&
+                string.Equals(recordedChecksum, "43B284EFA329FB43C2C9CC2B45F1C244B1E972509E0B5FF71F3BEC133081F6B4", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

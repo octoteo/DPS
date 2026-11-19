@@ -159,11 +159,19 @@ public sealed class DeviceInteractionLogFlushWorker : BackgroundService
         batch.Clear();
     }
 
+    private string GetSpilloverDirectory()
+    {
+        var config = _serviceProvider.GetService<Microsoft.Extensions.Configuration.IConfiguration>();
+        var dataRoot = config?["Paths:DataRoot"];
+        var root = !string.IsNullOrWhiteSpace(dataRoot) ? dataRoot : AppContext.BaseDirectory;
+        return Path.Combine(root, "data", "spillover");
+    }
+
     private async Task SpilloverToLocalDiskAsync(List<DeviceInteractionEntry> entries)
     {
         try
         {
-            var dir = Path.Combine(AppContext.BaseDirectory, "data", "spillover");
+            var dir = GetSpilloverDirectory();
             Directory.CreateDirectory(dir);
             var filePath = Path.Combine(dir, $"telemetry-{DateTime.UtcNow:yyyyMMdd}.ndjson");
             var lines = new List<string>(entries.Count);
@@ -184,7 +192,7 @@ public sealed class DeviceInteractionLogFlushWorker : BackgroundService
     {
         try
         {
-            var dir = Path.Combine(AppContext.BaseDirectory, "data", "spillover");
+            var dir = GetSpilloverDirectory();
             if (!Directory.Exists(dir)) return;
 
             var files = Directory.GetFiles(dir, "telemetry-*.ndjson");

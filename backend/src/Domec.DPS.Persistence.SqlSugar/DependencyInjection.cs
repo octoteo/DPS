@@ -97,6 +97,11 @@ public static class DependencyInjection
             var dir = Path.GetDirectoryName(path)!;
             Directory.CreateDirectory(dir);
             var telemetryPath = Path.Combine(dir, options.TelemetryDatabasePath);
+            var telemetryDir = Path.GetDirectoryName(telemetryPath);
+            if (!string.IsNullOrEmpty(telemetryDir))
+            {
+                Directory.CreateDirectory(telemetryDir);
+            }
             var connectionString = $"Data Source={telemetryPath};Cache=Shared;Pooling=True;Default Timeout={options.BusyTimeoutSeconds}";
 
             var client = new TelemetrySqlSugarClient(new ConnectionConfig
