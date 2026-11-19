@@ -67,8 +67,8 @@ const axisParams = computed<AxisParamRow[]>(() => {
       manualSpeed: getNumVal(`${prefix}.ManualSpeed`),
       acceleration: getNumVal(`${prefix}.Acceleration`),
       deceleration: getNumVal(`${prefix}.Deceleration`),
-      positiveLimit: getNumVal(`${prefix}.SoftLimitPositive`),
-      negativeLimit: getNumVal(`${prefix}.SoftLimitNegative`),
+      positiveLimit: getNumVal(`${prefix}.PositiveSoftLimit`),
+      negativeLimit: getNumVal(`${prefix}.NegativeSoftLimit`),
     }
   })
 })

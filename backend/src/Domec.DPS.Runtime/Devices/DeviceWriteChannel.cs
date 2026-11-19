@@ -456,7 +456,8 @@ internal sealed partial class DeviceWriteChannel(
     {
         if (string.IsNullOrWhiteSpace(robotId)) return false;
         var r = robotId.Trim();
-        return r.Equals("Robot1", StringComparison.OrdinalIgnoreCase) ||
+        return r.Equals("ROBOT-01", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Robot1", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("A", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("Upper", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("R1", StringComparison.OrdinalIgnoreCase);
@@ -466,7 +467,8 @@ internal sealed partial class DeviceWriteChannel(
     {
         if (string.IsNullOrWhiteSpace(robotId)) return false;
         var r = robotId.Trim();
-        return r.Equals("Robot2", StringComparison.OrdinalIgnoreCase) ||
+        return r.Equals("ROBOT-02", StringComparison.OrdinalIgnoreCase) ||
+               r.Equals("Robot2", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("B", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("Lower", StringComparison.OrdinalIgnoreCase) ||
                r.Equals("R2", StringComparison.OrdinalIgnoreCase);

@@ -333,6 +333,70 @@ public sealed class DeviceCommandExecutorsTests
         Assert.Equal(0.0m, station.R);
     }
 
+    [Fact]
+    public async Task StartJog_WithCanonicalRobotIds_ROBOT01_and_ROBOT02_CompletesSuccessfully()
+    {
+        var channel = new DeviceWriteChannel();
+        var startExecutor = new DeviceStartJogCommandExecutor(channel);
+        var stopExecutor = new DeviceStopJogCommandExecutor(channel);
+
+        // 1. 测试 A 区标准设备编号 "ROBOT-01"
+        var payloadA = new DeviceStartJogIntent(
+            RobotId: "ROBOT-01",
+            Axis: "X1",
+            Direction: "Positive",
+            IsStepJog: false,
+            SpeedPercent: 25m);
+
+        var cmdA = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(payloadA));
+        var resA = await startExecutor.ExecuteAsync(cmdA, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, resA.FinalState);
+
+        var bitA = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.X1Forward);
+        Assert.True(bitA.Value);
+
+        // 停止 A 区点动
+        var stopCmdA = CreateCommand(CommandTypes.DeviceStopJog, JsonSerializer.Serialize(new DeviceStopJogIntent("ROBOT-01", "X1")));
+        var stopResA = await stopExecutor.ExecuteAsync(stopCmdA, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, stopResA.FinalState);
+
+        var bitAStopped = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.X1Forward);
+        Assert.False(bitAStopped.Value);
+
+        // 2. 测试 B 区标准设备编号 "ROBOT-02"
+        var payloadB = new DeviceStartJogIntent(
+            RobotId: "ROBOT-02",
+            Axis: "Y2",
+            Direction: "Negative",
+            IsStepJog: false,
+            SpeedPercent: 20m);
+
+        var cmdB = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(payloadB));
+        var resB = await startExecutor.ExecuteAsync(cmdB, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, resB.FinalState);
+
+        var bitB = await channel.ReadPointAsync("ROBOT-02", PalletizerRobotProfile.ManualControl.Y2Reverse);
+        Assert.True(bitB.Value);
+    }
+
+    [Fact]
+    public async Task SetSuction_WithCanonicalRobotId_ROBOT01_CompletesSuccessfully()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        var payload = new DeviceSetSuctionIntent("ROBOT-01", 3, "Vacuum");
+        var cmd = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(payload));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, res.FinalState);
+
+        var v1 = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.RobotAVacuum1);
+        var v2 = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.RobotAVacuum2);
+        Assert.True(v1.Value);
+        Assert.True(v2.Value);
+    }
+
     private static ProductionCommand CreateCommand(string commandType, string payloadJson, long? expectedVersion = null)
     {
         var cmd = ProductionCommand.Create(
