@@ -243,3 +243,32 @@ internal sealed class DeviceCalibrateGateEvidenceProvider : DeviceControlGateEvi
         return ValueTask.FromResult(CommandTargetGateEvidence.NotRequired);
     }
 }
+
+internal sealed class DeviceWritePointGateEvidenceProvider : DeviceControlGateEvidenceProviderBase
+{
+    public override string CommandType => CommandTypes.DeviceWritePoint;
+
+    public override ValueTask<CommandTargetGateEvidence> EvaluateAsync(
+        CommandTargetGateRequest request,
+        CancellationToken cancellationToken)
+    {
+        var payload = Parse<DeviceWritePointPayload>(request.PayloadJson, out var failure);
+        if (failure is not null) return ValueTask.FromResult(failure);
+        if (payload is null)
+        {
+            return ValueTask.FromResult(Deny("InvalidDevicePayload", "单点写入参数不能为空。"));
+        }
+
+        if (string.IsNullOrWhiteSpace(payload.DeviceId))
+        {
+            return ValueTask.FromResult(Deny("InvalidDeviceId", "设备编号不能为空。"));
+        }
+
+        if (string.IsNullOrWhiteSpace(payload.EffectiveKey))
+        {
+            return ValueTask.FromResult(Deny("InvalidPointKey", "点位标识不能为空。"));
+        }
+
+        return ValueTask.FromResult(CommandTargetGateEvidence.NotRequired);
+    }
+}

@@ -3514,7 +3514,6 @@ class SimulatorQuery implements QueryPort {
     page?: number
     pageSize?: number
   }): Promise<DeviceLogPageResponse> {
-
     return Promise.resolve({
       items: SIMULATOR_MOCK_DEVICE_LOGS,
       page: request?.page ?? 1,

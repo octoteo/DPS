@@ -418,7 +418,7 @@ function handleStopJog(payload: { axis: string }): void {
 // P1-2: 点动安全租约心跳续期
 function handleRenewJogLease(): void {
   if (!isJogPressed.value) return
-  if (typeof services.query?.renewJogLease === 'function') {
+  if (typeof services.query.renewJogLease === 'function') {
     services.query.renewJogLease(currentRobotId.value).catch((err: unknown) => {
       console.warn(`[JogLease] 租约心跳续期失败:`, err)
     })
@@ -426,7 +426,10 @@ function handleRenewJogLease(): void {
 }
 
 // 气动吸盘分控
-function handleSetSuction(payload: { suctionCups: number; action: 'Vacuum' | 'Release' | 'Blow' | 'Off' }): void {
+function handleSetSuction(payload: {
+  suctionCups: number
+  action: 'Vacuum' | 'Release' | 'Blow' | 'Off'
+}): void {
   if (!suctionGate.value.allowed) {
     showFeedback(suctionGate.value.disabledReason ?? '当前安全门禁禁止控制吸盘。', 'danger')
     return
@@ -454,7 +457,7 @@ function handleSetSuction(payload: { suctionCups: number; action: 'Vacuum' | 'Re
     )
     .then(() => {
       showFeedback(
-        `${currentZone.value}区机械手吸盘控制指令下发成功 (${payload.action === 'Vacuum' ? '开启吸附' : (payload.action === 'Off' ? '全关空闲' : '破空释放')})`,
+        `${currentZone.value}区机械手吸盘控制指令下发成功 (${payload.action === 'Vacuum' ? '开启吸附' : payload.action === 'Off' ? '全关空闲' : '破空释放'})`,
         'success',
       )
       void pollTelemetry()
