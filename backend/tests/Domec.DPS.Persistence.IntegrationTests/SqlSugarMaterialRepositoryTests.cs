@@ -22,7 +22,7 @@ public sealed class SqlSugarMaterialRepositoryTests : IAsyncLifetime
         await using var provider = CreateProvider();
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
-        Assert.Equal("0036", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0038", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
         var repository = provider.GetRequiredService<IMaterialRepository>();
         var first = Material.Create(Guid.NewGuid(), "PKG-01", "Carton", MaterialKind.Packaging, MaterialStatus.Active,
             100, 200, 300, "box", "BAR-01", null, null, false, null, DateTimeOffset.UtcNow);
@@ -54,6 +54,64 @@ public sealed class SqlSugarMaterialRepositoryTests : IAsyncLifetime
         Assert.Single(specPage.Items);
         Assert.Equal("FG-SPEC-1", specPage.Items[0].Code);
         Assert.Equal("500ml*24", specPage.Items[0].Spec);
+    }
+
+    [Theory]
+    [InlineData("2026-11-19T03:00:260676Z")]
+    [InlineData("2026-11-19T03:00:26.0676Z")]
+    [InlineData("2026-11-19T03:00:26.000000Z")]
+    [InlineData("2026-11-19T08:48:30.199855Z")]
+    [InlineData("2026-11-19T08:48:30+00:00")]
+    public async Task MaterialRepository_HandlesVariousIsoDateFormatsDefensively(string rawDate)
+    {
+        await using var provider = CreateProvider();
+        var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
+        await migrator.MigrateAsync(CancellationToken.None);
+        var repository = provider.GetRequiredService<IMaterialRepository>();
+
+        var dbPath = Path.Combine(_directory, "dps.db");
+        await using var connection = new SqliteConnection($"Data Source={dbPath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = @"
+            INSERT INTO materials (
+                material_id, code, code_normalized, name, kind, status,
+                unit_of_measure, enabled_for_palletizing, version, created_at, updated_at
+            ) VALUES (
+                '00000000-0000-0000-0000-000000000001', 'DATE-TEST', 'DATE-TEST', 'Date Test Material',
+                'Packaging', 'Active', 'PC', 1, 1, @date, @date
+            );";
+        command.Parameters.AddWithValue("@date", rawDate);
+        await command.ExecuteNonQueryAsync();
+
+        var page = await repository.ReadPageAsync(new MaterialQuery(1, 10, null, null, "DATE-TEST"), CancellationToken.None);
+        Assert.Single(page.Items);
+        Assert.Equal("DATE-TEST", page.Items[0].Code);
+    }
+
+    [Fact]
+    public async Task ReadActualDevDbMaterialsSuccessfully()
+    {
+        var devDbPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Domec.DPS.Server/data/production.db"));
+        if (!File.Exists(devDbPath))
+        {
+            devDbPath = Path.GetFullPath("../../../../../src/Domec.DPS.Server/data/production.db");
+        }
+        if (!File.Exists(devDbPath)) return;
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Persistence:Dps:DatabasePath"] = devDbPath,
+            ["Persistence:Dps:BusyTimeoutSeconds"] = "5",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddDpsPersistence(configuration);
+        await using var provider = services.BuildServiceProvider();
+        var repository = provider.GetRequiredService<IMaterialRepository>();
+        
+        var page1 = await repository.ReadPageAsync(new MaterialQuery(1, 20, null, null, null), CancellationToken.None);
+        Assert.Equal(20, page1.Items.Count);
+        Assert.Equal(631, page1.Total);
     }
 
     private ServiceProvider CreateProvider()

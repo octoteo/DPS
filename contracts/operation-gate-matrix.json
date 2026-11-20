@@ -35,6 +35,7 @@
     { "path": "/manual", "permission": "Device.Control", "requiresAuth": true, "allowsOperationalNotReady": false, "implementation": "ReadProjection" },
     { "path": "/diagnostics", "permission": "Device.Debug", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/observability", "permission": "Device.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
+    { "path": "/device-logs", "permission": "Device.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/alarms", "permission": "Alarm.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/traceability", "permission": "Trace.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },
     { "path": "/reports", "permission": "Report.Read", "requiresAuth": true, "allowsOperationalNotReady": true, "implementation": "ReadProjection" },

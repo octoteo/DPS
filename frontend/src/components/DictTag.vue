@@ -83,7 +83,7 @@ const tone = computed<'success' | 'warning' | 'danger' | 'info' | 'neutral'>(() 
     return 'neutral'
   }
   const val = props.value.toLowerCase()
-  if (['piece', 'finishedgoods', 'active', 'ok', 'published'].includes(val)) return 'success'
+  if (['piece', 'set', 'finishedgoods', 'active', 'ok', 'published'].includes(val)) return 'success'
   if (['box', 'packaging', 'warning', 'needsmapping', 'draft'].includes(val)) return 'warning'
   if (['kg', 'g', 'info', 'primary'].includes(val)) return 'info'
   if (['inactive', 'archived'].includes(val)) return 'neutral'

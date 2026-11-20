@@ -76,7 +76,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['30箱/垛', '5层', '重心居中'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'XMSU7BZ',
+    packagingMaterialCode: '5100000538',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 290, yMm: 945, rotation: 'Deg180', labelFace: 'Right' },
@@ -111,7 +111,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['54箱/垛', '6层', 'A/B互锁', '标签朝外'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'XMSU8BZ',
+    packagingMaterialCode: '5100000539',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 205, yMm: 390, rotation: 'Deg90', labelFace: 'Right' },
@@ -152,7 +152,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['60箱/垛', '6层', '重载高密'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-C',
+    packagingMaterialCode: '5100000544',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 150, yMm: 861.5, rotation: 'Deg270', labelFace: 'Right' },
@@ -194,7 +194,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['28箱/垛', '4层', 'A/B互锁'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-D',
+    packagingMaterialCode: '5100000545',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
@@ -230,7 +230,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['35箱/垛', '5层', 'A/B互锁'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-E',
+    packagingMaterialCode: '5100000546',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 340, yMm: 960, rotation: 'Deg180', labelFace: 'Right' },
@@ -267,7 +267,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['20箱/垛', '4层', '大箱风车'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-F',
+    packagingMaterialCode: '5100000548',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
@@ -299,7 +299,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['25箱/垛', '5层', '大箱风车'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-G',
+    packagingMaterialCode: '5100000549',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
@@ -332,7 +332,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['120箱/垛', '10层', '重载高密', '标签全朝外'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-H',
+    packagingMaterialCode: '5100000550',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 330, yMm: 120, rotation: 'Deg180', labelFace: 'Right' },
@@ -378,7 +378,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['24箱/垛', '4层', '重心居中'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-I',
+    packagingMaterialCode: '5100006407',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 392.5, yMm: 975, rotation: 'Deg180', labelFace: 'Right' },
@@ -412,7 +412,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['36箱/垛', '4层', '规格基线', '现场工艺待复核'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-J',
+    packagingMaterialCode: '5100006625',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 250, yMm: 230, rotation: 'Deg180', labelFace: 'Right' },
@@ -452,7 +452,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['20箱/垛', '4层', '大箱风车'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-K',
+    packagingMaterialCode: '5100008714',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },
@@ -484,7 +484,7 @@ const definitions: TemplateDefinition[] = [
     tags: ['20箱/垛', '4层', '大箱风车'],
     category: 'baseline',
     finishedMaterialCode: 'FG-LINE',
-    packagingMaterialCode: 'PACK-L',
+    packagingMaterialCode: '5100008715',
     layerRuleKind: 'Alternating',
     placements: [
       { xMm: 353.5, yMm: 970, rotation: 'Deg180', labelFace: 'Right' },

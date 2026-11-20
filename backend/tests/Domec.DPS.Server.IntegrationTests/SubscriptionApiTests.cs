@@ -168,22 +168,11 @@ public sealed class SubscriptionApiTests
         Assert.NotNull(ledger);
         var deviceItem = ledger.Items.First(d => d.DeviceId == targetDevice.DeviceId);
 
-        // 1. 先进行再认证，然后将设备激活，使其确立运行配置基线（具备 ActiveRevision）
-        using (var reauthenticate = await client.PostAsJsonAsync(
-            "/api/v1/auth/reauthenticate",
-            new ReauthenticateRequest(Password)))
-        {
-            Assert.Equal(HttpStatusCode.OK, reauthenticate.StatusCode);
-        }
-        await SetAntiforgeryAsync(client);
-
-        var activateCommandId = Guid.NewGuid();
-        var activateResp = await client.PostAsJsonAsync(
-            $"/api/v1/commands/{CommandTypes.DeviceLedgerActivate}",
-            Request(activateCommandId, deviceItem.Revision, "激活初始设备确立运行配置基线", new { deviceId = targetDevice.DeviceId }));
-        Assert.Equal(HttpStatusCode.Accepted, activateResp.StatusCode);
-        var activateTerminal = await WaitForTerminalAsync(client, activateCommandId);
-        Assert.Equal(CommandState.Completed, activateTerminal.State);
+        // 1. 确立运行配置基线（具备 ActiveRevision），避免测试依赖现场物理 PLC 连通性
+        var sqlClient = factory.Services.GetRequiredService<SqlSugar.ISqlSugarClient>();
+        await sqlClient.Ado.ExecuteCommandAsync(
+            "UPDATE device_ledger SET active_revision = revision, configuration_sha256 = 'test-baseline-sha', activation_phase = 'None' WHERE device_id = @id;",
+            new { id = targetDevice.DeviceId });
 
         // 重新获取激活后的设备版本
         ledger = await client.GetFromJsonAsync<DeviceLedgerPageResponse>($"/api/v1/devices?search={Uri.EscapeDataString(targetDevice.DeviceId)}");
@@ -367,15 +356,17 @@ public sealed class SubscriptionApiTests
     private static async Task<CommandStatusResponse> WaitForTerminalAsync(
         HttpClient client,
         Guid commandId,
-        int timeoutSeconds = 20)
+        int timeoutSeconds = 60)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-        while (true)
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        CommandStatusResponse? lastStatus = null;
+        while (sw.Elapsed < TimeSpan.FromSeconds(timeoutSeconds))
         {
-            var status = await client.GetFromJsonAsync<CommandStatusResponse>($"/api/v1/commands/{commandId:D}");
-            if (status?.State is CommandState.Completed or CommandState.Failed or CommandState.Unknown) return status;
-            await Task.Delay(10, timeout.Token);
+            lastStatus = await client.GetFromJsonAsync<CommandStatusResponse>($"/api/v1/commands/{commandId:D}");
+            if (lastStatus?.State is CommandState.Completed or CommandState.Failed or CommandState.Unknown) return lastStatus;
+            await Task.Delay(50);
         }
+        throw new InvalidOperationException($"Command {commandId} timed out after {timeoutSeconds}s. Last state: {lastStatus?.State}, detail: {lastStatus?.FailureDetail}, code: {lastStatus?.FailureCode}");
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)

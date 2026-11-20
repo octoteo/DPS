@@ -30,10 +30,7 @@ const historyItems = ref<PeripheralRecordItem[]>([])
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const isScale = computed(() => {
-  return (
-    props.deviceType.toLowerCase() === 'scale' ||
-    props.deviceId.toUpperCase().includes('SCALE')
-  )
+  return props.deviceType.toLowerCase() === 'scale' || props.deviceId.toUpperCase().includes('SCALE')
 })
 
 const isCamera = computed(() => {
@@ -71,7 +68,10 @@ const parsedBarcodePayload = computed<ParsedBarcodePayload | null>(() => {
   const firstLine = lines[0] ?? code
 
   if (firstLine.includes(';')) {
-    const segments = firstLine.split(';').map((s) => s.trim()).filter(Boolean)
+    const segments = firstLine
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean)
     if (segments.length >= 2) {
       // 现场标准复合格式：segments[0] 为生产单号 (如 1100879010)，segments[1] 为物料条码 (如 RF2665800682922)
       return {
@@ -100,9 +100,9 @@ async function fetchLiveData(): Promise<void> {
   if (!props.deviceId) return
   try {
     const res = await services.query.peripheralLive(props.deviceId)
-    const prevLatestSeq = liveData.value?.history?.[0]?.sequence
+    const prevLatestSeq = liveData.value?.history[0]?.sequence
     liveData.value = res
-    const newLatestSeq = res.history?.[0]?.sequence
+    const newLatestSeq = res.history[0]?.sequence
 
     // 若操作员正处于第 1 页且有新流水产生，自动联动刷新第一页保持同步
     if (historyPage.value === 1 && newLatestSeq !== prevLatestSeq) {
@@ -253,9 +253,7 @@ onBeforeUnmount(() => {
         <span class="icon">{{ isScale ? '⚖️' : '📷' }}</span>
         <div class="title-wrap">
           <h3 class="card-headline">{{ isScale ? '动态称重仪表可观测看板' : '智能读码相机可观测看板' }}</h3>
-          <p class="sub-desc">
-            实机现场通信实时示值、示值稳定判定、瞬态触发调试与历史流水
-          </p>
+          <p class="sub-desc">实机现场通信实时示值、示值稳定判定、瞬态触发调试与历史流水</p>
         </div>
       </div>
       <div class="peripheral-card__actions">
@@ -320,8 +318,12 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="meter-footer">
-            <span class="meta-item">采样时效: <b class="mono">{{ formatTime(liveData?.sampledAtUtc) }}</b></span>
-            <span class="meta-item">数据质量: <b class="quality-text mono">{{ liveData?.quality || 'Good' }}</b></span>
+            <span class="meta-item"
+              >采样时效: <b class="mono">{{ formatTime(liveData?.sampledAtUtc) }}</b></span
+            >
+            <span class="meta-item"
+              >数据质量: <b class="quality-text mono">{{ liveData?.quality || 'Good' }}</b></span
+            >
           </div>
         </div>
       </template>
@@ -331,7 +333,9 @@ onBeforeUnmount(() => {
         <div class="scanner-panel">
           <div class="scanner-panel__meta">
             <span class="meter-label">最近识别条码 / 二维码</span>
-            <span class="meter-time">识别时间: <b class="mono">{{ formatTime(liveData?.lastScanTimeUtc) }}</b></span>
+            <span class="meter-time"
+              >识别时间: <b class="mono">{{ formatTime(liveData?.lastScanTimeUtc) }}</b></span
+            >
           </div>
 
           <div class="barcode-display">
@@ -394,15 +398,19 @@ onBeforeUnmount(() => {
           </thead>
           <tbody>
             <tr v-if="!historyItems.length">
-              <td :colspan="isScale ? 6 : 5" class="empty-cell">
-                暂无采样流水记录，可在右上角点击手动测试
-              </td>
+              <td :colspan="isScale ? 6 : 5" class="empty-cell">暂无采样流水记录，可在右上角点击手动测试</td>
             </tr>
             <tr v-for="(item, idx) in historyItems" :key="item.sequence">
-              <td class="mono seq-cell">#{{ String((historyPage - 1) * historyPageSize + idx + 1).padStart(2, '0') }}</td>
+              <td class="mono seq-cell">
+                #{{ String((historyPage - 1) * historyPageSize + idx + 1).padStart(2, '0') }}
+              </td>
               <td class="mono time-cell">{{ formatTime(item.timestampUtc) }}</td>
               <td v-if="isScale" class="mono weight-val">
-                {{ item.weight !== null && item.weight !== undefined ? item.weight.toFixed(liveData?.decimals ?? 3) : '--' }}
+                {{
+                  item.weight !== null && item.weight !== undefined
+                    ? item.weight.toFixed(liveData?.decimals ?? 3)
+                    : '--'
+                }}
                 {{ item.unit || 'kg' }}
               </td>
               <td v-if="isScale">
@@ -424,7 +432,9 @@ onBeforeUnmount(() => {
                   {{ item.quality }}
                 </span>
               </td>
-              <td class="desc-cell" :title="item.detail || '生产节拍采集'">{{ item.detail || '生产节拍采集' }}</td>
+              <td class="desc-cell" :title="item.detail || '生产节拍采集'">
+                {{ item.detail || '生产节拍采集' }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -458,7 +468,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--dps-border, #dfd7c8);
   border-radius: var(--dps-radius-md, 6px);
   padding: 18px 20px;
-  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05));
+  box-shadow: var(--dps-shadow-sm, 0 1px 3px rgb(0 0 0 / 5%));
   color: var(--dps-text, #1c1917);
 }
 
@@ -498,7 +508,7 @@ onBeforeUnmount(() => {
 }
 
 .sub-desc {
-  margin: 3px 0 0 0;
+  margin: 3px 0 0;
   font-size: 12px;
   color: var(--dps-text-subtle, #78716c);
 }
@@ -522,13 +532,13 @@ onBeforeUnmount(() => {
 }
 
 .trigger-banner--success {
-  background: rgba(22, 163, 74, 0.08);
+  background: rgb(22 163 74 / 8%);
   border: 1px solid var(--dps-success, #16a34a);
   color: #15803d;
 }
 
 .trigger-banner--fail {
-  background: rgba(220, 38, 38, 0.08);
+  background: rgb(220 38 38 / 8%);
   border: 1px solid var(--dps-danger, #dc2626);
   color: var(--dps-danger, #dc2626);
 }
@@ -551,7 +561,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--dps-border-strong, #cfc4b0);
   border-radius: var(--dps-radius-md, 6px);
   padding: 16px 20px;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 4%);
 }
 
 .meter-panel__meta {
@@ -577,13 +587,13 @@ onBeforeUnmount(() => {
 }
 
 .stability-badge--stable {
-  background: rgba(22, 163, 74, 0.12);
+  background: rgb(22 163 74 / 12%);
   border: 1px solid var(--dps-success, #16a34a);
   color: #15803d;
 }
 
 .stability-badge--unstable {
-  background: rgba(217, 119, 6, 0.12);
+  background: rgb(217 119 6 / 12%);
   border: 1px solid var(--dps-warn, #d97706);
   color: #b45309;
 }
@@ -592,7 +602,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin: 6px 0 12px 0;
+  margin: 6px 0 12px;
 }
 
 .weight-number {
@@ -628,7 +638,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--dps-border-strong, #cfc4b0);
   border-radius: var(--dps-radius-md, 6px);
   padding: 16px 20px;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 4%);
 }
 
 .scanner-panel__meta {
@@ -804,13 +814,13 @@ onBeforeUnmount(() => {
 }
 
 .mini-stable-tag--stable {
-  background: rgba(22, 163, 74, 0.12);
+  background: rgb(22 163 74 / 12%);
   color: #15803d;
   border: 1px solid var(--dps-success, #16a34a);
 }
 
 .mini-stable-tag--unstable {
-  background: rgba(217, 119, 6, 0.12);
+  background: rgb(217 119 6 / 12%);
   color: #b45309;
   border: 1px solid var(--dps-warn, #d97706);
 }
@@ -820,12 +830,12 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   font-size: 11px;
   border-radius: 4px;
-  background: rgba(22, 163, 74, 0.12);
+  background: rgb(22 163 74 / 12%);
   color: #15803d;
 }
 
 .quality-badge.bad {
-  background: rgba(220, 38, 38, 0.12);
+  background: rgb(220 38 38 / 12%);
   color: var(--dps-danger, #dc2626);
 }
 

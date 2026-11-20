@@ -87,10 +87,7 @@ export const useSubscriptionStore = defineStore('subscription', {
       }
     },
 
-    async loadDetail(
-      subscriptionId: string,
-      client?: QueryPort,
-    ): Promise<SubscriptionDetailResponse | null> {
+    async loadDetail(subscriptionId: string, client?: QueryPort): Promise<SubscriptionDetailResponse | null> {
       const qc = client ?? configuredQueryPort
       if (!qc) {
         this.error = 'QueryClient 未配置，无法加载订阅详情。'

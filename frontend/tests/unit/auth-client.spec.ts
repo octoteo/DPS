@@ -215,9 +215,9 @@ describe('Auth Client', () => {
   })
 
   it('allows POST requests without antiforgery token when skipAntiForgeryToken is true', async () => {
-    const fetchMock = vi.spyOn(window, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ success: true, message: 'Sampling success' }),
-    )
+    const fetchMock = vi
+      .spyOn(window, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ success: true, message: 'Sampling success' }))
     const http = new SameOriginHttpClient()
     const result = await http.request(
       '/api/v1/devices/SCALE-01/peripheral-trigger',

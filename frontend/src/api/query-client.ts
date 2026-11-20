@@ -538,7 +538,11 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async peripheralHistory(deviceId: string, page: number = 1, pageSize: number = 10): Promise<PeripheralHistoryResponse> {
+  async peripheralHistory(
+    deviceId: string,
+    page: number = 1,
+    pageSize: number = 10,
+  ): Promise<PeripheralHistoryResponse> {
     assertQueryActive('DeviceDiagnostics')
     const params = new URLSearchParams({
       page: String(page),
@@ -550,7 +554,10 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async peripheralTrigger(deviceId: string, request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse> {
+  async peripheralTrigger(
+    deviceId: string,
+    request?: PeripheralTriggerRequest,
+  ): Promise<PeripheralTriggerResponse> {
     assertQueryActive('DeviceDiagnostics')
     return await this.http.request(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/peripheral-trigger`,
@@ -716,7 +723,10 @@ export class QueryClient implements QueryPort {
 
   async deviceLogsRecent(count: number = 50): Promise<DeviceLogItem[]> {
     assertQueryActive('DeviceDiagnostics')
-    return await this.http.request(`/api/v1/devices/logs/recent?count=${count}`, DeviceLogItemListSchema)
+    return await this.http.request(
+      `/api/v1/devices/logs/recent?count=${String(count)}`,
+      DeviceLogItemListSchema,
+    )
   }
 }
 

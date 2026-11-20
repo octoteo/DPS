@@ -491,17 +491,17 @@ public sealed class OpcUaDeviceSimulatorTests
         };
         await using var simulator = await OpcUaDeviceSimulator.StartAsync(opt);
 
-        // 验证输送线点位自动挂载成功
-        var runningVal = simulator.GetVariableValue("Status.Running");
-        var faultVal = simulator.GetVariableValue("Status.Fault");
-        var speedVal = simulator.GetVariableValue("Speed");
+        // 验证输送线点位自动挂载成功 (使用 Conveyor.V1 权威定义的真实点位)
+        var heartbeatVal = simulator.GetVariableValue("Watchdog.LocalHeartbeat");
+        var scanReqVal = simulator.GetVariableValue("Station3011.ScanRequest");
+        var boxLengthVal = simulator.GetVariableValue("Recipe.BoxLength");
 
-        Assert.NotNull(runningVal);
-        Assert.NotNull(faultVal);
-        Assert.NotNull(speedVal);
-        Assert.False((bool)runningVal);
-        Assert.False((bool)faultVal);
-        Assert.Equal(0.0, Convert.ToDouble(speedVal, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.NotNull(heartbeatVal);
+        Assert.NotNull(scanReqVal);
+        Assert.NotNull(boxLengthVal);
+        Assert.False((bool)heartbeatVal);
+        Assert.False((bool)scanReqVal);
+        Assert.Equal(0.0, Convert.ToDouble(boxLengthVal, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

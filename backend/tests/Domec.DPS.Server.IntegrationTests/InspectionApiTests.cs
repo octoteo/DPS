@@ -12,6 +12,8 @@ using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Domec.DPS.Runtime.Devices.Camera;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -237,6 +239,10 @@ public sealed class InspectionApiTests
     }
 
     private static DpsWebApplicationFactory CreateFactory() => new(
+        configureTestServices: services =>
+        {
+            services.RemoveAll<ICameraDriver>();
+        },
         extraConfiguration: new Dictionary<string, string?>
         {
             ["Inspection:OrchestrationEnabled"] = "false",
