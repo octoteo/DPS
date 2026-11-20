@@ -25,14 +25,14 @@ const props = withDefaults(
   }>(),
   {
     zone: 'A',
-    actualPositions: () => ({ X: 1500, Y: 800, Z: 850, R: 0 }),
+    actualPositions: () => ({ X: 1500, Y: 800, Z: 0, R: 0 }),
     servoEnabled: true,
     emergencyStopActive: false,
     interlockClosed: true,
     canJog: true,
     jogDisabledReason: null,
-    lowZThreshold: 500,
-    safeHeightZ: 850,
+    lowZThreshold: 1000,
+    safeHeightZ: 0,
   },
 )
 
@@ -280,9 +280,9 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <span
-          v-if="actualPositions.Z < lowZThreshold"
+          v-if="actualPositions.Z > lowZThreshold"
           class="low-z-speed-note"
-          title="Z 轴处于低位干涉区，建议优先提升至安全标高"
+          title="Z 轴下降深度处于低位干涉区（> 1000mm），建议优先提升至安全标高（0mm）"
         >
           低位受控
         </span>
@@ -297,7 +297,7 @@ onBeforeUnmount(() => {
           <div class="axis-identity">
             <span class="axis-badge mono">{{ axis.name }}</span>
             <span class="axis-title">{{ axis.fullName }}</span>
-            <span v-if="axis.key === 'Z' && actualPositions.Z < lowZThreshold" class="axis-hazard-badge">
+            <span v-if="axis.key === 'Z' && actualPositions.Z > lowZThreshold" class="axis-hazard-badge">
               低位干涉
             </span>
           </div>

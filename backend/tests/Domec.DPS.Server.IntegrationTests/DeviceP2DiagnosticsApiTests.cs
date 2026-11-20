@@ -28,9 +28,9 @@ public sealed class DeviceP2DiagnosticsApiTests
         using var client = Client(factory);
         await LoginAsync(client, UserName, Password);
 
-        // 显式设置急停为 false，故障字为 0，运行状态为 1 (待机)
+        // 显式设置急停回路正常（常闭通电 true），故障字为 0，运行状态为 1 (待机)
         var channel = factory.Services.GetRequiredService<IDeviceWriteChannel>();
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.TaskA.ErrorCode, 0, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.Status.ARunState, 1, Guid.NewGuid());
 
@@ -52,9 +52,9 @@ public sealed class DeviceP2DiagnosticsApiTests
         using var client = Client(factory);
         await LoginAsync(client, UserName, Password);
 
-        // 急停未拍下，但真实 PLC 任务回复错误字 120 (取料位坐标错误或超出软限位)
+        // 急停未拍下（常闭回路正常通电 true），但真实 PLC 任务回复错误字 120 (取料位坐标错误或超出软限位)
         var channel = factory.Services.GetRequiredService<IDeviceWriteChannel>();
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.TaskA.ErrorCode, 120, Guid.NewGuid());
 
         var response = await client.GetAsync("/api/v1/devices/Robot1/telemetry");
@@ -74,9 +74,9 @@ public sealed class DeviceP2DiagnosticsApiTests
         using var client = Client(factory);
         await LoginAsync(client, UserName, Password);
 
-        // 模拟硬件急停回路断开
+        // 模拟硬件急停回路断开（常闭掉电 false）
         var channel = factory.Services.GetRequiredService<IDeviceWriteChannel>();
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
 
         var response = await client.GetAsync("/api/v1/devices/Robot1/telemetry");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -97,8 +97,8 @@ public sealed class DeviceP2DiagnosticsApiTests
         await LoginAsync(client, UserName, Password);
 
         var channel = factory.Services.GetRequiredService<IDeviceWriteChannel>();
-        // 无急停，使能轴并设置 RunState == 2 (作业中)
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
+        // 无急停（常闭回路通电 true），使能轴并设置 RunState == 2 (作业中)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable, true, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.Status.ARunState, 2, Guid.NewGuid());
 

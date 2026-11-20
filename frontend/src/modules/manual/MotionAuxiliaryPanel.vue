@@ -13,11 +13,11 @@ const props = withDefaults(
   }>(),
   {
     zone: 'A',
-    currentActual: () => ({ X: 1500, Y: 800, Z: 850, R: 0 }),
+    currentActual: () => ({ X: 1500, Y: 800, Z: 0, R: 0 }),
     disabled: false,
     disabledReason: null,
     busy: false,
-    safeHeightZ: 850,
+    safeHeightZ: 0,
   },
 )
 

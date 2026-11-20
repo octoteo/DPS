@@ -45,14 +45,14 @@ public sealed record DeviceManualPositionPayload(
 /// </summary>
 public sealed record DeviceHomePayload(
     string RobotId = "Robot1",
-    decimal SafeHeightZ = 850m);
+    decimal SafeHeightZ = 0m);
 
 /// <summary>
 /// 停靠待料位控制命令负载 (Device.Park)。
 /// </summary>
 public sealed record DeviceParkPayload(
     string RobotId = "Robot1",
-    decimal SafeHeightZ = 850m);
+    decimal SafeHeightZ = 0m);
 
 /// <summary>
 /// 维护示教标定命令负载 (Device.Calibrate)。

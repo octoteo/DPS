@@ -113,8 +113,15 @@ public sealed class UniversalWatchdogServiceTests
         using var cts = new CancellationTokenSource();
         var runTask = service.StartAsync(cts.Token);
 
-        // 等待足够周期写入
-        await Task.Delay(350);
+        // 动态等待写入完成（至少各写入 3 次，超时 3000ms 防御高并发调度抖动）
+        var sw = global::System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 3000)
+        {
+            var rCount = channel.WriteLog.Count(w => w.DeviceId == "ROBOT-01" && w.Key == PalletizerRobotProfile.Host.Heartbeat.Key);
+            var cCount = channel.WriteLog.Count(w => w.DeviceId == "CONVEYOR-01" && w.Key == ConveyorProfile.Watchdog.RemoteHeartbeat.Key);
+            if (rCount >= 3 && cCount >= 3) break;
+            await Task.Delay(25);
+        }
         cts.Cancel();
         await runTask;
 
