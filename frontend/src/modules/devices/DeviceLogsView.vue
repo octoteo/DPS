@@ -4,10 +4,7 @@ import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type {
-  DeviceLogItem,
-  DeviceLogStatisticsResponse,
-} from '@/contracts/production'
+import type { DeviceLogItem, DeviceLogStatisticsResponse } from '@/contracts/production'
 
 const services = useServices()
 
@@ -126,6 +123,11 @@ async function loadLogs(silent = false): Promise<void> {
 function handleFilterChange(): void {
   page.value = 1
   void loadLogs()
+}
+
+function handleBarcodeFilter(row: DeviceLogItem): void {
+  searchCorrelation.value = extractBarcode(row) ?? row.correlationId ?? ''
+  handleFilterChange()
 }
 
 function handleResetFilter(): void {
@@ -309,7 +311,7 @@ function formatStation(stationId?: string | null): string {
 function formatJsonPretty(raw: string | null): string {
   if (!raw) return '无详细报文'
   try {
-    const obj = JSON.parse(raw)
+    const obj: unknown = JSON.parse(raw)
     return JSON.stringify(obj, null, 2)
   } catch {
     return raw
@@ -322,9 +324,14 @@ function extractBarcode(item: DeviceLogItem): string | null {
   }
   if (!item.payloadSummary) return null
   try {
-    const obj = JSON.parse(item.payloadSummary)
-    if (obj.barcode) return String(obj.barcode)
-    if (obj.Barcode) return String(obj.Barcode)
+    const obj: unknown = JSON.parse(item.payloadSummary)
+    if (obj && typeof obj === 'object') {
+      const record = obj as Record<string, unknown>
+      const barcode = record.barcode
+      const barcodeCap = record.Barcode
+      if (typeof barcode === 'string' || typeof barcode === 'number') return String(barcode)
+      if (typeof barcodeCap === 'string' || typeof barcodeCap === 'number') return String(barcodeCap)
+    }
   } catch {
     const match = /条码[:：]\s*([A-Za-z0-9_-]+)/.exec(item.payloadSummary)
     if (match && match[1]) return match[1]
@@ -349,7 +356,16 @@ function extractBarcode(item: DeviceLogItem): string | null {
           <span class="toggle-track" />
           <span class="toggle-text">自动刷新 (3s)</span>
         </label>
-        <IndustrialButton variant="default" :busy="loading" @click="() => { void loadLogs(); void loadStats() }">
+        <IndustrialButton
+          variant="default"
+          :busy="loading"
+          @click="
+            () => {
+              void loadLogs()
+              void loadStats()
+            }
+          "
+        >
           刷新
         </IndustrialButton>
       </div>
@@ -359,7 +375,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
     <section class="grid kpi-grid">
       <article class="card kpi">
         <span class="kpi__label">今日交互总量</span>
-        <div class="kpi__value mono">{{ stats.todayTotal.toLocaleString() }}<span class="kpi__unit">次</span></div>
+        <div class="kpi__value mono">
+          {{ stats.todayTotal.toLocaleString() }}<span class="kpi__unit">次</span>
+        </div>
         <span class="kpi__foot">双向总线事件</span>
       </article>
 
@@ -498,7 +516,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
                 <span v-if="row.stationId" class="station-pill mono">{{ formatStation(row.stationId) }}</span>
               </td>
               <td class="col-type">
-                <StatusTag :tone="formatTypeTone(row.interactionType)" :label="formatTypeLabel(row.interactionType)" />
+                <StatusTag
+                  :tone="formatTypeTone(row.interactionType)"
+                  :label="formatTypeLabel(row.interactionType)"
+                />
               </td>
               <td class="col-dir">
                 <span class="dir-text">{{ formatDirectionLabel(row.direction, row.deviceId) }}</span>
@@ -508,16 +529,14 @@ function extractBarcode(item: DeviceLogItem): string | null {
                   v-if="extractBarcode(row) || row.correlationId"
                   class="barcode-link mono"
                   title="点击筛选此标识"
-                  @click="searchCorrelation = extractBarcode(row) ?? row.correlationId ?? ''; handleFilterChange()"
+                  @click="handleBarcodeFilter(row)"
                 >
                   {{ extractBarcode(row) ?? row.correlationId }}
                 </span>
                 <span v-else class="text-muted">--</span>
               </td>
               <td class="col-elapsed mono">
-                <span :class="{ 'duration-warn': row.durationMs > 500 }">
-                  {{ row.durationMs }} ms
-                </span>
+                <span :class="{ 'duration-warn': row.durationMs > 500 }"> {{ row.durationMs }} ms </span>
               </td>
               <td class="col-status">
                 <StatusTag :tone="formatStatusTone(row.status)" :label="formatStatusLabel(row.status)" />
@@ -604,11 +623,16 @@ function extractBarcode(item: DeviceLogItem): string | null {
                 <div class="step-card__head">
                   <div class="step-title">
                     <span class="step-name">{{ formatTypeLabel(step.interactionType) }}</span>
-                    <span class="step-device mono">{{ step.deviceId }} · {{ formatStation(step.stationId) || '--' }}</span>
+                    <span class="step-device mono"
+                      >{{ step.deviceId }} · {{ formatStation(step.stationId) || '--' }}</span
+                    >
                   </div>
                   <div class="step-right">
                     <span class="mono text-muted">{{ formatTime(step.occurredAtUtc) }}</span>
-                    <StatusTag :tone="formatStatusTone(step.status)" :label="formatStatusLabel(step.status)" />
+                    <StatusTag
+                      :tone="formatStatusTone(step.status)"
+                      :label="formatStatusLabel(step.status)"
+                    />
                   </div>
                 </div>
 
@@ -648,7 +672,8 @@ function extractBarcode(item: DeviceLogItem): string | null {
           <div class="modal-title-group">
             <h3 class="modal-title">通信报文详情</h3>
             <span class="text-muted">
-              {{ selectedItem.deviceId }} · {{ formatTypeLabel(selectedItem.interactionType) }} · {{ formatTime(selectedItem.occurredAtUtc) }}
+              {{ selectedItem.deviceId }} · {{ formatTypeLabel(selectedItem.interactionType) }} ·
+              {{ formatTime(selectedItem.occurredAtUtc) }}
             </span>
           </div>
           <button type="button" class="modal-close-btn" @click="closePayloadModal">✕</button>
@@ -656,10 +681,18 @@ function extractBarcode(item: DeviceLogItem): string | null {
 
         <div class="modal-window__body">
           <div class="meta-banner mono">
-            <div><span>ID:</span> <b>{{ selectedItem.logId }}</b></div>
-            <div><span>追踪号:</span> <b>{{ selectedItem.correlationId ?? '--' }}</b></div>
-            <div><span>条码:</span> <b>{{ extractBarcode(selectedItem) ?? '--' }}</b></div>
-            <div><span>耗时:</span> <b>{{ selectedItem.durationMs }} ms</b></div>
+            <div>
+              <span>ID:</span> <b>{{ selectedItem.logId }}</b>
+            </div>
+            <div>
+              <span>追踪号:</span> <b>{{ selectedItem.correlationId ?? '--' }}</b>
+            </div>
+            <div>
+              <span>条码:</span> <b>{{ extractBarcode(selectedItem) ?? '--' }}</b>
+            </div>
+            <div>
+              <span>耗时:</span> <b>{{ selectedItem.durationMs }} ms</b>
+            </div>
           </div>
 
           <div class="code-viewer">
@@ -669,7 +702,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
                 {{ copyToast ? '已复制！' : '复制内容' }}
               </IndustrialButton>
             </div>
-            <pre class="code-content mono">{{ formatJsonPretty(selectedItem.detail ?? selectedItem.payloadSummary) }}</pre>
+            <pre class="code-content mono">{{
+              formatJsonPretty(selectedItem.detail ?? selectedItem.payloadSummary)
+            }}</pre>
           </div>
         </div>
 
@@ -1030,7 +1065,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgb(0 0 0 / 45%);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -1148,7 +1183,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
   justify-content: center;
   font-size: 10px;
   font-weight: 700;
-  color: #ffffff;
+  color: #fff;
   background: var(--dps-border-strong);
 }
 

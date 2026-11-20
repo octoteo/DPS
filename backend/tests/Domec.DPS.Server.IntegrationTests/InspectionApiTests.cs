@@ -13,6 +13,7 @@ using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Devices.Camera;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -240,11 +241,7 @@ public sealed class InspectionApiTests
     private static DpsWebApplicationFactory CreateFactory() => new(
         configureTestServices: services =>
         {
-            var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(ICameraDriver));
-            if (descriptor != null)
-            {
-                services.Remove(descriptor);
-            }
+            services.RemoveAll<ICameraDriver>();
         },
         extraConfiguration: new Dictionary<string, string?>
         {

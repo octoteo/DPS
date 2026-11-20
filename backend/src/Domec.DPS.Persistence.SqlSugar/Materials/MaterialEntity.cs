@@ -43,7 +43,38 @@ internal sealed class MaterialEntity
         Guid.Parse(MaterialId), Code, Name, Enum.Parse<MaterialKind>(Kind), Enum.Parse<MaterialStatus>(Status),
         LengthMm, WidthMm, HeightMm, UnitOfMeasure, Barcode, Gtin, TareWeightKg,
         EnabledForPalletizing != 0, Notes, Version,
-        DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture),
+        ParseIsoDateTimeOffset(CreatedAt),
+        ParseIsoDateTimeOffset(UpdatedAt),
         Spec, LabelFace);
+
+    private static DateTimeOffset ParseIsoDateTimeOffset(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return DateTimeOffset.UtcNow;
+        }
+
+        if (DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
+        {
+            return parsed;
+        }
+
+        // 容错处理诸如 "2026-11-19T03:00:260676Z"（缺少秒数小数点，第17-18位为秒，第19位起为微秒）
+        var match = System.Text.RegularExpressions.Regex.Match(raw, @"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}):(\d{2})(\d{6})Z$");
+        if (match.Success)
+        {
+            var normalized = $"{match.Groups[1].Value}:{match.Groups[2].Value}.{match.Groups[3].Value}Z";
+            if (DateTimeOffset.TryParse(normalized, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var patched))
+            {
+                return patched;
+            }
+        }
+
+        if (DateTimeOffset.TryParse(raw, out var fallback))
+        {
+            return fallback;
+        }
+
+        return DateTimeOffset.UtcNow;
+    }
 }

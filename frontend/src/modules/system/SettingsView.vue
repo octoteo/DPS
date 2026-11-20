@@ -120,6 +120,15 @@ const benchmarkCards: BenchmarkCard[] = [
         orderNo: 60,
       },
       {
+        code: 'process.carton.defaultTareWeightKg',
+        name: '纸箱默认标称皮重',
+        groupCode: 'process',
+        defaultValue: '1.0',
+        unit: 'kg',
+        description: '当包装纸箱 BOM 差异数据缺失、为负或异常时回退采用的在线标称皮重',
+        orderNo: 65,
+      },
+      {
         code: 'process.conveyor.maxSpeed',
         name: '进料输送线限速',
         groupCode: 'process',

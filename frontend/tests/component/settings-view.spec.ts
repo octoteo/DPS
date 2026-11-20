@@ -375,4 +375,43 @@ describe('SettingsView component tests', () => {
     expect(call[2].targetStateEvidence).toBe(true)
     expect(querySystemConfigs).toHaveBeenCalledTimes(2)
   })
+
+  it('renders process.carton.defaultTareWeightKg in process-benchmark benchmark card', async () => {
+    const systemConfigs = vi.fn().mockResolvedValue({
+      items: [
+        makeConfig({
+          code: 'process.carton.defaultTareWeightKg',
+          name: '纸箱默认标称皮重',
+          value: '1.0',
+          groupCode: 'process',
+          orderNo: 65,
+        }),
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+
+    const services = {
+      query: {
+        systemConfigs,
+        deploymentSettings: vi.fn().mockResolvedValue(makeDeploymentSettings()),
+      },
+      command: { submit: vi.fn() },
+      coordinator: {},
+    } as unknown as AppServices
+
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia],
+        provide: { [servicesKey as symbol]: services },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('纸箱默认标称皮重')
+    const input = wrapper.find<HTMLInputElement>('input#input-process\\.carton\\.defaultTareWeightKg')
+    expect(input.exists()).toBe(true)
+    expect(input.element.value).toBe('1.0')
+  })
 })

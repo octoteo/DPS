@@ -69,7 +69,6 @@ import type {
   PeripheralLiveResponse,
   PeripheralHistoryResponse,
   PeripheralRecordItem,
-  PeripheralTriggerRequest,
   PeripheralTriggerResponse,
   DeviceLogItem,
   DeviceLogPageResponse,
@@ -3401,14 +3400,18 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
-  peripheralHistory(deviceId: string, page: number = 1, pageSize: number = 10): Promise<PeripheralHistoryResponse> {
+  peripheralHistory(
+    deviceId: string,
+    page: number = 1,
+    pageSize: number = 10,
+  ): Promise<PeripheralHistoryResponse> {
     const isScale = deviceId.toUpperCase().includes('SCALE')
     const total = 25
     const mockItems: PeripheralRecordItem[] = Array.from({ length: total }, (_, i) => ({
       sequence: total - i,
       deviceId,
       timestampUtc: new Date(Date.now() - i * 5000).toISOString(),
-      barcode: !isScale ? `FR6256086028${39 - i};01100880284` : null,
+      barcode: !isScale ? `FR6256086028${String(39 - i)};01100880284` : null,
       weight: isScale ? +(20.0 + i * 0.05).toFixed(3) : null,
       unit: 'kg',
       stable: true,
@@ -3429,7 +3432,7 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
-  peripheralTrigger(deviceId: string, _request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse> {
+  peripheralTrigger(deviceId: string): Promise<PeripheralTriggerResponse> {
     const isScale = deviceId.toUpperCase().includes('SCALE')
     return Promise.resolve({
       success: true,
@@ -3522,31 +3525,43 @@ class SimulatorQuery implements QueryPort {
 
   deviceLogStatistics(): Promise<DeviceLogStatisticsResponse> {
     const total = SIMULATOR_MOCK_DEVICE_LOGS.length
-    const scanLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'TriggerRead' && l.durationMs > 0)
-    const scaleLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'ScaleAcquire' && l.durationMs > 0)
-    const rescueLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter((l: DeviceLogItem) => l.interactionType === 'WatchdogRescue' || l.status === 'Rescued')
+    const scanLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter(
+      (l: DeviceLogItem) => l.interactionType === 'TriggerRead' && l.durationMs > 0,
+    )
+    const scaleLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter(
+      (l: DeviceLogItem) => l.interactionType === 'ScaleAcquire' && l.durationMs > 0,
+    )
+    const rescueLogs = SIMULATOR_MOCK_DEVICE_LOGS.filter(
+      (l: DeviceLogItem) => l.interactionType === 'WatchdogRescue' || l.status === 'Rescued',
+    )
 
     return Promise.resolve({
       todayTotal: total,
-      avgScanLatencyMs: scanLogs.length ? Math.round(scanLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scanLogs.length) : 0,
-      avgScaleLatencyMs: scaleLogs.length ? Math.round(scaleLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scaleLogs.length) : 0,
+      avgScanLatencyMs: scanLogs.length
+        ? Math.round(scanLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scanLogs.length)
+        : 0,
+      avgScaleLatencyMs: scaleLogs.length
+        ? Math.round(
+            scaleLogs.reduce((s: number, c: DeviceLogItem) => s + c.durationMs, 0) / scaleLogs.length,
+          )
+        : 0,
       watchdogRescueCount: rescueLogs.length,
     })
   }
 
   deviceLogFlow(correlationId: string): Promise<DeviceLogItem[]> {
-    return this.deviceLogs({ correlationId }).then(res => res.items)
+    return this.deviceLogs({ correlationId }).then((res) => res.items)
   }
 
   deviceLogsRecent(count: number = 50): Promise<DeviceLogItem[]> {
-    return this.deviceLogs({ pageSize: count }).then(res => res.items)
+    return this.deviceLogs({ pageSize: count }).then((res) => res.items)
   }
 
   probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse> {
     return Promise.resolve({
       success: true,
       latencyMs: 12,
-      message: `Simulator: 模拟端点 ${request.endpointUrl ?? `${request.host}:${request.port}`} 探测成功`,
+      message: `Simulator: 模拟端点 ${request.endpointUrl ?? `${request.host}:${String(request.port)}`} 探测成功`,
       details: null,
     })
   }

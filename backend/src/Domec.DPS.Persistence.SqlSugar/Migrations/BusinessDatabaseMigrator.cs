@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0037";
+    public const string CurrentVersion = "0039";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -1828,6 +1828,38 @@ internal sealed class BusinessDatabaseMigrator(
             UPDATE device_config_assets
             SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'ROBOT-02')
             WHERE asset_key = 'ROBOT-02/connection';
+            """),
+        new(
+            "0038",
+            "Add carton default tare weight online system configuration",
+            """
+            -- Migration 0038: Add carton default tare weight online system configuration
+            INSERT OR REPLACE INTO system_configs (
+                code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at
+            ) VALUES (
+                'process.carton.defaultTareWeightKg',
+                '纸箱默认标称皮重',
+                '1.0',
+                'process',
+                0,
+                65,
+                '当包装纸箱 BOM 差异数据缺失、为负或异常时回退采用的在线标称皮重 (kg)',
+                1,
+                'system:bootstrap',
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            );
+            """),
+        new(
+            "0039",
+            "Add set unit of measure to UnitOfMeasure dictionary",
+            """
+            -- Migration 0039: Add 'set' (套) unit of measure to UnitOfMeasure dictionary
+            INSERT OR IGNORE INTO sys_dict_data (
+                id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at
+            ) VALUES (
+                '01920000-0000-7000-8000-000000000025', 'UnitOfMeasure', '套', 'set', 1, 1, 0, 15,
+                '成套包装成品单位', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            );
             """),
     ];
 
