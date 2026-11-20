@@ -1,4 +1,4 @@
--- Migration 0038: Add 'set' (套) unit of measure to UnitOfMeasure dictionary
+-- Migration 0039: Add 'set' (套) unit of measure to UnitOfMeasure dictionary
 INSERT OR IGNORE INTO sys_dict_data (
     id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at
 ) VALUES (

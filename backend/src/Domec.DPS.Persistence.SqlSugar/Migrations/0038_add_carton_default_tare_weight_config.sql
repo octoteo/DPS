@@ -1,4 +1,4 @@
--- Migration 0037: Add carton default tare weight online system configuration
+-- Migration 0038: Add carton default tare weight online system configuration
 INSERT OR REPLACE INTO system_configs (
     code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at
 ) VALUES (
