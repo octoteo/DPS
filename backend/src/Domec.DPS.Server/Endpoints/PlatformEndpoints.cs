@@ -11,9 +11,11 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Identity.Model;
 using Domec.DPS.Identity.Persistence;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
+using Domec.DPS.Runtime.Projection;
 using Domec.DPS.Server.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace Domec.DPS.Server.Endpoints;
@@ -47,6 +49,12 @@ internal static partial class PlatformEndpoints
         group.MapPost("/system/open-keyboard", OpenKeyboard)
             .Produces<OpenKeyboardResponse>()
             .AllowAnonymous();
+        group.MapPost("/runtime/operating-mode", SetOperatingModeAsync)
+            .Produces<OperatingModeUpdateResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceControl);
         return endpoints;
     }
 
@@ -416,4 +424,39 @@ internal static partial class PlatformEndpoints
 
     [LoggerMessage(2219, LogLevel.Error, "Exception occurred while opening touch keyboard.")]
     private static partial void LogKeyboardOpenFailed(ILogger logger, Exception ex);
+
+    private static IResult SetOperatingModeAsync(
+        [Microsoft.AspNetCore.Mvc.FromBody] OperatingModeUpdateRequest request,
+        [Microsoft.AspNetCore.Mvc.FromServices] IRuntimeOperatingModeCoordinator? coordinator,
+        [Microsoft.AspNetCore.Mvc.FromServices] TimeProvider timeProvider)
+    {
+        if (coordinator is null)
+        {
+            return Results.BadRequest(new ProblemDetails
+            {
+                Title = "Mode coordinator unavailable",
+                Detail = "Runtime operating mode coordinator is not registered.",
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+
+        string previousMode = coordinator.GetCurrentMode();
+        if (!coordinator.TrySetMode(request.Mode, out var errorMessage))
+        {
+            return Results.BadRequest(new ProblemDetails
+            {
+                Title = "Invalid operating mode",
+                Detail = errorMessage,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+
+        return Results.Ok(new OperatingModeUpdateResponse(
+            PreviousMode: previousMode,
+            CurrentMode: coordinator.GetCurrentMode(),
+            UpdatedAtUtc: timeProvider.GetUtcNow()));
+    }
 }
+
+public sealed record OperatingModeUpdateRequest(string Mode);
+public sealed record OperatingModeUpdateResponse(string PreviousMode, string CurrentMode, DateTimeOffset UpdatedAtUtc);

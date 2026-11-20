@@ -376,6 +376,7 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData("Vacuum")]
     [InlineData("Blow")]
     [InlineData("Release")]
+    [InlineData("Off")]
     public async Task SetSuctionGate_AcceptsValidActions(string validAction)
     {
         var provider = new DeviceSetSuctionGateEvidenceProvider();

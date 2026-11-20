@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import AxisJogPanel from '@/modules/manual/AxisJogPanel.vue'
 
 describe('AxisJogPanel Component Safety & Jog Mode Interlocks (F-08)', () => {
@@ -79,5 +79,33 @@ describe('AxisJogPanel Component Safety & Jog Mode Interlocks (F-08)', () => {
 
     expect(positiveBtn.text()).not.toContain('(JOG+)')
     expect(negativeBtn.text()).not.toContain('(JOG−)')
+  })
+
+  it('连续点动长按期间周期性触发 renew-lease 租约心跳，松开后停止心跳', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(AxisJogPanel, {
+        props: defaultProps,
+      })
+
+      const positiveBtn = wrapper.find('.jog-btn--positive')
+      await positiveBtn.trigger('mousedown')
+
+      // 前进 1000ms
+      vi.advanceTimersByTime(1000)
+      expect(wrapper.emitted('renew-lease')).toBeTruthy()
+      expect(wrapper.emitted('renew-lease')?.length).toBe(1)
+
+      // 再前进 1000ms
+      vi.advanceTimersByTime(1000)
+      expect(wrapper.emitted('renew-lease')?.length).toBe(2)
+
+      // 松开后停止
+      await positiveBtn.trigger('mouseup')
+      vi.advanceTimersByTime(2000)
+      expect(wrapper.emitted('renew-lease')?.length).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

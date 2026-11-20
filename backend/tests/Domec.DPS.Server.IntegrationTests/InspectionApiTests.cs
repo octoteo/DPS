@@ -10,10 +10,10 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Runtime.Devices.Camera;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Domec.DPS.Runtime.Devices.Camera;
 
 namespace Domec.DPS.Server.IntegrationTests;
 

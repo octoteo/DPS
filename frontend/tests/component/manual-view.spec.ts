@@ -60,6 +60,12 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     })
 
     mockQuery = {
+      renewJogLease: vi.fn().mockResolvedValue({
+        success: true,
+        deviceId: 'ROBOT-01',
+        remainingMs: 3000,
+        message: 'OK',
+      }),
       deviceTelemetry: vi.fn().mockResolvedValue({
         deviceId: 'ROBOT-01',
         robotId: 'ROBOT-01',
@@ -430,6 +436,26 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       }),
       expect.anything(),
     )
+    await jogBtns[0]!.trigger('mouseup')
+  })
+
+  it('Hold-to-Jog: emits renew-lease and invokes services.query.renewJogLease during prolonged press', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const jogBtns = wrapper.findAll('.jog-btn--positive')
+    await jogBtns[0]!.trigger('mousedown')
+
+    const jogPanel = wrapper.findComponent({ name: 'AxisJogPanel' })
+    expect(jogPanel.exists()).toBe(true)
+
+    // 触发 renew-lease 事件模拟定时器心跳
+    jogPanel.vm.$emit('renew-lease')
+    await flushPromises()
+
+    expect(mockQuery.renewJogLease).toHaveBeenCalledWith('ROBOT-01')
+
+    await jogBtns[0]!.trigger('mouseup')
   })
 
   it('toggles servo axis enable via Device.SetAxisEnable and carries reason', async () => {

@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0038";
+    public const string CurrentVersion = "0039";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -1579,7 +1579,12 @@ internal sealed class BusinessDatabaseMigrator(
             UPDATE device_config_assets
             SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'ROBOT-02')
             WHERE asset_key = 'ROBOT-02/connection' AND version = 9;
-            """),
+            """,
+            HistoricalChecksums:
+            [
+                "37195FE3A844E808C25D8BB793B737E73B03802C13E70B466F82409399B1675F",
+                "551E59152331C6F2B476090B142B22D8CE6D01172396B48B502057915F7936B2"
+            ]),
         new(
             "0031",
             "Split ROBOT-01 and ROBOT-02 device ledger points and align with EdgeLink 4840",
@@ -1804,9 +1809,31 @@ internal sealed class BusinessDatabaseMigrator(
             """),
         new(
             "0037",
+            "Align ROBOT-01 and ROBOT-02 ledger connection profile with live Siemens S7-1500 PLC",
+            """
+            -- Migration 0037: Align ROBOT-01 & ROBOT-02 ledger connection profile with live Siemens S7-1500 PLC (192.168.105.20:4840)
+            UPDATE device_ledger
+            SET
+                enabled = 1,
+                protocol = 'OpcUa',
+                connection_profile = '{"protocol":"OpcUa","host":"192.168.105.20","port":4840,"extraOptions":{"endpointUrl":"opc.tcp://192.168.105.20:4840/","securityPolicyUri":"http://opcfoundation.org/UA/SecurityPolicy#None","allowNoneSecurityPolicy":"true","keepAliveIntervalMs":"5000","reconnectPeriodMs":"5000"}}',
+                updated_at_utc = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE device_id IN ('ROBOT-01', 'ROBOT-02');
+
+            -- 同步更新活动快照资产
+            UPDATE device_config_assets
+            SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'ROBOT-01')
+            WHERE asset_key = 'ROBOT-01/connection';
+
+            UPDATE device_config_assets
+            SET content_json = (SELECT connection_profile FROM device_ledger WHERE device_id = 'ROBOT-02')
+            WHERE asset_key = 'ROBOT-02/connection';
+            """),
+        new(
+            "0038",
             "Add carton default tare weight online system configuration",
             """
-            -- Migration 0037: Add carton default tare weight online system configuration
+            -- Migration 0038: Add carton default tare weight online system configuration
             INSERT OR REPLACE INTO system_configs (
                 code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at
             ) VALUES (
@@ -1823,10 +1850,10 @@ internal sealed class BusinessDatabaseMigrator(
             );
             """),
         new(
-            "0038",
+            "0039",
             "Add set unit of measure to UnitOfMeasure dictionary",
             """
-            -- Migration 0038: Add 'set' (套) unit of measure to UnitOfMeasure dictionary
+            -- Migration 0039: Add 'set' (套) unit of measure to UnitOfMeasure dictionary
             INSERT OR IGNORE INTO sys_dict_data (
                 id, type_code, label, value, is_enabled, is_system, is_core, order_no, remark, version, updated_by, updated_at
             ) VALUES (
@@ -2117,7 +2144,11 @@ internal sealed class BusinessDatabaseMigrator(
             $"PRAGMA busy_timeout={options.Value.BusyTimeoutSeconds * 1000};");
     }
 
-    private sealed record MigrationDefinition(string Version, string Description, string Sql)
+    private sealed record MigrationDefinition(
+        string Version,
+        string Description,
+        string Sql,
+        string[]? HistoricalChecksums = null)
     {
         public string Checksum { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Sql)));
 
@@ -2152,6 +2183,17 @@ internal sealed class BusinessDatabaseMigrator(
                 string.Equals(recordedChecksum, "43B284EFA329FB43C2C9CC2B45F1C244B1E972509E0B5FF71F3BEC133081F6B4", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
+            }
+
+                        if (HistoricalChecksums != null)
+            {
+                foreach (var historical in HistoricalChecksums)
+                {
+                    if (string.Equals(recordedChecksum, historical, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
             }
 
             var normalizedSql = Sql.Replace("\r\n", "\n");

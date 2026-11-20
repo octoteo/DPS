@@ -1,4 +1,4 @@
-import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
+﻿import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
 import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
 import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
@@ -83,6 +83,7 @@ import type {
   DeviceConnectionProbeRequest,
   DeviceConnectionProbeResponse,
   DevicePointsResponse,
+  DeviceJogRenewLeaseResponse,
 } from '@/contracts/devices'
 import type {
   CalibrationSnapshotResponse,
@@ -3494,6 +3495,15 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
+  renewJogLease(deviceId: string): Promise<DeviceJogRenewLeaseResponse> {
+    return Promise.resolve({
+      success: true,
+      deviceId,
+      remainingMs: 3000,
+      message: 'OK',
+    })
+  }
+
   deviceLogs(request?: {
     deviceId?: string
     stationId?: string
@@ -3504,6 +3514,7 @@ class SimulatorQuery implements QueryPort {
     page?: number
     pageSize?: number
   }): Promise<DeviceLogPageResponse> {
+
     return Promise.resolve({
       items: SIMULATOR_MOCK_DEVICE_LOGS,
       page: request?.page ?? 1,

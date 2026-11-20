@@ -333,6 +333,306 @@ public sealed class DeviceCommandExecutorsTests
         Assert.Equal(0.0m, station.R);
     }
 
+    [Fact]
+    public async Task StartJog_WithCanonicalRobotIds_ROBOT01_and_ROBOT02_CompletesSuccessfully()
+    {
+        var channel = new DeviceWriteChannel();
+        var startExecutor = new DeviceStartJogCommandExecutor(channel);
+        var stopExecutor = new DeviceStopJogCommandExecutor(channel);
+
+        // 1. 测试 A 区标准设备编号 "ROBOT-01"
+        var payloadA = new DeviceStartJogIntent(
+            RobotId: "ROBOT-01",
+            Axis: "X1",
+            Direction: "Positive",
+            IsStepJog: false,
+            SpeedPercent: 25m);
+
+        var cmdA = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(payloadA));
+        var resA = await startExecutor.ExecuteAsync(cmdA, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, resA.FinalState);
+
+        var bitA = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.X1Forward);
+        Assert.True(bitA.Value);
+
+        // 停止 A 区点动
+        var stopCmdA = CreateCommand(CommandTypes.DeviceStopJog, JsonSerializer.Serialize(new DeviceStopJogIntent("ROBOT-01", "X1")));
+        var stopResA = await stopExecutor.ExecuteAsync(stopCmdA, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, stopResA.FinalState);
+
+        var bitAStopped = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.X1Forward);
+        Assert.False(bitAStopped.Value);
+
+        // 2. 测试 B 区标准设备编号 "ROBOT-02"
+        var payloadB = new DeviceStartJogIntent(
+            RobotId: "ROBOT-02",
+            Axis: "Y2",
+            Direction: "Negative",
+            IsStepJog: false,
+            SpeedPercent: 20m);
+
+        var cmdB = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(payloadB));
+        var resB = await startExecutor.ExecuteAsync(cmdB, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, resB.FinalState);
+
+        var bitB = await channel.ReadPointAsync("ROBOT-02", PalletizerRobotProfile.ManualControl.Y2Reverse);
+        Assert.True(bitB.Value);
+    }
+
+    [Fact]
+    public async Task SetSuction_WithCanonicalRobotId_ROBOT01_CompletesSuccessfully()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        var payload = new DeviceSetSuctionIntent("ROBOT-01", 3, "Vacuum");
+        var cmd = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(payload));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, res.FinalState);
+
+        var v1 = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.RobotAVacuum1);
+        var v2 = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.RobotAVacuum2);
+        Assert.True(v1.Value);
+        Assert.True(v2.Value);
+    }
+
+    [Fact]
+    public async Task StartJog_SwitchingFromStepToContinuous_ExplicitlyWritesJogModeFalseAndSpeed()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceStartJogCommandExecutor(channel);
+
+        // 1. 先下发寸动 (IsStepJog = true)
+        var stepPayload = new DeviceStartJogIntent(
+            RobotId: "Robot1",
+            Axis: "X1",
+            Direction: "Positive",
+            IsStepJog: true,
+            StepDistanceMm: 2.0m,
+            SpeedPercent: 25m);
+        var stepCmd = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(stepPayload));
+        var stepRes = await executor.ExecuteAsync(stepCmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, stepRes.FinalState);
+
+        var modeAfterStep = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AJogMode);
+        Assert.True(modeAfterStep.Value);
+
+        // 2. 切回连续点动 (IsStepJog = false)，验证 JogMode 被显式复位为 false，速度写入 50%
+        var contPayload = new DeviceStartJogIntent(
+            RobotId: "Robot1",
+            Axis: "X1",
+            Direction: "Positive",
+            IsStepJog: false,
+            SpeedPercent: 50m);
+        var contCmd = CreateCommand(CommandTypes.DeviceStartJog, JsonSerializer.Serialize(contPayload));
+        var contRes = await executor.ExecuteAsync(contCmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, contRes.FinalState);
+
+        var modeAfterCont = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AJogMode);
+        Assert.False(modeAfterCont.Value, "切回连续点动必须显式拉低 JogMode=false，彻底消除单步锁死。");
+
+        var speed = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1ManualSpeed);
+        Assert.Equal(50.0, speed.Value);
+    }
+
+    [Fact]
+    public async Task MoveToPosition_WritesManualSpeedAndAutoResetsTriggerPositioning()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceManualPositionCommandExecutor(channel);
+
+        var payload = new DeviceManualPositionIntent(
+            RobotId: "Robot1",
+            TargetX: 1100m,
+            TargetY: 600m,
+            TargetZ: 700m,
+            TargetR: 30m,
+            SpeedPercent: 25m);
+        var cmd = CreateCommand(CommandTypes.DeviceManualPosition, JsonSerializer.Serialize(payload));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res.FinalState);
+
+        // 验证各轴速度被真实写入 PLC
+        var speedX = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1ManualSpeed);
+        var speedY = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1ManualSpeed);
+        Assert.Equal(25.0, speedX.Value);
+        Assert.Equal(25.0, speedY.Value);
+
+        // 验证 TriggerPositioning 初始为 true
+        var trigInitial = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATriggerPositioning);
+        Assert.True(trigInitial.Value);
+
+        // 等待 250ms 单稳态延时到期
+        await Task.Delay(250);
+
+        // 验证 TriggerPositioning 自动复位为 false
+        var trigReset = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATriggerPositioning);
+        Assert.False(trigReset.Value, "TriggerPositioning 必须在 200ms 后自动拉低，确保西门子 PLC R_TRIG 上升沿可再次捕捉。");
+    }
+
+    [Fact]
+    public async Task SetSuction_ReleaseBlow_AutoResetsBreakVacuumAfter300Ms()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        var payload = new DeviceSetSuctionIntent("Robot1", 1, "Release");
+        var cmd = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(payload));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res.FinalState);
+
+        var breakInit = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        Assert.True(breakInit.Value, "破空动作下发瞬间破真空阀应导通");
+
+        // 等待 350ms 后验证自动复位
+        await Task.Delay(350);
+
+        var breakAfter = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        Assert.False(breakAfter.Value, "破真空吹气必须在 300ms 后自动切断，防止电磁阀过热烧毁与气罐失压。");
+    }
+
+    [Fact]
+    public async Task SetSuction_Off_DisablesBothVacuumAndBreakVacuum()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        // 先吸附
+        var vacCmd = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 1, "Vacuum")));
+        await executor.ExecuteAsync(vacCmd, CancellationToken.None);
+
+        // 再全关 Off
+        var offCmd = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 1, "Off")));
+        var offRes = await executor.ExecuteAsync(offCmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, offRes.FinalState);
+
+        var vac = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotAVacuum1);
+        var brk = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        Assert.False(vac.Value);
+        Assert.False(brk.Value);
+    }
+
+    [Fact]
+    public async Task Park_ReadsStandbyPositionFromPlc_AndTranslatesToCalibratedCoordinates()
+    {
+        var channel = new DeviceWriteChannel();
+        // 预设现场 PLC 标定点位 (Param.X1.StandbyPosition = 1650, Param.Y1.StandbyPosition = 420, Param.R1.StandbyPosition = 90)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1StandbyPosition, 1650.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 420.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 90.0, Guid.NewGuid());
+
+        var parkExecutor = new DeviceParkCommandExecutor(channel);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 950m);
+        var parkRes = await parkExecutor.ExecuteAsync(
+            CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, parkRes.FinalState);
+
+        var posAfter = await channel.GetCurrentPositionAsync("Robot1");
+        Assert.Equal(1650m, posAfter.X);
+        Assert.Equal(420m, posAfter.Y);
+        Assert.Equal(950m, posAfter.Z);
+        Assert.Equal(90m, posAfter.R);
+    }
+
+    [Fact]
+    public async Task JogWatchdogCoordinator_Renew_ExtendsSlidingWindow()
+    {
+        JogWatchdogCoordinator.ClearAll();
+        var channel = new DeviceWriteChannel();
+
+        // 注册 120ms 短租约
+        JogWatchdogCoordinator.Register("ROBOT-01", channel, TimeSpan.FromMilliseconds(120));
+        Assert.True(JogWatchdogCoordinator.IsJogActive("ROBOT-01"));
+
+        // 在 60ms 处执行续租 (顺延 120ms)
+        await Task.Delay(60);
+        bool renewed = JogWatchdogCoordinator.Renew("ROBOT-01", TimeSpan.FromMilliseconds(120));
+        Assert.True(renewed);
+
+        // 在 130ms 处（原租约若无续租此时必定已经超时熔断）
+        await Task.Delay(70);
+        Assert.True(JogWatchdogCoordinator.IsJogActive("ROBOT-01"), "续租后租约应已滑动顺延，不应在此刻熔断。");
+
+        // 等待新租约彻底到期 (再等 100ms，总计超过 200ms)
+        await Task.Delay(100);
+        Assert.False(JogWatchdogCoordinator.IsJogActive("ROBOT-01"), "滑动租约最终到期后必须自动熔断。");
+    }
+
+    [Fact]
+    public async Task SetSuction_MultipleCupsReleasingInSuccession_AutoResetsEachIndependently()
+    {
+        var channel = new DeviceWriteChannel();
+        var executor = new DeviceSetSuctionCommandExecutor(channel);
+
+        // 1. 下发吸盘 1 破空释放
+        var cmd1 = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 1, "Release")));
+        var res1 = await executor.ExecuteAsync(cmd1, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res1.FinalState);
+
+        // 2. 50ms 后下发吸盘 2 破空释放 (验证吸盘 1 的倒计时不被吸盘 2 冲刷取消)
+        await Task.Delay(50);
+        var cmd2 = CreateCommand(CommandTypes.DeviceSetSuction, JsonSerializer.Serialize(new DeviceSetSuctionIntent("Robot1", 2, "Release")));
+        var res2 = await executor.ExecuteAsync(cmd2, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, res2.FinalState);
+
+        // 验证两个吸盘初始状态均导通
+        var brk1Init = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        var brk2Init = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum2);
+        Assert.True(brk1Init.Value);
+        Assert.True(brk2Init.Value);
+
+        // 3. 等待 350ms (此时两者的 300ms 脉冲均已到期)
+        await Task.Delay(350);
+
+        var brk1After = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum1);
+        var brk2After = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.RobotABreakVacuum2);
+        Assert.False(brk1After.Value, "吸盘 1 破真空必须独立自动复位，不可被后续吸盘动作取消。");
+        Assert.False(brk2After.Value, "吸盘 2 破真空必须独立自动复位。");
+    }
+
+    [Fact]
+    public async Task HomeAsync_AbortsImmediately_WhenEmergencyStopIsActive()
+    {
+        var channel = new DeviceWriteChannel();
+        // 模拟触发急停
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+
+        var executor = new DeviceHomeCommandExecutor(channel);
+        var cmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 850m)));
+        var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
+        Assert.Equal("EmergencyStopActive", res.FailureCode);
+    }
+
+    [Fact]
+    public async Task Park_StandbyPositionValuesSanitized_AgainstSoftLimits()
+    {
+        var channel = new DeviceWriteChannel();
+        // 预设超出软限位的非法 PLC 标定点位 (X=-500, Y=9999, R=360)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1StandbyPosition, -500.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 9999.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 360.0, Guid.NewGuid());
+
+        var parkExecutor = new DeviceParkCommandExecutor(channel);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 900m);
+        var parkRes = await parkExecutor.ExecuteAsync(
+            CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, parkRes.FinalState);
+
+        var posAfter = await channel.GetCurrentPositionAsync("Robot1");
+        // 非法值必须安全回退至安全待料默认标定 (X=1200, Y=300, R=0)
+        Assert.Equal(1200m, posAfter.X);
+        Assert.Equal(300m, posAfter.Y);
+        Assert.Equal(900m, posAfter.Z);
+        Assert.Equal(0m, posAfter.R);
+    }
+
     private static ProductionCommand CreateCommand(string commandType, string payloadJson, long? expectedVersion = null)
     {
         var cmd = ProductionCommand.Create(

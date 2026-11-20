@@ -129,7 +129,7 @@ internal sealed class DeviceSetSuctionGateEvidenceProvider : DeviceControlGateEv
 {
     private static readonly HashSet<string> ValidActions = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Vacuum", "Blow", "Release"
+        "Vacuum", "Blow", "Release", "Off"
     };
 
     public override string CommandType => CommandTypes.DeviceSetSuction;
@@ -152,7 +152,7 @@ internal sealed class DeviceSetSuctionGateEvidenceProvider : DeviceControlGateEv
 
         if (!ValidActions.Contains(payload.Action.Trim()))
         {
-            return ValueTask.FromResult(Deny("InvalidSuctionAction", $"吸盘动作 '{payload.Action}' 无效，必须为 Vacuum、Blow 或 Release。"));
+            return ValueTask.FromResult(Deny("InvalidSuctionAction", $"吸盘动作 '{payload.Action}' 无效，必须为 Vacuum、Blow、Release 或 Off。"));
         }
 
         return ValueTask.FromResult(CommandTargetGateEvidence.NotRequired);

@@ -108,6 +108,14 @@ public sealed record DeviceTelemetryResponse(
     int ErrorCode,
     IReadOnlyList<DeviceSuctionCupStatus> SuctionCups,
     DateTimeOffset SampledAtUtc);
+
+/// <summary>点动看门狗安全租约续期响应 (P1-2)。</summary>
+public sealed record DeviceJogRenewLeaseResponse(
+    bool Success,
+    string DeviceId,
+    double RemainingMs,
+    string Message);
+
 /// <summary>设备通信瞬态连通性测试请求。</summary>
 public sealed record DeviceConnectionProbeRequest(
     string Protocol,

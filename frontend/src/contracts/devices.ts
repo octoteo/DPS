@@ -20,7 +20,7 @@ export interface DeviceStopJogPayload {
 export interface DeviceSetSuctionPayload {
   robotId?: string
   suctionCups: number
-  action: 'Vacuum' | 'Release'
+  action: 'Vacuum' | 'Release' | 'Blow' | 'Off'
 }
 
 export interface DeviceManualPositionPayload {
@@ -137,4 +137,11 @@ export interface DevicePointsResponse {
   sampledAtUtc: string
   totalCount: number
   points: DevicePointItemDto[]
+}
+
+export interface DeviceJogRenewLeaseResponse {
+  success: boolean
+  deviceId: string
+  remainingMs: number
+  message: string
 }

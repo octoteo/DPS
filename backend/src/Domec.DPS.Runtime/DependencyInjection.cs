@@ -160,6 +160,7 @@ public static class DependencyInjection
             provider => provider.GetRequiredService<RealtimeDeliveryHealthState>());
         services.AddHostedService<RealtimeOutboxDispatcher>();
 
+        services.AddSingleton<IRuntimeOperatingModeCoordinator, RuntimeOperatingModeCoordinator>();
         services.AddSingleton<IRuntimeProjectionReader, RuntimeProjectionReader>();
         // 测试宿主可能用替身替换 IRuntimeProjectionReader（不实现快照接口），
         // 此时经 facade 委派（替身本身不加闸，无死锁风险）。

@@ -1,4 +1,4 @@
-extern alias DpsUpdater;
+﻿extern alias DpsUpdater;
 
 using System.Globalization;
 using System.Security.Cryptography;
@@ -47,7 +47,7 @@ public sealed class UpdaterInitializationTests : IDisposable
         var identityDatabase = Path.Combine(dataRoot, "identity.db");
         Assert.True(File.Exists(dpsDatabase));
         Assert.True(File.Exists(identityDatabase));
-        Assert.Equal("0038", await ScalarAsync(
+        Assert.Equal("0039", await ScalarAsync(
             dpsDatabase,
             "SELECT MAX(version) FROM schema_history;"));
         Assert.Equal("1", await ScalarAsync(
@@ -141,7 +141,7 @@ public sealed class UpdaterInitializationTests : IDisposable
             Path.Combine(output, "backup-manifest.json")));
         Assert.Equal("test-release", manifest.ReleaseId);
         Assert.Equal("test-operator", manifest.CreatedBy);
-        Assert.Equal("0038", manifest.DpsDbSchemaVersion);
+        Assert.Equal("0039", manifest.DpsDbSchemaVersion);
         Assert.Equal("site-test-v1", manifest.ConfigurationVersion);
         Assert.Equal(await Sha256LowerAsync(productionSnapshot), manifest.DpsDbSha256);
         Assert.Equal(await Sha256LowerAsync(identitySnapshot), manifest.IdentityDbSha256);

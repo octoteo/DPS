@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text.Json;
@@ -109,7 +109,45 @@ internal static class DeviceEndpoints
             .Produces<IReadOnlyList<DeviceLogItem>>()
             .RequireAuthorization(Permissions.DeviceRead);
 
+        group.MapPost("/{deviceId}/jog/renew-lease", RenewJogLeaseAsync)
+            .Produces<DeviceJogRenewLeaseResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceControl);
+
         return endpoints;
+    }
+
+    private static IResult RenewJogLeaseAsync(
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new DeviceJogRenewLeaseResponse(
+                Success: false,
+                DeviceId: string.Empty,
+                RemainingMs: 0,
+                Message: "设备标识不能为空。"));
+        }
+
+        bool renewed = JogWatchdogCoordinator.Renew(deviceId);
+        if (!renewed)
+        {
+            return Results.NotFound(new DeviceJogRenewLeaseResponse(
+                Success: false,
+                DeviceId: deviceId,
+                RemainingMs: 0,
+                Message: $"机械手 '{deviceId}' 当前不存在活动的点动看门狗租约。"));
+        }
+
+        return Results.Ok(new DeviceJogRenewLeaseResponse(
+            Success: true,
+            DeviceId: deviceId,
+            RemainingMs: JogWatchdogCoordinator.DefaultTimeout.TotalMilliseconds,
+            Message: "点动看门狗租约续期成功。"));
     }
 
     private static async Task<IResult> ProbeConnectionAsync(
@@ -525,6 +563,16 @@ internal static class DeviceEndpoints
         var v3 = await channel.ReadPointAsync(targetDevice, v3Point, cancellationToken).ConfigureAwait(false);
         var bv3 = await channel.ReadPointAsync(targetDevice, bv3Point, cancellationToken).ConfigureAwait(false);
 
+        // P2-2: 读取西门子 PLC 真实运行状态机 (Status.*.RunState) 与命令回复错误字 (Task.*.ErrorCode)
+        var runStatePoint = isRobotB ? PalletizerRobotProfile.Status.BRunState : PalletizerRobotProfile.Status.ARunState;
+        var runStateVal = await channel.ReadPointAsync(targetDevice, runStatePoint, cancellationToken).ConfigureAwait(false);
+
+        var errorCodePoint = isRobotB ? PalletizerRobotProfile.TaskB.ErrorCode : PalletizerRobotProfile.TaskA.ErrorCode;
+        var errorCodeVal = await channel.ReadPointAsync(targetDevice, errorCodePoint, cancellationToken).ConfigureAwait(false);
+
+        var stopAlarmPoint = isRobotB ? PalletizerRobotProfile.Status.BStopAlarms : PalletizerRobotProfile.Status.AStopAlarms;
+        var stopAlarmVal = await channel.ReadPointAsync(targetDevice, stopAlarmPoint, cancellationToken).ConfigureAwait(false);
+
         var suctionCups = new List<DeviceSuctionCupStatus>
         {
             new(1, v1.Value, bv1.Value, v1.Value && !bv1.Value),
@@ -537,6 +585,33 @@ internal static class DeviceEndpoints
         double dz = Math.Abs((double)pos.Z - tz.Value);
         double dr = Math.Abs((double)pos.R - tr.Value);
         bool inPosition = dx <= 0.5 && dy <= 0.5 && dz <= 0.5 && dr <= 0.5;
+
+        // P2-2: 运动学状态综合研判：结合西门子 PLC 物理运行状态机 (RunState == 2: 运行中) 与到位/使能判定
+        int runState = runStateVal.Value;
+        bool inMotion = !es && enableVal.Value && (runState == 2 || (!inPosition && runState != 0 && runState != 3));
+
+        // P2-2: 真实故障判定与错误代码提取（消除硬编码 Mock 1001，联动 PalletizerErrorCodes 与停机报警位）
+        bool hasStopAlarm = stopAlarmVal.Value != null && stopAlarmVal.Value.Any(b => b);
+        int plcErrorCode = errorCodeVal.Value;
+        bool isError = es || hasStopAlarm || (plcErrorCode != 0);
+
+        int finalErrorCode = PalletizerErrorCodes.Success;
+        if (plcErrorCode != 0)
+        {
+            // 优先采用西门子 PLC 任务执行反馈的具体错误码（100~230 或 1000）
+            finalErrorCode = plcErrorCode;
+        }
+        else if (es)
+        {
+            // 硬件急停回路断开或拍下急停按钮
+            finalErrorCode = PalletizerErrorCodes.EmergencyStopTripped;
+        }
+        else if (hasStopAlarm)
+        {
+            // 若 PLC 停机报警位数组置位，提取首个触发的报警位生成停机错误码 (2000 + bitIndex)
+            int bitIndex = Array.FindIndex(stopAlarmVal.Value!, b => b);
+            finalErrorCode = 2000 + bitIndex;
+        }
 
         var response = new DeviceTelemetryResponse(
             DeviceId: deviceId,
@@ -554,10 +629,10 @@ internal static class DeviceEndpoints
             ServoEnabled: enableVal.Value,
             FlowReset: flowResetVal.Value,
             MaterialPresent: materialPresentVal.Value,
-            InMotion: !inPosition && enableVal.Value && !es,
+            InMotion: inMotion,
             InPosition: inPosition,
-            Error: es,
-            ErrorCode: es ? 1001 : 0,
+            Error: isError,
+            ErrorCode: finalErrorCode,
             SuctionCups: suctionCups,
             SampledAtUtc: timeProvider.GetUtcNow());
 
@@ -619,40 +694,21 @@ internal static class DeviceEndpoints
                 var readNow = timeProvider.GetUtcNow();
                 foreach (var p in profileDesc.Points)
                 {
-                    object? val = null;
-                    try
+                    var val = await ReadPointValueAsync(channel, deviceId, profileDesc.ProfileId, p.Key, p.Type, p.Access, cancellationToken).ConfigureAwait(false);
+                    var accessStr = p.Access switch
                     {
-                        if (p.Type == typeof(bool))
-                        {
-                            var pt = new DevicePoint<bool>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
-                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
-                            val = dv.Value;
-                        }
-                        else if (p.Type == typeof(double))
-                        {
-                            var pt = new DevicePoint<double>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
-                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
-                            val = dv.Value;
-                        }
-                        else if (p.Type == typeof(string))
-                        {
-                            var pt = new DevicePoint<string>(new DevicePointKey(profileDesc.ProfileId, p.Key), p.Access);
-                            var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
-                            val = dv.Value;
-                        }
-                    }
-                    catch
-                    {
-                        // 单点读取失败不阻断，继续展示结构
-                    }
+                        DeviceAccess.WriteOnly => "WriteOnly",
+                        DeviceAccess.ReadWrite => "ReadWrite",
+                        _ => "ReadOnly"
+                    };
 
                     nonRobotPoints.Add(new DevicePointItemSnapshot(
                         p.Key,
                         p.Key,
                         "Common",
                         p.Key.StartsWith("Status", StringComparison.OrdinalIgnoreCase) ? "Status" : "Data",
-                        p.Type.Name,
-                        p.Access.ToString(),
+                        FormatDataTypeName(p.Type),
+                        accessStr,
                         val,
                         val is not null ? "Good" : "Unknown",
                         readNow));
@@ -687,32 +743,15 @@ internal static class DeviceEndpoints
                            p.Key.StartsWith("PalletStation.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Pallet.", StringComparison.OrdinalIgnoreCase) ? "Host" :
                            p.Key.StartsWith("Status.", StringComparison.OrdinalIgnoreCase) || p.Key.StartsWith("Position.", StringComparison.OrdinalIgnoreCase) ? "Status" : "Other";
 
-            var dataType = p.Type == typeof(bool) ? "Boolean" :
-                           p.Type == typeof(short) ? "Int16" :
-                           p.Type == typeof(int) ? "Int32" :
-                           p.Type == typeof(float) ? "Single" :
-                           p.Type == typeof(double) ? "Double" : "String";
+            var dataType = FormatDataTypeName(p.Type);
+            var val = await ReadPointValueAsync(channel, targetDevice, PalletizerRobotProfile.ProfileId, p.Key, p.Type, p.Access, cancellationToken).ConfigureAwait(false);
 
-            // 采样值
-            object? val = null;
-            if (p.Type == typeof(bool))
+            var accessStr = p.Access switch
             {
-                var pt = new DevicePoint<bool>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
-                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
-                val = dv.Value;
-            }
-            else if (p.Type == typeof(double))
-            {
-                var pt = new DevicePoint<double>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
-                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
-                val = dv.Value;
-            }
-            else if (p.Type == typeof(short))
-            {
-                var pt = new DevicePoint<short>(new DevicePointKey(PalletizerRobotProfile.ProfileId, p.Key), p.Access);
-                var dv = await channel.ReadPointAsync(targetDevice, pt, cancellationToken).ConfigureAwait(false);
-                val = dv.Value;
-            }
+                DeviceAccess.WriteOnly => "WriteOnly",
+                DeviceAccess.ReadWrite => "ReadWrite",
+                _ => "ReadOnly"
+            };
 
             pointsList.Add(new DevicePointItemSnapshot(
                 p.Key,
@@ -720,13 +759,101 @@ internal static class DeviceEndpoints
                 zone,
                 category,
                 dataType,
-                p.Access.ToString(),
+                accessStr,
                 val,
-                "Good",
+                val is not null ? "Good" : "Unknown",
                 now));
         }
 
         return Results.Ok(new DevicePointsResponse(deviceId, now, pointsList.Count, pointsList));
+    }
+
+    private static async ValueTask<object?> ReadPointValueAsync(
+        IDeviceWriteChannel channel,
+        string deviceId,
+        string profileId,
+        string pointKey,
+        Type pointType,
+        DeviceAccess access,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (pointType == typeof(bool))
+            {
+                var pt = new DevicePoint<bool>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(double))
+            {
+                var pt = new DevicePoint<double>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(float))
+            {
+                var pt = new DevicePoint<float>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(short))
+            {
+                var pt = new DevicePoint<short>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(int))
+            {
+                var pt = new DevicePoint<int>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(string))
+            {
+                var pt = new DevicePoint<string>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(bool[]))
+            {
+                var pt = new DevicePoint<bool[]>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(int[]))
+            {
+                var pt = new DevicePoint<int[]>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+            if (pointType == typeof(string[]))
+            {
+                var pt = new DevicePoint<string[]>(new DevicePointKey(profileId, pointKey), access);
+                var dv = await channel.ReadPointAsync(deviceId, pt, cancellationToken).ConfigureAwait(false);
+                return dv.Value;
+            }
+        }
+        catch
+        {
+            // 单点读取失败防御性降级
+        }
+
+        return null;
+    }
+
+    private static string FormatDataTypeName(Type type)
+    {
+        if (type == typeof(bool)) return "Boolean";
+        if (type == typeof(short)) return "Int16";
+        if (type == typeof(int)) return "Int32";
+        if (type == typeof(float)) return "Single";
+        if (type == typeof(double)) return "Double";
+        if (type == typeof(string)) return "String";
+        if (type == typeof(bool[])) return "Boolean[]";
+        if (type == typeof(int[])) return "Int32[]";
+        if (type == typeof(string[])) return "String[]";
+        return type.Name;
     }
 
     private static readonly HashSet<string> SensitiveKeys = new(StringComparer.OrdinalIgnoreCase)

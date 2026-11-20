@@ -41,7 +41,8 @@ internal sealed class RuntimeProjectionReader(
     IRuntimeVersionClock versionClock,
     RuntimeConsistencyGate consistencyGate,
     IOptions<RuntimeProjectionOptions> projectionOptions,
-    TimeProvider timeProvider) : IRuntimeProjectionReader, IRuntimeProjectionSnapshot
+    TimeProvider timeProvider,
+    IRuntimeOperatingModeCoordinator? modeCoordinator = null) : IRuntimeProjectionReader, IRuntimeProjectionSnapshot
 {
     private const int ActiveCommandSnapshotLimit = 256;
     private static readonly string[] DisabledReasons =
@@ -78,7 +79,7 @@ internal sealed class RuntimeProjectionReader(
             versionClock.SnapshotVersion,
             versionClock.LastStreamSequence,
             timeProvider.GetUtcNow(),
-            options.OperatingMode,
+            modeCoordinator?.GetCurrentMode() ?? options.OperatingMode,
             options.RuntimeState,
             ServiceReady: true,
             options.OperationalReady,
