@@ -25,10 +25,10 @@ const props = withDefaults(
     interlockClosed: true,
     materialPresent: false,
     servoEnabled: true,
-    actualZ: 850,
+    actualZ: 0,
     zone: 'A',
-    lowZThreshold: 500,
-    safeHeightZ: 850,
+    lowZThreshold: 1000,
+    safeHeightZ: 0,
     hysteresisMm: 0,
   },
 )
@@ -38,8 +38,8 @@ const emit = defineEmits<{
   'reset-step': []
 }>()
 
-// Z 轴低位工件防撞干涉互锁：带滞环防抖状态机
-const isLowZInterlocked = ref(props.actualZ < props.lowZThreshold)
+// Z 轴低位工件防撞干涉互锁：带滞环防抖状态机（顶端零位坐标系：最高点 0mm，向下移动数值递增）
+const isLowZInterlocked = ref(props.actualZ > props.lowZThreshold)
 
 watch(
   () => [props.actualZ, props.lowZThreshold, props.hysteresisMm],
@@ -48,11 +48,11 @@ watch(
     const threshold = props.lowZThreshold
     const hyst = props.hysteresisMm
     if (!isLowZInterlocked.value) {
-      if (z < threshold) {
+      if (z > threshold) {
         isLowZInterlocked.value = true
       }
     } else {
-      if (z >= threshold + hyst) {
+      if (z <= threshold - hyst) {
         isLowZInterlocked.value = false
       }
     }
@@ -88,9 +88,9 @@ const modeText = computed(() => {
         <div class="hazard-content">
           <span class="hazard-title">低位工件防撞干涉互锁已触发</span>
           <span class="hazard-desc">
-            当前垂直升降轴高度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &lt;
+            当前垂直升降轴下降深度处于低位干涉区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> &gt;
             {{ lowZThreshold.toFixed(2) }}
-            mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≥{{ safeHeightZ.toFixed(0) }}
+            mm），水平多轴高速移动已受控限制，请优先将垂直升降轴提升至安全标高（≤{{ safeHeightZ.toFixed(0) }}
             mm）！
           </span>
         </div>
@@ -102,7 +102,7 @@ const modeText = computed(() => {
         <div class="safe-content">
           <span class="safe-title">垂直升降轴标高安全</span>
           <span class="safe-desc">
-            当前高度处于安全区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> ≥
+            当前下降深度处于安全区（<span class="mono">{{ actualZ.toFixed(2) }} mm</span> ≤
             {{ lowZThreshold.toFixed(2) }}
             mm），已脱离工件与托盘低位干涉包络面。
           </span>

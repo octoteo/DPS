@@ -454,7 +454,7 @@ public sealed class DeviceControlEmpiricalChallengeTests
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.ManualControl.X1Forward, true, Guid.NewGuid());
 
         var executor = new DeviceHomeCommandExecutor(channel);
-        var payload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 850m);
+        var payload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var command = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(payload));
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
@@ -467,12 +467,12 @@ public sealed class DeviceControlEmpiricalChallengeTests
     [Fact]
     public async Task Home_EmpiricallyProves_SimultaneousMultiAxisMove_NoStagedSafeLiftSequence()
     {
-        // 验证低位回原点两阶段时序：低位 (1000, 500, 200, 0) 先安全抬升 Z 至 850，随后水平平移归零至 (0, 0, 850, 0)
+        // 验证低位回原点两阶段时序：低位 (1000, 500, 200, 0) 先安全抬升 Z 至 0，随后水平平移归零至 (0, 0, 0, 0)
         var channel = new DeviceWriteChannel();
         await channel.SetCurrentPositionAsync("Robot1", 1000m, 500m, 200m, 0m);
 
         var executor = new DeviceHomeCommandExecutor(channel);
-        var payload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 850m);
+        var payload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var command = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(payload));
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
@@ -484,23 +484,23 @@ public sealed class DeviceControlEmpiricalChallengeTests
 
         Assert.Equal(0.0, targetX.Value);
         Assert.Equal(0.0, targetY.Value);
-        Assert.Equal(850.0, targetZ.Value);
+        Assert.Equal(0.0, targetZ.Value);
 
         var pos = await channel.GetCurrentPositionAsync("Robot1");
         Assert.Equal(0m, pos.X);
         Assert.Equal(0m, pos.Y);
-        Assert.Equal(850m, pos.Z);
+        Assert.Equal(0m, pos.Z);
     }
 
     [Fact]
     public async Task Park_EmpiricallyProves_SimultaneousMultiAxisMove_NoStagedSafeLiftSequence()
     {
-        // 验证低位回待料位两阶段时序：低位 (500, 500, 150, 0) 先安全抬升 Z 至 900，随后平移至待料位 (1200, 300, 900, 0)
+        // 验证低位回待料位两阶段时序：低位 (500, 500, 150, 0) 先安全抬升 Z 至 0，随后平移至待料位 (1200, 300, 0, 0)
         var channel = new DeviceWriteChannel();
         await channel.SetCurrentPositionAsync("Robot1", 500m, 500m, 150m, 0m);
 
         var executor = new DeviceParkCommandExecutor(channel);
-        var payload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 900m);
+        var payload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var command = CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(payload));
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
@@ -512,12 +512,12 @@ public sealed class DeviceControlEmpiricalChallengeTests
 
         Assert.Equal(1200.0, targetX.Value);
         Assert.Equal(300.0, targetY.Value);
-        Assert.Equal(900.0, targetZ.Value);
+        Assert.Equal(0.0, targetZ.Value);
 
         var pos = await channel.GetCurrentPositionAsync("Robot1");
         Assert.Equal(1200m, pos.X);
         Assert.Equal(300m, pos.Y);
-        Assert.Equal(900m, pos.Z);
+        Assert.Equal(0m, pos.Z);
     }
 
     [Theory]
@@ -663,8 +663,8 @@ public sealed class DeviceControlEmpiricalChallengeTests
     public async Task SetAxisEnable_BlocksEnabling_WhenEmergencyStopIsActive()
     {
         var channel = new DeviceWriteChannel();
-        // 模拟急停回路处于动作断开状态
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+        // 模拟急停回路处于动作断开状态（常闭 NC 回路断开输出 false）
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
 
         var executor = new DeviceSetAxisEnableCommandExecutor(channel);
         var cmd = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot1", true)));
@@ -756,7 +756,8 @@ public sealed class DeviceControlEmpiricalChallengeTests
 
             if (typeof(T) == typeof(bool))
             {
-                return ValueTask.FromResult(new DeviceValue<T>((T)(object)false, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, "OK"));
+                // 工控安全规范（常闭 NC 触点）：默认返回 true 表示回路闭合正常
+                return ValueTask.FromResult(new DeviceValue<T>((T)(object)true, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, "OK"));
             }
             if (typeof(T) == typeof(double))
             {

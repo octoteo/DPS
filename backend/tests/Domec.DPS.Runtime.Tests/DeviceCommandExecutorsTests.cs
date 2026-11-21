@@ -67,8 +67,8 @@ public sealed class DeviceCommandExecutorsTests
     public async Task StartJog_WhenEmergencyStopActive_FailsWithEmergencyStopActive()
     {
         var channel = new DeviceWriteChannel();
-        // 模拟触发 A 区急停
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+        // 模拟常闭急停回路断开 (false)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
 
         var executor = new DeviceStartJogCommandExecutor(channel);
 
@@ -275,11 +275,11 @@ public sealed class DeviceCommandExecutorsTests
     public async Task HomeAndPark_ExecutesSafeLiftTrajectory()
     {
         var channel = new DeviceWriteChannel();
-        // 当前 Z 处于低位 200mm
-        await channel.SetCurrentPositionAsync("Robot1", 1000m, 500m, 200m, 0m);
+        // 当前 Z 处于低位 600mm
+        await channel.SetCurrentPositionAsync("Robot1", 1000m, 500m, 600m, 0m);
 
         var homeExecutor = new DeviceHomeCommandExecutor(channel);
-        var homePayload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 850m);
+        var homePayload = new DeviceHomeIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var homeResult = await homeExecutor.ExecuteAsync(
             CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(homePayload)),
             CancellationToken.None);
@@ -288,10 +288,10 @@ public sealed class DeviceCommandExecutorsTests
         var posAfterHome = await channel.GetCurrentPositionAsync("Robot1");
         Assert.Equal(0m, posAfterHome.X);
         Assert.Equal(0m, posAfterHome.Y);
-        Assert.Equal(850m, posAfterHome.Z);
+        Assert.Equal(0m, posAfterHome.Z);
 
         var parkExecutor = new DeviceParkCommandExecutor(channel);
-        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 900m);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var parkResult = await parkExecutor.ExecuteAsync(
             CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
             CancellationToken.None);
@@ -300,7 +300,7 @@ public sealed class DeviceCommandExecutorsTests
         var posAfterPark = await channel.GetCurrentPositionAsync("Robot1");
         Assert.Equal(1200m, posAfterPark.X);
         Assert.Equal(300m, posAfterPark.Y);
-        Assert.Equal(900m, posAfterPark.Z);
+        Assert.Equal(0m, posAfterPark.Z);
     }
 
     [Fact]
@@ -523,7 +523,7 @@ public sealed class DeviceCommandExecutorsTests
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 90.0, Guid.NewGuid());
 
         var parkExecutor = new DeviceParkCommandExecutor(channel);
-        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 950m);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var parkRes = await parkExecutor.ExecuteAsync(
             CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
             CancellationToken.None);
@@ -533,7 +533,7 @@ public sealed class DeviceCommandExecutorsTests
         var posAfter = await channel.GetCurrentPositionAsync("Robot1");
         Assert.Equal(1650m, posAfter.X);
         Assert.Equal(420m, posAfter.Y);
-        Assert.Equal(950m, posAfter.Z);
+        Assert.Equal(0m, posAfter.Z);
         Assert.Equal(90m, posAfter.R);
     }
 
@@ -597,11 +597,11 @@ public sealed class DeviceCommandExecutorsTests
     public async Task HomeAsync_AbortsImmediately_WhenEmergencyStopIsActive()
     {
         var channel = new DeviceWriteChannel();
-        // 模拟触发急停
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
+        // 模拟常闭急停回路断开 (false)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, false, Guid.NewGuid());
 
         var executor = new DeviceHomeCommandExecutor(channel);
-        var cmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 850m)));
+        var cmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 0m)));
         var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
 
         Assert.Equal(ProductionCommandStatus.Failed, res.FinalState);
@@ -618,7 +618,7 @@ public sealed class DeviceCommandExecutorsTests
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 360.0, Guid.NewGuid());
 
         var parkExecutor = new DeviceParkCommandExecutor(channel);
-        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 900m);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
         var parkRes = await parkExecutor.ExecuteAsync(
             CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
             CancellationToken.None);
@@ -629,7 +629,7 @@ public sealed class DeviceCommandExecutorsTests
         // 非法值必须安全回退至安全待料默认标定 (X=1200, Y=300, R=0)
         Assert.Equal(1200m, posAfter.X);
         Assert.Equal(300m, posAfter.Y);
-        Assert.Equal(900m, posAfter.Z);
+        Assert.Equal(0m, posAfter.Z);
         Assert.Equal(0m, posAfter.R);
     }
 
@@ -655,10 +655,10 @@ public sealed class DeviceCommandExecutorsTests
     {
         public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default)
         {
-            // 急停检查返回 false，保证测试进入实际写入阶段
+            // 急停常闭检查返回 true（通电正常），保证测试进入实际写入阶段
             if (typeof(T) == typeof(bool))
             {
-                return ValueTask.FromResult(new DeviceValue<T>((T)(object)false, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, "OK"));
+                return ValueTask.FromResult(new DeviceValue<T>((T)(object)true, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, "OK"));
             }
             if (typeof(T) == typeof(double))
             {

@@ -98,17 +98,17 @@ const pointsValues = ref<Record<string, unknown>>({})
 const pointsLoading = ref(false)
 const lastSampledAt = ref('')
 
-// 系统运动学安全配置缓存
+// 系统运动学安全配置缓存（顶端零位坐标系：最高点 0mm，向下移动位移为正数）
 const kinematicConfigs = ref<{
   lowInterferenceThreshold: number
   safeElevation: number
   hysteresisBuffer: number
   standbyElevation: number
 }>({
-  lowInterferenceThreshold: 500,
-  safeElevation: 850,
+  lowInterferenceThreshold: 1000,
+  safeElevation: 0,
   hysteresisBuffer: 20,
-  standbyElevation: 850,
+  standbyElevation: 0,
 })
 
 async function fetchKinematicConfigs(): Promise<void> {
@@ -116,7 +116,7 @@ async function fetchKinematicConfigs(): Promise<void> {
     const res = await services.query.systemConfigs({ group: 'kinematics', pageSize: 50 })
     for (const item of res.items) {
       const val = Number(item.value)
-      if (Number.isFinite(val) && val > 0) {
+      if (Number.isFinite(val) && val >= 0) {
         if (item.code === 'kinematics.z.lowInterferenceThreshold') {
           kinematicConfigs.value.lowInterferenceThreshold = val
         } else if (item.code === 'kinematics.z.safeElevation') {
@@ -133,13 +133,13 @@ async function fetchKinematicConfigs(): Promise<void> {
   }
 }
 
-// 综合有效安全标高：以系统参数配置为安全底线，优先融合 PLC 现场微调待料位
+// 综合有效安全标高：以系统参数配置为安全底线，优先融合 PLC 现场微调待料位（靠近顶端零位）
 const effectiveSafeHeightZ = computed<number>(() => {
   const plcKey = currentZone.value === 'A' ? 'Param.Z1.StandbyPosition' : 'Param.Z2.StandbyPosition'
   const plcStandby = Number(pointsValues.value[plcKey])
   const baseSafe = kinematicConfigs.value.safeElevation
-  if (Number.isFinite(plcStandby) && plcStandby > 0) {
-    return Math.max(baseSafe, plcStandby)
+  if (Number.isFinite(plcStandby) && plcStandby >= 0) {
+    return Math.min(baseSafe, plcStandby)
   }
   return baseSafe
 })
@@ -271,8 +271,8 @@ const currentMaterialPresent = computed(() =>
 )
 
 // 四轴实时物理坐标（真实遥测状态，初始为标准安全待机位）
-const telemetryA = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
-const telemetryB = ref({ X: 1250.5, Y: 450.0, Z: 850.0, R: 90.0 })
+const telemetryA = ref({ X: 1250.5, Y: 450.0, Z: 0.0, R: 90.0 })
+const telemetryB = ref({ X: 1250.5, Y: 450.0, Z: 0.0, R: 90.0 })
 const currentTelemetry = computed(() => (currentZone.value === 'A' ? telemetryA.value : telemetryB.value))
 const suctionCupsA = ref<DeviceSuctionCupStatus[]>([])
 const suctionCupsB = ref<DeviceSuctionCupStatus[]>([])

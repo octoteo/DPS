@@ -508,10 +508,10 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
   })
 
   // =========================================================================
-  // 4. Z < 500mm 低位防撞干涉互锁警示条 (Collision Zone Warning)
+  // 4. Z > 1000mm 低位防撞干涉互锁警示条 (Collision Zone Warning)
   // =========================================================================
-  describe('Dimension 4: Z < 500mm Collision Zone Warning', () => {
-    it('triggers warning bar when Z < 500mm and clears it when Z >= 500mm', async () => {
+  describe('Dimension 4: Z > 1000mm Collision Zone Warning', () => {
+    it('triggers warning bar when Z > 1000mm and clears it when Z <= 1000mm', async () => {
       const wrapper = mount(ManualSafetyBanner, {
         props: {
           operatingMode: 'Manual',
@@ -520,61 +520,62 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
           interlockClosed: true,
           materialPresent: false,
           servoEnabled: true,
-          actualZ: 499.9,
+          actualZ: 1000.1,
           zone: 'A',
+          lowZThreshold: 1000,
         },
       })
 
-      // Z = 499.9mm: 触发告警条
+      // Z = 1000.1mm (> 1000mm): 触发告警条
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
       expect(wrapper.find('.collision-hazard-bar').attributes('role')).toBe('alert')
       expect(wrapper.text()).toContain('低位工件防撞干涉互锁已触发')
-      expect(wrapper.text()).toContain('499.90 mm')
+      expect(wrapper.text()).toContain('1000.10 mm')
 
-      // Z 升高到 500.0mm 临界点: 告警条消除
-      await wrapper.setProps({ actualZ: 500.0 })
+      // Z 升高到 1000.0mm 临界点: 告警条消除
+      await wrapper.setProps({ actualZ: 1000.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
 
-      // Z 升高到安全待料位 850.0mm: 告警条不存在
-      await wrapper.setProps({ actualZ: 850.0 })
+      // Z 升高到安全待料位 0.0mm: 告警条不存在
+      await wrapper.setProps({ actualZ: 0.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
 
-      // Z 下降到 350.0mm: 告警条重新响应式弹出
-      await wrapper.setProps({ actualZ: 350.0 })
+      // Z 下降到 1250.0mm: 告警条重新响应式弹出
+      await wrapper.setProps({ actualZ: 1250.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
-      expect(wrapper.text()).toContain('350.00 mm')
+      expect(wrapper.text()).toContain('1250.00 mm')
     })
 
     it('supports dual-threshold hysteresis filter to prevent critical chattering', async () => {
       const wrapper = mount(ManualSafetyBanner, {
         props: {
           operatingMode: 'Manual',
-          actualZ: 550,
-          lowZThreshold: 500,
-          safeHeightZ: 850,
+          actualZ: 950,
+          lowZThreshold: 1000,
+          safeHeightZ: 0,
           hysteresisMm: 20,
         },
       })
 
-      // 初始安全状态 (550mm > 500mm)
+      // 初始安全状态 (950mm <= 1000mm)
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
       expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
 
-      // 下降至 499.0mm: 触发干涉
-      await wrapper.setProps({ actualZ: 499.0 })
+      // 下降至 1001.0mm: 触发干涉
+      await wrapper.setProps({ actualZ: 1001.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
 
-      // 回升至 510.0mm (在 500~520mm 滞环缓冲区内): 保持干涉状态，防止临界抖动
-      await wrapper.setProps({ actualZ: 510.0 })
+      // 回升至 990.0mm (在 1000~980mm 滞环缓冲区内): 保持干涉状态，防止临界抖动
+      await wrapper.setProps({ actualZ: 990.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(true)
 
-      // 彻底升至 520.0mm: 解除干涉
-      await wrapper.setProps({ actualZ: 520.0 })
+      // 彻底升至 980.0mm (<= 1000 - 20): 解除干涉
+      await wrapper.setProps({ actualZ: 980.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
       expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
 
-      // 在安全状态下轻微回落至 505.0mm (未跌破 500mm): 维持安全状态
-      await wrapper.setProps({ actualZ: 505.0 })
+      // 在安全状态下轻微下潜至 995.0mm (未超过 1000mm): 维持安全状态
+      await wrapper.setProps({ actualZ: 995.0 })
       expect(wrapper.find('.collision-hazard-bar').exists()).toBe(false)
     })
 
@@ -582,25 +583,25 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
       const wrapper = mount(ManualSafetyBanner, {
         props: {
           operatingMode: 'Manual',
-          actualZ: 450,
-          lowZThreshold: 600,
-          safeHeightZ: 950,
+          actualZ: 1050,
+          lowZThreshold: 1000,
+          safeHeightZ: 0,
           hysteresisMm: 20,
         },
       })
 
       // 原位固定卡槽始终常驻存在
       expect(wrapper.find('.collision-hazard-slot').exists()).toBe(true)
-      // 动态反映配置的 600.00mm 门限与 950mm 安全标高
-      expect(wrapper.text()).toContain('600.00 mm')
-      expect(wrapper.text()).toContain('≥950 mm')
+      // 动态反映配置的 1000.00mm 门限与 0mm 安全标高
+      expect(wrapper.text()).toContain('1000.00 mm')
+      expect(wrapper.text()).toContain('≤0 mm')
 
-      // 切换至安全高度 (1000mm)
-      await wrapper.setProps({ actualZ: 1000 })
+      // 切换至安全高度 (0mm)
+      await wrapper.setProps({ actualZ: 0 })
       expect(wrapper.find('.collision-hazard-slot').exists()).toBe(true)
       expect(wrapper.find('.collision-hazard-safe').exists()).toBe(true)
       expect(wrapper.text()).toContain('垂直升降轴标高安全')
-      expect(wrapper.text()).toContain('1000.00 mm')
+      expect(wrapper.text()).toContain('0.00 mm')
     })
   })
 

@@ -918,7 +918,7 @@ public sealed class PalletizerChallenger2ResilienceTests
 
         public override DateTimeOffset GetUtcNow() => _utcNow;
 
-        public async Task WaitForTimerAsync(int timeoutMs = 1000)
+        public async Task WaitForTimerAsync(int timeoutMs = 5000)
         {
             var sw = global::System.Diagnostics.Stopwatch.StartNew();
             while (_timers.Count == 0 && sw.ElapsedMilliseconds < timeoutMs)

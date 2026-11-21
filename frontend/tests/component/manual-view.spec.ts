@@ -327,7 +327,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.objectContaining({
         payload: expect.objectContaining({
           robotId: 'ROBOT-01',
-          safeHeightZ: 850,
+          safeHeightZ: 0,
         }),
       }),
       expect.anything(),
@@ -343,7 +343,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.objectContaining({
         payload: expect.objectContaining({
           robotId: 'ROBOT-01',
-          safeHeightZ: 850,
+          safeHeightZ: 0,
         }),
       }),
       expect.anything(),

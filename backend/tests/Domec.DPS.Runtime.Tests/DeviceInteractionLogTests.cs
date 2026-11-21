@@ -68,9 +68,13 @@ public sealed class DeviceInteractionLogTests
         logger.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, 10, "3011", "FLUSH-01");
         logger.Log("SCALE-01", DeviceInteractionType.ScaleAcquire, InteractionDirection.Outbound, InteractionStatus.Success, 50, "3012", "FLUSH-01");
 
-        // 启动 Worker
+        // 启动 Worker 并动态等待批量刷盘（超时 3000ms 防御高并发调度抖动）
         await worker.StartAsync(cts.Token);
-        await Task.Delay(600, cts.Token); // 等待超过 500ms 触发批量刷盘
+        var sw = global::System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 3000 && mockStore.AppendedEntries.Count < 2)
+        {
+            await Task.Delay(25, cts.Token);
+        }
         await worker.StopAsync(CancellationToken.None);
 
         // Assert

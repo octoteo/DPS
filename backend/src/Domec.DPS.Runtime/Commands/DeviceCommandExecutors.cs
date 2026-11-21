@@ -384,7 +384,7 @@ internal sealed class DeviceHomeCommandExecutor(
             return CommandExecutionResult.Failed("EmergencyStopActive", "急停回路处于动作断开状态，阻断回原点动作。");
         }
 
-        var safeHeightZ = payload?.SafeHeightZ ?? 850m;
+        var safeHeightZ = payload?.SafeHeightZ ?? 0m;
         if (safeHeightZ is < 0m or > 1500m)
         {
             return CommandExecutionResult.Failed("InvalidSafeHeight", "安全提升高度必须在 0..1500mm 之间。");
@@ -427,7 +427,7 @@ internal sealed class DeviceParkCommandExecutor(
             return CommandExecutionResult.Failed("EmergencyStopActive", "急停回路处于动作断开状态，阻断停靠动作。");
         }
 
-        var safeHeightZ = payload?.SafeHeightZ ?? 850m;
+        var safeHeightZ = payload?.SafeHeightZ ?? 0m;
         if (safeHeightZ is < 0m or > 1500m)
         {
             return CommandExecutionResult.Failed("InvalidSafeHeight", "安全提升高度必须在 0..1500mm 之间。");

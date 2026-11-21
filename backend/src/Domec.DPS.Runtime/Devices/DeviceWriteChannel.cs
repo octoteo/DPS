@@ -17,7 +17,12 @@ internal sealed partial class DeviceWriteChannel(
         Timeout = TimeSpan.FromSeconds(3)
     };
 
-    private readonly ConcurrentDictionary<string, object> _points = new(StringComparer.OrdinalIgnoreCase);
+    // 默认点位字典：工控安全规范（常闭 NC 触点），急停回路默认闭合通电 (true)
+    private readonly ConcurrentDictionary<string, object> _points = new(new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+    {
+        [PalletizerRobotProfile.IOAInput.EmergencyStop.Key.Key] = true,
+        [PalletizerRobotProfile.IOBInput.EmergencyStop.Key.Key] = true
+    }, StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (decimal X, decimal Y, decimal Z, decimal R)> _positions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, long> _lastReadErrorLogTicks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _breakVacuumResetCts = new(StringComparer.OrdinalIgnoreCase);
@@ -183,7 +188,8 @@ internal sealed partial class DeviceWriteChannel(
             try
             {
                 var val = await deviceIo.ReadAsync(new DeviceId(targetDevice), esPoint, TelemetryReadOptions, cancellationToken).ConfigureAwait(false);
-                return val.Value;
+                // 工业现场常闭安全回路（NC）：PLC 持续输出 true (ON) 表示安全回路闭合正常；false (OFF) 表示回路断开/急停激活
+                return !val.Value;
             }
             catch (Exception ex)
             {
@@ -194,15 +200,15 @@ internal sealed partial class DeviceWriteChannel(
                 // 通信异常时若内部有显式点位值则优先采纳，未设定时遵循 Fail-Closed 置为激活保护
                 if (_points.TryGetValue(esPoint.Key.Key, out var fallbackPointVal) && fallbackPointVal is bool b)
                 {
-                    return b;
+                    return !b;
                 }
                 return true;
             }
         }
 
-        if (_points.TryGetValue(esPoint.Key.Key, out var pointVal) && pointVal is true)
+        if (_points.TryGetValue(esPoint.Key.Key, out var pointVal) && pointVal is bool pv)
         {
-            return true;
+            return !pv;
         }
 
         return false;
@@ -657,10 +663,10 @@ internal sealed partial class DeviceWriteChannel(
         var resetRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
         if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
 
-        // Stage 1: 安全抬升至 targetZ (保持当前 X/Y/R 不变)
+        // Stage 1: 安全向上抬升至 targetZ (保持当前 X/Y/R 不变；物理原点顶端为0mm，向下为正)
         var current = await GetCurrentPositionAsync(robotId, cancellationToken).ConfigureAwait(false);
-        var targetZ = Math.Max(current.Z, safeHeightZ);
-        if (current.Z < targetZ)
+        var targetZ = safeHeightZ;
+        if (current.Z > targetZ)
         {
             var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, cancellationToken).ConfigureAwait(false);
             if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;
@@ -685,10 +691,10 @@ internal sealed partial class DeviceWriteChannel(
         var resetRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
         if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
 
-        // Stage 1: 安全抬升至 safeHeightZ
+        // Stage 1: 安全向上抬升至 safeHeightZ (顶端为0mm，向下为正)
         var current = await GetCurrentPositionAsync(robotId, cancellationToken).ConfigureAwait(false);
-        var targetZ = Math.Max(current.Z, safeHeightZ);
-        if (current.Z < targetZ)
+        var targetZ = safeHeightZ;
+        if (current.Z > targetZ)
         {
             var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, cancellationToken).ConfigureAwait(false);
             if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;

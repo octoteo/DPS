@@ -45,14 +45,14 @@ public sealed record DeviceManualPositionIntent(
 /// </summary>
 public sealed record DeviceHomeIntent(
     string RobotId = "Robot1",
-    decimal SafeHeightZ = 850m);
+    decimal SafeHeightZ = 0m);
 
 /// <summary>
 /// 停靠待料位控制命令意图 (Device.Park)。
 /// </summary>
 public sealed record DeviceParkIntent(
     string RobotId = "Robot1",
-    decimal SafeHeightZ = 850m);
+    decimal SafeHeightZ = 0m);
 
 /// <summary>
 /// 维护示教标定命令意图 (Device.Calibrate)。
