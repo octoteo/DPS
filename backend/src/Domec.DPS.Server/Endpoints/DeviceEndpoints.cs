@@ -586,9 +586,13 @@ internal static class DeviceEndpoints
         double dr = Math.Abs((double)pos.R - tr.Value);
         bool inPosition = dx <= 0.5 && dy <= 0.5 && dz <= 0.5 && dr <= 0.5;
 
+        // 现场西门子 PLC 物理反逻辑对齐：0 (False) 为伺服动力使能已开启，1 (True) 为未使能/切断
+        // 通信质量异常时遵循 Fail-Closed 安全原则判定为未使能
+        bool isServoEnabled = enableVal.Quality == DeviceQuality.Good && !enableVal.Value;
+
         // P2-2: 运动学状态综合研判：结合西门子 PLC 物理运行状态机 (RunState == 2: 运行中) 与到位/使能判定
         int runState = runStateVal.Value;
-        bool inMotion = !es && enableVal.Value && (runState == 2 || (!inPosition && runState != 0 && runState != 3));
+        bool inMotion = !es && isServoEnabled && (runState == 2 || (!inPosition && runState != 0 && runState != 3));
 
         // P2-2: 真实故障判定与错误代码提取（消除硬编码 Mock 1001，联动 PalletizerErrorCodes 与停机报警位）
         bool hasStopAlarm = stopAlarmVal.Value != null && stopAlarmVal.Value.Any(b => b);
@@ -626,7 +630,7 @@ internal static class DeviceEndpoints
             TargetR: tr.Value,
             EmergencyStop: es,
             SafetyDoorInterlock: interlockVal.Value,
-            ServoEnabled: enableVal.Value,
+            ServoEnabled: isServoEnabled,
             FlowReset: flowResetVal.Value,
             MaterialPresent: materialPresentVal.Value,
             InMotion: inMotion,

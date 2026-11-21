@@ -644,19 +644,19 @@ public sealed class DeviceControlEmpiricalChallengeTests
         var channel = new DeviceWriteChannel();
         var executor = new DeviceSetAxisEnableCommandExecutor(channel);
 
-        // Robot1 Enable
+        // Robot1 Enable (现场西门子 PLC 物理反逻辑：开启使能写入 false)
         var cmd1 = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot1", true)));
         var res1 = await executor.ExecuteAsync(cmd1, CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, res1.FinalState);
         var ptA = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable);
-        Assert.True(ptA.Value);
+        Assert.False(ptA.Value);
 
-        // Robot2 Disable
+        // Robot2 Disable (现场西门子 PLC 物理反逻辑：切断使能写入 true)
         var cmd2 = CreateCommand(CommandTypes.DeviceSetAxisEnable, JsonSerializer.Serialize(new DeviceSetAxisEnableIntent("Robot2", false)));
         var res2 = await executor.ExecuteAsync(cmd2, CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, res2.FinalState);
         var ptB = await channel.ReadPointAsync("Robot2", PalletizerRobotProfile.ManualControl.BAxisEnable);
-        Assert.False(ptB.Value);
+        Assert.True(ptB.Value);
     }
 
     [Fact]

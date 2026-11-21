@@ -552,7 +552,7 @@
 | 13 | `Manual.A.Vacuum3` | `ns=3;s="机械手A真空3按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | A区吸盘 3 独立手动开启吸附 |
 | 14 | `Manual.A.BreakVacuum3` | `ns=3;s="机械手A破真空3按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | A区吸盘 3 独立手动破空释放 |
 | 15 | `Manual.A.FlowReset` | `ns=3;s="A区流程复位按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | A区动作流程步序号强置为 0，用于异常中断后步进初始化 |
-| 16 | `Manual.A.AxisEnable` | `ns=3;s="A区轴使能按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | A区四轴伺服主回路动力使能开关（未使能时阻断点动与定位） |
+| 16 | `Manual.A.AxisEnable` | `ns=3;s="A区轴使能按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | A区四轴伺服主回路动力使能开关（现场西门子 PLC 物理反逻辑：0 为常开动力使能接通，1 为切断去使能） |
 | 17 | `Manual.A.StopHmi` | `ns=3;s="A区停止按钮_HMI"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | HMI 端一键受控软停止 |
 | 18 | `Manual.A.JogMode` | `ns=3;s="A区连续/寸动切换按钮"` | Boolean | ReadWrite | ROBOT-01 (二层A区) | 点动模式: 0: 连续点动 (Hold to Jog); 1: 寸动步进 (Inching) |
 | 19 | `Manual.A.JogDistance` | `ns=3;s="A区寸动坐标"` | Double | ReadWrite | ROBOT-01 (二层A区) | 寸动单步位移距离 (mm，支持 0.1, 1.0, 5.0, 10.0, 50.0) |
@@ -581,7 +581,7 @@
 | 13 | `Manual.B.Vacuum3` | `ns=3;s="机械手B真空3按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | B区吸盘 3 独立手动开启吸附 |
 | 14 | `Manual.B.BreakVacuum3` | `ns=3;s="机械手B破真空3按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | B区吸盘 3 独立手动破空释放 |
 | 15 | `Manual.B.FlowReset` | `ns=3;s="B区流程复位按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | B区动作流程步序号强置为 0，用于异常中断后步进初始化 |
-| 16 | `Manual.B.AxisEnable` | `ns=3;s="B区轴使能按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | B区四轴伺服主回路动力使能开关（未使能时阻断点动与定位） |
+| 16 | `Manual.B.AxisEnable` | `ns=3;s="B区轴使能按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | B区四轴伺服主回路动力使能开关（现场西门子 PLC 物理反逻辑：0 为常开动力使能接通，1 为切断去使能） |
 | 17 | `Manual.B.StopHmi` | `ns=3;s="B区停止按钮_HMI"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | HMI 端一键受控软停止 |
 | 18 | `Manual.B.JogMode` | `ns=3;s="B区连续/寸动切换按钮"` | Boolean | ReadWrite | ROBOT-02 (一层B区) | 点动模式: 0: 连续点动 (Hold to Jog); 1: 寸动步进 (Inching) |
 | 19 | `Manual.B.JogDistance` | `ns=3;s="B区寸动坐标"` | Double | ReadWrite | ROBOT-02 (一层B区) | 寸动单步位移距离 (mm，支持 0.1, 1.0, 5.0, 10.0, 50.0) |
