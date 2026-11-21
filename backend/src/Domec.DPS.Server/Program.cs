@@ -186,6 +186,7 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceParkGateEvi
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceSetSuctionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceManualPositionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceCalibrateGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceWritePointGateEvidenceProvider>();
 builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
 
 builder.Services.AddOptions<ReleaseOptions>()

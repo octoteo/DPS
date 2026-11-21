@@ -42,6 +42,7 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData(CommandTypes.DeviceManualPosition)]
     [InlineData(CommandTypes.DeviceSetAxisEnable)]
     [InlineData(CommandTypes.DeviceResetFlow)]
+    [InlineData(CommandTypes.DeviceWritePoint)]
     public void GateEvaluator_RejectsWhenDeviceControlPermissionMissing(string commandType)
     {
         Assert.True(Catalog.TryGet(commandType, out var policy));
@@ -86,6 +87,8 @@ public sealed class DeviceControlGateSecurityChallengeTests
     [InlineData(CommandTypes.DeviceSetAxisEnable, "Unknown")]
     [InlineData(CommandTypes.DeviceResetFlow, "Automatic")]
     [InlineData(CommandTypes.DeviceResetFlow, "Unknown")]
+    [InlineData(CommandTypes.DeviceWritePoint, "Automatic")]
+    [InlineData(CommandTypes.DeviceWritePoint, "Unknown")]
     public void GateEvaluator_RejectsNonManualOperatingModes_ForHighRiskDeviceCommands(
         string commandType, string operatingMode)
     {
@@ -402,6 +405,71 @@ public sealed class DeviceControlGateSecurityChallengeTests
         var evidence = await provider.EvaluateAsync(request, CancellationToken.None);
 
         Assert.True(evidence.TargetStateEvidence, "RobotId was not validated by SetSuction gate provider");
+    }
+
+    // =========================================================================
+    // 7. 单点写入门禁校验 (WritePoint Evidence Provider)
+    // =========================================================================
+
+    [Fact]
+    public async Task WritePointGate_AcceptsValidPayload()
+    {
+        var provider = new DeviceWritePointGateEvidenceProvider();
+        var payload = new DeviceWritePointPayload("ROBOT-01", "DigitalOutputs.GreenLight", "true");
+        var request = CreateGateRequest(CommandTypes.DeviceWritePoint, payload);
+
+        var evidence = await provider.EvaluateAsync(request, CancellationToken.None);
+
+        Assert.True(evidence.TargetStateEvidence);
+        Assert.Null(evidence.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    public async Task WritePointGate_RejectsEmptyDeviceId(string? invalidDeviceId)
+    {
+        var provider = new DeviceWritePointGateEvidenceProvider();
+        var payload = new DeviceWritePointPayload(invalidDeviceId!, "DigitalOutputs.GreenLight", "true");
+        var request = CreateGateRequest(CommandTypes.DeviceWritePoint, payload);
+
+        var evidence = await provider.EvaluateAsync(request, CancellationToken.None);
+
+        Assert.False(evidence.TargetStateEvidence);
+        Assert.Equal("InvalidDeviceId", evidence.Code);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    public async Task WritePointGate_RejectsEmptyPointKey(string? invalidPointKey)
+    {
+        var provider = new DeviceWritePointGateEvidenceProvider();
+        var payload = new DeviceWritePointPayload("ROBOT-01", invalidPointKey!, "true");
+        var request = CreateGateRequest(CommandTypes.DeviceWritePoint, payload);
+
+        var evidence = await provider.EvaluateAsync(request, CancellationToken.None);
+
+        Assert.False(evidence.TargetStateEvidence);
+        Assert.Equal("InvalidPointKey", evidence.Code);
+    }
+
+    [Fact]
+    public async Task WritePointGate_RejectsInvalidPayloadJson()
+    {
+        var provider = new DeviceWritePointGateEvidenceProvider();
+        var request = new CommandTargetGateRequest(
+            CommandType: CommandTypes.DeviceWritePoint,
+            PayloadJson: "not-a-valid-json",
+            ActorUserId: "test-operator",
+            ExpectedVersion: 1);
+
+        var evidence = await provider.EvaluateAsync(request, CancellationToken.None);
+
+        Assert.False(evidence.TargetStateEvidence);
+        Assert.Equal("InvalidDevicePayload", evidence.Code);
     }
 
     private static CommandTargetGateRequest CreateGateRequest<T>(string commandType, T payload) =>
