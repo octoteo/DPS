@@ -6,7 +6,7 @@ import { useServices } from '@/app/use-services'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import ManualSafetyBanner from './ManualSafetyBanner.vue'
-import AxisJogPanel from './AxisJogPanel.vue'
+import AxisJogPanel, { type AxisSoftLimits } from './AxisJogPanel.vue'
 import SuctionGripperPanel from './SuctionGripperPanel.vue'
 import MotionAuxiliaryPanel from './MotionAuxiliaryPanel.vue'
 import PalletStationGrid from './PalletStationGrid.vue'
@@ -251,13 +251,6 @@ const emergencyStopActive = computed({
   },
 })
 
-const interlockClosed = computed({
-  get: () => currentSafety.value.interlockClosed,
-  set: (val: boolean) => {
-    currentSafety.value.interlockClosed = val
-  },
-})
-
 const servoEnabled = computed({
   get: () => currentSafety.value.servoEnabled,
   set: (val: boolean) => {
@@ -287,13 +280,42 @@ const palletStations = ref<PalletStation[]>([])
 const operatingMode = computed(() => runtime.snapshot?.operatingMode ?? 'Manual')
 const clientState = computed(() => runtime.clientState)
 
+// 动态软限位参数（优先从 PLC 实时点位缓存 pointsValues 中提取）
+const currentSoftLimits = computed<AxisSoftLimits>(() => {
+  const isA = currentZone.value === 'A'
+  const p = isA ? '1' : '2'
+
+  const getNum = (key: string, fallback: number): number => {
+    const val = Number(pointsValues.value[key])
+    return Number.isFinite(val) ? val : fallback
+  }
+
+  return {
+    X: {
+      min: getNum(`Param.X${p}.NegativeSoftLimit`, 0),
+      max: getNum(`Param.X${p}.PositiveSoftLimit`, 6580),
+    },
+    Y: {
+      min: getNum(`Param.Y${p}.NegativeSoftLimit`, isA ? 0 : -3700),
+      max: getNum(`Param.Y${p}.PositiveSoftLimit`, isA ? 3700 : 0),
+    },
+    Z: {
+      min: getNum(`Param.Z${p}.NegativeSoftLimit`, 0),
+      max: getNum(`Param.Z${p}.PositiveSoftLimit`, 3000),
+    },
+    R: {
+      min: getNum(`Param.R${p}.NegativeSoftLimit`, 0),
+      max: getNum(`Param.R${p}.PositiveSoftLimit`, 275),
+    },
+  }
+})
+
 const canJog = computed(() => {
-  return jogGate.value.allowed && servoEnabled.value && !emergencyStopActive.value && interlockClosed.value
+  return jogGate.value.allowed && servoEnabled.value && !emergencyStopActive.value
 })
 
 const jogDisabledReason = computed<string | null>(() => {
   if (emergencyStopActive.value) return '急停按钮已按下，全轴动力已被切断。'
-  if (!interlockClosed.value) return '安全门连锁已打开，点动被阻断。'
   if (!servoEnabled.value) return '伺服主回路未使能，请先开启伺服使能。'
   if (!jogGate.value.allowed) return jogGate.value.disabledReason ?? '当前安全门禁禁止点动。'
   return null
@@ -1008,7 +1030,6 @@ onBeforeUnmount(() => {
         :operating-mode="operatingMode"
         :client-state="clientState"
         :emergency-stop-active="emergencyStopActive"
-        :interlock-closed="interlockClosed"
         :material-present="currentMaterialPresent"
         :servo-enabled="servoEnabled"
         :actual-z="currentTelemetry.Z"
@@ -1027,9 +1048,9 @@ onBeforeUnmount(() => {
           <AxisJogPanel
             :zone="currentZone"
             :actual-positions="currentTelemetry"
+            :soft-limits="currentSoftLimits"
             :servo-enabled="servoEnabled"
             :emergency-stop-active="emergencyStopActive"
-            :interlock-closed="interlockClosed"
             :can-jog="canJog"
             :jog-disabled-reason="jogDisabledReason"
             :low-z-threshold="effectiveLowZThreshold"

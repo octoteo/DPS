@@ -16,16 +16,18 @@
 12. 现场待确认阻断与设备整图激活语义（TBC Production Gate & All-or-Nothing Runtime Graph）：当系统存在未签署的现场待确认项（`TODO_SITE_CONFIRMATION`）时，系统处于 `Maintenance` 维护模式，`operationalReady` 严格保持 `false` 并挂起安全横幅，物理阻断自动生产作业，但必须保证诊断（`/devices`）与手动（`/manual`）调试可用，严禁将安全门禁误判为系统故障；设备通信运行时采用整图原子就绪（All-or-Nothing）机制，台账激活或重载时只要存在未编译通过或沙箱探测超时的设备，整图将拒绝上线；现场终端（Kiosk）更新后必须彻底终止残留的旧前端进程并重启拉取最新会话，杜绝因旧 Epoch 导致的前端失鲜与“未启动”假死展示。
 13. 二维码载荷解析、标签生命周期与旁路防死锁不变量（Label Lifecycle & Anti-Deadlock Bypass）：CAM-01 扫码支持自适应解析标准条码、标称毛重（GrossWeightKg）与标称净重（NetWeightKg）；称重检验优先以二维码自带物理标称毛重为基准，缺失时安全回退至配方静态重量；MES 在线时执行异步富化，离线或超时降级为本地自治并标记物料为 `Pending` 放行，禁止阻断生产流转；在途活动池纸箱在码垛放料完成（`Place Done`）或人工溢流后立即结案移出，保持在途集合极简高可信；当 20 个托盘工位均处于满垛/作业中或无匹配物料时，S2 分流策略强制导向人工码垛区（`PalletRoute.Manual`）旁路溢流，杜绝主干道输送线拥堵死锁。
 14. 单 PLC 双机械手正交分区与共享端点不变量 (Single-PLC Dual-Robot Partitioning & Shared Connection Invariant)：现场码垛机械手 1 号（二层 A 区，`ROBOT-01`）与 2 号（一层 B 区，`ROBOT-02`）由同一台物理西门子 S7-1500 PLC 主控承载，共享底层通信端点（`EndpointUrl: 192.168.105.20:4840`，本地仿真为 `127.0.0.1:4840`）与单物理 Session 故障域。软件运行时逻辑解耦为两个独立的 `LogicalDevice`；各区专属运动轴、气缸、吸盘及流程交互点位严格正交绑定，公共点位（如看门狗、垛台矩阵）逻辑共享。点位绑定编译器（`BindingValidator`）对单区机器人实施正交专属豁免，放行单区绑定，严防因单区机器人缺少对方区域点位而阻断整图激活（All-or-Nothing）；上位机在线状态看门狗（`ns=3;s="上位机读写变量"."上位机在线状态"`）在单物理 PLC 下由 `ROBOT-01` 维持 1Hz 脉冲写入，`ROBOT-02` 被动订阅同步，严防双向竞态写导致看门狗闪烁断连。
+15. 工业点位寻址与 NodeId 权威事实不变量 (Canonical Device Point & NodeId Invariant)：所有涉及现场工业物理设备（西门子 PLC、工业相机、称重传感器）的点位地址（如 OPC UA NodeId、Modbus 寄存器地址或 TCP 指令报文），必须且只能以生产数据库 `device_ledger` 表的 `binding_profile`（或 C# 设备契约 `*Profile.cs`）中权威持久化的映射为唯一事实基准。严禁任何 Agent、自动化脚本或临时诊断工具凭个人经验、PLC 编程常识或思维惯性自行拼装、假定或臆测层级路径（如盲目为扁平的西门子 PLC Tag 添加多级 DB 块前缀）；在发起现场真机探针测试、读写验证或排查故障前，必须强制前置查询 `device_ledger` 提取真实 NodeId 与 DataType，严防因臆测地址导致的 `BadNodeIdUnknown` 伪故障与假阳性研判。
 
 ## 2. 事实源与冲突处理
 
 事实优先级：
 
 1. 用户最新明确决策。
-2. [主 PRD](docs/product/prd.md)；功能 PRD 只在委托能力域内细化。
-3. [主 SAD](docs/architecture/sad.md) 与 ADR；前端视觉、布局与组件规范以根目录 [`DESIGN.md`](DESIGN.md) 为权威设计事实源。
-4. Contract Schema / Manifest。
-5. 源码、Migration 与测试只作为当前实现证据。
+2. 设备物理测点寻址以数据库 `device_ledger` 与强类型契约 `*Profile.cs` 为权威硬件映射事实源。
+3. [主 PRD](docs/product/prd.md)；功能 PRD 只在委托能力域内细化。
+4. [主 SAD](docs/architecture/sad.md) 与 ADR；前端视觉、布局与组件规范以根目录 [`DESIGN.md`](DESIGN.md) 为权威设计事实源。
+5. Contract Schema / Manifest。
+6. 源码、Migration 与测试只作为当前实现证据。
 
 全局事实索引遵循 [文档地图](docs/README.md)。
 

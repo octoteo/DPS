@@ -290,8 +290,8 @@ public static class PalletizerRobotProfile
     /// <summary>上位机读写区（看门狗与 1~20 垛位配方矩阵）。</summary>
     public static class Host
     {
-        /// <summary>上位机在线状态（每秒置 1 心跳）。</summary>
-        public static readonly DevicePoint<int> Heartbeat =
+        /// <summary>上位机在线状态（每秒置 1 心跳，西门子 S7-1500 PLC 物理类型为 Int16）。</summary>
+        public static readonly DevicePoint<short> Heartbeat =
             new(new DevicePointKey(ProfileId, "Watchdog.Heartbeat"), DeviceAccess.WriteOnly);
 
         /// <summary>1~20 垛编号数组（1-10:A区，11-20:B区）。</summary>
@@ -2583,7 +2583,7 @@ public static class PalletizerRobotProfile
             new DevicePointDefinition("Task.B.ErrorCode", DeviceAccess.ReadObserve, typeof(int)),
 
             // 上位机读写
-            new DevicePointDefinition("Watchdog.Heartbeat", DeviceAccess.WriteOnly, typeof(int)),
+            new DevicePointDefinition("Watchdog.Heartbeat", DeviceAccess.WriteOnly, typeof(short)),
             new DevicePointDefinition("PalletStation.Codes", DeviceAccess.WriteOnly, typeof(string[])),
             new DevicePointDefinition("PalletStation.Statuses", DeviceAccess.WriteOnly, typeof(bool[])),
             new DevicePointDefinition("PalletStation.TotalLayers", DeviceAccess.WriteOnly, typeof(int[])),

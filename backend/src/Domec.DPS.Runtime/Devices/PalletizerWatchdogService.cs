@@ -29,9 +29,12 @@ public sealed partial class PalletizerWatchdogService : BackgroundService, IWatc
             if (_pulseManager != null)
             {
                 var deviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
-                if (_pulseManager.GetTelemetry(deviceId)?.LastWrittenValue is int val)
+                var lastVal = _pulseManager.GetTelemetry(deviceId)?.LastWrittenValue;
+                if (lastVal is int intVal) return intVal;
+                if (lastVal is short shortVal) return shortVal;
+                if (lastVal is IConvertible convertible)
                 {
-                    return val;
+                    try { return convertible.ToInt32(null); } catch { }
                 }
             }
             return Volatile.Read(ref _heartbeatCounter);
@@ -183,7 +186,7 @@ public sealed partial class PalletizerWatchdogService : BackgroundService, IWatc
                 var result = await _channel.WritePointAsync(
                     plcDeviceId,
                     PalletizerRobotProfile.Host.Heartbeat,
-                    nextVal,
+                    (short)nextVal,
                     Guid.NewGuid(),
                     stoppingToken).ConfigureAwait(false);
 

@@ -162,25 +162,25 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
             var aStopVal = await _channel.ReadPointAsync(robot1Id, PalletizerRobotProfile.Status.AStopAlarms, ct).ConfigureAwait(false);
             if (aStopVal.Value is not null)
             {
-                await ProcessBitArrayAsync("Upper", "Stop", aStopVal.Value, _prevAStop, "Critical", ct).ConfigureAwait(false);
+                await ProcessBitArrayAsync("Upper", robot1Id, "Stop", aStopVal.Value, _prevAStop, "Critical", ct).ConfigureAwait(false);
             }
 
             var aWarnVal = await _channel.ReadPointAsync(robot1Id, PalletizerRobotProfile.Status.AWarningAlarms, ct).ConfigureAwait(false);
             if (aWarnVal.Value is not null)
             {
-                await ProcessBitArrayAsync("Upper", "Warning", aWarnVal.Value, _prevAWarn, "Warning", ct).ConfigureAwait(false);
+                await ProcessBitArrayAsync("Upper", robot1Id, "Warning", aWarnVal.Value, _prevAWarn, "Warning", ct).ConfigureAwait(false);
             }
 
             var bStopVal = await _channel.ReadPointAsync(robot2Id, PalletizerRobotProfile.Status.BStopAlarms, ct).ConfigureAwait(false);
             if (bStopVal.Value is not null)
             {
-                await ProcessBitArrayAsync("Lower", "Stop", bStopVal.Value, _prevBStop, "Critical", ct).ConfigureAwait(false);
+                await ProcessBitArrayAsync("Lower", robot2Id, "Stop", bStopVal.Value, _prevBStop, "Critical", ct).ConfigureAwait(false);
             }
 
             var bWarnVal = await _channel.ReadPointAsync(robot2Id, PalletizerRobotProfile.Status.BWarningAlarms, ct).ConfigureAwait(false);
             if (bWarnVal.Value is not null)
             {
-                await ProcessBitArrayAsync("Lower", "Warning", bWarnVal.Value, _prevBWarn, "Warning", ct).ConfigureAwait(false);
+                await ProcessBitArrayAsync("Lower", robot2Id, "Warning", bWarnVal.Value, _prevBWarn, "Warning", ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -195,6 +195,7 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
 
     private async Task ProcessBitArrayAsync(
         string area,
+        string targetDeviceId,
         string kind,
         bool[]? currentBits,
         bool[] prevBits,
@@ -229,7 +230,7 @@ public sealed partial class PalletizerAlarmParserService : BackgroundService, IP
                     code,
                     severity,
                     desc,
-                    _options.Value?.RobotDeviceId ?? "ROBOT-01",
+                    targetDeviceId,
                     parsed.RaisedAt,
                     null, null, null, null,
                     AlarmStates.Active,

@@ -121,10 +121,10 @@ public static class DependencyInjection
         {
             var options = provider.GetService<IOptions<InspectionRuntimeOptions>>();
             var deviceId = options?.Value?.RobotDeviceId ?? "ROBOT-01";
-            return new PulseTarget<int>(
+            return new PulseTarget<short>(
                 deviceId,
                 PalletizerRobotProfile.Host.Heartbeat,
-                new ConstantPulseGenerator<int>(1),
+                new ConstantPulseGenerator<short>(1),
                 TimeSpan.FromSeconds(1));
         });
 

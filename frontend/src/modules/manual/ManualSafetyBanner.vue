@@ -9,7 +9,6 @@ const props = withDefaults(
     operatingMode?: OperatingMode
     clientState?: ClientRuntimeState
     emergencyStopActive?: boolean
-    interlockClosed?: boolean
     materialPresent?: boolean
     servoEnabled?: boolean
     actualZ?: number
@@ -22,7 +21,6 @@ const props = withDefaults(
     operatingMode: 'Manual',
     clientState: 'Live',
     emergencyStopActive: false,
-    interlockClosed: true,
     materialPresent: false,
     servoEnabled: true,
     actualZ: 0,
@@ -122,13 +120,6 @@ const modeText = computed(() => {
           <span class="status-dot" :class="emergencyStopActive ? 'status-dot--red' : 'status-dot--green'" />
           <span class="circuit-text">{{
             emergencyStopActive ? '急停按钮已按下（运动已切断）' : '急停回路闭合正常'
-          }}</span>
-        </div>
-
-        <div class="circuit-item" :class="{ 'circuit-item--alarm': !interlockClosed }">
-          <span class="status-dot" :class="interlockClosed ? 'status-dot--green' : 'status-dot--red'" />
-          <span class="circuit-text">{{
-            interlockClosed ? '安全门连锁已闭合' : '安全门连锁断开（禁止动作）'
           }}</span>
         </div>
 
