@@ -93,10 +93,10 @@ public sealed class UniversalWatchdogServiceTests
     public async Task UniversalWatchdog_DualTargets_ConcurrentExecution_WritesExpectedValues()
     {
         var channel = new MockDeviceWriteChannel();
-        var robotTarget = new PulseTarget<int>(
+        var robotTarget = new PulseTarget<short>(
             "ROBOT-01",
             PalletizerRobotProfile.Host.Heartbeat,
-            new ConstantPulseGenerator<int>(1),
+            new ConstantPulseGenerator<short>(1),
             TimeSpan.FromMilliseconds(50));
 
         var conveyorTarget = new PulseTarget<bool>(
@@ -127,7 +127,7 @@ public sealed class UniversalWatchdogServiceTests
 
         var robotWrites = channel.WriteLog
             .Where(w => w.DeviceId == "ROBOT-01" && w.Key == PalletizerRobotProfile.Host.Heartbeat.Key)
-            .Select(w => (int)w.Value!)
+            .Select(w => (short)w.Value!)
             .ToList();
 
         var conveyorWrites = channel.WriteLog
@@ -156,10 +156,10 @@ public sealed class UniversalWatchdogServiceTests
             FailureFilter = (deviceId, _) => deviceId == "CONVEYOR-01"
         };
 
-        var robotTarget = new PulseTarget<int>(
+        var robotTarget = new PulseTarget<short>(
             "ROBOT-01",
             PalletizerRobotProfile.Host.Heartbeat,
-            new ConstantPulseGenerator<int>(1),
+            new ConstantPulseGenerator<short>(1),
             TimeSpan.FromMilliseconds(40));
 
         var conveyorTarget = new PulseTarget<bool>(
@@ -202,10 +202,10 @@ public sealed class UniversalWatchdogServiceTests
     public async Task PalletizerWatchdogService_DelegatesToUniversalWatchdogManager()
     {
         var channel = new MockDeviceWriteChannel();
-        var robotTarget = new PulseTarget<int>(
+        var robotTarget = new PulseTarget<short>(
             "ROBOT-01",
             PalletizerRobotProfile.Host.Heartbeat,
-            new ConstantPulseGenerator<int>(1),
+            new ConstantPulseGenerator<short>(1),
             TimeSpan.FromMilliseconds(50));
 
         using var universalService = new UniversalWatchdogService(

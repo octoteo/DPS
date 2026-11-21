@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+export interface AxisLimitRange {
+  min: number
+  max: number
+}
+
+export interface AxisSoftLimits {
+  X?: AxisLimitRange
+  Y?: AxisLimitRange
+  Z?: AxisLimitRange
+  R?: AxisLimitRange
+}
+
 interface AxisDefinition {
   key: 'X' | 'Y' | 'Z' | 'R'
   name: string
@@ -17,22 +29,22 @@ const props = withDefaults(
     actualPositions?: { X: number; Y: number; Z: number; R: number }
     servoEnabled?: boolean
     emergencyStopActive?: boolean
-    interlockClosed?: boolean
     canJog?: boolean
     jogDisabledReason?: string | null
     lowZThreshold?: number
     safeHeightZ?: number
+    softLimits?: AxisSoftLimits
   }>(),
   {
     zone: 'A',
     actualPositions: () => ({ X: 1500, Y: 800, Z: 0, R: 0 }),
     servoEnabled: true,
     emergencyStopActive: false,
-    interlockClosed: true,
     canJog: true,
     jogDisabledReason: null,
     lowZThreshold: 1000,
     safeHeightZ: 0,
+    softLimits: () => ({}),
   },
 )
 
@@ -59,26 +71,41 @@ const stepOptions = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
 const speedPercent = ref<number>(25)
 const speedOptions = [10, 25, 50]
 
-// 轴定义矩阵（根据工区 A / B 动态适配限位与轴代号）
+// 轴定义矩阵（根据工区 A / B 动态适配限位与轴代号，优先采用由 PLC 遥测读取的真实软限位）
 const axisDefinitions = computed<AxisDefinition[]>(() => {
   const isA = props.zone === 'A'
+  const limits = props.softLimits
+
+  // 默认限位（当上层未传入动态软限位时采用的标准安全基线）
+  const minX = limits?.X?.min ?? 0
+  const maxX = limits?.X?.max ?? 3000
+
+  const minY = limits?.Y?.min ?? (isA ? 0 : -2000)
+  const maxY = limits?.Y?.max ?? 2000
+
+  const minZ = limits?.Z?.min ?? 0
+  const maxZ = limits?.Z?.max ?? 1500
+
+  const minR = limits?.R?.min ?? -180
+  const maxR = limits?.R?.max ?? 180
+
   return [
     {
       key: 'X',
       name: `X${isA ? '1' : '2'}`,
       fullName: '主行走轴 (X)',
       unit: 'mm',
-      minLimit: 0,
-      maxLimit: 3000,
-      defaultPark: 1500,
+      minLimit: minX,
+      maxLimit: maxX,
+      defaultPark: Math.round((minX + maxX) / 2),
     },
     {
       key: 'Y',
       name: `Y${isA ? '1' : '2'}`,
       fullName: '横移出叉轴 (Y)',
       unit: 'mm',
-      minLimit: isA ? 0 : -2000,
-      maxLimit: 2000,
+      minLimit: minY,
+      maxLimit: maxY,
       defaultPark: isA ? 800 : -800,
     },
     {
@@ -86,8 +113,8 @@ const axisDefinitions = computed<AxisDefinition[]>(() => {
       name: `Z${isA ? '1' : '2'}`,
       fullName: '垂直升降轴 (Z)',
       unit: 'mm',
-      minLimit: 0,
-      maxLimit: 1500,
+      minLimit: minZ,
+      maxLimit: maxZ,
       defaultPark: props.safeHeightZ,
     },
     {
@@ -95,8 +122,8 @@ const axisDefinitions = computed<AxisDefinition[]>(() => {
       name: `R${isA ? '1' : '2'}`,
       fullName: '转腕旋转轴 (R)',
       unit: '°',
-      minLimit: -180,
-      maxLimit: 180,
+      minLimit: minR,
+      maxLimit: maxR,
       defaultPark: 0,
     },
   ]
@@ -125,7 +152,6 @@ function isNegativeLimitReached(axis: AxisDefinition): boolean {
 
 function getButtonDisabledReason(axis: AxisDefinition, direction: 'Positive' | 'Negative'): string | null {
   if (props.emergencyStopActive) return '急停回路已断开，所有轴向点动已被强制禁用。'
-  if (!props.interlockClosed) return '安全门连锁已打开，运动已被锁定。'
   if (!props.servoEnabled) return '伺服主回路动力未使能，请先开启伺服使能。'
   if (!props.canJog) return props.jogDisabledReason ?? '当前状态禁止点动。'
   if (direction === 'Positive' && isPositiveLimitReached(axis)) {
