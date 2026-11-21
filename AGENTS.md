@@ -58,7 +58,14 @@ powershell -NoProfile -File ./eng/verify.ps1 -Profile Full
 powershell -NoProfile -File ./eng/verify.ps1 -Profile Release
 ```
 
-必须根据改动风险选择适用 Profile 或仓库已有专项验证入口，不得自行拼装一套更弱的命令替代 canonical verify。Work Item 必须明确验证范围及选择依据；涉及 Contract、Persistence、Recovery 等核心行为的交付不得仅以 Build 作为正式验证依据。专项验证的适用条件遵循 canonical 验证文档。
+必须根据改动风险选择适用 Profile 或仓库已有专项验证入口，不得自行拼装一套更弱的命令替代 canonical verify。**严禁对小功能、现场点位修复或局部调优无差别触发冗长的 `-Profile Full` 过度验证**；验证执行以下分级原则：
+
+1. **轻量局部任务、现场点位调优与小功能修复（秒级快速闭环）**：
+   - 严禁执行全量集成与重放测试。强制采用 **“受影响模块定向靶向测试（Targeted Tests） + `./eng/verify.ps1 -Profile Build` 快速构建门禁”**；
+   - 针对性运行受改动影响的单元/集成测试（如 `dotnet test ...Runtime.Tests` 或 `pnpm test:unit`），并以 `-Profile Build` 确保前后端编译无语法、类型或构建破坏，数十秒内完成闭环，保障现场极速交付与调试。
+2. **核心重大变更与正式发版封板（全量验证）**：
+   - 仅在涉及**数据库迁移（新增/修改 SQL Migration）**、**前后端核心 Contract 契约 Schema 变更**、**跨层核心持久化/恢复机制重构**、以及**版本正式发布（Release）封板交付**时，才必须执行完整的 `-Profile Full` 或 `eng/evidence.ps1`；
+   - Work Item 必须明确验证范围及选择依据；涉及 Contract、Persistence、Recovery 等核心行为的交付不得仅以 Build 作为正式验证依据。专项验证的适用条件遵循 canonical 验证文档。
 
 正式 Work Item 验证应直接使用 `eng/evidence.ps1`，其内部已包含完整的 canonical verify，无需前置重复执行。`-Profile Release` 涉及发布包构建与签名参数验证，属于独立发布流程；当前 `eng/evidence.ps1` 尚未支持发布兼容版本与签名参数透传（参见 [发布说明](deploy/README.md)）。Release 验证按发布说明执行统一 `eng/verify.ps1 -Profile Release`；在 `eng/evidence.ps1` 支持发布参数前，不得宣称 Release Work Item 的正式 Evidence 交付已完成，严禁手工拼装成功 Evidence 或以 Full Evidence 替代 Release Evidence。
 

@@ -546,7 +546,9 @@ internal sealed class DeviceSetAxisEnableCommandExecutor(
             ? PalletizerRobotProfile.ManualControl.BAxisEnable
             : PalletizerRobotProfile.ManualControl.AAxisEnable;
 
-        var result = await channel.WritePointAsync(targetDevice, enablePoint, enabled, command.Id, cancellationToken).ConfigureAwait(false);
+        // 现场西门子 PLC 物理反逻辑对齐：0 (False) 为开启使能，1 (True) 为切断使能
+        bool plcValue = !enabled;
+        var result = await channel.WritePointAsync(targetDevice, enablePoint, plcValue, command.Id, cancellationToken).ConfigureAwait(false);
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return CommandExecutionResult.Failed(result.TransportStatus.ToString(), result.ProtocolStatus ?? "伺服使能状态写入失败。");

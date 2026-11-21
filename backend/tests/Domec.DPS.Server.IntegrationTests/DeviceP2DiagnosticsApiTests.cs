@@ -97,9 +97,9 @@ public sealed class DeviceP2DiagnosticsApiTests
         await LoginAsync(client, UserName, Password);
 
         var channel = factory.Services.GetRequiredService<IDeviceWriteChannel>();
-        // 无急停（常闭回路通电 true），使能轴并设置 RunState == 2 (作业中)
+        // 无急停（常闭回路通电 true），使能轴（现场西门子 PLC 物理反逻辑：写入 false 代表使能开启）并设置 RunState == 2 (作业中)
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.IOAInput.EmergencyStop, true, Guid.NewGuid());
-        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable, true, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable, false, Guid.NewGuid());
         await channel.WritePointAsync("Robot1", PalletizerRobotProfile.Status.ARunState, 2, Guid.NewGuid());
 
         var response = await client.GetAsync("/api/v1/devices/Robot1/telemetry");
@@ -107,7 +107,16 @@ public sealed class DeviceP2DiagnosticsApiTests
 
         var telemetry = await response.Content.ReadFromJsonAsync<DeviceTelemetryResponse>(WebJson);
         Assert.NotNull(telemetry);
+        Assert.True(telemetry.ServoEnabled);
         Assert.True(telemetry.InMotion);
+
+        // 验证切断使能（写入 true）时，遥测 ServoEnabled 为 false 且 InMotion 判定为 false
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.ManualControl.AAxisEnable, true, Guid.NewGuid());
+        var disabledResponse = await client.GetAsync("/api/v1/devices/Robot1/telemetry");
+        var disabledTelemetry = await disabledResponse.Content.ReadFromJsonAsync<DeviceTelemetryResponse>(WebJson);
+        Assert.NotNull(disabledTelemetry);
+        Assert.False(disabledTelemetry.ServoEnabled);
+        Assert.False(disabledTelemetry.InMotion);
     }
 
     [Fact]
