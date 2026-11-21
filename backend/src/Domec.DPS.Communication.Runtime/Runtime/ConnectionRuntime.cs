@@ -323,11 +323,24 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 {
                     try
                     {
-                        await _authorizedRetrySignal.Task.WaitAsync(runToken).ConfigureAwait(false);
+                        if (_options.EnableBackgroundFaultRecovery && _options.FaultedProbeIntervalMs > 0)
+                        {
+                            using var timeoutCts = new CancellationTokenSource(_options.FaultedProbeIntervalMs);
+                            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(runToken, timeoutCts.Token);
+                            await _authorizedRetrySignal.Task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _authorizedRetrySignal.Task.WaitAsync(runToken).ConfigureAwait(false);
+                        }
                     }
                     catch (OperationCanceledException) when (runToken.IsCancellationRequested)
                     {
                         break;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // 超时周期自愈探测
                     }
 
                     lock (_gate)

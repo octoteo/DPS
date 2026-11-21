@@ -122,4 +122,10 @@ internal static partial class CommunicationRuntimeLog
         int readyCount,
         int total,
         int failedCount);
+
+    [LoggerMessage(2019, LogLevel.Information, "设备 {deviceId} 处于 Faulted 状态，触发周期自愈探测（周期 {intervalMs}ms）")]
+    public static partial void DeviceProbeScheduled(
+        ILogger logger,
+        string deviceId,
+        int intervalMs);
 }

@@ -1504,6 +1504,12 @@ export const DeviceJogRenewLeaseResponseSchema = z.object({
   message: z.string(),
 })
 
+export const DeviceReconnectResponseSchema = z.object({
+  success: z.boolean(),
+  deviceId: nonEmptyText,
+  message: z.string(),
+})
+
 export const DevicePointItemDtoSchema = z.object({
   pointKey: nonEmptyText,
   nodeId: z.string(),

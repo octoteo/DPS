@@ -336,6 +336,93 @@ public sealed class DeviceRuntimeTests : IAsyncLifetime
         Assert.NotNull(updatedHealth.LastHeartbeatUtc);
     }
 
+    [Fact]
+    public async Task WhenFaulted_WithBackgroundRecovery_AutoProbesAfterInterval()
+    {
+        // 配置：连续重试 1 次失败即进入 Faulted，自愈探测间隔 50ms
+        var customOptions = new DeviceRuntimeOptions
+        {
+            QueueCapacity = 8,
+            ReconnectMinMs = 1,
+            ReconnectMaxMs = 2,
+            MaxConsecutiveReconnects = 1,
+            EnableBackgroundFaultRecovery = true,
+            FaultedProbeIntervalMs = 50,
+            SyncTimeoutMs = 2000,
+        };
+
+        var runtime = CreateRuntime(options: customOptions);
+        var transitions = new ConcurrentQueue<DeviceRuntimeStateChange>();
+        var collectorCts = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var change in runtime.StateChanges.ReadAllAsync(collectorCts.Token))
+                {
+                    transitions.Enqueue(change);
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+
+        runtime.Enable();
+        await runtime.StartAsync();
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Ready, context: "首次建连就绪");
+
+        // 注入下一次建连失败，并模拟当前连接丢失
+        _driver.QueueConnectFailures(1);
+        _driver.Connections.Last().SimulateConnectionLost("模拟网络中断");
+
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Faulted, context: "断网后重试超限进入 Faulted");
+        Assert.Equal(DeviceRuntimeState.Faulted, runtime.State);
+
+        // 自愈探测应在 50ms 后自动触发并成功回到 Ready
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Ready, timeout: TimeSpan.FromSeconds(3), context: "自愈探测自动恢复通信");
+        Assert.Equal(DeviceRuntimeState.Ready, runtime.State);
+
+        collectorCts.Cancel();
+        await runtime.StopAsync();
+        runtime.Dispose();
+    }
+
+    [Fact]
+    public async Task WhenFaulted_RequestAuthorizedRetry_ImmediatelyAwakens()
+    {
+        // 配置：连续重试 1 次失败即进入 Faulted，自愈探测关闭（保持死锁状态等待唤醒）
+        var customOptions = new DeviceRuntimeOptions
+        {
+            QueueCapacity = 8,
+            ReconnectMinMs = 1,
+            ReconnectMaxMs = 2,
+            MaxConsecutiveReconnects = 1,
+            EnableBackgroundFaultRecovery = false,
+            SyncTimeoutMs = 2000,
+        };
+
+        var runtime = CreateRuntime(options: customOptions);
+        runtime.Enable();
+        await runtime.StartAsync();
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Ready, context: "首次建连就绪");
+
+        _driver.QueueConnectFailures(1);
+        _driver.Connections.Last().SimulateConnectionLost("模拟网络中断");
+
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Faulted, context: "进入 Faulted");
+
+        // 此时后台自愈已关闭，设备保持 Faulted
+        await Task.Delay(100);
+        Assert.Equal(DeviceRuntimeState.Faulted, runtime.State);
+
+        // 显式触发授权重试唤醒
+        runtime.RequestAuthorizedRetry();
+        await TestKit.WaitForAsync(() => runtime.State == DeviceRuntimeState.Ready, timeout: TimeSpan.FromSeconds(3), context: "授权重试后立即恢复通信");
+        Assert.Equal(DeviceRuntimeState.Ready, runtime.State);
+
+        await runtime.StopAsync();
+        runtime.Dispose();
+    }
+
     private static ProtocolNotification Notification(string pointKey, object? value) => new(
         pointKey,
         value,

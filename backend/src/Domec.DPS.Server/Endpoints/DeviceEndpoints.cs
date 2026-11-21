@@ -117,6 +117,14 @@ internal static class DeviceEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .RequireAuthorization(Permissions.DeviceControl);
 
+        group.MapPost("/{deviceId}/reconnect", ReconnectDeviceAsync)
+            .Produces<DeviceReconnectResponse>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(Permissions.DeviceDebug);
+
         return endpoints;
     }
 
@@ -148,6 +156,42 @@ internal static class DeviceEndpoints
             DeviceId: deviceId,
             RemainingMs: JogWatchdogCoordinator.DefaultTimeout.TotalMilliseconds,
             Message: "点动看门狗租约续期成功。"));
+    }
+
+    private static IResult ReconnectDeviceAsync(
+        string deviceId,
+        [FromServices] Domec.DPS.Communication.Runtime.Runtime.IDeviceConnectionOperator? connectionOperator,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new DeviceReconnectResponse(
+                Success: false,
+                DeviceId: string.Empty,
+                Message: "设备标识不能为空。"));
+        }
+
+        if (connectionOperator is null)
+        {
+            return Results.Problem(
+                title: "Service Unavailable",
+                detail: "设备通信操作服务未注册或未启动。",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        bool requested = connectionOperator.RequestReconnect(deviceId);
+        if (!requested)
+        {
+            return Results.NotFound(new DeviceReconnectResponse(
+                Success: false,
+                DeviceId: deviceId,
+                Message: $"未找到设备 '{deviceId}' 的活动通信运行时或该设备未激活。"));
+        }
+
+        return Results.Ok(new DeviceReconnectResponse(
+            Success: true,
+            DeviceId: deviceId,
+            Message: $"已成功派发设备 '{deviceId}' 重连信号，正在重新建立通信会话。"));
     }
 
     private static async Task<IResult> ProbeConnectionAsync(

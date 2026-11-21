@@ -84,6 +84,7 @@ import type {
   DeviceConnectionProbeResponse,
   DevicePointsResponse,
   DeviceJogRenewLeaseResponse,
+  DeviceReconnectResponse,
 } from '@/contracts/devices'
 import type {
   CalibrationSnapshotResponse,
@@ -3501,6 +3502,14 @@ class SimulatorQuery implements QueryPort {
       deviceId,
       remainingMs: 3000,
       message: 'OK',
+    })
+  }
+
+  reconnectDevice(deviceId: string): Promise<DeviceReconnectResponse> {
+    return Promise.resolve({
+      success: true,
+      deviceId,
+      message: `模拟器：已向设备 ${deviceId} 成功派发重连信号`,
     })
   }
 

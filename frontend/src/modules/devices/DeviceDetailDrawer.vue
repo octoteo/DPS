@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useServices } from '@/app/use-services'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type { DeviceLedgerItem, DeviceProfileTemplate } from '@/contracts/production'
@@ -149,6 +150,28 @@ function formatProtocol(p: string): string {
     Tcp: 'TCP 协议',
   }
   return map[p] ?? p
+}
+
+const services = useServices()
+const reconnecting = ref(false)
+const reconnectTip = ref<string | null>(null)
+
+async function handleReconnect() {
+  if (!props.device || reconnecting.value) return
+  reconnecting.value = true
+  reconnectTip.value = null
+  try {
+    const res = await services.query.reconnectDevice(props.device.deviceId)
+    reconnectTip.value = res.message || '重连信号已派发'
+    setTimeout(() => {
+      reconnectTip.value = null
+    }, 4000)
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : '重连请求失败'
+    reconnectTip.value = msg
+  } finally {
+    reconnecting.value = false
+  }
 }
 </script>
 
@@ -380,6 +403,17 @@ function formatProtocol(p: string): string {
       </div>
 
       <footer class="drawer-foot">
+        <span v-if="reconnectTip" class="reconnect-feedback-tip">
+          {{ reconnectTip }}
+        </span>
+        <IndustrialButton
+          v-if="device.enabled && (!liveHealth || liveHealth.quality !== 'Good')"
+          tone="warning"
+          :disabled="reconnecting"
+          @click="handleReconnect"
+        >
+          {{ reconnecting ? '正在发起重连...' : '立即重连' }}
+        </IndustrialButton>
         <IndustrialButton @click="emit('diagnose', device.deviceId)">工程诊断</IndustrialButton>
         <IndustrialButton @click="emit('edit', device)">编辑配置草稿</IndustrialButton>
         <IndustrialButton
@@ -662,11 +696,19 @@ function formatProtocol(p: string): string {
 
 .drawer-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 20px;
   border-top: 1px solid var(--dps-border);
   background: var(--dps-surface-2);
+}
+
+.reconnect-feedback-tip {
+  width: 100%;
+  font-size: 12px;
+  color: var(--dps-accent);
+  text-align: right;
 }
 </style>

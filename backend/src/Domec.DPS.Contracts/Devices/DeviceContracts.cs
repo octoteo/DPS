@@ -211,3 +211,10 @@ public sealed record DeviceLogStatisticsResponse(
     int AvgScaleLatencyMs,
     int WatchdogRescueCount);
 
+/// <summary>设备重连请求响应。</summary>
+public sealed record DeviceReconnectResponse(
+    bool Success,
+    string DeviceId,
+    string Message);
+
+

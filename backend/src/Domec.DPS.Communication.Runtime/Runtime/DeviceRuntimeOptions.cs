@@ -18,6 +18,12 @@ public sealed record DeviceRuntimeOptions
     /// <summary>连续重连失败次数达到该阈值后进入 Faulted（需授权重试，文档 #22）。</summary>
     public int MaxConsecutiveReconnects { get; init; } = 10;
 
+    /// <summary>连续重试超限进入 Faulted 后，是否启用后台低频自愈探测（默认 true）。</summary>
+    public bool EnableBackgroundFaultRecovery { get; init; } = true;
+
+    /// <summary>Faulted 状态下的后台低频自愈探测间隔（毫秒，默认 30000ms 即 30 秒）。</summary>
+    public int FaultedProbeIntervalMs { get; init; } = 30000;
+
     /// <summary>同步（Synchronizing）整体超时（毫秒）。</summary>
     public int SyncTimeoutMs { get; init; } = 5000;
 }

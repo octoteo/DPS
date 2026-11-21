@@ -35,6 +35,8 @@ public static class DependencyInjection
                 "ReconnectMaxMs must be at least ReconnectMinMs.")
             .Validate(options => options.MaxConsecutiveReconnects >= 1,
                 "MaxConsecutiveReconnects must be at least 1.")
+            .Validate(options => !options.EnableBackgroundFaultRecovery || options.FaultedProbeIntervalMs >= 1000,
+                "FaultedProbeIntervalMs must be at least 1000ms when EnableBackgroundFaultRecovery is enabled.")
             .Validate(options => options.SyncTimeoutMs >= 100,
                 "SyncTimeoutMs must be at least 100.");
 
@@ -62,6 +64,8 @@ public static class DependencyInjection
                 "ReconnectMaxMs must be at least ReconnectMinMs.")
             .Validate(options => options.MaxConsecutiveReconnects >= 1,
                 "MaxConsecutiveReconnects must be at least 1.")
+            .Validate(options => !options.EnableBackgroundFaultRecovery || options.FaultedProbeIntervalMs >= 1000,
+                "FaultedProbeIntervalMs must be at least 1000ms when EnableBackgroundFaultRecovery is enabled.")
             .Validate(options => options.SyncTimeoutMs >= 100,
                 "SyncTimeoutMs must be at least 100.");
 
@@ -92,6 +96,8 @@ public static class DependencyInjection
         services.AddSingleton<IDeviceCatalogReloader>(static provider =>
             provider.GetRequiredService<DeviceRuntimeHost>());
         services.AddSingleton<IDeviceRuntimeHealthReader>(static provider =>
+            provider.GetRequiredService<DeviceRuntimeHost>());
+        services.AddSingleton<Domec.DPS.Communication.Runtime.Runtime.IDeviceConnectionOperator>(static provider =>
             provider.GetRequiredService<DeviceRuntimeHost>());
     }
 

@@ -145,3 +145,9 @@ export interface DeviceJogRenewLeaseResponse {
   remainingMs: number
   message: string
 }
+
+export interface DeviceReconnectResponse {
+  success: boolean
+  deviceId: string
+  message: string
+}

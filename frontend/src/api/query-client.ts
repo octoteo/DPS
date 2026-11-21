@@ -54,6 +54,7 @@ import type {
   DeviceConnectionProbeResponse,
   DevicePointsResponse,
   DeviceJogRenewLeaseResponse,
+  DeviceReconnectResponse,
 } from '@/contracts/devices'
 import type { CalibrationSnapshotResponse } from '@/contracts/calibration'
 import type {
@@ -80,6 +81,7 @@ import {
   DeviceTelemetryResponseSchema,
   DeviceConnectionProbeResponseSchema,
   DeviceJogRenewLeaseResponseSchema,
+  DeviceReconnectResponseSchema,
   DevicePointsResponseSchema,
   PeripheralLiveResponseSchema,
   PeripheralHistoryResponseSchema,
@@ -219,6 +221,7 @@ export interface QueryPort {
   peripheralTrigger(deviceId: string, request?: PeripheralTriggerRequest): Promise<PeripheralTriggerResponse>
   deviceTelemetry(deviceId: string): Promise<DeviceTelemetryResponse>
   renewJogLease(deviceId: string): Promise<DeviceJogRenewLeaseResponse>
+  reconnectDevice(deviceId: string): Promise<DeviceReconnectResponse>
   devicePoints(deviceId: string): Promise<DevicePointsResponse>
   probeDeviceConnection(request: DeviceConnectionProbeRequest): Promise<DeviceConnectionProbeResponse>
   calibrationOverview(): Promise<CalibrationSnapshotResponse>
@@ -594,6 +597,16 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/jog/renew-lease`,
       DeviceJogRenewLeaseResponseSchema,
+      {
+        method: 'POST',
+      },
+    )
+  }
+
+  async reconnectDevice(deviceId: string): Promise<DeviceReconnectResponse> {
+    return await this.http.request(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/reconnect`,
+      DeviceReconnectResponseSchema,
       {
         method: 'POST',
       },

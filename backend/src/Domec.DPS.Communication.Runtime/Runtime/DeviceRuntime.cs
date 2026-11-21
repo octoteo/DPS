@@ -521,7 +521,7 @@ internal sealed class DeviceRuntime : IDisposable
             CommunicationRuntimeLog.DeviceFaulted(_logger, DeviceId.Value, exception.Message);
             await WaitForAuthorizedRetryOrStopAsync(runToken);
             var retry = !runToken.IsCancellationRequested &&
-                TryTransition(DeviceRuntimeState.Connecting, "授权重试", DeviceRuntimeState.Faulted);
+                TryTransition(DeviceRuntimeState.Connecting, "授权重试/自愈探测", DeviceRuntimeState.Faulted);
             return new FailureHandling(retry, 0);
         }
 
@@ -545,7 +545,7 @@ internal sealed class DeviceRuntime : IDisposable
             CommunicationRuntimeLog.DeviceFaulted(_logger, DeviceId.Value, exception.Message);
             await WaitForAuthorizedRetryOrStopAsync(runToken);
             var retry = !runToken.IsCancellationRequested &&
-                TryTransition(DeviceRuntimeState.Connecting, "授权重试", DeviceRuntimeState.Faulted);
+                TryTransition(DeviceRuntimeState.Connecting, "授权重试/自愈探测", DeviceRuntimeState.Faulted);
             return new FailureHandling(retry, 0);
         }
 
@@ -911,7 +911,7 @@ internal sealed class DeviceRuntime : IDisposable
 
     private async Task WaitForAuthorizedRetryOrStopAsync(CancellationToken runToken)
     {
-        // 单次等待：授权信号到达（或运行取消）即返回，由调用方执行 Faulted→Connecting 转移。
+        // 单次等待：授权信号到达、自愈超时（或运行取消）即返回，由调用方执行 Faulted→Connecting 转移。
         while (State == DeviceRuntimeState.Faulted && !runToken.IsCancellationRequested)
         {
             var signal = Volatile.Read(ref _authorizedRetrySignal);
@@ -923,15 +923,30 @@ internal sealed class DeviceRuntime : IDisposable
 
             try
             {
-                await signal.Task.WaitAsync(runToken);
+                if (_options.EnableBackgroundFaultRecovery && _options.FaultedProbeIntervalMs > 0)
+                {
+                    using var timeoutCts = new CancellationTokenSource(_options.FaultedProbeIntervalMs);
+                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(runToken, timeoutCts.Token);
+                    await signal.Task.WaitAsync(linkedCts.Token);
+                }
+                else
+                {
+                    await signal.Task.WaitAsync(runToken);
+                }
+
+                Volatile.Write(ref _authorizedRetrySignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                return;
+            }
+            catch (OperationCanceledException) when (!runToken.IsCancellationRequested)
+            {
+                // 超时触发低频自愈探测
+                CommunicationRuntimeLog.DeviceProbeScheduled(_logger, DeviceId.Value, _options.FaultedProbeIntervalMs);
+                return;
             }
             catch (OperationCanceledException)
             {
                 return;
             }
-
-            Volatile.Write(ref _authorizedRetrySignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-            return;
         }
     }
 

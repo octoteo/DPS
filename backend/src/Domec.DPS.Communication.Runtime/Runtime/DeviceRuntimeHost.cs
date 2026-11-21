@@ -22,7 +22,7 @@ namespace Domec.DPS.Communication.Runtime.Runtime;
 /// 候选图失败时保留旧 Active Snapshot，成功时使用 ColdSwitch 完成整图替换（文档 #43）。
 /// 单设备故障隔离（文档 #54）：任何设备层故障不影响其他设备与宿主进程。
 /// </summary>
-internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloader, IDeviceRuntimeHealthReader
+internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloader, IDeviceRuntimeHealthReader, IDeviceConnectionOperator
 {
     public const string RuntimeLogCategory = "Domec.DPS.Communication.Runtime.DeviceRuntime";
 
@@ -85,6 +85,23 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
     /// <inheritdoc cref="IDeviceRuntimeHealthReader.CaptureSnapshot" />
     public Domec.DPS.Communication.Runtime.Health.DeviceRuntimeHealthSnapshot CaptureSnapshot() =>
         _registry.CaptureHealthSnapshot(_timeProvider);
+
+    /// <inheritdoc cref="IDeviceConnectionOperator.RequestReconnect" />
+    public bool RequestReconnect(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return false;
+        }
+
+        if (_registry.TryGet(new DeviceId(deviceId), out var runtime))
+        {
+            runtime.RequestAuthorizedRetry();
+            return true;
+        }
+
+        return false;
+    }
 
     internal int CandidateAttemptCount => Volatile.Read(ref _candidateAttemptCount);
 
