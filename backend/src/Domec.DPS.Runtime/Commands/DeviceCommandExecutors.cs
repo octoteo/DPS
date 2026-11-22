@@ -83,72 +83,8 @@ internal sealed class DeviceStartJogCommandExecutor(
             }
         }
 
-        // 运动学动力学参数计算：根据各轴物理特性将界面百分比换算为真实工程速度、加速度与减速度
-        double currentZ = double.MaxValue;
-        try
-        {
-            var pos = await channel.GetCurrentPositionAsync(robotId, cancellationToken).ConfigureAwait(false);
-            currentZ = (double)pos.Z;
-        }
-        catch
-        {
-            // 忽略坐标异常，安全回退至无干涉高位假设
-        }
-
-        var kinematic = AxisJogSpeedGovernor.Calculate(
-            axis,
-            payload?.SpeedPercent ?? 25m,
-            currentZ,
-            allowHighSpeedT2: true);
-
-        // 1. 写入点动工程速度 (ManualSpeed)
-        var speedPoint = ResolveManualSpeedPoint(robotId, axis);
-        if (speedPoint is not null)
-        {
-            var rSpeed = await channel.WritePointAsync(robotId, speedPoint, kinematic.Speed, command.Id, cancellationToken).ConfigureAwait(false);
-            if (rSpeed.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-            {
-                return CommandExecutionResult.Failed(rSpeed.TransportStatus.ToString(), rSpeed.ProtocolStatus ?? "写入点动速度参数失败。");
-            }
-        }
-
-        // 2. 写入点动加速度 (Acceleration)
-        var accelPoint = ResolveAccelerationPoint(robotId, axis);
-        if (accelPoint is not null)
-        {
-            var rAcc = await channel.WritePointAsync(robotId, accelPoint, kinematic.Acceleration, command.Id, cancellationToken).ConfigureAwait(false);
-            if (rAcc.TransportStatus != DeviceTransportStatus.ProtocolSucceeded && logger is not null)
-            {
-                DeviceCommandExecutorLogs.LogJogAccelWarning(logger, rAcc.TransportStatus.ToString(), rAcc.ProtocolStatus);
-            }
-        }
-
-        // 3. 写入点动减速度 (Deceleration，实现松手即停且防机械冲击)
-        var decelPoint = ResolveDecelerationPoint(robotId, axis);
-        if (decelPoint is not null)
-        {
-            var rDec = await channel.WritePointAsync(robotId, decelPoint, kinematic.Deceleration, command.Id, cancellationToken).ConfigureAwait(false);
-            if (rDec.TransportStatus != DeviceTransportStatus.ProtocolSucceeded && logger is not null)
-            {
-                DeviceCommandExecutorLogs.LogJogDecelWarning(logger, rDec.TransportStatus.ToString(), rDec.ProtocolStatus);
-            }
-        }
-
-        if (logger is not null)
-        {
-            DeviceCommandExecutorLogs.LogJogKinematicConfigured(
-                logger,
-                robotId,
-                axis,
-                payload?.SpeedPercent ?? 25m,
-                kinematic.Speed,
-                kinematic.Unit,
-                kinematic.Acceleration,
-                kinematic.Deceleration,
-                kinematic.IsClamped,
-                kinematic.ClampReason ?? "正常");
-        }
-
+        // 工控安全规范：JOG 点动执行完全由现场 PLC 内部调定的四轴权威参数 (Param.*.ManualSpeed/Acceleration/Deceleration)
+        // 驱动，严禁上位机在每次点动交互中动态改写或冲刷底层运动参数，杜绝覆盖现场 PLC 工程师调定基准。
         var rJog = await channel.WritePointAsync(robotId, resolution.Point!, resolution.Value, command.Id, cancellationToken).ConfigureAwait(false);
         if (rJog.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
@@ -159,75 +95,6 @@ internal sealed class DeviceStartJogCommandExecutor(
         JogWatchdogCoordinator.Register(robotId, channel, logger: logger);
 
         return CommandExecutionResult.Completed();
-    }
-
-    private static DevicePoint<double>? ResolveManualSpeedPoint(string robotId, string axis)
-    {
-        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
-        string norm = axis.Trim().TrimEnd('+', '-', '−').ToUpperInvariant();
-        if (norm is "X" or "X1" or "X2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.X2ManualSpeed : PalletizerRobotProfile.MotionParams.X1ManualSpeed;
-        }
-        if (norm is "Y" or "Y1" or "Y2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Y2ManualSpeed : PalletizerRobotProfile.MotionParams.Y1ManualSpeed;
-        }
-        if (norm is "Z" or "Z1" or "Z2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Z2ManualSpeed : PalletizerRobotProfile.MotionParams.Z1ManualSpeed;
-        }
-        if (norm is "R" or "R1" or "R2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.R2ManualSpeed : PalletizerRobotProfile.MotionParams.R1ManualSpeed;
-        }
-        return null;
-    }
-
-    private static DevicePoint<double>? ResolveAccelerationPoint(string robotId, string axis)
-    {
-        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
-        string norm = axis.Trim().TrimEnd('+', '-', '−').ToUpperInvariant();
-        if (norm is "X" or "X1" or "X2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.X2Acceleration : PalletizerRobotProfile.MotionParams.X1Acceleration;
-        }
-        if (norm is "Y" or "Y1" or "Y2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Y2Acceleration : PalletizerRobotProfile.MotionParams.Y1Acceleration;
-        }
-        if (norm is "Z" or "Z1" or "Z2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Z2Acceleration : PalletizerRobotProfile.MotionParams.Z1Acceleration;
-        }
-        if (norm is "R" or "R1" or "R2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.R2Acceleration : PalletizerRobotProfile.MotionParams.R1Acceleration;
-        }
-        return null;
-    }
-
-    private static DevicePoint<double>? ResolveDecelerationPoint(string robotId, string axis)
-    {
-        bool isRobotB = DeviceWriteChannel.IsRobotB(robotId);
-        string norm = axis.Trim().TrimEnd('+', '-', '−').ToUpperInvariant();
-        if (norm is "X" or "X1" or "X2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.X2Deceleration : PalletizerRobotProfile.MotionParams.X1Deceleration;
-        }
-        if (norm is "Y" or "Y1" or "Y2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Y2Deceleration : PalletizerRobotProfile.MotionParams.Y1Deceleration;
-        }
-        if (norm is "Z" or "Z1" or "Z2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.Z2Deceleration : PalletizerRobotProfile.MotionParams.Z1Deceleration;
-        }
-        if (norm is "R" or "R1" or "R2")
-        {
-            return isRobotB ? PalletizerRobotProfile.MotionParams.R2Deceleration : PalletizerRobotProfile.MotionParams.R1Deceleration;
-        }
-        return null;
     }
 
     private static (bool Success, DevicePoint<bool>? Point, bool Value, string ErrorCode, string ErrorMessage) ResolveJogPoint(

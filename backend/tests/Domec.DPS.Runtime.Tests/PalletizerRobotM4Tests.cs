@@ -57,7 +57,7 @@ public sealed class PalletizerRobotM4Tests
         // 验证写入点位与单调递增
         var heartbeatWrites = channel.WriteLog
             .Where(w => w.Key == PalletizerRobotProfile.Host.Heartbeat.Key)
-            .Select(w => (int)w.Value!)
+            .Select(w => Convert.ToInt32(w.Value!, System.Globalization.CultureInfo.InvariantCulture))
             .ToList();
 
         Assert.True(heartbeatWrites.Count >= 5);

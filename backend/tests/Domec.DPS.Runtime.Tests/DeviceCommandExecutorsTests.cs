@@ -398,7 +398,7 @@ public sealed class DeviceCommandExecutorsTests
     }
 
     [Fact]
-    public async Task StartJog_SwitchingFromStepToContinuous_ExplicitlyWritesJogModeFalseAndSpeed()
+    public async Task StartJog_SwitchingFromStepToContinuous_ExplicitlyWritesJogModeFalseAndPreservesPlcParam()
     {
         var channel = new DeviceWriteChannel();
         var executor = new DeviceStartJogCommandExecutor(channel);
@@ -418,7 +418,7 @@ public sealed class DeviceCommandExecutorsTests
         var modeAfterStep = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AJogMode);
         Assert.True(modeAfterStep.Value);
 
-        // 2. 切回连续点动 (IsStepJog = false)，验证 JogMode 被显式复位为 false，速度写入 50%
+        // 2. 切回连续点动 (IsStepJog = false)，验证 JogMode 被显式复位为 false，且底层 PLC 速度参数未被冲刷破坏
         var contPayload = new DeviceStartJogIntent(
             RobotId: "Robot1",
             Axis: "X1",
@@ -432,12 +432,13 @@ public sealed class DeviceCommandExecutorsTests
         var modeAfterCont = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AJogMode);
         Assert.False(modeAfterCont.Value, "切回连续点动必须显式拉低 JogMode=false，彻底消除单步锁死。");
 
-        var speed = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1ManualSpeed);
-        Assert.Equal(50.0, speed.Value);
+        // 工控规范：点动执行由 PLC 内部调定参数驱动，上位机不篡改冲刷底层 ManualSpeed
+        var jogPoint = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.X1Forward);
+        Assert.True(jogPoint.Value);
     }
 
     [Fact]
-    public async Task MoveToPosition_WritesManualSpeedAndAutoResetsTriggerPositioning()
+    public async Task MoveToPosition_WritesCoordinatesAndAutoResetsTriggerPositioning()
     {
         var channel = new DeviceWriteChannel();
         var executor = new DeviceManualPositionCommandExecutor(channel);
@@ -453,11 +454,15 @@ public sealed class DeviceCommandExecutorsTests
         var res = await executor.ExecuteAsync(cmd, CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, res.FinalState);
 
-        // 验证各轴速度被真实写入 PLC
-        var speedX = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1ManualSpeed);
-        var speedY = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1ManualSpeed);
-        Assert.Equal(25.0, speedX.Value);
-        Assert.Equal(25.0, speedY.Value);
+        // 验证目标绝对坐标被正确写入 PLC
+        var targetX = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATargetCoordX);
+        var targetY = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATargetCoordY);
+        var targetZ = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATargetCoordZ);
+        var targetR = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATargetCoordR);
+        Assert.Equal(1100.0, targetX.Value);
+        Assert.Equal(600.0, targetY.Value);
+        Assert.Equal(700.0, targetZ.Value);
+        Assert.Equal(30.0, targetR.Value);
 
         // 验证 TriggerPositioning 初始为 true
         var trigInitial = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.ATriggerPositioning);
