@@ -100,6 +100,15 @@ public sealed class DeviceCommandExecutorsTests
         var y1R = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.Y1Reverse);
         Assert.False(x1F.Value);
         Assert.False(y1R.Value);
+
+        // 验证向西门子 PLC 写入了 StopHmi 停止上升沿脉冲
+        var stopHmiInitial = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AStopHmi);
+        Assert.True(stopHmiInitial.Value);
+
+        // 延时 250ms 验证单稳态脉冲自动拉低复位
+        await Task.Delay(250);
+        var stopHmiReset = await channel.ReadPointAsync("Robot1", PalletizerRobotProfile.ManualControl.AStopHmi);
+        Assert.False(stopHmiReset.Value);
     }
 
     [Fact]

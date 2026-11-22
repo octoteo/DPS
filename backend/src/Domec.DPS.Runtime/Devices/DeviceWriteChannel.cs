@@ -27,6 +27,7 @@ internal sealed partial class DeviceWriteChannel(
     private readonly ConcurrentDictionary<string, long> _lastReadErrorLogTicks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _breakVacuumResetCts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _positioningResetCts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _stopHmiResetCts = new(StringComparer.OrdinalIgnoreCase);
 
     public async ValueTask<DeviceWriteResult> WritePointAsync<T>(
         string deviceId,
@@ -170,6 +171,72 @@ internal sealed partial class DeviceWriteChannel(
         }
 
         return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// 执行上位机受控平稳停止：拉低全部点动位并向西门子 PLC 注入 StopHmi 停止上升沿脉冲，保持伺服动力通电使能。
+    /// </summary>
+    public async ValueTask<DeviceWriteResult> StopMotionAsync(
+        string robotId,
+        Guid commandId,
+        CancellationToken cancellationToken = default)
+    {
+        var targetDevice = NormalizeRobotKey(robotId);
+        var isRobotB = IsRobotB(robotId);
+
+        // 1. 复位 8 个 JOG 点动位
+        var jogRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
+        if (jogRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return jogRes;
+        }
+
+        // 2. 向西门子 PLC 注入 StopHmi 停止上升沿脉冲（触发西门子 PLC 内部 MC_Stop 减速停止）
+        var stopPoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BStopHmi
+            : PalletizerRobotProfile.ManualControl.AStopHmi;
+
+        var stopRes = await WritePointAsync(targetDevice, stopPoint, true, commandId, cancellationToken).ConfigureAwait(false);
+        if (stopRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return stopRes;
+        }
+
+        // 3. 200ms 单稳态自动拉低复位，确保西门子 PLC R_TRIG 可再次捕捉下一次停止
+        if (_stopHmiResetCts.TryRemove(targetDevice, out var oldCts))
+        {
+            try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
+            oldCts.Dispose();
+        }
+
+        var cts = new CancellationTokenSource();
+        _stopHmiResetCts[targetDevice] = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(200, cts.Token).ConfigureAwait(false);
+                await WritePointAsync(targetDevice, stopPoint, false, Guid.NewGuid(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (logger is not null)
+                {
+                    LogTriggerResetFailed(logger, ex, stopPoint.Key.Key);
+                }
+            }
+            finally
+            {
+                if (_stopHmiResetCts.TryGetValue(targetDevice, out var cur) && ReferenceEquals(cur, cts))
+                {
+                    _stopHmiResetCts.TryRemove(targetDevice, out _);
+                }
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+
+        return stopRes;
     }
 
     // 修复项 3: 急停读取真实硬件遥测点位（IOAInput / IOBInput）

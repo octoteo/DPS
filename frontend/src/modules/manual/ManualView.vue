@@ -607,9 +607,8 @@ function handleHome(payload: { safeHeightZ: number }): void {
     })
 }
 
-// 全局急停
-function handleGlobalEmergencyStop(): void {
-  emergencyStopActive.value = true
+// 受控停机（立即平稳刹停正在执行的点动或多轴定位）
+function handleStopMotion(): void {
   void services.commands
     .submit('Device.StopJog', {
       commandId: crypto.randomUUID(),
@@ -617,18 +616,15 @@ function handleGlobalEmergencyStop(): void {
       payload: {
         robotId: currentRobotId.value,
       },
+      reason: effectiveReason.value,
     })
     .then(() => {
-      showFeedback('全轴动力已安全切断，点动已紧急制动停机！', 'danger')
+      showFeedback('已下发受控停止：点动已复位，定位已平稳刹停。', 'warning')
       void pollTelemetry()
     })
-}
-
-// 急停复位与报警复位
-function handleResetAlarms(): void {
-  emergencyStopActive.value = false
-  showFeedback('急停回路复位请求已提交。', 'success')
-  void pollTelemetry()
+    .catch((err: unknown) => {
+      showFeedback(`停止指令下发失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    })
 }
 
 // 伺服使能切换 (直连 Device.SetAxisEnable)
@@ -923,22 +919,11 @@ onBeforeUnmount(() => {
         <IndustrialButton
           type="button"
           variant="danger"
-          class="touch-btn estop-head-btn"
-          title="按下切断全轴动力"
-          @click="handleGlobalEmergencyStop"
+          class="touch-btn stop-head-btn"
+          title="平稳刹停正在执行的点动或绝对定位"
+          @click="handleStopMotion"
         >
-          全机急停
-        </IndustrialButton>
-
-        <IndustrialButton
-          v-if="emergencyStopActive"
-          type="button"
-          variant="primary"
-          class="touch-btn reset-head-btn"
-          title="复位急停回路状态"
-          @click="handleResetAlarms"
-        >
-          复位急停
+          停止运行
         </IndustrialButton>
       </div>
     </header>
@@ -1084,7 +1069,7 @@ onBeforeUnmount(() => {
             @manual-position="handleManualPosition"
             @home="handleHome"
             @park="handlePark"
-            @emergency-stop="handleGlobalEmergencyStop"
+            @stop-motion="handleStopMotion"
             @request-calibrate="handleRequestCalibrate"
           />
         </section>
@@ -1305,13 +1290,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 
-.estop-head-btn {
+.stop-head-btn {
   min-width: 90px;
-  font-weight: 800;
-}
-
-.reset-head-btn {
-  min-width: 90px;
+  font-weight: 700;
 }
 
 /* 反馈提示条 */

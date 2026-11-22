@@ -25,6 +25,15 @@ public interface IDeviceWriteChannel
         Guid commandId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 执行上位机受控平稳停止：拉低全部点动位并向西门子 PLC 注入 StopHmi 停止上升沿脉冲，保持伺服动力通电使能。
+    /// </summary>
+    ValueTask<DeviceWriteResult> StopMotionAsync(
+        string robotId,
+        Guid commandId,
+        CancellationToken cancellationToken = default) =>
+        ResetAllJogBitsAsync(robotId, commandId, cancellationToken);
+
     ValueTask<bool> IsEmergencyStopActiveAsync(
         string robotId,
         CancellationToken cancellationToken = default);

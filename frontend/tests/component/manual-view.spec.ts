@@ -392,16 +392,16 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
     expect(wrapper.find('.clear-modal-box').exists()).toBe(false)
   })
 
-  it('disables motion controls when global E-Stop is triggered', async () => {
+  it('triggers StopJog when stop button is clicked', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    // 点击全机急停
-    const estopBtn = wrapper.find('.estop-head-btn')
-    await estopBtn.trigger('click')
+    // 点击停止运行
+    const stopBtn = wrapper.find('.stop-head-btn')
+    await stopBtn.trigger('click')
     await flushPromises()
 
-    // 验证 StopJog 被立即调用切断动力
+    // 验证 Device.StopJog 被立即调用平稳刹停
     expect(mockSubmit).toHaveBeenCalledWith(
       'Device.StopJog',
       expect.objectContaining({
@@ -410,12 +410,6 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
         }),
       }),
     )
-
-    // 验证点动按钮被禁用
-    const jogBtns = wrapper.findAll('.jog-btn')
-    for (const btn of jogBtns) {
-      expect(btn.attributes('disabled')).toBeDefined()
-    }
   })
 
   it('submits StartJog with session maintenance reason', async () => {

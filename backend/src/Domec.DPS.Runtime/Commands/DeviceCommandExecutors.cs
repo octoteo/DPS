@@ -197,13 +197,14 @@ internal sealed class DeviceStopJogCommandExecutor(
             return CommandExecutionResult.Failed("InvalidRobotId", $"未知机械手/工区标识 '{robotId}'。");
         }
 
-        // F-01: 客户端主动停止点动，立即取消服务端看门狗超时任务
+        // F-01: 客户端主动停止点动与定位，立即取消服务端看门狗超时任务
         JogWatchdogCoordinator.Cancel(robotId);
 
-        var result = await channel.ResetAllJogBitsAsync(robotId, command.Id, cancellationToken).ConfigureAwait(false);
+        // 调用受控停止原语：拉低点动位并注入西门子 PLC StopHmi 脉冲，平稳刹停定位与点动，保持伺服动力使能开启
+        var result = await channel.StopMotionAsync(robotId, command.Id, cancellationToken).ConfigureAwait(false);
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
-            return CommandExecutionResult.Failed(result.TransportStatus.ToString(), result.ProtocolStatus ?? "复位点动状态失败。");
+            return CommandExecutionResult.Failed(result.TransportStatus.ToString(), result.ProtocolStatus ?? "执行受控停止失败。");
         }
 
         return CommandExecutionResult.Completed();

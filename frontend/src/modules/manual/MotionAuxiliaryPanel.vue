@@ -33,7 +33,7 @@ const emit = defineEmits<{
   ]
   home: [payload: { safeHeightZ: number }]
   park: [payload: { safeHeightZ: number }]
-  'emergency-stop': []
+  'stop-motion': []
   'request-calibrate': []
 }>()
 
@@ -280,10 +280,10 @@ function handleRequestCalibrate(): void {
           type="button"
           variant="danger"
           class="touch-btn action-card-btn action-card-btn--estop"
-          @click="emit('emergency-stop')"
+          @click="emit('stop-motion')"
         >
-          <span class="btn-main-txt">全轴紧急刹车停止</span>
-          <span class="btn-sub-txt">立即下发 StopJog 切断点动</span>
+          <span class="btn-main-txt">全轴受控刹停</span>
+          <span class="btn-sub-txt">立即减速刹停当前运动 (MC_Stop)</span>
         </IndustrialButton>
       </div>
     </div>
