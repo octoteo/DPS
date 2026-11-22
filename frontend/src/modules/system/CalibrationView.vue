@@ -22,7 +22,7 @@ const saveGate = useCommandGate('Calibration.Save', {
 const currentRobotPositions = ref<{ X: number; Y: number; Z: number; R: number }>({
   X: 1500.0,
   Y: 800.0,
-  Z: 850.0,
+  Z: 0.0,
   R: 0.0,
 })
 

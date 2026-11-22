@@ -539,11 +539,13 @@ function handleManualPosition(payload: {
 }
 
 // 一键回待料位 (Park，Z 优先抬升至安全标高)
-function handlePark(payload: { safeHeightZ: number }): void {
+function handlePark(payload?: { safeHeightZ?: number }): void {
   if (!parkGate.value.allowed) {
     showFeedback(parkGate.value.disabledReason ?? '当前无权执行回待料位。', 'danger')
     return
   }
+
+  const targetSafeZ = payload?.safeHeightZ ?? effectiveSafeHeightZ.value
 
   services.commands
     .submit(
@@ -553,7 +555,7 @@ function handlePark(payload: { safeHeightZ: number }): void {
         clientTimestamp: new Date().toISOString(),
         payload: {
           robotId: currentRobotId.value,
-          safeHeightZ: payload.safeHeightZ,
+          safeHeightZ: targetSafeZ,
         },
         reason: effectiveReason.value,
       },
@@ -564,7 +566,7 @@ function handlePark(payload: { safeHeightZ: number }): void {
     )
     .then(() => {
       showFeedback(
-        `一键安全回待料位指令已下发：Z 轴优先抬升至 ${payload.safeHeightZ.toString()} mm 避让`,
+        `一键安全回待料位指令已下发：Z 轴优先抬升至 ≤${targetSafeZ.toString()} mm 避让`,
         'success',
       )
       void pollTelemetry()
@@ -575,11 +577,13 @@ function handlePark(payload: { safeHeightZ: number }): void {
 }
 
 // 一键回原点 (Home)
-function handleHome(payload: { safeHeightZ: number }): void {
+function handleHome(payload?: { safeHeightZ?: number }): void {
   if (!homeGate.value.allowed) {
     showFeedback(homeGate.value.disabledReason ?? '当前无权执行回原点。', 'danger')
     return
   }
+
+  const targetSafeZ = payload?.safeHeightZ ?? effectiveSafeHeightZ.value
 
   services.commands
     .submit(
@@ -589,7 +593,7 @@ function handleHome(payload: { safeHeightZ: number }): void {
         clientTimestamp: new Date().toISOString(),
         payload: {
           robotId: currentRobotId.value,
-          safeHeightZ: payload.safeHeightZ,
+          safeHeightZ: targetSafeZ,
         },
         reason: effectiveReason.value,
       },
@@ -599,7 +603,7 @@ function handleHome(payload: { safeHeightZ: number }): void {
       },
     )
     .then(() => {
-      showFeedback('一键回原点指令已下发：机械手正在安全抬升并归零', 'success')
+      showFeedback(`一键回原点指令已下发：机械手正在安全抬升（≤${targetSafeZ.toString()} mm）并归零`, 'success')
       void pollTelemetry()
     })
     .catch((err: unknown) => {
@@ -895,8 +899,9 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <!-- A/B 双工区切换胶囊与全局紧急制动 (严格 46px 触控标尺) -->
+      <!-- A/B 双工区切换、安全快捷动作与受控停止 (严格 46px 触控标尺) -->
       <div class="page-head-controls">
+        <!-- 1. A/B 双工区切换胶囊 (先确认控制目标) -->
         <div class="zone-switcher-box" role="radiogroup" aria-label="工区选择">
           <button
             type="button"
@@ -916,11 +921,37 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
+        <!-- 2. 安全快捷动作：回待料位与回机械零点 -->
+        <IndustrialButton
+          type="button"
+          variant="default"
+          class="touch-btn head-action-btn"
+          :disabled="!canJog"
+          :disabled-reason="jogDisabledReason"
+          title="垂直升降轴优先提升至安全标高（≤0 mm），水平平移回归工区待料位"
+          @click="handlePark()"
+        >
+          安全回待料位
+        </IndustrialButton>
+
+        <IndustrialButton
+          type="button"
+          variant="default"
+          class="touch-btn head-action-btn"
+          :disabled="!canJog"
+          :disabled-reason="jogDisabledReason"
+          title="垂直升降轴优先提升归零，四轴复位回归机械零点 (0, 0, 0, 0)"
+          @click="handleHome()"
+        >
+          回机械零点
+        </IndustrialButton>
+
+        <!-- 3. 最右侧外沿红色受控停止按钮 (盲按防误触) -->
         <IndustrialButton
           type="button"
           variant="danger"
           class="touch-btn stop-head-btn"
-          title="平稳刹停正在执行的点动或绝对定位"
+          title="平稳刹停正在执行的点动或绝对定位 (MC_Stop)"
           @click="handleStopMotion"
         >
           停止运行
@@ -1057,7 +1088,7 @@ onBeforeUnmount(() => {
           />
         </section>
 
-        <!-- 中下部：MDI 多轴绝对定位与快捷安全动作总成 -->
+        <!-- 中下部：MDI 多轴绝对定位总成 -->
         <section class="manual-section">
           <MotionAuxiliaryPanel
             :zone="currentZone"
@@ -1067,9 +1098,6 @@ onBeforeUnmount(() => {
             :busy="busy"
             :safe-height-z="effectiveSafeHeightZ"
             @manual-position="handleManualPosition"
-            @home="handleHome"
-            @park="handlePark"
-            @stop-motion="handleStopMotion"
             @request-calibrate="handleRequestCalibrate"
           />
         </section>
@@ -1288,6 +1316,12 @@ onBeforeUnmount(() => {
   min-height: var(--dps-touch, 46px);
   height: var(--dps-touch, 46px);
   box-sizing: border-box;
+}
+
+.head-action-btn {
+  min-width: 100px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .stop-head-btn {

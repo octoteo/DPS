@@ -31,9 +31,6 @@ const emit = defineEmits<{
       speedPercent: number
     },
   ]
-  home: [payload: { safeHeightZ: number }]
-  park: [payload: { safeHeightZ: number }]
-  'stop-motion': []
   'request-calibrate': []
 }>()
 
@@ -78,16 +75,6 @@ function handleExecutePosition(): void {
     targetR: targetR.value,
     speedPercent: speedPercent.value,
   })
-}
-
-function handlePark(): void {
-  if (props.disabled || props.busy) return
-  emit('park', { safeHeightZ: props.safeHeightZ })
-}
-
-function handleHome(): void {
-  if (props.disabled || props.busy) return
-  emit('home', { safeHeightZ: props.safeHeightZ })
 }
 
 function handleRequestCalibrate(): void {
@@ -238,52 +225,6 @@ function handleRequestCalibrate(): void {
           @click="handleExecutePosition"
         >
           执行多轴平滑定位
-        </IndustrialButton>
-      </div>
-    </div>
-
-    <!-- 快捷动作卡片 -->
-    <div class="card quick-actions-card">
-      <div class="card-head">
-        <div class="card-head-title">
-          <span class="head-badge head-badge--safety">安全轨迹</span>
-          <h3>快捷预设与安全停车</h3>
-        </div>
-      </div>
-
-      <div class="quick-actions-grid">
-        <IndustrialButton
-          type="button"
-          variant="default"
-          class="touch-btn action-card-btn"
-          :disabled="disabled"
-          :disabled-reason="disabledReason"
-          @click="handlePark"
-        >
-          <span class="btn-main-txt">一键安全回待料位</span>
-          <span class="btn-sub-txt">Z 轴优先抬升至安全标高（≥850 mm）</span>
-        </IndustrialButton>
-
-        <IndustrialButton
-          type="button"
-          variant="default"
-          class="touch-btn action-card-btn"
-          :disabled="disabled"
-          :disabled-reason="disabledReason"
-          @click="handleHome"
-        >
-          <span class="btn-main-txt">一键回机械零点</span>
-          <span class="btn-sub-txt">各轴复位回机械零点 (0, 0, 0, 0)</span>
-        </IndustrialButton>
-
-        <IndustrialButton
-          type="button"
-          variant="danger"
-          class="touch-btn action-card-btn action-card-btn--estop"
-          @click="emit('stop-motion')"
-        >
-          <span class="btn-main-txt">全轴受控刹停</span>
-          <span class="btn-sub-txt">立即减速刹停当前运动 (MC_Stop)</span>
         </IndustrialButton>
       </div>
     </div>
@@ -565,44 +506,6 @@ function handleRequestCalibrate(): void {
 
 .execute-pos-btn {
   min-width: 160px;
-}
-
-/* 快捷动作网格 */
-.quick-actions-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.action-card-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 10px 14px;
-  text-align: center;
-}
-
-.btn-main-txt {
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.btn-sub-txt {
-  font-size: 11px;
-  color: var(--dps-muted);
-  font-weight: normal;
-}
-
-.action-card-btn--estop {
-  border-color: var(--dps-danger);
-}
-
-.action-card-btn--estop .btn-sub-txt {
-  color: color-mix(in srgb, #fff 80%, transparent);
 }
 
 .mono {

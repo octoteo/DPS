@@ -229,14 +229,14 @@ public sealed class DeviceCommandExecutorsTests
 
         // 5. Home 故障传递
         var homeExecutor = new DeviceHomeCommandExecutor(channel);
-        var homeCmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 850m)));
+        var homeCmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("Robot1", 0m)));
         var homeRes = await homeExecutor.ExecuteAsync(homeCmd, CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Failed, homeRes.FinalState);
         Assert.Equal("ConnectionLost", homeRes.FailureCode);
 
         // 6. Park 故障传递
         var parkExecutor = new DeviceParkCommandExecutor(channel);
-        var parkCmd = CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(new DeviceParkIntent("Robot1", 850m)));
+        var parkCmd = CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(new DeviceParkIntent("Robot1", 0m)));
         var parkRes = await parkExecutor.ExecuteAsync(parkCmd, CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Failed, parkRes.FinalState);
         Assert.Equal("ConnectionLost", parkRes.FailureCode);

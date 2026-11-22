@@ -71,11 +71,11 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
         robotId: 'ROBOT-01',
         actualX: 1250.5,
         actualY: 450.0,
-        actualZ: 850.0,
+        actualZ: 0.0,
         actualR: 90.0,
         targetX: 1250.5,
         targetY: 450.0,
-        targetZ: 850.0,
+        targetZ: 0.0,
         targetR: 90.0,
         emergencyStop: false,
         safetyDoorInterlock: true,
@@ -311,14 +311,14 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.objectContaining({
         payload: expect.objectContaining({
           robotId: 'ROBOT-01',
-          targetZ: 850,
+          targetZ: 0,
         }),
       }),
       expect.anything(),
     )
 
-    // 一键回待料位
-    const parkBtn = wrapper.findAll('.action-card-btn').find((btn) => btn.text().includes('一键安全回待料位'))
+    // 顶栏快捷动作：安全回待料位
+    const parkBtn = wrapper.findAll('.head-action-btn').find((btn) => btn.text().includes('安全回待料位'))
     expect(parkBtn).toBeDefined()
     await parkBtn!.trigger('click')
     await flushPromises()
@@ -333,8 +333,8 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
       expect.anything(),
     )
 
-    // 一键回原点
-    const homeBtn = wrapper.findAll('.action-card-btn').find((btn) => btn.text().includes('一键回机械零点'))
+    // 顶栏快捷动作：回机械零点
+    const homeBtn = wrapper.findAll('.head-action-btn').find((btn) => btn.text().includes('回机械零点'))
     expect(homeBtn).toBeDefined()
     await homeBtn!.trigger('click')
     await flushPromises()
@@ -590,7 +590,7 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
           targetStationId: 'A101',
           taughtX: 1250.5,
           taughtY: 450,
-          taughtZ: 850,
+          taughtZ: 0,
           taughtR: 90,
           reason: '现场示教微调',
         }),
