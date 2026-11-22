@@ -1236,10 +1236,10 @@ onBeforeUnmount(() => {
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   padding-bottom: 4px;
 }
 
@@ -1248,6 +1248,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  flex: 1;
 }
 
 .title-with-tag {
@@ -1274,8 +1275,8 @@ onBeforeUnmount(() => {
 .page-head-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .zone-switcher-box {
@@ -1290,7 +1291,7 @@ onBeforeUnmount(() => {
 .zone-btn {
   min-height: var(--dps-touch, 46px);
   height: var(--dps-touch, 46px);
-  padding: 0 16px;
+  padding: 0 12px;
   font-size: 13px;
   font-weight: 750;
   border: none;
@@ -1319,13 +1320,14 @@ onBeforeUnmount(() => {
 }
 
 .head-action-btn {
-  min-width: 100px;
+  min-width: 90px;
+  padding: 0 12px;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .stop-head-btn {
-  min-width: 90px;
+  min-width: 88px;
   font-weight: 700;
 }
 
