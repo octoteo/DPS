@@ -43,7 +43,22 @@ const targetY = ref<number>(props.zone === 'A' ? 800 : -800)
 const targetZ = ref<number>(props.safeHeightZ)
 const targetR = ref<number>(0)
 const speedPercent = ref<number>(20)
-const speedOptions = [10, 20, 30, 50]
+const speedTicks = [10, 20, 30, 50, 100]
+
+// 四轴物理额定速度基准 (X: 500mm/s, Y: 400mm/s, Z: 300mm/s, R: 90°/s)
+const AXIS_RATED_MDI: Record<'X' | 'Y' | 'Z' | 'R', { max: number; unit: string }> = {
+  X: { max: 500, unit: 'mm/s' },
+  Y: { max: 400, unit: 'mm/s' },
+  Z: { max: 300, unit: 'mm/s' },
+  R: { max: 90, unit: '°/s' },
+}
+
+function getEstimatedMdiSpeed(axis: 'X' | 'Y' | 'Z' | 'R'): string {
+  const cfg = AXIS_RATED_MDI[axis]
+  const pct = Math.max(1, Math.min(100, speedPercent.value || 20))
+  const spd = Math.round((cfg.max * pct) / 100 * 10) / 10
+  return `${spd} ${cfg.unit}`
+}
 
 // 一键读取当前机械手遥测坐标为目标
 function copyCurrentCoordinates(): void {
@@ -169,21 +184,47 @@ function handleRequestCalibrate(): void {
         </div>
       </div>
 
+      <!-- 四轴插补预期速度动态指示看板 -->
+      <div class="mdi-speed-dashboard">
+        <span class="dashboard-title">四轴插补预期定位速度:</span>
+        <div class="dashboard-items">
+          <span class="speed-chip"><strong class="axis-lbl">X:</strong> {{ getEstimatedMdiSpeed('X') }}</span>
+          <span class="speed-chip"><strong class="axis-lbl">Y:</strong> {{ getEstimatedMdiSpeed('Y') }}</span>
+          <span class="speed-chip"><strong class="axis-lbl">Z:</strong> {{ getEstimatedMdiSpeed('Z') }}</span>
+          <span class="speed-chip"><strong class="axis-lbl">R:</strong> {{ getEstimatedMdiSpeed('R') }}</span>
+        </div>
+      </div>
+
       <div class="mdi-footer-row">
-        <div class="speed-selector">
-          <span class="speed-label">定位速度：</span>
-          <div class="speed-pill-group">
-            <button
-              v-for="spd in speedOptions"
-              :key="spd"
-              type="button"
-              class="speed-pill-btn mono"
-              :class="{ 'speed-pill-btn--active': speedPercent === spd }"
+        <div class="speed-slider-group">
+          <div class="slider-header">
+            <span class="speed-label">定位速度:</span>
+            <span class="slider-val-badge mono">{{ speedPercent }}%</span>
+          </div>
+          <div class="slider-container">
+            <input
+              type="range"
+              class="speed-slider"
+              min="1"
+              max="100"
+              step="1"
+              v-model.number="speedPercent"
               :disabled="disabled"
-              @click="speedPercent = spd"
-            >
-              {{ spd }}%
-            </button>
+              title="拖动平滑调节四轴 MDI 绝对定位速度百分比 (1% ~ 100%)"
+            />
+            <div class="slider-ticks">
+              <button
+                v-for="tick in speedTicks"
+                :key="tick"
+                type="button"
+                class="tick-btn mono"
+                :class="{ 'tick-btn--active': speedPercent === tick }"
+                :disabled="disabled"
+                @click="speedPercent = tick"
+              >
+                {{ tick }}%
+              </button>
+            </div>
           </div>
         </div>
 
@@ -374,6 +415,41 @@ function handleRequestCalibrate(): void {
   opacity: 0.6;
 }
 
+/* MDI 四轴插补预期速度动态指示看板 */
+.mdi-speed-dashboard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  border: 1px dashed var(--dps-border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.dashboard-title {
+  color: var(--dps-muted);
+  font-weight: 500;
+}
+
+.dashboard-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.speed-chip {
+  font-family: var(--dps-font-mono);
+  color: var(--dps-primary);
+  font-weight: 600;
+}
+
+.axis-lbl {
+  color: var(--dps-text-secondary, #666);
+  margin-right: 2px;
+}
+
 .mdi-footer-row {
   display: flex;
   align-items: center;
@@ -383,10 +459,21 @@ function handleRequestCalibrate(): void {
   margin-top: 4px;
 }
 
-.speed-selector {
+/* 工业无级速度滑块总成 */
+.speed-slider-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--dps-border);
+}
+
+.slider-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .speed-label {
@@ -395,25 +482,77 @@ function handleRequestCalibrate(): void {
   color: var(--dps-muted);
 }
 
-.speed-pill-group {
+.slider-val-badge {
   display: inline-flex;
-  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 22px;
+  padding: 0 4px;
+  background: var(--dps-primary-light, #e6f4ff);
+  color: var(--dps-primary, #0958d9);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--dps-primary);
 }
 
-.speed-pill-btn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+.slider-container {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.speed-slider {
+  width: 110px;
+  height: 6px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--dps-border);
+  border-radius: 3px;
+  outline: none;
+  cursor: pointer;
+  accent-color: var(--dps-primary);
+}
+
+.speed-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dps-primary);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+.speed-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+.slider-ticks {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tick-btn {
+  height: 22px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-family: var(--dps-font-mono);
   font-weight: 600;
   border: 1px solid var(--dps-border);
-  background: var(--dps-surface-2);
-  color: var(--dps-text);
-  border-radius: 3px;
+  background: var(--dps-surface);
+  color: var(--dps-text-secondary, #666);
+  border-radius: 2px;
   cursor: pointer;
   transition: all 120ms ease;
 }
 
-.speed-pill-btn--active {
+.tick-btn--active {
   background: var(--dps-primary);
   border-color: var(--dps-primary);
   color: #fff;

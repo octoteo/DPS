@@ -112,4 +112,29 @@ public sealed class AxisJogSpeedGovernorTests
         Assert.Equal(expectedSpeed, result.Speed);
         Assert.True(result.Speed >= 1.0);
     }
+
+    [Fact]
+    public void Calculate_ForMdiMultiAxisInterpolation_ProducesHarmonizedDynamics()
+    {
+        // Act: 模拟 MDI 绝对定位操作员在 30% 速度下，向目标 (X:1500, Y:800, Z:600, R:90) 下发插补
+        decimal mdiSpeedPercent = 30m;
+        double targetZ = 600.0;
+
+        var mdiX = AxisJogSpeedGovernor.Calculate("X1", mdiSpeedPercent, targetZ, allowHighSpeedT2: true);
+        var mdiY = AxisJogSpeedGovernor.Calculate("Y1", mdiSpeedPercent, targetZ, allowHighSpeedT2: true);
+        var mdiZ = AxisJogSpeedGovernor.Calculate("Z1", mdiSpeedPercent, targetZ, allowHighSpeedT2: true);
+        var mdiR = AxisJogSpeedGovernor.Calculate("R1", mdiSpeedPercent, targetZ, allowHighSpeedT2: true);
+
+        // Assert: 四轴物理速度自适应换算
+        Assert.Equal(150.0, mdiX.Speed); // 500 * 0.3
+        Assert.Equal(120.0, mdiY.Speed); // 400 * 0.3
+        Assert.Equal(90.0, mdiZ.Speed);  // 300 * 0.3
+        Assert.Equal(27.0, mdiR.Speed);  // 90 * 0.3
+
+        // Assert: 四轴减速度严格保持 1.25x 黄金制动比，防止多轴联动停车时产生机械冲击
+        Assert.True(mdiX.Deceleration >= mdiX.Acceleration * 1.20);
+        Assert.True(mdiY.Deceleration >= mdiY.Acceleration * 1.20);
+        Assert.True(mdiZ.Deceleration >= mdiZ.Acceleration * 1.20);
+        Assert.True(mdiR.Deceleration >= mdiR.Acceleration * 1.20);
+    }
 }

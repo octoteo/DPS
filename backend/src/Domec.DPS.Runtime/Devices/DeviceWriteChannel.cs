@@ -474,22 +474,38 @@ internal sealed partial class DeviceWriteChannel(
         var targetDevice = NormalizeRobotKey(robotId);
         var isRobotB = IsRobotB(robotId);
 
-        // P1-3: 物理打通速度参数，将界面设定速度写入 PLC Param.*.ManualSpeed (避免脱缰全速)
-        double speedVal = speed > 0m ? (double)speed : 20.0;
+        // 动力学自适应换算：分别计算 X, Y, Z, R 四轴匹配的物理工程速度、加速度与黄金减速度
+        decimal spd = speed > 0m ? speed : 20m;
         var triggerPoint = isRobotB
             ? PalletizerRobotProfile.ManualControl.BTriggerPositioning
             : PalletizerRobotProfile.ManualControl.ATriggerPositioning;
 
+        var calcX = AxisJogSpeedGovernor.Calculate(isRobotB ? "X2" : "X1", spd, (double)z, allowHighSpeedT2: true);
+        var calcY = AxisJogSpeedGovernor.Calculate(isRobotB ? "Y2" : "Y1", spd, (double)z, allowHighSpeedT2: true);
+        var calcZ = AxisJogSpeedGovernor.Calculate(isRobotB ? "Z2" : "Z1", spd, (double)z, allowHighSpeedT2: true);
+        var calcR = AxisJogSpeedGovernor.Calculate(isRobotB ? "R2" : "R1", spd, (double)z, allowHighSpeedT2: true);
+
         if (!isRobotB)
         {
-            var rSpeedX = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X1ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedX = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X1ManualSpeed, calcX.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedX.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedX;
-            var rSpeedY = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y1ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedY = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y1ManualSpeed, calcY.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedY.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedY;
-            var rSpeedZ = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z1ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedZ = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z1ManualSpeed, calcZ.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedZ.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedZ;
-            var rSpeedR = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R1ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedR = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R1ManualSpeed, calcR.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedR.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedR;
+
+            // 同步下发加速度与减速度
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X1Acceleration, calcX.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y1Acceleration, calcY.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z1Acceleration, calcZ.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R1Acceleration, calcR.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X1Deceleration, calcX.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y1Deceleration, calcY.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z1Deceleration, calcZ.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R1Deceleration, calcR.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
 
             var rx = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.ATargetCoordX, (double)x, commandId, cancellationToken).ConfigureAwait(false);
             if (rx.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rx;
@@ -504,14 +520,25 @@ internal sealed partial class DeviceWriteChannel(
         }
         else
         {
-            var rSpeedX = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X2ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedX = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X2ManualSpeed, calcX.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedX.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedX;
-            var rSpeedY = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y2ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedY = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y2ManualSpeed, calcY.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedY.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedY;
-            var rSpeedZ = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z2ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedZ = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z2ManualSpeed, calcZ.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedZ.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedZ;
-            var rSpeedR = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R2ManualSpeed, speedVal, commandId, cancellationToken).ConfigureAwait(false);
+            var rSpeedR = await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R2ManualSpeed, calcR.Speed, commandId, cancellationToken).ConfigureAwait(false);
             if (rSpeedR.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rSpeedR;
+
+            // 同步下发加速度与减速度
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X2Acceleration, calcX.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y2Acceleration, calcY.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z2Acceleration, calcZ.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R2Acceleration, calcR.Acceleration, commandId, cancellationToken).ConfigureAwait(false);
+
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.X2Deceleration, calcX.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Y2Deceleration, calcY.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.Z2Deceleration, calcZ.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
+            await WritePointAsync(targetDevice, PalletizerRobotProfile.MotionParams.R2Deceleration, calcR.Deceleration, commandId, cancellationToken).ConfigureAwait(false);
 
             var rx = await WritePointAsync(targetDevice, PalletizerRobotProfile.ManualControl.BTargetCoordX, (double)x, commandId, cancellationToken).ConfigureAwait(false);
             if (rx.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return rx;
