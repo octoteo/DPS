@@ -1635,10 +1635,10 @@ internal sealed class BusinessDatabaseMigrator(
             -- Migration 0032: Add Z-axis kinematic safety configuration parameters
             INSERT OR IGNORE INTO system_configs (code, name, value, group_code, is_system, order_no, remark, version, updated_by, updated_at)
             VALUES
-                ('kinematics.z.lowInterferenceThreshold', '低位工件防撞干涉门限', '500', 'kinematics', 1, 310, '低于此高度触发低位防撞互锁，水平轴禁止高速', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-                ('kinematics.z.safeElevation', '安全跨越与避让标高', '850', 'kinematics', 1, 320, '水平全速平移标高与叉车离线避让安全高度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('kinematics.z.lowInterferenceThreshold', '低位工件防撞门限', '1000', 'kinematics', 1, 310, '垂直升降轴低位防撞干涉门限 (mm)，下降深度超过此值触发低位互锁限制水平高速', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                ('kinematics.z.safeElevation', '安全跨越与避让标高', '0', 'kinematics', 1, 320, '垂直升降轴顶端最高安全标高 (0 mm)，回原点与平移避让安全高度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 ('kinematics.z.hysteresisBuffer', '防抖滞环缓冲距离', '20', 'kinematics', 1, 330, '临界防振荡滞环（解除干涉需达到门限 + 滞环）', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-                ('kinematics.z.standbyElevation', '默认待料停泊标高', '850', 'kinematics', 1, 340, '一键回待料位与回原点的安全抬升基准标高', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+                ('kinematics.z.standbyElevation', '默认待料停泊标高', '0', 'kinematics', 1, 340, '垂直升降轴默认待料停泊标高 (0 mm)，一键回待料位顶端安全高度', 1, 'system:bootstrap', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
             """),
         new(
             "0033",
@@ -2252,6 +2252,13 @@ internal sealed class BusinessDatabaseMigrator(
             // 兼容工控现场历史版本 0030 在点位正交化微调前已入库的已知校验和
             if (string.Equals(Version, "0030", StringComparison.Ordinal) &&
                 string.Equals(recordedChecksum, "37195FE3A844E808C25D8BB793B737E73B03802C13E70B466F82409399B1675F", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 兼容工控现场历史版本 0032 在 Z 轴安全标高统一治理前已入库的已知校验和
+            if (string.Equals(Version, "0032", StringComparison.Ordinal) &&
+                string.Equals(recordedChecksum, "51C79BBE14B15818AC059733F254942E11982BE7294711EB168EBCB75B872091", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
