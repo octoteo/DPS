@@ -67,9 +67,32 @@ const isStepJog = ref(false)
 const stepDistanceMm = ref<number>(1.0)
 const stepOptions = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
 
-// 速度选择：10%, 25%, 50%
+// 速度选择：无级平滑进度条 (1% ~ 100%)，默认 25%
 const speedPercent = ref<number>(25)
-const speedOptions = [10, 25, 50]
+const speedTicks = [10, 25, 50, 100]
+
+// 预估真实物理速度（基于四轴额定基准速度与动力学换算）
+function getEstimatedSpeed(axisKey: 'X' | 'Y' | 'Z' | 'R'): string {
+  const percent = speedPercent.value
+  const ratio = Math.max(1, Math.min(100, percent)) / 100
+  if (axisKey === 'X') {
+    const spd = Math.round(500 * ratio)
+    return `${spd} mm/s (全速 500)`
+  }
+  if (axisKey === 'Y') {
+    const spd = Math.round(400 * ratio)
+    return `${spd} mm/s (全速 400)`
+  }
+  if (axisKey === 'Z') {
+    const spd = Math.round(300 * ratio)
+    return `${spd} mm/s (全速 300)`
+  }
+  if (axisKey === 'R') {
+    const spd = Math.round(90 * ratio)
+    return `${spd} °/s (全速 180)`
+  }
+  return '-'
+}
 
 // 轴定义矩阵（根据工区 A / B 动态适配限位与轴代号，优先采用由 PLC 遥测读取的真实软限位）
 const axisDefinitions = computed<AxisDefinition[]>(() => {
@@ -292,25 +315,41 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="toolbar-right">
-        <span class="toolbar-label">点动速度：</span>
-        <div class="speed-buttons">
-          <button
-            v-for="spd in speedOptions"
-            :key="spd"
-            type="button"
-            class="speed-btn"
-            :class="{ 'speed-btn--active': speedPercent === spd }"
-            @click="speedPercent = spd"
-          >
-            {{ spd }}%
-          </button>
+        <div class="speed-slider-group">
+          <div class="slider-header">
+            <span class="toolbar-label">点动倍率:</span>
+            <span class="slider-val-badge mono">{{ speedPercent }}%</span>
+          </div>
+          <div class="slider-container">
+            <input
+              type="range"
+              class="speed-slider"
+              min="1"
+              max="100"
+              step="1"
+              v-model.number="speedPercent"
+              title="拖动平滑调节四轴点动速度百分比 (1% ~ 100%)"
+            />
+            <div class="slider-ticks">
+              <button
+                v-for="tick in speedTicks"
+                :key="tick"
+                type="button"
+                class="tick-btn"
+                :class="{ 'tick-btn--active': speedPercent === tick }"
+                @click="speedPercent = tick"
+              >
+                {{ tick }}%
+              </button>
+            </div>
+          </div>
         </div>
         <span
           v-if="actualPositions.Z > lowZThreshold"
           class="low-z-speed-note"
-          title="Z 轴下降深度处于低位干涉区（> 1000mm），建议优先提升至安全标高（0mm）"
+          title="Z 轴处于低位干涉区（> 1000mm），水平运动已自动触发低空防撞降速"
         >
-          低位受控
+          低位降速中
         </span>
       </div>
     </div>
@@ -377,6 +416,12 @@ onBeforeUnmount(() => {
             </span>
             <span v-else class="limit-normal-text"> 软限位正常 · 包络安全 </span>
           </div>
+        </div>
+
+        <!-- 动力学实时换算速度指示条 -->
+        <div class="axis-speed-indicator">
+          <span class="speed-indicator-label">动力学预期速度:</span>
+          <span class="speed-indicator-val mono">{{ getEstimatedSpeed(axis.key) }}</span>
         </div>
 
         <!-- Hold-to-Jog 长按防呆控制器双大按键 (46px touch height) -->
@@ -506,15 +551,13 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-.step-buttons,
-.speed-buttons {
+.step-buttons {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.step-val-btn,
-.speed-btn {
+.step-val-btn {
   height: 28px;
   padding: 0 8px;
   font-size: 11px;
@@ -528,11 +571,123 @@ onBeforeUnmount(() => {
   transition: all 120ms ease;
 }
 
-.step-val-btn--active,
-.speed-btn--active {
+.step-val-btn--active {
   background: var(--dps-primary);
   border-color: var(--dps-primary);
   color: #fff;
+}
+
+/* 工业无级速度滑块总成 */
+.speed-slider-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--dps-border);
+}
+
+.slider-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.slider-val-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 22px;
+  padding: 0 4px;
+  background: var(--dps-primary-light, #e6f4ff);
+  color: var(--dps-primary, #0958d9);
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--dps-primary);
+}
+
+.slider-container {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.speed-slider {
+  width: 110px;
+  height: 6px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--dps-border);
+  border-radius: 3px;
+  outline: none;
+  cursor: pointer;
+  accent-color: var(--dps-primary);
+}
+
+.speed-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dps-primary);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+.speed-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+.slider-ticks {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tick-btn {
+  height: 22px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-family: var(--dps-font-mono);
+  font-weight: 600;
+  border: 1px solid var(--dps-border);
+  background: var(--dps-surface);
+  color: var(--dps-text-secondary, #666);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.tick-btn--active {
+  background: var(--dps-primary);
+  border-color: var(--dps-primary);
+  color: #fff;
+}
+
+.axis-speed-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px dashed var(--dps-border);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.speed-indicator-label {
+  color: var(--dps-muted, #8c8c8c);
+}
+
+.speed-indicator-val {
+  color: var(--dps-primary);
+  font-weight: 600;
 }
 
 /* 4 轴卡片自适应网格 */
