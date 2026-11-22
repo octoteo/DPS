@@ -162,21 +162,22 @@ internal sealed partial class DeviceWriteChannel(
                 PalletizerRobotProfile.ManualControl.R1Reverse,
             };
 
-        foreach (var p in jogPoints)
+        // 并发拉低各轴点动位，彻底根除串行等待导致的延时
+        var tasks = jogPoints.Select(p => WritePointAsync(targetDevice, p, false, commandId, cancellationToken).AsTask()).ToArray();
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var failed = results.FirstOrDefault(r => r.TransportStatus != DeviceTransportStatus.ProtocolSucceeded);
+        if (failed != null)
         {
-            var res = await WritePointAsync(targetDevice, p, false, commandId, cancellationToken).ConfigureAwait(false);
-            if (res.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-            {
-                return res;
-            }
+            return failed;
         }
 
         return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, "OK", DateTimeOffset.UtcNow);
     }
 
     /// <summary>
-    /// 执行上位机受控平稳停止：拉低全部点动位并向西门子 PLC 注入 StopHmi 停止上升沿脉冲，保持伺服动力通电使能。
-    /// 同时强力级联熔断当前机械手正在运行的一切上位机复合动作流程（Park/Home 等），杜绝停止后后续轴向指令泄漏。
+    /// 执行上位机受控平稳停止：
+    /// 【最高安全优先级】：第一时刻向西门子 PLC 注入 StopHmi 停止上升沿脉冲（触发西门子 MC_Stop），杜绝任何网络通信排队延迟！
+    /// 同时强力级联熔断上位机复合定位任务（Park/Home），并并发拉低定位触发位与 8 个点动位，保持伺服动力通电闭环。
     /// </summary>
     public async ValueTask<DeviceWriteResult> StopMotionAsync(
         string robotId,
@@ -186,32 +187,14 @@ internal sealed partial class DeviceWriteChannel(
         var targetDevice = NormalizeRobotKey(robotId);
         var isRobotB = IsRobotB(robotId);
 
-        // 0. 级联熔断：优先取消当前机械手正在执行的一切多阶段复合运动任务（Park / Home 等），掐死后台状态机
+        // 0. 本地级联熔断：0 延迟掐死上位机后台运行的一切复合定位任务（Park / Home 等）
         if (_activeMotionCts.TryRemove(targetDevice, out var motionCts))
         {
             try { motionCts.Cancel(); } catch (ObjectDisposedException) { }
             motionCts.Dispose();
         }
 
-        // 1. 立即取消定位脉冲单稳态计时器，并强制拉低定位触发位（TriggerPositioning=false），防止定位脉冲残留
-        if (_positioningResetCts.TryRemove(targetDevice, out var posCts))
-        {
-            try { posCts.Cancel(); } catch (ObjectDisposedException) { }
-            posCts.Dispose();
-        }
-        var triggerPoint = isRobotB
-            ? PalletizerRobotProfile.ManualControl.BTriggerPositioning
-            : PalletizerRobotProfile.ManualControl.ATriggerPositioning;
-        await WritePointAsync(targetDevice, triggerPoint, false, commandId, cancellationToken).ConfigureAwait(false);
-
-        // 2. 复位 8 个 JOG 点动位
-        var jogRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
-        if (jogRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-        {
-            return jogRes;
-        }
-
-        // 3. 向西门子 PLC 注入 StopHmi 停止上升沿脉冲（触发西门子 PLC 内部 MC_Stop 减速停止）
+        // 1. 【核心优先通道】：第一时刻立即向西门子 PLC 写入 StopHmi = true（触发西门子 PLC 固件 MC_Stop 刹停电轴）
         var stopPoint = isRobotB
             ? PalletizerRobotProfile.ManualControl.BStopHmi
             : PalletizerRobotProfile.ManualControl.AStopHmi;
@@ -219,10 +202,13 @@ internal sealed partial class DeviceWriteChannel(
         var stopRes = await WritePointAsync(targetDevice, stopPoint, true, commandId, cancellationToken).ConfigureAwait(false);
         if (stopRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
-            return stopRes;
+            if (logger is not null)
+            {
+                LogTriggerResetFailed(logger, new InvalidOperationException(stopRes.ProtocolStatus ?? "StopHmi 写入失败"), stopPoint.Key.Key);
+            }
         }
 
-        // 4. 200ms 单稳态自动拉低复位，确保西门子 PLC R_TRIG 可再次捕捉下一次停止
+        // 2. 启动 200ms 单稳态自动复位拉低 StopHmi = false，确保西门子 PLC R_TRIG 可再次捕捉下一次停止
         if (_stopHmiResetCts.TryRemove(targetDevice, out var oldCts))
         {
             try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
@@ -256,6 +242,23 @@ internal sealed partial class DeviceWriteChannel(
             }
         }, CancellationToken.None);
 
+        // 3. 立即清理定位脉冲计时器并拉低 TriggerPositioning = false（防止定位脉冲残留）
+        if (_positioningResetCts.TryRemove(targetDevice, out var posCts))
+        {
+            try { posCts.Cancel(); } catch (ObjectDisposedException) { }
+            posCts.Dispose();
+        }
+        var triggerPoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BTriggerPositioning
+            : PalletizerRobotProfile.ManualControl.ATriggerPositioning;
+        var trigTask = WritePointAsync(targetDevice, triggerPoint, false, commandId, cancellationToken).AsTask();
+
+        // 4. 并发拉低 8 个 JOG 点动位
+        var jogTask = ResetAllJogBitsAsync(robotId, commandId, cancellationToken).AsTask();
+
+        await Task.WhenAll(trigTask, jogTask).ConfigureAwait(false);
+
+        // 最终返回刹停结果（优先反应 StopHmi 写入状态）
         return stopRes;
     }
 
