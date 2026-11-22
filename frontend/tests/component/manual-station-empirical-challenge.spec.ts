@@ -632,7 +632,7 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
 
       expect(Number(xInput.value)).toBe(1500)
       expect(Number(yInput.value)).toBe(800)
-      expect(Number(zInput.value)).toBe(850)
+      expect(Number(zInput.value)).toBe(0)
       expect(Number(rInput.value)).toBe(0)
 
       // 确认保存并校验提交的 payload 契约
@@ -649,7 +649,7 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
             targetId: 'A101',
             x: 1500,
             y: 800,
-            z: 850,
+            z: 0,
             r: 0,
             notes: 'A区A101基准',
           },

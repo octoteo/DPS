@@ -28,6 +28,7 @@ internal sealed partial class DeviceWriteChannel(
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _breakVacuumResetCts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _positioningResetCts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _stopHmiResetCts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeMotionCts = new(StringComparer.OrdinalIgnoreCase);
 
     public async ValueTask<DeviceWriteResult> WritePointAsync<T>(
         string deviceId,
@@ -175,6 +176,7 @@ internal sealed partial class DeviceWriteChannel(
 
     /// <summary>
     /// 执行上位机受控平稳停止：拉低全部点动位并向西门子 PLC 注入 StopHmi 停止上升沿脉冲，保持伺服动力通电使能。
+    /// 同时强力级联熔断当前机械手正在运行的一切上位机复合动作流程（Park/Home 等），杜绝停止后后续轴向指令泄漏。
     /// </summary>
     public async ValueTask<DeviceWriteResult> StopMotionAsync(
         string robotId,
@@ -184,14 +186,32 @@ internal sealed partial class DeviceWriteChannel(
         var targetDevice = NormalizeRobotKey(robotId);
         var isRobotB = IsRobotB(robotId);
 
-        // 1. 复位 8 个 JOG 点动位
+        // 0. 级联熔断：优先取消当前机械手正在执行的一切多阶段复合运动任务（Park / Home 等），掐死后台状态机
+        if (_activeMotionCts.TryRemove(targetDevice, out var motionCts))
+        {
+            try { motionCts.Cancel(); } catch (ObjectDisposedException) { }
+            motionCts.Dispose();
+        }
+
+        // 1. 立即取消定位脉冲单稳态计时器，并强制拉低定位触发位（TriggerPositioning=false），防止定位脉冲残留
+        if (_positioningResetCts.TryRemove(targetDevice, out var posCts))
+        {
+            try { posCts.Cancel(); } catch (ObjectDisposedException) { }
+            posCts.Dispose();
+        }
+        var triggerPoint = isRobotB
+            ? PalletizerRobotProfile.ManualControl.BTriggerPositioning
+            : PalletizerRobotProfile.ManualControl.ATriggerPositioning;
+        await WritePointAsync(targetDevice, triggerPoint, false, commandId, cancellationToken).ConfigureAwait(false);
+
+        // 2. 复位 8 个 JOG 点动位
         var jogRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
         if (jogRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return jogRes;
         }
 
-        // 2. 向西门子 PLC 注入 StopHmi 停止上升沿脉冲（触发西门子 PLC 内部 MC_Stop 减速停止）
+        // 3. 向西门子 PLC 注入 StopHmi 停止上升沿脉冲（触发西门子 PLC 内部 MC_Stop 减速停止）
         var stopPoint = isRobotB
             ? PalletizerRobotProfile.ManualControl.BStopHmi
             : PalletizerRobotProfile.ManualControl.AStopHmi;
@@ -202,7 +222,7 @@ internal sealed partial class DeviceWriteChannel(
             return stopRes;
         }
 
-        // 3. 200ms 单稳态自动拉低复位，确保西门子 PLC R_TRIG 可再次捕捉下一次停止
+        // 4. 200ms 单稳态自动拉低复位，确保西门子 PLC R_TRIG 可再次捕捉下一次停止
         if (_stopHmiResetCts.TryRemove(targetDevice, out var oldCts))
         {
             try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
@@ -538,6 +558,11 @@ internal sealed partial class DeviceWriteChannel(
         Guid commandId,
         CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，阻断定位下发以确保工控安全。", DateTimeOffset.UtcNow);
+        }
+
         var targetDevice = NormalizeRobotKey(robotId);
         var isRobotB = IsRobotB(robotId);
 
@@ -619,7 +644,7 @@ internal sealed partial class DeviceWriteChannel(
     /// <summary>
     /// P0-1: 物理到位轮询状态机。以 100ms 周期采样实际反馈 ActualZ，
     /// 严格判定 |ActualZ - targetZ| &lt;= 1.0mm 且持续稳定至少 200ms。
-    /// 轮询期间严格监听急停回路，急停激活立即阻断，杜绝无意义等待与撞机。
+    /// 轮询期间严格监听急停回路与受控停止熔断，急停或受控停止激活立即阻断，杜绝无意义等待与动作泄漏。
     /// </summary>
     private async ValueTask<DeviceWriteResult> WaitForZArrivalAsync(
         string robotId,
@@ -634,6 +659,15 @@ internal sealed partial class DeviceWriteChannel(
         {
             while (!linkedCts.IsCancellationRequested)
             {
+                // 0. 即刻感知外部取消（如用户点击了停止运行），立刻阻断跳出
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new DeviceWriteResult(
+                        DeviceTransportStatus.ProtocolRejected,
+                        "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。",
+                        DateTimeOffset.UtcNow);
+                }
+
                 // 1. 物理急停即时检查：急停激活时立即阻断，杜绝盲目等待与撞机
                 if (await IsEmergencyStopActiveAsync(robotId, linkedCts.Token).ConfigureAwait(false))
                 {
@@ -648,6 +682,13 @@ internal sealed partial class DeviceWriteChannel(
                 {
                     var pos = await GetCurrentPositionAsync(robotId, linkedCts.Token).ConfigureAwait(false);
                     actualZ = pos.Z;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return new DeviceWriteResult(
+                        DeviceTransportStatus.ProtocolRejected,
+                        "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。",
+                        DateTimeOffset.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -681,6 +722,13 @@ internal sealed partial class DeviceWriteChannel(
                 await Task.Delay(100, linkedCts.Token).ConfigureAwait(false);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new DeviceWriteResult(
+                DeviceTransportStatus.ProtocolRejected,
+                "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。",
+                DateTimeOffset.UtcNow);
+        }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             return new DeviceWriteResult(
@@ -691,7 +739,7 @@ internal sealed partial class DeviceWriteChannel(
         }
         catch (OperationCanceledException)
         {
-            return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "Z 轴安全到位等待被取消。", DateTimeOffset.UtcNow);
+            return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
         }
 
         return new DeviceWriteResult(
@@ -708,25 +756,70 @@ internal sealed partial class DeviceWriteChannel(
         Guid commandId,
         CancellationToken cancellationToken = default)
     {
-        // Stage 0: 归零前清除点动
-        var resetRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
-        if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
+        var targetDevice = NormalizeRobotKey(robotId);
 
-        // Stage 1: 安全向上抬升至 targetZ (保持当前 X/Y/R 不变；物理原点顶端为0mm，向下为正)
-        var current = await GetCurrentPositionAsync(robotId, cancellationToken).ConfigureAwait(false);
-        var targetZ = safeHeightZ;
-        if (current.Z > targetZ)
+        // 1. 若当前机械手已有运行中的复合任务，先取消旧任务
+        if (_activeMotionCts.TryRemove(targetDevice, out var priorCts))
         {
-            var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, cancellationToken).ConfigureAwait(false);
-            if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;
+            try { priorCts.Cancel(); } catch (ObjectDisposedException) { }
+            priorCts.Dispose();
         }
 
-        // P0-1 核心门禁：启动物理到位轮询，严格判定真实反馈 ActualZ 到位并稳定 200ms，杜绝低位斜切划过工作区撞机
-        var arrivalRes = await WaitForZArrivalAsync(robotId, targetZ, cancellationToken).ConfigureAwait(false);
-        if (arrivalRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return arrivalRes;
+        using var internalCts = new CancellationTokenSource();
+        _activeMotionCts[targetDevice] = internalCts;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, internalCts.Token);
+        var combinedToken = linkedCts.Token;
 
-        // Stage 2: 在安全标高水平平移与归零 (0, 0, targetZ, 0)
-        return await MoveToPositionAsync(robotId, 0m, 0m, targetZ, 0m, 20m, commandId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // Stage 0: 归零前清除点动
+            var resetRes = await ResetAllJogBitsAsync(robotId, commandId, combinedToken).ConfigureAwait(false);
+            if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
+
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // Stage 1: 安全向上抬升至 targetZ (保持当前 X/Y/R 不变；物理原点顶端为0mm，向下为正)
+            var current = await GetCurrentPositionAsync(robotId, combinedToken).ConfigureAwait(false);
+            var targetZ = safeHeightZ;
+            if (current.Z > targetZ)
+            {
+                var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, combinedToken).ConfigureAwait(false);
+                if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;
+            }
+
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // P0-1 核心门禁：启动物理到位轮询，严格判定真实反馈 ActualZ 到位并稳定 200ms，杜绝低位斜切划过工作区撞机
+            var arrivalRes = await WaitForZArrivalAsync(robotId, targetZ, combinedToken).ConfigureAwait(false);
+            if (arrivalRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return arrivalRes;
+
+            // 再次严格防泄漏检查：到位后若已被熔断停止，严禁进入 Stage 2 平移
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续平移动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // Stage 2: 在安全标高水平平移与归零 (0, 0, targetZ, 0)
+            return await MoveToPositionAsync(robotId, 0m, 0m, targetZ, 0m, 20m, commandId, combinedToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (_activeMotionCts.TryGetValue(targetDevice, out var cur) && ReferenceEquals(cur, internalCts))
+            {
+                _activeMotionCts.TryRemove(targetDevice, out _);
+            }
+        }
     }
 
     // P0-1: 消除 1200mm 硬编码，读取现场 PLC 标定点位 Param.*.StandbyPosition
@@ -736,43 +829,92 @@ internal sealed partial class DeviceWriteChannel(
         Guid commandId,
         CancellationToken cancellationToken = default)
     {
-        // Stage 0: 停泊前清除点动
-        var resetRes = await ResetAllJogBitsAsync(robotId, commandId, cancellationToken).ConfigureAwait(false);
-        if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
-
-        // Stage 1: 安全向上抬升至 safeHeightZ (顶端为0mm，向下为正)
-        var current = await GetCurrentPositionAsync(robotId, cancellationToken).ConfigureAwait(false);
-        var targetZ = safeHeightZ;
-        if (current.Z > targetZ)
-        {
-            var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, cancellationToken).ConfigureAwait(false);
-            if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;
-        }
-
-        // P0-1 核心门禁：启动物理到位轮询，判定真实反馈 ActualZ 到位并稳定 200ms
-        var arrivalRes = await WaitForZArrivalAsync(robotId, targetZ, cancellationToken).ConfigureAwait(false);
-        if (arrivalRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return arrivalRes;
-
-        // Stage 2: 读取现场 PLC 标定点位 Param.*.StandbyPosition，消除硬编码 1200mm
-        bool isRobotB = IsRobotB(robotId);
         var targetDevice = NormalizeRobotKey(robotId);
 
-        var ptX = isRobotB ? PalletizerRobotProfile.MotionParams.X2StandbyPosition : PalletizerRobotProfile.MotionParams.X1StandbyPosition;
-        var ptY = isRobotB ? PalletizerRobotProfile.MotionParams.Y2StandbyPosition : PalletizerRobotProfile.MotionParams.Y1StandbyPosition;
-        var ptR = isRobotB ? PalletizerRobotProfile.MotionParams.R2StandbyPosition : PalletizerRobotProfile.MotionParams.R1StandbyPosition;
+        // 1. 若当前机械手已有运行中的复合任务，先取消旧任务
+        if (_activeMotionCts.TryRemove(targetDevice, out var priorCts))
+        {
+            try { priorCts.Cancel(); } catch (ObjectDisposedException) { }
+            priorCts.Dispose();
+        }
 
-        var valX = await ReadPointAsync(targetDevice, ptX, cancellationToken).ConfigureAwait(false);
-        var valY = await ReadPointAsync(targetDevice, ptY, cancellationToken).ConfigureAwait(false);
-        var valR = await ReadPointAsync(targetDevice, ptR, cancellationToken).ConfigureAwait(false);
+        using var internalCts = new CancellationTokenSource();
+        _activeMotionCts[targetDevice] = internalCts;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, internalCts.Token);
+        var combinedToken = linkedCts.Token;
 
-        // 若 PLC 未标定、测点返回零值或超出物理软限位，安全回退到默认工区待料位
-        decimal parkX = (valX.Value > 0 && valX.Value <= 3000) ? (decimal)valX.Value : 1200m;
-        var (minY, maxY) = isRobotB ? (-2000.0, 2000.0) : (0.0, 2000.0);
-        decimal parkY = (valY.Value >= minY && valY.Value <= maxY && valY.Value != 0) ? (decimal)valY.Value : (isRobotB ? -300m : 300m);
-        decimal parkR = (valR.Value >= -180 && valR.Value <= 180) ? (decimal)valR.Value : 0m;
+        try
+        {
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
 
-        // 在安全标高平移至待料位 (parkX, parkY, targetZ, parkR)
-        return await MoveToPositionAsync(robotId, parkX, parkY, targetZ, parkR, 20m, commandId, cancellationToken).ConfigureAwait(false);
+            // Stage 0: 停泊前清除点动
+            var resetRes = await ResetAllJogBitsAsync(robotId, commandId, combinedToken).ConfigureAwait(false);
+            if (resetRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return resetRes;
+
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // Stage 1: 安全向上抬升至 safeHeightZ (顶端为0mm，向下为正)
+            var current = await GetCurrentPositionAsync(robotId, combinedToken).ConfigureAwait(false);
+            var targetZ = safeHeightZ;
+            if (current.Z > targetZ)
+            {
+                var liftRes = await MoveToPositionAsync(robotId, current.X, current.Y, targetZ, current.R, 20m, commandId, combinedToken).ConfigureAwait(false);
+                if (liftRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return liftRes;
+            }
+
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // P0-1 核心门禁：启动物理到位轮询，判定真实反馈 ActualZ 到位并稳定 200ms
+            var arrivalRes = await WaitForZArrivalAsync(robotId, targetZ, combinedToken).ConfigureAwait(false);
+            if (arrivalRes.TransportStatus != DeviceTransportStatus.ProtocolSucceeded) return arrivalRes;
+
+            // 再次严格防泄漏检查：到位后若已被熔断停止，严禁进入 Stage 2 平移至待料位
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续平移动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // Stage 2: 读取现场 PLC 标定点位 Param.*.StandbyPosition，消除硬编码 1200mm
+            bool isRobotB = IsRobotB(robotId);
+
+            var ptX = isRobotB ? PalletizerRobotProfile.MotionParams.X2StandbyPosition : PalletizerRobotProfile.MotionParams.X1StandbyPosition;
+            var ptY = isRobotB ? PalletizerRobotProfile.MotionParams.Y2StandbyPosition : PalletizerRobotProfile.MotionParams.Y1StandbyPosition;
+            var ptR = isRobotB ? PalletizerRobotProfile.MotionParams.R2StandbyPosition : PalletizerRobotProfile.MotionParams.R1StandbyPosition;
+
+            var valX = await ReadPointAsync(targetDevice, ptX, combinedToken).ConfigureAwait(false);
+            var valY = await ReadPointAsync(targetDevice, ptY, combinedToken).ConfigureAwait(false);
+            var valR = await ReadPointAsync(targetDevice, ptR, combinedToken).ConfigureAwait(false);
+
+            if (combinedToken.IsCancellationRequested)
+            {
+                return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续平移动作以确保工控安全。", DateTimeOffset.UtcNow);
+            }
+
+            // 若 PLC 未标定、测点返回零值或超出物理软限位，安全回退到默认工区待料位
+            decimal parkX = (valX.Value > 0 && valX.Value <= 3000) ? (decimal)valX.Value : 1200m;
+            var (minY, maxY) = isRobotB ? (-2000.0, 2000.0) : (0.0, 2000.0);
+            decimal parkY = (valY.Value >= minY && valY.Value <= maxY && valY.Value != 0) ? (decimal)valY.Value : (isRobotB ? -300m : 300m);
+            decimal parkR = (valR.Value >= -180 && valR.Value <= 180) ? (decimal)valR.Value : 0m;
+
+            // 在安全标高平移至待料位 (parkX, parkY, targetZ, parkR)
+            return await MoveToPositionAsync(robotId, parkX, parkY, targetZ, parkR, 20m, commandId, combinedToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (_activeMotionCts.TryGetValue(targetDevice, out var cur) && ReferenceEquals(cur, internalCts))
+            {
+                _activeMotionCts.TryRemove(targetDevice, out _);
+            }
+        }
     }
 
     internal static bool IsRobotA(string? robotId)

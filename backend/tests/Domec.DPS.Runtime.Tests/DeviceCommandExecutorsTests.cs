@@ -647,6 +647,82 @@ public sealed class DeviceCommandExecutorsTests
         Assert.Equal(0m, posAfter.R);
     }
 
+    [Fact]
+    public async Task Park_WhenStopMotionInvokedDuringExecution_CancelsImmediatelyAndPreventsStage2StandbyPositioning()
+    {
+        var channel = new DeviceWriteChannel();
+        // 设置初始位置：Z = 500mm (需向上抬升至 safeHeightZ = 0mm)
+        await channel.SetCurrentPositionAsync("ROBOT-01", 1000m, 500m, 500m, 0m);
+
+        // 预设现场待料位参数 (X=1500, Y=400, R=90)
+        await channel.WritePointAsync("ROBOT-01", PalletizerRobotProfile.MotionParams.X1StandbyPosition, 1500.0, Guid.NewGuid());
+        await channel.WritePointAsync("ROBOT-01", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 400.0, Guid.NewGuid());
+        await channel.WritePointAsync("ROBOT-01", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 90.0, Guid.NewGuid());
+
+        var parkExecutor = new DeviceParkCommandExecutor(channel);
+        var stopExecutor = new DeviceStopJogCommandExecutor(channel);
+
+        // 1. 启动回待料位后台任务
+        var parkTask = Task.Run(async () =>
+        {
+            var parkCmd = CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(new DeviceParkIntent("ROBOT-01", 0m)));
+            return await parkExecutor.ExecuteAsync(parkCmd, CancellationToken.None);
+        });
+
+        // 2. 稍作延时（确保进入 WaitForZArrivalAsync 轮询），模拟操作员在上位机点击【停止运行】
+        await Task.Delay(80);
+
+        var stopCmd = CreateCommand(CommandTypes.DeviceStopJog, JsonSerializer.Serialize(new DeviceStopJogIntent("ROBOT-01")));
+        var stopRes = await stopExecutor.ExecuteAsync(stopCmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, stopRes.FinalState);
+
+        // 3. 等待回待料位任务结束
+        var parkRes = await parkTask;
+
+        // 验证：回待料位任务必须被当场熔断阻断
+        Assert.Equal(ProductionCommandStatus.Failed, parkRes.FinalState);
+        Assert.Contains("熔断终止", parkRes.FailureDetail ?? "");
+
+        // 验证核心防泄漏不变量：Stage 2 待料位（Y=400, X=1500）绝不下发，定位触发位已被强制拉低为 false
+        var trig = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.ATriggerPositioning);
+        Assert.False(trig.Value, "受控停止必须当场掐灭定位脉冲，定位触发位必须为 false。");
+
+        // 验证当前坐标未被更新至待料位
+        var currentPos = await channel.GetCurrentPositionAsync("ROBOT-01");
+        Assert.NotEqual(400m, currentPos.Y);
+    }
+
+    [Fact]
+    public async Task Home_WhenStopMotionInvokedDuringExecution_CancelsImmediatelyAndPreventsStage2Homing()
+    {
+        var channel = new DeviceWriteChannel();
+        // 设置初始位置：Z = 600mm
+        await channel.SetCurrentPositionAsync("ROBOT-01", 800m, 600m, 600m, 45m);
+
+        var homeExecutor = new DeviceHomeCommandExecutor(channel);
+        var stopExecutor = new DeviceStopJogCommandExecutor(channel);
+
+        var homeTask = Task.Run(async () =>
+        {
+            var homeCmd = CreateCommand(CommandTypes.DeviceHome, JsonSerializer.Serialize(new DeviceHomeIntent("ROBOT-01", 0m)));
+            return await homeExecutor.ExecuteAsync(homeCmd, CancellationToken.None);
+        });
+
+        // 延时 80ms 后操作员点击停止运行
+        await Task.Delay(80);
+
+        var stopCmd = CreateCommand(CommandTypes.DeviceStopJog, JsonSerializer.Serialize(new DeviceStopJogIntent("ROBOT-01")));
+        var stopRes = await stopExecutor.ExecuteAsync(stopCmd, CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, stopRes.FinalState);
+
+        var homeRes = await homeTask;
+        Assert.Equal(ProductionCommandStatus.Failed, homeRes.FinalState);
+        Assert.Contains("熔断终止", homeRes.FailureDetail ?? "");
+
+        var trig = await channel.ReadPointAsync("ROBOT-01", PalletizerRobotProfile.ManualControl.ATriggerPositioning);
+        Assert.False(trig.Value);
+    }
+
     private static ProductionCommand CreateCommand(string commandType, string payloadJson, long? expectedVersion = null)
     {
         var cmd = ProductionCommand.Create(

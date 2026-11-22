@@ -1321,6 +1321,19 @@ describe('Devices Views', () => {
         device: palletizerTestDevice,
         profiles: mockProfiles.profiles,
       },
+      global: {
+        plugins: [pinia],
+        provide: {
+          [appServicesKey as symbol]: {
+            query: {
+              deviceLedger: vi.fn().mockResolvedValue({
+                items: [palletizerTestDevice],
+                total: 1,
+              }),
+            },
+          } as unknown as AppServices,
+        },
+      },
     })
     await flushPromises()
 
