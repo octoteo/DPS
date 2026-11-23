@@ -1,9 +1,13 @@
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Catalog;
+using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Communication.Runtime.Runtime;
-using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Domain.Devices;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.Camera;
 
 namespace Domec.DPS.Runtime.Tests;
 
@@ -108,6 +112,90 @@ public sealed class DeviceIoSideEffectDispatcherTests
         Assert.Equal(2, writes);
         Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
         Assert.Equal(nameof(DeviceIoFaultKind.Disconnected), result.ProtocolCode);
+    }
+
+    [Fact]
+    public async Task Cam01_WhenLocalSimulation_BypassesPhysicalDriver_AndReturnsSimulatedBarcode()
+    {
+        var stubDriver = new StubCameraDriver();
+        var camEntry = new DeviceCatalogEntry(
+            new DeviceId("CAM-01"),
+            "CAM-01-Conn",
+            null!,
+            new ProtocolConnectionOptions(
+                new DeviceId("CAM-01"),
+                new ConnectionProfileDescriptor("ModbusTcp", "127.0.0.1", 502, new Dictionary<string, string?> { ["unitId"] = "1" }),
+                new TimingProfile(null, null, null, 100, 1, 3)),
+            DeviceCriticality.Normal,
+            1);
+
+        var catalog = DeviceCatalog.CreateForTesting(camEntry);
+        var dispatcher = new DeviceIoSideEffectDispatcher(
+            new StubDeviceIo(),
+            cameraDriver: stubDriver,
+            deviceCatalog: catalog);
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch("CodeReader.V1:Operation.Trigger", "{\"qrReqSeq\":1}"),
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.NotNull(result.ResponseJson);
+        Assert.StartsWith("DPS", result.ResponseJson);
+        Assert.Null(stubDriver.LastHost); // 验证根本没有调用物理驱动
+    }
+
+    [Fact]
+    public async Task Cam01_WhenPhysicalHostConfigured_PassesConfiguredHostAndUnitIdToDriver()
+    {
+        var stubDriver = new StubCameraDriver();
+        var camEntry = new DeviceCatalogEntry(
+            new DeviceId("CAM-01"),
+            "CAM-01-Conn",
+            null!,
+            new ProtocolConnectionOptions(
+                new DeviceId("CAM-01"),
+                new ConnectionProfileDescriptor("ModbusTcp", "192.168.105.77", 502, new Dictionary<string, string?> { ["unitId"] = "3" }),
+                new TimingProfile(null, null, null, 100, 1, 3)),
+            DeviceCriticality.Normal,
+            1);
+
+        var catalog = DeviceCatalog.CreateForTesting(camEntry);
+        var dispatcher = new DeviceIoSideEffectDispatcher(
+            new StubDeviceIo(),
+            cameraDriver: stubDriver,
+            deviceCatalog: catalog);
+
+        var result = await dispatcher.DispatchAsync(
+            Dispatch("CodeReader.V1:Operation.Trigger", "{\"qrReqSeq\":1}"),
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal("TEST-PHYSICAL-BARCODE", result.ResponseJson);
+        Assert.Equal("192.168.105.77", stubDriver.LastHost); // 验证动态传了配置的 Host
+        Assert.Equal(3, stubDriver.LastUnitId); // 验证动态传了配置的 UnitId
+    }
+
+    private sealed class StubCameraDriver : ICameraDriver
+    {
+        public string DriverProtocol => "ModbusTcp";
+        public string? LastHost { get; private set; }
+        public int LastUnitId { get; private set; }
+
+        public ValueTask<CameraExecutionResult> TriggerAndReadAsync(
+            DeviceId deviceId,
+            string host,
+            int unitId,
+            CancellationToken cancellationToken)
+        {
+            LastHost = host;
+            LastUnitId = unitId;
+            return ValueTask.FromResult(new CameraExecutionResult(
+                CameraExecutionStatus.Success,
+                "TEST-PHYSICAL-BARCODE",
+                15,
+                "OK"));
+        }
     }
 
     private static DeviceSideEffectDispatch Dispatch(string operationKey, string payloadJson) => new(

@@ -5,6 +5,7 @@ using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
 using Domec.DPS.Runtime.Devices.Camera;
@@ -93,7 +94,8 @@ public static class DependencyInjection
                     deviceIo,
                     provider.GetService<ICameraDriver>(),
                     provider.GetServices<IStationOperationHandler>(),
-                    provider.GetService<IDeviceInteractionLogger>())
+                    provider.GetService<IDeviceInteractionLogger>(),
+                    provider.GetService<DeviceCatalog>())
                 : new UnavailableDeviceSideEffectDispatcher());
         services.TryAddSingleton<IDeviceWriteChannel>(provider =>
             new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));

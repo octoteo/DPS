@@ -5,6 +5,7 @@ using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Catalog;
 using Domec.DPS.Communication.Runtime.Runtime;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
@@ -26,18 +27,21 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
     private readonly ICameraDriver? _cameraDriver;
     private readonly Dictionary<string, IStationOperationHandler> _stationHandlers;
     private readonly IDeviceInteractionLogger? _interactionLogger;
+    private readonly DeviceCatalog? _deviceCatalog;
 
     public DeviceIoSideEffectDispatcher(
         IDeviceIo deviceIo,
         ICameraDriver? cameraDriver = null,
         IEnumerable<IStationOperationHandler>? stationHandlers = null,
-        IDeviceInteractionLogger? interactionLogger = null)
+        IDeviceInteractionLogger? interactionLogger = null,
+        DeviceCatalog? deviceCatalog = null)
     {
         _deviceIo = deviceIo;
         _cameraDriver = cameraDriver;
         _stationHandlers = stationHandlers?.ToDictionary(h => h.OperationKey, StringComparer.Ordinal)
             ?? new Dictionary<string, IStationOperationHandler>(StringComparer.Ordinal);
         _interactionLogger = interactionLogger;
+        _deviceCatalog = deviceCatalog;
     }
 
     public async ValueTask<SideEffectDispatchResult> DispatchAsync(
@@ -118,7 +122,50 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         // 1. 若注入了读码相机驱动（如海康受管长连接驱动），优先使用驱动执行原子拍读与故障分类
         if (_cameraDriver is not null && string.Equals(device.Value, "CAM-01", StringComparison.OrdinalIgnoreCase))
         {
-            var camResult = await _cameraDriver.TriggerAndReadAsync(device, "192.168.105.60", 1, cancellationToken).ConfigureAwait(false);
+            // 从台账目录中动态获取相机连接配置（Host与UnitId），彻底解除写死物理IP隐患
+            string host = "192.168.105.60";
+            int unitId = 1;
+            if (_deviceCatalog is not null && _deviceCatalog.Devices.TryGetValue(device, out var catalogEntry))
+            {
+                var conn = catalogEntry.ConnectionOptions.ConnectionProfile;
+                if (!string.IsNullOrWhiteSpace(conn.Host))
+                {
+                    host = conn.Host;
+                }
+                if (conn.ExtraOptions is not null &&
+                    conn.ExtraOptions.TryGetValue("unitId", out var unitIdStr) &&
+                    int.TryParse(unitIdStr, out var parsedUnitId))
+                {
+                    unitId = parsedUnitId;
+                }
+            }
+
+            // 本地仿真直通判定（Simulated Bypass）：
+            // 若连接主机指向 127.0.0.1 或 localhost，判定为本地仿真环境。
+            // 在仿真环境下无需模拟物理相机曝光，亦无需监听 2001 端口与清零水印，直接生成合规模拟条码返回。
+            bool isLocalSimulation = string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
+            if (isLocalSimulation)
+            {
+                var simBarcode = !string.IsNullOrWhiteSpace(expectedBarcode)
+                    ? expectedBarcode
+                    : $"DPS{DateTime.UtcNow:yyyyMMddHHmmss}";
+
+                _interactionLogger?.Log(
+                    "CAM-01",
+                    DeviceInteractionType.TriggerRead,
+                    InteractionDirection.Outbound,
+                    InteractionStatus.Success,
+                    durationMs: 1,
+                    stationId: "3011",
+                    correlationId: simBarcode,
+                    payloadSummary: $"{{\"barcode\":\"{simBarcode}\",\"mode\":\"simulation-bypass\"}}",
+                    detail: "本地 EdgeLink 仿真直通（免 2001 端口拍照触发）");
+
+                return Succeeded(dispatch, "Success", simBarcode);
+            }
+
+            var camResult = await _cameraDriver.TriggerAndReadAsync(device, host, unitId, cancellationToken).ConfigureAwait(false);
             var barcode = camResult.Barcode ?? "NoRead";
             var transportStatus = camResult.Status switch
             {

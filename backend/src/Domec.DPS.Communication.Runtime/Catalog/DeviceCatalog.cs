@@ -47,6 +47,10 @@ public sealed class DeviceCatalog
     internal static DeviceCatalog Empty(BindingCompiler compiler, ICommunicationProfileSource profiles) =>
         new(0, new Dictionary<DeviceId, DeviceCatalogEntry>(), compiler, profiles);
 
+    /// <summary>测试辅助：快速构建仅包含指定设备定义的 Catalog 实例。</summary>
+    public static DeviceCatalog CreateForTesting(params DeviceCatalogEntry[] entries) =>
+        new(1, entries.ToDictionary(e => e.DeviceId), null!, null!);
+
     /// <summary>当前 Revision。</summary>
     public int Revision { get; }
 
