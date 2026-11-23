@@ -5,7 +5,7 @@
 .DESCRIPTION
     1. 自动执行数据库物理快照备份（保存至 artifacts/db-backups/）；
     2. 将 ROBOT-01、ROBOT-02、CONVEYOR-01 切回 EdgeLink OPC UA 4840 仿真端点；
-    3. 将 SCALE-01、CAM-01、CAM-02 切回 EdgeLink Modbus TCP 502 仿真端点（CAM-02 保持禁用）；
+    3. 将 SCALE-01、CAM-01、CAM-02 分别切回 EdgeLink 独立的 Modbus TCP 端口 (5021/5022/5023，CAM-02 保持禁用)；
     4. 同步更新 device_config_assets 资产快照；
     5. 验证 EdgeLink 端口活性并输出更新结果。
 .PARAMETER DatabasePath
@@ -14,8 +14,14 @@
     EdgeLink 仿真服务器地址，默认 127.0.0.1。
 .PARAMETER EdgeLinkOpcUaPort
     EdgeLink OPC UA 端口，默认 4840。
+.PARAMETER ScalePort
+    称重机 SCALE-01 Modbus TCP 端口，默认 5021。
+.PARAMETER Cam01Port
+    前置读码器 CAM-01 Modbus TCP 端口，默认 5022。
+.PARAMETER Cam02Port
+    后置读码器 CAM-02 Modbus TCP 端口，默认 5023。
 .PARAMETER EdgeLinkModbusPort
-    EdgeLink Modbus TCP 端口，默认 502。
+    通用 Modbus TCP 回退端口，默认 502。
 .PARAMETER SkipBackup
     跳过自动备份。
 #>
@@ -29,6 +35,15 @@ param(
 
     [Parameter()]
     [int]$EdgeLinkOpcUaPort = 4840,
+
+    [Parameter()]
+    [int]$ScalePort = 5021,
+
+    [Parameter()]
+    [int]$Cam01Port = 5022,
+
+    [Parameter()]
+    [int]$Cam02Port = 5023,
 
     [Parameter()]
     [int]$EdgeLinkModbusPort = 502,
@@ -65,10 +80,12 @@ if (-not (Test-Path -LiteralPath $SqliteExe)) {
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "   DPS 本地 Dev 环境切换 EdgeLink 仿真设备工具" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "目标数据库 : $DatabasePath"
-Write-Host "EdgeLink Host   : $EdgeLinkHost"
-Write-Host "OPC UA 端口     : $EdgeLinkOpcUaPort"
-Write-Host "Modbus TCP 端口 : $EdgeLinkModbusPort"
+Write-Host "目标数据库        : $DatabasePath"
+Write-Host "EdgeLink Host     : $EdgeLinkHost"
+Write-Host "OPC UA 端口       : $EdgeLinkOpcUaPort"
+Write-Host "称重机端口        : $ScalePort"
+Write-Host "读码器1端口       : $Cam01Port"
+Write-Host "读码器2端口       : $Cam02Port"
 
 # 1. 物理备份数据库
 if (-not $SkipBackup) {
@@ -87,9 +104,9 @@ if (-not $SkipBackup) {
 # 2. 构造 SQL 语句
 $RobotConn = "{`"protocol`":`"OpcUa`",`"host`":`"$EdgeLinkHost`",`"port`":$EdgeLinkOpcUaPort,`"extraOptions`":{`"endpointUrl`":`"opc.tcp://$EdgeLinkHost`:$EdgeLinkOpcUaPort/EdgeLinkServer`",`"securityPolicyUri`":`"http://opcfoundation.org/UA/SecurityPolicy#None`",`"allowNoneSecurityPolicy`":`"true`",`"keepAliveIntervalMs`":`"5000`",`"reconnectPeriodMs`":`"5000`"}}"
 $ConveyorConn = "{`"protocol`":`"OpcUa`",`"host`":`"$EdgeLinkHost`",`"port`":$EdgeLinkOpcUaPort,`"extraOptions`":{`"endpointUrl`":`"opc.tcp://$EdgeLinkHost`:$EdgeLinkOpcUaPort/EdgeLinkServer`",`"securityPolicyUri`":`"http://opcfoundation.org/UA/SecurityPolicy#None`",`"allowNoneSecurityPolicy`":`"true`"}}"
-$ScaleConn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$EdgeLinkModbusPort,`"extraOptions`":{`"unitId`":`"1`"}}"
-$Cam01Conn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$EdgeLinkModbusPort,`"extraOptions`":{`"unitId`":`"1`"}}"
-$Cam02Conn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$EdgeLinkModbusPort,`"extraOptions`":{`"unitId`":`"1`"}}"
+$ScaleConn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$ScalePort,`"extraOptions`":{`"unitId`":`"1`"}}"
+$Cam01Conn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$Cam01Port,`"extraOptions`":{`"unitId`":`"1`"}}"
+$Cam02Conn = "{`"protocol`":`"ModbusTcp`",`"host`":`"$EdgeLinkHost`",`"port`":$Cam02Port,`"extraOptions`":{`"unitId`":`"1`"}}"
 
 $SqlStatements = @"
 -- 1. 机械手 ROBOT-01 & ROBOT-02 切回 EdgeLink OPC UA
@@ -177,13 +194,20 @@ $VerifyQuery = "SELECT device_id, name, protocol, enabled, json_extract(connecti
 
 # 4. 端口连通性检查提醒
 Write-Host "`n--- 本地仿真端口状态巡检 ---" -ForegroundColor Yellow
-$PortsToCheck = @(5000, $EdgeLinkModbusPort, $EdgeLinkOpcUaPort)
-foreach ($p in $PortsToCheck) {
+$PortsToCheck = @(
+    [PSCustomObject]@{ Port = 5000; Name = "EdgeLink.Web 控制台" },
+    [PSCustomObject]@{ Port = $EdgeLinkOpcUaPort; Name = "EdgeLink OPC UA (PLC/机械手)" },
+    [PSCustomObject]@{ Port = $ScalePort; Name = "EdgeLink Modbus TCP (称重机 SCALE-01)" },
+    [PSCustomObject]@{ Port = $Cam01Port; Name = "EdgeLink Modbus TCP (读码器1 CAM-01)" },
+    [PSCustomObject]@{ Port = $Cam02Port; Name = "EdgeLink Modbus TCP (读码器2 CAM-02)" }
+)
+foreach ($item in $PortsToCheck) {
+    $p = $item.Port
     $conn = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue
     if ($conn) {
-        Write-Host "  [OK] 端口 $p 正在监听 (PID: $($conn[0].OwningProcess))" -ForegroundColor Green
+        Write-Host "  [OK] 端口 $p ($($item.Name)) 正在监听 (PID: $($conn[0].OwningProcess))" -ForegroundColor Green
     } else {
-        Write-Host "  [提示] 端口 $p 当前未在本地监听，请确保 EdgeLink (或仿真器) 相应服务已启动。" -ForegroundColor Yellow
+        Write-Host "  [提示] 端口 $p ($($item.Name)) 当前未在本地监听，请确保 EdgeLink 相应服务已启动。" -ForegroundColor Yellow
     }
 }
 Write-Host "`n设备台账已成功切回 EdgeLink 仿真！" -ForegroundColor Green
