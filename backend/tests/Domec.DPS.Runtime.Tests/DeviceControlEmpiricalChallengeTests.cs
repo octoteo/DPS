@@ -498,6 +498,8 @@ public sealed class DeviceControlEmpiricalChallengeTests
         // 验证低位回待料位两阶段时序：低位 (500, 500, 150, 0) 先安全抬升 Z 至 0，随后平移至待料位 (1200, 300, 0, 0)
         var channel = new DeviceWriteChannel();
         await channel.SetCurrentPositionAsync("Robot1", 500m, 500m, 150m, 0m);
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1StandbyPosition, 1200.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 300.0, Guid.NewGuid());
 
         var executor = new DeviceParkCommandExecutor(channel);
         var payload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
