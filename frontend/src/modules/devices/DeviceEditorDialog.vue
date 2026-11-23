@@ -443,7 +443,8 @@ const KNOWN_PROFILE_POINT_METAS: Record<string, Record<string, PointMetaDef>> = 
     'Task.B.EchoSuctionCups': { dataType: 'Int32', accessMode: 'ReadOnly' },
     'Task.B.TaskStatus': { dataType: 'Int32', accessMode: 'ReadOnly' },
     'Task.B.ErrorCode': { dataType: 'Int32', accessMode: 'ReadOnly' },
-    'Watchdog.Heartbeat': { dataType: 'Int32', accessMode: 'WriteOnly' },
+    // 码垛物理西门子 S7-1500 PLC 心跳点位类型为 Int16
+    'Watchdog.Heartbeat': { dataType: 'Int16', accessMode: 'WriteOnly' },
     'PalletStation.Codes': { dataType: 'String[]', accessMode: 'WriteOnly' },
     'PalletStation.Statuses': { dataType: 'Boolean[]', accessMode: 'WriteOnly' },
     'PalletStation.TotalLayers': { dataType: 'Int32[]', accessMode: 'WriteOnly' },

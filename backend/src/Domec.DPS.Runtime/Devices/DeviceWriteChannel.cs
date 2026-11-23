@@ -886,15 +886,17 @@ internal sealed partial class DeviceWriteChannel(
                 return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续平移动作以确保工控安全。", DateTimeOffset.UtcNow);
             }
 
-            // Stage 2: 读取现场 PLC 标定点位 Param.*.StandbyPosition，消除硬编码 1200mm
+            // Stage 2: 严格以现场 PLC 标定点位 Param.*.StandbyPosition 为权威基准，消除任何主观臆测与非零误判
             bool isRobotB = IsRobotB(robotId);
 
             var ptX = isRobotB ? PalletizerRobotProfile.MotionParams.X2StandbyPosition : PalletizerRobotProfile.MotionParams.X1StandbyPosition;
             var ptY = isRobotB ? PalletizerRobotProfile.MotionParams.Y2StandbyPosition : PalletizerRobotProfile.MotionParams.Y1StandbyPosition;
+            var ptZ = isRobotB ? PalletizerRobotProfile.MotionParams.Z2StandbyPosition : PalletizerRobotProfile.MotionParams.Z1StandbyPosition;
             var ptR = isRobotB ? PalletizerRobotProfile.MotionParams.R2StandbyPosition : PalletizerRobotProfile.MotionParams.R1StandbyPosition;
 
             var valX = await ReadPointAsync(targetDevice, ptX, combinedToken).ConfigureAwait(false);
             var valY = await ReadPointAsync(targetDevice, ptY, combinedToken).ConfigureAwait(false);
+            var valZ = await ReadPointAsync(targetDevice, ptZ, combinedToken).ConfigureAwait(false);
             var valR = await ReadPointAsync(targetDevice, ptR, combinedToken).ConfigureAwait(false);
 
             if (combinedToken.IsCancellationRequested)
@@ -902,14 +904,24 @@ internal sealed partial class DeviceWriteChannel(
                 return new DeviceWriteResult(DeviceTransportStatus.ProtocolRejected, "运动已被受控停止熔断终止，已阻断后续平移动作以确保工控安全。", DateTimeOffset.UtcNow);
             }
 
-            // 若 PLC 未标定、测点返回零值或超出物理软限位，安全回退到默认工区待料位
-            decimal parkX = (valX.Value > 0 && valX.Value <= 3000) ? (decimal)valX.Value : 1200m;
+            // 工控事实原则：严格以西门子 PLC 现场标定的待料位点位为唯一事实基准。
+            // 现场实测 PLC 待料位均为 0.0 (原点缩回位)，0 是绝对合法的有效坐标，严禁使用 > 0 或 != 0 进行误判过滤！
+            // 仅在超出物理软限位的极端非法值情况下做防御性回退 (默认回退至 0m 原点待料位)。
+            decimal parkX = (valX.Value >= 0.0 && valX.Value <= 3000.0) ? (decimal)valX.Value : 0m;
             var (minY, maxY) = isRobotB ? (-2000.0, 2000.0) : (0.0, 2000.0);
-            decimal parkY = (valY.Value >= minY && valY.Value <= maxY && valY.Value != 0) ? (decimal)valY.Value : (isRobotB ? -300m : 300m);
-            decimal parkR = (valR.Value >= -180 && valR.Value <= 180) ? (decimal)valR.Value : 0m;
+            decimal parkY = (valY.Value >= minY && valY.Value <= maxY) ? (decimal)valY.Value : 0m;
+            decimal parkR = (valR.Value >= -180.0 && valR.Value <= 180.0) ? (decimal)valR.Value : 0m;
 
-            // 在安全标高平移至待料位 (parkX, parkY, targetZ, parkR)
-            return await MoveToPositionAsync(robotId, parkX, parkY, targetZ, parkR, 20m, commandId, combinedToken).ConfigureAwait(false);
+            // Z 轴平移标高：平移运动必须保持在顶端安全高度 (targetZ = safeHeightZ = 0mm)
+            decimal parkZ = targetZ;
+
+            if (logger is not null)
+            {
+                LogParkStandbyPositionDispatched(logger, robotId, parkX, parkY, parkZ, parkR);
+            }
+
+            // 在安全标高平移至待料位 (parkX, parkY, parkZ, parkR)
+            return await MoveToPositionAsync(robotId, parkX, parkY, parkZ, parkR, 20m, commandId, combinedToken).ConfigureAwait(false);
         }
         finally
         {
@@ -956,4 +968,7 @@ internal sealed partial class DeviceWriteChannel(
 
     [LoggerMessage(1033, LogLevel.Warning, "Failed to auto-reset TriggerPositioning for point {PointKey}.")]
     private static partial void LogTriggerResetFailed(ILogger logger, Exception ex, string pointKey);
+
+    [LoggerMessage(1034, LogLevel.Information, "Park: Robot {RobotId} 下发平移至现场 PLC 标定待料位 (X={X}, Y={Y}, Z={Z}, R={R})")]
+    private static partial void LogParkStandbyPositionDispatched(ILogger logger, string robotId, decimal x, decimal y, decimal z, decimal r);
 }

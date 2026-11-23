@@ -823,7 +823,7 @@ export const ROBOT_POINTS_CATALOG: readonly RobotPointDefinition[] = [
     displayName: '上位机在线状态',
     category: '看门狗心跳',
     area: 'Common',
-    dataType: 'Int32',
+    dataType: 'Int16',
     access: 'WriteOnly',
   },
   {

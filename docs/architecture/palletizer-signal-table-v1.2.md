@@ -137,7 +137,7 @@
 
 | 序号 | 点位逻辑 Key (DPS) | OPC UA 符号地址 (NodeId) | 数据类型 | 读写权限 | 设备逻辑归属 | 现场功能与信号语义 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `Watchdog.Heartbeat` | `ns=3;s="上位机读写变量"."上位机在线状态"` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 上位机以 1Hz 频率写入递增心跳，证明上位机在线；PLC 超时停机保护 |
+| 1 | `Watchdog.Heartbeat` | `ns=3;s="上位机读写变量"."上位机在线状态"` | Int16 | WriteOnly | 公共共享 (ROBOT-01/02) | 上位机以 1Hz 频率写入心跳常数 1，证明上位机在线；PLC 毫秒级清零 |
 | 2 | `PalletStation.1.PalletCode` | `ns=3;s="上位机读写变量"."垛编号"[1]` | String | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 当前垛编号 (STRING[10]) |
 | 3 | `PalletStation.1.Status` | `ns=3;s="上位机读写变量"."垛状态"[1]` | Boolean | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 垛就绪/在位状态 |
 | 4 | `PalletStation.1.TotalLayers` | `ns=3;s="上位机读写变量"."垛总层数"[1]` | Int32 | WriteOnly | 公共共享 (ROBOT-01/02) | 工位 A101 垛配方总层数 |

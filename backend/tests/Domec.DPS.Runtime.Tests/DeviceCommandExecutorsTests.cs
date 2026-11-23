@@ -307,8 +307,8 @@ public sealed class DeviceCommandExecutorsTests
         Assert.Equal(ProductionCommandStatus.Completed, parkResult.FinalState);
 
         var posAfterPark = await channel.GetCurrentPositionAsync("Robot1");
-        Assert.Equal(1200m, posAfterPark.X);
-        Assert.Equal(300m, posAfterPark.Y);
+        Assert.Equal(0m, posAfterPark.X);
+        Assert.Equal(0m, posAfterPark.Y);
         Assert.Equal(0m, posAfterPark.Z);
     }
 
@@ -623,6 +623,32 @@ public sealed class DeviceCommandExecutorsTests
     }
 
     [Fact]
+    public async Task Park_WhenPlcStandbyPositionsAreZero_PreservesZeroCoordinatesWithoutFallback()
+    {
+        var channel = new DeviceWriteChannel();
+        // 预设现场西门子 PLC 真实标定点位均为 0 (X1=0, Y1=0, Z1=0, R1=0)
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.X1StandbyPosition, 0.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Y1StandbyPosition, 0.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.Z1StandbyPosition, 0.0, Guid.NewGuid());
+        await channel.WritePointAsync("Robot1", PalletizerRobotProfile.MotionParams.R1StandbyPosition, 0.0, Guid.NewGuid());
+
+        var parkExecutor = new DeviceParkCommandExecutor(channel);
+        var parkPayload = new DeviceParkIntent(RobotId: "Robot1", SafeHeightZ: 0m);
+        var parkRes = await parkExecutor.ExecuteAsync(
+            CreateCommand(CommandTypes.DevicePark, JsonSerializer.Serialize(parkPayload)),
+            CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, parkRes.FinalState);
+
+        var posAfter = await channel.GetCurrentPositionAsync("Robot1");
+        // 0.0 待料位必须完整保留下发，严禁误判回退到非零坐标
+        Assert.Equal(0m, posAfter.X);
+        Assert.Equal(0m, posAfter.Y);
+        Assert.Equal(0m, posAfter.Z);
+        Assert.Equal(0m, posAfter.R);
+    }
+
+    [Fact]
     public async Task Park_StandbyPositionValuesSanitized_AgainstSoftLimits()
     {
         var channel = new DeviceWriteChannel();
@@ -640,9 +666,9 @@ public sealed class DeviceCommandExecutorsTests
         Assert.Equal(ProductionCommandStatus.Completed, parkRes.FinalState);
 
         var posAfter = await channel.GetCurrentPositionAsync("Robot1");
-        // 非法值必须安全回退至安全待料默认标定 (X=1200, Y=300, R=0)
-        Assert.Equal(1200m, posAfter.X);
-        Assert.Equal(300m, posAfter.Y);
+        // 非法值必须安全回退至安全待料默认标定 (X=0, Y=0, Z=0, R=0)
+        Assert.Equal(0m, posAfter.X);
+        Assert.Equal(0m, posAfter.Y);
         Assert.Equal(0m, posAfter.Z);
         Assert.Equal(0m, posAfter.R);
     }

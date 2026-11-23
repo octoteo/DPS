@@ -291,7 +291,8 @@ const KNOWN_PROFILE_POINTS: Record<string, Record<string, KnownPointMeta>> = {
     'Task.B.EchoSuctionCups': { type: 'Int32', accessMode: 'ReadOnly' },
     'Task.B.TaskStatus': { type: 'Int32', accessMode: 'ReadOnly' },
     'Task.B.ErrorCode': { type: 'Int32', accessMode: 'ReadOnly' },
-    'Watchdog.Heartbeat': { type: 'Int32', accessMode: 'WriteOnly' },
+    // 码垛物理西门子 S7-1500 PLC 心跳点位类型为 Int16
+    'Watchdog.Heartbeat': { type: 'Int16', accessMode: 'WriteOnly' },
     'PalletStation.Codes': { type: 'String[]', accessMode: 'WriteOnly' },
     'PalletStation.Statuses': { type: 'Boolean[]', accessMode: 'WriteOnly' },
     'PalletStation.TotalLayers': { type: 'Int32[]', accessMode: 'WriteOnly' },
@@ -763,11 +764,11 @@ const configuredPoints = computed<DiagnosticPointItem[]>(() => {
         (typeof v.source === 'string' ? v.source : undefined) ??
         (typeof v.sourceKey === 'string' ? v.sourceKey : undefined)
       const meta = profilePoints[k]
-      // 类型：优先取 Profile，其次看 Binding 声明（如 Modbus 的 dataType），最后由逻辑键名推导
+      // 类型：优先取 Binding/数据库权威声明（v.dataType/v.type），其次回退至 Profile 静态声明，最后由逻辑键名推导
       const dType =
-        meta?.type ??
         v.dataType ??
         v.type ??
+        meta?.type ??
         (k.endsWith('Seq') ? 'UInt32' : k.includes('Barcode') || k.includes('Code') ? 'String' : 'String')
       // 权限：优先取 Profile，若未定义则安全回退为只读（ReadOnly），严禁默认 ReadWrite
       const mode = meta?.accessMode ?? v.accessMode ?? v.AccessMode ?? 'ReadOnly'
