@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import DataTable from '@/components/DataTable.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
@@ -43,6 +44,7 @@ const PALLET_ERROR_MESSAGES: Record<string, string> = {
 }
 
 const services = useServices()
+const toast = useToast()
 const rows = ref<PalletRow[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -203,19 +205,24 @@ async function toggleStatus(target: Pallet): Promise<void> {
     }
     const terminal = await reconcile(receipt.commandId, generation)
     if (terminal.state !== 'Completed') {
-      error.value = resolveTerminalError(
+      const errText = resolveTerminalError(
         terminal,
         targetStatus === 'Active' ? '启用托盘失败，请稍后重试。' : '停用托盘失败，请稍后重试。',
       )
+      error.value = errText
+      toast.danger(errText)
       return
     }
+    toast.success(targetStatus === 'Active' ? '托盘已启用' : '托盘已停用')
     await load()
   } catch (cause) {
     if (generation === reconcileGeneration) {
-      error.value = resolveChineseError(
+      const errText = resolveChineseError(
         cause,
         targetStatus === 'Active' ? '启用托盘失败，请稍后重试。' : '停用托盘失败，请稍后重试。',
       )
+      error.value = errText
+      toast.danger(errText)
     }
   } finally {
     if (generation === reconcileGeneration) saving.value = false
@@ -257,14 +264,19 @@ async function save(payload: PalletSavePayload, reason: string): Promise<void> {
     }
     const terminal = await reconcile(receipt.commandId, generation)
     if (terminal.state !== 'Completed') {
-      saveError.value = resolveTerminalError(terminal, '保存托盘资料失败，请稍后重试。')
+      const errText = resolveTerminalError(terminal, '保存托盘资料失败，请稍后重试。')
+      saveError.value = errText
+      toast.danger(errText)
       return
     }
+    toast.success('托盘资料保存成功')
     await load()
     if (generation === reconcileGeneration) editorOpen.value = false
   } catch (cause) {
     if (generation === reconcileGeneration) {
-      saveError.value = resolveChineseError(cause, '保存托盘资料失败，请稍后重试。')
+      const errText = resolveChineseError(cause, '保存托盘资料失败，请稍后重试。')
+      saveError.value = errText
+      toast.danger(errText)
     }
   } finally {
     if (generation === reconcileGeneration) saving.value = false
@@ -274,7 +286,9 @@ async function save(payload: PalletSavePayload, reason: string): Promise<void> {
 async function confirmDelete(reason: string): Promise<void> {
   if (!palletToDelete.value || deleting.value) return
   if (!deleteGate.value.allowed) {
-    deleteError.value = deleteGate.value.disabledReason ?? '当前无权删除托盘资料。'
+    const errText = deleteGate.value.disabledReason ?? '当前无权删除托盘资料。'
+    deleteError.value = errText
+    toast.warning(errText)
     return
   }
   deleting.value = true
@@ -309,14 +323,19 @@ async function confirmDelete(reason: string): Promise<void> {
     }
     const terminal = await reconcile(receipt.commandId, generation)
     if (terminal.state !== 'Completed') {
-      deleteError.value = resolveTerminalError(terminal, '删除托盘资料失败，请稍后重试。')
+      const errText = resolveTerminalError(terminal, '删除托盘资料失败，请稍后重试。')
+      deleteError.value = errText
+      toast.danger(errText)
       return
     }
+    toast.success('托盘删除成功')
     deleteDialogOpen.value = false
     await load()
   } catch (cause) {
     if (generation === reconcileGeneration) {
-      deleteError.value = resolveChineseError(cause, '删除托盘资料失败，请稍后重试。')
+      const errText = resolveChineseError(cause, '删除托盘资料失败，请稍后重试。')
+      deleteError.value = errText
+      toast.danger(errText)
     }
   } finally {
     if (generation === reconcileGeneration) deleting.value = false

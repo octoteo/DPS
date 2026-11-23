@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import ManualSafetyBanner from './ManualSafetyBanner.vue'
@@ -321,19 +322,12 @@ const jogDisabledReason = computed<string | null>(() => {
   return null
 })
 
-// 操作中反馈提示
-const feedbackMessage = ref<string | null>(null)
-const feedbackTone = ref<'success' | 'warning' | 'danger'>('success')
+// 全局浮动操作反馈提示 (0 像素布局挤压，高可用自闭环)
+const toast = useToast()
 const busy = ref(false)
 
 function showFeedback(msg: string, tone: 'success' | 'warning' | 'danger' = 'success'): void {
-  feedbackMessage.value = msg
-  feedbackTone.value = tone
-  setTimeout(() => {
-    if (feedbackMessage.value === msg) {
-      feedbackMessage.value = null
-    }
-  }, 4000)
+  toast.show(msg, { tone })
 }
 
 // 真实遥测轮询 (300ms 周期，彻底废除假数据累加器)
@@ -984,17 +978,6 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 工业操作反馈提示条 -->
-    <div
-      v-if="feedbackMessage"
-      class="feedback-banner"
-      :class="`feedback-banner--${feedbackTone}`"
-      role="status"
-    >
-      <span class="feedback-icon" aria-hidden="true">ℹ</span>
-      <span class="feedback-text">{{ feedbackMessage }}</span>
-    </div>
-
     <!-- 手动控制台 4 大分舱导航 Tab (42px~46px 触控级标准标尺) -->
     <nav class="console-tab-nav" role="tablist" aria-label="手动控制台分舱">
       <button
@@ -1329,40 +1312,6 @@ onBeforeUnmount(() => {
 .stop-head-btn {
   min-width: 88px;
   font-weight: 700;
-}
-
-/* 反馈提示条 */
-.feedback-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--dps-radius, 4px);
-  font-size: 12px;
-  font-weight: 600;
-  box-sizing: border-box;
-}
-
-.feedback-banner--success {
-  background: color-mix(in srgb, var(--dps-success) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-success);
-  color: var(--dps-success);
-}
-
-.feedback-banner--warning {
-  background: color-mix(in srgb, var(--dps-warning) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-warning);
-  color: var(--dps-warning);
-}
-
-.feedback-banner--danger {
-  background: color-mix(in srgb, var(--dps-danger) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-danger);
-  color: var(--dps-danger);
-}
-
-.feedback-icon {
-  font-size: 16px;
 }
 
 /* 内容主网格 */

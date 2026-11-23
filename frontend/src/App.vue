@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkstationLayout from '@/layouts/WorkstationLayout.vue'
 import IndustrialVirtualKeyboard from '@/components/IndustrialVirtualKeyboard.vue'
+import IndustrialToastHost from '@/components/IndustrialToastHost.vue'
 
 const route = useRoute()
 const entryRoute = computed(() => route.path === '/login')
@@ -14,6 +15,7 @@ const entryRoute = computed(() => route.path === '/login')
     <WorkstationLayout v-else />
     <Teleport to="body">
       <IndustrialVirtualKeyboard />
+      <IndustrialToastHost />
     </Teleport>
   </div>
 </template>

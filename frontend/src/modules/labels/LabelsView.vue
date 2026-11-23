@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -20,6 +21,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 const { t } = useI18n()
 const services = useServices()
 const runtime = useRuntimeStore()
+const toast = useToast()
 
 const labelsData = ref<InFlightLabelsResponse>({
   items: [],
@@ -34,7 +36,6 @@ const activeMaterials = ref<Material[]>([])
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
-const actionMessage = ref<string | null>(null)
 
 // 过滤筛选状态
 const searchKeyword = ref('')
@@ -590,13 +591,12 @@ function openCreateModal(): void {
   createShowAllRecipes.value = false
   createError.value = null
   createModalOpen.value = true
-  actionMessage.value = null
   error.value = null
 }
 
 function closeCreateModal(): void {
-  createModalOpen.value = false
   createError.value = null
+  createModalOpen.value = false
 }
 
 async function submitCreateLabel(): Promise<void> {
@@ -608,7 +608,6 @@ async function submitCreateLabel(): Promise<void> {
   submitting.value = true
   createError.value = null
   error.value = null
-  actionMessage.value = null
 
   try {
     await services.auth.refreshAntiforgery()
@@ -628,13 +627,14 @@ async function submitCreateLabel(): Promise<void> {
     if (terminal.state !== 'Completed') {
       throw new Error(resolveTerminalError(terminal, t('labels.createFailed')))
     }
-    actionMessage.value = `${t('labels.createSuccess')}（${barcode}）`
+    toast.success(`${t('labels.createSuccess')}（${barcode}）`)
     closeCreateModal()
     await loadLabels()
   } catch (cause) {
     const errText = message(cause, t('labels.createFailed'))
     createError.value = errText
     error.value = errText
+    toast.danger(errText)
   } finally {
     submitting.value = false
   }
@@ -667,7 +667,6 @@ function openEditModal(item: InFlightLabelSummary): void {
   editNetWeightKg.value = item.netWeightKg
   editMeasuredWeightKg.value = item.weightKg ?? item.measuredWeightKg ?? null
   editModalOpen.value = true
-  actionMessage.value = null
   error.value = null
 }
 
@@ -682,7 +681,6 @@ async function submitUpdateLabel(): Promise<void> {
   submitting.value = true
   editError.value = null
   error.value = null
-  actionMessage.value = null
 
   try {
     await services.auth.refreshAntiforgery()
@@ -702,13 +700,14 @@ async function submitUpdateLabel(): Promise<void> {
     if (terminal.state !== 'Completed') {
       throw new Error(resolveTerminalError(terminal, t('labels.updateFailed')))
     }
-    actionMessage.value = `${t('labels.updateSuccess')}（${editTarget.value.barcode}）`
+    toast.success(`${t('labels.updateSuccess')}（${editTarget.value.barcode}）`)
     closeEditModal()
     await loadLabels()
   } catch (cause) {
     const errText = message(cause, t('labels.updateFailed'))
     editError.value = errText
     error.value = errText
+    toast.danger(errText)
   } finally {
     submitting.value = false
   }
@@ -720,7 +719,6 @@ function openRemoveModal(item: InFlightLabelSummary): void {
   removeReason.value = ''
   removeError.value = null
   removeModalOpen.value = true
-  actionMessage.value = null
   error.value = null
 }
 
@@ -735,7 +733,6 @@ async function submitRemoveLabel(): Promise<void> {
   submitting.value = true
   removeError.value = null
   error.value = null
-  actionMessage.value = null
 
   try {
     await services.auth.refreshAntiforgery()
@@ -752,13 +749,14 @@ async function submitRemoveLabel(): Promise<void> {
     if (terminal.state !== 'Completed') {
       throw new Error(resolveTerminalError(terminal, t('labels.removeFailed')))
     }
-    actionMessage.value = `${t('labels.removeSuccess')}（${removeTarget.value.barcode}）`
+    toast.success(`${t('labels.removeSuccess')}（${removeTarget.value.barcode}）`)
     closeRemoveModal()
     await loadLabels()
   } catch (cause) {
     const errText = message(cause, t('labels.removeFailed'))
     removeError.value = errText
     error.value = errText
+    toast.danger(errText)
   } finally {
     submitting.value = false
   }
@@ -785,7 +783,6 @@ function openBindModal(item: InFlightLabelSummary): void {
   const cands = resolveAdaptiveRecipes(matCode, bindLengthMm.value, bindWidthMm.value, bindHeightMm.value)
   bindRecipeVersionId.value = cands[0]?.recipe.id ?? eligibleRecipes.value[0]?.id ?? ''
   bindModalOpen.value = true
-  actionMessage.value = null
   error.value = null
 }
 
@@ -801,7 +798,6 @@ async function submitBindMaterial(): Promise<void> {
   submitting.value = true
   bindError.value = null
   error.value = null
-  actionMessage.value = null
 
   try {
     await services.auth.refreshAntiforgery()
@@ -818,13 +814,14 @@ async function submitBindMaterial(): Promise<void> {
     if (terminal.state !== 'Completed') {
       throw new Error(resolveTerminalError(terminal, t('labels.bindFailed')))
     }
-    actionMessage.value = `${t('labels.bindSuccess')}（${bindTarget.value.barcode}）`
+    toast.success(`${t('labels.bindSuccess')}（${bindTarget.value.barcode}）`)
     closeBindModal()
     await loadLabels()
   } catch (cause) {
     const errText = message(cause, t('labels.bindFailed'))
     bindError.value = errText
     error.value = errText
+    toast.danger(errText)
   } finally {
     submitting.value = false
   }
@@ -971,7 +968,6 @@ function message(cause: unknown, fallback: string): string {
 
     <!-- 提示与反馈 -->
     <p v-if="error" class="inline-alert error-alert" role="alert">{{ error }}</p>
-    <p v-if="actionMessage" class="inline-alert success-alert" role="status">{{ actionMessage }}</p>
 
     <!-- 主表格卡片与检索栏 -->
     <section class="card table-card">
@@ -2069,12 +2065,6 @@ function message(cause: unknown, fallback: string): string {
   color: var(--dps-danger);
   background: color-mix(in srgb, var(--dps-danger) 8%, var(--dps-surface));
   border: 1px solid color-mix(in srgb, var(--dps-danger) 30%, var(--dps-border));
-}
-
-.success-alert {
-  color: var(--dps-success);
-  background: color-mix(in srgb, var(--dps-success) 8%, var(--dps-surface));
-  border: 1px solid color-mix(in srgb, var(--dps-success) 30%, var(--dps-border));
 }
 
 /* 工业模态弹窗样式 */

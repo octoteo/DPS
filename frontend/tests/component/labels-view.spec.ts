@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationError } from '@/api/http-client'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
+import { useToast } from '@/app/use-toast'
 import LabelsView from '@/modules/labels/LabelsView.vue'
 import type { RecipeSummary } from '@/contracts/domain'
 import type { BoxFlowStage, InFlightLabelsResponse, InFlightLabelSummary } from '@/contracts/production'
@@ -17,6 +18,7 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    useToast().clear()
     pinia = createPinia()
     setActivePinia(pinia)
 
@@ -435,7 +437,8 @@ describe('LabelsView - 在途标签管理与物料绑定组件测试', () => {
     })
 
     // 6. 验证成功提示与弹窗自动关闭
-    expect(wrapper.text()).toContain('配方关联成功（BOX-BIND-001）')
+    const { toasts } = useToast()
+    expect(toasts.value.some((item) => item.message.includes('配方关联成功（BOX-BIND-001）'))).toBe(true)
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 

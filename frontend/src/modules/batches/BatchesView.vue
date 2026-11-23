@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
@@ -14,6 +15,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
 const runtime = useRuntimeStore()
+const toast = useToast()
 const batches = ref<BatchSummary[]>([])
 const batchPage = ref(1)
 const batchPageSize = ref(20)
@@ -146,12 +148,19 @@ async function submit(
     )
     command.value = await reconcile(receipt.commandId, commandType, receipt, generation)
     if (command.value.state !== 'Completed') {
-      error.value = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+      const errText = `${command.value.failureCode ?? command.value.state}：${command.value.failureDetail ?? '结果需要人工对账。'}`
+      error.value = errText
+      toast.danger(errText)
       return
     }
+    toast.success(`${commandType} 操作成功完成`)
     await loadBatches(selectedId.value)
   } catch (cause) {
-    if (generation === commandGeneration) error.value = message(cause, `${commandType} 失败`)
+    if (generation === commandGeneration) {
+      const errText = message(cause, `${commandType} 失败`)
+      error.value = errText
+      toast.danger(errText)
+    }
   } finally {
     if (generation === commandGeneration) submitting.value = false
   }

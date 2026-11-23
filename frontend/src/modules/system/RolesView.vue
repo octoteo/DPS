@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import { useSafeI18n, type SupportedLocale } from '@/i18n'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
@@ -21,6 +22,7 @@ import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
+const toast = useToast()
 const { t, locale } = useSafeI18n()
 const currentLocale = computed<SupportedLocale>(() => toSupportedLocale(locale.value))
 const runtime = useRuntimeStore()
@@ -174,6 +176,9 @@ async function runCommand(
     command.value = terminal
     if (terminal.state !== 'Completed') {
       rawCommandError.value = { kind: 'terminal', command: terminal }
+      toast.danger(`${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '命令未完成，需要人工对账'}`)
+    } else {
+      toast.success(`${commandType} 操作成功完成`)
     }
     // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
     try {
@@ -199,6 +204,8 @@ async function runCommand(
       if (isDefinitiveRejection) {
         // 确定未发送或服务端明确返回 4xx 拒绝受理
         rawCommandError.value = { kind: 'exception', commandType, cause }
+        const errInfo = formatCommandErrorInfo(rawCommandError.value, currentLocale.value)
+        if (errInfo) toast.danger(errInfo)
       } else {
         // 请求已尝试发送，但因网络中断、服务无响应/5xx、超时或响应回执无法确认；
         // 或命令已获得受理但在后续对账查询中超时或网络中断。
@@ -225,6 +232,8 @@ async function runCommand(
           commandId: trackingCommandId,
           reason: unknownReason,
         }
+        const errInfo = formatCommandErrorInfo(rawCommandError.value, currentLocale.value)
+        if (errInfo) toast.danger(errInfo)
       }
     }
   } finally {

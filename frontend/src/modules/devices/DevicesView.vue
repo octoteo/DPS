@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import DeviceLedgerTab from './DeviceLedgerTab.vue'
 import SubscriptionManagementTab from './subscriptions/SubscriptionManagementTab.vue'
 import SubscriptionDetailView from './subscriptions/SubscriptionDetailView.vue'
@@ -15,7 +16,7 @@ const services = useServices()
 const currentTab = ref<MainTab>('ledger')
 const activeSubscriptionId = ref<string | null>(null)
 const filterDeviceId = ref<string>('')
-const toastMessage = ref<string | null>(null)
+const toast = useToast()
 
 onMounted(() => {
   syncFromRoute()
@@ -85,10 +86,7 @@ function handleBackToList() {
 }
 
 function showToast(msg: string) {
-  toastMessage.value = msg
-  setTimeout(() => {
-    toastMessage.value = null
-  }, 3500)
+  toast.show(msg, { tone: msg.includes('失败') || msg.includes('未找到') ? 'danger' : 'success' })
 }
 
 // 调度命令执行
@@ -239,13 +237,6 @@ async function handleSaveDraft(payload: {
       </nav>
     </header>
 
-    <!-- 全局操作通知浮条 -->
-    <transition name="fade">
-      <div v-if="toastMessage" class="toast-bar">
-        <span>{{ toastMessage }}</span>
-      </div>
-    </transition>
-
     <!-- 主工作区内容呈现 -->
     <main class="module-content">
       <!-- Tab 1: 设备台账 -->
@@ -339,18 +330,6 @@ async function handleSaveDraft(payload: {
   color: #0284c7;
   background: #fff;
   border-bottom-color: #0284c7;
-}
-
-.toast-bar {
-  background: #0f172a;
-  color: #fff;
-  padding: 0.75rem 1.25rem;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 10%);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .module-content {

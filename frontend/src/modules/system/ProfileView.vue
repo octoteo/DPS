@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useSessionStore } from '@/stores/session.store'
@@ -10,13 +11,13 @@ import { useSessionStore } from '@/stores/session.store'
 const services = useServices()
 const session = useSessionStore()
 const router = useRouter()
+const toast = useToast()
 
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
-const done = ref(false)
 
 const user = computed(() => session.user)
 const roles = computed(() => user.value?.roles.join('、') ?? '—')
@@ -24,9 +25,9 @@ const permissionsCount = computed(() => session.user?.permissions.length ?? 0)
 
 async function changePassword(): Promise<void> {
   error.value = null
-  done.value = false
   if (newPassword.value !== confirmPassword.value) {
     error.value = '两次输入的新密码不一致。'
+    toast.warning(error.value)
     return
   }
   busy.value = true
@@ -35,7 +36,7 @@ async function changePassword(): Promise<void> {
       currentPassword: currentPassword.value,
       newPassword: newPassword.value,
     })
-    done.value = true
+    toast.success('密码已修改，其他会话已撤销。')
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
@@ -45,6 +46,7 @@ async function changePassword(): Promise<void> {
       cause instanceof ApplicationError
         ? `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
         : '修改密码失败'
+    toast.danger(error.value)
   } finally {
     busy.value = false
   }
@@ -114,7 +116,6 @@ async function changePassword(): Promise<void> {
             >确认新密码<input v-model="confirmPassword" type="password" autocomplete="new-password" required
           /></label>
           <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
-          <p v-if="done" class="inline-alert ok" role="status">密码已修改，其他会话已撤销。</p>
           <IndustrialButton variant="primary" type="submit" :busy="busy">保存新密码</IndustrialButton>
         </form>
       </section>
@@ -254,11 +255,6 @@ async function changePassword(): Promise<void> {
   padding: 8px 10px;
   background: rgb(200 77 87 / 12%);
   border-left: 3px solid var(--dps-danger);
-}
-
-.inline-alert.ok {
-  background: rgb(114 172 137 / 12%);
-  border-left-color: var(--dps-success);
 }
 
 .mono {

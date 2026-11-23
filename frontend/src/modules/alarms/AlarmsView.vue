@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import type { AlarmProjection } from '@/contracts/runtime'
 import IndustrialButton from '@/components/IndustrialButton.vue'
@@ -51,16 +52,11 @@ function formatDuration(raisedAt: string): string {
   return `${h}:${m}:${s}`
 }
 
-// ===== 状态提示与反馈 =====
-const feedbackMessage = ref<string | null>(null)
-const feedbackType = ref<'success' | 'danger'>('success')
+// ===== 全局浮动操作提示 (0 像素布局挤压) =====
+const toast = useToast()
 
 function showFeedback(msg: string, type: 'success' | 'danger' = 'success') {
-  feedbackMessage.value = msg
-  feedbackType.value = type
-  window.setTimeout(() => {
-    if (feedbackMessage.value === msg) feedbackMessage.value = null
-  }, 4000)
+  toast.show(msg, { tone: type })
 }
 
 // ===== 命令交互：确认报警 =====
@@ -328,11 +324,6 @@ function handleExport() {
         <IndustrialButton @click="loadHistory"> 刷新 </IndustrialButton>
       </div>
     </header>
-
-    <!-- 顶部状态提示条 -->
-    <div v-if="feedbackMessage" :class="['feedback-banner', feedbackType]">
-      {{ feedbackMessage }}
-    </div>
 
     <!-- 4 大 KPI 态势指标卡 -->
     <section class="kpi-grid">
@@ -657,24 +648,6 @@ function handleExport() {
 .head-actions {
   display: flex;
   gap: 8px;
-}
-
-.feedback-banner {
-  padding: 8px 16px;
-  border-radius: 4px;
-  font-size: 14px;
-}
-
-.feedback-banner.success {
-  background: var(--dps-success-bg, #e8f5e9);
-  color: var(--dps-success-text, #2e7d32);
-  border: 1px solid var(--dps-success-border, #c8e6c9);
-}
-
-.feedback-banner.danger {
-  background: var(--dps-danger-bg, #ffebee);
-  color: var(--dps-danger-text, #c62828);
-  border: 1px solid var(--dps-danger-border, #ffcdd2);
 }
 
 /* 4 大 KPI 仪表盘 */

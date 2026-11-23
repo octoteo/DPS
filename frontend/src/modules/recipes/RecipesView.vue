@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -35,6 +36,7 @@ import { RECIPE_TEMPLATES, type RecipeTemplateItem } from './recipe-templates'
 
 const services = useServices()
 const runtime = useRuntimeStore()
+const toast = useToast()
 const recipes = ref<RecipeSummary[]>([])
 const materials = ref<Material[]>([])
 const selectedId = ref<string | null>(null)
@@ -854,9 +856,12 @@ async function submitAndReconcile(
     }
     const terminal = await reconcile(receipt.commandId, generation)
     if (terminal.state !== 'Completed') {
-      error.value = `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '结果需要人工对账。'}`
+      const errText = `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '结果需要人工对账。'}`
+      error.value = errText
+      toast.danger(errText)
       return
     }
+    toast.success(`${commandType} 操作成功完成`)
     const page = await services.query.recipes({ page: 1, pageSize: 200, search: preferredCode })
     recipes.value = page.items
     const next = page.items
@@ -864,7 +869,11 @@ async function submitAndReconcile(
       .sort((left, right) => right.revision - left.revision)[0]
     if (next) await selectRecipe(next.id)
   } catch (cause) {
-    if (generation === commandGeneration) error.value = message(cause, `${commandType} 失败`)
+    if (generation === commandGeneration) {
+      const errText = message(cause, `${commandType} 失败`)
+      error.value = errText
+      toast.danger(errText)
+    }
   } finally {
     if (generation === commandGeneration) submitting.value = false
   }

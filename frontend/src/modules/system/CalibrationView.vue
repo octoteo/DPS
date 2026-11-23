@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useServices } from '@/app/use-services'
+import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import type {
@@ -29,8 +30,7 @@ const currentRobotPositions = ref<{ X: number; Y: number; Z: number; R: number }
 // 标定快照数据模型
 const loading = ref(false)
 const saving = ref(false)
-const feedbackMessage = ref<string | null>(null)
-const feedbackTone = ref<'success' | 'warning' | 'danger'>('success')
+const toast = useToast()
 
 const stations = ref<PalletStationCalibrationResponse[]>([])
 const pickPoints = ref<PickPointCalibrationResponse[]>([])
@@ -69,11 +69,7 @@ const pickDraftB = ref<{ pickX: number; pickY: number; pickZ: number; pickR: num
 })
 
 function showFeedback(msg: string, tone: 'success' | 'warning' | 'danger' = 'success'): void {
-  feedbackMessage.value = msg
-  feedbackTone.value = tone
-  setTimeout(() => {
-    if (feedbackMessage.value === msg) feedbackMessage.value = null
-  }, 4000)
+  toast.show(msg, { tone })
 }
 
 // 加载标定快照
@@ -276,17 +272,6 @@ onMounted(() => {
         />
       </div>
     </header>
-
-    <!-- 工业级操作通知提示条 -->
-    <div
-      v-if="feedbackMessage"
-      class="feedback-banner"
-      :class="`feedback-banner--${feedbackTone}`"
-      role="status"
-    >
-      <span class="feedback-icon" aria-hidden="true">ℹ</span>
-      <span class="feedback-text">{{ feedbackMessage }}</span>
-    </div>
 
     <!-- 实时机械手四轴遥测监视条 (JetBrains Mono 等宽字体，供示教参考) -->
     <section class="card telemetry-monitor-strip">
@@ -769,39 +754,6 @@ onMounted(() => {
 }
 
 /* 反馈提示条 */
-.feedback-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--dps-radius, 4px);
-  font-size: 12px;
-  font-weight: 600;
-  box-sizing: border-box;
-}
-
-.feedback-banner--success {
-  background: color-mix(in srgb, var(--dps-success) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-success);
-  color: var(--dps-success);
-}
-
-.feedback-banner--warning {
-  background: color-mix(in srgb, var(--dps-warning) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-warning);
-  color: var(--dps-warning);
-}
-
-.feedback-banner--danger {
-  background: color-mix(in srgb, var(--dps-danger) 14%, var(--dps-surface));
-  border: 1px solid var(--dps-danger);
-  color: var(--dps-danger);
-}
-
-.feedback-icon {
-  font-size: 16px;
-}
-
 /* 实时遥测监视条 */
 .telemetry-monitor-strip {
   display: flex;
