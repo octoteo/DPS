@@ -16,8 +16,8 @@ const allowedKeys = {
 /**
  * 环境感知辅助函数：判断在 'auto' 策略下是否应激活触控虚拟键盘
  * 1. URL 包含 touch=1, touch=true, kiosk=1, vk=1 明确指定触控/一体机场景 -> 激活
- * 2. 生产构建运行环境（一体机交付） -> 激活
- * 3. 本地开发环境（办公电脑有物理键盘） -> 静默关闭
+ * 2. 生产构建运行环境（现场工控一体机专用 HMI） -> 激活（默认开启，保障现场无实体键盘时正常交互）
+ * 3. 本地开发环境（DEV）：若检测到触控特征（粗指针/触控点/触控事件）则激活，纯鼠标桌面环境则静默关闭
  */
 export function resolveAutoVirtualKeyboard(): boolean {
   if (typeof window !== 'undefined' && window.location.search) {
@@ -35,27 +35,24 @@ export function resolveAutoVirtualKeyboard(): boolean {
     }
   }
 
-  // 1. 优先硬件与输入设备特征探测
+  // 1. 生产发布环境（现场工控一体机终端交付场景）：默认开启兜底保障
+  // 工业一体机通常作为 HMI 专用终端部署，现场操作员极可能无外接实体键盘；
+  // 生产环境默认激活虚拟键盘，现场亦可通过键盘控制栏随时一键关闭并持久化。
+  if (import.meta.env.PROD) {
+    return true
+  }
+
+  // 2. 本地开发与测试调试环境（DEV）：硬件与输入设备特征探测
   if (typeof window !== 'undefined') {
     try {
       const hasMatchMedia = typeof window.matchMedia === 'function'
       const isCoarsePointer = hasMatchMedia && window.matchMedia('(pointer: coarse)').matches
-      const isFinePointer = hasMatchMedia && window.matchMedia('(pointer: fine)').matches
-
-      // 主指针为粗指针（现场纯触控屏终端） -> 自动激活虚拟键盘
-      if (isCoarsePointer) {
-        return true
-      }
-
-      // 若明确检测到高精度主指针（桌面鼠标开发环境），且非纯触屏 -> 静默关闭
-      if (isFinePointer) {
-        return false
-      }
-
-      // 无 matchMedia 模拟环境（如 Vitest/JSDOM 单测）或无鼠标设备，依触控点特征判定
+      const hasAnyCoarsePointer = hasMatchMedia && window.matchMedia('(any-pointer: coarse)').matches
       const hasTouchPoints = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
       const hasTouchEvent = 'ontouchstart' in window
-      if (hasTouchPoints || hasTouchEvent) {
+
+      // 若具备任何触控特征，则激活虚拟键盘
+      if (isCoarsePointer || hasAnyCoarsePointer || hasTouchPoints || hasTouchEvent) {
         return true
       }
     } catch {
@@ -63,13 +60,8 @@ export function resolveAutoVirtualKeyboard(): boolean {
     }
   }
 
-  // 2. 本地纯开发调试环境默认静默关闭（避免遮挡普通桌面端排版调试）
-  if (!import.meta.env.PROD) {
-    return false
-  }
-
-  // 3. 生产发布环境（一体机工控终端）：默认兜底开启，防止现场无外接键盘时操作卡死
-  return true
+  // 本地纯开发调试环境且无触控特征时静默关闭（避免遮挡普通桌面排版调试）
+  return false
 }
 
 export const usePreferencesStore = defineStore('preferences', {

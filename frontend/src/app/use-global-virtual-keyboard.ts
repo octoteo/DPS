@@ -394,12 +394,40 @@ export function initGlobalVirtualKeyboard(router?: Router): void {
       // 若点击的是键盘组件本身或其子元素，保持展开
       if (target.closest('.industrial-virtual-keyboard')) return
 
-      // 若点击的是受支持的可编辑输入框且自动唤起生效，focusin 会接管挂载
-      if (!shouldExclude(target)) return
+      // 若点击的是受支持的可编辑输入框且自动唤起生效
+      if (!shouldExclude(target)) {
+        // 关键防御：若当前虚拟键盘未处于展开状态，或当前关联激活元素不是该输入框，立即唤起！
+        // 防御场景：输入框此前已经聚焦（例如默认 focus 或用户关闭过键盘后再次点击输入框），
+        // 此时浏览器不会重复触发 focusin，必须由 pointerdown 直接触发 attach 唤起。
+        const inputEl = target as HTMLInputElement | HTMLTextAreaElement
+        if (!visible.value || activeElement.value !== inputEl) {
+          attach(inputEl)
+        }
+        return
+      }
 
       // 若点击的是页面空白或其他非键盘、非输入框元素，收起键盘
       if (visible.value) {
         close()
+      }
+    },
+    true,
+  )
+
+  // 3. 补充监听全局 click 事件，为部分工控触摸屏或合成事件提供双重保障
+  document.addEventListener(
+    'click',
+    (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target) return
+
+      if (target.closest('.industrial-virtual-keyboard')) return
+
+      if (!shouldExclude(target)) {
+        const inputEl = target as HTMLInputElement | HTMLTextAreaElement
+        if (!visible.value || activeElement.value !== inputEl) {
+          attach(inputEl)
+        }
       }
     },
     true,

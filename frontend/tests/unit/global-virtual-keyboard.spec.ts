@@ -377,5 +377,27 @@ describe('useGlobalVirtualKeyboard 全局内置工业触控虚拟全键盘控制
       )
       expect(kb.visible.value).toBe(false)
     })
+
+    it('当输入框此前已聚焦时，再次点击该输入框依然能够可靠唤起虚拟键盘', () => {
+      const kb = useGlobalVirtualKeyboard()
+      initGlobalVirtualKeyboard()
+
+      const input = document.createElement('input')
+      input.value = 'admin'
+      document.body.appendChild(input)
+
+      // 1. 模拟初次聚焦唤起
+      input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(kb.visible.value).toBe(true)
+
+      // 2. 用户点击收起或外部关闭，输入框依然保持聚焦状态（浏览器不会再次派发 focusin）
+      kb.close()
+      expect(kb.visible.value).toBe(false)
+
+      // 3. 用户再次通过 pointerdown 点击已聚焦输入框，应立即重新唤起
+      input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      expect(kb.visible.value).toBe(true)
+      expect(kb.activeElement.value).toBe(input)
+    })
   })
 })
