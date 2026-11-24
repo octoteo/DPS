@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Domec DPS 工业一体机统一运维命令行工具 (dps CLI)
