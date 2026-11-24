@@ -11,6 +11,8 @@ import {
   formatOperatingMode,
   formatOperatingState,
   formatRailClientState,
+  formatRailDeviceQuality,
+  formatRailDeviceState,
   formatRailOperatingMode,
   formatRailOperatingState,
 } from '@/utils/formatters'
@@ -20,7 +22,8 @@ type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
 interface DeviceSlot {
   key: string
-  label: string
+  labelKey: MessageKey
+  fallbackLabel: string
   match: (deviceId: string) => boolean
 }
 
@@ -47,24 +50,51 @@ function t(key: MessageKey, ...args: unknown[]): string {
 }
 
 const deviceSlots: DeviceSlot[] = [
-  { key: 'robot-01', label: 'ROBOT 1', match: (deviceId) => deviceId === 'ROBOT-01' },
-  { key: 'robot-02', label: 'ROBOT 2', match: (deviceId) => deviceId === 'ROBOT-02' },
+  {
+    key: 'robot-01',
+    labelKey: 'rail.robot1',
+    fallbackLabel: '机器人 1',
+    match: (deviceId) => deviceId === 'ROBOT-01' || deviceId === 'ROBOT_01',
+  },
+  {
+    key: 'robot-02',
+    labelKey: 'rail.robot2',
+    fallbackLabel: '机器人 2',
+    match: (deviceId) => deviceId === 'ROBOT-02' || deviceId === 'ROBOT_02',
+  },
   {
     key: 'conveyor-01',
-    label: 'CONVEYOR',
-    match: (deviceId) => deviceId === 'CONVEYOR-01' || deviceId === 'CONVEYOR' || deviceId.startsWith('CONVEYOR-'),
+    labelKey: 'rail.conveyor',
+    fallbackLabel: '主输送线',
+    match: (deviceId) => deviceId === 'CONVEYOR-01' || deviceId === 'CONVEYOR',
   },
   {
     key: 'cam-01',
-    label: 'CAM 1',
-    match: (deviceId) => deviceId === 'CAM-01' || deviceId === 'CAM' || deviceId.startsWith('CAM-'),
+    labelKey: 'rail.scanner1',
+    fallbackLabel: '读码器 1',
+    match: (deviceId) => deviceId === 'CAM-01' || deviceId === 'CAM',
+  },
+  {
+    key: 'cam-02',
+    labelKey: 'rail.scanner2',
+    fallbackLabel: '读码器 2',
+    match: (deviceId) => deviceId === 'CAM-02',
   },
   {
     key: 'scale-01',
-    label: 'SCALE 1',
-    match: (deviceId) => deviceId === 'SCALE-01' || deviceId === 'SCALE' || deviceId.startsWith('SCALE-'),
+    labelKey: 'rail.scale',
+    fallbackLabel: '称重机',
+    match: (deviceId) => deviceId === 'SCALE-01' || deviceId === 'SCALE',
   },
 ]
+
+function slotLabel(slot: DeviceSlot): string {
+  try {
+    return t(slot.labelKey) || slot.fallbackLabel
+  } catch {
+    return slot.fallbackLabel
+  }
+}
 
 const serviceReady = computed(() => props.bootstrap?.serviceReady ?? null)
 const operationalReady = computed(
@@ -135,13 +165,13 @@ function deviceTone(device: DeviceHealth | null): StatusTone {
 }
 
 function deviceStatePart(device: DeviceHealth | null): string {
-  if (!device) return 'Unknown'
-  return device.runtimeState
+  if (!device) return currentLocale.value === 'en-US' ? 'Unknown' : '未知'
+  return formatRailDeviceState(device.runtimeState, currentLocale.value)
 }
 
 function deviceQualityPart(device: DeviceHealth | null): string {
-  if (!device) return 'Unknown'
-  return `${device.quality}/${device.freshness}`
+  if (!device) return currentLocale.value === 'en-US' ? 'Unknown' : '未知'
+  return formatRailDeviceQuality(device.quality, device.freshness, currentLocale.value)
 }
 
 const emit = defineEmits<{
@@ -215,7 +245,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
       v-for="slot in deviceSlots"
       :key="slot.key"
       class="runtime-rail__cell runtime-rail__cell--device runtime-rail__cell--interactive"
-      :title="`${findDevice(slot)?.disabledReason ?? `${slot.label}: ${t('rail.notProvided')}`} · 点击查看设备诊断`"
+      :title="`${findDevice(slot)?.disabledReason ?? `${slotLabel(slot)}: ${t('rail.notProvided')}`} · 点击查看设备诊断`"
       role="button"
       tabindex="0"
       @click="emit('toggle-diagnostics')"
@@ -223,7 +253,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
       @keydown.space.prevent="emit('toggle-diagnostics')"
     >
       <span class="runtime-rail__label">
-        <span>{{ slot.label }}</span>
+        <span>{{ slotLabel(slot) }}</span>
         <span class="runtime-rail__hint-icon" aria-hidden="true">⚙</span>
       </span>
       <span class="runtime-rail__facts">
@@ -290,7 +320,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 .runtime-rail {
   display: grid;
   grid-template-columns:
-    minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(5, minmax(0, 0.82fr))
+    minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(6, minmax(0, 0.78fr))
     minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.95fr);
   width: 100%;
   max-width: 100%;
@@ -431,7 +461,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 @media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 0.82fr) minmax(1fr, 1.15fr) repeat(5, minmax(0, 0.72fr))
+      minmax(0, 0.82fr) minmax(1fr, 1.15fr) repeat(6, minmax(0, 0.68fr))
       minmax(0, 0.78fr) minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
     width: 100%;
     max-width: 100vw;

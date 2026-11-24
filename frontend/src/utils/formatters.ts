@@ -632,6 +632,112 @@ export function formatRailClientState(
   return formatLabel(state, locale, RAIL_CLIENT_STATE_LABELS)
 }
 
+/**
+ * 状态指示轨紧凑设备运行状态（专为 80~100px 窄单元格设计）
+ */
+const RAIL_DEVICE_STATE_LABELS = {
+  'zh-CN': {
+    '': '未知',
+    Ready: '就绪',
+    Connected: '已连接',
+    Running: '运行中',
+    Connecting: '连接中',
+    Reconnecting: '重连中',
+    Synchronizing: '同步中',
+    Faulted: '故障',
+    Degraded: '降级',
+    Stopped: '已停止',
+    Stopping: '停止中',
+    Disabled: '已停用',
+    Unconfigured: '未配置',
+    Unknown: '未知',
+  },
+  'en-US': {
+    '': 'Unknown',
+    Ready: 'Ready',
+    Connected: 'Connected',
+    Running: 'Running',
+    Connecting: 'Connecting',
+    Reconnecting: 'Reconnecting',
+    Synchronizing: 'Synchronizing',
+    Faulted: 'Faulted',
+    Degraded: 'Degraded',
+    Stopped: 'Stopped',
+    Stopping: 'Stopping',
+    Disabled: 'Disabled',
+    Unconfigured: 'Unconfigured',
+    Unknown: 'Unknown',
+  },
+} satisfies Record<
+  SupportedLocale,
+  Record<
+    | ''
+    | 'Ready'
+    | 'Connected'
+    | 'Running'
+    | 'Connecting'
+    | 'Reconnecting'
+    | 'Synchronizing'
+    | 'Faulted'
+    | 'Degraded'
+    | 'Stopped'
+    | 'Stopping'
+    | 'Disabled'
+    | 'Unconfigured'
+    | 'Unknown',
+    string
+  >
+>
+
+export function formatRailDeviceState(
+  state: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  return formatLabel(state, locale, RAIL_DEVICE_STATE_LABELS)
+}
+
+const RAIL_DEVICE_QUALITY_SHORT = {
+  'zh-CN': {
+    Good: '优良',
+    Uncertain: '可疑',
+    Bad: '异常',
+    Unknown: '未知',
+  },
+  'en-US': {
+    Good: 'Good',
+    Uncertain: 'Uncertain',
+    Bad: 'Bad',
+    Unknown: 'Unknown',
+  },
+}
+
+const RAIL_DEVICE_FRESHNESS_SHORT = {
+  'zh-CN': {
+    Fresh: '实时',
+    Aging: '滞后',
+    Stale: '超时',
+    Unknown: '未知',
+  },
+  'en-US': {
+    Fresh: 'Fresh',
+    Aging: 'Aging',
+    Stale: 'Stale',
+    Unknown: 'Unknown',
+  },
+}
+
+export function formatRailDeviceQuality(
+  quality: string | null | undefined,
+  freshness: string | null | undefined,
+  locale: SupportedLocale = 'zh-CN',
+): string {
+  const qDict = RAIL_DEVICE_QUALITY_SHORT[locale] ?? RAIL_DEVICE_QUALITY_SHORT['zh-CN']
+  const fDict = RAIL_DEVICE_FRESHNESS_SHORT[locale] ?? RAIL_DEVICE_FRESHNESS_SHORT['zh-CN']
+  const qStr = (quality && qDict[quality as keyof typeof qDict]) ?? (locale === 'en-US' ? 'Unknown' : '未知')
+  const fStr = (freshness && fDict[freshness as keyof typeof fDict]) ?? (locale === 'en-US' ? 'Unknown' : '未知')
+  return `${qStr}/${fStr}`
+}
+
 export type UnknownOutcomeReason = 'receipt-unconfirmed' | 'reconcile-timeout'
 
 /**
