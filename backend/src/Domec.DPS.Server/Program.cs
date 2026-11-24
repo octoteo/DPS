@@ -252,9 +252,15 @@ builder.Services.AddAuthorization(options =>
         options.AddPolicy(permission, policy =>
         {
             policy.RequireAuthenticatedUser();
-            policy.RequireClaim(Permissions.ClaimType, permission);
-            policy.RequireAssertion(context => DpsPolicies.HasCompletedFirstPasswordChange(context.User));
-            policy.RequireAssertion(context => DpsPolicies.IsWorkstationUnlocked(context.User));
+            policy.RequireAssertion(context =>
+                DpsPolicies.IsSuperAdmin(context.User) ||
+                context.User.HasClaim(Permissions.ClaimType, permission));
+            policy.RequireAssertion(context =>
+                DpsPolicies.IsSuperAdmin(context.User) ||
+                DpsPolicies.HasCompletedFirstPasswordChange(context.User));
+            policy.RequireAssertion(context =>
+                DpsPolicies.IsSuperAdmin(context.User) ||
+                DpsPolicies.IsWorkstationUnlocked(context.User));
         });
     }
 });

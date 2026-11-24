@@ -77,19 +77,26 @@ internal static class CommandEndpoints
             return Results.Unauthorized();
         }
 
-        var permission = await authorizationService.AuthorizeAsync(
+        var isSuperAdmin = DpsPolicies.IsSuperAdmin(context.User);
+
+        var permission = isSuperAdmin || (await authorizationService.AuthorizeAsync(
             context.User,
-            policy.RequiredPermission).ConfigureAwait(false);
-        var recentReauthentication = !policy.RequiresRecentReauthentication ||
+            policy.RequiredPermission).ConfigureAwait(false)).Succeeded;
+        var recentReauthentication = isSuperAdmin || !policy.RequiresRecentReauthentication ||
             (await authorizationService.AuthorizeAsync(
                 context.User,
                 resource: null,
                 DpsPolicies.RecentReauthentication).ConfigureAwait(false)).Succeeded;
+
+        var effectiveReason = isSuperAdmin && string.IsNullOrWhiteSpace(request.Reason)
+            ? "[SuperAdmin-Bypass]"
+            : request.Reason;
+
         var authorizationGate = CommandGateEvaluator.EvaluateAuthorizationAndIntent(
             policy,
-            permission.Succeeded,
+            permission,
             recentReauthentication,
-            request.Reason);
+            effectiveReason);
         if (!authorizationGate.Allowed)
         {
             return GateProblem(context, authorizationGate);
@@ -136,7 +143,7 @@ internal static class CommandEndpoints
         if (existingCommand is not null)
         {
             return await SubmitToCoordinatorAsync(
-                commandType, request, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
+                commandType, request, effectiveReason, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
         }
 
         var targetEvidence = await targetGateEvidenceCatalog.EvaluateAsync(
@@ -165,12 +172,13 @@ internal static class CommandEndpoints
         }
 
         return await SubmitToCoordinatorAsync(
-            commandType, request, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
+            commandType, request, effectiveReason, actor, context, coordinator, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IResult> SubmitToCoordinatorAsync(
         string commandType,
         CommandRequest request,
+        string? effectiveReason,
         string actor,
         HttpContext context,
         IProductionCoordinator coordinator,
@@ -180,7 +188,7 @@ internal static class CommandEndpoints
             request.CommandId,
             commandType,
             request.ExpectedVersion,
-            request.Reason,
+            effectiveReason,
             request.ClientTimestamp,
             request.Payload.GetRawText(),
             actor,
@@ -205,18 +213,22 @@ internal static class CommandEndpoints
         IProductionCoordinator coordinator,
         CancellationToken cancellationToken)
     {
-        var passwordChanged = await authorizationService.AuthorizeAsync(
-            context.User,
-            DpsPolicies.PasswordChanged).ConfigureAwait(false);
-        var workstationUnlocked = await authorizationService.AuthorizeAsync(
-            context.User,
-            DpsPolicies.WorkstationUnlocked).ConfigureAwait(false);
-        if (!passwordChanged.Succeeded || !workstationUnlocked.Succeeded)
+        var isSuperAdmin = DpsPolicies.IsSuperAdmin(context.User);
+        if (!isSuperAdmin)
         {
-            return GateProblem(context, CommandGateDecision.Deny(
-                "CommandStatusAccessDenied",
-                "The current session cannot reconcile Commands while password-change or workstation-lock gates are active.",
-                "Complete the first password change or unlock the workstation before querying Command state."));
+            var passwordChanged = await authorizationService.AuthorizeAsync(
+                context.User,
+                DpsPolicies.PasswordChanged).ConfigureAwait(false);
+            var workstationUnlocked = await authorizationService.AuthorizeAsync(
+                context.User,
+                DpsPolicies.WorkstationUnlocked).ConfigureAwait(false);
+            if (!passwordChanged.Succeeded || !workstationUnlocked.Succeeded)
+            {
+                return GateProblem(context, CommandGateDecision.Deny(
+                    "CommandStatusAccessDenied",
+                    "The current session cannot reconcile Commands while password-change or workstation-lock gates are active.",
+                    "Complete the first password change or unlock the workstation before querying Command state."));
+            }
         }
 
         var command = await coordinator.FindAsync(commandId, cancellationToken).ConfigureAwait(false);

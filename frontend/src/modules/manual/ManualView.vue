@@ -2,10 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import { useServices } from '@/app/use-services'
 import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
 import ManualSafetyBanner from './ManualSafetyBanner.vue'
 import AxisJogPanel, { type AxisSoftLimits } from './AxisJogPanel.vue'
 import SuctionGripperPanel from './SuctionGripperPanel.vue'
@@ -32,6 +34,91 @@ import type {
 
 const services = useServices()
 const runtime = useRuntimeStore()
+const session = useSessionStore()
+
+// 超级管理员豁免判定（PLC 工程师与研发人员专用免阻断特权）
+const isSuperAdmin = computed(() => {
+  const user = session.user
+  if (!user) return false
+  const roleMatch = user.roles.some((r) => {
+    const role = r.toLowerCase()
+    return role === 'superadmin' || role === 'superadministrator'
+  })
+  const userMatch = user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
+  return roleMatch || userMatch
+})
+
+// 高风险操作二次确认与管理员密码提权对话框总成
+const highRiskDialog = ref<{
+  open: boolean
+  title: string
+  target: string
+  currentState: string
+  impact: string
+  requiresReauth: boolean
+  defaultReason: string
+  error: string | null
+  busy: boolean
+  action: ((reason: string) => Promise<void>) | null
+}>({
+  open: false,
+  title: '',
+  target: '',
+  currentState: '',
+  impact: '',
+  requiresReauth: false,
+  defaultReason: '现场示教微调',
+  error: null,
+  busy: false,
+  action: null,
+})
+
+function openHighRiskDialog(options: {
+  title: string
+  target: string
+  currentState: string
+  impact: string
+  requiresReauth?: boolean
+  defaultReason?: string
+  action: (reason: string) => Promise<void>
+}): void {
+  highRiskDialog.value = {
+    open: true,
+    title: options.title,
+    target: options.target,
+    currentState: options.currentState,
+    impact: options.impact,
+    requiresReauth: options.requiresReauth ?? true,
+    defaultReason: options.defaultReason || effectiveReason.value || '现场示教微调',
+    error: null,
+    busy: false,
+    action: options.action,
+  }
+}
+
+function closeHighRiskDialog(): void {
+  highRiskDialog.value.open = false
+  highRiskDialog.value.error = null
+  highRiskDialog.value.busy = false
+  highRiskDialog.value.action = null
+}
+
+async function onHighRiskConfirm(confirmedReason: string): Promise<void> {
+  if (!highRiskDialog.value.action) {
+    closeHighRiskDialog()
+    return
+  }
+  highRiskDialog.value.busy = true
+  highRiskDialog.value.error = null
+  try {
+    await highRiskDialog.value.action(confirmedReason)
+    closeHighRiskDialog()
+  } catch (err: unknown) {
+    highRiskDialog.value.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    highRiskDialog.value.busy = false
+  }
+}
 
 // 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
 const currentZone = ref<'A' | 'B'>('A')
@@ -174,18 +261,47 @@ async function handleWritePoint(payload: {
     showFeedback('急停回路处于激活状态，安全系统已闭锁单点写入！', 'danger')
     return
   }
-  if (!writePointGate.value.allowed) {
+
+  // 超级管理员豁免所有门禁；普通管理员在非再认证阻断（如模式不对）时拦截
+  if (!isSuperAdmin.value && !writePointGate.value.allowed && writePointGate.value.code !== 'RecentReauthenticationRequired') {
     showFeedback(writePointGate.value.disabledReason ?? '当前安全门禁禁止单点写入。', 'danger')
     return
   }
 
+  // 若非超级管理员且近期未完成再认证，自动弹出密码提权对话框
+  if (!isSuperAdmin.value && !session.hasRecentReauthentication()) {
+    openHighRiskDialog({
+      title: '高风险点位写入确认',
+      target: `${payload.pointName} (${payload.pointKey})`,
+      currentState: `待写入物理值: ${String(payload.value)}`,
+      impact: '将直接向西门子 S7-1500 PLC 物理运动控制器底层寄存器写入点位，影响机械手动力学。',
+      requiresReauth: true,
+      defaultReason: effectiveReason.value || '现场示教微调',
+      action: async (confirmedReason: string) => {
+        await executeWritePoint(payload, confirmedReason)
+      },
+    })
+    return
+  }
+
+  await executeWritePoint(payload, effectiveReason.value)
+}
+
+async function executeWritePoint(
+  payload: {
+    pointKey: string
+    value: unknown
+    pointName: string
+  },
+  reasonText: string,
+): Promise<void> {
   const req: DeviceWritePointPayload = {
     deviceId: currentRobotId.value,
     pointKey: payload.pointKey,
     logicalKey: payload.pointKey,
     value: payload.value,
     valueText: String(payload.value),
-    reason: effectiveReason.value,
+    reason: reasonText,
   }
 
   try {
@@ -195,7 +311,7 @@ async function handleWritePoint(payload: {
         commandId: crypto.randomUUID(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
-        reason: effectiveReason.value,
+        reason: reasonText,
       },
       {
         goodFreshDeviceEvidence: true,
@@ -212,6 +328,7 @@ async function handleWritePoint(payload: {
       `写入点位 ${payload.pointName} 失败：${err instanceof Error ? err.message : String(err)}`,
       'danger',
     )
+    throw err
   }
 }
 
@@ -817,12 +934,34 @@ function cancelCalibrate(): void {
 
 async function confirmCalibrate(): Promise<void> {
   if (!calibrateModalData.value) return
-  if (!calibrateGate.value.allowed) {
+  if (!isSuperAdmin.value && !calibrateGate.value.allowed && calibrateGate.value.code !== 'RecentReauthenticationRequired') {
     showFeedback(calibrateGate.value.disabledReason ?? '当前安全门禁禁止示教标定操作。', 'danger')
     return
   }
 
   const data = calibrateModalData.value
+  if (!isSuperAdmin.value && !session.hasRecentReauthentication()) {
+    openHighRiskDialog({
+      title: '工位示教基准标定确认',
+      target: `工位 ${data.targetStationId}`,
+      currentState: `标定坐标: X=${data.X}, Y=${data.Y}, Z=${data.Z}, R=${data.R}`,
+      impact: '将直接覆写机械手物理工位示教基准点，后续码垛放料作业将以该坐标为新基准。',
+      requiresReauth: true,
+      defaultReason: effectiveReason.value || '机械原点校准',
+      action: async (confirmedReason: string) => {
+        await executeCalibrate(data, confirmedReason)
+      },
+    })
+    return
+  }
+
+  await executeCalibrate(data, effectiveReason.value)
+}
+
+async function executeCalibrate(
+  data: { targetStationId: string; X: number; Y: number; Z: number; R: number },
+  reasonText: string,
+): Promise<void> {
   const payload: DeviceCalibratePayload = {
     robotId: currentRobotId.value,
     targetStationId: data.targetStationId,
@@ -830,7 +969,7 @@ async function confirmCalibrate(): Promise<void> {
     taughtY: data.Y,
     taughtZ: data.Z,
     taughtR: data.R,
-    reason: effectiveReason.value,
+    reason: reasonText,
   }
 
   try {
@@ -840,7 +979,7 @@ async function confirmCalibrate(): Promise<void> {
         commandId: crypto.randomUUID(),
         clientTimestamp: new Date().toISOString(),
         payload,
-        reason: effectiveReason.value,
+        reason: reasonText,
       },
       {
         goodFreshDeviceEvidence: true,
@@ -852,6 +991,7 @@ async function confirmCalibrate(): Promise<void> {
     await pollTelemetry()
   } catch (err: unknown) {
     showFeedback(`示教基准标定失败：${err instanceof Error ? err.message : String(err)}`, 'danger')
+    throw err
   }
 }
 
@@ -1203,6 +1343,22 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
+
+  <!-- 高风险操作二次确认与管理员密码提权对话框 -->
+  <HighRiskConfirmDialog
+    :open="highRiskDialog.open"
+    :title="highRiskDialog.title"
+    :target="highRiskDialog.target"
+    :current-state="highRiskDialog.currentState"
+    :impact="highRiskDialog.impact"
+    :requires-reauthentication="highRiskDialog.requiresReauth"
+    :requires-reason="true"
+    :default-reason="highRiskDialog.defaultReason"
+    :external-error="highRiskDialog.error"
+    :external-busy="highRiskDialog.busy"
+    @confirm="onHighRiskConfirm"
+    @close="closeHighRiskDialog"
+  />
 </template>
 
 <style scoped>
