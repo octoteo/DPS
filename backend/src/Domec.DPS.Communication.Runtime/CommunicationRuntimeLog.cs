@@ -128,4 +128,14 @@ internal static partial class CommunicationRuntimeLog
         ILogger logger,
         string deviceId,
         int intervalMs);
+
+    [LoggerMessage(2020, LogLevel.Warning, "非关键设备启动未就绪（{unreadyDevices}），但关键主控设备均已就绪。整图降级上线，非关键设备在后台持续重连")]
+    public static partial void HostStartupNonCriticalDegraded(
+        ILogger logger,
+        string unreadyDevices);
+
+    [LoggerMessage(2021, LogLevel.Error, "关键主控设备启动未就绪（{criticalDevices}），整图拒绝上线并回滚连接")]
+    public static partial void HostStartupCriticalUnready(
+        ILogger logger,
+        string criticalDevices);
 }

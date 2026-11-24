@@ -42,11 +42,13 @@ describe('RuntimeStatusRail', () => {
     expect(modeStateCell.attributes('title')).toBe('模式: 自动 (Automatic) · 状态: 就绪 (Ready)')
     expect(text).toContain('服务 就绪')
     expect(text).toContain('运行 阻断')
-    expect(text).toContain('PLC')
-    expect(text).toContain('Unknown · Unknown')
     expect(text).toContain('ROBOT 1')
     expect(text).toContain('Ready · Good/Fresh')
     expect(text).toContain('ROBOT 2')
+    expect(text).toContain('CONVEYOR')
+    expect(text).toContain('CAM 1')
+    expect(text).toContain('SCALE 1')
+    expect(text).toContain('Unknown · Unknown')
     expect(text).toContain('通信链路')
     expect(text).toContain('数据滞后')
     expect(text).toContain('Vtest-release')
@@ -58,7 +60,7 @@ describe('RuntimeStatusRail', () => {
     expect(wrapper.get('time').attributes('datetime')).toBe(new Date(timestamp).toISOString())
   })
 
-  it('does not infer a PLC state from an unrelated logical device', () => {
+  it('does not infer a device state from an unrelated logical device', () => {
     const wrapper = mount(RuntimeStatusRail, {
       props: {
         bootstrap: makeBootstrap(),
@@ -86,10 +88,14 @@ describe('RuntimeStatusRail', () => {
       },
     })
 
-    const plcCell = wrapper.findAll('.runtime-rail__cell--device')[0]
-    expect(plcCell?.text()).toContain('PLC')
-    expect(plcCell?.text()).toContain('Unknown · Unknown')
-    expect(plcCell?.text()).not.toContain('Connected')
+    const robot1Cell = wrapper.findAll('.runtime-rail__cell--device')[0]
+    expect(robot1Cell?.text()).toContain('ROBOT 1')
+    expect(robot1Cell?.text()).toContain('Unknown · Unknown')
+    expect(robot1Cell?.text()).not.toContain('Connected')
+
+    const conveyorCell = wrapper.findAll('.runtime-rail__cell--device')[2]
+    expect(conveyorCell?.text()).toContain('CONVEYOR')
+    expect(conveyorCell?.text()).toContain('Connected')
   })
 
   it('emits toggle-diagnostics when clicking interactive cells like readiness, device, or comm', async () => {

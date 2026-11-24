@@ -23,7 +23,7 @@ public sealed class InspectionRuntimeOptions
 {
     public const string SectionName = "Inspection";
 
-    public string PlcDeviceId { get; set; } = "PLC-01";
+    public string PlcDeviceId { get; set; } = "CONVEYOR-01";
 
     public string CameraDeviceId { get; set; } = "CAM-01";
 

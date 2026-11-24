@@ -227,7 +227,7 @@ public sealed class PalletizerOrchestrationWorker(
             var desc = PalletizerErrorCodes.GetDescription(errCode);
             RuntimeLog.PalletizerTaskRejected(logger, robotId, desc, errCode, repCmd);
 
-            await RaiseAlarmAsync(codeName, $"PLC rejected task for {robotId}: {desc} (code {errCode})", cancellationToken).ConfigureAwait(false);
+            await RaiseAlarmAsync(robotId, codeName, $"PLC rejected task for {robotId}: {desc} (code {errCode})", cancellationToken).ConfigureAwait(false);
             await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
 
             if (pickTask != null && pickTask.Status == RobotTaskStatus.Submitted)
@@ -302,7 +302,7 @@ public sealed class PalletizerOrchestrationWorker(
         if (!verifyResult.IsSuccess)
         {
             RuntimeLog.PalletizerEchoMismatch(logger, robotId, verifyResult.ErrorReason ?? string.Empty);
-            await RaiseAlarmAsync("ECHO_MISMATCH", $"Echo mismatch for {robotId}: {verifyResult.ErrorReason}", cancellationToken).ConfigureAwait(false);
+            await RaiseAlarmAsync(robotId, "ECHO_MISMATCH", $"Echo mismatch for {robotId}: {verifyResult.ErrorReason}", cancellationToken).ConfigureAwait(false);
             await ResetRequestSignalAsync(deviceIo, plc, isAreaA, cancellationToken).ConfigureAwait(false);
 
             if (sent.CommandId == 5 && pickTask != null)
@@ -420,10 +420,10 @@ public sealed class PalletizerOrchestrationWorker(
         var codeName = PalletizerErrorCodes.GetCodeName(errCode);
         var desc = PalletizerErrorCodes.GetDescription(errCode);
         RuntimeLog.PalletizerAlert(logger, robotId, desc, errCode);
-        await RaiseAlarmAsync(codeName, $"PLC fault on {robotId}: {desc} ({codeName})", cancellationToken).ConfigureAwait(false);
+        await RaiseAlarmAsync(robotId, codeName, $"PLC fault on {robotId}: {desc} ({codeName})", cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask RaiseAlarmAsync(string code, string message, CancellationToken cancellationToken)
+    private async ValueTask RaiseAlarmAsync(string deviceId, string code, string message, CancellationToken cancellationToken)
     {
         if (AlarmStore is { } alarmStore)
         {
@@ -432,7 +432,7 @@ public sealed class PalletizerOrchestrationWorker(
                 code,
                 "Critical",
                 message,
-                options.Value.PlcDeviceId,
+                deviceId,
                 DateTimeOffset.UtcNow,
                 null, null, null, null,
                 AlarmStates.Active,

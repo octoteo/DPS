@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Runtime.Bindings;
 using Domec.DPS.Communication.Runtime.Catalog;
@@ -498,9 +499,28 @@ internal sealed class DeviceRuntimeHost : BackgroundService, IDeviceCatalogReloa
 
             if (readyCount != activation.Runtimes.Length)
             {
-                await StopRuntimesAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
-                await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
-                return null;
+                var criticalUnready = probeResult.UnreadyDevices
+                    .Where(devId =>
+                    {
+                        if (rebuild.Catalog.Devices.TryGetValue(new DeviceId(devId), out var entry))
+                        {
+                            return entry.Criticality == DeviceCriticality.Critical;
+                        }
+                        return true;
+                    })
+                    .ToList();
+
+                if (criticalUnready.Count > 0)
+                {
+                    CommunicationRuntimeLog.HostStartupCriticalUnready(
+                        _logger, string.Join("；", criticalUnready));
+                    await StopRuntimesAsync(activation.Runtimes, stoppingToken).ConfigureAwait(false);
+                    await StopConnectionsAsync(activation.Connections.Values.ToArray()).ConfigureAwait(false);
+                    return null;
+                }
+
+                CommunicationRuntimeLog.HostStartupNonCriticalDegraded(
+                    _logger, string.Join("；", probeResult.UnreadyDevices));
             }
 
             try

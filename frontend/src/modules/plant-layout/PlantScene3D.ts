@@ -425,7 +425,7 @@ export class PlantScene3D {
     // 5. 前端工业电气设施：主控电柜与入口扫码器立柱
     this.addBox('CABINET-01', 'equipment', [-3.0, 1.15, -22], [1.45, 2.3, 0.85], M.paint, {
       id: 'CABINET-01',
-      label: '主控电控柜 · PLC-01',
+      label: '主控电控柜 · ROBOT-01',
       stateTone: 'success',
       stateText: '在线',
     })

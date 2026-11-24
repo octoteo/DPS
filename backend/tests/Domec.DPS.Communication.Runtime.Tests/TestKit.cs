@@ -22,7 +22,8 @@ internal static class TestKit
         bool enabled = true,
         string deviceProfile = ConveyorProfile.ProfileId,
         string? connectionProfileId = null,
-        string? timingProfileId = null) =>
+        string? timingProfileId = null,
+        DeviceCriticality criticality = DeviceCriticality.Critical) =>
         new(
             deviceId,
             $"设备 {deviceId}",
@@ -32,7 +33,7 @@ internal static class TestKit
             connectionProfileId ?? $"{bindingProfileId}.Connection",
             bindingProfileId,
             enabled,
-            DeviceCriticality.Normal,
+            criticality,
             timingProfileId ?? $"{bindingProfileId}.Timing",
             revision);
 

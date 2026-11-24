@@ -117,6 +117,27 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task NonCriticalDeviceProbeFailureAllowsDegradedStartup()
+    {
+        // 非关键外设（如称重仪）Probe 失败时，不连坐阻断整图，关键主控设备正常上线
+        const string sensorConnection = "Sensor.V1.Fake.Connection.Isolated";
+        _profiles.RegisterConnectionProfile(sensorConnection, TestKit.ConnectionProfile());
+        _driver.QueueConnectFailures(99, TestKit.SecondConveyorId);
+
+        await StartHostAsync(
+            TestKit.LedgerEntry(TestKit.ConveyorId, criticality: DeviceCriticality.Critical),
+            TestKit.LedgerEntry(TestKit.SecondConveyorId, connectionProfileId: sensorConnection, criticality: DeviceCriticality.Normal));
+
+        await TestKit.WaitForAsync(
+            () => _registry.ActiveGraph != null,
+            timeout: TimeSpan.FromSeconds(10),
+            context: "非关键外设失败时整图降级上线");
+
+        Assert.NotNull(_registry.ActiveGraph);
+        Assert.Equal(2, _registry.ActivationOrder.Length);
+    }
+
+    [Fact]
     public async Task UnknownDeviceIoFailsWithConfigurationError()
     {
         await StartHostAsync(DefaultTwoDevices());

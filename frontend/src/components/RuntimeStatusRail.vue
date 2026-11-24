@@ -47,13 +47,23 @@ function t(key: MessageKey, ...args: unknown[]): string {
 }
 
 const deviceSlots: DeviceSlot[] = [
-  {
-    key: 'plc',
-    label: 'PLC',
-    match: (deviceId) => deviceId === 'PLC' || deviceId.startsWith('PLC-'),
-  },
   { key: 'robot-01', label: 'ROBOT 1', match: (deviceId) => deviceId === 'ROBOT-01' },
   { key: 'robot-02', label: 'ROBOT 2', match: (deviceId) => deviceId === 'ROBOT-02' },
+  {
+    key: 'conveyor-01',
+    label: 'CONVEYOR',
+    match: (deviceId) => deviceId === 'CONVEYOR-01' || deviceId === 'CONVEYOR' || deviceId.startsWith('CONVEYOR-'),
+  },
+  {
+    key: 'cam-01',
+    label: 'CAM 1',
+    match: (deviceId) => deviceId === 'CAM-01' || deviceId === 'CAM' || deviceId.startsWith('CAM-'),
+  },
+  {
+    key: 'scale-01',
+    label: 'SCALE 1',
+    match: (deviceId) => deviceId === 'SCALE-01' || deviceId === 'SCALE' || deviceId.startsWith('SCALE-'),
+  },
 ]
 
 const serviceReady = computed(() => props.bootstrap?.serviceReady ?? null)
@@ -280,8 +290,8 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 .runtime-rail {
   display: grid;
   grid-template-columns:
-    minmax(0, 1.1fr) minmax(0, 1.35fr) repeat(3, minmax(0, 0.9fr))
-    minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+    minmax(0, 1.05fr) minmax(0, 1.25fr) repeat(5, minmax(0, 0.82fr))
+    minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.95fr);
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -421,8 +431,8 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 @media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 0.85fr) minmax(0, 1.15fr) repeat(3, minmax(0, 0.85fr))
-      minmax(0, 0.98fr) minmax(0, 1.15fr) minmax(0, 0.92fr) minmax(0, 0.75fr);
+      minmax(0, 0.82fr) minmax(1fr, 1.15fr) repeat(5, minmax(0, 0.72fr))
+      minmax(0, 0.78fr) minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
     width: 100%;
     max-width: 100vw;
   }
