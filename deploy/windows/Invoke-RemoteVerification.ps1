@@ -8,7 +8,7 @@
     严密验证 Cookies 独占锁消除、内核级孤儿进程熔断、SQLite WAL 检查点合规合并、
     多版本增量 SQL 迁移、版本同态及桌面官方品牌 Logo 快捷方式绑定。
 .PARAMETER TargetHost
-    一体机 IPv4 地址，默认 192.168.105.160
+    一体机 IPv4 地址，默认 192.168.105.8
 .PARAMETER UserName
     一体机管理员账号，默认 Administrator
 .PARAMETER RemoteDeployDir
@@ -17,7 +17,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$TargetHost = "192.168.105.160",
+    [string]$TargetHost = "192.168.105.8",
     [string]$UserName = "Administrator",
     [PSCredential]$Credential = $null,
     [string]$RemoteDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline",

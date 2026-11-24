@@ -54,7 +54,7 @@ function Disable-DpsRemoteWinRM {
 function Test-DpsRemote {
     [CmdletBinding()]
     param(
-        [string]$TargetHost = "192.168.105.160",
+        [string]$TargetHost = "192.168.105.8",
         [System.Management.Automation.PSCredential]$Credential = $null
     )
 
@@ -84,7 +84,7 @@ function Test-DpsRemote {
 function New-DpsRemoteSession {
     [CmdletBinding()]
     param(
-        [string]$TargetHost = "192.168.105.160",
+        [string]$TargetHost = "192.168.105.8",
         [System.Management.Automation.PSCredential]$Credential = $null
     )
 
@@ -103,7 +103,7 @@ function New-DpsRemoteSession {
 function Sync-DpsRemoteAssets {
     [CmdletBinding()]
     param(
-        [string]$TargetHost = "192.168.105.160",
+        [string]$TargetHost = "192.168.105.8",
         [string]$RemoteDir = "D:\DPS-Deploy\DPS-2.7.0-offline",
         [string]$RepoRoot = "d:\Dev\Domec\DPS"
     )

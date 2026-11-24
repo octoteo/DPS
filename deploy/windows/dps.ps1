@@ -15,7 +15,7 @@ param(
     [string]$SubVerb = "",
 
     [Alias("t", "TargetHost")]
-    [string]$Target = "192.168.105.160",
+    [string]$Target = "192.168.105.8",
 
     [Alias("p", "Password")]
     [string]$NewPassword = "Domec@DPS2026!", # placeholder: 推荐工控一体机默认密码

@@ -10,7 +10,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$TargetHost = "192.168.105.160",
+    [string]$TargetHost = "192.168.105.8",
     [string]$UserName = "Administrator",
     [string]$IdentityFile = "$HOME\.ssh\id_dps_kiosk",
     [string]$RemoteDeployDir = "D:\DPS-Deploy\DPS-2.7.0-offline",

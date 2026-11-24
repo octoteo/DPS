@@ -42,7 +42,7 @@ function Assert-DpsAdministrator([string]$ScriptPath, [string[]]$Arguments) {
     }
 }
 
-function Get-DpsCredential([string]$TargetHost = "192.168.105.160", [string]$UserName = "Administrator", [switch]$PromptIfMissing) {
+function Get-DpsCredential([string]$TargetHost = "192.168.105.8", [string]$UserName = "Administrator", [switch]$PromptIfMissing) {
     $credCachePath = Join-Path $HOME ".dps-remote-kiosk.cred"
     $cred = $null
     if (Test-Path $credCachePath) {
