@@ -5,7 +5,6 @@
       "domec.dps.domain": {
         "type": "Project"
       }
-    },
-    "net10.0/win-x64": {}
+    }
   }
 }

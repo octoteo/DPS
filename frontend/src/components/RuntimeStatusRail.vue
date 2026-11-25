@@ -461,7 +461,7 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 @media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 0.82fr) minmax(1fr, 1.15fr) repeat(6, minmax(0, 0.68fr))
+      minmax(0, 0.82fr) minmax(0, 1.15fr) repeat(6, minmax(0, 0.68fr))
       minmax(0, 0.78fr) minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
     width: 100%;
     max-width: 100vw;
