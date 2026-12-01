@@ -9,7 +9,7 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
-import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
+import { formatCommandError, resyncCoordinatorSafely, submitAndReconcile } from '@/utils/command-reconcile'
 
 const router = useRouter()
 const services = useServices()
@@ -80,7 +80,7 @@ async function handleAcknowledge(alarm: AlarmProjection) {
       },
       { prerequisites: { targetStateEvidence: true } },
     )
-    await services.coordinator?.resync?.('Alarm acknowledged')
+    await resyncCoordinatorSafely(services, 'Alarm acknowledged')
     await loadHistory()
     showFeedback(`报警 ${alarm.code} 已确认知悉`, 'success')
   } catch (err: unknown) {
@@ -119,7 +119,7 @@ async function handleAcknowledgeAll() {
       // 容错继续
     }
   }
-  await services.coordinator?.resync?.('Alarms batch acknowledged')
+  await resyncCoordinatorSafely(services, 'Alarms batch acknowledged')
   await loadHistory()
   showFeedback(`已批量确认 ${String(successCount)} 项报警`, 'success')
   acknowledging.value = false
@@ -161,7 +161,7 @@ async function handleConfirmReset(reason: string) {
     resetDialogOpen.value = false
     targetAlarmForReset.value = null
     showFeedback(`报警 ${alarm.code} 已成功复位并归档`, 'success')
-    await services.coordinator?.resync?.('Alarm reset')
+    await resyncCoordinatorSafely(services, 'Alarm reset')
     await loadHistory()
   } catch (err: unknown) {
     const rawMsg = formatCommandError(err)

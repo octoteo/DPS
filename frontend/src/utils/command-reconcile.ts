@@ -40,7 +40,7 @@ export async function reconcileCommand(
     if (isCurrent && !isCurrent()) {
       throw new Error('命令对账已取消。')
     }
-    const current = await services.commands.get(commandId)
+    const current = (await services.commands.get(commandId)) as CommandStatus | undefined
     if (!current) {
       return {
         commandId,
@@ -76,7 +76,9 @@ export async function submitAndReconcile<T>(
   } = {},
 ): Promise<CommandStatus> {
   const { prerequisites, ...reconcileOpts } = options
-  const receipt = await services.commands.submit(commandType, request, prerequisites)
+  const receipt = (await services.commands.submit(commandType, request, prerequisites)) as
+    | { commandId?: string }
+    | undefined
   const commandId = receipt?.commandId ?? request.commandId
   const terminal = await reconcileCommand(services, commandId, reconcileOpts)
   if (terminal.state !== 'Completed') {
@@ -84,6 +86,19 @@ export async function submitAndReconcile<T>(
     throw new Error(detail)
   }
   return terminal
+}
+
+/**
+ * 安全触发协调器快照重同步，兼容测试替身中未注入 coordinator 的场景。
+ */
+export async function resyncCoordinatorSafely(
+  services: Partial<Pick<AppServices, 'coordinator'>>,
+  reason: string,
+): Promise<void> {
+  const coordinator = services.coordinator as { resync?: (r: string) => Promise<unknown> } | undefined
+  if (typeof coordinator?.resync === 'function') {
+    await coordinator.resync(reason)
+  }
 }
 
 /**
