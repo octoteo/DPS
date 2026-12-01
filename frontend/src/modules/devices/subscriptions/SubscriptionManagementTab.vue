@@ -282,9 +282,12 @@ function getStatusTone(status: string) {
 
 <style scoped>
 .subscription-management-tab {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 12px;
 }
 
 .kpis-bar {
@@ -347,12 +350,18 @@ function getStatusTone(status: string) {
 }
 
 .table-card {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
 }
 
 .table-container {
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .dps-table {
@@ -363,11 +372,15 @@ function getStatusTone(status: string) {
 }
 
 .dps-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   background: #f8fafc;
   color: #475569;
   font-weight: 600;
   padding: 0.75rem 1rem;
   border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
 }
 
 .dps-table td {
@@ -416,6 +429,7 @@ function getStatusTone(status: string) {
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 0.875rem 1.25rem;
   border-top: 1px solid #e2e8f0;
   display: flex;

@@ -684,6 +684,16 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
 </template>
 
 <style scoped>
+.page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .page-link {
   min-height: 36px;
   display: inline-flex;
@@ -735,13 +745,24 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
 }
 
 .table-card {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
+}
+
+.table-card :deep(.data-table-region) {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 
 .row-actions {

@@ -280,10 +280,14 @@ async function handleSaveDraft(payload: {
 
 <style scoped>
 .devices-view {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  padding: 1.5rem 2rem;
+  gap: 12px;
+  padding: 14px 20px;
   max-width: 1440px;
   margin: 0 auto;
 }
@@ -341,11 +345,16 @@ async function handleSaveDraft(payload: {
 }
 
 .module-content {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }
