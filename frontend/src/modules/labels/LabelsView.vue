@@ -624,22 +624,52 @@ async function submitExcelImport(rows: LabelExcelRow[]) {
   }
 }
 
-function handleExportExcel() {
-  const exportRows: LabelExcelRow[] = pageData.value.items.map((item) => ({
-    barcode: item.barcode,
-    finishedMaterialCode: item.finishedMaterialCode,
-    workOrderCode: item.workOrderCode,
-    grossWeightKg: item.grossWeightKg,
-    netWeightKg: item.netWeightKg,
-    measuredWeightKg: item.weightKg,
-    remark: item.remark,
-  }))
-  exportToExcel(
-    `条码标签导出_${new Date().toISOString().slice(0, 10)}`,
-    '条码标签',
-    labelExcelColumns,
-    exportRows,
-  )
+const exporting = ref(false)
+
+async function handleExportExcel() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const allItems: BarcodeLabel[] = []
+    const exportPageSize = 200
+    let page = 1
+    let total = 0
+    do {
+      const res = await services.query.labels({
+        page,
+        pageSize: exportPageSize,
+        keyword: searchKeyword.value.trim() || undefined,
+        source: selectedSourceFilter.value === 'ALL' ? undefined : selectedSourceFilter.value,
+        bindingStatus: selectedBindingFilter.value === 'ALL' ? undefined : selectedBindingFilter.value,
+        status: selectedStatusFilter.value === 'ALL' ? undefined : selectedStatusFilter.value,
+      })
+      allItems.push(...res.items)
+      total = res.total
+      if (res.items.length < exportPageSize || allItems.length >= total) break
+      page += 1
+    } while (page <= 50)
+
+    const exportRows: LabelExcelRow[] = allItems.map((item) => ({
+      barcode: item.barcode,
+      finishedMaterialCode: item.finishedMaterialCode,
+      workOrderCode: item.workOrderCode,
+      grossWeightKg: item.grossWeightKg,
+      netWeightKg: item.netWeightKg,
+      measuredWeightKg: item.weightKg,
+      remark: item.remark,
+    }))
+    exportToExcel(
+      `条码标签导出_${new Date().toISOString().slice(0, 10)}`,
+      '条码标签',
+      labelExcelColumns,
+      exportRows,
+    )
+    toast.success(`已导出 ${String(exportRows.length)} 条条码标签记录`)
+  } catch (err) {
+    toast.danger(`导出失败：${formatError(err)}`)
+  } finally {
+    exporting.value = false
+  }
 }
 
 // ---- MES 生产单查询同步 ----
@@ -740,7 +770,7 @@ async function submitMesSync() {
         </div>
         <span class="actions-divider" aria-hidden="true" />
         <div class="action-group">
-          <IndustrialButton variant="default" size="compact" @click="handleExportExcel">
+          <IndustrialButton variant="default" size="compact" :loading="exporting" @click="handleExportExcel">
             导出 Excel
           </IndustrialButton>
           <IndustrialButton variant="default" size="compact" :loading="loading" @click="loadLabels">

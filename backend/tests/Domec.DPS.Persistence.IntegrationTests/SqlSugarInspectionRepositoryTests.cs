@@ -1,4 +1,5 @@
 using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
@@ -541,5 +542,81 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(12.345678m, fromDb.WeightKg);
         Assert.Equal(0.345678m, fromDb.DeviationKg);
         Assert.Equal(2.3456m, fromDb.DeviationPercent);
+    }
+
+    [Fact]
+    public async Task BatchUpsertBarcodeLabels_MultipleItems_SharesSingleCursorWithoutOutboxUniqueViolation()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var outboxStore = _provider.GetRequiredService<IRealtimeOutboxStore>();
+
+        var labels = new[]
+        {
+            BarcodeLabel.CreatePreRegistered("BATCH-SQLITE-01", LabelSource.ExcelImport, Now, "WO-01", "FG-01", "成品1"),
+            BarcodeLabel.CreatePreRegistered("BATCH-SQLITE-02", LabelSource.ExcelImport, Now, "WO-01", "FG-01", "成品1"),
+            BarcodeLabel.CreatePreRegistered("BATCH-SQLITE-03", LabelSource.ExcelImport, Now, "WO-01", "FG-01", "成品1"),
+        };
+
+        var result = await repository.BatchUpsertBarcodeLabelsAsync(labels, [], Cursor(810), CancellationToken.None);
+        Assert.Equal(3, result.CreatedCount);
+
+        foreach (var item in labels)
+        {
+            Assert.NotNull(await repository.FindBarcodeLabelAsync(item.Id, CancellationToken.None));
+        }
+
+        // 验证仅写出 1 条合法代表性 BarcodeLabelChanged Outbox 且可被正常读取消费，绝不触发唯一索引冲突
+        var pending = await outboxStore.GetPendingAsync("production-epoch", 20, CancellationToken.None);
+        Assert.Single(pending);
+        Assert.Equal("BarcodeLabelChanged", pending[0].Notification.EventType);
+    }
+
+    [Fact]
+    public async Task DeleteBarcodeLabelPermanently_RemovesLabelAndProducesConsumableOutboxEvent()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var outboxStore = _provider.GetRequiredService<IRealtimeOutboxStore>();
+
+        var label = BarcodeLabel.CreatePreRegistered("DEL-SQLITE-01", LabelSource.Manual, Now, "WO-DEL", "FG-01", "成品1");
+        await repository.BatchUpsertBarcodeLabelsAsync([label], [], Cursor(820), CancellationToken.None);
+
+        var deleted = await repository.DeleteBarcodeLabelPermanentlyAsync("DEL-SQLITE-01", Cursor(821), CancellationToken.None);
+        Assert.True(deleted);
+        Assert.Null(await repository.FindBarcodeLabelAsync("DEL-SQLITE-01", CancellationToken.None));
+
+        // OutboxStore 必须能顺利反序列化该事件的 Notification 而不抛出 unsupported type 异常
+        var pending = await outboxStore.GetPendingAsync("production-epoch", 20, CancellationToken.None);
+        Assert.Equal(2, pending.Count);
+        Assert.All(pending, p => Assert.Equal("BarcodeLabelChanged", p.Notification.EventType));
+    }
+
+    [Fact]
+    public async Task DeleteBarcodeLabelPermanently_WhenRobotTasksExist_ThrowsChineseDomainRuleException()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var flow = NewFlow("DEL-FK-GUARD-01", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(830), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        var routedVersion = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        await repository.TryCommitPickRequestAsync(task, routed, routedVersion, 5, Cursor(831), CancellationToken.None);
+
+        var storedTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var execVer = storedTask.Version;
+        storedTask.MarkExecuting(Now.AddMinutes(2));
+        await repository.UpdatePickTaskAsync(storedTask, execVer, Cursor(832), CancellationToken.None);
+        var executingTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var doneVer = executingTask.Version;
+        executingTask.MarkDone(Now.AddMinutes(3));
+        await repository.UpdatePickTaskAsync(executingTask, doneVer, Cursor(833), CancellationToken.None);
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.DeleteBarcodeLabelPermanentlyAsync(flow.Id, Cursor(834), CancellationToken.None).AsTask());
+
+        Assert.Equal("BarcodeLabelHasRobotTasks", ex.Code);
+        Assert.Contains("禁止物理删除", ex.Message);
+        Assert.NotNull(await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None));
     }
 }

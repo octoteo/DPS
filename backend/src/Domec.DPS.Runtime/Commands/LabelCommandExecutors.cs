@@ -91,10 +91,10 @@ internal static class LabelMaterialResolver
         if (snapshot is null && explicitRecipeVersionId.HasValue && explicitRecipeVersionId.Value != Guid.Empty)
         {
             var recipe = await recipeRepository.FindAsync(explicitRecipeVersionId.Value, cancellationToken).ConfigureAwait(false)
-                ?? throw new DomainRuleException("RecipeNotFound", $"RecipeVersion '{explicitRecipeVersionId.Value}' was not found.");
+                ?? throw new DomainRuleException("RecipeNotFound", $"未找到配方版本「{explicitRecipeVersionId.Value}」。");
             if (recipe.Lifecycle != RecipeLifecycle.Published)
             {
-                throw new DomainRuleException("RecipeNotPublished", $"RecipeVersion '{explicitRecipeVersionId.Value}' is not in Published lifecycle.");
+                throw new DomainRuleException("RecipeNotPublished", $"配方版本「{explicitRecipeVersionId.Value}」尚未发布，禁止用于生产关联。");
             }
             try
             {
@@ -131,18 +131,18 @@ internal sealed class LabelCreateCommandExecutor(
         try
         {
             var intent = JsonSerializer.Deserialize<LabelCreateIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidLabelCreatePayload", "Label create payload is required.");
+                ?? throw new DomainRuleException("InvalidLabelCreatePayload", "新增条码标签请求载荷无效，请检查参数后重试。");
 
             var barcode = intent.Barcode?.Trim();
             if (string.IsNullOrWhiteSpace(barcode))
             {
-                throw new DomainRuleException("BarcodeRequired", "Barcode is required.");
+                throw new DomainRuleException("BarcodeRequired", "条码号不能为空，请扫描或输入条码号。");
             }
 
             var existing = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                throw new DomainRuleException("LabelAlreadyExists", $"Barcode '{barcode}' already exists (Status: {existing.Status}).");
+                throw new DomainRuleException("LabelAlreadyExists", $"条码「{barcode}」已存在（当前状态：{existing.Status}），遵循一物一码规则禁止重复建档。");
             }
 
             var (materialName, snapshot) = await LabelMaterialResolver.ResolveAsync(
@@ -202,16 +202,16 @@ internal sealed class LabelRemoveCommandExecutor(
         try
         {
             var intent = JsonSerializer.Deserialize<LabelRemoveIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidLabelRemovePayload", "Label remove payload is required.");
+                ?? throw new DomainRuleException("InvalidLabelRemovePayload", "删除条码标签请求载荷无效，请检查参数后重试。");
 
             var barcode = intent.Barcode?.Trim();
             if (string.IsNullOrWhiteSpace(barcode))
             {
-                throw new DomainRuleException("BarcodeRequired", "Barcode is required.");
+                throw new DomainRuleException("BarcodeRequired", "条码号不能为空，无法定位待删除的条码标签。");
             }
 
             var label = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false)
-                ?? throw new DomainRuleException("BarcodeLabelNotFound", $"Barcode label '{barcode}' was not found.");
+                ?? throw new DomainRuleException("BarcodeLabelNotFound", $"未找到条码标签「{barcode}」，可能已被物理清除或尚未建档。");
 
             if (label.IsActiveRoboticManipulation)
             {
@@ -268,16 +268,16 @@ internal sealed class LabelUpdateCommandExecutor(
         try
         {
             var intent = JsonSerializer.Deserialize<LabelUpdateIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidLabelUpdatePayload", "Label update payload is required.");
+                ?? throw new DomainRuleException("InvalidLabelUpdatePayload", "更新条码标签请求载荷无效，请检查参数后重试。");
 
             var barcode = intent.Barcode?.Trim();
             if (string.IsNullOrWhiteSpace(barcode))
             {
-                throw new DomainRuleException("BarcodeRequired", "Barcode is required.");
+                throw new DomainRuleException("BarcodeRequired", "条码号不能为空，请指定要更新的条码标签。");
             }
 
             var label = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false)
-                ?? throw new DomainRuleException("BarcodeLabelNotFound", $"Barcode label '{barcode}' was not found.");
+                ?? throw new DomainRuleException("BarcodeLabelNotFound", $"未找到条码标签「{barcode}」，请刷新列表后重试。");
 
             var expectedVersion = label.Version;
             var now = timeProvider.GetUtcNow();
@@ -337,11 +337,11 @@ internal sealed class LabelBatchImportCommandExecutor(
         try
         {
             var intent = JsonSerializer.Deserialize<LabelBatchImportIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidLabelBatchImportPayload", "Batch import payload is required.");
+                ?? throw new DomainRuleException("InvalidLabelBatchImportPayload", "批量导入条码标签请求载荷无效，请检查文件格式后重试。");
 
             if (intent.Items is null || intent.Items.Count == 0)
             {
-                throw new DomainRuleException("EmptyImportItems", "At least one barcode label entry is required.");
+                throw new DomainRuleException("EmptyImportItems", "批量导入清单为空，请至少包含一条有效的条码标签记录。");
             }
 
             var source = Enum.TryParse<LabelSource>(intent.Source, ignoreCase: true, out var parsedSource)
@@ -390,11 +390,11 @@ internal sealed class LabelSyncFromMesCommandExecutor(
         try
         {
             var intent = JsonSerializer.Deserialize<LabelSyncFromMesIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidLabelSyncPayload", "MES sync payload is required.");
+                ?? throw new DomainRuleException("InvalidLabelSyncPayload", "从 MES 同步条码请求载荷无效，请检查参数后重试。");
 
             if (string.IsNullOrWhiteSpace(intent.WorkOrderCode))
             {
-                throw new DomainRuleException("WorkOrderRequired", "WorkOrderCode is required.");
+                throw new DomainRuleException("WorkOrderRequired", "生产单号不能为空，请输入生产单号后再从 MES 查询同步。");
             }
 
             if (intent.Items is null || intent.Items.Count == 0)

@@ -293,7 +293,11 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var outboxEvents = new List<OutboxEventEntity>(toInsert.Count + toUpdate.Count);
+        var representative = toInsert.Count > 0
+            ? toInsert[0]
+            : toUpdate.Count > 0
+                ? toUpdate[0].Label
+                : null;
         ExecuteAtomic(
             "BarcodeLabel batch upsert transaction failed.",
             () =>
@@ -302,7 +306,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 {
                     var insertEntities = toInsert.Select(l => BarcodeLabelEntity.FromDomain(l, JsonOptions)).ToArray();
                     database.Insertable(insertEntities).ExecuteCommand();
-                    outboxEvents.AddRange(toInsert.Select(l => BarcodeLabelChangedOutbox(l, cursor)));
                 }
 
                 foreach (var (label, expectedVersion) in toUpdate)
@@ -315,21 +318,22 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                     {
                         throw new DomainRuleException(
                             "BarcodeLabelVersionConflict",
-                            $"BarcodeLabel '{label.Id}' no longer has expected version {expectedVersion}.");
+                            $"条码标签「{label.Id}」状态已被并发更新（期望版本 {expectedVersion}），请刷新后重试。");
                     }
-                    outboxEvents.Add(BarcodeLabelChangedOutbox(label, cursor));
                 }
 
-                if (outboxEvents.Count > 0)
+                // ux_outbox_events_epoch_sequence 要求 (server_epoch, stream_sequence) 全局唯一；
+                // 单次批量提交仅持有一个 cursor，因此仅写 1 条代表性 BarcodeLabelChanged 事件触发前端增量刷新。
+                if (representative is not null)
                 {
-                    database.Insertable(outboxEvents).ExecuteCommand();
+                    database.Insertable(BarcodeLabelChangedOutbox(representative, cursor)).ExecuteCommand();
                 }
                 return true;
             },
             null,
             duplicateViolation: "UNIQUE constraint failed: barcode_labels",
             duplicateCode: "IdentityDuplicate",
-            duplicateMessage: "Duplicate barcode detected during batch import.");
+            duplicateMessage: "批量导入检测到重复条码（违反一物一码约束），请检查导入文件后重试。");
 
         return ValueTask.FromResult(new BarcodeLabelBatchUpsertResult(
             toInsert.Count,
@@ -769,6 +773,19 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "BarcodeLabel permanent deletion transaction failed.",
             () =>
             {
+                var hasPickTask = database.Queryable<PickTaskEntity>()
+                    .Where(task => task.Barcode == barcode)
+                    .Any();
+                var hasPlaceTask = database.Queryable<PlaceTaskEntity>()
+                    .Where(task => task.Barcode == barcode)
+                    .Any();
+                if (hasPickTask || hasPlaceTask)
+                {
+                    throw new DomainRuleException(
+                        "BarcodeLabelHasRobotTasks",
+                        $"条码标签「{barcode}」已存在关联的机械手作业追踪记录，禁止物理删除以保障追溯完整性，请改用软删除（作废）。");
+                }
+
                 var count = database.Deleteable<BarcodeLabelEntity>()
                     .Where(entity => entity.Barcode == barcode)
                     .ExecuteCommand();
@@ -1232,11 +1249,18 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         EventId = Guid.NewGuid().ToString("D"),
         AggregateId = barcode,
         AggregateType = "BarcodeLabel",
-        EventType = "BarcodeLabelDeleted",
+        // 复用已注册的 BarcodeLabelChanged 实时事件类型，避免未注册事件类型导致 Outbox 发布器阻塞实时通道；
+        // 前端收到 BarcodeLabelChanged 后会递增 labelProjectionRevision 自动刷新台账。
+        EventType = "BarcodeLabelChanged",
         PayloadJson = JsonSerializer.Serialize(new
         {
             barcode,
-            deleted = true,
+            version = 1L,
+            status = nameof(LabelStatus.Voided),
+            lineStage = nameof(LinePassStage.Idle),
+            verdict = (string?)null,
+            route = (string?)null,
+            blockedReason = (string?)null,
         }, JsonOptions),
         OccurredAt = DateTimeOffset.UtcNow.ToString("O"),
         ServerEpoch = cursor.ServerEpoch,
