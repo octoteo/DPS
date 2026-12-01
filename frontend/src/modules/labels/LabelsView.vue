@@ -1440,6 +1440,9 @@ async function submitMesSync() {
 
 <style scoped>
 .labels-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1538,8 +1541,11 @@ async function submitMesSync() {
 }
 
 .table-card {
+  flex: 1;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .flex-between {
@@ -1588,13 +1594,22 @@ async function submitMesSync() {
 }
 
 .table-container {
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .labels-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+}
+
+.labels-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
 }
 
 .labels-table th,
@@ -1645,7 +1660,9 @@ async function submitMesSync() {
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 12px 16px;
+  border-top: 1px solid var(--border-color);
 }
 
 /* ==========================================================================
