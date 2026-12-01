@@ -119,9 +119,10 @@ function message(cause: unknown, fallback: string): string {
 
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
 
-    <section class="card">
+    <section class="card table-card">
       <div class="card__head">产线过站条码投影</div>
-      <table class="flow-table" :aria-busy="loading">
+      <div class="table-container">
+        <table class="flow-table" :aria-busy="loading">
         <thead>
           <tr>
             <th>Barcode</th>
@@ -157,8 +158,9 @@ function message(cause: unknown, fallback: string): string {
           <tr v-if="!loading && flows.length === 0">
             <td colspan="10" class="empty-state">尚无单箱流程</td>
           </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
       <footer class="pager">
         <IndustrialPagination
           :page="page"
@@ -182,6 +184,29 @@ function message(cause: unknown, fallback: string): string {
 </template>
 
 <style scoped>
+.inspection-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.table-card {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.table-container {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .stage-filter {
   display: flex;
   flex-direction: column;
@@ -199,6 +224,14 @@ function message(cause: unknown, fallback: string): string {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8rem;
+}
+
+.flow-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
+  white-space: nowrap;
 }
 
 .flow-table th,
@@ -225,6 +258,7 @@ function message(cause: unknown, fallback: string): string {
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
 }

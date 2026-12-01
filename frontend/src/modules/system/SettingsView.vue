@@ -1120,8 +1120,13 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 }
 
 .config-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
   color: var(--dps-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .remark-cell {
@@ -1217,7 +1222,8 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 
 .table-responsive {
   width: 100%;
-  overflow-x: auto;
+  max-height: 54vh;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
 }
 

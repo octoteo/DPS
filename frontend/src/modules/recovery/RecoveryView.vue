@@ -157,9 +157,10 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
       </div>
     </header>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
-    <section class="card">
+    <section class="card table-card">
       <div class="card__head">RecoveryCase Projection</div>
-      <table class="recovery-table" :aria-busy="loading">
+      <div class="table-container">
+        <table class="recovery-table" :aria-busy="loading">
         <thead>
           <tr>
             <th>CaseId</th>
@@ -201,8 +202,9 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
           <tr v-if="visibleCases.length === 0">
             <td colspan="9" class="empty-state">没有符合条件的恢复案例</td>
           </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
       <footer class="pager">
         <IndustrialPagination
           :page="page"
@@ -243,6 +245,15 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
 </template>
 
 <style scoped>
+.recovery-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
@@ -292,12 +303,27 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
   border: 1px solid var(--dps-border);
 }
 
+.table-card {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin-top: 0;
+}
+
 .card__head {
   padding: 10px 12px;
   border-bottom: 1px solid var(--dps-border);
   color: var(--dps-muted);
   font: 700 11px var(--dps-font-mono);
   letter-spacing: 0.05em;
+}
+
+.table-container {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .recovery-table {
@@ -314,8 +340,13 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
 }
 
 .recovery-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
   color: var(--dps-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .mono {
@@ -344,6 +375,7 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
 }

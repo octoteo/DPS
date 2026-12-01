@@ -425,6 +425,15 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 </template>
 
 <style scoped>
+.roles-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
@@ -492,9 +501,23 @@ async function reconcile(commandId: string, generation: number): Promise<Command
   vertical-align: top;
 }
 
+.table-card {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin-top: 0;
+}
+
 .role-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
   color: var(--dps-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .claim-badges {
@@ -592,12 +615,15 @@ async function reconcile(commandId: string, generation: number): Promise<Command
 }
 
 .table-responsive {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  overflow-x: auto;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
 }

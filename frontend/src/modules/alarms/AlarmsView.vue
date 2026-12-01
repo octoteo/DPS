@@ -752,7 +752,8 @@ function handleExport() {
 }
 
 .table-container {
-  overflow-x: auto;
+  max-height: 44vh;
+  overflow: auto;
 }
 
 .industrial-table {
@@ -763,11 +764,15 @@ function handleExport() {
 }
 
 .industrial-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   padding: 10px 14px;
   background: var(--table-head-bg, #f5f5f5);
   border-bottom: 1px solid var(--border, #e0e0e0);
   font-weight: 600;
   color: var(--text-muted, #555);
+  white-space: nowrap;
 }
 
 .industrial-table td {

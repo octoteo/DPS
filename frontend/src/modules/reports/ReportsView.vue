@@ -114,9 +114,10 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
       </div>
     </div>
 
-    <section class="card">
+    <section class="card table-card">
       <div class="card__head">批次生产汇总（Batch Query 投影）</div>
-      <table class="report-table" :aria-busy="loading">
+      <div class="table-container">
+        <table class="report-table" :aria-busy="loading">
         <thead>
           <tr>
             <th>批次号</th>
@@ -141,8 +142,9 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
           <tr v-if="batches.length === 0">
             <td colspan="7" class="empty-state">没有批次事实</td>
           </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
       <footer class="pager">
         <IndustrialPagination
           :page="batchPageNum"
@@ -164,6 +166,15 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
 </template>
 
 <style scoped>
+.reports-page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
@@ -238,12 +249,27 @@ section.card {
   margin-top: 12px;
 }
 
+section.table-card {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin-top: 0;
+}
+
 .card__head {
   padding: 10px 12px;
   border-bottom: 1px solid var(--dps-border);
   color: var(--dps-muted);
   font: 700 11px var(--dps-font-mono);
   letter-spacing: 0.05em;
+}
+
+.table-container {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .report-table {
@@ -260,8 +286,13 @@ section.card {
 }
 
 .report-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
   color: var(--dps-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .mono {
@@ -274,6 +305,7 @@ section.card {
 }
 
 .pager {
+  flex-shrink: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--dps-border);
 }

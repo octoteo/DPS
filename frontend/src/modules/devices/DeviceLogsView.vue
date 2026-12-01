@@ -722,7 +722,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   box-sizing: border-box;
 }
 
@@ -850,6 +852,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
 
 /* 主数据表格卡片 */
 .logs-card {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border);
   border-radius: var(--dps-radius);
@@ -900,8 +906,10 @@ function extractBarcode(item: DeviceLogItem): string | null {
 }
 
 .table-scroll-container {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  overflow-x: auto;
+  overflow: auto;
 }
 
 /* 严格对齐 DPS 表格标准 */
@@ -913,6 +921,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
 }
 
 .dps-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   padding: 8px 12px;
   font-size: 11px;
   font-weight: 600;

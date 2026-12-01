@@ -104,7 +104,8 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
 
       <section class="card">
         <div class="card__head">Pick 任务（{{ trace.pickTasks.length }}）</div>
-        <table class="task-table" :aria-busy="loading">
+        <div class="table-container">
+          <table class="task-table" :aria-busy="loading">
           <thead>
             <tr>
               <th>TaskId</th>
@@ -132,12 +133,14 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
               <td colspan="8" class="empty-state">没有抓取任务</td>
             </tr>
           </tbody>
-        </table>
+          </table>
+        </div>
       </section>
 
       <section class="card">
         <div class="card__head">Place 任务（{{ trace.placeTasks.length }}）</div>
-        <table class="task-table" :aria-busy="loading">
+        <div class="table-container">
+          <table class="task-table" :aria-busy="loading">
           <thead>
             <tr>
               <th>TaskId</th>
@@ -164,8 +167,9 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
             <tr v-if="trace.placeTasks.length === 0">
               <td colspan="8" class="empty-state">没有放箱任务</td>
             </tr>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
       </section>
     </template>
   </div>
@@ -267,6 +271,11 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
   color: var(--dps-muted);
 }
 
+.table-container {
+  max-height: 360px;
+  overflow: auto;
+}
+
 .task-table {
   width: 100%;
   border-collapse: collapse;
@@ -281,8 +290,13 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
 }
 
 .task-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
   color: var(--dps-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .mono {
