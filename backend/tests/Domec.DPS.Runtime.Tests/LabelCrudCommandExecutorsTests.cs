@@ -162,6 +162,102 @@ public sealed class LabelCrudCommandExecutorsTests
     }
 
     [Fact]
+    public async Task BatchRemove_SoftDelete_VoidsPendingAndSkipsAlreadyVoided()
+    {
+        var (_, _, _, inspectionRepo, _) = CreateExecutors();
+        var batchExec = CreateBatchRemoveExecutor(inspectionRepo);
+
+        var created = BarcodeLabel.CreatePreRegistered("BATCH-DEL-1", LabelSource.Manual, Now);
+        var voided = BarcodeLabel.CreatePreRegistered("BATCH-DEL-2", LabelSource.Manual, Now);
+        voided.Void("Already voided", Now);
+        var created2 = BarcodeLabel.CreatePreRegistered("BATCH-DEL-3", LabelSource.Manual, Now);
+
+        inspectionRepo.Flows[created.Id] = created;
+        inspectionRepo.Flows[voided.Id] = voided;
+        inspectionRepo.Flows[created2.Id] = created2;
+
+        var cmd = CreateCommand(CommandTypes.LabelBatchRemove, new LabelBatchRemoveIntent(
+            ["BATCH-DEL-1", "BATCH-DEL-2", "BATCH-DEL-3", "BATCH-DEL-1"],
+            "Batch soft void"));
+
+        var result = await batchExec.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.Equal(LabelStatus.Voided, inspectionRepo.Flows["BATCH-DEL-1"].Status);
+        Assert.Equal(LabelStatus.Voided, inspectionRepo.Flows["BATCH-DEL-2"].Status);
+        Assert.Equal(LabelStatus.Voided, inspectionRepo.Flows["BATCH-DEL-3"].Status);
+        Assert.False(inspectionRepo.DeleteCalled);
+    }
+
+    [Fact]
+    public async Task BatchRemove_SoftDelete_WhenAllAlreadyVoided_ReturnsFailedWithHint()
+    {
+        var (_, _, _, inspectionRepo, _) = CreateExecutors();
+        var batchExec = CreateBatchRemoveExecutor(inspectionRepo);
+
+        var v1 = BarcodeLabel.CreatePreRegistered("VOIDED-1", LabelSource.Manual, Now);
+        v1.Void("Old", Now);
+        var v2 = BarcodeLabel.CreatePreRegistered("VOIDED-2", LabelSource.Manual, Now);
+        v2.Void("Old", Now);
+        inspectionRepo.Flows[v1.Id] = v1;
+        inspectionRepo.Flows[v2.Id] = v2;
+
+        var cmd = CreateCommand(CommandTypes.LabelBatchRemove, new LabelBatchRemoveIntent(["VOIDED-1", "VOIDED-2"]));
+        var result = await batchExec.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("LabelAlreadyTerminal", result.FailureCode);
+        Assert.Contains("物理删除", result.FailureDetail);
+    }
+
+    [Fact]
+    public async Task BatchRemove_WithPhysicalDelete_PermanentlyDeletesAllBarcodes()
+    {
+        var (_, _, _, inspectionRepo, _) = CreateExecutors();
+        var batchExec = CreateBatchRemoveExecutor(inspectionRepo);
+
+        var v1 = BarcodeLabel.CreatePreRegistered("PHY-1", LabelSource.Manual, Now);
+        v1.Void("Voided", Now);
+        var c2 = BarcodeLabel.CreatePreRegistered("PHY-2", LabelSource.Manual, Now);
+        inspectionRepo.Flows[v1.Id] = v1;
+        inspectionRepo.Flows[c2.Id] = c2;
+
+        var cmd = CreateCommand(CommandTypes.LabelBatchRemove, new LabelBatchRemoveIntent(
+            ["PHY-1", "PHY-2"],
+            "Batch cleanup",
+            PhysicalDelete: true));
+        var result = await batchExec.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.True(inspectionRepo.DeleteCalled);
+        Assert.False(inspectionRepo.Flows.ContainsKey("PHY-1"));
+        Assert.False(inspectionRepo.Flows.ContainsKey("PHY-2"));
+    }
+
+    [Fact]
+    public async Task BatchRemove_WhenAnyBarcodeInRoboticStage_AbortsEntireBatch()
+    {
+        var (_, _, _, inspectionRepo, _) = CreateExecutors();
+        var batchExec = CreateBatchRemoveExecutor(inspectionRepo);
+
+        var safe = BarcodeLabel.CreatePreRegistered("BATCH-SAFE", LabelSource.Manual, Now);
+        var active = BarcodeLabel.Rehydrate("BATCH-ACTIVE", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, LinePassStage.HeldByRobot, null, null, null, null, null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
+        inspectionRepo.Flows[safe.Id] = safe;
+        inspectionRepo.Flows[active.Id] = active;
+
+        var cmd = CreateCommand(CommandTypes.LabelBatchRemove, new LabelBatchRemoveIntent(
+            ["BATCH-SAFE", "BATCH-ACTIVE"],
+            "Unsafe batch delete",
+            PhysicalDelete: true));
+        var result = await batchExec.ExecuteAsync(cmd, CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
+        Assert.Equal("IllegalStageForRemoval", result.FailureCode);
+        Assert.True(inspectionRepo.Flows.ContainsKey("BATCH-SAFE"));
+        Assert.True(inspectionRepo.Flows.ContainsKey("BATCH-ACTIVE"));
+    }
+
+    [Fact]
     public async Task Update_WhenFlowNotFound_ReturnsFailed()
     {
         var (_, _, updateExec, _, _) = CreateExecutors();
@@ -213,6 +309,9 @@ public sealed class LabelCrudCommandExecutorsTests
 
         return (createExec, removeExec, updateExec, inspectionRepo, recipeRepo);
     }
+
+    private static LabelBatchRemoveCommandExecutor CreateBatchRemoveExecutor(TestInspectionRepo inspectionRepo) =>
+        new(inspectionRepo, new TestVersionClock(), new TestTimeProvider(Now));
 
     private static ProductionCommand CreateCommand<T>(string commandType, T payload) =>
         ProductionCommand.Create(

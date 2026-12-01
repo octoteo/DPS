@@ -1010,6 +1010,15 @@ export const LabelRemovePayloadSchema = z
   .object({
     barcode: nonEmptyText,
     reason: z.string().nullable().optional(),
+    physicalDelete: z.boolean().optional(),
+  })
+  .strict()
+
+export const LabelBatchRemovePayloadSchema = z
+  .object({
+    barcodes: z.array(nonEmptyText).min(1),
+    reason: z.string().nullable().optional(),
+    physicalDelete: z.boolean().optional(),
   })
   .strict()
 

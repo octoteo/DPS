@@ -39,6 +39,10 @@ public sealed record BarcodeLabelBatchUpsertResult(
     int SkippedCount,
     IReadOnlyList<string> SkippedReasons);
 
+public sealed record BarcodeLabelBatchRemoveResult(
+    int SoftVoidedCount,
+    int PhysicalDeletedCount);
+
 /// <summary>
 /// 只追加的检测异常/拒绝事件：QR 拒绝、身份重复、身份错配、孤儿完成证据。
 /// 这些事实不属于任何 BarcodeLabel 聚合，但必须持久化并可追溯（INS-008/009）。
@@ -208,6 +212,30 @@ public interface IInspectionRepository
         string barcode,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken) => ValueTask.FromResult(false);
+
+    /// <summary>批量软删除（作废）或物理删除条码标签记录。</summary>
+    async ValueTask<BarcodeLabelBatchRemoveResult> BatchRemoveBarcodeLabelsAsync(
+        IReadOnlyList<(BarcodeLabel Label, long ExpectedVersion)> toSoftVoid,
+        IReadOnlyList<string> toPhysicalDelete,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        foreach (var (label, expectedVersion) in toSoftVoid)
+        {
+            await UpdateBarcodeLabelSimpleAsync(label, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
+        }
+
+        var deletedCount = 0;
+        foreach (var barcode in toPhysicalDelete)
+        {
+            if (await DeleteBarcodeLabelPermanentlyAsync(barcode, cursor, cancellationToken).ConfigureAwait(false))
+            {
+                deletedCount += 1;
+            }
+        }
+
+        return new BarcodeLabelBatchRemoveResult(toSoftVoid.Count, deletedCount);
+    }
 
     ValueTask<bool> TryCommitPlaceDoneAsync(
         PlaceTask task, long expectedTaskVersion,

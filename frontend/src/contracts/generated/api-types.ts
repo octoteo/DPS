@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 210
+// Schemas: 206
 
 export type paths = {
   '/api/v1/materials': {
@@ -1937,64 +1937,6 @@ export type paths = {
     patch?: never
     trace?: never
   }
-  '/api/v1/devices/{deviceId}/points': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: never
-        header?: never
-        path: {
-          deviceId: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['DevicePointsResponse']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Not Found */
-        404: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/api/v1/devices/probe': {
     parameters: {
       query?: never
@@ -2560,132 +2502,6 @@ export type paths = {
           }
           content: {
             'application/json': components['schemas']['SubscriptionPageResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/subscriptions/{subscriptionId}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: never
-        header?: never
-        path: {
-          subscriptionId: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['SubscriptionDetailResponse']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Not Found */
-        404: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/subscriptions/{subscriptionId}/points': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: {
-          page?: number | string
-          pageSize?: number | string
-          search?: string
-          keyword?: string
-          quality?: string
-          abnormalOnly?: boolean
-          deviceId?: string
-        }
-        header?: never
-        path: {
-          subscriptionId: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['SubscriptionPointsPageResponse']
           }
         }
         /** @description Bad Request */
@@ -4504,26 +4320,6 @@ export type components = {
        */
       safeHeightZ: number | string
     }
-    DevicePointItemSnapshot: {
-      pointKey: string
-      nodeId: string
-      area: string
-      category: string
-      dataType: string
-      access: string
-      currentValue: unknown
-      quality: string
-      /** Format: date-time */
-      sampledAtUtc: null | string
-    }
-    DevicePointsResponse: {
-      deviceId: string
-      /** Format: date-time */
-      sampledAtUtc: string
-      /** Format: int32 */
-      totalCount: number | string
-      points: components['schemas']['DevicePointItemSnapshot'][]
-    }
     DeviceProfilesResponse: {
       templates: components['schemas']['DeviceProfileTemplate'][]
     }
@@ -4827,9 +4623,15 @@ export type components = {
       measuredWeightKg?: null | number | string
       remark?: null | string
     }
+    LabelBatchRemovePayload: {
+      barcodes: string[]
+      reason?: null | string
+      physicalDelete?: boolean
+    }
     LabelRemovePayload: {
       barcode: string
       reason?: null | string
+      physicalDelete?: boolean
     }
     /** @enum {unknown} */
     LabelSource: 'MesSync' | 'ExcelImport' | 'LineScan' | 'Manual'
@@ -5718,32 +5520,6 @@ export type components = {
       /** Format: int32 */
       total: number | string
     }
-    SubscriptionDetailResponse: {
-      subscriptionId: string
-      subscriptionName: string
-      endpointUrl: string
-      status: string
-      statusText: string
-      associatedDevices: components['schemas']['SubscriptionAssociatedDevice'][]
-      /** Format: int32 */
-      activePointsCount: number | string
-      /** Format: int32 */
-      totalPointsCount: number | string
-      /** Format: int32 */
-      publishingIntervalMs: number | string
-      /** Format: int32 */
-      keepAliveCount: number | string
-      /** Format: int32 */
-      lifetimeCount: number | string
-      /** Format: int32 */
-      maxNotificationsPerPublish: number | string
-      /** Format: date-time */
-      lastPublishTimeUtc: null | string
-      hasPendingDraft: boolean
-      pendingDraftSummary: null | string
-      connectionEpoch: null | string
-      lastError: null | string
-    }
     SubscriptionDiagnosticsExportResponse: {
       subscriptionId: string
       content: string
@@ -5800,32 +5576,6 @@ export type components = {
     SubscriptionParametersResponse: {
       subscriptionId: string
       parameters: components['schemas']['SubscriptionParameterItem'][]
-    }
-    SubscriptionPointItem: {
-      pointId: string
-      pointName: string
-      nodeId: string
-      dataType: string
-      quality: string
-      qualityText: string
-      value: unknown
-      /** Format: int32 */
-      samplingIntervalMs: number | string
-      assignedDevices: string[]
-      isRequired: boolean
-      isAbnormal: boolean
-      failureReason: null | string
-      /** Format: date-time */
-      lastUpdatedUtc: null | string
-    }
-    SubscriptionPointsPageResponse: {
-      items: components['schemas']['SubscriptionPointItem'][]
-      /** Format: int32 */
-      page: number | string
-      /** Format: int32 */
-      pageSize: number | string
-      /** Format: int32 */
-      total: number | string
     }
     SystemConfigDeletePayload: {
       code: string
@@ -6571,25 +6321,6 @@ export type DeviceParkPayload = {
   safeHeightZ?: number | string
 }
 
-export type DevicePointItemSnapshot = {
-  pointKey: string
-  nodeId: string
-  area: string
-  category: string
-  dataType: string
-  access: string
-  currentValue: unknown
-  quality: string
-  sampledAtUtc: string | null
-}
-
-export type DevicePointsResponse = {
-  deviceId: string
-  sampledAtUtc: string
-  totalCount: number | string
-  points: DevicePointItemSnapshot[]
-}
-
 export type DeviceProfilesResponse = {
   templates: DeviceProfileTemplate[]
 }
@@ -6841,9 +6572,16 @@ export type LabelCreatePayload = {
   remark?: string | null
 }
 
+export type LabelBatchRemovePayload = {
+  barcodes: string[]
+  reason?: string | null
+  physicalDelete?: boolean
+}
+
 export type LabelRemovePayload = {
   barcode: string
   reason?: string | null
+  physicalDelete?: boolean
 }
 
 export type LabelSource = 'MesSync' | 'ExcelImport' | 'LineScan' | 'Manual'
@@ -7581,26 +7319,6 @@ export type SubscriptionAuditsPageResponse = {
   total: number | string
 }
 
-export type SubscriptionDetailResponse = {
-  subscriptionId: string
-  subscriptionName: string
-  endpointUrl: string
-  status: string
-  statusText: string
-  associatedDevices: SubscriptionAssociatedDevice[]
-  activePointsCount: number | string
-  totalPointsCount: number | string
-  publishingIntervalMs: number | string
-  keepAliveCount: number | string
-  lifetimeCount: number | string
-  maxNotificationsPerPublish: number | string
-  lastPublishTimeUtc: string | null
-  hasPendingDraft: boolean
-  pendingDraftSummary: string | null
-  connectionEpoch: string | null
-  lastError: string | null
-}
-
 export type SubscriptionDiagnosticsExportResponse = {
   subscriptionId: string
   content: string
@@ -7650,29 +7368,6 @@ export type SubscriptionParameterItem = {
 export type SubscriptionParametersResponse = {
   subscriptionId: string
   parameters: SubscriptionParameterItem[]
-}
-
-export type SubscriptionPointItem = {
-  pointId: string
-  pointName: string
-  nodeId: string
-  dataType: string
-  quality: string
-  qualityText: string
-  value: unknown
-  samplingIntervalMs: number | string
-  assignedDevices: string[]
-  isRequired: boolean
-  isAbnormal: boolean
-  failureReason: string | null
-  lastUpdatedUtc: string | null
-}
-
-export type SubscriptionPointsPageResponse = {
-  items: SubscriptionPointItem[]
-  page: number | string
-  pageSize: number | string
-  total: number | string
 }
 
 export type SystemConfigDeletePayload = {

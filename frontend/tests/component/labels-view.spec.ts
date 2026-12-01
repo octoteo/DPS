@@ -468,6 +468,111 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     expect(wrapper.text()).toContain('确认导入 (0)')
   })
 
+  it('支持表头全选当前页可删除条码（自动排除机械手搬运中行）并提交 Label.BatchRemove 批量软删除', async () => {
+    const page: BarcodeLabelPage = {
+      items: [
+        makeBarcodeLabel({ barcode: 'BAR-B-01', status: 'Created', lineStage: 'Idle' }),
+        makeBarcodeLabel({ barcode: 'BAR-B-02', status: 'Created', lineStage: 'Idle' }),
+        makeBarcodeLabel({ barcode: 'BAR-B-ROBOT', status: 'InProgress', lineStage: 'HeldByRobot' }),
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 3,
+      pendingBindingCount: 0,
+      boundCount: 3,
+      inProgressCount: 1,
+      mesConnected: false,
+    }
+
+    const submitMock = vi.fn().mockResolvedValue({
+      commandId: 'cmd-batch-del-01',
+      currentState: 'Completed',
+      state: 'Completed',
+    })
+
+    const wrapper = mountLabelsView({ labels: vi.fn().mockResolvedValue(page) }, submitMock)
+    await flushPromises()
+
+    // 勾选表头全选复选框
+    const headerCheckbox = wrapper.find('thead input[type="checkbox"]')
+    expect(headerCheckbox.exists()).toBe(true)
+    await headerCheckbox.setValue(true)
+    await flushPromises()
+
+    // 应仅选中 2 条允许删除的条码（自动跳过 HeldByRobot 行）
+    expect(wrapper.text()).toContain('已选 2 项')
+    const batchBtn = wrapper.findAll('.selection-bar button').find((b) => b.text().includes('批量删除 (2)'))
+    expect(batchBtn).toBeDefined()
+    await batchBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('批量删除条码标签 (2 条)')
+    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认批量软删除 (2 条)'))
+    expect(confirmBtn).toBeDefined()
+    await confirmBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitMock).toHaveBeenCalledWith(
+      'Label.BatchRemove',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcodes: ['BAR-B-01', 'BAR-B-02'],
+          physicalDelete: false,
+        }),
+      }),
+    )
+  })
+
+  it('批量勾选均处于 Voided 已作废状态的条码时，弹窗智能默认选中物理删除模式并提交 physicalDelete: true', async () => {
+    const page: BarcodeLabelPage = {
+      items: [
+        makeBarcodeLabel({ barcode: 'BAR-V-01', status: 'Voided', lineStage: 'Idle' }),
+        makeBarcodeLabel({ barcode: 'BAR-V-02', status: 'Voided', lineStage: 'Idle' }),
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 2,
+      pendingBindingCount: 0,
+      boundCount: 0,
+      inProgressCount: 0,
+      mesConnected: false,
+    }
+
+    const submitMock = vi.fn().mockResolvedValue({
+      commandId: 'cmd-batch-del-02',
+      currentState: 'Completed',
+      state: 'Completed',
+    })
+
+    const wrapper = mountLabelsView({ labels: vi.fn().mockResolvedValue(page) }, submitMock)
+    await flushPromises()
+
+    await wrapper.find('thead input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    const batchBtn = wrapper.findAll('.selection-bar button').find((b) => b.text().includes('批量删除 (2)'))
+    await batchBtn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('高危操作警告：')
+    const confirmPhysicalBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('确认彻底物理删除 (2 条)'))
+    expect(confirmPhysicalBtn).toBeDefined()
+    await confirmPhysicalBtn!.trigger('click')
+    await flushPromises()
+
+    expect(submitMock).toHaveBeenCalledWith(
+      'Label.BatchRemove',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          barcodes: ['BAR-V-01', 'BAR-V-02'],
+          physicalDelete: true,
+        }),
+      }),
+    )
+  })
+
   function mountLabelsView(
     queryOverrides: Record<string, unknown>,
     submitImpl: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue({}),
@@ -477,6 +582,12 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
         labels: queryOverrides.labels ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 }),
         materials: queryOverrides.materials ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
         previewMesWorkOrderLabels: queryOverrides.previewMesWorkOrderLabels ?? vi.fn(),
+      },
+      auth: {
+        refreshAntiforgery: vi.fn().mockResolvedValue({
+          headerName: 'X-XSRF-TOKEN',
+          requestToken: 'test-antiforgery-token',
+        }),
       },
       commands: {
         submit: submitImpl,

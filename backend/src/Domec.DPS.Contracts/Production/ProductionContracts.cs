@@ -330,7 +330,13 @@ public sealed record LabelCreatePayload(
 
 public sealed record LabelRemovePayload(
     string Barcode,
-    string? Reason = null);
+    string? Reason = null,
+    bool PhysicalDelete = false);
+
+public sealed record LabelBatchRemovePayload(
+    IReadOnlyList<string> Barcodes,
+    string? Reason = null,
+    bool PhysicalDelete = false);
 
 public sealed record LabelUpdatePayload(
     string Barcode,

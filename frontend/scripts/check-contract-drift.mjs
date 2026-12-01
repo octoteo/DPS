@@ -59,6 +59,8 @@ const TYPE_MAPPING = [
   },
   { handWritten: 'BarcodeLabel', openApi: 'BarcodeLabelResponse', source: 'production.ts' },
   { handWritten: 'BarcodeLabelPage', openApi: 'BarcodeLabelPageResponse', source: 'production.ts' },
+  { handWritten: 'LabelRemovePayload', openApi: 'LabelRemovePayload', source: 'production.ts' },
+  { handWritten: 'LabelBatchRemovePayload', openApi: 'LabelBatchRemovePayload', source: 'production.ts' },
   { handWritten: 'RecoveryCase', openApi: 'RecoveryCaseResponse', source: 'production.ts' },
   { handWritten: 'RecoveryCasePage', openApi: 'RecoveryCasePageResponse', source: 'production.ts' },
   { handWritten: 'ControlLeaseSnapshot', openApi: 'ControlLeaseSnapshot', source: 'production.ts' },

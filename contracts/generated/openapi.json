@@ -5934,38 +5934,6 @@
           }
         }
       },
-      "DevicePointsResponse": {
-        "required": [
-          "deviceId",
-          "sampledAtUtc",
-          "totalCount",
-          "points"
-        ],
-        "type": "object",
-        "properties": {
-          "deviceId": {
-            "type": "string"
-          },
-          "sampledAtUtc": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "totalCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "points": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DevicePointItemSnapshot"
-            }
-          }
-        }
-      },
       "DeviceProfilesResponse": {
         "required": [
           "templates"
@@ -7103,6 +7071,29 @@
           }
         }
       },
+      "LabelBatchRemovePayload": {
+        "required": [
+          "barcodes"
+        ],
+        "type": "object",
+        "properties": {
+          "barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "physicalDelete": {
+            "type": "boolean"
+          }
+        }
+      },
       "LabelRemovePayload": {
         "required": [
           "barcode"
@@ -7117,6 +7108,9 @@
               "null",
               "string"
             ]
+          },
+          "physicalDelete": {
+            "type": "boolean"
           }
         }
       },
@@ -11019,47 +11013,6 @@
           }
         }
       },
-      "SubscriptionPointsPageResponse": {
-        "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubscriptionPointItem"
-            }
-          },
-          "page": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageSize": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "total": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
       "SystemConfigDeletePayload": {
         "required": [
           "code"
@@ -11766,6 +11719,7 @@
     "Label.BindMaterial": "#/components/schemas/LabelBindMaterialPayload",
     "Label.Create": "#/components/schemas/LabelCreatePayload",
     "Label.Remove": "#/components/schemas/LabelRemovePayload",
+    "Label.BatchRemove": "#/components/schemas/LabelBatchRemovePayload",
     "Label.Update": "#/components/schemas/LabelUpdatePayload",
     "Label.BatchImport": "#/components/schemas/LabelBatchImportPayload",
     "Label.SyncFromMes": "#/components/schemas/LabelSyncFromMesPayload"

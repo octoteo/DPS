@@ -115,6 +115,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(LabelCreatePayload), null, cancellationToken).ConfigureAwait(false);
         var labelRemovePayload = await context.GetOrCreateSchemaAsync(
             typeof(LabelRemovePayload), null, cancellationToken).ConfigureAwait(false);
+        var labelBatchRemovePayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelBatchRemovePayload), null, cancellationToken).ConfigureAwait(false);
         var labelUpdatePayload = await context.GetOrCreateSchemaAsync(
             typeof(LabelUpdatePayload), null, cancellationToken).ConfigureAwait(false);
         var labelBatchImportPayload = await context.GetOrCreateSchemaAsync(
@@ -126,6 +128,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["LabelBindMaterialPayload"] = labelBindMaterialPayload;
         document.Components.Schemas["LabelCreatePayload"] = labelCreatePayload;
         document.Components.Schemas["LabelRemovePayload"] = labelRemovePayload;
+        document.Components.Schemas["LabelBatchRemovePayload"] = labelBatchRemovePayload;
         document.Components.Schemas["LabelUpdatePayload"] = labelUpdatePayload;
         document.Components.Schemas["LabelBatchImportPayload"] = labelBatchImportPayload;
         document.Components.Schemas["LabelSyncFromMesPayload"] = labelSyncFromMesPayload;
@@ -215,6 +218,7 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.LabelBindMaterial] = "#/components/schemas/LabelBindMaterialPayload",
             [CommandTypes.LabelCreate] = "#/components/schemas/LabelCreatePayload",
             [CommandTypes.LabelRemove] = "#/components/schemas/LabelRemovePayload",
+            [CommandTypes.LabelBatchRemove] = "#/components/schemas/LabelBatchRemovePayload",
             [CommandTypes.LabelUpdate] = "#/components/schemas/LabelUpdatePayload",
             [CommandTypes.LabelBatchImport] = "#/components/schemas/LabelBatchImportPayload",
             [CommandTypes.LabelSyncFromMes] = "#/components/schemas/LabelSyncFromMesPayload",

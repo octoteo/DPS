@@ -27,6 +27,11 @@ public sealed record LabelRemoveIntent(
     string? Reason = null,
     bool PhysicalDelete = false);
 
+public sealed record LabelBatchRemoveIntent(
+    IReadOnlyList<string> Barcodes,
+    string? Reason = null,
+    bool PhysicalDelete = false);
+
 public sealed record LabelUpdateIntent(
     string Barcode,
     string? WorkOrderCode = null,
@@ -242,6 +247,94 @@ internal sealed class LabelRemoveCommandExecutor(
         {
             return CommandExecutionResult.Failed(
                 ex is DomainRuleException domain ? domain.Code : "InvalidLabelRemovePayload",
+                ex.Message);
+        }
+    }
+}
+
+/// <summary>
+/// 标签批量删除/作废 Single Writer 执行器（Label.BatchRemove）。
+/// </summary>
+internal sealed class LabelBatchRemoveCommandExecutor(
+    IInspectionRepository inspectionRepository,
+    IRuntimeVersionClock versionClock,
+    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string CommandType => CommandTypes.LabelBatchRemove;
+
+    public async ValueTask<CommandExecutionResult> ExecuteAsync(
+        ProductionCommand command,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var intent = JsonSerializer.Deserialize<LabelBatchRemoveIntent>(command.PayloadJson, JsonOptions)
+                ?? throw new DomainRuleException("InvalidLabelBatchRemovePayload", "批量删除条码标签请求载荷无效，请检查参数后重试。");
+
+            var barcodes = (intent.Barcodes ?? [])
+                .Select(b => b?.Trim())
+                .Where(b => !string.IsNullOrWhiteSpace(b))
+                .Select(b => b!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (barcodes.Length == 0)
+            {
+                throw new DomainRuleException("EmptyRemoveBarcodes", "请至少选择一条有效的条码标签记录。");
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var toSoftVoid = new List<(BarcodeLabel Label, long ExpectedVersion)>();
+            var toPhysicalDelete = new List<string>();
+
+            foreach (var barcode in barcodes)
+            {
+                var label = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false)
+                    ?? throw new DomainRuleException("BarcodeLabelNotFound", $"未找到条码标签「{barcode}」，可能已被物理清除或尚未建档，请刷新列表后重试。");
+
+                if (label.IsActiveRoboticManipulation)
+                {
+                    throw new DomainRuleException(
+                        "IllegalStageForRemoval",
+                        $"条码标签「{barcode}」当前正处于机械手作业阶段（{label.LineStage}），整批删除已安全拦截。");
+                }
+
+                if (intent.PhysicalDelete)
+                {
+                    toPhysicalDelete.Add(label.Id);
+                }
+                else if (label.Status != LabelStatus.Voided)
+                {
+                    var expectedVersion = label.Version;
+                    label.Void(intent.Reason, now);
+                    toSoftVoid.Add((label, expectedVersion));
+                }
+            }
+
+            if (!intent.PhysicalDelete && toSoftVoid.Count == 0)
+            {
+                throw new DomainRuleException(
+                    "LabelAlreadyTerminal",
+                    "所选条码均已处于「已作废」状态；如需彻底释放条码占用，请切换为物理删除模式。");
+            }
+
+            var (snapshotVersion, streamSequence) = versionClock.Advance();
+            var cursor = new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence);
+
+            await inspectionRepository.BatchRemoveBarcodeLabelsAsync(
+                toSoftVoid,
+                toPhysicalDelete,
+                cursor,
+                cancellationToken).ConfigureAwait(false);
+
+            return CommandExecutionResult.Completed();
+        }
+        catch (Exception ex) when (ex is JsonException or DomainRuleException)
+        {
+            return CommandExecutionResult.Failed(
+                ex is DomainRuleException domain ? domain.Code : "InvalidLabelBatchRemovePayload",
                 ex.Message);
         }
     }

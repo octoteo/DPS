@@ -619,4 +619,69 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Contains("禁止物理删除", ex.Message);
         Assert.NotNull(await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None));
     }
+
+    [Fact]
+    public async Task BatchRemoveBarcodeLabels_PhysicalDeleteMultiple_CommitsAtomicallyWithSingleOutbox()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var outboxStore = _provider.GetRequiredService<IRealtimeOutboxStore>();
+
+        var labels = new[]
+        {
+            BarcodeLabel.CreatePreRegistered("BATCH-PHY-01", LabelSource.Manual, Now, "WO-B", "FG-01", "成品1"),
+            BarcodeLabel.CreatePreRegistered("BATCH-PHY-02", LabelSource.Manual, Now, "WO-B", "FG-01", "成品1"),
+            BarcodeLabel.CreatePreRegistered("BATCH-PHY-03", LabelSource.Manual, Now, "WO-B", "FG-01", "成品1"),
+        };
+        await repository.BatchUpsertBarcodeLabelsAsync(labels, [], Cursor(840), CancellationToken.None);
+
+        var result = await repository.BatchRemoveBarcodeLabelsAsync(
+            [],
+            ["BATCH-PHY-01", "BATCH-PHY-02"],
+            Cursor(841),
+            CancellationToken.None);
+
+        Assert.Equal(0, result.SoftVoidedCount);
+        Assert.Equal(2, result.PhysicalDeletedCount);
+        Assert.Null(await repository.FindBarcodeLabelAsync("BATCH-PHY-01", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BATCH-PHY-02", CancellationToken.None));
+        Assert.NotNull(await repository.FindBarcodeLabelAsync("BATCH-PHY-03", CancellationToken.None));
+
+        var pending = await outboxStore.GetPendingAsync("production-epoch", 20, CancellationToken.None);
+        Assert.Equal(2, pending.Count);
+        Assert.All(pending, p => Assert.Equal("BarcodeLabelChanged", p.Notification.EventType));
+    }
+
+    [Fact]
+    public async Task BatchRemoveBarcodeLabels_WhenAnyHasRobotTasks_RollsBackEntirePhysicalBatch()
+    {
+        var repository = _provider.GetRequiredService<IInspectionRepository>();
+        var safeLabel = BarcodeLabel.CreatePreRegistered("BATCH-FK-SAFE", LabelSource.Manual, Now, "WO-FK", "FG-01", "成品1");
+        await repository.BatchUpsertBarcodeLabelsAsync([safeLabel], [], Cursor(850), CancellationToken.None);
+
+        var flow = NewFlow("BATCH-FK-GUARD", 2);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(851), CancellationToken.None);
+        var routed = await AdvanceToRoutedAsync(repository, flow.Id);
+
+        var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 5, Now);
+        var routedVer = routed.Version;
+        routed.BeginPicking(Now.AddMinutes(1));
+        await repository.TryCommitPickRequestAsync(task, routed, routedVer, 5, Cursor(852), CancellationToken.None);
+
+        var storedTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var execVer = storedTask.Version;
+        storedTask.MarkExecuting(Now.AddMinutes(2));
+        await repository.UpdatePickTaskAsync(storedTask, execVer, Cursor(853), CancellationToken.None);
+        var executingTask = (await repository.FindPickTaskAsync(task.Id, CancellationToken.None))!;
+        var doneVer = executingTask.Version;
+        executingTask.MarkDone(Now.AddMinutes(3));
+        await repository.UpdatePickTaskAsync(executingTask, doneVer, Cursor(854), CancellationToken.None);
+
+        var ex = await Assert.ThrowsAsync<DomainRuleException>(() =>
+            repository.BatchRemoveBarcodeLabelsAsync([], [safeLabel.Id, flow.Id], Cursor(855), CancellationToken.None).AsTask());
+
+        Assert.Equal("BarcodeLabelHasRobotTasks", ex.Code);
+        // 整批回滚：同批传入的安全条码也不得被部分删除
+        Assert.NotNull(await repository.FindBarcodeLabelAsync(safeLabel.Id, CancellationToken.None));
+        Assert.NotNull(await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None));
+    }
 }

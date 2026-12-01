@@ -150,12 +150,13 @@ const bindTarget = ref<BarcodeLabel | null>(null)
 const bindMaterialCode = ref('')
 const bindError = ref<string | null>(null)
 
-// 删除弹窗
+// 删除弹窗（统一支持单条删除与批量删除）
 const removeModalOpen = ref(false)
-const removeTarget = ref<BarcodeLabel | null>(null)
+const removeTargets = ref<BarcodeLabel[]>([])
 const removeMode = ref<'soft' | 'physical'>('soft')
 const removeReason = ref('')
 const removeError = ref<string | null>(null)
+const selectedBarcodes = ref<string[]>([])
 
 // Excel 批量导入弹窗
 const importModalOpen = ref(false)
@@ -173,6 +174,7 @@ const createGate = useCommandGate('Label.Create')
 const updateGate = useCommandGate('Label.Update')
 const bindGate = useCommandGate('Label.BindMaterial')
 const removeGate = useCommandGate('Label.Remove')
+const batchRemoveGate = useCommandGate('Label.BatchRemove')
 const importGate = useCommandGate('Label.BatchImport')
 const mesSyncGate = useCommandGate('Label.SyncFromMes')
 
@@ -211,6 +213,9 @@ async function loadLabels() {
     })
     if (generation !== requestGeneration) return
     pageData.value = res
+    // 列表刷新后同步清理已不存在或处于搬运中禁止删除的失效选中项
+    const deletableSet = new Set(res.items.filter(canDelete).map((i) => i.barcode))
+    selectedBarcodes.value = selectedBarcodes.value.filter((code) => deletableSet.has(code))
   } catch (err) {
     if (generation !== requestGeneration) return
     error.value = err instanceof Error ? err.message : '加载条码标签列表失败。'
@@ -375,6 +380,7 @@ async function submitAndReconcile<T>(
   request: CommandRequest<T>,
 ): Promise<CommandStatus> {
   const generation = ++reconcileGeneration
+  await services.auth.refreshAntiforgery()
   const receipt = await services.commands.submit(commandType, request)
   const terminal = await reconcile(receipt.commandId, generation)
   if (terminal.state !== 'Completed') {
@@ -523,34 +529,109 @@ async function submitBind() {
   }
 }
 
-// ---- 删除标签（支持软删除与物理删除） ----
+// ---- 表格多选与批量删除 ----
+const deletableItemsInPage = computed(() => pageData.value.items.filter(canDelete))
+
+const allPageSelected = computed(
+  () =>
+    deletableItemsInPage.value.length > 0 &&
+    deletableItemsInPage.value.every((item) => selectedBarcodes.value.includes(item.barcode)),
+)
+
+const somePageSelected = computed(
+  () =>
+    !allPageSelected.value &&
+    deletableItemsInPage.value.some((item) => selectedBarcodes.value.includes(item.barcode)),
+)
+
+function toggleSelectAllPage() {
+  if (allPageSelected.value) {
+    selectedBarcodes.value = []
+  } else {
+    selectedBarcodes.value = deletableItemsInPage.value.map((item) => item.barcode)
+  }
+}
+
+function toggleSelectRow(barcode: string) {
+  if (selectedBarcodes.value.includes(barcode)) {
+    selectedBarcodes.value = selectedBarcodes.value.filter((b) => b !== barcode)
+  } else {
+    selectedBarcodes.value = [...selectedBarcodes.value, barcode]
+  }
+}
+
+function clearSelection() {
+  selectedBarcodes.value = []
+}
+
+// ---- 删除标签（支持单个/批量及软删除/物理删除） ----
+const isBatchRemove = computed(() => removeTargets.value.length > 1)
+
 function openRemoveModal(item: BarcodeLabel) {
-  removeTarget.value = item
+  openRemoveTargets([item])
+}
+
+function openBatchRemoveModal() {
+  const targets = pageData.value.items.filter((item) => selectedBarcodes.value.includes(item.barcode) && canDelete(item))
+  if (targets.length === 0) return
+  openRemoveTargets(targets)
+}
+
+function openRemoveTargets(targets: BarcodeLabel[]) {
+  removeTargets.value = targets
   removeReason.value = ''
   removeError.value = null
-  // 若本身已经是已作废状态，默认切换为物理删除模式；否则默认软删除
-  removeMode.value = item.status === 'Voided' ? 'physical' : 'soft'
+  // 若选中条目全部已处于「已作废」状态，智能默认切换为物理删除；否则默认软删除
+  const allVoided = targets.length > 0 && targets.every((item) => item.status === 'Voided')
+  removeMode.value = allVoided ? 'physical' : 'soft'
   removeModalOpen.value = true
 }
 
 async function submitRemove() {
-  if (!removeTarget.value) return
+  if (removeTargets.value.length === 0) return
   submitting.value = true
   removeError.value = null
   const isPhysical = removeMode.value === 'physical'
+  const targets = removeTargets.value
+  const defaultReason = isPhysical ? '操作员手动彻底物理删除' : '操作员手动置为作废'
+  const finalReason = removeReason.value.trim() || defaultReason
+
   try {
-    await submitAndReconcile('Label.Remove', {
-      commandId: crypto.randomUUID(),
-      clientTimestamp: new Date().toISOString(),
-      payload: {
-        barcode: removeTarget.value.barcode,
-        physicalDelete: isPhysical,
-        reason: removeReason.value.trim() || (isPhysical ? '操作员手动彻底物理删除' : '操作员手动置为作废'),
-      },
-      reason: `${isPhysical ? '物理删除' : '作废'}条码标签 ${removeTarget.value.barcode}`,
-    })
+    const singleTarget = targets.length === 1 ? targets[0] : undefined
+    if (singleTarget) {
+      await submitAndReconcile('Label.Remove', {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload: {
+          barcode: singleTarget.barcode,
+          physicalDelete: isPhysical,
+          reason: finalReason,
+        },
+        reason: `${isPhysical ? '物理删除' : '作废'}条码标签 ${singleTarget.barcode}`,
+      })
+      toast.success(isPhysical ? '条码标签已彻底物理删除' : '条码标签已作废')
+    } else {
+      const barcodes = targets.map((t) => t.barcode)
+      await submitAndReconcile('Label.BatchRemove', {
+        commandId: crypto.randomUUID(),
+        clientTimestamp: new Date().toISOString(),
+        payload: {
+          barcodes,
+          physicalDelete: isPhysical,
+          reason: finalReason,
+        },
+        reason: `批量${isPhysical ? '物理删除' : '作废'} ${String(barcodes.length)} 条条码标签`,
+      })
+      toast.success(
+        isPhysical
+          ? `已彻底物理删除 ${String(barcodes.length)} 条条码标签`
+          : `已批量作废 ${String(barcodes.length)} 条条码标签`,
+      )
+    }
+
+    const removedSet = new Set(targets.map((t) => t.barcode))
+    selectedBarcodes.value = selectedBarcodes.value.filter((code) => !removedSet.has(code))
     removeModalOpen.value = false
-    toast.success(isPhysical ? '条码标签已彻底物理删除' : '条码标签已作废')
     await loadLabels()
   } catch (err) {
     removeError.value = formatError(err)
@@ -820,6 +901,18 @@ async function submitMesSync() {
         <div class="head-left">
           <span class="head-title">条码标签台账</span>
           <span class="badge-total">共 {{ pageData.total }} 条</span>
+          <div v-if="selectedBarcodes.length > 0" class="selection-bar">
+            <span class="selection-count">已选 {{ selectedBarcodes.length }} 项</span>
+            <IndustrialButton
+              variant="danger-outline"
+              size="dense"
+              :disabled="!batchRemoveGate.allowed"
+              @click="openBatchRemoveModal"
+            >
+              批量删除 ({{ selectedBarcodes.length }})
+            </IndustrialButton>
+            <button type="button" class="selection-clear-btn" @click="clearSelection">清空</button>
+          </div>
         </div>
 
         <div class="filter-toolbar">
@@ -859,6 +952,17 @@ async function submitMesSync() {
         <table class="labels-table" :aria-busy="loading">
           <thead>
             <tr>
+              <th class="checkbox-col">
+                <input
+                  type="checkbox"
+                  class="row-checkbox"
+                  aria-label="全选本页可删除条码"
+                  :checked="allPageSelected"
+                  :indeterminate="somePageSelected"
+                  :disabled="deletableItemsInPage.length === 0"
+                  @change="toggleSelectAllPage"
+                />
+              </th>
               <th>条码号</th>
               <th>生产单号</th>
               <th>成品物料</th>
@@ -877,8 +981,22 @@ async function submitMesSync() {
             <tr
               v-for="item in pageData.items"
               :key="item.barcode"
-              :class="{ 'row-pending': item.materialBindingStatus === 'Pending' }"
+              :class="{
+                'row-pending': item.materialBindingStatus === 'Pending',
+                'row-selected': selectedBarcodes.includes(item.barcode),
+              }"
             >
+              <td class="checkbox-col">
+                <input
+                  type="checkbox"
+                  class="row-checkbox"
+                  :aria-label="`选择条码 ${item.barcode}`"
+                  :checked="selectedBarcodes.includes(item.barcode)"
+                  :disabled="!canDelete(item)"
+                  :title="canDelete(item) ? '勾选以批量删除' : '机械手作业中禁止删除'"
+                  @change="toggleSelectRow(item.barcode)"
+                />
+              </td>
               <td class="font-mono barcode-cell">{{ item.barcode }}</td>
               <td class="font-mono">{{ item.workOrderCode || '—' }}</td>
               <td>
@@ -936,7 +1054,7 @@ async function submitMesSync() {
               </td>
             </tr>
             <tr v-if="!loading && pageData.items.length === 0">
-              <td colspan="12" class="empty-state">暂无匹配的条码标签记录</td>
+              <td colspan="13" class="empty-state">暂无匹配的条码标签记录</td>
             </tr>
           </tbody>
         </table>
@@ -1148,18 +1266,30 @@ async function submitMesSync() {
       </div>
     </div>
 
-    <!-- 删除确认弹窗（支持软删除与物理删除） -->
+    <!-- 删除确认弹窗（统一支持单个/批量、软删除/物理删除） -->
     <div v-if="removeModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="removeModalOpen = false">
       <div class="modal-card modal-card--sm">
         <header class="modal-header">
           <div class="modal-title-wrap">
-            <h2>删除条码标签</h2>
-            <span class="modal-subtitle font-mono">{{ removeTarget?.barcode }}</span>
+            <h2>{{ isBatchRemove ? `批量删除条码标签 (${removeTargets.length} 条)` : '删除条码标签' }}</h2>
+            <span v-if="!isBatchRemove" class="modal-subtitle font-mono">{{ removeTargets[0]?.barcode }}</span>
           </div>
           <button class="modal-close" aria-label="关闭" @click="removeModalOpen = false">×</button>
         </header>
         <div class="modal-body">
           <p v-if="removeError" class="inline-alert error-alert" role="alert">{{ removeError }}</p>
+
+          <div v-if="isBatchRemove" class="batch-targets-preview">
+            <span class="batch-targets-label">即将处理以下 {{ removeTargets.length }} 个条码：</span>
+            <div class="batch-targets-chips">
+              <span v-for="t in removeTargets.slice(0, 8)" :key="t.barcode" class="batch-target-chip font-mono">
+                {{ t.barcode }}
+              </span>
+              <span v-if="removeTargets.length > 8" class="batch-targets-more">
+                等共 {{ removeTargets.length }} 条
+              </span>
+            </div>
+          </div>
 
           <div class="delete-mode-selector">
             <span class="selector-label">选择删除方式：</span>
@@ -1211,7 +1341,15 @@ async function submitMesSync() {
             :loading="submitting"
             @click="submitRemove"
           >
-            {{ removeMode === 'physical' ? '确认彻底物理删除' : '确认软删除（作废）' }}
+            {{
+              removeMode === 'physical'
+                ? isBatchRemove
+                  ? `确认彻底物理删除 (${removeTargets.length} 条)`
+                  : '确认彻底物理删除'
+                : isBatchRemove
+                  ? `确认批量软删除 (${removeTargets.length} 条)`
+                  : '确认软删除（作废）'
+            }}
           </IndustrialButton>
         </footer>
       </div>
@@ -1803,5 +1941,96 @@ async function submitMesSync() {
   color: #cf1322;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 表格多选与批量删除控制区 */
+.selection-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dps-primary, #b8860b) 8%, var(--dps-surface-2, #f3efe6));
+  border: 1px solid color-mix(in srgb, var(--dps-primary, #b8860b) 30%, var(--dps-border, #dfd7c8));
+}
+
+.selection-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dps-text, #26221c);
+}
+
+.selection-clear-btn {
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  color: var(--text-muted, #7c7467);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.selection-clear-btn:hover {
+  color: var(--dps-text, #26221c);
+  text-decoration: underline;
+}
+
+.checkbox-col {
+  width: 38px;
+  text-align: center !important;
+  padding: 8px 6px !important;
+}
+
+.row-checkbox {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--dps-primary, #b8860b);
+  vertical-align: middle;
+}
+
+.row-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.row-selected {
+  background: color-mix(in srgb, var(--dps-primary, #b8860b) 6%, transparent);
+}
+
+.batch-targets-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border, #dfd7c8);
+}
+
+.batch-targets-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #7c7467);
+}
+
+.batch-targets-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.batch-target-chip {
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--dps-surface, #fcfbf9);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  color: var(--dps-text, #26221c);
+}
+
+.batch-targets-more {
+  font-size: 12px;
+  color: var(--text-muted, #7c7467);
 }
 </style>

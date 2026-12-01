@@ -258,6 +258,7 @@ public static class DependencyInjection
         services.AddSingleton<ICommandExecutor, LabelBindMaterialCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelCreateCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelRemoveCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, LabelBatchRemoveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelUpdateCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelBatchImportCommandExecutor>();
         services.AddSingleton<ICommandExecutor, LabelSyncFromMesCommandExecutor>();

@@ -257,6 +257,13 @@ export interface LabelCreatePayload {
 export interface LabelRemovePayload {
   barcode: string
   reason?: string | null
+  physicalDelete?: boolean
+}
+
+export interface LabelBatchRemovePayload {
+  barcodes: string[]
+  reason?: string | null
+  physicalDelete?: boolean
 }
 
 export interface LabelUpdatePayload {

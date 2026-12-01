@@ -763,6 +763,36 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.FromResult(flow);
     }
 
+    private void EnsureNoRobotTasksForPermanentDeletion(IReadOnlyList<string> barcodes)
+    {
+        if (barcodes.Count == 0)
+        {
+            return;
+        }
+
+        var pickConflict = database.Queryable<PickTaskEntity>()
+            .Where(task => barcodes.Contains(task.Barcode))
+            .Select(task => task.Barcode)
+            .First();
+        if (!string.IsNullOrEmpty(pickConflict))
+        {
+            throw new DomainRuleException(
+                "BarcodeLabelHasRobotTasks",
+                $"条码标签「{pickConflict}」已存在关联的机械手抓取追踪记录，禁止物理删除以保障追溯完整性，请改用软删除（作废）。");
+        }
+
+        var placeConflict = database.Queryable<PlaceTaskEntity>()
+            .Where(task => barcodes.Contains(task.Barcode))
+            .Select(task => task.Barcode)
+            .First();
+        if (!string.IsNullOrEmpty(placeConflict))
+        {
+            throw new DomainRuleException(
+                "BarcodeLabelHasRobotTasks",
+                $"条码标签「{placeConflict}」已存在关联的机械手放料追踪记录，禁止物理删除以保障追溯完整性，请改用软删除（作废）。");
+        }
+    }
+
     public ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(
         string barcode,
         RuntimeEventCursor cursor,
@@ -773,18 +803,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "BarcodeLabel permanent deletion transaction failed.",
             () =>
             {
-                var hasPickTask = database.Queryable<PickTaskEntity>()
-                    .Where(task => task.Barcode == barcode)
-                    .Any();
-                var hasPlaceTask = database.Queryable<PlaceTaskEntity>()
-                    .Where(task => task.Barcode == barcode)
-                    .Any();
-                if (hasPickTask || hasPlaceTask)
-                {
-                    throw new DomainRuleException(
-                        "BarcodeLabelHasRobotTasks",
-                        $"条码标签「{barcode}」已存在关联的机械手作业追踪记录，禁止物理删除以保障追溯完整性，请改用软删除（作废）。");
-                }
+                EnsureNoRobotTasksForPermanentDeletion([barcode]);
 
                 var count = database.Deleteable<BarcodeLabelEntity>()
                     .Where(entity => entity.Barcode == barcode)
@@ -793,6 +812,52 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             },
             BarcodeLabelDeletedOutbox(barcode, cursor));
         return ValueTask.FromResult(deleted);
+    }
+
+    public ValueTask<BarcodeLabelBatchRemoveResult> BatchRemoveBarcodeLabelsAsync(
+        IReadOnlyList<(BarcodeLabel Label, long ExpectedVersion)> toSoftVoid,
+        IReadOnlyList<string> toPhysicalDelete,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        OutboxEventEntity? outbox = toSoftVoid.Count > 0
+            ? BarcodeLabelChangedOutbox(toSoftVoid[0].Label, cursor)
+            : toPhysicalDelete.Count > 0
+                ? BarcodeLabelDeletedOutbox(toPhysicalDelete[0], cursor)
+                : null;
+
+        var deletedCount = 0;
+        ExecuteAtomic(
+            "BarcodeLabel batch removal transaction failed.",
+            () =>
+            {
+                foreach (var (label, expectedVersion) in toSoftVoid)
+                {
+                    var updated = database.Updateable(BarcodeLabelEntity.FromDomain(label, JsonOptions))
+                        .Where(current => current.Barcode == label.Id && current.Version == expectedVersion)
+                        .ExecuteCommand();
+                    if (updated != 1)
+                    {
+                        throw new DomainRuleException(
+                            "BarcodeLabelVersionConflict",
+                            $"条码标签「{label.Id}」状态已被并发更新（期望版本 {expectedVersion}），请刷新后重试。");
+                    }
+                }
+
+                if (toPhysicalDelete.Count > 0)
+                {
+                    EnsureNoRobotTasksForPermanentDeletion(toPhysicalDelete);
+                    deletedCount = database.Deleteable<BarcodeLabelEntity>()
+                        .Where(entity => toPhysicalDelete.Contains(entity.Barcode))
+                        .ExecuteCommand();
+                }
+
+                return toSoftVoid.Count > 0 || deletedCount > 0;
+            },
+            outbox);
+
+        return ValueTask.FromResult(new BarcodeLabelBatchRemoveResult(toSoftVoid.Count, deletedCount));
     }
 
     public ValueTask<long> TryCommitPlaceTaskAsync(

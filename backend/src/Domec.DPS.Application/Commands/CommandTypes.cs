@@ -17,6 +17,9 @@ public static partial class CommandTypes
     /// <summary>标签在途作废/移出命令。</summary>
     public const string LabelRemove = "Label.Remove";
 
+    /// <summary>标签批量作废/物理删除命令。</summary>
+    public const string LabelBatchRemove = "Label.BatchRemove";
+
     /// <summary>标签属性（物料换绑/修正重量）更新命令。</summary>
     public const string LabelUpdate = "Label.Update";
 

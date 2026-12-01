@@ -39,6 +39,7 @@ describe('Command gate catalog', () => {
       'Label.BindMaterial',
       'Label.Create',
       'Label.Remove',
+      'Label.BatchRemove',
       'Label.Update',
       'Label.BatchImport',
       'Label.SyncFromMes',

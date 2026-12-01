@@ -201,6 +201,10 @@ const COMMAND_POLICY_DEFINITIONS = {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: false,
   }),
+  'Label.BatchRemove': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
   'Label.Update': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: false,
