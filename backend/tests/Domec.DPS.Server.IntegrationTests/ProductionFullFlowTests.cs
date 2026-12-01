@@ -54,7 +54,7 @@ public sealed class ProductionFullFlowTests
         // 箱 1：策略主域 Upper → Robot1 → 固定层映射 Layer2；码放恰好一次。
         var box1 = await DriveBoxAsync(factory, production, inspection, "BOX-FF-1", 1000);
         Assert.Equal(PalletRoute.Upper, box1.Route);
-        Assert.Equal(BoxFlowStage.Placed, box1.Stage);
+        Assert.Equal(LinePassStage.Placed, box1.LineStage);
         var station1 = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
         var layer2Sequence = box1.Recipe!.Positions.Single(item => item.LayerNumber == 2).GlobalSequence;
         var placement1 = station1.CurrentCycle!.Placements.Single();
@@ -64,7 +64,7 @@ public sealed class ProductionFullFlowTests
         // 箱 2：Upper 层已占 → 策略回退 Lower → Robot2 → Layer1；两箱齐 → 周期 Completed、工位 Full。
         var box2 = await DriveBoxAsync(factory, production, inspection, "BOX-FF-2", 2000);
         Assert.Equal(PalletRoute.Lower, box2.Route);
-        Assert.Equal(BoxFlowStage.Placed, box2.Stage);
+        Assert.Equal(LinePassStage.Placed, box2.LineStage);
         var station2 = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
         Assert.Equal(PalletStationState.Full, station2.State);
         Assert.Equal(PalletCycleStatus.Completed, station2.CurrentCycle!.Status);
@@ -115,7 +115,7 @@ public sealed class ProductionFullFlowTests
         Assert.Equal("BOX-FF-UNKNOWN", unknownTask.Barcode);
 
         // 启动对账等价事实：Open RecoveryCase（幂等目标）；恢复处置结案。
-        var flow = (await inspection.FindBoxFlowAsync("BOX-FF-UNKNOWN", CancellationToken.None))!;
+        var flow = (await inspection.FindBarcodeLabelAsync("BOX-FF-UNKNOWN", CancellationToken.None))!;
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(), RecoveryTargetKind.PickTask, unknownTask.Id.ToString("D"), flow.Id,
             RecoveryReason.RobotTaskUnknown, "pick dispatch outcome unknown", DateTimeOffset.UtcNow);
@@ -136,7 +136,7 @@ public sealed class ProductionFullFlowTests
         Assert.NotNull(keptTask);
         Assert.Equal(RobotTaskStatus.Failed, keptTask!.Status);
         Assert.Contains("confirmed still at pick station", keptTask.FailureDetail, StringComparison.Ordinal);
-        Assert.NotNull(await inspection.FindBoxFlowAsync("BOX-FF-UNKNOWN", CancellationToken.None));
+        Assert.NotNull(await inspection.FindBarcodeLabelAsync("BOX-FF-UNKNOWN", CancellationToken.None));
     }
 
     [Fact]
@@ -159,17 +159,17 @@ public sealed class ProductionFullFlowTests
         var route = await DriveBoxToRoutedAsync(factory, production, inspection, barcode, baseSeq);
         Assert.Equal(PalletRoute.Manual, route);
 
-        var placed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Placed, placed.Stage);
+        var placed = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Placed, placed.LineStage);
         Assert.NotNull(placed.EndedAt);
 
-        var inFlight = await inspection.ReadInFlightBoxFlowsAsync(CancellationToken.None);
+        var inFlight = await inspection.ReadInFlightBarcodeLabelsAsync(CancellationToken.None);
         Assert.DoesNotContain(inFlight, item => item.Id == barcode);
     }
 
     // ---- 全流程驱动步骤 ----
 
-    internal static async Task<BoxFlow> DriveBoxAsync(
+    internal static async Task<BarcodeLabel> DriveBoxAsync(
         DpsWebApplicationFactory factory,
         IProductionRepository production,
         IInspectionRepository inspection,
@@ -190,16 +190,16 @@ public sealed class ProductionFullFlowTests
         Assert.True(
             pickDone.Status is ProductionCommandStatus.Completed or ProductionCommandStatus.Unknown,
             $"pick done unexpected status {pickDone.Status}: {pickDone.FailureCode} / {pickDone.FailureDetail}");
-        var held = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var held = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         Assert.True(
-            held.Stage == BoxFlowStage.Placing,
-            $"pick done left stage {held.Stage} (pickAccepted={pickAccepted.Status}/{pickAccepted.FailureCode}, pickDone={pickDone.Status}/{pickDone.FailureCode}: {pickDone.FailureDetail})");
+            held.LineStage == LinePassStage.Placing,
+            $"pick done left stage {held.LineStage} (pickAccepted={pickAccepted.Status}/{pickAccepted.FailureCode}, pickDone={pickDone.Status}/{pickDone.FailureCode}: {pickDone.FailureDetail})");
 
         await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.PlaceAccepted, baseSeq + 9, area: route.ToString()));
         var placeDone = await SubmitSignalAsync(
             factory, Signal(InspectionSignalKinds.PlaceDone, baseSeq + 10, area: route.ToString(), decision: "Ok"));
-        var placed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        if (placed.Stage != BoxFlowStage.Placed)
+        var placed = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        if (placed.LineStage != LinePassStage.Placed)
         {
             var client = factory.Services.GetRequiredService<ISqlSugarClient>();
             var placeRows = client.Ado.SqlQuery<string>(
@@ -209,14 +209,14 @@ public sealed class ProductionFullFlowTests
             var cursors = client.Ado.SqlQuery<string>(
                 "SELECT cursor_key || '|' || last_seq FROM inspection_seq_cursors ORDER BY cursor_key");
             throw new InvalidOperationException(
-                $"place done left stage {placed.Stage} (placeDone={placeDone.Status}/{placeDone.FailureCode}: {placeDone.FailureDetail}) placeRows=[{string.Join("; ", placeRows)}] events=[{string.Join("; ", events)}] cursors=[{string.Join("; ", cursors)}]");
+                $"place done left stage {placed.LineStage} (placeDone={placeDone.Status}/{placeDone.FailureCode}: {placeDone.FailureDetail}) placeRows=[{string.Join("; ", placeRows)}] events=[{string.Join("; ", events)}] cursors=[{string.Join("; ", cursors)}]");
         }
-        Assert.Equal(BoxFlowStage.Placed, placed.Stage);
+        Assert.Equal(LinePassStage.Placed, placed.LineStage);
         return placed;
     }
 
     /// <summary>驱动单箱完成 S1 身份 → 称重 → S2 路由 → Pick 申请（进入 Picking）。</summary>
-    internal static async Task<BoxFlow> DriveBoxToPickAsync(
+    internal static async Task<BarcodeLabel> DriveBoxToPickAsync(
         DpsWebApplicationFactory factory,
         IProductionRepository production,
         IInspectionRepository inspection,
@@ -231,8 +231,8 @@ public sealed class ProductionFullFlowTests
         Assert.True(
             pickRequest.Status is ProductionCommandStatus.Completed or ProductionCommandStatus.Unknown,
             $"pick request unexpected status {pickRequest.Status}");
-        var picking = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        if (picking.Stage != BoxFlowStage.Picking)
+        var picking = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        if (picking.LineStage != LinePassStage.Picking)
         {
             var client = factory.Services.GetRequiredService<ISqlSugarClient>();
             var events = client.Ado.SqlQuery<string>(
@@ -240,7 +240,7 @@ public sealed class ProductionFullFlowTests
             var tasks = client.Ado.SqlQuery<string>(
                 "SELECT 'P' || robot_id || '|' || status FROM pick_tasks UNION ALL SELECT 'L' || robot_id || '|' || status FROM place_tasks");
             throw new InvalidOperationException(
-                $"{barcode}: pick request left stage {picking.Stage} (status {pickRequest.Status}/{pickRequest.FailureCode}: {pickRequest.FailureDetail}, blocked={picking.BlockDetail}) events=[{string.Join("; ", events)}] tasks=[{string.Join("; ", tasks)}]");
+                $"{barcode}: pick request left stage {picking.LineStage} (status {pickRequest.Status}/{pickRequest.FailureCode}: {pickRequest.FailureDetail}, blocked={picking.BlockDetail}) events=[{string.Join("; ", events)}] tasks=[{string.Join("; ", tasks)}]");
         }
         return picking;
     }
@@ -261,8 +261,8 @@ public sealed class ProductionFullFlowTests
         Assert.True(
             qr.Status is ProductionCommandStatus.Completed or ProductionCommandStatus.Unknown,
             $"qr result unexpected status {qr.Status}");
-        var identified = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Identified, identified.Stage);
+        var identified = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Identified, identified.LineStage);
 
         // S1：称重到位 → 重量证据（Good/Fresh/Stable）→ 判定 Continue → 完成证据。
         await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, baseSeq + 2, barcode: barcode));
@@ -277,17 +277,17 @@ public sealed class ProductionFullFlowTests
                 quality: "Good",
                 freshness: "Fresh",
                 stable: true));
-        var judged = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var judged = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         Assert.Equal(WeightVerdict.Continue, judged.Verdict);
         await SubmitSignalAsync(
             factory, Signal(InspectionSignalKinds.CompletionEvidence, baseSeq + 3, decision: "Continue"));
-        var weighed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Weighed, weighed.Stage);
+        var weighed = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Weighed, weighed.LineStage);
 
         // S2：路由到位 → CAM-02 身份一致 → 策略判定（层可用性）→ 物理分流证据一致才 Routed。
         await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.RoutingRequest, baseSeq + 4, barcode: barcode));
-        var routing = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Routing, routing.Stage);
+        var routing = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Routing, routing.LineStage);
         var routingResult = await SubmitSignalAsync(
             factory,
             Signal(
@@ -300,8 +300,8 @@ public sealed class ProductionFullFlowTests
         Assert.True(
             routingResult.Status == ProductionCommandStatus.Completed,
             $"routing result status={routingResult.Status}: {routingResult.FailureCode} / {routingResult.FailureDetail}");
-        var committed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        if (committed.Stage != BoxFlowStage.RouteCommitted)
+        var committed = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        if (committed.LineStage != LinePassStage.RouteCommitted)
         {
             var client = factory.Services.GetRequiredService<ISqlSugarClient>();
             var events = client.Ado.SqlQuery<string>(
@@ -309,7 +309,7 @@ public sealed class ProductionFullFlowTests
             var cursors = client.Ado.SqlQuery<string>(
                 "SELECT cursor_key || '|' || last_seq FROM inspection_seq_cursors ORDER BY cursor_key");
             throw new InvalidOperationException(
-                $"routing stage={committed.Stage} seq={committed.RoutingReqSeq} route={committed.Route} blocked={committed.BlockDetail} verdict={committed.Verdict} events=[{string.Join("; ", events)}] cursors=[{string.Join("; ", cursors)}]");
+                $"routing stage={committed.LineStage} route={committed.Route} blocked={committed.BlockDetail} verdict={committed.Verdict} events=[{string.Join("; ", events)}] cursors=[{string.Join("; ", cursors)}]");
         }
         var decidedRoute = committed.Route
             ?? throw new InvalidOperationException("routing did not produce a route decision");
@@ -318,8 +318,8 @@ public sealed class ProductionFullFlowTests
         await SubmitSignalAsync(
             factory,
             Signal(InspectionSignalKinds.RoutingCompletionEvidence, baseSeq + 5, decision: decidedRoute.ToString()));
-        var routed = (await inspection.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        Assert.Equal(decidedRoute == PalletRoute.Manual ? BoxFlowStage.Placed : BoxFlowStage.Routed, routed.Stage);
+        var routed = (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(decidedRoute == PalletRoute.Manual ? LinePassStage.Placed : LinePassStage.Routed, routed.LineStage);
         Assert.Equal(decidedRoute, routed.Route);
         return decidedRoute;
     }

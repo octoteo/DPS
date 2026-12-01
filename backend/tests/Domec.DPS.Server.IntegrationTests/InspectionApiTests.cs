@@ -57,7 +57,7 @@ public sealed class InspectionApiTests
         {
             AllowAutoRedirect = false,
         });
-        using var anonymous = await client.GetAsync("/api/v1/box-flows");
+        using var anonymous = await client.GetAsync("/api/v1/labels");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
     }
 
@@ -92,13 +92,13 @@ public sealed class InspectionApiTests
             factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"), requireTerminal: false);
         Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
             $"expected non-terminal NotDispatched command, got {command.Status}");
-        Assert.Null(await repository.FindBoxFlowAsync("BOX-1001", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BOX-1001", CancellationToken.None));
 
         // 拒绝事件登记后，同 Seq 重放不会重复分配回写序号（拒绝幂等）。
         var replay = await SubmitSignalAsync(
             factory, Signal(InspectionSignalKinds.QrResult, 7, code: "BOX-1001"));
         Assert.Equal(ProductionCommandStatus.Completed, replay.Status);
-        Assert.Null(await repository.FindBoxFlowAsync("BOX-1001", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BOX-1001", CancellationToken.None));
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class InspectionApiTests
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
         var flow = await CreateIdentifiedFlowAsync(factory, "BOX-BLOCK-1");
-        flow.BeginWeighing(9, DateTimeOffset.UtcNow);
+        flow.BeginWeighing(DateTimeOffset.UtcNow);
         Assert.True(await repository.TryCommitScaleRequestAsync(
             flow, 1, 9, Cursor(factory), CancellationToken.None));
 
@@ -125,10 +125,10 @@ public sealed class InspectionApiTests
                 stable: true));
 
         Assert.Equal(ProductionCommandStatus.Completed, command.Status);
-        var blocked = await repository.FindBoxFlowAsync("BOX-BLOCK-1", CancellationToken.None);
+        var blocked = await repository.FindBarcodeLabelAsync("BOX-BLOCK-1", CancellationToken.None);
         Assert.NotNull(blocked);
-        Assert.Equal(BoxFlowStage.Blocked, blocked!.Stage);
-        Assert.Equal(BoxFlowBlockReason.WeightPolicyUnconfigured, blocked.BlockedReason);
+        Assert.Equal(LinePassStage.Blocked, blocked!.LineStage);
+        Assert.Equal(LabelBlockReason.WeightPolicyUnconfigured, blocked.BlockedReason);
         Assert.Null(blocked.Verdict);
     }
 
@@ -147,7 +147,7 @@ public sealed class InspectionApiTests
 
         Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
             $"expected non-terminal NotDispatched command, got {command.Status}");
-        Assert.Null(await repository.FindBoxFlowAsync("BOX-UNKNOWN", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BOX-UNKNOWN", CancellationToken.None));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class InspectionApiTests
         using var factory = CreateFactory();
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
-        // S2 到位但 PLC Barcode 未命中任何 BoxFlow：不触发 CAM-02，拒绝并回写
+        // S2 到位但 PLC Barcode 未命中任何 BarcodeLabel：不触发 CAM-02，拒绝并回写
         // （RTE-002）；回写不可派发 → NotDispatched（命令不投影终态）。
         var first = await SubmitSignalAsync(
             factory,
@@ -170,7 +170,7 @@ public sealed class InspectionApiTests
             factory,
             Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
         Assert.Equal(ProductionCommandStatus.Completed, second.Status);
-        Assert.Null(await repository.FindBoxFlowAsync("BOX-ROUTE-UNKNOWN", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BOX-ROUTE-UNKNOWN", CancellationToken.None));
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class InspectionApiTests
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
         var flow = await CreateWeighedFlowAsync(factory, "BOX-ROUTE-BLOCK-1");
-        flow.BeginRouting(31, DateTimeOffset.UtcNow);
+        flow.BeginRouting(DateTimeOffset.UtcNow);
         Assert.True(await repository.TryCommitRoutingRequestAsync(
             flow, flow.Version - 1, 31, Cursor(factory), CancellationToken.None));
 
@@ -195,25 +195,25 @@ public sealed class InspectionApiTests
                 quality: "Good",
                 freshness: "Fresh"));
 
-        var blocked = await repository.FindBoxFlowAsync("BOX-ROUTE-BLOCK-1", CancellationToken.None);
+        var blocked = await repository.FindBarcodeLabelAsync("BOX-ROUTE-BLOCK-1", CancellationToken.None);
         Assert.NotNull(blocked);
-        Assert.Equal(BoxFlowStage.Blocked, blocked!.Stage);
-        Assert.Equal(BoxFlowBlockReason.RoutePolicyUnconfigured, blocked.BlockedReason);
+        Assert.Equal(LinePassStage.Blocked, blocked!.LineStage);
+        Assert.Equal(LabelBlockReason.RoutePolicyUnconfigured, blocked.BlockedReason);
         Assert.Null(blocked.Route);
     }
 
-    private static async Task<BoxFlow> CreateWeighedFlowAsync(
+    private static async Task<BarcodeLabel> CreateWeighedFlowAsync(
         DpsWebApplicationFactory factory,
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BoxFlow.Create(barcode, null, PublishedSnapshot(), 1, DateTimeOffset.UtcNow);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(factory), CancellationToken.None);
-        var persisted = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
-        persisted.BeginWeighing(3, DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
+        var persisted = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        persisted.BeginWeighing(DateTimeOffset.UtcNow);
         await repository.TryCommitScaleRequestAsync(
             persisted, persisted.Version - 1, 3, Cursor(factory), CancellationToken.None);
-        var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
                 weighing.Recipe!.NominalPackedUnitWeightKg,
@@ -223,11 +223,11 @@ public sealed class InspectionApiTests
             "WeightPolicy-V1", DateTimeOffset.UtcNow);
         await repository.CommitWeightResultAsync(
             weighing, weighing.Version - 1, Cursor(factory), CancellationToken.None);
-        var judged = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 2, DateTimeOffset.UtcNow);
         await repository.TryCommitCompletionEvidenceAsync(
             judged, judged.Version - 1, null, 2, Cursor(factory), CancellationToken.None);
-        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
     private static async Task SetAntiforgeryAsync(HttpClient client)
@@ -301,14 +301,14 @@ public sealed class InspectionApiTests
         throw new TimeoutException($"Inspection signal {intent.Kind}/{intent.Seq} did not reach a terminal state.");
     }
 
-    private static async Task<BoxFlow> CreateIdentifiedFlowAsync(
+    private static async Task<BarcodeLabel> CreateIdentifiedFlowAsync(
         DpsWebApplicationFactory factory,
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BoxFlow.Create(barcode, null, PublishedSnapshot(), 5, DateTimeOffset.UtcNow);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(factory), CancellationToken.None);
-        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
+        return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
     private static RuntimeEventCursor Cursor(DpsWebApplicationFactory factory)

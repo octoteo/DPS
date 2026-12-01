@@ -61,16 +61,16 @@ public sealed class RoutingDecisionTests
     public void Manual_route_completion_transitions_directly_to_placed_terminal_state()
     {
         var flow = PublishedWeighedFlow();
-        flow.BeginRouting(10, Now.AddMinutes(1));
+        flow.BeginRouting(Now.AddMinutes(1));
         flow.ApplyRouteDecision(PalletRoute.Manual, "RoutingPolicy-V1", Now.AddMinutes(2));
 
-        Assert.Equal(BoxFlowStage.RouteCommitted, flow.Stage);
+        Assert.Equal(LinePassStage.RouteCommitted, flow.LineStage);
         Assert.Equal(PalletRoute.Manual, flow.Route);
 
         var completed = flow.CompleteRouting(PalletRoute.Manual, 6, Now.AddMinutes(3));
 
         Assert.True(completed);
-        Assert.Equal(BoxFlowStage.Placed, flow.Stage);
+        Assert.Equal(LinePassStage.Placed, flow.LineStage);
         Assert.NotNull(flow.EndedAt);
         Assert.Equal(Now.AddMinutes(3), flow.EndedAt);
     }
@@ -92,33 +92,33 @@ public sealed class RoutingDecisionTests
     {
         var flow = PublishedWeighedFlow();
 
-        flow.BeginRouting(9, Now.AddMinutes(1));
-        Assert.Equal(BoxFlowStage.Routing, flow.Stage);
+        flow.BeginRouting(Now.AddMinutes(1));
+        Assert.Equal(LinePassStage.Routing, flow.LineStage);
         // 同 Seq 幂等重放被识别。
-        Assert.False(flow.BeginRouting(9, Now.AddMinutes(2)));
+        Assert.False(flow.BeginRouting(Now.AddMinutes(2)));
 
         flow.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now.AddMinutes(3));
-        Assert.Equal(BoxFlowStage.RouteCommitted, flow.Route == PalletRoute.Upper ? BoxFlowStage.RouteCommitted : flow.Stage);
+        Assert.Equal(LinePassStage.RouteCommitted, flow.Route == PalletRoute.Upper ? LinePassStage.RouteCommitted : flow.LineStage);
 
         // 证据路由与判定路由冲突：阻断而不是改写判定（RTE-005）。
         flow.CompleteRouting(PalletRoute.Lower, 5, Now.AddMinutes(4));
-        Assert.Equal(BoxFlowStage.Blocked, flow.Stage);
-        Assert.Equal(BoxFlowBlockReason.RouteCompletionConflict, flow.BlockedReason);
+        Assert.Equal(LinePassStage.Blocked, flow.LineStage);
+        Assert.Equal(LabelBlockReason.RouteCompletionConflict, flow.BlockedReason);
     }
 
     [Fact]
     public void Non_weighed_flow_cannot_enter_routing()
     {
-        var flow = BoxFlow.Create("BOX-ROUTE-1", null, Snapshot, 3, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1", null, Snapshot, Now);
 
-        var rejected = Assert.Throws<DomainRuleException>(() => flow.BeginRouting(5, Now.AddMinutes(1)));
+        var rejected = Assert.Throws<DomainRuleException>(() => flow.BeginRouting(Now.AddMinutes(1)));
         Assert.Equal("RouteIdentityMismatch", rejected.Code);
     }
 
-    private static BoxFlow PublishedWeighedFlow()
+    private static BarcodeLabel PublishedWeighedFlow()
     {
-        var flow = BoxFlow.Create("BOX-ROUTE-1", null, Snapshot, 3, Now);
-        flow.BeginWeighing(5, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1", null, Snapshot, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             WeightJudgment.Evaluate(Snapshot.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", Domec.DPS.Domain.Devices.DeviceQuality.Good, Domec.DPS.Domain.Devices.DeviceFreshness.Fresh, true, Now.AddMinutes(1),

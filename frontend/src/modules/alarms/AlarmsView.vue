@@ -9,6 +9,7 @@ import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
+import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
 
 const router = useRouter()
 const services = useServices()
@@ -68,7 +69,8 @@ async function handleAcknowledge(alarm: AlarmProjection) {
   try {
     const reason = '操作员知悉现场报警'
     await services.auth.refreshAntiforgery()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Alarm.Acknowledge',
       {
         commandId: crypto.randomUUID(),
@@ -76,12 +78,13 @@ async function handleAcknowledge(alarm: AlarmProjection) {
         clientTimestamp: new Date().toISOString(),
         payload: { alarmId: alarm.alarmId, note: reason },
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
+    await services.coordinator?.resync?.('Alarm acknowledged')
+    await loadHistory()
     showFeedback(`报警 ${alarm.code} 已确认知悉`, 'success')
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    showFeedback(`确认报警失败：${msg}`, 'danger')
+    showFeedback(`确认报警失败：${formatCommandError(err)}`, 'danger')
   } finally {
     acknowledging.value = false
   }
@@ -100,7 +103,8 @@ async function handleAcknowledgeAll() {
     try {
       const reason = '操作员批量确认活动报警'
       await services.auth.refreshAntiforgery()
-      await services.commands.submit(
+      await submitAndReconcile(
+        services,
         'Alarm.Acknowledge',
         {
           commandId: crypto.randomUUID(),
@@ -108,13 +112,15 @@ async function handleAcknowledgeAll() {
           clientTimestamp: new Date().toISOString(),
           payload: { alarmId: alarm.alarmId, note: reason },
         },
-        { targetStateEvidence: true },
+        { prerequisites: { targetStateEvidence: true } },
       )
       successCount++
     } catch {
       // 容错继续
     }
   }
+  await services.coordinator?.resync?.('Alarms batch acknowledged')
+  await loadHistory()
   showFeedback(`已批量确认 ${String(successCount)} 项报警`, 'success')
   acknowledging.value = false
 }
@@ -135,7 +141,8 @@ async function handleConfirmReset(reason: string) {
   const alarm = targetAlarmForReset.value
   try {
     await services.auth.refreshAntiforgery()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Alarm.Reset',
       {
         commandId: crypto.randomUUID(),
@@ -145,16 +152,19 @@ async function handleConfirmReset(reason: string) {
         payload: { alarmId: alarm.alarmId, reason },
       },
       {
-        targetStateEvidence: true,
-        goodFreshDeviceEvidence: true,
+        prerequisites: {
+          targetStateEvidence: true,
+          goodFreshDeviceEvidence: true,
+        },
       },
     )
     resetDialogOpen.value = false
     targetAlarmForReset.value = null
     showFeedback(`报警 ${alarm.code} 已成功复位并归档`, 'success')
-    void loadHistory()
+    await services.coordinator?.resync?.('Alarm reset')
+    await loadHistory()
   } catch (err: unknown) {
-    const rawMsg = err instanceof Error ? err.message : String(err)
+    const rawMsg = formatCommandError(err)
     if (rawMsg.includes('Version mismatch') || rawMsg.includes('concurrency')) {
       resetError.value = '复位失败：该报警状态已被其他操作员或系统变更，请刷新后重试。'
     } else {

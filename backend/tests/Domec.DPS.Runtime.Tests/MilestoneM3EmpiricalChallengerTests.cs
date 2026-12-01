@@ -227,7 +227,7 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         var flow = inspectionRepo.Flows["BOX-CHINESE-01"];
         Assert.Null(flow.GrossWeightKg); // 负数毛重被安全过滤
         Assert.Equal(12.3m, flow.NetWeightKg); // 正则鲁棒提取前缀数字，不受后续 .4.5 污染而崩溃
-        Assert.Equal("LOT#2026/10/26", flow.LotNumber);
+        
     }
 
     #endregion
@@ -312,25 +312,25 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         // 构造恰好 2 个在途箱体分流至 Lower，占满剩余可用空位 (2 - 2 = 0)
         for (int i = 1; i <= 2; i++)
         {
-            var inFlight = BoxFlow.Create($"INFLIGHT-EXACT-{i}", null, snapshot, 2000 + i, Now);
-            inFlight.BeginWeighing(2000 + i, Now);
+            var inFlight = BarcodeLabel.CreateFromScan($"INFLIGHT-EXACT-{i}", null, snapshot, Now);
+            inFlight.BeginWeighing(Now);
             inFlight.ApplyWeightResult(
                 new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
                 10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
             inFlight.CompleteFromEvidence(WeightVerdict.Continue, 2000 + i, Now);
-            inFlight.BeginRouting(2000 + i, Now);
+            inFlight.BeginRouting(Now);
             inFlight.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
             inspectionRepo.Flows[inFlight.Id] = inFlight;
         }
 
         // 第 3 个箱体到达 S2 申请分流
-        var newFlow = BoxFlow.Create("BOX-ARRIVED-SURPLUS", null, snapshot, 2003, Now);
-        newFlow.BeginWeighing(2003, Now);
+        var newFlow = BarcodeLabel.CreateFromScan("BOX-ARRIVED-SURPLUS", null, snapshot, Now);
+        newFlow.BeginWeighing(Now);
         newFlow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         newFlow.CompleteFromEvidence(WeightVerdict.Continue, 2003, Now);
-        newFlow.BeginRouting(2003, Now);
+        newFlow.BeginRouting(Now);
         inspectionRepo.Flows[newFlow.Id] = newFlow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
@@ -380,13 +380,13 @@ public sealed class MilestoneM3EmpiricalChallengerTests
             productionRepo.Stations[station.Id] = station;
         }
 
-        var flow = BoxFlow.Create("BOX-ALL-20-FULL", null, snapshot, 3001, Now);
-        flow.BeginWeighing(3001, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ALL-20-FULL", null, snapshot, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         flow.CompleteFromEvidence(WeightVerdict.Continue, 3001, Now);
-        flow.BeginRouting(3001, Now);
+        flow.BeginRouting(Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
@@ -437,13 +437,13 @@ public sealed class MilestoneM3EmpiricalChallengerTests
             Assert.False(forkliftService.CanRobotEnterStation(stationId));
         }
 
-        var flow = BoxFlow.Create("BOX-ALL-20-OFFLINE", null, snapshot, 3002, Now);
-        flow.BeginWeighing(3002, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ALL-20-OFFLINE", null, snapshot, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         flow.CompleteFromEvidence(WeightVerdict.Continue, 3002, Now);
-        flow.BeginRouting(3002, Now);
+        flow.BeginRouting(Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo, forkliftService: forkliftService);
@@ -527,25 +527,25 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         // 制造恰好 10 个在途箱体分流至 Lower，占满剩余的这 10 个空位
         for (int i = 1; i <= 10; i++)
         {
-            var inFlight = BoxFlow.Create($"INFLIGHT-MIX-{i}", null, snapshotA, 4000 + i, Now);
-            inFlight.BeginWeighing(4000 + i, Now);
+            var inFlight = BarcodeLabel.CreateFromScan($"INFLIGHT-MIX-{i}", null, snapshotA, Now);
+            inFlight.BeginWeighing(Now);
             inFlight.ApplyWeightResult(
                 new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
                 10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
-            inFlight.CompleteFromEvidence(WeightVerdict.Continue, 4000 + i, Now);
-            inFlight.BeginRouting(4000 + i, Now);
+            inFlight.CompleteFromEvidence(WeightVerdict.Continue, 2000 + i, Now);
+            inFlight.BeginRouting(Now);
             inFlight.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
             inspectionRepo.Flows[inFlight.Id] = inFlight;
         }
 
         // 新来箱体携带 Recipe A 到达 S2
-        var flow = BoxFlow.Create("BOX-HETERO-MIX-TEST", null, snapshotA, 4050, Now);
-        flow.BeginWeighing(4050, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-HETERO-MIX-TEST", null, snapshotA, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         flow.CompleteFromEvidence(WeightVerdict.Continue, 4050, Now);
-        flow.BeginRouting(4050, Now);
+        flow.BeginRouting(Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo, forkliftService: forkliftService);
@@ -591,24 +591,24 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
             for (int i = 1; i <= inFlightCount; i++)
             {
-                var inFlight = BoxFlow.Create($"INFLIGHT-STEP-{inFlightCount}-{i}", null, snapshot, 5000 + i, Now);
-                inFlight.BeginWeighing(5000 + i, Now);
+                var inFlight = BarcodeLabel.CreateFromScan($"INFLIGHT-STEP-{inFlightCount}-{i}", null, snapshot, Now);
+                inFlight.BeginWeighing(Now);
                 inFlight.ApplyWeightResult(
                     new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
                     10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
-                inFlight.CompleteFromEvidence(WeightVerdict.Continue, 5000 + i, Now);
-                inFlight.BeginRouting(5000 + i, Now);
+                inFlight.CompleteFromEvidence(WeightVerdict.Continue, 2000 + i, Now);
+                inFlight.BeginRouting(Now);
                 inFlight.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
                 inspectionRepo.Flows[inFlight.Id] = inFlight;
             }
 
-            var flow = BoxFlow.Create($"BOX-TEST-STEP-{inFlightCount}", null, snapshot, 5099, Now);
-            flow.BeginWeighing(5099, Now);
+            var flow = BarcodeLabel.CreateFromScan($"BOX-TEST-STEP-{inFlightCount}", null, snapshot, Now);
+            flow.BeginWeighing(Now);
             flow.ApplyWeightResult(
                 new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
                 10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
             flow.CompleteFromEvidence(WeightVerdict.Continue, 5099, Now);
-            flow.BeginRouting(5099, Now);
+            flow.BeginRouting(Now);
             inspectionRepo.Flows[flow.Id] = flow;
 
             var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
@@ -657,30 +657,30 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         // 验证：已 Placed 的箱体在 Station 中被算作 layerPlaced = 1，空位还剩 1 个。
         // 若已完成的箱体仍在 Flows 里且处于 Placed 阶段，inFlightRoutedCount 绝不能重复扣减它！
-        var placedBox = BoxFlow.Create("BOX-PLACED-DONE", null, snapshot, 6001, Now);
-        placedBox.BeginWeighing(6001, Now);
+        var placedBox = BarcodeLabel.CreateFromScan("BOX-PLACED-DONE", null, snapshot, Now);
+        placedBox.BeginWeighing(Now);
         placedBox.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         placedBox.CompleteFromEvidence(WeightVerdict.Continue, 6001, Now);
-        placedBox.BeginRouting(6001, Now);
+        placedBox.BeginRouting(Now);
         placedBox.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
         placedBox.CompleteRouting(PalletRoute.Lower, 6001, Now);
         placedBox.BeginPicking(Now);
         placedBox.MarkHeldByRobot(Now);
         placedBox.BeginPlacing(Now);
         placedBox.MarkPlaced(Now); // Stage 变为 Placed
-        Assert.Equal(BoxFlowStage.Placed, placedBox.Stage);
+        Assert.Equal(LinePassStage.Placed, placedBox.LineStage);
         inspectionRepo.Flows[placedBox.Id] = placedBox;
 
         // 新来箱体到达 S2
-        var flow = BoxFlow.Create("BOX-ARRIVED-TEST-DOUBLE-COUNT", null, snapshot, 6002, Now);
-        flow.BeginWeighing(6002, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ARRIVED-TEST-DOUBLE-COUNT", null, snapshot, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         flow.CompleteFromEvidence(WeightVerdict.Continue, 6002, Now);
-        flow.BeginRouting(6002, Now);
+        flow.BeginRouting(Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
@@ -717,13 +717,13 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         productionRepo.Stations[station.Id] = station;
 
         // 箱体处于 Pending 状态（未完成 MES 物料富化或无配方）
-        var pendingFlow = BoxFlow.Create("BOX-PENDING-UNBOUND", null, null, 7001, Now, materialBindingStatus: "Pending");
-        pendingFlow.BeginWeighing(7001, Now);
+        var pendingFlow = BarcodeLabel.CreateFromScan("BOX-PENDING-UNBOUND", null, null, Now);
+        pendingFlow.BeginWeighing(Now);
         pendingFlow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         pendingFlow.CompleteFromEvidence(WeightVerdict.Continue, 7001, Now);
-        pendingFlow.BeginRouting(7001, Now);
+        pendingFlow.BeginRouting(Now);
         inspectionRepo.Flows[pendingFlow.Id] = pendingFlow;
 
         var executor = CreateSignalExecutor(inspectionRepo, productionRepo);
@@ -831,12 +831,12 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
     private class ChallengerMemoryInspectionRepository : IInspectionRepository
     {
-        public ConcurrentDictionary<string, BoxFlow> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, BarcodeLabel> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public virtual ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken) =>
+        public virtual ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Flows.TryGetValue(barcode, out var f) ? f : null);
 
-        public ValueTask<long> CommitBoxFlowIdentityAsync(BoxFlow flow, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<long> CommitBarcodeLabelIdentityAsync(BarcodeLabel flow, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
@@ -848,10 +848,10 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
             ValueTask.FromResult(new InspectionRejectionCommit(true, 1L));
 
-        public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult<IReadOnlyList<BoxFlow>>(Flows.Values.Where(f => f.IsUnfinished).ToArray());
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(Flows.Values.Where(f => f.IsUnfinished).ToArray());
 
-        public ValueTask<long> CommitRouteDecisionAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
@@ -859,19 +859,19 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
         public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => ValueTask.FromResult(false);
         public ValueTask<bool> TryCommitScaleTriggerAsync(long scaleReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitScaleRequestAsync(BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<long> CommitWeightResultAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(1L);
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(1L);
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow?> FindMatchingBoxFlowForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitRoutingTriggerAsync(long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitRoutingRequestAsync(BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<BoxFlow?> FindMatchingBoxFlowForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCommitRoutingCompletionAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
-        public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BoxFlow flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -880,19 +880,19 @@ public sealed class MilestoneM3EmpiricalChallengerTests
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BoxFlow flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(flow);
+        public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(flow);
         public ValueTask<bool> TryCommitQrTriggerAsync(long qrReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public ValueTask<long> ReadMaxSeqAsync(string cursorKey, CancellationToken cancellationToken) => ValueTask.FromResult(0L);
     }
 
     private sealed class QueryFaultyInspectionRepository : ChallengerMemoryInspectionRepository
     {
-        public override ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
+        public override ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken)
         {
             throw new InvalidOperationException("Simulated SQLite connection drop during query");
         }
@@ -900,7 +900,7 @@ public sealed class MilestoneM3EmpiricalChallengerTests
 
     private sealed class FullFaultyInspectionRepository : ChallengerMemoryInspectionRepository
     {
-        public override ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
+        public override ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken)
         {
             throw new InvalidOperationException("Simulated Total Database Outage on query");
         }

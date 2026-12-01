@@ -92,7 +92,7 @@
         "anchor": "核心业务对象关系"
       },
       "affectedCapabilities": [
-        "BoxFlow",
+        "BarcodeLabel",
         "Recovery"
       ],
       "configurationKeys": [
@@ -245,7 +245,7 @@
       },
       "affectedCapabilities": [
         "MaterialResolver",
-        "BoxFlow"
+        "BarcodeLabel"
       ],
       "configurationKeys": [
         "Materials.BarcodeMapping"
@@ -419,7 +419,7 @@
         "anchor": "物理拓扑与责任边界"
       },
       "affectedCapabilities": [
-        "BoxFlow",
+        "BarcodeLabel",
         "PlcContract",
         "Recovery"
       ],

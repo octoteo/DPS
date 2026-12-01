@@ -47,8 +47,8 @@ public sealed class RobotTaskApiTests
         // 直接建立 Routed 流程 + Robot1 未终结 Pick 任务（PLZ-004）。
         var flow = await CreateRoutedFlowAsync(factory, "BOX-BUSY-1");
         flow.BeginPicking(DateTimeOffset.UtcNow);
-        await repository.UpdateBoxFlowSimpleAsync(flow, flow.Version - 1, Cursor(factory), CancellationToken.None);
-        var picking = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        await repository.UpdateBarcodeLabelSimpleAsync(flow, flow.Version - 1, Cursor(factory), CancellationToken.None);
+        var picking = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var task = PickTask.Create(Guid.NewGuid(), flow.Id, PalletRoute.Upper, "Robot1", 7, DateTimeOffset.UtcNow);
         var pickingVersion = picking.Version;
         var taskSeq = await repository.TryCommitPickRequestAsync(task, picking, pickingVersion, 7, Cursor(factory), CancellationToken.None);
@@ -95,19 +95,19 @@ public sealed class RobotTaskApiTests
         var pickVersionBeforeDone = executingPick.Version;
         executingPick.MarkDone(DateTimeOffset.UtcNow);
         await repository.UpdatePickTaskAsync(executingPick, pickVersionBeforeDone, Cursor(factory), CancellationToken.None);
-        var heldFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var heldFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var heldVersion = heldFlow.Version;
         heldFlow.MarkHeldByRobot(DateTimeOffset.UtcNow);
-        await repository.UpdateBoxFlowSimpleAsync(heldFlow, heldVersion, Cursor(factory), CancellationToken.None);
+        await repository.UpdateBarcodeLabelSimpleAsync(heldFlow, heldVersion, Cursor(factory), CancellationToken.None);
 
         // 放箱任务 + 原子码放提交（PLZ-005/007）。
-        var placingFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placingFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placingVersion = placingFlow.Version;
         placingFlow.BeginPlacing(DateTimeOffset.UtcNow);
-        await repository.UpdateBoxFlowSimpleAsync(placingFlow, placingVersion, Cursor(factory), CancellationToken.None);
+        await repository.UpdateBarcodeLabelSimpleAsync(placingFlow, placingVersion, Cursor(factory), CancellationToken.None);
         var placeTask = PlaceTask.Create(
             Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, DateTimeOffset.UtcNow);
-        var placingAfterTask = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placingAfterTask = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeFlowVersion = placingAfterTask.Version;
         await repository.TryCommitPlaceTaskAsync(placeTask, placingAfterTask, placeFlowVersion, 0, Cursor(factory), CancellationToken.None);
         var executingPlace = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
@@ -116,7 +116,7 @@ public sealed class RobotTaskApiTests
         await repository.UpdatePlaceTaskAsync(executingPlace, placeExecutingVersion, Cursor(factory), CancellationToken.None);
         var executingPlaceAgain = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
         var currentStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
-        var currentFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var currentFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeTaskVersionBeforeDone = executingPlaceAgain.Version;
         var stationVersionBeforeDone = currentStation.StateVersion;
         var placedFlowVersion = currentFlow.Version;
@@ -132,7 +132,7 @@ public sealed class RobotTaskApiTests
 
         Assert.Equal(1, (await production.FindPalletStationAsync("P01", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
         Assert.Equal(RobotTaskStatus.Done, (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!.Status);
-        Assert.Equal(BoxFlowStage.Placed, (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!.Stage);
+        Assert.Equal(LinePassStage.Placed, (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
 
         // PLZ-007：重复 Done 不重复推进游标，也不重复计数。
         var doneCursor = await repository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceDone, 21, CancellationToken.None);
@@ -193,19 +193,19 @@ public sealed class RobotTaskApiTests
         throw new TimeoutException($"Inspection signal {intent.Kind}/{intent.Seq} did not reach a terminal state.");
     }
 
-    private static async Task<BoxFlow> CreateRoutedFlowAsync(
+    private static async Task<BarcodeLabel> CreateRoutedFlowAsync(
         DpsWebApplicationFactory factory,
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BoxFlow.Create(barcode, null, PublishedSnapshot(), 1, DateTimeOffset.UtcNow);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(factory), CancellationToken.None);
+        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
 
-        var identified = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var identified = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var identifiedVersion = identified.Version;
-        identified.BeginWeighing(3, DateTimeOffset.UtcNow);
+        identified.BeginWeighing(DateTimeOffset.UtcNow);
         await repository.TryCommitScaleRequestAsync(identified, identifiedVersion, 3, Cursor(factory), CancellationToken.None);
-        var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(
@@ -215,23 +215,23 @@ public sealed class RobotTaskApiTests
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, DateTimeOffset.UtcNow,
             "WeightPolicy-V1", DateTimeOffset.UtcNow);
         await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(factory), CancellationToken.None);
-        var judged = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var judgedVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 1, DateTimeOffset.UtcNow);
         await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, 1, Cursor(factory), CancellationToken.None);
-        var weighed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighedVersion = weighed.Version;
-        weighed.BeginRouting(4, DateTimeOffset.UtcNow);
+        weighed.BeginRouting(DateTimeOffset.UtcNow);
         await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, 4, Cursor(factory), CancellationToken.None);
-        var routing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var routing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var routingVersion = routing.Version;
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", DateTimeOffset.UtcNow);
         await repository.CommitRouteDecisionAsync(routing, routingVersion, Cursor(factory), CancellationToken.None);
-        var committed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var committed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var committedVersion = committed.Version;
         committed.CompleteRouting(PalletRoute.Upper, 2, DateTimeOffset.UtcNow);
         await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, 2, Cursor(factory), CancellationToken.None);
-        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
     private static RuntimeEventCursor Cursor(DpsWebApplicationFactory factory)

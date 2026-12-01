@@ -29,7 +29,7 @@
       "RecipeVersionChanged",
       "BatchChanged",
       "PalletStationChanged",
-      "BoxFlowChanged",
+      "BarcodeLabelChanged",
       "RecoveryCaseChanged",
       "ControlLeaseChanged",
       "SystemDictUpdated"

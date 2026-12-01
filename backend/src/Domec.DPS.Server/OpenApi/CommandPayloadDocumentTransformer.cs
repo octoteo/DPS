@@ -117,12 +117,18 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(LabelRemovePayload), null, cancellationToken).ConfigureAwait(false);
         var labelUpdatePayload = await context.GetOrCreateSchemaAsync(
             typeof(LabelUpdatePayload), null, cancellationToken).ConfigureAwait(false);
+        var labelBatchImportPayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelBatchImportPayload), null, cancellationToken).ConfigureAwait(false);
+        var labelSyncFromMesPayload = await context.GetOrCreateSchemaAsync(
+            typeof(LabelSyncFromMesPayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
         document.Components.Schemas["LabelBindMaterialPayload"] = labelBindMaterialPayload;
         document.Components.Schemas["LabelCreatePayload"] = labelCreatePayload;
         document.Components.Schemas["LabelRemovePayload"] = labelRemovePayload;
         document.Components.Schemas["LabelUpdatePayload"] = labelUpdatePayload;
+        document.Components.Schemas["LabelBatchImportPayload"] = labelBatchImportPayload;
+        document.Components.Schemas["LabelSyncFromMesPayload"] = labelSyncFromMesPayload;
         document.Components.Schemas["MaterialSavePayload"] = materialSavePayload;
         document.Components.Schemas["MaterialDeletePayload"] = materialDeletePayload;
         document.Components.Schemas["PalletSavePayload"] = palletSavePayload;
@@ -210,6 +216,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.LabelCreate] = "#/components/schemas/LabelCreatePayload",
             [CommandTypes.LabelRemove] = "#/components/schemas/LabelRemovePayload",
             [CommandTypes.LabelUpdate] = "#/components/schemas/LabelUpdatePayload",
+            [CommandTypes.LabelBatchImport] = "#/components/schemas/LabelBatchImportPayload",
+            [CommandTypes.LabelSyncFromMes] = "#/components/schemas/LabelSyncFromMesPayload",
         });
     }
 }

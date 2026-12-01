@@ -51,7 +51,7 @@ public interface IRecoveryRepository
     ValueTask<IReadOnlyList<PlaceTask>> ReadActivePlaceTasksAsync(CancellationToken cancellationToken) =>
         ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]);
 
-    ValueTask<IReadOnlyList<BoxFlow>> ReadStalledBoxFlowsAsync(CancellationToken cancellationToken);
+    ValueTask<IReadOnlyList<BarcodeLabel>> ReadStalledBarcodeLabelsAsync(CancellationToken cancellationToken);
 }
 
 public sealed record RecoveryCasePage(

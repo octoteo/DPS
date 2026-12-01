@@ -530,12 +530,21 @@ internal static partial class AuthEndpoints
 
     private static IResult InvalidCredentials(
         HttpContext context,
-        string code = "InvalidCredentials") => Problem(
+        string code = "InvalidCredentials")
+    {
+        var (title, detail) = code switch
+        {
+            "AccountLocked" => ("账号已锁定", "账号由于连续密码错误已被系统锁定，请稍后重试或联系管理员解锁。"),
+            "AccountDisabled" => ("账号已禁用", "该用户账号已被系统管理员禁用，无法登录系统。"),
+            _ => ("身份认证失败", "用户名或密码错误，或该账号处于不可用状态。请核对大小写及账号拼写后重试。")
+        };
+        return Problem(
             context,
             StatusCodes.Status401Unauthorized,
             code,
-            "Authentication failed",
-            "The credentials are invalid or the account is unavailable.");
+            title,
+            detail);
+    }
 
     private static IResult PasswordChangeRejected(HttpContext context, IdentityResult result)
     {

@@ -70,29 +70,29 @@ public sealed class RobotTaskTests
         var flow = RoutedFlow();
 
         flow.BeginPicking(Now.AddMinutes(1));
-        Assert.Equal(BoxFlowStage.Picking, flow.Stage);
+        Assert.Equal(LinePassStage.Picking, flow.LineStage);
         Assert.Throws<DomainRuleException>(() => flow.BeginPlacing(Now.AddMinutes(2)));
 
         flow.MarkHeldByRobot(Now.AddMinutes(3));
-        Assert.Equal(BoxFlowStage.HeldByRobot, flow.Stage);
+        Assert.Equal(LinePassStage.HeldByRobot, flow.LineStage);
 
         flow.BeginPlacing(Now.AddMinutes(4));
         flow.MarkPlaced(Now.AddMinutes(5));
-        Assert.Equal(BoxFlowStage.Placed, flow.Stage);
+        Assert.Equal(LinePassStage.Placed, flow.LineStage);
         Assert.NotNull(flow.EndedAt);
     }
 
-    private static BoxFlow RoutedFlow()
+    private static BarcodeLabel RoutedFlow()
     {
-        var flow = BoxFlow.Create("BOX-RT-7", null, Snapshot, 1, Now);
-        flow.BeginWeighing(2, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-RT-7", null, Snapshot, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             WeightJudgment.Evaluate(Snapshot.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5),
                 new WeightEvidence(10.2m, "kg", Domec.DPS.Domain.Devices.DeviceQuality.Good, Domec.DPS.Domain.Devices.DeviceFreshness.Fresh, true, Now)),
             10.2m, "kg", Domec.DPS.Domain.Devices.DeviceQuality.Good, Domec.DPS.Domain.Devices.DeviceFreshness.Fresh, true, Now,
             "WeightPolicy-V1", Now);
         flow.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
-        flow.BeginRouting(3, Now);
+        flow.BeginRouting(Now);
         flow.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now);
         flow.CompleteRouting(PalletRoute.Upper, 2, Now);
         return flow;

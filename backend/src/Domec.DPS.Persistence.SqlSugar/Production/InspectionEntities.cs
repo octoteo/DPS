@@ -7,28 +7,31 @@ using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Production;
 
-[SugarTable("box_flows")]
-public sealed class BoxFlowEntity
+[SugarTable("barcode_labels")]
+public sealed class BarcodeLabelEntity
 {
     [SugarColumn(ColumnName = "barcode", IsPrimaryKey = true)] public string Barcode { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
-    [SugarColumn(ColumnName = "recipe_version_id")] public string RecipeVersionId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "recipe_snapshot_json")] public string RecipeSnapshotJson { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "stage")] public string Stage { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "version")] public long Version { get; set; }
-    [SugarColumn(ColumnName = "qr_req_seq")] public long QrReqSeq { get; set; }
-    [SugarColumn(ColumnName = "qr_result_seq", IsNullable = true)] public long? QrResultSeq { get; set; }
-    [SugarColumn(ColumnName = "scale_req_seq", IsNullable = true)] public long? ScaleReqSeq { get; set; }
-    [SugarColumn(ColumnName = "weight_result_seq", IsNullable = true)] public long? WeightResultSeq { get; set; }
-    [SugarColumn(ColumnName = "routing_req_seq", IsNullable = true)] public long? RoutingReqSeq { get; set; }
-    [SugarColumn(ColumnName = "route", IsNullable = true)] public string? Route { get; set; }
-    [SugarColumn(ColumnName = "routing_policy_version", IsNullable = true)] public string? RoutingPolicyVersion { get; set; }
-    [SugarColumn(ColumnName = "route_result_seq", IsNullable = true)] public long? RouteResultSeq { get; set; }
-    [SugarColumn(ColumnName = "routed_at", IsNullable = true)] public string? RoutedAt { get; set; }
+    [SugarColumn(ColumnName = "work_order_code", IsNullable = true)] public string? WorkOrderCode { get; set; }
+    [SugarColumn(ColumnName = "finished_material_code", IsNullable = true)] public string? FinishedMaterialCode { get; set; }
+    [SugarColumn(ColumnName = "finished_material_name", IsNullable = true)] public string? FinishedMaterialName { get; set; }
+    [SugarColumn(ColumnName = "produced_at", IsNullable = true)] public string? ProducedAt { get; set; }
+    [SugarColumn(ColumnName = "gross_weight_kg", IsNullable = true)] public decimal? GrossWeightKg { get; set; }
+    [SugarColumn(ColumnName = "net_weight_kg", IsNullable = true)] public decimal? NetWeightKg { get; set; }
     [SugarColumn(ColumnName = "weight_kg", IsNullable = true)] public decimal? WeightKg { get; set; }
+    [SugarColumn(ColumnName = "remark", IsNullable = true)] public string? Remark { get; set; }
+    [SugarColumn(ColumnName = "source")] public string Source { get; set; } = "LineScan";
+    [SugarColumn(ColumnName = "material_binding_status")] public string MaterialBindingStatus { get; set; } = "Pending";
+    [SugarColumn(ColumnName = "label_status")] public string LabelStatus { get; set; } = "Created";
+    [SugarColumn(ColumnName = "line_stage")] public string LineStage { get; set; } = "Idle";
+    [SugarColumn(ColumnName = "mes_synced_at", IsNullable = true)] public string? MesSyncedAt { get; set; }
+    [SugarColumn(ColumnName = "raw_text", IsNullable = true)] public string? RawText { get; set; }
+    [SugarColumn(ColumnName = "raw_metadata_json", IsNullable = true)] public string? RawMetadataJson { get; set; }
+    [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
+    [SugarColumn(ColumnName = "recipe_version_id", IsNullable = true)] public string? RecipeVersionId { get; set; }
+    [SugarColumn(ColumnName = "recipe_snapshot_json", IsNullable = true)] public string? RecipeSnapshotJson { get; set; }
     [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
-    [SugarColumn(ColumnName = "weight_quality")] public string WeightQuality { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "weight_freshness")] public string WeightFreshness { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "weight_quality")] public string WeightQuality { get; set; } = "Unknown";
+    [SugarColumn(ColumnName = "weight_freshness")] public string WeightFreshness { get; set; } = "Unknown";
     [SugarColumn(ColumnName = "weight_stable")] public bool WeightStable { get; set; }
     [SugarColumn(ColumnName = "weight_observed_at", IsNullable = true)] public string? WeightObservedAt { get; set; }
     [SugarColumn(ColumnName = "policy_version", IsNullable = true)] public string? PolicyVersion { get; set; }
@@ -36,81 +39,85 @@ public sealed class BoxFlowEntity
     [SugarColumn(ColumnName = "deviation_percent", IsNullable = true)] public decimal? DeviationPercent { get; set; }
     [SugarColumn(ColumnName = "verdict", IsNullable = true)] public string? Verdict { get; set; }
     [SugarColumn(ColumnName = "judgment_reason", IsNullable = true)] public string? JudgmentReason { get; set; }
+    [SugarColumn(ColumnName = "route", IsNullable = true)] public string? Route { get; set; }
+    [SugarColumn(ColumnName = "routing_policy_version", IsNullable = true)] public string? RoutingPolicyVersion { get; set; }
+    [SugarColumn(ColumnName = "routed_at", IsNullable = true)] public string? RoutedAt { get; set; }
     [SugarColumn(ColumnName = "blocked_reason", IsNullable = true)] public string? BlockedReason { get; set; }
     [SugarColumn(ColumnName = "block_detail", IsNullable = true)] public string? BlockDetail { get; set; }
-    [SugarColumn(ColumnName = "identified_at")] public string IdentifiedAt { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "created_by", IsNullable = true)] public string? CreatedBy { get; set; }
+    [SugarColumn(ColumnName = "created_at")] public string CreatedAt { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "identified_at", IsNullable = true)] public string? IdentifiedAt { get; set; }
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "ended_at", IsNullable = true)] public string? EndedAt { get; set; }
-    [SugarColumn(ColumnName = "gross_weight_kg", IsNullable = true)] public decimal? GrossWeightKg { get; set; }
-    [SugarColumn(ColumnName = "net_weight_kg", IsNullable = true)] public decimal? NetWeightKg { get; set; }
-    [SugarColumn(ColumnName = "material_binding_status")] public string MaterialBindingStatus { get; set; } = "Bound";
-    [SugarColumn(ColumnName = "raw_text", IsNullable = true)] public string? RawText { get; set; }
-    [SugarColumn(ColumnName = "lot_number", IsNullable = true)] public string? LotNumber { get; set; }
-    [SugarColumn(ColumnName = "line_code", IsNullable = true)] public string? LineCode { get; set; }
-    [SugarColumn(ColumnName = "produced_at", IsNullable = true)] public string? ProducedAt { get; set; }
-    [SugarColumn(ColumnName = "raw_metadata_json", IsNullable = true)] public string? RawMetadataJson { get; set; }
+    [SugarColumn(ColumnName = "version")] public long Version { get; set; }
 
-    public static BoxFlowEntity FromDomain(BoxFlow flow, JsonSerializerOptions options) => new()
+    public static BarcodeLabelEntity FromDomain(BarcodeLabel label, JsonSerializerOptions options) => new()
     {
-        Barcode = flow.Id,
-        BatchId = flow.BatchId?.ToString("D"),
-        RecipeVersionId = flow.Recipe?.RecipeVersionId.ToString("D") ?? string.Empty,
-        RecipeSnapshotJson = flow.Recipe is not null ? JsonSerializer.Serialize(flow.Recipe, options) : string.Empty,
-        Stage = flow.Stage.ToString(),
-        Version = flow.Version,
-        QrReqSeq = flow.QrReqSeq,
-        QrResultSeq = flow.QrResultSeq,
-        ScaleReqSeq = flow.ScaleReqSeq,
-        WeightResultSeq = flow.WeightResultSeq,
-        RoutingReqSeq = flow.RoutingReqSeq,
-        Route = flow.Route?.ToString(),
-        RoutingPolicyVersion = flow.RoutingPolicyVersion,
-        RouteResultSeq = flow.RouteResultSeq,
-        RoutedAt = flow.RoutedAt?.ToString("O"),
-        WeightKg = flow.WeightKg,
-        WeightUnit = flow.WeightUnit,
-        WeightQuality = flow.WeightQuality.ToString(),
-        WeightFreshness = flow.WeightFreshness.ToString(),
-        WeightStable = flow.WeightStable,
-        WeightObservedAt = flow.WeightObservedAt?.ToString("O"),
-        PolicyVersion = flow.PolicyVersion,
-        DeviationKg = flow.DeviationKg,
-        DeviationPercent = flow.DeviationPercent,
-        Verdict = flow.Verdict?.ToString(),
-        JudgmentReason = flow.JudgmentReason,
-        BlockedReason = flow.BlockedReason?.ToString(),
-        BlockDetail = flow.BlockDetail,
-        IdentifiedAt = flow.IdentifiedAt.ToString("O"),
-        UpdatedAt = flow.UpdatedAt.ToString("O"),
-        EndedAt = flow.EndedAt?.ToString("O"),
-        GrossWeightKg = flow.GrossWeightKg,
-        NetWeightKg = flow.NetWeightKg,
-        MaterialBindingStatus = flow.MaterialBindingStatus,
-        RawText = flow.RawText,
-        LotNumber = flow.LotNumber,
-        LineCode = flow.LineCode,
-        ProducedAt = flow.ProducedAt?.ToString("O"),
-        RawMetadataJson = flow.Metadata.Count > 0 ? JsonSerializer.Serialize(flow.Metadata, options) : null,
+        Barcode = label.Id,
+        WorkOrderCode = label.WorkOrderCode,
+        FinishedMaterialCode = label.FinishedMaterialCode,
+        FinishedMaterialName = label.FinishedMaterialName,
+        ProducedAt = label.ProducedAt?.ToString("O"),
+        GrossWeightKg = label.GrossWeightKg,
+        NetWeightKg = label.NetWeightKg,
+        WeightKg = label.WeightKg,
+        Remark = label.Remark,
+        Source = label.Source.ToString(),
+        MaterialBindingStatus = label.MaterialBindingStatus,
+        LabelStatus = label.Status.ToString(),
+        LineStage = label.LineStage.ToString(),
+        MesSyncedAt = label.MesSyncedAt?.ToString("O"),
+        RawText = label.RawText,
+        RawMetadataJson = label.Metadata.Count > 0 ? JsonSerializer.Serialize(label.Metadata, options) : null,
+        BatchId = label.BatchId?.ToString("D"),
+        RecipeVersionId = label.Recipe?.RecipeVersionId.ToString("D"),
+        RecipeSnapshotJson = label.Recipe is not null ? JsonSerializer.Serialize(label.Recipe, options) : null,
+        WeightUnit = label.WeightUnit,
+        WeightQuality = label.WeightQuality.ToString(),
+        WeightFreshness = label.WeightFreshness.ToString(),
+        WeightStable = label.WeightStable,
+        WeightObservedAt = label.WeightObservedAt?.ToString("O"),
+        PolicyVersion = label.PolicyVersion,
+        DeviationKg = label.DeviationKg,
+        DeviationPercent = label.DeviationPercent,
+        Verdict = label.Verdict?.ToString(),
+        JudgmentReason = label.JudgmentReason,
+        Route = label.Route?.ToString(),
+        RoutingPolicyVersion = label.RoutingPolicyVersion,
+        RoutedAt = label.RoutedAt?.ToString("O"),
+        BlockedReason = label.BlockedReason?.ToString(),
+        BlockDetail = label.BlockDetail,
+        CreatedBy = label.CreatedBy,
+        CreatedAt = label.CreatedAt.ToString("O"),
+        IdentifiedAt = label.IdentifiedAt?.ToString("O"),
+        UpdatedAt = label.UpdatedAt.ToString("O"),
+        EndedAt = label.EndedAt?.ToString("O"),
+        Version = label.Version,
     };
 
-    public BoxFlow ToDomain(JsonSerializerOptions options) => BoxFlow.Rehydrate(
+    public BarcodeLabel ToDomain(JsonSerializerOptions options) => BarcodeLabel.Rehydrate(
         Barcode,
+        WorkOrderCode,
+        FinishedMaterialCode,
+        FinishedMaterialName,
+        ParseNullable(ProducedAt),
+        GrossWeightKg,
+        NetWeightKg,
+        WeightKg,
+        Remark,
+        Enum.Parse<LabelSource>(Source, ignoreCase: false),
+        MaterialBindingStatus,
+        Enum.Parse<LabelStatus>(LabelStatus, ignoreCase: false),
+        Enum.Parse<LinePassStage>(LineStage, ignoreCase: false),
+        ParseNullable(MesSyncedAt),
+        RawText,
+        string.IsNullOrWhiteSpace(RawMetadataJson)
+            ? null
+            : JsonSerializer.Deserialize<Dictionary<string, string>>(RawMetadataJson, options),
         BatchId is null ? null : Guid.Parse(BatchId),
         string.IsNullOrWhiteSpace(RecipeSnapshotJson)
             ? null
             : JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options),
-        Enum.Parse<BoxFlowStage>(Stage, ignoreCase: false),
-        Version,
-        QrReqSeq,
-        QrResultSeq,
-        ScaleReqSeq,
-        WeightResultSeq,
-        RoutingReqSeq,
-        Route is null ? null : Enum.Parse<PalletRoute>(Route, ignoreCase: false),
-        RoutingPolicyVersion,
-        RouteResultSeq,
-        ParseNullable(RoutedAt),
-        WeightKg,
         WeightUnit,
         Enum.Parse<DeviceQuality>(WeightQuality, ignoreCase: false),
         Enum.Parse<DeviceFreshness>(WeightFreshness, ignoreCase: false),
@@ -121,21 +128,17 @@ public sealed class BoxFlowEntity
         DeviationPercent,
         Verdict is null ? null : Enum.Parse<WeightVerdict>(Verdict, ignoreCase: false),
         JudgmentReason,
-        BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(BlockedReason, ignoreCase: false),
+        Route is null ? null : Enum.Parse<PalletRoute>(Route, ignoreCase: false),
+        RoutingPolicyVersion,
+        ParseNullable(RoutedAt),
+        BlockedReason is null ? null : Enum.Parse<LabelBlockReason>(BlockedReason, ignoreCase: false),
         BlockDetail,
-        Parse(IdentifiedAt),
+        CreatedBy,
+        Parse(CreatedAt),
+        ParseNullable(IdentifiedAt),
         Parse(UpdatedAt),
         ParseNullable(EndedAt),
-        GrossWeightKg,
-        NetWeightKg,
-        MaterialBindingStatus,
-        RawText,
-        LotNumber,
-        LineCode,
-        ParseNullable(ProducedAt),
-        string.IsNullOrWhiteSpace(RawMetadataJson)
-            ? null
-            : JsonSerializer.Deserialize<Dictionary<string, string>>(RawMetadataJson, options));
+        Version);
 
     internal static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);

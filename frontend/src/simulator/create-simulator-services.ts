@@ -54,8 +54,8 @@ import type {
 import type {
   Batch,
   BatchSummary,
-  BoxFlow,
-  InFlightLabelsResponse,
+  BarcodeLabel,
+  BarcodeLabelPage,
   ControlLeaseState,
   PalletStation,
   RecoveryCasePage,
@@ -2450,16 +2450,16 @@ class SimulatorQuery implements QueryPort {
     return Promise.reject(new Error('BatchNotFound'))
   }
 
-  boxFlows(): Promise<PagedResult<BoxFlow>> {
+  labels(): Promise<BarcodeLabelPage> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
   }
 
-  boxFlow(): Promise<BoxFlow> {
-    return Promise.reject(new Error('BoxFlowNotFound'))
+  label(): Promise<BarcodeLabel> {
+    return Promise.reject(new Error('BarcodeLabelNotFound'))
   }
 
-  inFlightLabels(): Promise<InFlightLabelsResponse> {
-    return Promise.resolve({ items: [], totalCount: 0, total: 0, pendingCount: 0, mesConnected: true })
+  previewMesWorkOrderLabels() {
+    return Promise.resolve({ success: false, statusCode: 503, message: 'Simulator offline', items: [] })
   }
 
   palletStations(): Promise<PalletStation[]> {

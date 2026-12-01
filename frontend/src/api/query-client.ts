@@ -24,8 +24,12 @@ import type {
   Batch,
   BatchStatus,
   BatchSummary,
-  BoxFlow,
-  BoxFlowStage,
+  BarcodeLabel,
+  BarcodeLabelPage,
+  LabelSource,
+  LabelStatus,
+  LinePassStage,
+  MesWorkOrderLabelsPreviewResponse,
   ControlLeaseState,
   DeploymentSettings,
   PalletStation,
@@ -39,14 +43,13 @@ import type {
   DeviceLedgerPageResponse,
   DeviceProfilesResponse,
   DeviceDiagnosticsResponse,
-  InFlightLabelsResponse,
+  DeviceLogItem,
+  DeviceLogPageResponse,
+  DeviceLogStatisticsResponse,
   PeripheralLiveResponse,
   PeripheralHistoryResponse,
   PeripheralTriggerRequest,
   PeripheralTriggerResponse,
-  DeviceLogItem,
-  DeviceLogPageResponse,
-  DeviceLogStatisticsResponse,
 } from '@/contracts/production'
 import type {
   DeviceTelemetryResponse,
@@ -106,8 +109,9 @@ import {
   BatchSummarySchema,
   PalletStationPageSchema,
   PalletStationSchema,
-  BoxFlowSchema,
-  InFlightLabelsResponseSchema,
+  BarcodeLabelSchema,
+  BarcodeLabelPageSchema,
+  MesWorkOrderLabelsPreviewResponseSchema,
   ControlLeaseStateSchema,
   RecoveryCaseSchema,
   SystemConfigsSchema,
@@ -168,9 +172,13 @@ export interface BatchPageRequest extends PageRequest {
   search?: string
 }
 
-export interface BoxFlowPageRequest extends PageRequest {
-  stage?: BoxFlowStage
-  search?: string
+export interface LabelPageRequest extends PageRequest {
+  keyword?: string | undefined
+  source?: LabelSource | undefined
+  bindingStatus?: string | undefined
+  status?: LabelStatus | undefined
+  workOrderCode?: string | undefined
+  lineStage?: LinePassStage | undefined
 }
 
 export interface SystemConfigPageRequest extends PageRequest {
@@ -192,13 +200,9 @@ export interface QueryPort {
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
   batches(request?: BatchPageRequest): Promise<PagedResult<BatchSummary>>
   batch(batchId: string): Promise<Batch>
-  boxFlows(request?: BoxFlowPageRequest): Promise<PagedResult<BoxFlow>>
-  boxFlow(barcode: string): Promise<BoxFlow>
-  inFlightLabels(params?: {
-    keyword?: string
-    status?: string
-    stage?: string
-  }): Promise<InFlightLabelsResponse>
+  labels(request?: LabelPageRequest): Promise<BarcodeLabelPage>
+  label(barcode: string): Promise<BarcodeLabel>
+  previewMesWorkOrderLabels(workOrderCode: string): Promise<MesWorkOrderLabelsPreviewResponse>
   palletStations(): Promise<PalletStation[]>
   palletStation(palletStationId: string): Promise<PalletStation>
   recoveryCases(request?: PageRequest): Promise<RecoveryCasePage>
@@ -391,34 +395,30 @@ export class QueryClient implements QueryPort {
     return await this.http.request(`/api/v1/batches/${encodeURIComponent(batchId)}`, BatchSchema)
   }
 
-  async boxFlows(request: BoxFlowPageRequest = {}): Promise<PagedResult<BoxFlow>> {
-    assertQueryActive('BoxFlowList')
+  async labels(request: LabelPageRequest = {}): Promise<BarcodeLabelPage> {
+    assertQueryActive('LabelList')
     const params = pageParams(request)
-    if (request.stage) params.set('stage', request.stage)
-    if (request.search?.trim()) params.set('search', request.search.trim())
-    return await this.http.request(`/api/v1/box-flows?${params.toString()}`, PagedResultSchema(BoxFlowSchema))
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    if (request.source) params.set('source', request.source)
+    if (request.bindingStatus) params.set('bindingStatus', request.bindingStatus)
+    if (request.status) params.set('status', request.status)
+    if (request.workOrderCode?.trim()) params.set('workOrderCode', request.workOrderCode.trim())
+    if (request.lineStage) params.set('lineStage', request.lineStage)
+    return await this.http.request(`/api/v1/labels?${params.toString()}`, BarcodeLabelPageSchema)
   }
 
-  async boxFlow(barcode: string): Promise<BoxFlow> {
-    assertQueryActive('BoxFlowDetail')
-    return await this.http.request(`/api/v1/box-flows/${encodeURIComponent(barcode)}`, BoxFlowSchema)
+  async label(barcode: string): Promise<BarcodeLabel> {
+    assertQueryActive('LabelDetail')
+    return await this.http.request(`/api/v1/labels/${encodeURIComponent(barcode)}`, BarcodeLabelSchema)
   }
 
-  async inFlightLabels(params?: {
-    keyword?: string
-    status?: string
-    stage?: string
-  }): Promise<InFlightLabelsResponse> {
-    assertQueryActive('InFlightLabelList')
-    const query = new URLSearchParams()
-    if (params?.keyword) query.set('keyword', params.keyword)
-    if (params?.status) query.set('status', params.status)
-    if (params?.stage) query.set('stage', params.stage)
-    const qs = query.toString()
-    const path: `/${string}` = qs
-      ? (`/api/v1/labels/in-flight?${qs}` as `/${string}`)
-      : '/api/v1/labels/in-flight'
-    return await this.http.request(path, InFlightLabelsResponseSchema)
+  async previewMesWorkOrderLabels(workOrderCode: string): Promise<MesWorkOrderLabelsPreviewResponse> {
+    assertQueryActive('LabelMesPreview')
+    const params = new URLSearchParams({ workOrderCode: workOrderCode.trim() })
+    return await this.http.request(
+      `/api/v1/labels/mes-preview?${params.toString()}`,
+      MesWorkOrderLabelsPreviewResponseSchema,
+    )
   }
 
   async palletStations(): Promise<PalletStation[]> {

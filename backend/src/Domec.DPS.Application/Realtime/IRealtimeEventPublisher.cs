@@ -85,17 +85,18 @@ public sealed record PalletStationNotification(
         SnapshotVersion,
         StreamSequence);
 
-public sealed record BoxFlowNotification(
+public sealed record BarcodeLabelNotification(
     string Barcode,
     long Version,
-    BoxFlowStage Stage,
+    LabelStatus Status,
+    LinePassStage LineStage,
     WeightVerdict? Verdict,
     PalletRoute? Route,
-    BoxFlowBlockReason? BlockedReason,
+    LabelBlockReason? BlockedReason,
     DateTimeOffset OccurredAt,
     long SnapshotVersion,
     long StreamSequence) : RealtimeNotification(
-        "BoxFlowChanged",
+        "BarcodeLabelChanged",
         OccurredAt,
         SnapshotVersion,
         StreamSequence);

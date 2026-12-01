@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
 import InspectionsView from '@/modules/inspection/InspectionsView.vue'
-import type { BoxFlow } from '@/contracts/production'
+import type { BarcodeLabel } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
 
-describe('S1 inspection BoxFlow projection', () => {
+describe('S1 inspection BarcodeLabel projection', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
@@ -45,12 +45,12 @@ describe('S1 inspection BoxFlow projection', () => {
 
   it('renders weight, deviation, policy version and judgment basis per box (INS-011)', async () => {
     const flows = [
-      boxFlowWeighted({ stage: 'Weighed', verdict: 'Continue' }),
-      boxFlowWeighted({ stage: 'RejectedNg', verdict: 'Ng' }),
-      boxFlow({ stage: 'Blocked', blockedReason: 'WeightPolicyUnconfigured' }),
+      boxFlowWeighted({ lineStage: 'Weighed', verdict: 'Continue' }),
+      boxFlowWeighted({ lineStage: 'RejectedNg', verdict: 'Ng' }),
+      boxFlow({ lineStage: 'Blocked', blockedReason: 'WeightPolicyUnconfigured' }),
     ]
     const services = servicesWith({
-      boxFlows: vi.fn().mockResolvedValue({ items: flows, page: 1, pageSize: 200, total: 3 }),
+      labels: vi.fn().mockResolvedValue({ items: flows, page: 1, pageSize: 200, total: 3 }),
     })
     const wrapper = mount(InspectionsView, {
       global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
@@ -69,9 +69,9 @@ describe('S1 inspection BoxFlow projection', () => {
 
   it('keeps the view read-only: no command buttons are offered on the S1 page', async () => {
     const services = servicesWith({
-      boxFlows: vi
+      labels: vi
         .fn()
-        .mockResolvedValue({ items: [boxFlow({ stage: 'Blocked' })], page: 1, pageSize: 200, total: 1 }),
+        .mockResolvedValue({ items: [boxFlow({ lineStage: 'Blocked' })], page: 1, pageSize: 200, total: 1 }),
     })
     const wrapper = mount(InspectionsView, {
       global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
@@ -85,22 +85,30 @@ describe('S1 inspection BoxFlow projection', () => {
   })
 })
 
-function boxFlow(overrides: Partial<BoxFlow>): BoxFlow {
+function boxFlow(overrides: Partial<BarcodeLabel>): BarcodeLabel {
   return {
     barcode: 'BOX-0001',
     batchId: 'batch-1',
-    recipeVersionId: 'recipe-version-1',
-    recipeCode: 'RCP-01',
-    stage: 'Identified',
+    workOrderCode: 'WO-001',
+    finishedMaterialCode: 'MAT-001',
+    finishedMaterialName: '测试成品',
+    producedAt: null,
+    remark: null,
+    source: 'LineScan',
+    status: 'InProgress',
+    mesSyncedAt: null,
+    recipeVersionId: '01950000-0000-7000-8000-000000000001',
+    recipeCode: 'RCP-001',
+    createdBy: null,
+    createdAt: timestamp,
+    grossWeightKg: null,
+    netWeightKg: null,
+    materialBindingStatus: 'Bound',
+    lineStage: 'Identified',
     version: 1,
-    qrReqSeq: 1,
-    qrResultSeq: 1,
-    scaleReqSeq: null,
-    weightResultSeq: null,
-    routingReqSeq: null,
     route: null,
     routingPolicyVersion: null,
-    routeResultSeq: null,
+    
     routedAt: null,
     weightKg: null,
     weightUnit: null,
@@ -123,10 +131,9 @@ function boxFlow(overrides: Partial<BoxFlow>): BoxFlow {
   }
 }
 
-function boxFlowWeighted(overrides: Partial<BoxFlow>): BoxFlow {
+function boxFlowWeighted(overrides: Partial<BarcodeLabel>): BarcodeLabel {
   return boxFlow({
-    stage: 'Weighing',
-    scaleReqSeq: 2,
+    lineStage: 'Weighing',
     weightKg: 1.05,
     weightUnit: 'kg',
     weightQuality: 'Good',

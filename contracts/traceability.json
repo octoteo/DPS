@@ -145,12 +145,12 @@
         "docs/architecture/core-business.md"
       ],
       "implementationEvidence": [
-        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Domain/Production/BarcodeLabel.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs"
       ],
       "verificationEvidence": [
-        "backend/tests/Domec.DPS.Domain.Tests/BoxFlowInspectionTests.cs",
+        "backend/tests/Domec.DPS.Domain.Tests/BarcodeLabelInspectionTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs"
       ],
       "tbcIds": [
@@ -169,7 +169,7 @@
         "docs/architecture/core-business.md"
       ],
       "implementationEvidence": [
-        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Domain/Production/BarcodeLabel.cs",
         "backend/src/Domec.DPS.Domain/Production/WeightJudgment.cs",
         "backend/src/Domec.DPS.Application/Production/IInspectionRepository.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
@@ -177,11 +177,11 @@
         "backend/src/Domec.DPS.Runtime/Devices/DeviceIoSideEffectDispatcher.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
         "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
-        "contracts/generated/realtime/box-flow-changed.schema.json",
+        "contracts/generated/realtime/barcode-label-changed.schema.json",
         "frontend/src/modules/inspection"
       ],
       "verificationEvidence": [
-        "backend/tests/Domec.DPS.Domain.Tests/BoxFlowInspectionTests.cs",
+        "backend/tests/Domec.DPS.Domain.Tests/BarcodeLabelInspectionTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarInspectionRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/InspectionApiTests.cs",
         "docs/work-items/s1-inspection-runtime"
@@ -206,7 +206,7 @@
       ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/Routing.cs",
-        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Domain/Production/BarcodeLabel.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/InspectionCommandExecutors.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",
@@ -238,7 +238,7 @@
       ],
       "implementationEvidence": [
         "backend/src/Domec.DPS.Domain/Production/RobotTasks.cs",
-        "backend/src/Domec.DPS.Domain/Production/BoxFlow.cs",
+        "backend/src/Domec.DPS.Domain/Production/BarcodeLabel.cs",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production/SqlSugarInspectionRepository.cs",
         "backend/src/Domec.DPS.Runtime/Commands/InspectionCommandExecutors.cs",
         "backend/src/Domec.DPS.Runtime/Inspection/InspectionOrchestrationWorker.cs",

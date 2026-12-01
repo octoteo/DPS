@@ -13,14 +13,14 @@ public enum RecoveryTargetKind
 {
     PickTask,
     PlaceTask,
-    BoxFlow,
+    BarcodeLabel,
 }
 
 public enum RecoveryReason
 {
     RobotTaskUnknown,
     HeldByRobotStalled,
-    BoxFlowBlocked,
+    BarcodeLabelBlocked,
 }
 
 public enum RecoveryVerdict

@@ -53,7 +53,7 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
     <header class="page-head">
       <div>
         <h1>追溯查询</h1>
-        <p class="page-sub">按单箱条码聚合 BoxFlow、抓取与放箱任务事实；全部来自 Server 投影。</p>
+        <p class="page-sub">按单箱条码聚合 条码标签、抓取与放箱任务事实；全部来自 Server 投影。</p>
       </div>
       <div class="page-actions">
         <IndustrialButton disabled :disabled-reason="exportDisabledReason">导出追溯</IndustrialButton>
@@ -75,30 +75,30 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
 
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <p v-if="notFound" class="inline-alert neutral" role="status">
-      未找到该条码的 BoxFlow：当前活动生产窗口内没有此箱的追踪事实。
+      未找到该条码的 条码标签：当前活动生产窗口内没有此箱的追踪事实。
     </p>
 
     <template v-if="trace">
       <section class="card">
-        <div class="card__head">BoxFlow · {{ trace.flow.barcode }}</div>
+        <div class="card__head">条码标签 · {{ trace.label.barcode }}</div>
         <dl class="flow-grid">
           <dt>阶段</dt>
-          <dd><StatusTag :tone="statusTone(trace.flow.stage)" :label="trace.flow.stage" /></dd>
+          <dd><StatusTag :tone="statusTone(trace.label.lineStage)" :label="trace.label.lineStage" /></dd>
           <dt>路由判定</dt>
           <dd>
-            {{ trace.flow.route ?? '—'
-            }}<span v-if="trace.flow.routingPolicyVersion" class="mono">
-              · {{ trace.flow.routingPolicyVersion }}</span
+            {{ trace.label.route ?? '—'
+            }}<span v-if="trace.label.routingPolicyVersion" class="mono">
+              · {{ trace.label.routingPolicyVersion }}</span
             >
           </dd>
           <dt>判定结果</dt>
-          <dd>{{ trace.flow.verdict ?? '—' }}</dd>
+          <dd>{{ trace.label.verdict ?? '—' }}</dd>
           <dt>重量</dt>
-          <dd class="mono">{{ trace.flow.weightKg ?? '—' }} {{ trace.flow.weightUnit ?? '' }}</dd>
+          <dd class="mono">{{ trace.label.weightKg ?? '—' }} {{ trace.label.weightUnit ?? '' }}</dd>
           <dt>阻断原因</dt>
-          <dd>{{ trace.flow.blockedReason ?? '—' }}</dd>
+          <dd>{{ trace.label.blockedReason ?? '—' }}</dd>
           <dt>身份时间</dt>
-          <dd class="mono">{{ trace.flow.identifiedAt }}</dd>
+          <dd class="mono">{{ trace.label.identifiedAt }}</dd>
         </dl>
       </section>
 

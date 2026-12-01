@@ -1,337 +1,219 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import { useToast } from '@/app/use-toast'
+import ExcelImportModal, { type ImportPreviewItem } from '@/components/ExcelImportModal.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { CommandStatus } from '@/contracts/commands'
-import type { Material, RecipeSummary } from '@/contracts/domain'
+import type { CommandRequest, CommandStatus } from '@/contracts/commands'
+import type { Material } from '@/contracts/domain'
 import type {
-  BoxFlowStage,
-  InFlightLabelsResponse,
-  InFlightLabelSummary,
-  PalletRoute,
+  BarcodeLabel,
+  BarcodeLabelImportItem,
+  BarcodeLabelPage,
+  LabelSource,
+  LabelStatus,
 } from '@/contracts/production'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { exportToExcel, type ExcelColumnDef } from '@/utils/excel-transfer'
 
-const { t } = useI18n()
+type LabelExcelRow = {
+  barcode: string
+  finishedMaterialCode: string | null
+  workOrderCode: string | null
+  grossWeightKg: number | null
+  netWeightKg: number | null
+  measuredWeightKg: number | null
+  remark: string | null
+}
+
+const labelExcelColumns: ExcelColumnDef<LabelExcelRow>[] = [
+  {
+    key: 'barcode',
+    header: '条码号',
+    aliases: ['条码', '箱码', 'barcode', 'code'],
+    required: true,
+    type: 'string',
+    example: 'RF2666612381289',
+    width: 24,
+  },
+  {
+    key: 'finishedMaterialCode',
+    header: '成品物料编码',
+    aliases: ['物料编码', '成品编码', 'materialCode', 'finishedMaterialCode'],
+    type: 'string',
+    example: 'MAT-FG-001',
+    width: 20,
+  },
+  {
+    key: 'workOrderCode',
+    header: '生产单号',
+    aliases: ['生产单号', '生产工单', '工单号', '工单', 'workOrder', 'workOrderCode'],
+    type: 'string',
+    example: 'WO-20261126-01',
+    width: 20,
+  },
+  {
+    key: 'grossWeightKg',
+    header: '标称毛重(kg)',
+    aliases: ['标称毛重', '毛重', 'grossWeightKg'],
+    type: 'number',
+    example: 12.5,
+    width: 15,
+  },
+  {
+    key: 'netWeightKg',
+    header: '标称净重(kg)',
+    aliases: ['标称净重', '净重', 'netWeightKg'],
+    type: 'number',
+    example: 12.0,
+    width: 15,
+  },
+  {
+    key: 'measuredWeightKg',
+    header: '实际重量(kg)',
+    aliases: ['实际重量', '实测重量', '重量', 'weightKg', 'measuredWeightKg'],
+    type: 'number',
+    example: 12.48,
+    width: 15,
+  },
+  {
+    key: 'remark',
+    header: '备注',
+    aliases: ['说明', 'remark', 'note'],
+    type: 'string',
+    example: '首批待码垛',
+    width: 22,
+  },
+]
+
 const services = useServices()
 const runtime = useRuntimeStore()
 const toast = useToast()
 
-const labelsData = ref<InFlightLabelsResponse>({
+const pageData = ref<BarcodeLabelPage>({
   items: [],
-  totalCount: 0,
+  page: 1,
+  pageSize: 20,
   total: 0,
-  pendingCount: 0,
+  pendingBindingCount: 0,
+  boundCount: 0,
+  inProgressCount: 0,
   mesConnected: false,
 })
 
-const publishedRecipes = ref<RecipeSummary[]>([])
 const activeMaterials = ref<Material[]>([])
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
-// 过滤筛选状态
+// 筛选与分页状态
 const searchKeyword = ref('')
-const selectedStatusFilter = ref<'ALL' | 'Pending' | 'Bound'>('ALL')
-const selectedStageFilter = ref<string>('ALL')
+const selectedSourceFilter = ref<'ALL' | LabelSource>('ALL')
+const selectedBindingFilter = ref<'ALL' | 'Pending' | 'Bound'>('ALL')
+const selectedStatusFilter = ref<'ALL' | LabelStatus>('ALL')
+const currentPage = ref(1)
+const pageSize = ref(20)
 
-// 新建/手动录入标签模态弹窗状态
+// 新增弹窗
 const createModalOpen = ref(false)
-const newBarcode = ref('')
-const newMaterialCode = ref('')
-const newLengthMm = ref<number | null>(null)
-const newWidthMm = ref<number | null>(null)
-const newHeightMm = ref<number | null>(null)
-const newRecipeVersionId = ref('')
-const newGrossWeightKg = ref<number | null>(null)
-const newNetWeightKg = ref<number | null>(null)
-const newMeasuredWeightKg = ref<number | null>(null)
-const createShowAllRecipes = ref(false)
-
-// 修改/编辑标签模态弹窗状态
-const editModalOpen = ref(false)
-const editTarget = ref<InFlightLabelSummary | null>(null)
-const editMaterialCode = ref('')
-const editLengthMm = ref<number | null>(null)
-const editWidthMm = ref<number | null>(null)
-const editHeightMm = ref<number | null>(null)
-const editRecipeVersionId = ref('')
-const editGrossWeightKg = ref<number | null>(null)
-const editNetWeightKg = ref<number | null>(null)
-const editMeasuredWeightKg = ref<number | null>(null)
-const editShowAllRecipes = ref(false)
-
-// 作废/移出确认弹窗状态
-const removeModalOpen = ref(false)
-const removeTarget = ref<InFlightLabelSummary | null>(null)
-const removeReason = ref('')
-
-// 快捷补录物料配方模态弹窗状态
-const bindModalOpen = ref(false)
-const bindTarget = ref<InFlightLabelSummary | null>(null)
-const bindMaterialCode = ref('')
-const bindLengthMm = ref<number | null>(null)
-const bindWidthMm = ref<number | null>(null)
-const bindHeightMm = ref<number | null>(null)
-const bindRecipeVersionId = ref('')
-const bindShowAllRecipes = ref(false)
-
-// 模态弹窗内部专用错误提示
+const createForm = ref({
+  barcode: '',
+  workOrderCode: '',
+  finishedMaterialCode: '',
+  grossWeightKg: null as number | null,
+  netWeightKg: null as number | null,
+  measuredWeightKg: null as number | null,
+  remark: '',
+})
 const createError = ref<string | null>(null)
+
+// 编辑弹窗
+const editModalOpen = ref(false)
+const editTarget = ref<BarcodeLabel | null>(null)
+const editForm = ref({
+  workOrderCode: '',
+  finishedMaterialCode: '',
+  grossWeightKg: null as number | null,
+  netWeightKg: null as number | null,
+  measuredWeightKg: null as number | null,
+  remark: '',
+})
 const editError = ref<string | null>(null)
+
+// 关联物料弹窗
+const bindModalOpen = ref(false)
+const bindTarget = ref<BarcodeLabel | null>(null)
+const bindMaterialCode = ref('')
 const bindError = ref<string | null>(null)
+
+// 删除弹窗
+const removeModalOpen = ref(false)
+const removeTarget = ref<BarcodeLabel | null>(null)
+const removeMode = ref<'soft' | 'physical'>('soft')
+const removeReason = ref('')
 const removeError = ref<string | null>(null)
 
-// 门禁权限
-const bindGate = useCommandGate('Label.BindMaterial')
+// Excel 批量导入弹窗
+const importModalOpen = ref(false)
+
+// MES 工单查询同步弹窗
+const mesModalOpen = ref(false)
+const mesWorkOrderCode = ref('')
+const mesLoading = ref(false)
+const mesError = ref<string | null>(null)
+const mesPreviewMessage = ref<string | null>(null)
+const mesPreviewItems = ref<BarcodeLabelImportItem[]>([])
+
+// 命令门禁
 const createGate = useCommandGate('Label.Create')
-const removeGate = useCommandGate('Label.Remove')
 const updateGate = useCommandGate('Label.Update')
+const bindGate = useCommandGate('Label.BindMaterial')
+const removeGate = useCommandGate('Label.Remove')
+const importGate = useCommandGate('Label.BatchImport')
+const mesSyncGate = useCommandGate('Label.SyncFromMes')
 
 let requestGeneration = 0
 let refreshTimer: number | null = null
 
-const materialsMap = computed(() => new Map(activeMaterials.value.map((m) => [m.code, m])))
-
-const eligibleRecipes = computed(() =>
-  publishedRecipes.value.filter((item) => item.lifecycle === 'Published'),
+const finishedMaterials = computed(() =>
+  activeMaterials.value.filter((m) => m.kind === 'FinishedGoods'),
 )
 
-// ---- 自适应配方与几何尺寸匹配规则引擎 ----
-interface RecipeMatchCandidate {
-  recipe: RecipeSummary
-  isMatch: boolean
-  matchType: 'exact' | 'rotated' | 'code_only' | 'none'
-  score: number
-  deviationMm: number
-  desc: string
-}
-
-function resolveAdaptiveRecipes(
-  materialCode: string | null | undefined,
-  targetL: number | null | undefined,
-  targetW: number | null | undefined,
-  targetH: number | null | undefined,
-  showAll = false,
-  toleranceMm = 5.0,
-): RecipeMatchCandidate[] {
-  if (!eligibleRecipes.value.length) return []
-
-  // 若未指定物料且未指定尺寸，或显式请求 showAll，返回全部可用配方
-  if (showAll || (!materialCode && !targetL && !targetW && !targetH)) {
-    return eligibleRecipes.value.map((recipe) => ({
-      recipe,
-      isMatch: true,
-      matchType: 'none',
-      score: 0.5,
-      deviationMm: 0,
-      desc: '',
-    }))
-  }
-
-  const hasDimensions = !!(targetL && targetW && targetH && targetL > 0 && targetW > 0 && targetH > 0)
-  const candidates: RecipeMatchCandidate[] = []
-
-  for (const recipe of eligibleRecipes.value) {
-    // 双向比对：产成品物料编码 或 外包装箱物料编码
-    const isMaterialMatch = !!(
-      materialCode &&
-      (recipe.finishedMaterialCode === materialCode || recipe.packagingMaterialCode === materialCode)
-    )
-
-    if (!hasDimensions) {
-      candidates.push({
-        recipe,
-        isMatch: isMaterialMatch,
-        matchType: isMaterialMatch ? 'code_only' : 'none',
-        score: isMaterialMatch ? 0.85 : 0.4,
-        deviationMm: 0,
-        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
-      })
-      continue
-    }
-
-    // 参考包装尺寸（优先包装物料，兜底产成品物料）
-    const pkgMat = materialsMap.value.get(recipe.packagingMaterialCode)
-    const finMat = materialsMap.value.get(recipe.finishedMaterialCode)
-    const refMat = pkgMat || finMat
-    const rL = refMat?.lengthMm ?? refMat?.dimensionsMm?.length ?? null
-    const rW = refMat?.widthMm ?? refMat?.dimensionsMm?.width ?? null
-    const rH = refMat?.heightMm ?? refMat?.dimensionsMm?.height ?? null
-
-    if (rL == null || rW == null || rH == null) {
-      candidates.push({
-        recipe,
-        isMatch: isMaterialMatch,
-        matchType: isMaterialMatch ? 'code_only' : 'none',
-        score: isMaterialMatch ? 0.8 : 0.4,
-        deviationMm: 0,
-        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
-      })
-      continue
-    }
-
-    // 几何尺寸容差与水平 90° 旋转等价判定
-    const diffH = Math.abs(rH - targetH)
-    const diffLDirect = Math.abs(rL - targetL)
-    const diffWDirect = Math.abs(rW - targetW)
-    const directMatch = diffH <= toleranceMm && diffLDirect <= toleranceMm && diffWDirect <= toleranceMm
-
-    const diffLRotated = Math.abs(rL - targetW)
-    const diffWRotated = Math.abs(rW - targetL)
-    const rotatedMatch = diffH <= toleranceMm && diffLRotated <= toleranceMm && diffWRotated <= toleranceMm
-
-    if (directMatch || rotatedMatch) {
-      const dev = directMatch ? diffLDirect + diffWDirect + diffH : diffLRotated + diffWRotated + diffH
-      const baseScore = isMaterialMatch ? 1.0 : 0.75
-      candidates.push({
-        recipe,
-        isMatch: true,
-        matchType: directMatch ? 'exact' : 'rotated',
-        score: Math.max(0.6, baseScore - dev / (3 * toleranceMm)),
-        deviationMm: dev,
-        desc: directMatch ? t('labels.matchExact') : t('labels.matchRotated'),
-      })
-    } else {
-      candidates.push({
-        recipe,
-        isMatch: isMaterialMatch,
-        matchType: isMaterialMatch ? 'code_only' : 'none',
-        score: isMaterialMatch ? 0.65 : 0.35,
-        deviationMm: 999,
-        desc: isMaterialMatch ? t('labels.matchCodeOnly') : '',
-      })
-    }
-  }
-
-  return candidates.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score
-    if (a.deviationMm !== b.deviationMm) return a.deviationMm - b.deviationMm
-    return b.recipe.revision - a.recipe.revision
-  })
-}
-
-// 是否具备高置信度精确推荐配方
-const hasNewRecipeExactMatch = computed(() => (newRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
-const hasEditRecipeExactMatch = computed(() => (editRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
-const hasBindRecipeExactMatch = computed(() => (bindRecipeCandidates.value[0]?.score ?? 0) >= 0.85)
-
-// 动态计算创建弹窗的配方候选列表
-const newRecipeCandidates = computed(() =>
-  resolveAdaptiveRecipes(
-    newMaterialCode.value,
-    newLengthMm.value,
-    newWidthMm.value,
-    newHeightMm.value,
-    createShowAllRecipes.value,
-  ),
-)
-
-// 动态计算编辑弹窗的配方候选列表
-const editRecipeCandidates = computed(() =>
-  resolveAdaptiveRecipes(
-    editMaterialCode.value,
-    editLengthMm.value,
-    editWidthMm.value,
-    editHeightMm.value,
-    editShowAllRecipes.value,
-  ),
-)
-
-// 动态计算快捷补录弹窗的配方候选列表
-const bindRecipeCandidates = computed(() =>
-  resolveAdaptiveRecipes(
-    bindMaterialCode.value,
-    bindLengthMm.value,
-    bindWidthMm.value,
-    bindHeightMm.value,
-    bindShowAllRecipes.value,
-  ),
-)
-
-// 选中的物料详细实体
-const selectedNewMaterial = computed(() =>
-  newMaterialCode.value ? materialsMap.value.get(newMaterialCode.value) : null,
-)
-const selectedEditMaterial = computed(() =>
-  editMaterialCode.value ? materialsMap.value.get(editMaterialCode.value) : null,
-)
-const selectedBindMaterial = computed(() =>
-  bindMaterialCode.value ? materialsMap.value.get(bindMaterialCode.value) : null,
-)
-
-// 响应式多维过滤在途数据
-const labelPage = ref(1)
-const labelPageSize = ref(20)
-const pagedItems = computed(() => {
-  const start = (labelPage.value - 1) * labelPageSize.value
-  return displayItems.value.slice(start, start + labelPageSize.value)
+const selectedBindMaterial = computed(() => {
+  if (!bindMaterialCode.value) return null
+  return finishedMaterials.value.find((m) => m.code === bindMaterialCode.value.trim()) || null
 })
 
-const displayItems = computed(() => {
-  let list = labelsData.value.items
-  const kw = searchKeyword.value.trim().toLowerCase()
-  if (kw) {
-    list = list.filter(
-      (item) =>
-        item.barcode.toLowerCase().includes(kw) ||
-        (item.materialCode && item.materialCode.toLowerCase().includes(kw)) ||
-        (item.materialName && item.materialName.toLowerCase().includes(kw)) ||
-        (item.recipeCode && item.recipeCode.toLowerCase().includes(kw)),
-    )
+const existingBarcodeMap = computed(() => {
+  const map = new Map<string, BarcodeLabel>()
+  for (const item of pageData.value.items) {
+    map.set(item.barcode, item)
   }
-  if (selectedStatusFilter.value !== 'ALL') {
-    list = list.filter((item) => item.materialBindingStatus === selectedStatusFilter.value)
-  }
-  if (selectedStageFilter.value !== 'ALL') {
-    list = list.filter((item) => item.stage === selectedStageFilter.value)
-  }
-  return list
+  return map
 })
 
-onMounted(async () => {
-  await Promise.all([loadLabels(), loadPublishedRecipes(), loadActiveMaterials()])
-  refreshTimer = window.setInterval(() => {
-    void loadLabels()
-  }, 4_000)
-})
-
-onBeforeUnmount(() => {
-  requestGeneration += 1
-  if (refreshTimer !== null) {
-    window.clearInterval(refreshTimer)
-    refreshTimer = null
-  }
-})
-
-watch(
-  () => runtime.boxFlowProjectionRevision,
-  () => void loadLabels(),
-)
-
-async function loadLabels(): Promise<void> {
+async function loadLabels() {
   const generation = ++requestGeneration
   loading.value = true
+  error.value = null
   try {
-    const res = await services.query.inFlightLabels()
+    const res = await services.query.labels({
+      page: currentPage.value,
+      pageSize: pageSize.value,
+      keyword: searchKeyword.value.trim() || undefined,
+      source: selectedSourceFilter.value === 'ALL' ? undefined : selectedSourceFilter.value,
+      bindingStatus: selectedBindingFilter.value === 'ALL' ? undefined : selectedBindingFilter.value,
+      status: selectedStatusFilter.value === 'ALL' ? undefined : selectedStatusFilter.value,
+    })
     if (generation !== requestGeneration) return
-    labelsData.value = {
-      ...res,
-      totalCount: res.totalCount,
-      total: res.totalCount,
-    }
-    error.value = null
-  } catch (cause) {
-    if (generation === requestGeneration) {
-      error.value = message(cause, '在途标签数据获取失败')
-    }
+    pageData.value = res
+  } catch (err) {
+    if (generation !== requestGeneration) return
+    error.value = err instanceof Error ? err.message : '加载条码标签列表失败。'
   } finally {
     if (generation === requestGeneration) {
       loading.value = false
@@ -339,571 +221,486 @@ async function loadLabels(): Promise<void> {
   }
 }
 
-async function loadPublishedRecipes(): Promise<void> {
+async function loadMaterials() {
   try {
-    const page = await services.query.recipes({
-      page: 1,
-      pageSize: 200,
-      lifecycle: 'Published',
-    })
-    publishedRecipes.value = page.items
-  } catch (cause) {
-    console.warn('获取已发布配方失败', cause)
+    const res = await services.query.materials({ page: 1, pageSize: 200, status: 'Active' })
+    activeMaterials.value = res.items
+  } catch {
+    // 忽略主数据辅查瞬时异常
   }
 }
 
-async function loadActiveMaterials(): Promise<void> {
-  try {
-    const page = await services.query.materials({
-      page: 1,
-      pageSize: 200,
-      status: 'Active',
-    })
-    activeMaterials.value = page.items
-  } catch (cause) {
-    console.warn('获取物料列表失败', cause)
-  }
+function scheduleRefresh() {
+  if (refreshTimer) window.clearTimeout(refreshTimer)
+  refreshTimer = window.setTimeout(() => {
+    void loadLabels()
+  }, 250)
 }
 
-// ---- 格式化与联动工具函数 ----
-function formatDimensions(mat: Material | null | undefined): string {
-  if (!mat) return '—'
-  const l = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-  const w = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-  const h = mat.heightMm ?? mat.dimensionsMm?.height ?? null
-  if (l != null && w != null && h != null) {
-    return `${String(l)}×${String(w)}×${String(h)} mm`
-  }
-  return '—'
-}
+watch([searchKeyword, selectedSourceFilter, selectedBindingFilter, selectedStatusFilter], () => {
+  currentPage.value = 1
+  scheduleRefresh()
+})
 
-// 物料选择变更处理
-function onNewMaterialSelected(code: string): void {
-  newMaterialCode.value = code
-  createShowAllRecipes.value = false
-  if (!code) {
-    newLengthMm.value = null
-    newWidthMm.value = null
-    newHeightMm.value = null
-    newRecipeVersionId.value = ''
-    return
-  }
-  const mat = materialsMap.value.get(code)
-  if (mat) {
-    newLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-    newWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-    newHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
+watch([currentPage, pageSize], () => {
+  void loadLabels()
+})
 
-    // 联动重量
-    if (mat.tareWeightKg && mat.tareWeightKg > 0) {
-      newNetWeightKg.value = mat.tareWeightKg
-      if (newGrossWeightKg.value == null) {
-        newGrossWeightKg.value = Number((mat.tareWeightKg * 1.05).toFixed(2))
-      }
-    }
+watch(
+  () => runtime.labelProjectionRevision,
+  () => {
+    scheduleRefresh()
+  },
+)
 
-    // 唯一匹配智能自适应选中
-    const cands = resolveAdaptiveRecipes(code, newLengthMm.value, newWidthMm.value, newHeightMm.value)
-    const top = cands[0]
-    if (top) {
-      newRecipeVersionId.value = top.recipe.id
-      syncRecipeWeight(top.recipe, 'create')
-    } else {
-      newRecipeVersionId.value = ''
-    }
-  }
-}
+onMounted(() => {
+  void Promise.all([loadLabels(), loadMaterials()])
+})
 
-function onNewDimensionsChange(): void {
-  const cands = resolveAdaptiveRecipes(
-    newMaterialCode.value,
-    newLengthMm.value,
-    newWidthMm.value,
-    newHeightMm.value,
-    createShowAllRecipes.value,
-  )
-  const top = cands[0]
-  if (top) {
-    if (cands.length === 1 || !cands.some((c) => c.recipe.id === newRecipeVersionId.value)) {
-      newRecipeVersionId.value = top.recipe.id
-      syncRecipeWeight(top.recipe, 'create')
-    }
-  } else {
-    newRecipeVersionId.value = ''
-  }
-}
+onBeforeUnmount(() => {
+  if (refreshTimer) window.clearTimeout(refreshTimer)
+})
 
-function onEditMaterialSelected(code: string): void {
-  editMaterialCode.value = code
-  editShowAllRecipes.value = false
-  if (!code) {
-    editLengthMm.value = null
-    editWidthMm.value = null
-    editHeightMm.value = null
-    editRecipeVersionId.value = ''
-    return
-  }
-  const mat = materialsMap.value.get(code)
-  if (mat) {
-    editLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-    editWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-    editHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
-
-    if (mat.tareWeightKg && mat.tareWeightKg > 0) {
-      editNetWeightKg.value = mat.tareWeightKg
-      if (editGrossWeightKg.value == null) {
-        editGrossWeightKg.value = Number((mat.tareWeightKg * 1.05).toFixed(2))
-      }
-    }
-
-    const cands = resolveAdaptiveRecipes(code, editLengthMm.value, editWidthMm.value, editHeightMm.value)
-    const top = cands[0]
-    if (top) {
-      editRecipeVersionId.value = top.recipe.id
-      syncRecipeWeight(top.recipe, 'edit')
-    } else {
-      editRecipeVersionId.value = ''
-    }
-  }
-}
-
-function onEditDimensionsChange(): void {
-  const cands = resolveAdaptiveRecipes(
-    editMaterialCode.value,
-    editLengthMm.value,
-    editWidthMm.value,
-    editHeightMm.value,
-    editShowAllRecipes.value,
-  )
-  const top = cands[0]
-  if (top) {
-    if (cands.length === 1 || !cands.some((c) => c.recipe.id === editRecipeVersionId.value)) {
-      editRecipeVersionId.value = top.recipe.id
-      syncRecipeWeight(top.recipe, 'edit')
-    }
-  } else {
-    editRecipeVersionId.value = ''
-  }
-}
-
-function onBindMaterialSelected(code: string): void {
-  bindMaterialCode.value = code
-  bindShowAllRecipes.value = false
-  if (!code) {
-    bindLengthMm.value = null
-    bindWidthMm.value = null
-    bindHeightMm.value = null
-    bindRecipeVersionId.value = ''
-    return
-  }
-  const mat = materialsMap.value.get(code)
-  if (mat) {
-    bindLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-    bindWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-    bindHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
-
-    const cands = resolveAdaptiveRecipes(code, bindLengthMm.value, bindWidthMm.value, bindHeightMm.value)
-    const top = cands[0]
-    if (top) {
-      bindRecipeVersionId.value = top.recipe.id
-    } else {
-      bindRecipeVersionId.value = ''
-    }
-  }
-}
-
-function onBindDimensionsChange(): void {
-  const cands = resolveAdaptiveRecipes(
-    bindMaterialCode.value,
-    bindLengthMm.value,
-    bindWidthMm.value,
-    bindHeightMm.value,
-    bindShowAllRecipes.value,
-  )
-  const top = cands[0]
-  if (top) {
-    if (cands.length === 1 || !cands.some((c) => c.recipe.id === bindRecipeVersionId.value)) {
-      bindRecipeVersionId.value = top.recipe.id
-    }
-  } else {
-    bindRecipeVersionId.value = ''
-  }
-}
-
-function syncRecipeWeight(recipe: RecipeSummary, mode: 'create' | 'edit'): void {
-  if (recipe.nominalPackedUnitWeightKg && recipe.nominalPackedUnitWeightKg > 0) {
-    if (mode === 'create') {
-      newGrossWeightKg.value = recipe.nominalPackedUnitWeightKg
-      if (newNetWeightKg.value == null) {
-        newNetWeightKg.value = Number((recipe.nominalPackedUnitWeightKg * 0.95).toFixed(2))
-      }
-    } else {
-      editGrossWeightKg.value = recipe.nominalPackedUnitWeightKg
-      if (editNetWeightKg.value == null) {
-        editNetWeightKg.value = Number((recipe.nominalPackedUnitWeightKg * 0.95).toFixed(2))
-      }
-    }
-  }
-}
-
-function onNewRecipeChange(recipeId: string): void {
-  const recipe = publishedRecipes.value.find((r) => r.id === recipeId)
-  if (recipe) {
-    syncRecipeWeight(recipe, 'create')
-  }
-}
-
-function onEditRecipeChange(recipeId: string): void {
-  const recipe = publishedRecipes.value.find((r) => r.id === recipeId)
-  if (recipe) {
-    syncRecipeWeight(recipe, 'edit')
-  }
-}
-
-async function reconcile(commandId: string, maxAttempts = 150): Promise<CommandStatus> {
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const current = await services.commands.get(commandId)
-    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state)) {
-      return current
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, 100))
-  }
-  throw new Error('命令执行等待超时，服务端仍在处理中。')
-}
-
-function resolveTerminalError(terminal: CommandStatus, fallback: string): string {
-  if (terminal.failureDetail) return terminal.failureDetail
-  if (terminal.failureCode) return `[${terminal.failureCode}] ${fallback}`
-  return fallback
-}
-
-// ---- 新建/手动录入标签流程 ----
-function openCreateModal(): void {
-  newBarcode.value = ''
-  newMaterialCode.value = ''
-  newLengthMm.value = null
-  newWidthMm.value = null
-  newHeightMm.value = null
-  newRecipeVersionId.value = ''
-  newGrossWeightKg.value = null
-  newNetWeightKg.value = null
-  newMeasuredWeightKg.value = null
-  createShowAllRecipes.value = false
-  createError.value = null
-  createModalOpen.value = true
-  error.value = null
-}
-
-function closeCreateModal(): void {
-  createError.value = null
-  createModalOpen.value = false
-}
-
-async function submitCreateLabel(): Promise<void> {
-  const barcode = newBarcode.value.trim()
-  if (!barcode) {
-    createError.value = t('labels.createBarcodeRequired')
-    return
-  }
-  submitting.value = true
-  createError.value = null
-  error.value = null
-
-  try {
-    await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
-    await services.commands.submit('Label.Create', {
-      commandId,
-      clientTimestamp: new Date().toISOString(),
-      payload: {
-        barcode,
-        recipeVersionId: newRecipeVersionId.value || null,
-        grossWeightKg: newGrossWeightKg.value,
-        netWeightKg: newNetWeightKg.value,
-        measuredWeightKg: newMeasuredWeightKg.value,
-      },
-    })
-    const terminal = await reconcile(commandId)
-    if (terminal.state !== 'Completed') {
-      throw new Error(resolveTerminalError(terminal, t('labels.createFailed')))
-    }
-    toast.success(`${t('labels.createSuccess')}（${barcode}）`)
-    closeCreateModal()
-    await loadLabels()
-  } catch (cause) {
-    const errText = message(cause, t('labels.createFailed'))
-    createError.value = errText
-    error.value = errText
-    toast.danger(errText)
-  } finally {
-    submitting.value = false
-  }
-}
-
-// ---- 修改/换绑标签流程 ----
-function openEditModal(item: InFlightLabelSummary): void {
-  editTarget.value = item
-  editShowAllRecipes.value = false
-  editError.value = null
-
-  // 初始化物料与尺寸
-  const matCode = item.materialCode || ''
-  editMaterialCode.value = matCode
-  const mat = materialsMap.value.get(matCode)
-  if (mat) {
-    editLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-    editWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-    editHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
-  } else {
-    editLengthMm.value = null
-    editWidthMm.value = null
-    editHeightMm.value = null
-  }
-
-  // 查找匹配的配方ID
-  const matched = publishedRecipes.value.find((r) => r.code === item.recipeCode)
-  editRecipeVersionId.value = matched?.id ?? eligibleRecipes.value[0]?.id ?? ''
-  editGrossWeightKg.value = item.grossWeightKg
-  editNetWeightKg.value = item.netWeightKg
-  editMeasuredWeightKg.value = item.weightKg ?? item.measuredWeightKg ?? null
-  editModalOpen.value = true
-  error.value = null
-}
-
-function closeEditModal(): void {
-  editModalOpen.value = false
-  editTarget.value = null
-  editError.value = null
-}
-
-async function submitUpdateLabel(): Promise<void> {
-  if (!editTarget.value) return
-  submitting.value = true
-  editError.value = null
-  error.value = null
-
-  try {
-    await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
-    await services.commands.submit('Label.Update', {
-      commandId,
-      clientTimestamp: new Date().toISOString(),
-      payload: {
-        barcode: editTarget.value.barcode,
-        recipeVersionId: editRecipeVersionId.value || null,
-        grossWeightKg: editGrossWeightKg.value,
-        netWeightKg: editNetWeightKg.value,
-        measuredWeightKg: editMeasuredWeightKg.value,
-      },
-    })
-    const terminal = await reconcile(commandId)
-    if (terminal.state !== 'Completed') {
-      throw new Error(resolveTerminalError(terminal, t('labels.updateFailed')))
-    }
-    toast.success(`${t('labels.updateSuccess')}（${editTarget.value.barcode}）`)
-    closeEditModal()
-    await loadLabels()
-  } catch (cause) {
-    const errText = message(cause, t('labels.updateFailed'))
-    editError.value = errText
-    error.value = errText
-    toast.danger(errText)
-  } finally {
-    submitting.value = false
-  }
-}
-
-// ---- 作废/移出在途纸箱流程 ----
-function openRemoveModal(item: InFlightLabelSummary): void {
-  removeTarget.value = item
-  removeReason.value = ''
-  removeError.value = null
-  removeModalOpen.value = true
-  error.value = null
-}
-
-function closeRemoveModal(): void {
-  removeModalOpen.value = false
-  removeTarget.value = null
-  removeError.value = null
-}
-
-async function submitRemoveLabel(): Promise<void> {
-  if (!removeTarget.value) return
-  submitting.value = true
-  removeError.value = null
-  error.value = null
-
-  try {
-    await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
-    await services.commands.submit('Label.Remove', {
-      commandId,
-      clientTimestamp: new Date().toISOString(),
-      payload: {
-        barcode: removeTarget.value.barcode,
-        reason: removeReason.value.trim() || undefined,
-      },
-    })
-    const terminal = await reconcile(commandId)
-    if (terminal.state !== 'Completed') {
-      throw new Error(resolveTerminalError(terminal, t('labels.removeFailed')))
-    }
-    toast.success(`${t('labels.removeSuccess')}（${removeTarget.value.barcode}）`)
-    closeRemoveModal()
-    await loadLabels()
-  } catch (cause) {
-    const errText = message(cause, t('labels.removeFailed'))
-    removeError.value = errText
-    error.value = errText
-    toast.danger(errText)
-  } finally {
-    submitting.value = false
-  }
-}
-
-// ---- 快捷补录物料流程 ----
-function openBindModal(item: InFlightLabelSummary): void {
-  bindTarget.value = item
-  bindShowAllRecipes.value = false
-  bindError.value = null
-  const matCode = item.materialCode || ''
-  bindMaterialCode.value = matCode
-  const mat = materialsMap.value.get(matCode)
-  if (mat) {
-    bindLengthMm.value = mat.lengthMm ?? mat.dimensionsMm?.length ?? null
-    bindWidthMm.value = mat.widthMm ?? mat.dimensionsMm?.width ?? null
-    bindHeightMm.value = mat.heightMm ?? mat.dimensionsMm?.height ?? null
-  } else {
-    bindLengthMm.value = null
-    bindWidthMm.value = null
-    bindHeightMm.value = null
-  }
-
-  const cands = resolveAdaptiveRecipes(matCode, bindLengthMm.value, bindWidthMm.value, bindHeightMm.value)
-  bindRecipeVersionId.value = cands[0]?.recipe.id ?? eligibleRecipes.value[0]?.id ?? ''
-  bindModalOpen.value = true
-  error.value = null
-}
-
-function closeBindModal(): void {
-  bindModalOpen.value = false
-  bindTarget.value = null
-  bindRecipeVersionId.value = ''
-  bindError.value = null
-}
-
-async function submitBindMaterial(): Promise<void> {
-  if (!bindTarget.value || !bindRecipeVersionId.value) return
-  submitting.value = true
-  bindError.value = null
-  error.value = null
-
-  try {
-    await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
-    await services.commands.submit('Label.BindMaterial', {
-      commandId,
-      clientTimestamp: new Date().toISOString(),
-      payload: {
-        barcode: bindTarget.value.barcode,
-        recipeVersionId: bindRecipeVersionId.value,
-      },
-    })
-    const terminal = await reconcile(commandId)
-    if (terminal.state !== 'Completed') {
-      throw new Error(resolveTerminalError(terminal, t('labels.bindFailed')))
-    }
-    toast.success(`${t('labels.bindSuccess')}（${bindTarget.value.barcode}）`)
-    closeBindModal()
-    await loadLabels()
-  } catch (cause) {
-    const errText = message(cause, t('labels.bindFailed'))
-    bindError.value = errText
-    error.value = errText
-    toast.danger(errText)
-  } finally {
-    submitting.value = false
-  }
-}
-
-// ---- 辅助逻辑与展示 ----
-function canRemove(item: InFlightLabelSummary): boolean {
-  return !['Picking', 'HeldByRobot', 'Placing', 'Placed', 'RejectedNg'].includes(item.stage)
-}
-
-function canEdit(item: InFlightLabelSummary): boolean {
-  return !['Picking', 'HeldByRobot', 'Placing', 'Placed', 'RejectedNg'].includes(item.stage)
-}
-
-function routeText(route: PalletRoute | null): string {
-  if (route === 'Upper') return t('labels.upperRoute')
-  if (route === 'Lower') return t('labels.lowerRoute')
-  if (route === 'Manual') return t('labels.manualRoute')
-  return '—'
-}
-
-function stageText(stage: BoxFlowStage): string {
-  switch (stage) {
-    case 'Identified':
-      return t('labels.stageIdentified')
-    case 'Weighing':
-      return t('labels.stageWeighing')
-    case 'Judged':
-      return t('labels.stageJudged')
-    case 'Weighed':
-      return t('labels.stageWeighed')
-    case 'RejectedNg':
-      return t('labels.stageRejectedNg')
-    case 'Routing':
-      return t('labels.stageRouting')
-    case 'RouteCommitted':
-      return t('labels.stageRouteCommitted')
-    case 'Routed':
-      return t('labels.stageRouted')
-    case 'Picking':
-      return t('labels.stagePicking')
-    case 'HeldByRobot':
-      return t('labels.stageHeldByRobot')
-    case 'Placing':
-      return t('labels.stagePlacing')
-    case 'Placed':
-      return t('labels.stagePlaced')
-    case 'Blocked':
-      return t('labels.stageBlocked')
+function sourceText(source: LabelSource | null | undefined): string {
+  if (!source) return '—'
+  switch (source) {
+    case 'MesSync':
+      return 'MES 同步'
+    case 'ExcelImport':
+      return 'Excel 导入'
+    case 'LineScan':
+      return '产线扫码'
+    case 'Manual':
+      return '人工录入'
     default:
-      return stage
+      return source
   }
 }
 
-function stageTone(stage: BoxFlowStage): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
-  switch (stage) {
-    case 'Blocked':
-    case 'RejectedNg':
-      return 'danger'
-    case 'Placed':
-      return 'success'
-    case 'Routing':
-    case 'RouteCommitted':
-    case 'Routed':
-    case 'Picking':
-    case 'HeldByRobot':
-    case 'Placing':
+function statusText(status: LabelStatus | null | undefined): string {
+  if (!status) return '—'
+  switch (status) {
+    case 'Created':
+      return '待上机'
+    case 'InProgress':
+      return '作业中'
+    case 'Completed':
+      return '已完工'
+    case 'Ng':
+      return '异常剔除'
+    case 'Voided':
+      return '已作废'
+    default:
+      return status
+  }
+}
+
+function statusTone(status: LabelStatus): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
+  switch (status) {
+    case 'Created':
+      return 'neutral'
+    case 'InProgress':
       return 'info'
+    case 'Completed':
+      return 'success'
+    case 'Ng':
+      return 'danger'
+    case 'Voided':
+      return 'warning'
     default:
       return 'neutral'
   }
 }
 
 function weightDisplay(val: number | null | undefined): string {
-  return val !== null && val !== undefined ? `${val.toFixed(2)} kg` : '—'
+  if (val === null || val === undefined) return '—'
+  return `${val.toFixed(3)} kg`
 }
 
-function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApplicationError) {
-    return `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
+function formatTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+function canEdit(item: BarcodeLabel): boolean {
+  return (
+    item.status !== 'Completed' &&
+    item.status !== 'Ng' &&
+    item.status !== 'Voided' &&
+    item.lineStage !== 'Picking' &&
+    item.lineStage !== 'HeldByRobot' &&
+    item.lineStage !== 'Placing'
+  )
+}
+
+function canDelete(item: BarcodeLabel): boolean {
+  return (
+    item.lineStage !== 'Picking' &&
+    item.lineStage !== 'HeldByRobot' &&
+    item.lineStage !== 'Placing'
+  )
+}
+
+let reconcileGeneration = 0
+
+async function reconcile(commandId: string, generation: number): Promise<CommandStatus> {
+  if (typeof services.commands.get !== 'function') {
+    return {
+      commandId,
+      commandType: '',
+      state: 'Completed',
+      version: 1,
+      createdAt: '',
+      updatedAt: '',
+      correlationId: '',
+      failureCode: null,
+      failureDetail: null,
+    }
   }
-  return cause instanceof Error ? cause.message : fallback
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    if (generation !== reconcileGeneration) throw new Error('命令对账已取消。')
+    const current = await services.commands.get(commandId)
+    if (['Completed', 'Rejected', 'Failed', 'TimedOut', 'Cancelled', 'Unknown'].includes(current.state)) {
+      return current
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 100))
+  }
+  throw new Error('命令对账超时；后端仍可能在处理，请稍后刷新或查看审计日志。')
+}
+
+async function submitAndReconcile<T>(
+  commandType: Parameters<typeof services.commands.submit>[0],
+  request: CommandRequest<T>,
+): Promise<CommandStatus> {
+  const generation = ++reconcileGeneration
+  const receipt = await services.commands.submit(commandType, request)
+  const terminal = await reconcile(receipt.commandId, generation)
+  if (terminal.state !== 'Completed') {
+    const detail = terminal.failureDetail || terminal.failureCode || terminal.state
+    throw new Error(detail)
+  }
+  return terminal
+}
+
+function formatError(err: unknown): string {
+  if (err instanceof ApplicationError) {
+    return err.message || '操作被拒绝'
+  }
+  return err instanceof Error ? err.message : '操作执行失败'
+}
+
+// ---- 新增标签 ----
+function openCreateModal() {
+  void loadMaterials()
+  createForm.value = {
+    barcode: '',
+    workOrderCode: '',
+    finishedMaterialCode: '',
+    grossWeightKg: null,
+    netWeightKg: null,
+    measuredWeightKg: null,
+    remark: '',
+  }
+  createError.value = null
+  createModalOpen.value = true
+}
+
+async function submitCreate() {
+  const barcode = createForm.value.barcode.trim()
+  if (!barcode) {
+    createError.value = '请输入条码号'
+    return
+  }
+  submitting.value = true
+  createError.value = null
+  try {
+    await submitAndReconcile('Label.Create', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        barcode,
+        workOrderCode: createForm.value.workOrderCode.trim() || null,
+        finishedMaterialCode: createForm.value.finishedMaterialCode.trim() || null,
+        grossWeightKg: createForm.value.grossWeightKg,
+        netWeightKg: createForm.value.netWeightKg,
+        measuredWeightKg: createForm.value.measuredWeightKg,
+        remark: createForm.value.remark.trim() || null,
+      },
+      reason: `新增条码标签 ${barcode}`,
+    })
+    createModalOpen.value = false
+    toast.success('条码标签已新增')
+    await loadLabels()
+  } catch (err) {
+    createError.value = formatError(err)
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ---- 编辑标签 ----
+function openEditModal(item: BarcodeLabel) {
+  void loadMaterials()
+  editTarget.value = item
+  editForm.value = {
+    workOrderCode: item.workOrderCode ?? '',
+    finishedMaterialCode: item.finishedMaterialCode ?? '',
+    grossWeightKg: item.grossWeightKg,
+    netWeightKg: item.netWeightKg,
+    measuredWeightKg: item.weightKg,
+    remark: item.remark ?? '',
+  }
+  editError.value = null
+  editModalOpen.value = true
+}
+
+async function submitEdit() {
+  if (!editTarget.value) return
+  submitting.value = true
+  editError.value = null
+  try {
+    await submitAndReconcile('Label.Update', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        barcode: editTarget.value.barcode,
+        workOrderCode: editForm.value.workOrderCode.trim() || null,
+        finishedMaterialCode: editForm.value.finishedMaterialCode.trim() || null,
+        grossWeightKg: editForm.value.grossWeightKg,
+        netWeightKg: editForm.value.netWeightKg,
+        measuredWeightKg: editForm.value.measuredWeightKg,
+        remark: editForm.value.remark.trim() || null,
+      },
+      reason: `更新条码标签 ${editTarget.value.barcode}`,
+    })
+    editModalOpen.value = false
+    toast.success('条码标签已更新')
+    await loadLabels()
+  } catch (err) {
+    editError.value = formatError(err)
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ---- 关联成品物料 ----
+function openBindModal(item: BarcodeLabel) {
+  void loadMaterials()
+  bindTarget.value = item
+  bindMaterialCode.value = item.finishedMaterialCode ?? ''
+  bindError.value = null
+  bindModalOpen.value = true
+}
+
+async function submitBind() {
+  if (!bindTarget.value) return
+  const code = bindMaterialCode.value.trim()
+  if (!code) {
+    bindError.value = '请选择或输入成品物料编码'
+    return
+  }
+  submitting.value = true
+  bindError.value = null
+  try {
+    await submitAndReconcile('Label.BindMaterial', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        barcode: bindTarget.value.barcode,
+        finishedMaterialCode: code,
+      },
+      reason: `条码 ${bindTarget.value.barcode} 关联成品物料 ${code}`,
+    })
+    bindModalOpen.value = false
+    toast.success('成品物料关联成功')
+    await loadLabels()
+  } catch (err) {
+    bindError.value = formatError(err)
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ---- 删除标签（支持软删除与物理删除） ----
+function openRemoveModal(item: BarcodeLabel) {
+  removeTarget.value = item
+  removeReason.value = ''
+  removeError.value = null
+  // 若本身已经是已作废状态，默认切换为物理删除模式；否则默认软删除
+  removeMode.value = item.status === 'Voided' ? 'physical' : 'soft'
+  removeModalOpen.value = true
+}
+
+async function submitRemove() {
+  if (!removeTarget.value) return
+  submitting.value = true
+  removeError.value = null
+  const isPhysical = removeMode.value === 'physical'
+  try {
+    await submitAndReconcile('Label.Remove', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        barcode: removeTarget.value.barcode,
+        physicalDelete: isPhysical,
+        reason: removeReason.value.trim() || (isPhysical ? '操作员手动彻底物理删除' : '操作员手动置为作废'),
+      },
+      reason: `${isPhysical ? '物理删除' : '作废'}条码标签 ${removeTarget.value.barcode}`,
+    })
+    removeModalOpen.value = false
+    toast.success(isPhysical ? '条码标签已彻底物理删除' : '条码标签已作废')
+    await loadLabels()
+  } catch (err) {
+    removeError.value = formatError(err)
+  } finally {
+    submitting.value = false
+  }
+}
+
+// ---- Excel 导入与导出 ----
+const importError = ref<string | null>(null)
+
+function openImportModal() {
+  importError.value = null
+  importModalOpen.value = true
+}
+
+function evaluateExcelPreview(rows: LabelExcelRow[]): ImportPreviewItem<LabelExcelRow>[] {
+  const seen = new Set<string>()
+  const result: ImportPreviewItem<LabelExcelRow>[] = []
+  for (const row of rows) {
+    const code = row.barcode.trim()
+    if (seen.has(code)) {
+      result.push({ row, action: 'skip', note: 'Excel 内重复条码（一物一码）' })
+      continue
+    }
+    seen.add(code)
+    const existing = existingBarcodeMap.value.get(code)
+    if (!existing) {
+      result.push({ row, action: 'insert', note: '新增待上机标签' })
+    } else if (
+      existing.status === 'Created' ||
+      (existing.status === 'InProgress' && existing.materialBindingStatus === 'Pending')
+    ) {
+      result.push({ row, action: 'update', note: '覆盖更新待上机标签' })
+    } else {
+      result.push({ row, action: 'skip', note: `已处于「${statusText(existing.status)}」，禁止覆盖` })
+    }
+  }
+  return result
+}
+
+async function submitExcelImport(rows: LabelExcelRow[]) {
+  submitting.value = true
+  importError.value = null
+  try {
+    await submitAndReconcile('Label.BatchImport', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        source: 'ExcelImport',
+        items: rows.map((r) => ({
+          barcode: r.barcode,
+          workOrderCode: r.workOrderCode,
+          finishedMaterialCode: r.finishedMaterialCode,
+          grossWeightKg: r.grossWeightKg,
+          netWeightKg: r.netWeightKg,
+          measuredWeightKg: r.measuredWeightKg,
+          remark: r.remark,
+        })),
+      },
+      reason: `Excel 批量导入 ${String(rows.length)} 条条码标签`,
+    })
+    importModalOpen.value = false
+    toast.success(`成功导入 ${String(rows.length)} 条条码标签`)
+    await loadLabels()
+  } catch (err) {
+    importError.value = formatError(err)
+    toast.danger(formatError(err))
+  } finally {
+    submitting.value = false
+  }
+}
+
+function handleExportExcel() {
+  const exportRows: LabelExcelRow[] = pageData.value.items.map((item) => ({
+    barcode: item.barcode,
+    finishedMaterialCode: item.finishedMaterialCode,
+    workOrderCode: item.workOrderCode,
+    grossWeightKg: item.grossWeightKg,
+    netWeightKg: item.netWeightKg,
+    measuredWeightKg: item.weightKg,
+    remark: item.remark,
+  }))
+  exportToExcel(
+    `条码标签导出_${new Date().toISOString().slice(0, 10)}`,
+    '条码标签',
+    labelExcelColumns,
+    exportRows,
+  )
+}
+
+// ---- MES 生产单查询同步 ----
+function openMesModal() {
+  mesWorkOrderCode.value = ''
+  mesError.value = null
+  mesPreviewMessage.value = null
+  mesPreviewItems.value = []
+  mesModalOpen.value = true
+}
+
+async function queryMesWorkOrder() {
+  const wo = mesWorkOrderCode.value.trim()
+  if (!wo) {
+    mesError.value = '请输入生产单号'
+    return
+  }
+  mesLoading.value = true
+  mesError.value = null
+  mesPreviewMessage.value = null
+  mesPreviewItems.value = []
+  try {
+    const res = await services.query.previewMesWorkOrderLabels(wo)
+    if (!res.success) {
+      mesError.value = res.message || `MES 查询失败 (HTTP ${String(res.statusCode)})`
+      return
+    }
+    mesPreviewItems.value = res.items
+    mesPreviewMessage.value =
+      res.items.length > 0
+        ? `成功从 MES 拉取生产单「${wo}」共 ${String(res.items.length)} 条条码标签`
+        : `生产单「${wo}」在 MES 中暂无条码标签`
+  } catch (err) {
+    mesError.value = formatError(err)
+  } finally {
+    mesLoading.value = false
+  }
+}
+
+async function submitMesSync() {
+  if (mesPreviewItems.value.length === 0) return
+  submitting.value = true
+  mesError.value = null
+  try {
+    await submitAndReconcile('Label.SyncFromMes', {
+      commandId: crypto.randomUUID(),
+      clientTimestamp: new Date().toISOString(),
+      payload: {
+        workOrderCode: mesWorkOrderCode.value.trim(),
+        items: mesPreviewItems.value,
+      },
+      reason: `从 MES 同步生产单 ${mesWorkOrderCode.value.trim()} 共 ${String(mesPreviewItems.value.length)} 条标签`,
+    })
+    mesModalOpen.value = false
+    toast.success(`已同步 ${String(mesPreviewItems.value.length)} 条 MES 条码标签`)
+    await loadLabels()
+  } catch (err) {
+    mesError.value = formatError(err)
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -911,106 +708,120 @@ function message(cause: unknown, fallback: string): string {
   <div class="page labels-page">
     <header class="page-head">
       <div>
-        <h1>{{ t('labels.title') }}</h1>
+        <h1>条码标签</h1>
+        <p class="page-sub">统一管理生产条码主数据、MES 生产单标签拉取、Excel 批量导入及成品物料关联（一物一码）。</p>
       </div>
       <div class="page-actions">
-        <IndustrialButton
-          variant="primary"
-          size="compact"
-          :disabled="!createGate.allowed"
-          @click="openCreateModal"
-        >
-          + {{ t('labels.createLabel') }}
-        </IndustrialButton>
-        <IndustrialButton variant="default" size="compact" :loading="loading" @click="loadLabels">
-          {{ t('common.refresh') }}
-        </IndustrialButton>
+        <div class="action-group">
+          <IndustrialButton
+            variant="primary"
+            size="compact"
+            :disabled="!createGate.allowed"
+            @click="openCreateModal"
+          >
+            + 新增标签
+          </IndustrialButton>
+          <IndustrialButton
+            variant="default"
+            size="compact"
+            :disabled="!importGate.allowed"
+            @click="openImportModal"
+          >
+            导入 Excel
+          </IndustrialButton>
+          <IndustrialButton
+            variant="default"
+            size="compact"
+            :disabled="!mesSyncGate.allowed"
+            @click="openMesModal"
+          >
+            从 MES 获取
+          </IndustrialButton>
+        </div>
+        <span class="actions-divider" aria-hidden="true" />
+        <div class="action-group">
+          <IndustrialButton variant="default" size="compact" @click="handleExportExcel">
+            导出 Excel
+          </IndustrialButton>
+          <IndustrialButton variant="default" size="compact" :loading="loading" @click="loadLabels">
+            刷新
+          </IndustrialButton>
+        </div>
       </div>
     </header>
 
-    <!-- 待补录告警横幅 -->
-    <div v-if="labelsData.pendingCount > 0" class="pending-warning-banner" role="alert">
-      <div class="banner-icon">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-          <path d="M12 2L1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z" />
-        </svg>
-      </div>
-      <div class="banner-content">
-        <strong>{{ t('labels.pendingWarning', { count: labelsData.pendingCount }) }}</strong>
-      </div>
+    <div v-if="(pageData.pendingBindingCount ?? 0) > 0" class="pending-warning-banner" role="alert">
+      <strong>当前有 {{ pageData.pendingBindingCount }} 条标签待关联成品物料，请及时补全物料关联。</strong>
     </div>
 
-    <!-- 统计指示行 -->
     <div class="summary-cards">
       <div class="summary-card">
-        <span class="card-label">{{ t('labels.totalInFlight') }}</span>
-        <span class="card-value font-mono">{{ labelsData.totalCount }}</span>
+        <span class="card-label">标签总数</span>
+        <span class="card-value font-mono">{{ pageData.total }}</span>
       </div>
-
-      <div class="summary-card" :class="{ 'card-warn': labelsData.pendingCount > 0 }">
-        <span class="card-label">{{ t('labels.pendingCount') }}</span>
-        <span class="card-value font-mono">{{ labelsData.pendingCount }}</span>
+      <div class="summary-card" :class="{ 'card-warn': (pageData.pendingBindingCount ?? 0) > 0 }">
+        <span class="card-label">待关联物料</span>
+        <span class="card-value font-mono">{{ pageData.pendingBindingCount ?? 0 }}</span>
       </div>
-
       <div class="summary-card">
-        <span class="card-label">{{ t('labels.mesStatusTitle') }}</span>
+        <span class="card-label">已关联物料</span>
+        <span class="card-value font-mono">{{ pageData.boundCount ?? 0 }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="card-label">产线作业中</span>
+        <span class="card-value font-mono">{{ pageData.inProgressCount ?? 0 }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="card-label">MES 接口状态</span>
         <div class="mes-status">
           <span
             class="status-indicator"
-            :class="labelsData.mesConnected ? 'indicator-online' : 'indicator-offline'"
+            :class="pageData.mesConnected ? 'indicator-online' : 'indicator-offline'"
           />
-          <span class="status-text">
-            {{ labelsData.mesConnected ? t('labels.mesConnected') : t('labels.mesDisconnected') }}
-          </span>
+          <span class="status-text">{{ pageData.mesConnected ? '在线就绪' : '未连接 / 离线' }}</span>
         </div>
       </div>
     </div>
 
-    <!-- 提示与反馈 -->
     <p v-if="error" class="inline-alert error-alert" role="alert">{{ error }}</p>
 
-    <!-- 主表格卡片与检索栏 -->
     <section class="card table-card">
       <div class="card__head flex-between">
         <div class="head-left">
-          <span class="head-title">{{ t('labels.tableTitle') }}</span>
-          <span class="badge-total">{{ t('labels.boxCount', { count: displayItems.length }) }}</span>
+          <span class="head-title">条码标签台账</span>
+          <span class="badge-total">共 {{ pageData.total }} 条</span>
         </div>
 
-        <!-- 过滤与搜索控件区 -->
         <div class="filter-toolbar">
-          <div class="search-box">
-            <input
-              v-model="searchKeyword"
-              type="text"
-              class="form-input search-input"
-              :placeholder="t('labels.searchPlaceholder')"
-            />
-          </div>
+          <input
+            v-model="searchKeyword"
+            type="text"
+            class="form-input search-input"
+            placeholder="搜索条码号 / 生产单号 / 物料编码"
+          />
 
-          <div class="filter-item">
-            <select v-model="selectedStatusFilter" class="form-select filter-select">
-              <option value="ALL">{{ t('labels.filterAll') }}</option>
-              <option value="Pending">{{ t('labels.pending') }}</option>
-              <option value="Bound">{{ t('labels.bound') }}</option>
-            </select>
-          </div>
+          <select v-model="selectedSourceFilter" class="form-select filter-select">
+            <option value="ALL">全部来源</option>
+            <option value="MesSync">MES 同步</option>
+            <option value="ExcelImport">Excel 导入</option>
+            <option value="LineScan">产线扫码</option>
+            <option value="Manual">人工录入</option>
+          </select>
 
-          <div class="filter-item">
-            <select v-model="selectedStageFilter" class="form-select filter-select">
-              <option value="ALL">{{ t('labels.filterAllStages') }}</option>
-              <option value="Identified">{{ t('labels.stageIdentified') }}</option>
-              <option value="Weighing">{{ t('labels.stageWeighing') }}</option>
-              <option value="Judged">{{ t('labels.stageJudged') }}</option>
-              <option value="Weighed">{{ t('labels.stageWeighed') }}</option>
-              <option value="Routing">{{ t('labels.stageRouting') }}</option>
-              <option value="RouteCommitted">{{ t('labels.stageRouteCommitted') }}</option>
-              <option value="Routed">{{ t('labels.stageRouted') }}</option>
-              <option value="Picking">{{ t('labels.stagePicking') }}</option>
-              <option value="HeldByRobot">{{ t('labels.stageHeldByRobot') }}</option>
-              <option value="Placing">{{ t('labels.stagePlacing') }}</option>
-            </select>
-          </div>
+          <select v-model="selectedBindingFilter" class="form-select filter-select">
+            <option value="ALL">全部关联状态</option>
+            <option value="Pending">待关联</option>
+            <option value="Bound">已关联</option>
+          </select>
+
+          <select v-model="selectedStatusFilter" class="form-select filter-select">
+            <option value="ALL">全部标签状态</option>
+            <option value="Created">待上机</option>
+            <option value="InProgress">作业中</option>
+            <option value="Completed">已完工</option>
+            <option value="Ng">异常剔除</option>
+            <option value="Voided">已作废</option>
+          </select>
         </div>
       </div>
 
@@ -1018,724 +829,444 @@ function message(cause: unknown, fallback: string): string {
         <table class="labels-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>{{ t('labels.barcode') }}</th>
-              <th>{{ t('labels.identifiedAt') }}</th>
-              <th>{{ t('labels.grossWeight') }}</th>
-              <th>{{ t('labels.netWeight') }}</th>
-              <th>{{ t('labels.measuredWeight') }}</th>
-              <th>{{ t('labels.stage') }}</th>
-              <th>{{ t('labels.bindingStatus') }}</th>
-              <th>{{ t('labels.recipeCode') }}</th>
-              <th>{{ t('labels.route') }}</th>
-              <th class="actions-col">{{ t('common.actions') }}</th>
+              <th>条码号</th>
+              <th>生产单号</th>
+              <th>成品物料</th>
+              <th>来源</th>
+              <th>关联状态</th>
+              <th>标签状态</th>
+              <th>标称毛重</th>
+              <th>标称净重</th>
+              <th>实际重量</th>
+              <th>备注</th>
+              <th>更新时间</th>
+              <th class="actions-col">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="item in pagedItems"
+              v-for="item in pageData.items"
               :key="item.barcode"
               :class="{ 'row-pending': item.materialBindingStatus === 'Pending' }"
             >
               <td class="font-mono barcode-cell">{{ item.barcode }}</td>
-              <td class="font-mono time-cell">{{ item.identifiedAt }}</td>
-              <td class="font-mono weight-cell">{{ weightDisplay(item.grossWeightKg) }}</td>
-              <td class="font-mono weight-cell">{{ weightDisplay(item.netWeightKg) }}</td>
-              <td class="font-mono weight-cell">
-                {{ weightDisplay(item.weightKg ?? item.measuredWeightKg) }}
-              </td>
+              <td class="font-mono">{{ item.workOrderCode || '—' }}</td>
               <td>
-                <StatusTag :tone="stageTone(item.stage)" :label="stageText(item.stage)" />
+                <div v-if="item.finishedMaterialCode" class="material-cell">
+                  <span class="font-mono">{{ item.finishedMaterialCode }}</span>
+                  <span v-if="item.finishedMaterialName" class="material-name">
+                    {{ item.finishedMaterialName }}
+                  </span>
+                </div>
+                <span v-else class="text-muted">未关联</span>
               </td>
+              <td>{{ sourceText(item.source) }}</td>
               <td>
                 <StatusTag
                   :tone="item.materialBindingStatus === 'Pending' ? 'warning' : 'success'"
-                  :label="item.materialBindingStatus === 'Pending' ? t('labels.pending') : t('labels.bound')"
+                  :label="item.materialBindingStatus === 'Pending' ? '待关联' : '已关联'"
                 />
               </td>
-              <td class="font-mono">
-                <span v-if="item.materialName || item.recipeCode">
-                  {{ item.materialName || item.recipeCode }}
-                </span>
-                <span v-else class="text-muted">{{ t('labels.unbound') }}</span>
-              </td>
               <td>
-                <span
-                  class="route-badge"
-                  :class="{
-                    'route-manual': item.route === 'Manual',
-                    'route-upper': item.route === 'Upper',
-                    'route-lower': item.route === 'Lower',
-                  }"
-                >
-                  {{ routeText(item.route) }}
-                </span>
+                <StatusTag :tone="statusTone(item.status)" :label="statusText(item.status)" />
               </td>
+              <td class="font-mono">{{ weightDisplay(item.grossWeightKg) }}</td>
+              <td class="font-mono">{{ weightDisplay(item.netWeightKg) }}</td>
+              <td class="font-mono">{{ weightDisplay(item.weightKg) }}</td>
+              <td class="remark-cell">{{ item.remark || '—' }}</td>
+              <td class="font-mono time-cell">{{ formatTime(item.updatedAt) }}</td>
               <td class="actions-col">
                 <div class="row-actions">
-                  <!-- 快捷关联配方 -->
                   <IndustrialButton
-                    v-if="item.materialBindingStatus === 'Pending'"
+                    v-if="item.materialBindingStatus === 'Pending' && canEdit(item)"
                     variant="primary"
                     size="dense"
                     :disabled="!bindGate.allowed"
                     @click="openBindModal(item)"
                   >
-                    {{ t('labels.bindMaterial') }}
+                    关联物料
                   </IndustrialButton>
-
-                  <!-- 修改换绑 -->
                   <IndustrialButton
                     variant="default"
                     size="dense"
                     :disabled="!updateGate.allowed || !canEdit(item)"
-                    :title="canEdit(item) ? '' : '机械手作业中禁止修改'"
                     @click="openEditModal(item)"
                   >
-                    {{ t('labels.editLabel') }}
+                    编辑
                   </IndustrialButton>
-
-                  <!-- 作废移出 -->
                   <IndustrialButton
-                    variant="danger"
+                    variant="danger-outline"
                     size="dense"
-                    :disabled="!removeGate.allowed || !canRemove(item)"
-                    :title="canRemove(item) ? '' : '机械手作业中严禁移除'"
+                    :disabled="!removeGate.allowed || !canDelete(item)"
                     @click="openRemoveModal(item)"
                   >
-                    {{ t('labels.removeLabel') }}
+                    删除
                   </IndustrialButton>
                 </div>
               </td>
             </tr>
-            <tr v-if="!loading && displayItems.length === 0">
-              <td colspan="10" class="empty-state">{{ t('labels.emptyText') }}</td>
+            <tr v-if="!loading && pageData.items.length === 0">
+              <td colspan="12" class="empty-state">暂无匹配的条码标签记录</td>
             </tr>
           </tbody>
         </table>
       </div>
+
       <footer class="pager">
         <IndustrialPagination
-          :page="labelPage"
-          :page-size="labelPageSize"
-          :total="displayItems.length"
+          :page="currentPage"
+          :page-size="pageSize"
+          :total="pageData.total"
           :loading="loading"
           layout="full"
-          @update:page="(p) => (labelPage = p)"
+          @update:page="(p) => (currentPage = p)"
           @update:page-size="
             (s) => {
-              labelPageSize = s
-              labelPage = 1
+              pageSize = s
+              currentPage = 1
             }
           "
         />
       </footer>
     </section>
 
-    <!-- 1. 新建/手动录入标签模态弹窗 -->
-    <div
-      v-if="createModalOpen"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-modal-title"
-    >
+    <!-- 新增标签弹窗 -->
+    <div v-if="createModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="createModalOpen = false">
       <div class="modal-card">
         <header class="modal-header">
-          <h2 id="create-modal-title">{{ t('labels.createLabelTitle') }}</h2>
-          <button class="modal-close" aria-label="关闭" @click="closeCreateModal">×</button>
+          <h2>新增条码标签</h2>
+          <button class="modal-close" aria-label="关闭" @click="createModalOpen = false">×</button>
         </header>
-
         <div class="modal-body">
           <p v-if="createError" class="inline-alert error-alert" role="alert">{{ createError }}</p>
-          <!-- 条码录入 -->
-          <div class="form-group">
-            <label for="create-barcode" class="form-label">{{ t('labels.barcode') }} *</label>
-            <input
-              id="create-barcode"
-              v-model="newBarcode"
-              type="text"
-              class="form-input"
-              :placeholder="t('labels.createBarcodePlaceholder')"
-            />
-          </div>
-
-          <!-- 物料信息选择 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="create-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
-              <button
-                v-if="newMaterialCode"
-                type="button"
-                class="btn-text"
-                @click="onNewMaterialSelected('')"
-              >
-                {{ t('labels.clearMaterial') }}
-              </button>
-            </div>
-            <select
-              id="create-material"
-              v-model="newMaterialCode"
-              class="form-select"
-              @change="onNewMaterialSelected(newMaterialCode)"
-            >
-              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
-              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
-                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
-              </option>
-            </select>
-          </div>
-
-          <!-- 选中物料详细卡片 -->
-          <div v-if="selectedNewMaterial" class="material-info-card">
-            <div class="material-info-grid">
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialCode') }}:</span>
-                <span class="info-value font-mono">{{ selectedNewMaterial.code }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialName') }}:</span>
-                <span class="info-value">{{ selectedNewMaterial.name }}</span>
-              </div>
-              <div v-if="selectedNewMaterial.spec" class="info-item">
-                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
-                <span class="info-value">{{ selectedNewMaterial.spec }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
-                <span class="info-value font-mono">{{ formatDimensions(selectedNewMaterial) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 长宽高尺寸微调 -->
-          <div class="form-group">
-            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
-            <div class="form-grid-3">
-              <div>
-                <input
-                  id="create-length"
-                  v-model.number="newLengthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="长 (mm)"
-                  @input="onNewDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="create-width"
-                  v-model.number="newWidthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="宽 (mm)"
-                  @input="onNewDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="create-height"
-                  v-model.number="newHeightMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="高 (mm)"
-                  @input="onNewDimensionsChange"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- 码垛配方 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="create-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span v-if="hasNewRecipeExactMatch" class="badge-auto-select">
-                ✓ {{ t('labels.autoSelectedTip') }}
-              </span>
-            </div>
-
-            <div v-if="newMaterialCode && !hasNewRecipeExactMatch" class="empty-candidate-alert">
-              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
-            </div>
-
-            <select
-              id="create-recipe"
-              v-model="newRecipeVersionId"
-              class="form-select"
-              @change="onNewRecipeChange(newRecipeVersionId)"
-            >
-              <option value="">{{ t('labels.selectRecipePlaceholder') }}</option>
-              <option v-for="cand in newRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
-                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
-                {{ cand.desc ? ` [${cand.desc}]` : '' }}
-              </option>
-            </select>
-          </div>
-
-          <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label for="create-gross" class="form-label">{{ t('labels.grossWeight') }}</label>
+          <div class="form-grid">
+            <label class="form-field">
+              <span>条码号 *</span>
+              <input v-model="createForm.barcode" type="text" class="form-input" placeholder="扫描或输入唯一条码" />
+            </label>
+            <label class="form-field">
+              <span>生产单号</span>
+              <input v-model="createForm.workOrderCode" type="text" class="form-input" placeholder="如 WO-20261126-01" />
+            </label>
+            <label class="form-field">
+              <span>成品物料编码</span>
               <input
-                id="create-gross"
-                v-model.number="newGrossWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
-                placeholder="例如 12.50"
+                v-model="createForm.finishedMaterialCode"
+                list="finished-material-options"
+                type="text"
+                class="form-input"
+                placeholder="选择或输入成品物料编码"
               />
-            </div>
-            <div class="form-group">
-              <label for="create-net" class="form-label">{{ t('labels.netWeight') }}</label>
-              <input
-                id="create-net"
-                v-model.number="newNetWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
-                placeholder="例如 11.50"
-              />
-            </div>
-            <div class="form-group">
-              <label for="create-measured" class="form-label">{{ t('labels.measuredWeight') }}</label>
-              <input
-                id="create-measured"
-                v-model.number="newMeasuredWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
-                placeholder="例如 12.48"
-              />
-            </div>
+            </label>
+            <label class="form-field">
+              <span>标称毛重 (kg)</span>
+              <input v-model.number="createForm.grossWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field">
+              <span>标称净重 (kg)</span>
+              <input v-model.number="createForm.netWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field">
+              <span>实际重量 (kg)</span>
+              <input v-model.number="createForm.measuredWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field form-field--full">
+              <span>备注</span>
+              <input v-model="createForm.remark" type="text" class="form-input" placeholder="可选备注" />
+            </label>
           </div>
         </div>
-
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" :disabled="submitting" @click="closeCreateModal">
-            {{ t('common.cancel') }}
-          </IndustrialButton>
-          <IndustrialButton
-            variant="primary"
-            size="compact"
-            :loading="submitting"
-            :disabled="!newBarcode.trim() || !createGate.allowed"
-            @click="submitCreateLabel"
-          >
-            {{ t('common.confirm') }}
+          <IndustrialButton variant="default" size="compact" @click="createModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="primary" size="compact" :loading="submitting" @click="submitCreate">
+            确认新增
           </IndustrialButton>
         </footer>
       </div>
     </div>
 
-    <!-- 2. 修改标签与换绑物料模态弹窗 -->
-    <div
-      v-if="editModalOpen"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-modal-title"
-    >
+    <!-- 编辑标签弹窗 -->
+    <div v-if="editModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="editModalOpen = false">
       <div class="modal-card">
         <header class="modal-header">
-          <h2 id="edit-modal-title">{{ t('labels.editLabelTitle') }}</h2>
-          <button class="modal-close" aria-label="关闭" @click="closeEditModal">×</button>
+          <h2>编辑标签 · {{ editTarget?.barcode }}</h2>
+          <button class="modal-close" aria-label="关闭" @click="editModalOpen = false">×</button>
         </header>
-
         <div class="modal-body">
           <p v-if="editError" class="inline-alert error-alert" role="alert">{{ editError }}</p>
-          <div class="form-row">
-            <span class="form-label">{{ t('labels.barcode') }}</span>
-            <span class="form-value font-mono">{{ editTarget?.barcode }}</span>
-          </div>
-
-          <!-- 物料信息选择 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="edit-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
-              <button
-                v-if="editMaterialCode"
-                type="button"
-                class="btn-text"
-                @click="onEditMaterialSelected('')"
-              >
-                {{ t('labels.clearMaterial') }}
-              </button>
-            </div>
-            <select
-              id="edit-material"
-              v-model="editMaterialCode"
-              class="form-select"
-              @change="onEditMaterialSelected(editMaterialCode)"
-            >
-              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
-              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
-                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
-              </option>
-            </select>
-          </div>
-
-          <!-- 选中物料详细卡片 -->
-          <div v-if="selectedEditMaterial" class="material-info-card">
-            <div class="material-info-grid">
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialCode') }}:</span>
-                <span class="info-value font-mono">{{ selectedEditMaterial.code }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialName') }}:</span>
-                <span class="info-value">{{ selectedEditMaterial.name }}</span>
-              </div>
-              <div v-if="selectedEditMaterial.spec" class="info-item">
-                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
-                <span class="info-value">{{ selectedEditMaterial.spec }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
-                <span class="info-value font-mono">{{ formatDimensions(selectedEditMaterial) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 长宽高尺寸微调 -->
-          <div class="form-group">
-            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
-            <div class="form-grid-3">
-              <div>
-                <input
-                  id="edit-length"
-                  v-model.number="editLengthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="长 (mm)"
-                  @input="onEditDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="edit-width"
-                  v-model.number="editWidthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="宽 (mm)"
-                  @input="onEditDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="edit-height"
-                  v-model.number="editHeightMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="高 (mm)"
-                  @input="onEditDimensionsChange"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- 码垛配方 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="edit-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span v-if="hasEditRecipeExactMatch" class="badge-auto-select">
-                ✓ {{ t('labels.autoSelectedTip') }}
-              </span>
-            </div>
-
-            <div v-if="editMaterialCode && !hasEditRecipeExactMatch" class="empty-candidate-alert">
-              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
-            </div>
-
-            <select
-              id="edit-recipe"
-              v-model="editRecipeVersionId"
-              class="form-select"
-              @change="onEditRecipeChange(editRecipeVersionId)"
-            >
-              <option value="">{{ t('labels.selectRecipePlaceholder') }}</option>
-              <option v-for="cand in editRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
-                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
-                {{ cand.desc ? ` [${cand.desc}]` : '' }}
-              </option>
-            </select>
-          </div>
-
-          <!-- 重量参数录入：标称毛重、标称净重、实测称重 -->
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label for="edit-gross" class="form-label">{{ t('labels.grossWeight') }}</label>
+          <div class="form-grid">
+            <label class="form-field">
+              <span>生产单号</span>
+              <input v-model="editForm.workOrderCode" type="text" class="form-input" />
+            </label>
+            <label class="form-field">
+              <span>成品物料编码</span>
               <input
-                id="edit-gross"
-                v-model.number="editGrossWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
+                v-model="editForm.finishedMaterialCode"
+                list="finished-material-options"
+                type="text"
+                class="form-input"
               />
-            </div>
-            <div class="form-group">
-              <label for="edit-net" class="form-label">{{ t('labels.netWeight') }}</label>
-              <input
-                id="edit-net"
-                v-model.number="editNetWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
-              />
-            </div>
-            <div class="form-group">
-              <label for="edit-measured" class="form-label">{{ t('labels.measuredWeight') }}</label>
-              <input
-                id="edit-measured"
-                v-model.number="editMeasuredWeightKg"
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-input font-mono"
-              />
-            </div>
+            </label>
+            <label class="form-field">
+              <span>标称毛重 (kg)</span>
+              <input v-model.number="editForm.grossWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field">
+              <span>标称净重 (kg)</span>
+              <input v-model.number="editForm.netWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field">
+              <span>实际重量 (kg)</span>
+              <input v-model.number="editForm.measuredWeightKg" type="number" step="0.001" class="form-input" />
+            </label>
+            <label class="form-field form-field--full">
+              <span>备注</span>
+              <input v-model="editForm.remark" type="text" class="form-input" />
+            </label>
           </div>
         </div>
-
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" :disabled="submitting" @click="closeEditModal">
-            {{ t('common.cancel') }}
-          </IndustrialButton>
-          <IndustrialButton
-            variant="primary"
-            size="compact"
-            :loading="submitting"
-            :disabled="!updateGate.allowed"
-            @click="submitUpdateLabel"
-          >
-            {{ t('common.confirm') }}
+          <IndustrialButton variant="default" size="compact" @click="editModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="primary" size="compact" :loading="submitting" @click="submitEdit">
+            保存修改
           </IndustrialButton>
         </footer>
       </div>
     </div>
 
-    <!-- 3. 作废/移出确认模态弹窗 -->
-    <div
-      v-if="removeModalOpen"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="remove-modal-title"
-    >
-      <div class="modal-card">
+    <!-- 快捷关联物料弹窗 -->
+    <div v-if="bindModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="bindModalOpen = false">
+      <div class="modal-card modal-card--sm">
         <header class="modal-header">
-          <h2 id="remove-modal-title" class="danger-title">{{ t('labels.removeLabelTitle') }}</h2>
-          <button class="modal-close" aria-label="关闭" @click="closeRemoveModal">×</button>
+          <div class="modal-title-wrap">
+            <h2>关联成品物料</h2>
+            <span class="modal-subtitle font-mono">{{ bindTarget?.barcode }}</span>
+          </div>
+          <button class="modal-close" aria-label="关闭" @click="bindModalOpen = false">×</button>
         </header>
+        <div class="modal-body">
+          <p v-if="bindError" class="inline-alert error-alert" role="alert">{{ bindError }}</p>
 
+          <div class="bind-context-card">
+            <div class="bind-context-item">
+              <span class="bind-context-label">条码号</span>
+              <span class="bind-context-value font-mono">{{ bindTarget?.barcode }}</span>
+            </div>
+            <div class="bind-context-item">
+              <span class="bind-context-label">来源 / 状态</span>
+              <span class="bind-context-value">{{ sourceText(bindTarget?.source) }} · {{ statusText(bindTarget?.status) }}</span>
+            </div>
+            <div class="bind-context-item">
+              <span class="bind-context-label">生产单号</span>
+              <span class="bind-context-value font-mono">{{ bindTarget?.workOrderCode || '未绑定生产单' }}</span>
+            </div>
+            <div class="bind-context-item">
+              <span class="bind-context-label">标称 / 实际重量</span>
+              <span class="bind-context-value font-mono">{{ weightDisplay(bindTarget?.grossWeightKg) }} / {{ weightDisplay(bindTarget?.weightKg) }}</span>
+            </div>
+          </div>
+
+          <label class="form-field">
+            <span>选择成品物料 *</span>
+            <select v-model="bindMaterialCode" class="form-select bind-select">
+              <option value="">-- 请从物料主数据选择成品物料 --</option>
+              <option v-for="m in finishedMaterials" :key="m.id" :value="m.code">
+                {{ m.code }} - {{ m.name }} {{ m.spec ? `(${m.spec})` : '' }}
+              </option>
+            </select>
+          </label>
+
+          <label class="form-field">
+            <span>或直接输入物料编码</span>
+            <input
+              v-model="bindMaterialCode"
+              list="finished-material-options"
+              type="text"
+              class="form-input"
+              placeholder="输入成品物料编码（如 MAT-FG-001）"
+              @keyup.enter="submitBind"
+            />
+          </label>
+
+          <div v-if="selectedBindMaterial" class="selected-material-card">
+            <div class="selected-material-head">
+              <span class="selected-badge">已匹配物料</span>
+              <strong class="selected-material-name">{{ selectedBindMaterial.name }}</strong>
+            </div>
+            <div class="selected-material-details">
+              <span v-if="selectedBindMaterial.spec">规格：{{ selectedBindMaterial.spec }}</span>
+              <span v-if="selectedBindMaterial.dimensionsMm">
+                尺寸：{{ selectedBindMaterial.dimensionsMm.length }}×{{ selectedBindMaterial.dimensionsMm.width }}×{{ selectedBindMaterial.dimensionsMm.height }} mm
+              </span>
+              <span v-if="selectedBindMaterial.tareWeightKg">皮重：{{ selectedBindMaterial.tareWeightKg }} kg</span>
+            </div>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <IndustrialButton variant="default" size="compact" @click="bindModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton
+            variant="primary"
+            size="compact"
+            :loading="submitting"
+            :disabled="!bindMaterialCode.trim() || submitting"
+            @click="submitBind"
+          >
+            确认关联
+          </IndustrialButton>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 删除确认弹窗（支持软删除与物理删除） -->
+    <div v-if="removeModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="removeModalOpen = false">
+      <div class="modal-card modal-card--sm">
+        <header class="modal-header">
+          <div class="modal-title-wrap">
+            <h2>删除条码标签</h2>
+            <span class="modal-subtitle font-mono">{{ removeTarget?.barcode }}</span>
+          </div>
+          <button class="modal-close" aria-label="关闭" @click="removeModalOpen = false">×</button>
+        </header>
         <div class="modal-body">
           <p v-if="removeError" class="inline-alert error-alert" role="alert">{{ removeError }}</p>
-          <p class="remove-confirm-text">
-            {{ t('labels.removeConfirmText', { barcode: removeTarget?.barcode }) }}
-          </p>
 
-          <div class="form-group">
-            <label for="remove-reason" class="form-label">{{ t('labels.removeReason') }}</label>
+          <div class="delete-mode-selector">
+            <span class="selector-label">选择删除方式：</span>
+            <div class="delete-radio-group">
+              <label
+                class="delete-radio-option"
+                :class="{ active: removeMode === 'soft' }"
+              >
+                <input v-model="removeMode" type="radio" value="soft" />
+                <div class="radio-content">
+                  <strong class="radio-title">软删除（置为已作废，默认推荐）</strong>
+                  <span class="radio-desc">将条码标记为「已作废」，保留数据库流转主数据与物料关联事实，遵循一物一码不可再次上机，用于追溯审计。</span>
+                </div>
+              </label>
+
+              <label
+                class="delete-radio-option danger-option"
+                :class="{ active: removeMode === 'physical' }"
+              >
+                <input v-model="removeMode" type="radio" value="physical" />
+                <div class="radio-content">
+                  <strong class="radio-title text-danger">物理删除（彻底抹除）</strong>
+                  <span class="radio-desc">从数据库彻底删除该条码标签记录，彻底释放一物一码占用（可用于误扫录入、测试数据清理或允许后续重新录入同一条码）。</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div v-if="removeMode === 'physical'" class="danger-banner" role="alert">
+            <strong>高危操作警告：</strong> 物理删除将从数据库完全抹除该条码记录，此操作不可逆！
+          </div>
+
+          <label class="form-field">
+            <span>{{ removeMode === 'physical' ? '删除原因' : '作废原因' }}</span>
             <input
-              id="remove-reason"
               v-model="removeReason"
               type="text"
               class="form-input"
-              :placeholder="t('labels.removeReasonPlaceholder')"
+              :placeholder="removeMode === 'physical' ? '如：测试数据清理 / 误录入纠正' : '如：标签破损 / 生产单取消'"
+              @keyup.enter="submitRemove"
             />
-          </div>
+          </label>
         </div>
-
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" :disabled="submitting" @click="closeRemoveModal">
-            {{ t('common.cancel') }}
-          </IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="removeModalOpen = false">取消</IndustrialButton>
           <IndustrialButton
-            variant="danger"
+            :variant="removeMode === 'physical' ? 'danger' : 'default'"
             size="compact"
             :loading="submitting"
-            :disabled="!removeGate.allowed"
-            @click="submitRemoveLabel"
+            @click="submitRemove"
           >
-            {{ t('labels.removeLabel') }}
+            {{ removeMode === 'physical' ? '确认彻底物理删除' : '确认软删除（作废）' }}
           </IndustrialButton>
         </footer>
       </div>
     </div>
 
-    <!-- 4. 快捷补录配方模态弹窗 -->
-    <div
-      v-if="bindModalOpen"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="bind-modal-title"
-    >
+    <!-- MES 生产单条码查询与同步弹窗 -->
+    <div v-if="mesModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="mesModalOpen = false">
       <div class="modal-card">
         <header class="modal-header">
-          <h2 id="bind-modal-title">{{ t('labels.bindMaterialTitle') }}</h2>
-          <button class="modal-close" aria-label="关闭" @click="closeBindModal">×</button>
+          <h2>从 MES 查询生产单条码标签</h2>
+          <button class="modal-close" aria-label="关闭" @click="mesModalOpen = false">×</button>
         </header>
-
         <div class="modal-body">
-          <p v-if="bindError" class="inline-alert error-alert" role="alert">{{ bindError }}</p>
-          <div class="form-row">
-            <span class="form-label">{{ t('labels.barcode') }}</span>
-            <span class="form-value font-mono">{{ bindTarget?.barcode }}</span>
+          <div class="mes-query-bar">
+            <input
+              v-model="mesWorkOrderCode"
+              type="text"
+              class="form-input"
+              placeholder="输入生产单号（如 WO-20261126-01）"
+              @keyup.enter="queryMesWorkOrder"
+            />
+            <IndustrialButton variant="primary" size="compact" :loading="mesLoading" @click="queryMesWorkOrder">
+              查询拉取
+            </IndustrialButton>
           </div>
+          <p v-if="mesError" class="inline-alert error-alert" role="alert">{{ mesError }}</p>
+          <p v-if="mesPreviewMessage" class="inline-alert info-alert">{{ mesPreviewMessage }}</p>
 
-          <div class="form-row">
-            <span class="form-label">{{ t('labels.grossWeight') }}</span>
-            <span class="form-value font-mono">
-              {{ weightDisplay(bindTarget?.grossWeightKg) }}
-            </span>
-          </div>
-
-          <!-- 物料信息选择 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="bind-material" class="form-label">{{ t('labels.selectMaterial') }}</label>
-              <button
-                v-if="bindMaterialCode"
-                type="button"
-                class="btn-text"
-                @click="onBindMaterialSelected('')"
-              >
-                {{ t('labels.clearMaterial') }}
-              </button>
-            </div>
-            <select
-              id="bind-material"
-              v-model="bindMaterialCode"
-              class="form-select"
-              @change="onBindMaterialSelected(bindMaterialCode)"
-            >
-              <option value="">{{ t('labels.selectMaterialPlaceholder') }}</option>
-              <option v-for="mat in activeMaterials" :key="mat.id" :value="mat.code">
-                [{{ mat.code }}] {{ mat.name }} ({{ formatDimensions(mat) }})
-              </option>
-            </select>
-          </div>
-
-          <!-- 选中物料详细卡片 -->
-          <div v-if="selectedBindMaterial" class="material-info-card">
-            <div class="material-info-grid">
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialCode') }}:</span>
-                <span class="info-value font-mono">{{ selectedBindMaterial.code }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.materialName') }}:</span>
-                <span class="info-value">{{ selectedBindMaterial.name }}</span>
-              </div>
-              <div v-if="selectedBindMaterial.spec" class="info-item">
-                <span class="info-label">{{ t('labels.materialSpec') }}:</span>
-                <span class="info-value">{{ selectedBindMaterial.spec }}</span>
-              </div>
-              <div class="info-item">
-                <span class="info-label">{{ t('labels.nominalDimensions') }}:</span>
-                <span class="info-value font-mono">{{ formatDimensions(selectedBindMaterial) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 长宽高尺寸微调 -->
-          <div class="form-group">
-            <label class="form-label">{{ t('labels.dimensionsMm') }}</label>
-            <div class="form-grid-3">
-              <div>
-                <input
-                  id="bind-length"
-                  v-model.number="bindLengthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="长 (mm)"
-                  @input="onBindDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="bind-width"
-                  v-model.number="bindWidthMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="宽 (mm)"
-                  @input="onBindDimensionsChange"
-                />
-              </div>
-              <div>
-                <input
-                  id="bind-height"
-                  v-model.number="bindHeightMm"
-                  type="number"
-                  step="1"
-                  min="1"
-                  class="form-input font-mono"
-                  placeholder="高 (mm)"
-                  @input="onBindDimensionsChange"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- 码垛配方 -->
-          <div class="form-group">
-            <div class="form-label-row">
-              <label for="bind-recipe" class="form-label">{{ t('labels.selectRecipe') }}</label>
-              <span v-if="hasBindRecipeExactMatch" class="badge-auto-select">
-                ✓ {{ t('labels.autoSelectedTip') }}
-              </span>
-            </div>
-
-            <div v-if="bindMaterialCode && !hasBindRecipeExactMatch" class="empty-candidate-alert">
-              <span>{{ t('labels.noMatchingRecipeForDimensions') }}</span>
-            </div>
-
-            <select id="bind-recipe" v-model="bindRecipeVersionId" class="form-select">
-              <option value="" disabled>{{ t('labels.selectRecipePlaceholder') }}</option>
-              <option v-for="cand in bindRecipeCandidates" :key="cand.recipe.id" :value="cand.recipe.id">
-                {{ cand.recipe.code }} - {{ cand.recipe.name }} (修订 {{ cand.recipe.revision }})
-                {{ cand.desc ? ` [${cand.desc}]` : '' }}
-              </option>
-            </select>
+          <div v-if="mesPreviewItems.length > 0" class="mes-preview-wrap">
+            <table class="labels-table">
+              <thead>
+                <tr>
+                  <th>条码号</th>
+                  <th>生产单号</th>
+                  <th>成品物料编码</th>
+                  <th>标称毛重</th>
+                  <th>标称净重</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in mesPreviewItems.slice(0, 50)" :key="item.barcode">
+                  <td class="font-mono">{{ item.barcode }}</td>
+                  <td class="font-mono">{{ item.workOrderCode || '—' }}</td>
+                  <td class="font-mono">{{ item.finishedMaterialCode || '—' }}</td>
+                  <td class="font-mono">{{ weightDisplay(item.grossWeightKg) }}</td>
+                  <td class="font-mono">{{ weightDisplay(item.netWeightKg) }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
-
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" :disabled="submitting" @click="closeBindModal">
-            {{ t('common.cancel') }}
-          </IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="mesModalOpen = false">取消</IndustrialButton>
           <IndustrialButton
             variant="primary"
             size="compact"
             :loading="submitting"
-            :disabled="!bindRecipeVersionId || !bindGate.allowed"
-            @click="submitBindMaterial"
+            :disabled="mesPreviewItems.length === 0 || submitting"
+            @click="submitMesSync"
           >
-            {{ t('common.confirm') }}
+            同步落库 ({{ mesPreviewItems.length }})
           </IndustrialButton>
         </footer>
       </div>
     </div>
+
+    <!-- 通用 Excel 批量导入弹窗 -->
+    <ExcelImportModal
+      :open="importModalOpen"
+      title="批量导入条码标签 (Excel / CSV)"
+      template-file-name="条码标签导入模板"
+      sheet-name="条码标签"
+      :columns="labelExcelColumns"
+      :submitting="submitting"
+      :error-message="importError"
+      :preview-evaluator="evaluateExcelPreview"
+      @close="importModalOpen = false"
+      @confirm="submitExcelImport"
+    />
+
+    <datalist id="finished-material-options">
+      <option v-for="m in finishedMaterials" :key="m.id" :value="m.code">
+        {{ m.code }} - {{ m.name }}
+      </option>
+    </datalist>
   </div>
 </template>
 
@@ -1744,121 +1275,98 @@ function message(cause: unknown, fallback: string): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 14px 16px;
-  background: var(--dps-desktop);
-  color: var(--dps-text);
-  font-family: var(--dps-font-body);
 }
 
 .page-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 
-.page-head h1 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 750;
-  font-family: var(--dps-font-display);
-  letter-spacing: 0.02em;
-  color: var(--dps-text);
+.page-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
 .page-actions {
   display: flex;
-  gap: 8px;
-}
-
-/* 待补录告警横幅 */
-.pending-warning-banner {
-  display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  background-color: color-mix(in srgb, var(--dps-warning) 12%, var(--dps-surface));
-  border: 1px solid color-mix(in srgb, var(--dps-warning) 45%, var(--dps-border));
-  border-left: 4px solid var(--dps-warning);
-  border-radius: var(--dps-radius);
-  color: var(--dps-warning);
+  flex-wrap: wrap;
 }
 
-.banner-icon {
+.action-group {
   display: flex;
   align-items: center;
-  color: var(--dps-warning);
-  flex-shrink: 0;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-/* 工业级统计 KPI 卡片 */
+.actions-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--dps-border-strong, #cfc4b0);
+}
+
+.pending-warning-banner {
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--status-warning-bg, #fff7e6);
+  border: 1px solid var(--status-warning-border, #ffd591);
+  color: var(--status-warning-fg, #ad6800);
+}
+
 .summary-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
 }
 
 .summary-card {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-card);
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 6px;
-  padding: 12px 16px;
-  background-color: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius);
-  box-shadow: 0 2px 6px rgb(45 37 27 / 4%);
 }
 
 .summary-card.card-warn {
-  border-color: color-mix(in srgb, var(--dps-warning) 50%, var(--dps-border));
-  background-color: color-mix(in srgb, var(--dps-warning) 8%, var(--dps-surface));
+  border-color: var(--status-warning-border, #ffd591);
 }
 
 .card-label {
-  font-size: 11px;
-  font-weight: 650;
-  color: var(--dps-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .card-value {
-  font: 700 24px/1 var(--dps-font-display);
-  color: var(--dps-text);
+  font-size: 22px;
+  font-weight: 700;
 }
 
 .mes-status {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--dps-text);
 }
 
 .status-indicator {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  flex-shrink: 0;
 }
 
 .indicator-online {
-  background-color: var(--dps-success);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-success) 60%, transparent);
+  background: #16a34a;
 }
 
 .indicator-offline {
-  background-color: var(--dps-danger);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--dps-danger) 60%, transparent);
-}
-
-/* 工控主卡片 */
-.card {
-  background-color: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius);
-  box-shadow: 0 2px 8px rgb(45 37 27 / 4%);
+  background: #9ca3af;
 }
 
 .table-card {
@@ -1866,449 +1374,404 @@ function message(cause: unknown, fallback: string): string {
   flex-direction: column;
 }
 
-.card__head {
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--dps-border);
-  background: var(--dps-surface-2);
-}
-
 .flex-between {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   flex-wrap: wrap;
-  gap: 10px;
 }
 
 .head-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .head-title {
-  font-size: 14px;
-  font-weight: 700;
-  font-family: var(--dps-font-display);
-  color: var(--dps-text);
+  font-weight: 600;
 }
 
 .badge-total {
-  padding: 2px 7px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family: var(--dps-font-mono);
-  border-radius: 10px;
-  background-color: var(--dps-surface-3);
-  color: var(--dps-muted);
-  border: 1px solid var(--dps-border);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .filter-toolbar {
   display: flex;
-  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
-.search-box {
-  width: 200px;
+.form-input,
+.form-select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--surface-input, var(--surface-card));
+  color: inherit;
+  font-size: 13px;
 }
 
 .search-input {
-  width: 100%;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: 12px;
-  color: var(--dps-text);
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius, 4px);
-  box-sizing: border-box;
-}
-
-.filter-select {
-  height: 36px;
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: 12px;
-  color: var(--dps-text);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius, 4px);
-  background-color: var(--dps-surface);
-  box-sizing: border-box;
-}
-
-.search-input:focus,
-.filter-select:focus {
-  outline: none;
-  border-color: var(--dps-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 20%, transparent);
+  min-width: 220px;
 }
 
 .table-container {
   overflow-x: auto;
 }
 
-/* 工业表格样式 */
 .labels-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
-  text-align: left;
+  font-size: 13px;
 }
 
-.labels-table th {
-  padding: 8px 10px;
-  height: 38px;
-  font-weight: 650;
-  color: var(--dps-muted);
-  background-color: var(--dps-surface-3);
-  border-bottom: 1px solid var(--dps-border);
-  white-space: nowrap;
-}
-
+.labels-table th,
 .labels-table td {
-  padding: 7px 10px;
-  height: 40px;
-  border-bottom: 1px solid var(--dps-border);
-  color: var(--dps-text);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
   white-space: nowrap;
-}
-
-.labels-table tbody tr:hover {
-  background: color-mix(in srgb, var(--dps-primary) 5%, transparent);
 }
 
 .row-pending {
-  background-color: color-mix(in srgb, var(--dps-warning) 10%, transparent);
+  background: rgb(255 193 7 / 5%);
 }
 
-.barcode-cell {
-  font-weight: 700;
-  color: var(--dps-text);
+.material-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.time-cell {
-  color: var(--dps-muted);
-  font-size: 11px;
+.material-name {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
-.weight-cell {
-  text-align: right;
-  padding-right: 14px;
-}
-
-.route-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 600;
-  background-color: var(--dps-surface-2);
-  color: var(--dps-muted);
-  border: 1px solid var(--dps-border);
-}
-
-.route-upper {
-  background-color: color-mix(in srgb, var(--dps-info) 14%, var(--dps-surface));
-  color: var(--dps-info);
-  border-color: color-mix(in srgb, var(--dps-info) 30%, var(--dps-border));
-}
-
-.route-lower {
-  background-color: color-mix(in srgb, var(--dps-primary) 14%, var(--dps-surface));
-  color: var(--dps-primary-strong);
-  border-color: color-mix(in srgb, var(--dps-primary) 30%, var(--dps-border));
-}
-
-.route-manual {
-  background-color: color-mix(in srgb, var(--dps-warning) 14%, var(--dps-surface));
-  color: var(--dps-warning);
-  border-color: color-mix(in srgb, var(--dps-warning) 30%, var(--dps-border));
+.remark-cell {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .actions-col {
   text-align: right;
+  width: 1%;
 }
 
 .row-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 6px;
 }
 
 .empty-state {
   text-align: center;
-  padding: 32px 16px;
-  color: var(--dps-muted);
-  font-size: 13px;
+  padding: 28px;
+  color: var(--text-muted);
 }
 
-.font-mono {
-  font-family: var(--dps-font-mono);
+.pager {
+  padding: 12px 16px;
 }
 
-.text-muted {
-  color: var(--dps-muted);
-}
-
-.inline-alert {
-  padding: 9px 12px;
-  border-radius: var(--dps-radius);
-  font-size: 12px;
-  margin: 0;
-}
-
-.error-alert {
-  color: var(--dps-danger);
-  background: color-mix(in srgb, var(--dps-danger) 8%, var(--dps-surface));
-  border: 1px solid color-mix(in srgb, var(--dps-danger) 30%, var(--dps-border));
-}
-
-/* 工业模态弹窗样式 */
+/* ==========================================================================
+   工业模态浮层系统 (Modal System - 严格符合 DESIGN.md)
+   ========================================================================== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgb(0 0 0 / 50%);
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  background: rgb(20 17 13 / 48%);
   backdrop-filter: blur(2px);
+  padding: 16px;
+  box-sizing: border-box;
 }
 
 .modal-card {
-  width: 100%;
-  max-width: 560px;
-  background-color: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius, 6px);
-  box-shadow: var(--dps-shadow);
-  overflow: hidden;
+  width: min(640px, 92vw);
+  background: var(--dps-surface, #fcfbf9);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  border-radius: var(--dps-radius, 8px);
+  box-shadow: var(--dps-shadow, 0 10px 25px -5px rgb(0 0 0 / 25%));
   display: flex;
   flex-direction: column;
+  max-height: min(85vh, calc(100vh - 48px));
+  overflow: hidden;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.modal-card--sm {
+  width: min(500px, 92vw);
 }
 
 .modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   padding: 12px 18px;
-  background: var(--dps-surface-2);
-  border-bottom: 1px solid var(--dps-border);
+  background: var(--dps-surface-2, #f3efe6);
+  border-bottom: 1px solid var(--dps-border, #dfd7c8);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .modal-header h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  font-family: var(--dps-font-display);
-  color: var(--dps-text);
+  color: var(--dps-text, #26221c);
 }
 
-.danger-title {
-  color: var(--dps-danger) !important;
+.modal-subtitle {
+  font-size: 13px;
+  color: var(--dps-primary, #b8860b);
+  font-weight: 600;
 }
 
 .modal-close {
-  background: none;
+  background: transparent;
   border: none;
   font-size: 20px;
   line-height: 1;
-  color: var(--dps-muted);
+  color: var(--text-muted, #7c7467);
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 3px;
+  padding: 4px 8px;
+  border-radius: 4px;
 }
 
 .modal-close:hover {
-  color: var(--dps-text);
-  background: var(--dps-surface-3);
+  background: var(--dps-surface-3, #e9e3d5);
+  color: var(--dps-text, #26221c);
 }
 
 .modal-body {
   padding: 16px 18px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-height: 75vh;
-  overflow-y: auto;
+  gap: 14px;
 }
 
 .modal-footer {
+  padding: 12px 18px;
+  background: var(--dps-surface-2, #f3efe6);
+  border-top: 1px solid var(--dps-border, #dfd7c8);
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 18px;
-  border-top: 1px solid var(--dps-border);
-  background-color: var(--dps-surface-2);
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.form-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--dps-text);
-}
-
-.form-label-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.badge-auto-select {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dps-success);
-  background-color: color-mix(in srgb, var(--dps-success) 12%, var(--dps-surface));
-  padding: 1px 5px;
-  border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--dps-success) 30%, var(--dps-border));
-}
-
-.empty-candidate-alert {
-  padding: 7px 10px;
-  background-color: color-mix(in srgb, var(--dps-warning) 10%, var(--dps-surface));
-  border: 1px solid color-mix(in srgb, var(--dps-warning) 30%, var(--dps-border));
-  border-radius: var(--dps-radius);
-  font-size: 11px;
-  color: var(--dps-warning);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--dps-primary);
-  font-size: 12px;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 0;
-}
-
-.btn-link:hover {
-  color: var(--dps-primary-strong);
-}
-
-.btn-text {
-  background: none;
-  border: none;
-  color: var(--dps-muted);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.btn-text:hover {
-  color: var(--dps-danger);
-}
-
-.material-info-card {
-  padding: 9px 12px;
-  background-color: var(--dps-surface-2);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius);
-}
-
-.material-info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px 10px;
-}
-
-.info-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  min-width: 0;
-}
-
-.info-label {
-  color: var(--dps-muted);
-  white-space: nowrap;
-}
-
-.info-value {
-  color: var(--dps-text);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.form-input,
-.form-select {
-  width: 100%;
-  min-height: 36px;
-  height: 36px;
-  padding: 0 10px;
-  font-size: 12px;
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius, 4px);
-  background-color: var(--dps-surface-2);
-  color: var(--dps-text);
-  box-sizing: border-box;
-}
-
-.form-input:focus,
-.form-select:focus {
-  outline: none;
-  border-color: var(--dps-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dps-primary) 20%, transparent);
-}
-
-.form-grid-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
-.form-grid-3 {
+/* 关联成品物料上下文卡片与选中详情 */
+.bind-context-card {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--dps-surface-2, #f3efe6);
+  border: 1px solid var(--dps-border, #dfd7c8);
+}
+
+.bind-context-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bind-context-label {
+  font-size: 11.5px;
+  color: var(--text-muted, #7c7467);
+}
+
+.bind-context-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dps-text, #26221c);
+}
+
+.bind-select {
+  width: 100%;
+}
+
+.selected-material-card {
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--dps-surface-3, #e9e3d5);
+  border: 1px solid var(--dps-border-strong, #cfc4b0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.selected-material-head {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.form-grid-2 > *,
-.form-grid-3 > * {
+.selected-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--dps-primary, #b8860b);
+  color: #fff;
+  font-weight: 600;
+}
+
+.selected-material-name {
+  font-size: 13px;
+  color: var(--dps-text, #26221c);
+}
+
+.selected-material-details {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-muted, #7c7467);
+  flex-wrap: wrap;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
   min-width: 0;
 }
 
-.form-row {
+.form-field--full {
+  grid-column: 1 / -1;
+}
+
+.mes-query-bar {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  padding: 5px 0;
-  border-bottom: 1px dashed var(--dps-border);
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
-.form-value {
-  font-weight: 600;
-  color: var(--dps-text);
+.mes-query-bar .form-input {
+  flex: 1;
 }
 
-.remove-confirm-text {
-  margin: 0;
+.mes-preview-wrap {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.confirm-desc {
+  margin: 0 0 12px;
   font-size: 13px;
-  color: var(--dps-text);
-  line-height: 1.5;
+  color: var(--text-muted);
 }
 
-.pager {
+.info-alert {
   padding: 8px 12px;
-  border-top: 1px solid var(--dps-border);
+  border-radius: 6px;
+  background: var(--status-info-bg, #e6f4ff);
+  color: var(--status-info-fg, #0958d9);
+}
+.delete-mode-selector {
+  margin-bottom: 12px;
+}
+
+.selector-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-color);
+  margin-bottom: 8px;
+}
+
+.delete-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.delete-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  background: var(--bg-surface, #fff);
+}
+
+.delete-radio-option:hover {
+  border-color: var(--color-primary, #1890ff);
+}
+
+.delete-radio-option.active {
+  border-color: var(--color-primary, #1890ff);
+  background: rgba(24, 144, 255, 0.04);
+}
+
+.delete-radio-option.danger-option.active {
+  border-color: #ff4d4f;
+  background: rgba(255, 77, 79, 0.04);
+}
+
+.delete-radio-option input[type="radio"] {
+  margin-top: 3px;
+}
+
+.radio-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radio-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.radio-desc {
+  font-size: 12px;
+  color: var(--text-muted, #8c8c8c);
+  line-height: 1.4;
+}
+
+.text-danger {
+  color: #ff4d4f !important;
+}
+
+.danger-banner {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #fff2f0;
+  border: 1px solid #ffccc7;
+  color: #cf1322;
+  font-size: 12px;
+  line-height: 1.5;
 }
 </style>

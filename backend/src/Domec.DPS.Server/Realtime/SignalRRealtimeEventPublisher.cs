@@ -32,7 +32,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             RecipeVersionNotification recipe => RecipeEnvelope(recipe),
             BatchNotification batch => BatchEnvelope(batch),
             PalletStationNotification pallet => PalletEnvelope(pallet),
-            BoxFlowNotification boxFlow => BoxFlowEnvelope(boxFlow),
+            BarcodeLabelNotification label => BarcodeLabelEnvelope(label),
             RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
             ControlLeaseNotification controlLease => ControlLeaseEnvelope(controlLease),
             SystemDictUpdatedNotification dict => DictEnvelope(dict),
@@ -100,19 +100,20 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.TotalPlacedCount,
             notification.OccurredAt));
 
-    private RealtimeEnvelope<BoxFlowChanged> BoxFlowEnvelope(BoxFlowNotification notification) => new(
+    private RealtimeEnvelope<BarcodeLabelChanged> BarcodeLabelEnvelope(BarcodeLabelNotification notification) => new(
         versionClock.ServerEpoch,
         notification.SnapshotVersion,
         notification.StreamSequence,
         notification.OccurredAt,
         notification.EventType,
-        new BoxFlowChanged(
+        new BarcodeLabelChanged(
             notification.Barcode,
             notification.Version,
-            Enum.Parse<BoxFlowStage>(notification.Stage.ToString()),
+            Enum.Parse<LabelStatus>(notification.Status.ToString()),
+            Enum.Parse<LinePassStage>(notification.LineStage.ToString()),
             notification.Verdict is null ? null : Enum.Parse<WeightVerdict>(notification.Verdict.Value.ToString()),
             notification.Route is null ? null : Enum.Parse<PalletRoute>(notification.Route.Value.ToString()),
-            notification.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(notification.BlockedReason.Value.ToString()),
+            notification.BlockedReason is null ? null : Enum.Parse<LabelBlockReason>(notification.BlockedReason.Value.ToString()),
             notification.OccurredAt));
 
     private RealtimeEnvelope<RecoveryCaseChanged> RecoveryCaseEnvelope(RecoveryCaseNotification notification) => new(

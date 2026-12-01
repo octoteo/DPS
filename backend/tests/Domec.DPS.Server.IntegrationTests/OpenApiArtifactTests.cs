@@ -32,8 +32,9 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches/{batchId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations/{palletStationId}", out _));
-        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows", out _));
-        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/box-flows/{barcode}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/labels", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/labels/{barcode}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/labels/mes-preview", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/users", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/dict-types", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/system/dicts/{typeCode}/snapshot", out _));

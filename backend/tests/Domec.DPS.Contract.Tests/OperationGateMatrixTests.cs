@@ -98,7 +98,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(57, active.Count);
+        Assert.Equal(59, active.Count);
         Assert.Contains(CommandTypes.DeviceLedgerDraftDiscard, active.Keys);
         Assert.Contains(CommandTypes.ObservationResynchronize, active.Keys);
         Assert.Contains(CommandTypes.ObservationRebuild, active.Keys);

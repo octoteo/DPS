@@ -53,7 +53,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             {
                 RecoveryTargetKind.PickTask => await ResolvePickTaskAsync(recoveryCase, verdict, command, cancellationToken).ConfigureAwait(false),
                 RecoveryTargetKind.PlaceTask => await ResolvePlaceTaskAsync(recoveryCase, verdict, intent, command, cancellationToken).ConfigureAwait(false),
-                RecoveryTargetKind.BoxFlow => await ResolveBoxFlowAsync(recoveryCase, verdict, command, cancellationToken).ConfigureAwait(false),
+                RecoveryTargetKind.BarcodeLabel => await ResolveBarcodeLabelAsync(recoveryCase, verdict, command, cancellationToken).ConfigureAwait(false),
                 _ => throw new DomainRuleException("InvalidProductionPayload", "Unknown recovery target kind."),
             };
 
@@ -84,8 +84,8 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         }
         var task = await inspectionRepository.FindPickTaskAsync(Guid.Parse(recoveryCase.TargetId), cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("RecoveryTargetNotFound", $"PickTask '{recoveryCase.TargetId}' was not found.");
-        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
-            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BoxFlow '{task.Barcode}' was not found.");
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BarcodeLabel '{task.Barcode}' was not found.");
         var expectedTaskVersion = task.Version;
         var expectedFlowVersion = flow.Version;
 
@@ -97,7 +97,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
                 throw new DomainRuleException("RecoveryVerdictMismatch", $"PickTask '{task.Id}' is {task.Status}; ConfirmedStillAtPickStation requires an unproven task.");
             }
             task.MarkFailed("Recovery: confirmed still at pick station; task cancelled.", UtcNow());
-            if (flow.Stage == BoxFlowStage.Picking)
+            if (flow.LineStage == LinePassStage.Picking)
             {
                 flow.ReturnToRouted(UtcNow());
             }
@@ -113,22 +113,22 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             task.MarkDone(UtcNow());
             await inspectionRepository.UpdatePickTaskAsync(task, expectedTaskVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         }
-        var currentFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
-        if (currentFlow.Stage == BoxFlowStage.HeldByRobot || currentFlow.Stage == BoxFlowStage.Placing)
+        var currentFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+        if (currentFlow.LineStage == LinePassStage.HeldByRobot || currentFlow.LineStage == LinePassStage.Placing)
         {
             // 流程已在持箱链上：只重规划。
             return await ReplanPlaceTaskAsync(currentFlow, task.Area, command, cancellationToken).ConfigureAwait(false);
         }
-        if (currentFlow.Stage != BoxFlowStage.Routed && currentFlow.Stage != BoxFlowStage.Picking)
+        if (currentFlow.LineStage != LinePassStage.Routed && currentFlow.LineStage != LinePassStage.Picking)
         {
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                $"BoxFlow '{currentFlow.Id}' is in stage {currentFlow.Stage}; ConfirmedHeldByRobot requires a pre-hold stage.");
+                $"BarcodeLabel '{currentFlow.Id}' is in stage {currentFlow.LineStage}; ConfirmedHeldByRobot requires a pre-hold stage.");
         }
         var heldExpectedVersion = currentFlow.Version;
         currentFlow.MarkHeldByRobot(UtcNow());
-        await inspectionRepository.UpdateBoxFlowSimpleAsync(currentFlow, heldExpectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
-        var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+        await inspectionRepository.UpdateBarcodeLabelSimpleAsync(currentFlow, heldExpectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
         return await ReplanPlaceTaskAsync(heldFlow, task.Area, command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -147,8 +147,8 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         }
         var task = await inspectionRepository.FindPlaceTaskAsync(Guid.Parse(recoveryCase.TargetId), cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("RecoveryTargetNotFound", $"PlaceTask '{recoveryCase.TargetId}' was not found.");
-        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
-            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BoxFlow '{task.Barcode}' was not found.");
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BarcodeLabel '{task.Barcode}' was not found.");
         if (intent.PalletStationId is null || intent.GlobalSequence is null)
         {
             throw new DomainRuleException(
@@ -175,7 +175,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         return CommandExecutionResult.Completed();
     }
 
-    private async ValueTask<CommandExecutionResult> ResolveBoxFlowAsync(
+    private async ValueTask<CommandExecutionResult> ResolveBarcodeLabelAsync(
         RecoveryCase recoveryCase,
         RecoveryVerdict verdict,
         ProductionCommand command,
@@ -185,45 +185,45 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         {
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                "A stalled BoxFlow can only be resolved with ConfirmedHeldByRobot or ConfirmedStillAtPickStation.");
+                "A stalled BarcodeLabel can only be resolved with ConfirmedHeldByRobot or ConfirmedStillAtPickStation.");
         }
-        var flow = await inspectionRepository.FindBoxFlowAsync(recoveryCase.TargetId, cancellationToken).ConfigureAwait(false)
-            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BoxFlow '{recoveryCase.TargetId}' was not found.");
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(recoveryCase.TargetId, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("RecoveryTargetNotFound", $"BarcodeLabel '{recoveryCase.TargetId}' was not found.");
 
-        if (flow.Stage == BoxFlowStage.Picking)
+        if (flow.LineStage == LinePassStage.Picking)
         {
             if (verdict == RecoveryVerdict.ConfirmedStillAtPickStation)
             {
                 var expectedFlowVersion = flow.Version;
                 flow.ReturnToRouted(UtcNow());
-                await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+                await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
             }
             if (verdict == RecoveryVerdict.ConfirmedHeldByRobot)
             {
                 var expectedFlowVersion = flow.Version;
                 flow.MarkHeldByRobot(UtcNow());
-                await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+                await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
                 var targetArea = flow.Route ?? PalletRoute.Upper;
                 return await ReplanPlaceTaskAsync(flow, targetArea, command, cancellationToken).ConfigureAwait(false);
             }
 
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                $"BoxFlow '{flow.Id}' is in stage Picking and cannot be resolved with verdict '{verdict}'.");
+                $"BarcodeLabel '{flow.Id}' is in stage Picking and cannot be resolved with verdict '{verdict}'.");
         }
 
         if (verdict == RecoveryVerdict.ConfirmedStillAtPickStation)
         {
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                "A stalled BoxFlow cannot return to the pick station; use a new recovery of the underlying task.");
+                "A stalled BarcodeLabel cannot return to the pick station; use a new recovery of the underlying task.");
         }
-        if (flow.Stage != BoxFlowStage.HeldByRobot && flow.Stage != BoxFlowStage.Placing && flow.Stage != BoxFlowStage.Blocked)
+        if (flow.LineStage != LinePassStage.HeldByRobot && flow.LineStage != LinePassStage.Placing && flow.LineStage != LinePassStage.Blocked)
         {
             throw new DomainRuleException(
                 "RecoveryVerdictMismatch",
-                $"BoxFlow '{flow.Id}' is in stage {flow.Stage}; no recovery to HeldByRobot is required.");
+                $"BarcodeLabel '{flow.Id}' is in stage {flow.LineStage}; no recovery to HeldByRobot is required.");
         }
         var area = flow.Route ?? PalletRoute.Upper;
         return await ReplanPlaceTaskAsync(flow, area, command, cancellationToken).ConfigureAwait(false);
@@ -231,7 +231,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
 
     /// <summary>重规划并创建新 PlaceTask（复用 R7 的固定区域层映射与最新占用）。</summary>
     private async ValueTask<CommandExecutionResult> ReplanPlaceTaskAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         PalletRoute area,
         ProductionCommand command,
         CancellationToken cancellationToken)
@@ -260,9 +260,9 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             var placeTask = PlaceTask.Create(
                 Guid.NewGuid(), flow.Id, area, area == PalletRoute.Upper ? "Robot1" : "Robot2",
                 station.Id, position, UtcNow());
-            var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+            var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
             var heldVersion = heldFlow.Version;
-            if (heldFlow.Stage == BoxFlowStage.HeldByRobot)
+            if (heldFlow.LineStage == LinePassStage.HeldByRobot)
             {
                 heldFlow.BeginPlacing(UtcNow());
             }

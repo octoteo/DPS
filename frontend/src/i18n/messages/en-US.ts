@@ -7,7 +7,7 @@ export const enUS = {
     materials: 'Materials',
     recipes: 'Palletizing Recipes',
     pallets: 'Production Pallets',
-    labels: 'Label Management',
+    labels: 'Barcode Labels',
     batches: 'Batches',
     devices: 'Devices & Communication',
     alarms: 'Alarm Center',
@@ -404,7 +404,7 @@ export const enUS = {
       '{type} accepted (ID: {id}), but reconciliation query timed out or failed. Outcome is Unknown. Do not resubmit; verify audit log or reconcile manually.',
   },
   labels: {
-    title: 'Label Management',
+    title: 'Barcode Labels',
     pendingWarning:
       'There are {count} box(es) pending material binding. Please bind recipes to avoid palletizing stalls.',
     mesConnected: 'MES Service Connected',

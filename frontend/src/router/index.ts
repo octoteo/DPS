@@ -69,7 +69,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/labels',
     component: () => import('@/modules/labels/LabelsView.vue'),
-    meta: accessMeta('/labels', '标签管理'),
+    meta: accessMeta('/labels', '条码标签'),
   },
   {
     path: '/control-authority',

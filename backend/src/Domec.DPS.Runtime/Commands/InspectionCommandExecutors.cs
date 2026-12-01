@@ -242,51 +242,77 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     cancellationToken).ConfigureAwait(false);
             }
 
-            var existing = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
+            var existing = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                return await RejectQrAsync(
-                    command,
-                    InspectionEventKinds.QrIdentityDuplicate,
-                    intent.Seq,
-                    "IdentityDuplicate",
-                    $"Barcode '{barcode}' already owns a BoxFlow in the active production window.",
+                if (existing.Status != LabelStatus.Created)
+                {
+                    return await RejectQrAsync(
+                        command,
+                        InspectionEventKinds.QrIdentityDuplicate,
+                        intent.Seq,
+                        "IdentityDuplicate",
+                        $"Barcode '{barcode}' already owns a BarcodeLabel in status '{existing.Status}'.",
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                // 预建档标签（MES 同步 / Excel 导入 / 人工录入）首次扫码上机：激活状态并继承关联物料与配方
+                var expectedVersion = existing.Version;
+                RecipeProductionSnapshot? resolvedRecipe = existing.Recipe;
+                if (resolvedRecipe is null && !string.IsNullOrWhiteSpace(existing.FinishedMaterialCode) &&
+                    materialRepository is not null && recipeRepository is not null)
+                {
+                    (_, resolvedRecipe) = await LabelMaterialResolver.ResolveAsync(
+                        existing.FinishedMaterialCode,
+                        null,
+                        materialRepository,
+                        recipeRepository,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                resolvedRecipe ??= activeBatch?.Recipe;
+
+                existing.ActivateFromScan(activeBatch?.Id, resolvedRecipe, payload.RawText, UtcNow());
+                var activatedResultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
+                    existing,
+                    expectedVersion,
+                    NextCursor(),
                     cancellationToken).ConfigureAwait(false);
+
+                if (string.Equals(existing.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) &&
+                    mesIntegrationClient is not null && mesEnrichmentQueue is not null)
+                {
+                    mesEnrichmentQueue.TryEnqueue(new MesEnrichmentItem(
+                        barcode,
+                        existing.GrossWeightKg,
+                        existing.NetWeightKg,
+                        intent.Seq));
+                }
+
+                return CommandExecutionResult.RequiresDispatch(
+                    WriteQrResultPlan(command, activatedResultSeq, existing.Id, null, isSuccess: true));
             }
 
-            var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
-
-            // 架构不变量：Single Writer 内绝不发起同步 HTTP 调用。
-            // 若未启用 MES，直接回退尝试当前活动批次配方；
-            // 若配置并启用了 MES，初始保持 recipe = null, bindingStatus = "Pending"，由后台 MesEnrichmentWorker 异步富化。
-            RecipeProductionSnapshot? recipeSnapshot = null;
-            string bindingStatus = "Pending";
-
-            if (activeBatch?.Recipe is not null)
-            {
-                recipeSnapshot = activeBatch.Recipe;
-                bindingStatus = "Bound";
-            }
-
+            RecipeProductionSnapshot? recipeSnapshot = activeBatch?.Recipe;
             var grossWeightKg = payload.GrossWeightKg ?? intent.GrossWeightKg;
             var netWeightKg = payload.NetWeightKg ?? intent.NetWeightKg;
 
-            var flow = BoxFlow.Create(
+            var label = BarcodeLabel.CreateFromScan(
                 barcode,
                 activeBatch?.Id,
                 recipeSnapshot,
-                intent.Seq,
                 UtcNow(),
-                grossWeightKg,
-                netWeightKg,
-                bindingStatus,
+                grossWeightKg: grossWeightKg,
+                netWeightKg: netWeightKg,
                 rawText: payload.RawText,
-                lotNumber: payload.LotNumber,
-                lineCode: payload.LineCode,
                 producedAt: payload.ProducedAt,
                 metadata: payload.Metadata);
 
-            var resultSeq = await inspectionRepository.CommitBoxFlowIdentityAsync(flow, NextCursor(), cancellationToken).ConfigureAwait(false);
+            var resultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
+                label,
+                expectedExistingVersion: null,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
 
             // 异步投递富化请求至后台队列，完全不阻塞临界区
             if (mesIntegrationClient is not null && mesEnrichmentQueue is not null)
@@ -299,7 +325,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             }
 
             return CommandExecutionResult.RequiresDispatch(
-                WriteQrResultPlan(command, resultSeq, flow.Id, null, isSuccess: true));
+                WriteQrResultPlan(command, resultSeq, label.Id, null, isSuccess: true));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -326,7 +352,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        var flow = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
         if (flow is null || !flow.IsUnfinished)
         {
             return CommandExecutionResult.Completed();
@@ -344,12 +370,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
         var expectedVersion = flow.Version;
         var now = UtcNow();
-        flow.Enrich(snapshot, intent.GrossWeightKg, intent.NetWeightKg, now);
+        flow.Enrich(null, intent.MaterialCode, null, snapshot, intent.GrossWeightKg, intent.NetWeightKg, now);
 
         var (snapshotVersion, streamSequence) = versionClock.Advance();
         var cursor = new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence);
 
-        await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
+        await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
     }
 
@@ -397,25 +423,25 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
-            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Identified, cancellationToken).ConfigureAwait(false);
-        if (flow is null || (flow.Stage != BoxFlowStage.Identified && !(flow.Stage == BoxFlowStage.Weighing && flow.ScaleReqSeq == intent.Seq)))
+            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Identified, cancellationToken).ConfigureAwait(false);
+        if (flow is null || (flow.LineStage != LinePassStage.Identified && !(flow.LineStage == LinePassStage.Weighing && false)))
         {
             return await RejectScaleRequestAsync(
                 command,
                 intent.Seq,
                 barcode,
                 flow is null
-                    ? "IdentityMismatch: PLC barcode has no BoxFlow in the active production window."
-                    : $"IdentityMismatch: BoxFlow '{flow.Id}' is in stage {flow.Stage} and cannot begin weighing.",
+                    ? "IdentityMismatch: PLC barcode has no BarcodeLabel in the active production window."
+                    : $"IdentityMismatch: BarcodeLabel '{flow.Id}' is in stage {flow.LineStage} and cannot begin weighing.",
                 cancellationToken).ConfigureAwait(false);
         }
-        if (flow.Stage == BoxFlowStage.Weighing)
+        if (flow.LineStage == LinePassStage.Weighing)
         {
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = flow.Version;
-        if (!flow.BeginWeighing(intent.Seq, UtcNow()))
+        if (!flow.BeginWeighing(UtcNow()))
         {
             return CommandExecutionResult.Completed();
         }
@@ -441,16 +467,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     {
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
-            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Weighing, cancellationToken).ConfigureAwait(false);
-        if (flow is null || flow.Stage != BoxFlowStage.Weighing || flow.ScaleReqSeq != intent.Seq)
+            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighing, cancellationToken).ConfigureAwait(false);
+        if (flow is null || flow.LineStage != LinePassStage.Weighing || false)
         {
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
                 BuildEvent(InspectionEventKinds.OrphanScaleResult, intent.Seq, barcode,
                     "OrphanScaleResult",
-                    $"Scale result does not match a Weighing BoxFlow (seq {intent.Seq})."),
+                    $"Scale result does not match a Weighing BarcodeLabel (seq {intent.Seq})."),
                 intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
@@ -556,11 +582,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        BoxFlow? flow = null;
+        BarcodeLabel? flow = null;
         if (!string.IsNullOrWhiteSpace(intent.Barcode))
         {
             var barcode = intent.Barcode.Trim();
-            var candidate = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            var candidate = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (candidate is null)
             {
                 await inspectionRepository.TryCommitCompletionEvidenceAsync(
@@ -574,14 +600,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
             }
-            if (candidate.Stage != BoxFlowStage.Judged)
+            if (candidate.LineStage != LinePassStage.Judged)
             {
                 await inspectionRepository.TryCommitCompletionEvidenceAsync(
                     null,
                     null,
                     BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, barcode,
                         "OrphanCompletionEvidence",
-                        $"PLC done evidence seq {intent.Seq} expects BoxFlow '{barcode}' in Judged stage, but found {candidate.Stage}."),
+                        $"PLC done evidence seq {intent.Seq} expects BarcodeLabel '{barcode}' in Judged stage, but found {candidate.LineStage}."),
                     intent.Seq,
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
@@ -591,7 +617,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         else
         {
-            flow = await inspectionRepository.FindMatchingBoxFlowForCompletionAsync(null, physicalVerdict, cancellationToken).ConfigureAwait(false);
+            flow = await inspectionRepository.FindMatchingBarcodeLabelForCompletionAsync(null, physicalVerdict, cancellationToken).ConfigureAwait(false);
         }
 
         if (flow is null)
@@ -601,7 +627,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 null,
                 BuildEvent(InspectionEventKinds.OrphanCompletionEvidence, intent.Seq, null,
                     "OrphanCompletionEvidence",
-                    $"PLC done evidence seq {intent.Seq} has no Judged BoxFlow."),
+                    $"PLC done evidence seq {intent.Seq} has no Judged BarcodeLabel."),
                 intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
@@ -619,7 +645,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         return CommandExecutionResult.Completed();
     }
 
-    // S2 到位请求（RTE-001/002）：Seq 幂等；只接受 Weighed 阶段且 PLC Barcode 命中活动 BoxFlow。
+    // S2 到位请求（RTE-001/002）：Seq 幂等；只接受 Weighed 阶段且 PLC Barcode 命中活动 BarcodeLabel。
     private async ValueTask<CommandExecutionResult> HandleRoutingRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
@@ -631,25 +657,25 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
-            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Weighed, cancellationToken).ConfigureAwait(false);
-        if (flow is null || (flow.Stage != BoxFlowStage.Weighed && !(flow.Stage == BoxFlowStage.Routing && flow.RoutingReqSeq == intent.Seq)))
+            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighed, cancellationToken).ConfigureAwait(false);
+        if (flow is null || (flow.LineStage != LinePassStage.Weighed && !(flow.LineStage == LinePassStage.Routing && false)))
         {
             return await RejectRoutingRequestAsync(
                 command,
                 intent.Seq,
                 barcode,
                 flow is null
-                    ? "RouteIdentityMismatch: PLC barcode has no active BoxFlow."
-                    : $"RouteIdentityMismatch: BoxFlow '{flow.Id}' is in stage {flow.Stage} and cannot begin routing.",
+                    ? "RouteIdentityMismatch: PLC barcode has no active BarcodeLabel."
+                    : $"RouteIdentityMismatch: BarcodeLabel '{flow.Id}' is in stage {flow.LineStage} and cannot begin routing.",
                 cancellationToken).ConfigureAwait(false);
         }
-        if (flow.Stage == BoxFlowStage.Routing)
+        if (flow.LineStage == LinePassStage.Routing)
         {
             return CommandExecutionResult.Completed();
         }
         var expectedVersion = flow.Version;
-        if (!flow.BeginRouting(intent.Seq, UtcNow()))
+        if (!flow.BeginRouting(UtcNow()))
         {
             return CommandExecutionResult.Completed();
         }
@@ -675,16 +701,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     {
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
-            ? await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBoxFlowInStageAsync(BoxFlowStage.Routing, cancellationToken).ConfigureAwait(false);
-        if (flow is null || flow.Stage != BoxFlowStage.Routing || flow.RoutingReqSeq != intent.Seq)
+            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Routing, cancellationToken).ConfigureAwait(false);
+        if (flow is null || flow.LineStage != LinePassStage.Routing)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
                 null,
                 null,
                 BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
                     "OrphanRoutingResult",
-                    $"CAM-02 result does not match a Routing BoxFlow (seq {intent.Seq})."),
+                    $"CAM-02 result does not match a Routing BarcodeLabel (seq {intent.Seq})."),
                 intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
@@ -711,7 +737,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 flow,
                 InspectionEventKinds.RouteIdentityMismatch,
                 "RouteIdentityMismatch",
-                $"RouteIdentityMismatch: CAM-02 Barcode '{code}' does not match BoxFlow '{flow.Id}'.",
+                $"RouteIdentityMismatch: CAM-02 Barcode '{code}' does not match BarcodeLabel '{flow.Id}'.",
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -724,7 +750,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var notRoutable = (RoutingDecisionOutcome.NotRoutable)decision;
             var expectedBlockedVersion = flow.Version;
             flow.Block(
-                notRoutable.Code == "RouteDomainUnavailable" ? BoxFlowBlockReason.RouteDomainUnavailable : BoxFlowBlockReason.RoutePolicyUnconfigured,
+                notRoutable.Code == "RouteDomainUnavailable" ? LabelBlockReason.RouteDomainUnavailable : LabelBlockReason.RoutePolicyUnconfigured,
                 notRoutable.Reason,
                 UtcNow());
             await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
@@ -762,11 +788,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        BoxFlow? flow = null;
+        BarcodeLabel? flow = null;
         if (!string.IsNullOrWhiteSpace(intent.Barcode))
         {
             var barcode = intent.Barcode.Trim();
-            var candidate = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
+            var candidate = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (candidate is null)
             {
                 await inspectionRepository.TryCommitRoutingCompletionAsync(
@@ -780,14 +806,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     cancellationToken).ConfigureAwait(false);
                 return CommandExecutionResult.Completed();
             }
-            if (candidate.Stage != BoxFlowStage.RouteCommitted)
+            if (candidate.LineStage != LinePassStage.RouteCommitted)
             {
                 await inspectionRepository.TryCommitRoutingCompletionAsync(
                     null,
                     null,
                     BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
                         "OrphanRoutingEvidence",
-                        $"PLC routing done evidence seq {intent.Seq} expects BoxFlow '{barcode}' in RouteCommitted stage, but found {candidate.Stage}."),
+                        $"PLC routing done evidence seq {intent.Seq} expects BarcodeLabel '{barcode}' in RouteCommitted stage, but found {candidate.LineStage}."),
                     intent.Seq,
                     NextCursor(),
                     cancellationToken).ConfigureAwait(false);
@@ -797,7 +823,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         else
         {
-            flow = await inspectionRepository.FindMatchingBoxFlowForRoutingCompletionAsync(null, physicalRoute, cancellationToken).ConfigureAwait(false);
+            flow = await inspectionRepository.FindMatchingBarcodeLabelForRoutingCompletionAsync(null, physicalRoute, cancellationToken).ConfigureAwait(false);
         }
 
         if (flow is null)
@@ -807,7 +833,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 null,
                 BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, null,
                     "OrphanRoutingEvidence",
-                    $"PLC routing done evidence seq {intent.Seq} has no RouteCommitted BoxFlow."),
+                    $"PLC routing done evidence seq {intent.Seq} has no RouteCommitted BarcodeLabel."),
                 intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
@@ -839,18 +865,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var area = TryParseRoute(intent.Area, out var parsedArea) ? parsedArea : (PalletRoute?)null;
         var flow = string.IsNullOrEmpty(barcode)
             ? null
-            : await inspectionRepository.FindBoxFlowAsync(barcode!, cancellationToken).ConfigureAwait(false);
-        if (flow is null || flow.Stage != BoxFlowStage.Routed || area is null || flow.Route != area)
+            : await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false);
+        if (flow is null || flow.LineStage != LinePassStage.Routed || area is null || flow.Route != area)
         {
             return await RejectPickRequestAsync(
                 command,
                 intent.Seq,
                 barcode,
                 flow is null
-                    ? "PickIdentityMismatch: pick station barcode has no Routed BoxFlow."
+                    ? "PickIdentityMismatch: pick station barcode has no Routed BarcodeLabel."
                     : area is null || flow!.Route != area
                         ? $"RouteDomainViolation: pick area {intent.Area} does not match the committed route {flow!.Route}."
-                        : $"PickIdentityMismatch: BoxFlow '{flow.Id}' is in stage {flow.Stage}.",
+                        : $"PickIdentityMismatch: BarcodeLabel '{flow.Id}' is in stage {flow.LineStage}.",
                 cancellationToken).ConfigureAwait(false);
         }
         var robotId = area == PalletRoute.Upper ? "Robot1" : "Robot2";
@@ -952,14 +978,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
-            ?? throw new DomainRuleException("BoxFlowNotFound", $"PickTask '{task.Id}' references missing BoxFlow '{task.Barcode}'.");
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("BoxFlowNotFound", $"PickTask '{task.Id}' references missing BarcodeLabel '{task.Barcode}'.");
         var expectedTaskVersion = task.Version;
         var expectedFlowVersion = flow.Version;
         if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
         {
             task.MarkFailed($"PLC reported pick failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
-            flow.Block(BoxFlowBlockReason.PickFailed, task.FailureDetail, UtcNow());
+            flow.Block(LabelBlockReason.PickFailed, task.FailureDetail, UtcNow());
             await inspectionRepository.TryCommitPickFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
                 task.FailureDetail ?? "pick failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
@@ -969,7 +995,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         task.MarkDone(UtcNow());
         flow.MarkHeldByRobot(UtcNow());
         await inspectionRepository.UpdatePickTaskAsync(task, expectedTaskVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
-        await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+        await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
 
         // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
         var target = await SelectPlacementAsync(area!.Value, flow, cancellationToken).ConfigureAwait(false);
@@ -979,7 +1005,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 null, null,
                 BuildEvent(InspectionEventKinds.PlaceTargetUnavailable, intent.Seq, flow.Id,
                     "PlaceTargetUnavailable",
-                    $"No available placement for {area} after pick; BoxFlow stays HeldByRobot for recovery replanning."),
+                    $"No available placement for {area} after pick; BarcodeLabel stays HeldByRobot for recovery replanning."),
                 intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
@@ -1007,7 +1033,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             target.Value.Station.Id,
             totalLayers,
             totalBoxes);
-        var heldFlow = (await inspectionRepository.FindBoxFlowAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
+        var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
         var placeExpectedFlowVersion = heldFlow.Version;
         heldFlow.BeginPlacing(UtcNow());
         var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
@@ -1077,14 +1103,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
-        var flow = await inspectionRepository.FindBoxFlowAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
-            ?? throw new DomainRuleException("BoxFlowNotFound", $"PlaceTask '{task.Id}' references missing BoxFlow '{task.Barcode}'.");
+        var flow = await inspectionRepository.FindBarcodeLabelAsync(task.Barcode, cancellationToken).ConfigureAwait(false)
+            ?? throw new DomainRuleException("BoxFlowNotFound", $"PlaceTask '{task.Id}' references missing BarcodeLabel '{task.Barcode}'.");
         var expectedTaskVersion = task.Version;
         var expectedFlowVersion = flow.Version;
         if (!string.Equals(intent.Decision, "Ok", StringComparison.OrdinalIgnoreCase))
         {
             task.MarkFailed($"PLC reported place failure (seq {intent.Seq}: {intent.Decision}).", UtcNow());
-            flow.Block(BoxFlowBlockReason.PlaceFailed, task.FailureDetail, UtcNow());
+            flow.Block(LabelBlockReason.PlaceFailed, task.FailureDetail, UtcNow());
             await inspectionRepository.TryCommitPlaceFailureAsync(
                 task, expectedTaskVersion, flow, expectedFlowVersion,
                 task.FailureDetail ?? "place failed", intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
@@ -1098,7 +1124,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         // Place Done 成功证据：任务进入 Done 终态（PLZ-004），否则机器人永久占用（PLZ-003/004）。
         task.MarkDone(UtcNow());
         station.RecordPlacement(task.GlobalSequence, UtcNow(), expectedStationVersion);
-        // PLZ-007：码放事实与流程终点同事务落库，BoxFlow 进入 Placed 终态。
+        // PLZ-007：码放事实与流程终点同事务落库，BarcodeLabel 进入 Placed 终态。
         flow.MarkPlaced(UtcNow());
         var placed = await inspectionRepository.TryCommitPlaceDoneAsync(
             task, expectedTaskVersion,
@@ -1119,7 +1145,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 及换托离线工位天然被排除。
     /// </summary>
     private async ValueTask<(PalletStation Station, PalletPositionSnapshot Position)?> SelectPlacementAsync(
-        PalletRoute area, BoxFlow? flow, CancellationToken cancellationToken)
+        PalletRoute area, BarcodeLabel? flow, CancellationToken cancellationToken)
     {
         var layerNumber = area == PalletRoute.Upper ? 2 : 1;
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
@@ -1256,14 +1282,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectRoutingAsync(
         ProductionCommand command,
-        BoxFlow flow,
+        BarcodeLabel flow,
         string eventKind,
         string code,
         string detail,
         CancellationToken cancellationToken)
     {
         var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
-            BuildEvent(eventKind, flow.RoutingReqSeq ?? 0, flow.Id, code, detail),
+            BuildEvent(eventKind, 0, flow.Id, code, detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)
@@ -1280,7 +1306,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     /// 若纸箱处于 Pending（未绑定物料）或无配方，或者 20 个托盘工位均无匹配可用容量，自动回退 Manual 旁路溢流防死锁。
     /// </summary>
     private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         CancellationToken cancellationToken)
     {
         var availability = new Dictionary<PalletRoute, bool>
@@ -1297,14 +1323,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<BoxFlow> inFlightBoxes;
+        IReadOnlyList<BarcodeLabel> inFlightBoxes;
         try
         {
-            inFlightBoxes = await inspectionRepository.ReadInFlightBoxFlowsAsync(cancellationToken).ConfigureAwait(false);
+            inFlightBoxes = await inspectionRepository.ReadInFlightBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (NotImplementedException)
         {
-            inFlightBoxes = Array.Empty<BoxFlow>();
+            inFlightBoxes = Array.Empty<BarcodeLabel>();
         }
 
         foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
@@ -1346,11 +1372,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var inFlightRoutedCount = inFlightBoxes.Count(b =>
                 b.Id != flow.Id &&
                 b.Route == route &&
-                (b.Stage is BoxFlowStage.RouteCommitted
-                        or BoxFlowStage.Routed
-                        or BoxFlowStage.Picking
-                        or BoxFlowStage.HeldByRobot
-                        or BoxFlowStage.Placing) &&
+                (b.LineStage is LinePassStage.RouteCommitted
+                        or LinePassStage.Routed
+                        or LinePassStage.Picking
+                        or LinePassStage.HeldByRobot
+                        or LinePassStage.Placing) &&
                 (b.Recipe is null ||
                  string.Equals(b.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) ||
                  b.Recipe.RecipeId == flow.Recipe.RecipeId));

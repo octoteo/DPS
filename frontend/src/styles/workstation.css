@@ -658,3 +658,21 @@ html[data-theme='dark'] .nav-item.router-link-active {
     padding: 0 7px;
   }
 }
+
+/* ==========================================================================
+   工业模态浮层系统 (Modal Backdrop & Dialog Base - 符合 DESIGN.md)
+   ========================================================================== */
+.modal-backdrop,
+.dps-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(20 17 13 / 48%);
+  backdrop-filter: blur(2px);
+  padding: 16px;
+  box-sizing: border-box;
+}
+

@@ -62,7 +62,7 @@ describe('Recovery view (R10 HMI convergence)', () => {
           status: 'Resolved',
           verdict: 'ConfirmedPlaced',
           resolvedBy: 'supervisor',
-          targetKind: 'BoxFlow',
+          targetKind: 'BarcodeLabel',
         }),
       ],
       page: 1,

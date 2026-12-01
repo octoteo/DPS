@@ -59,8 +59,8 @@ public sealed class TraceSystemApiTests
         var trace = await response.Content.ReadFromJsonAsync<TraceDetailResponse>();
 
         Assert.NotNull(trace);
-        Assert.Equal("BOX-TRACE-1", trace!.Flow.Barcode);
-        Assert.Equal(BoxFlowStage.Placed, trace.Flow.Stage);
+        Assert.Equal("BOX-TRACE-1", trace!.Label.Barcode);
+        Assert.Equal(LinePassStage.Placed, trace.Label.LineStage);
         var pick = Assert.Single(trace.PickTasks);
         Assert.Equal(RobotTaskStatus.Done, pick.Status);
         Assert.Equal("Robot1", pick.RobotId);

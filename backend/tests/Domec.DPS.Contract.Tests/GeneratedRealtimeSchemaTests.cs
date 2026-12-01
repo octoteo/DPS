@@ -103,20 +103,24 @@ public sealed class GeneratedRealtimeSchemaTests
     }
 
     [Fact]
-    public void GeneratedBoxFlowSchemaMatchesThePublicBoxFlowEnums()
+    public void GeneratedBarcodeLabelSchemaMatchesThePublicLabelEnums()
     {
-        var root = ReadSchema("box-flow-changed.schema.json");
-        var projection = root.GetProperty("$defs").GetProperty("boxFlowChanged");
+        var root = ReadSchema("barcode-label-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("barcodeLabelChanged");
 
         Assert.Equal(
-            "BoxFlowChanged",
+            "BarcodeLabelChanged",
             root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
         Assert.Equal(
-            Enum.GetNames<BoxFlowStage>(),
-            projection.GetProperty("properties").GetProperty("stage").GetProperty("enum")
+            Enum.GetNames<LabelStatus>(),
+            projection.GetProperty("properties").GetProperty("status").GetProperty("enum")
                 .EnumerateArray().Select(item => item.GetString()).ToArray());
         Assert.Equal(
-            Enum.GetNames<BoxFlowBlockReason>().Concat([null]).ToArray(),
+            Enum.GetNames<LinePassStage>(),
+            projection.GetProperty("properties").GetProperty("lineStage").GetProperty("enum")
+                .EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal(
+            Enum.GetNames<LabelBlockReason>().Concat([null]).ToArray(),
             projection.GetProperty("properties").GetProperty("blockedReason").GetProperty("enum")
                 .EnumerateArray().Select(item => item.GetString()).ToArray());
         Assert.False(root.GetProperty("additionalProperties").GetBoolean());

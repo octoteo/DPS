@@ -386,15 +386,15 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         recoveryRepo.ActivePlaceTasks.Add(placeSubmitted);
         recoveryRepo.ActivePlaceTasks.Add(placeExecuting);
 
-        // 3. 准备 BoxFlow 各阶段：停滞流程与正常流转流程
-        var flowPicking = CreateFlowAtStage("BOX-P-INDEPENDENT", BoxFlowStage.Picking, BaseNow);
-        var flowHeld = CreateFlowAtStage("BOX-HELD", BoxFlowStage.HeldByRobot, BaseNow);
-        var flowPlacing = CreateFlowAtStage("BOX-PL-EXECUTING", BoxFlowStage.Placing, BaseNow);
-        var flowBlocked = BoxFlow.Create("BOX-BLOCKED", null, null, 104, BaseNow);
-        flowBlocked.Block(BoxFlowBlockReason.WeightEvidenceInvalid, "Defect", BaseNow);
+        // 3. 准备 BarcodeLabel 各阶段：停滞流程与正常流转流程
+        var flowPicking = CreateFlowAtStage("BOX-P-INDEPENDENT", LinePassStage.Picking, BaseNow);
+        var flowHeld = CreateFlowAtStage("BOX-HELD", LinePassStage.HeldByRobot, BaseNow);
+        var flowPlacing = CreateFlowAtStage("BOX-PL-EXECUTING", LinePassStage.Placing, BaseNow);
+        var flowBlocked = BarcodeLabel.CreateFromScan("BOX-BLOCKED", null, null, BaseNow);
+        flowBlocked.Block(LabelBlockReason.WeightEvidenceInvalid, "Defect", BaseNow);
 
-        var flowIdentified = BoxFlow.Create("BOX-NORMAL-1", null, null, 105, BaseNow);
-        var flowRouteCommitted = CreateFlowAtStage("BOX-NORMAL-2", BoxFlowStage.RouteCommitted, BaseNow);
+        var flowIdentified = BarcodeLabel.CreateFromScan("BOX-NORMAL-1", null, null, BaseNow);
+        var flowRouteCommitted = CreateFlowAtStage("BOX-NORMAL-2", LinePassStage.RouteCommitted, BaseNow);
 
         recoveryRepo.StalledBoxFlows.AddRange([flowPicking, flowHeld, flowPlacing, flowBlocked]);
 
@@ -420,7 +420,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Equal(RobotTaskStatus.Failed, placeFailed.Status);
 
         // 【实证断言 3】建案数量与目标核查：
-        // 2 个 PickTask + 2 个 PlaceTask + 4 个停滞 BoxFlow = 恰好 8 个案例
+        // 2 个 PickTask + 2 个 PlaceTask + 4 个停滞 BarcodeLabel = 恰好 8 个案例
         Assert.Equal(8, recoveryRepo.CreatedCases.Count);
 
         // 验证每个 Unknown 任务均有对应的 RecoveryCase
@@ -429,11 +429,11 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.PlaceTask && c.TargetId == placeSubmitted.Id.ToString("D"));
         Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.PlaceTask && c.TargetId == placeExecuting.Id.ToString("D"));
 
-        // 验证停滞 BoxFlow 均有建案
-        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BoxFlow && c.TargetId == flowPicking.Id);
-        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BoxFlow && c.TargetId == flowHeld.Id);
-        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BoxFlow && c.TargetId == flowPlacing.Id);
-        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BoxFlow && c.TargetId == flowBlocked.Id);
+        // 验证停滞 BarcodeLabel 均有建案
+        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowPicking.Id);
+        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowHeld.Id);
+        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowPlacing.Id);
+        Assert.Contains(recoveryRepo.CreatedCases, c => c.TargetKind == RecoveryTargetKind.BarcodeLabel && c.TargetId == flowBlocked.Id);
     }
 
     /// <summary>
@@ -472,7 +472,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     /// <summary>
     /// 【实证挑战 7】操作员对账处置：PickTask 确认仍在抓取点（ConfirmedStillAtPickStation）
-    /// 实证：PickTask 标记为 Failed、BoxFlow 从 Picking 安全回退为 Routed、RecoveryCase 结案、机器人解除占用。
+    /// 实证：PickTask 标记为 Failed、BarcodeLabel 从 Picking 安全回退为 Routed、RecoveryCase 结案、机器人解除占用。
     /// </summary>
     [Fact]
     public async Task RecoveryExecution_EmpiricalChallenge_PickTask_StillAtPickStation_RollsBackToRouted_AndFreesRobot()
@@ -490,7 +490,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             versionClock,
             timeProvider);
 
-        // 1. 模拟断电后已对账建案的 Unknown PickTask 与对应的 Picking BoxFlow
+        // 1. 模拟断电后已对账建案的 Unknown PickTask 与对应的 Picking BarcodeLabel
         var taskId = Guid.NewGuid();
         var barcode = "BOX-PICK-ROLLBACK";
         var pickTask = PickTask.Create(taskId, barcode, PalletRoute.Upper, "Robot1", 601, BaseNow);
@@ -499,8 +499,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         pickTask.MarkUnknown("Power loss recovery", BaseNow);
         inspectionRepo.PickTasks[taskId] = pickTask;
 
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(), RecoveryTargetKind.PickTask, taskId.ToString("D"), barcode,
@@ -524,8 +524,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Equal(RobotTaskStatus.Failed, pickTask.Status);
         Assert.NotNull(pickTask.FinishedAt);
 
-        // 3. BoxFlow 安全回滚到 Routed 阶段，允许后续再次重新调度抓取
-        Assert.Equal(BoxFlowStage.Routed, boxFlow.Stage);
+        // 3. BarcodeLabel 安全回滚到 Routed 阶段，允许后续再次重新调度抓取
+        Assert.Equal(LinePassStage.Routed, barcodeLabel.LineStage);
 
         // 4. RecoveryCase 结案为 Resolved
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
@@ -535,7 +535,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     /// <summary>
     /// 【实证挑战 8】操作员对账处置：PickTask 确认机械手已吸取持箱（ConfirmedHeldByRobot）
-    /// 实证：PickTask 标记为 Done、BoxFlow 推进为 HeldByRobot 并自动触发放料重规划（生成新 PlaceTask 与 SideEffectPlan）。
+    /// 实证：PickTask 标记为 Done、BarcodeLabel 推进为 HeldByRobot 并自动触发放料重规划（生成新 PlaceTask 与 SideEffectPlan）。
     /// </summary>
     [Fact]
     public async Task RecoveryExecution_EmpiricalChallenge_PickTask_HeldByRobot_AdvancesToHeldAndReplansPlace()
@@ -569,8 +569,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         pickTask.MarkUnknown("Power loss recovery", BaseNow);
         inspectionRepo.PickTasks[taskId] = pickTask;
 
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(), RecoveryTargetKind.PickTask, taskId.ToString("D"), barcode,
@@ -595,8 +595,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 2. 原 PickTask 推进为 Done
         Assert.Equal(RobotTaskStatus.Done, pickTask.Status);
 
-        // 3. BoxFlow 已进入 Placing 阶段
-        Assert.Equal(BoxFlowStage.Placing, boxFlow.Stage);
+        // 3. BarcodeLabel 已进入 Placing 阶段
+        Assert.Equal(LinePassStage.Placing, barcodeLabel.LineStage);
 
         // 4. 自动生成了新 PlaceTask 写入 inspectionRepo
         Assert.Single(inspectionRepo.PlaceTasks);
@@ -610,7 +610,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     /// <summary>
     /// 【实证挑战 9】操作员对账处置：PlaceTask 确认放料已落垛到位（ConfirmedPlaced）
-    /// 实证：PlaceTask 标记为 Done、PalletStation 记录码垛堆放、BoxFlow 结案为 Placed。
+    /// 实证：PlaceTask 标记为 Done、PalletStation 记录码垛堆放、BarcodeLabel 结案为 Placed。
     /// </summary>
     [Fact]
     public async Task RecoveryExecution_EmpiricalChallenge_PlaceTask_ConfirmedPlaced_CommitsAndCompletes()
@@ -645,8 +645,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         placeTask.MarkUnknown("Power loss while placing", BaseNow);
         inspectionRepo.PlaceTasks[placeTaskId] = placeTask;
 
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Placing, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Placing, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var recoveryCase = RecoveryCase.Open(
             Guid.NewGuid(), RecoveryTargetKind.PlaceTask, placeTaskId.ToString("D"), barcode,
@@ -678,8 +678,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Single(station.CurrentCycle!.Placements);
         Assert.Equal(position.GlobalSequence, station.CurrentCycle.Placements[0].GlobalSequence);
 
-        // 4. BoxFlow 结案为 Placed
-        Assert.Equal(BoxFlowStage.Placed, boxFlow.Stage);
+        // 4. BarcodeLabel 结案为 Placed
+        Assert.Equal(LinePassStage.Placed, barcodeLabel.LineStage);
 
         // 5. RecoveryCase 结案
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
@@ -714,7 +714,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         pickTask.MarkUnknown("Power cut", BaseNow);
         inspectionRepo.PickTasks[pickId] = pickTask;
 
-        var pickFlow = CreateFlowAtStage("BOX-ILLEGAL-01", BoxFlowStage.Picking, BaseNow);
+        var pickFlow = CreateFlowAtStage("BOX-ILLEGAL-01", LinePassStage.Picking, BaseNow);
         inspectionRepo.Flows["BOX-ILLEGAL-01"] = pickFlow;
 
         var pickCase = RecoveryCase.Open(
@@ -742,18 +742,18 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
         // 3. 实体状态未发生任何篡改
         Assert.Equal(RobotTaskStatus.Unknown, pickTask.Status);
-        Assert.Equal(BoxFlowStage.Picking, pickFlow.Stage);
+        Assert.Equal(LinePassStage.Picking, pickFlow.LineStage);
     }
 
     #endregion
 
-    #region Finding 1 Dedicated Tests: BoxFlow in Picking Stage Recovery & Anti-Deadlock
+    #region Finding 1 Dedicated Tests: BarcodeLabel in Picking Stage Recovery & Anti-Deadlock
 
     /// <summary>
-    /// 【Finding 1 专属测试 1】BoxFlow 独立建案处置：在 Picking 阶段确认仍在抓取点（ConfirmedStillAtPickStation）
+    /// 【Finding 1 专属测试 1】BarcodeLabel 独立建案处置：在 Picking 阶段确认仍在抓取点（ConfirmedStillAtPickStation）
     /// 验证目标：
-    /// 1. ResolveBoxFlowAsync 允许对处于 Picking 阶段的 BoxFlow 进行处置，不再抛出 RecoveryVerdictMismatch 异常；
-    /// 2. BoxFlow 安全回滚至 Routed 阶段（调用 ReturnToRouted），保持可重新被调度抓取；
+    /// 1. ResolveBoxFlowAsync 允许对处于 Picking 阶段的 BarcodeLabel 进行处置，不再抛出 RecoveryVerdictMismatch 异常；
+    /// 2. BarcodeLabel 安全回滚至 Routed 阶段（调用 ReturnToRouted），保持可重新被调度抓取；
     /// 3. RecoveryCase 成功流转为 Resolved 终态，记录操作员裁决与审计时间；
     /// 4. 命令执行返回 Completed 状态，消除案例死锁。
     /// </summary>
@@ -775,19 +775,19 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             timeProvider);
 
         var barcode = "BOX-FLOW-PICKING-ROLLBACK";
-        // 创建处于 Picking 阶段的 BoxFlow（断电残留场景）
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        // 创建处于 Picking 阶段的 BarcodeLabel（断电残留场景）
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
-        // 针对 BoxFlow 建立处于 Open 状态的 RecoveryCase
+        // 针对 BarcodeLabel 建立处于 Open 状态的 RecoveryCase
         var caseId = Guid.NewGuid();
         var recoveryCase = RecoveryCase.Open(
             caseId,
-            RecoveryTargetKind.BoxFlow,
+            RecoveryTargetKind.BarcodeLabel,
             barcode,
             barcode,
             RecoveryReason.HeldByRobotStalled,
-            "BoxFlow is Picking without an active pick task outcome; operator reconciliation is required.",
+            "BarcodeLabel is Picking without an active pick task outcome; operator reconciliation is required.",
             BaseNow);
         recoveryRepo.CreatedCases.Add(recoveryCase);
 
@@ -810,9 +810,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // 1. 命令执行成功，未发生任何未捕获异常或失败阻断
         Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
 
-        // 2. BoxFlow 阶段由 Picking 成功回退至 Routed 阶段
-        Assert.Equal(BoxFlowStage.Routed, boxFlow.Stage);
-        Assert.True(boxFlow.Version > 1, "BoxFlow 实体版本号必须递增");
+        // 2. BarcodeLabel 阶段由 Picking 成功回退至 Routed 阶段
+        Assert.Equal(LinePassStage.Routed, barcodeLabel.LineStage);
+        Assert.True(barcodeLabel.Version > 1, "BarcodeLabel 实体版本号必须递增");
 
         // 3. RecoveryCase 成功结案（Resolved），不残留死锁
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
@@ -822,10 +822,10 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     }
 
     /// <summary>
-    /// 【Finding 1 专属测试 2】BoxFlow 独立建案处置：在 Picking 阶段确认已被机械手持箱（ConfirmedHeldByRobot）
+    /// 【Finding 1 专属测试 2】BarcodeLabel 独立建案处置：在 Picking 阶段确认已被机械手持箱（ConfirmedHeldByRobot）
     /// 验证目标：
-    /// 1. ResolveBoxFlowAsync 正确接纳处于 Picking 阶段的 BoxFlow；
-    /// 2. BoxFlow 原子流转为 HeldByRobot 并进一步重规划流转为 Placing；
+    /// 1. ResolveBoxFlowAsync 正确接纳处于 Picking 阶段的 BarcodeLabel；
+    /// 2. BarcodeLabel 原子流转为 HeldByRobot 并进一步重规划流转为 Placing；
     /// 3. 系统自动计算托盘目标坐标并生成对应的 PlaceTask 与 WritePlaceTask 副作用指令；
     /// 4. RecoveryCase 成功结案，系统恢复就绪并向 PLC 派发放料任务。
     /// </summary>
@@ -855,19 +855,19 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             timeProvider);
 
         var barcode = "BOX-FLOW-PICKING-HELD";
-        // 创建处于 Picking 阶段且绑定了配方快照的 BoxFlow
+        // 创建处于 Picking 阶段且绑定了配方快照的 BarcodeLabel
         var recipeSnapshot = RecipeProductionSnapshot.Capture(recipe);
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow, recipeSnapshot);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow, recipeSnapshot);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var caseId = Guid.NewGuid();
         var recoveryCase = RecoveryCase.Open(
             caseId,
-            RecoveryTargetKind.BoxFlow,
+            RecoveryTargetKind.BarcodeLabel,
             barcode,
             barcode,
             RecoveryReason.HeldByRobotStalled,
-            "BoxFlow is Picking during system restart; operator reconciliation is required.",
+            "BarcodeLabel is Picking during system restart; operator reconciliation is required.",
             BaseNow);
         recoveryRepo.CreatedCases.Add(recoveryCase);
 
@@ -892,8 +892,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.NotNull(result.SideEffectPlan);
         Assert.Equal("PlcHandshake.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
 
-        // 2. BoxFlow 阶段成功从 Picking 跃迁为 Placing
-        Assert.Equal(BoxFlowStage.Placing, boxFlow.Stage);
+        // 2. BarcodeLabel 阶段成功从 Picking 跃迁为 Placing
+        Assert.Equal(LinePassStage.Placing, barcodeLabel.LineStage);
 
         // 3. 仓储中成功创建了对应的新 PlaceTask
         Assert.Single(inspectionRepo.PlaceTasks);
@@ -908,17 +908,17 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     }
 
     /// <summary>
-    /// 【Finding 1 专属测试 3】开机自愈扫描：Picking 阶段 BoxFlow 与关联 PickTask 的防重复建案与协调对账
+    /// 【Finding 1 专属测试 3】开机自愈扫描：Picking 阶段 BarcodeLabel 与关联 PickTask 的防重复建案与协调对账
     /// 验证目标：
-    /// 1. StartupReconcileWorker 扫描时，若断电前存在处于 Executing/Submitted 的 PickTask 及对应的 Picking BoxFlow；
+    /// 1. StartupReconcileWorker 扫描时，若断电前存在处于 Executing/Submitted 的 PickTask 及对应的 Picking BarcodeLabel；
     /// 2. 步骤 1 将 PickTask 重置为 Unknown，步骤 2 为 PickTask 建案；
-    /// 3. 步骤 3 扫描停滞 BoxFlow 时，识别到其已有处于 Unknown 的 PickTask 正在建案，避免对 BoxFlow 产生重复建案；
-    /// 4. 操作员处置 PickTask 案例后，PickTask 结案且 BoxFlow 自愈恢复，全局无孤儿残留案例。
+    /// 3. 步骤 3 扫描停滞 BarcodeLabel 时，识别到其已有处于 Unknown 的 PickTask 正在建案，避免对 BarcodeLabel 产生重复建案；
+    /// 4. 操作员处置 PickTask 案例后，PickTask 结案且 BarcodeLabel 自愈恢复，全局无孤儿残留案例。
     /// </summary>
     [Fact]
     public async Task StartupReconcile_PickingBoxFlow_WithActivePickTask_SuppressesDuplicateCase_AndResolvesViaPickTask()
     {
-        // Arrange: 模拟开机断电现场：1 个 Executing PickTask 与对应的 Picking BoxFlow
+        // Arrange: 模拟开机断电现场：1 个 Executing PickTask 与对应的 Picking BarcodeLabel
         var recoveryRepo = new ChallengeMemoryRecoveryRepository();
         var inspectionRepo = new ChallengeMemoryInspectionRepository();
         var productionRepo = new ChallengeMemoryProductionRepository();
@@ -933,10 +933,10 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         recoveryRepo.ActivePickTasks.Add(pickTask);
         inspectionRepo.PickTasks[taskId] = pickTask;
 
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
-        // 让 RecoveryRepo 的 ReadStalledBoxFlowsAsync 返回该流转箱流
-        recoveryRepo.StalledBoxFlows.Add(boxFlow);
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
+        // 让 RecoveryRepo 的 ReadStalledBarcodeLabelsAsync 返回该流转箱流
+        recoveryRepo.StalledBoxFlows.Add(barcodeLabel);
 
         var services = new ServiceCollection();
         services.AddSingleton<IRecoveryRepository>(recoveryRepo);
@@ -952,7 +952,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         // a. PickTask 状态转为 Unknown
         Assert.Equal(RobotTaskStatus.Unknown, pickTask.Status);
 
-        // b. 验证防重复建案：系统仅针对 PickTask 建立了 1 个 Open 案例，未产生多余的 BoxFlow 案例
+        // b. 验证防重复建案：系统仅针对 PickTask 建立了 1 个 Open 案例，未产生多余的 BarcodeLabel 案例
         var openCases = recoveryRepo.CreatedCases.Where(c => c.Status == RecoveryCaseStatus.Open).ToList();
         Assert.Single(openCases);
         Assert.Equal(RecoveryTargetKind.PickTask, openCases[0].TargetKind);
@@ -985,14 +985,14 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Equal(ProductionCommandStatus.Completed, cmdResult.FinalState);
         // b. PickTask 结案为 Failed 出清
         Assert.Equal(RobotTaskStatus.Failed, pickTask.Status);
-        // c. BoxFlow 自愈回滚至 Routed
-        Assert.Equal(BoxFlowStage.Routed, boxFlow.Stage);
+        // c. BarcodeLabel 自愈回滚至 Routed
+        Assert.Equal(LinePassStage.Routed, barcodeLabel.LineStage);
         // d. 全局 Open 案例归零，无死锁孤儿案例残留
         Assert.DoesNotContain(recoveryRepo.CreatedCases, c => c.Status == RecoveryCaseStatus.Open);
     }
 
     /// <summary>
-    /// 【Finding 1 专属测试 4】防御性边界防护：对 Picking 阶段的 BoxFlow 提交非法裁决（ConfirmedPlaced）被严格拦截
+    /// 【Finding 1 专属测试 4】防御性边界防护：对 Picking 阶段的 BarcodeLabel 提交非法裁决（ConfirmedPlaced）被严格拦截
     /// 验证目标：
     /// 1. 处于 Picking 阶段的箱体物理上绝不可能已码放在托盘上；
     /// 2. 提交 ConfirmedPlaced 时，执行器必须 Fail-Closed 返回失败（RecoveryVerdictMismatch）；
@@ -1016,17 +1016,17 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             timeProvider);
 
         var barcode = "BOX-FLOW-ILLEGAL-PLACED";
-        var boxFlow = CreateFlowAtStage(barcode, BoxFlowStage.Picking, BaseNow);
-        inspectionRepo.Flows[barcode] = boxFlow;
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var caseId = Guid.NewGuid();
         var recoveryCase = RecoveryCase.Open(
             caseId,
-            RecoveryTargetKind.BoxFlow,
+            RecoveryTargetKind.BarcodeLabel,
             barcode,
             barcode,
             RecoveryReason.HeldByRobotStalled,
-            "BoxFlow Picking stalled",
+            "BarcodeLabel Picking stalled",
             BaseNow);
         recoveryRepo.CreatedCases.Add(recoveryCase);
 
@@ -1053,8 +1053,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Equal(RecoveryCaseStatus.Open, recoveryCase.Status);
         Assert.Null(recoveryCase.ResolvedAt);
 
-        // BoxFlow 阶段未被篡改
-        Assert.Equal(BoxFlowStage.Picking, boxFlow.Stage);
+        // BarcodeLabel 阶段未被篡改
+        Assert.Equal(LinePassStage.Picking, barcodeLabel.LineStage);
     }
 
     #endregion
@@ -1336,25 +1336,25 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     #region Helpers & Test Fakes
 
-    private static BoxFlow CreateFlowAtStage(string barcode, BoxFlowStage stage, DateTimeOffset now, RecipeProductionSnapshot? recipe = null)
+    private static BarcodeLabel CreateFlowAtStage(string barcode, LinePassStage stage, DateTimeOffset now, RecipeProductionSnapshot? recipe = null)
     {
-        var flow = BoxFlow.Create(barcode, null, recipe, 1, now);
-        if (stage == BoxFlowStage.Identified) return flow;
-        flow.BeginWeighing(1, now);
-        if (stage == BoxFlowStage.Weighing) return flow;
+        var flow = BarcodeLabel.CreateFromScan(barcode, null, recipe, now);
+        if (stage == LinePassStage.Identified) return flow;
+        flow.BeginWeighing(now);
+        if (stage == LinePassStage.Weighing) return flow;
         flow.ApplyWeightResult(new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"), 10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, now, "P1", now);
-        if (stage == BoxFlowStage.Judged) return flow;
+        if (stage == LinePassStage.Judged) return flow;
         flow.CompleteFromEvidence(WeightVerdict.Continue, 1, now);
-        flow.BeginRouting(1, now);
+        flow.BeginRouting(now);
         flow.ApplyRouteDecision(PalletRoute.Upper, "Policy", now);
         flow.CompleteRouting(PalletRoute.Upper, 1, now);
-        if (stage == BoxFlowStage.RouteCommitted || stage == BoxFlowStage.Routed) return flow;
+        if (stage == LinePassStage.RouteCommitted || stage == LinePassStage.Routed) return flow;
         flow.BeginPicking(now);
-        if (stage == BoxFlowStage.Picking) return flow;
+        if (stage == LinePassStage.Picking) return flow;
         flow.MarkHeldByRobot(now);
-        if (stage == BoxFlowStage.HeldByRobot) return flow;
+        if (stage == LinePassStage.HeldByRobot) return flow;
         flow.BeginPlacing(now);
-        if (stage == BoxFlowStage.Placing) return flow;
+        if (stage == LinePassStage.Placing) return flow;
         flow.MarkPlaced(now);
         return flow;
     }
@@ -1443,7 +1443,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     {
         public List<PickTask> ActivePickTasks { get; } = [];
         public List<PlaceTask> ActivePlaceTasks { get; } = [];
-        public List<BoxFlow> StalledBoxFlows { get; } = [];
+        public List<BarcodeLabel> StalledBoxFlows { get; } = [];
         public List<RecoveryCase> CreatedCases { get; } = [];
 
         public ValueTask<IReadOnlyList<PickTask>> ReadActivePickTasksAsync(CancellationToken cancellationToken) =>
@@ -1458,8 +1458,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         public ValueTask<IReadOnlyList<PlaceTask>> ReadUnknownPlaceTasksAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<PlaceTask>>(ActivePlaceTasks.Where(t => t.Status == RobotTaskStatus.Unknown).ToArray());
 
-        public ValueTask<IReadOnlyList<BoxFlow>> ReadStalledBoxFlowsAsync(CancellationToken cancellationToken) =>
-            ValueTask.FromResult<IReadOnlyList<BoxFlow>>(StalledBoxFlows.ToArray());
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadStalledBarcodeLabelsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(StalledBoxFlows.ToArray());
 
         public ValueTask<RecoveryCase?> FindCaseAsync(Guid caseId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(CreatedCases.FirstOrDefault(c => c.Id == caseId));
@@ -1505,11 +1505,11 @@ public sealed class MilestoneM1EmpiricalChallengeTests
     [SuppressMessage("Performance", "CA1822:MarkMembersAsStatic")]
     private sealed class ChallengeMemoryInspectionRepository : IInspectionRepository
     {
-        public ConcurrentDictionary<string, BoxFlow> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, BarcodeLabel> Flows { get; } = new(StringComparer.OrdinalIgnoreCase);
         public ConcurrentDictionary<Guid, PickTask> PickTasks { get; } = new();
         public ConcurrentDictionary<Guid, PlaceTask> PlaceTasks { get; } = new();
 
-        public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken) =>
+        public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Flows.TryGetValue(barcode, out var f) ? f : null);
 
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) =>
@@ -1533,28 +1533,28 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             return ValueTask.FromResult(false);
         }
 
-        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             PickTasks[task.Id] = task;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BoxFlow flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(1L);
         }
 
-        public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
         {
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(flow);
@@ -1572,31 +1572,31 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask<long> CommitBoxFlowIdentityAsync(BoxFlow flow, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitBarcodeLabelIdentityAsync(BarcodeLabel flow, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitScaleTriggerAsync(long scaleReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitScaleRequestAsync(BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> CommitWeightResultAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitRoutingRequestAsync(BoxFlow flow, long expectedVersion, long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> CommitRouteDecisionAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitRoutingCompletionAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long routingDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow?> FindMatchingBoxFlowForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow?> FindMatchingBoxFlowForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long routingDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForCompletionAsync(string? barcode, WeightVerdict? physicalVerdict, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForRoutingCompletionAsync(string? barcode, PalletRoute? physicalRoute, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitQrTriggerAsync(long qrReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BoxFlow flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> ReadMaxSeqAsync(string cursorKey, CancellationToken cancellationToken) => ValueTask.FromResult(0L);
     }
 

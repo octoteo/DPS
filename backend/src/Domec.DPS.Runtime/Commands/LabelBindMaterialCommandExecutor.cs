@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Materials;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
@@ -12,14 +13,15 @@ namespace Domec.DPS.Runtime.Commands;
 
 public sealed record LabelBindMaterialIntent(
     string Barcode,
-    Guid RecipeVersionId);
+    string? FinishedMaterialCode = null,
+    Guid? RecipeVersionId = null);
 
 /// <summary>
-/// 标签物料异步补齐绑定 Single Writer 执行器（Label.BindMaterial）。
-/// 允许操作员对在途处于 Pending 状态的纸箱标签补全关联配方与物料事实。
+/// 标签物料补齐绑定 Single Writer 执行器（Label.BindMaterial）。
 /// </summary>
 internal sealed class LabelBindMaterialCommandExecutor(
     IInspectionRepository inspectionRepository,
+    IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
     TimeProvider timeProvider) : ISingleWriterCommandExecutor
@@ -43,28 +45,41 @@ internal sealed class LabelBindMaterialCommandExecutor(
                 throw new DomainRuleException("BarcodeRequired", "Barcode is required.");
             }
 
-            var flow = await inspectionRepository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false)
-                ?? throw new DomainRuleException("BoxFlowNotFound", $"BoxFlow with barcode '{barcode}' was not found.");
+            var label = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false)
+                ?? throw new DomainRuleException("BarcodeLabelNotFound", $"Barcode label '{barcode}' was not found.");
 
-            var recipe = await recipeRepository.FindAsync(intent.RecipeVersionId, cancellationToken).ConfigureAwait(false)
-                ?? throw new DomainRuleException("RecipeNotFound", $"RecipeVersion '{intent.RecipeVersionId}' was not found.");
-
-            if (recipe.Lifecycle != RecipeLifecycle.Published)
-            {
-                throw new DomainRuleException("RecipeNotPublished", $"RecipeVersion '{intent.RecipeVersionId}' is not in Published lifecycle.");
-            }
-
-            var snapshot = RecipeProductionSnapshot.Capture(recipe);
-            var expectedVersion = flow.Version;
+            var expectedVersion = label.Version;
             var now = timeProvider.GetUtcNow();
 
-            flow.BindRecipe(snapshot, now);
+            if (!string.IsNullOrWhiteSpace(intent.FinishedMaterialCode))
+            {
+                var (matName, recipeSnapshot) = await LabelMaterialResolver.ResolveAsync(
+                    intent.FinishedMaterialCode.Trim(),
+                    intent.RecipeVersionId,
+                    materialRepository,
+                    recipeRepository,
+                    cancellationToken).ConfigureAwait(false);
+                label.BindMaterial(intent.FinishedMaterialCode.Trim(), matName, recipeSnapshot, now);
+            }
+            else if (intent.RecipeVersionId.HasValue && intent.RecipeVersionId.Value != Guid.Empty)
+            {
+                var recipe = await recipeRepository.FindAsync(intent.RecipeVersionId.Value, cancellationToken).ConfigureAwait(false)
+                    ?? throw new DomainRuleException("RecipeNotFound", $"RecipeVersion '{intent.RecipeVersionId.Value}' was not found.");
+                if (recipe.Lifecycle != RecipeLifecycle.Published)
+                {
+                    throw new DomainRuleException("RecipeNotPublished", $"RecipeVersion '{intent.RecipeVersionId.Value}' is not in Published lifecycle.");
+                }
+                label.BindRecipe(RecipeProductionSnapshot.Capture(recipe), now);
+            }
+            else
+            {
+                throw new DomainRuleException("MaterialCodeRequired", "FinishedMaterialCode is required.");
+            }
 
             var (snapshotVersion, streamSequence) = versionClock.Advance();
             var cursor = new RuntimeEventCursor(versionClock.ServerEpoch, snapshotVersion, streamSequence);
 
-            await inspectionRepository.UpdateBoxFlowSimpleAsync(flow, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
-
+            await inspectionRepository.UpdateBarcodeLabelSimpleAsync(label, expectedVersion, cursor, cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
         catch (Exception ex) when (ex is JsonException or DomainRuleException)

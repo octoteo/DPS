@@ -171,16 +171,16 @@ internal sealed class SqlSugarRecoveryRepository(ISqlSugarClient database) : IRe
         return ValueTask.FromResult(tasks);
     }
 
-    public ValueTask<IReadOnlyList<BoxFlow>> ReadStalledBoxFlowsAsync(CancellationToken cancellationToken)
+    public ValueTask<IReadOnlyList<BarcodeLabel>> ReadStalledBarcodeLabelsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<BoxFlow> flows = database.Queryable<BoxFlowEntity>()
-            .Where(item => item.Stage == "Picking" || item.Stage == "HeldByRobot" || item.Stage == "Placing" || item.Stage == "Blocked")
+        IReadOnlyList<BarcodeLabel> labels = database.Queryable<BarcodeLabelEntity>()
+            .Where(item => item.LineStage == "Picking" || item.LineStage == "HeldByRobot" || item.LineStage == "Placing" || item.LineStage == "Blocked")
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .ToList()
             .Select(entity => entity.ToDomain(JsonOptions))
             .ToArray();
-        return ValueTask.FromResult(flows);
+        return ValueTask.FromResult(labels);
     }
 
     private void ExecuteAtomic(

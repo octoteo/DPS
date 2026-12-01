@@ -20,6 +20,12 @@ public static partial class CommandTypes
     /// <summary>标签属性（物料换绑/修正重量）更新命令。</summary>
     public const string LabelUpdate = "Label.Update";
 
+    /// <summary>标签 Excel 批量导入命令。</summary>
+    public const string LabelBatchImport = "Label.BatchImport";
+
+    /// <summary>标签从 MES 工单同步落库命令。</summary>
+    public const string LabelSyncFromMes = "Label.SyncFromMes";
+
     /// <summary>设备台账草稿放弃并还原命令。</summary>
     public const string DeviceLedgerDraftDiscard = "Device.LedgerDraftDiscard";
 

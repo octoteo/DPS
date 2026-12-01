@@ -30,8 +30,26 @@ public enum PalletCycleStatus
     Terminated,
 }
 
-public enum BoxFlowStage
+public enum LabelSource
 {
+    MesSync,
+    ExcelImport,
+    LineScan,
+    Manual,
+}
+
+public enum LabelStatus
+{
+    Created,
+    InProgress,
+    Completed,
+    Ng,
+    Voided,
+}
+
+public enum LinePassStage
+{
+    Idle,
     Identified,
     Weighing,
     Judged,
@@ -47,7 +65,7 @@ public enum BoxFlowStage
     Blocked,
 }
 
-public enum BoxFlowBlockReason
+public enum LabelBlockReason
 {
     WeightEvidenceInvalid,
     WeightPolicyUnconfigured,
@@ -119,19 +137,13 @@ public sealed record RecipeProductionSnapshot(
         {
             throw new DomainRuleException(
                 "PublishedRecipeRequiredForProduction",
-                "A new production binding requires an immutable Published RecipeVersion.");
-        }
-        if (recipe.Publication.Eligibility.Status != ProductionEligibilityStatus.Eligible)
-        {
-            throw new DomainRuleException(
-                "EligibleRecipeRequiredForProduction",
-                $"RecipeVersion '{recipe.Id}' is {recipe.Publication.Eligibility.Status} and cannot create new production work.");
+                "新的生产作业绑定要求配方版本必须处于不可变的「已发布」生命周期状态。");
         }
         if (recipe.Publication.Layout.TotalBoxes < 1 || string.IsNullOrWhiteSpace(recipe.Publication.ContentHash))
         {
             throw new DomainRuleException(
                 "InvalidRecipeProductionSnapshot",
-                "The published RecipeVersion must contain a non-empty frozen layout and ContentHash.");
+                "已发布的配方版本必须包含非空的固化垛型布局与内容哈希值。");
         }
 
         var dependencies = recipe.Publication.Dependencies;

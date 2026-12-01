@@ -6,6 +6,7 @@ import { useServices } from '@/app/use-services'
 import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
 import type {
   CalibrationSavePayload,
   PalletStationCalibrationResponse,
@@ -171,7 +172,8 @@ async function saveStationCalibration(): Promise<void> {
   }
 
   try {
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Calibration.Save',
       {
         commandId: crypto.randomUUID(),
@@ -180,14 +182,14 @@ async function saveStationCalibration(): Promise<void> {
         reason: `操作员修改 ${station.stationId} 工位物理原点标定`,
         payload,
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
 
     showFeedback(`工位 ${station.stationId} 物理原点标定已成功保存！`, 'success')
     closeStationEdit()
     await loadCalibrationData()
   } catch (err) {
-    showFeedback(`保存工位标定失败：${err instanceof Error ? err.message : '服务拒绝或版本冲突'}`, 'danger')
+    showFeedback(`保存工位标定失败：${formatCommandError(err, '服务拒绝或版本冲突')}`, 'danger')
   } finally {
     saving.value = false
   }
@@ -215,7 +217,8 @@ async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
   }
 
   try {
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Calibration.Save',
       {
         commandId: crypto.randomUUID(),
@@ -224,13 +227,13 @@ async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
         reason: `操作员更新 ${area} 区进料抓取点基准绝对坐标`,
         payload,
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
 
     showFeedback(`${area} 区进料输送线抓取点基准标定保存成功！`, 'success')
     await loadCalibrationData()
   } catch (err) {
-    showFeedback(`保存抓取点标定失败：${err instanceof Error ? err.message : '服务拒绝或冲突'}`, 'danger')
+    showFeedback(`保存抓取点标定失败：${formatCommandError(err, '服务拒绝或冲突')}`, 'danger')
   } finally {
     saving.value = false
   }

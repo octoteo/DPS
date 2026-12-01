@@ -130,7 +130,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "RecipeVersionChanged" => ToRecipeNotification(entity, occurredAt),
             "BatchChanged" => ToBatchNotification(entity, occurredAt),
             "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
-            "BoxFlowChanged" => ToBoxFlowNotification(entity, occurredAt),
+            "BarcodeLabelChanged" => ToBarcodeLabelNotification(entity, occurredAt),
             "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
             "ControlLeaseChanged" => ToControlLeaseNotification(entity, occurredAt),
             "SystemDictUpdated" => ToSystemDictUpdatedNotification(entity, occurredAt),
@@ -278,38 +278,46 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string? PalletCycleId,
         int TotalPlacedCount);
 
-    private static BoxFlowNotification ToBoxFlowNotification(
+    private static BarcodeLabelNotification ToBarcodeLabelNotification(
         OutboxEventEntity entity,
         DateTimeOffset occurredAt)
     {
-        var payload = JsonSerializer.Deserialize<BoxFlowOutboxPayload>(entity.PayloadJson, SerializerOptions)
+        var payload = JsonSerializer.Deserialize<BarcodeLabelOutboxPayload>(entity.PayloadJson, SerializerOptions)
             ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        var status = string.IsNullOrWhiteSpace(payload.Status)
+            ? LabelStatus.InProgress
+            : Enum.Parse<LabelStatus>(payload.Status, ignoreCase: false);
+        var stageText = payload.LineStage ?? payload.Stage;
         if (string.IsNullOrWhiteSpace(payload.Barcode) ||
-            !Enum.TryParse<BoxFlowStage>(payload.Stage, ignoreCase: false, out var stage) ||
+            string.IsNullOrWhiteSpace(stageText) ||
+            !Enum.TryParse<LinePassStage>(stageText, ignoreCase: false, out var lineStage) ||
             (payload.Verdict is not null && !Enum.TryParse<WeightVerdict>(payload.Verdict, ignoreCase: false, out _)) ||
             (payload.Route is not null && !Enum.TryParse<PalletRoute>(payload.Route, ignoreCase: false, out _)) ||
-            (payload.BlockedReason is not null && !Enum.TryParse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false, out _)) ||
+            (payload.BlockedReason is not null && !Enum.TryParse<LabelBlockReason>(payload.BlockedReason, ignoreCase: false, out _)) ||
             entity.SnapshotVersion is null ||
             entity.StreamSequence is null)
         {
-            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid BoxFlow payload or cursor.");
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid BarcodeLabel payload or cursor.");
         }
-        return new BoxFlowNotification(
+        return new BarcodeLabelNotification(
             payload.Barcode,
             payload.Version,
-            stage,
+            status,
+            lineStage,
             payload.Verdict is null ? null : Enum.Parse<WeightVerdict>(payload.Verdict, ignoreCase: false),
             payload.Route is null ? null : Enum.Parse<PalletRoute>(payload.Route, ignoreCase: false),
-            payload.BlockedReason is null ? null : Enum.Parse<BoxFlowBlockReason>(payload.BlockedReason, ignoreCase: false),
+            payload.BlockedReason is null ? null : Enum.Parse<LabelBlockReason>(payload.BlockedReason, ignoreCase: false),
             occurredAt,
             entity.SnapshotVersion.Value,
             entity.StreamSequence.Value);
     }
 
-    private sealed record BoxFlowOutboxPayload(
+    private sealed record BarcodeLabelOutboxPayload(
         string Barcode,
         long Version,
-        string Stage,
+        string? Status,
+        string? LineStage,
+        string? Stage,
         string? Verdict,
         string? Route,
         string? BlockedReason);

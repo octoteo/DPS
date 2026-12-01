@@ -59,11 +59,14 @@ export class SameOriginHttpClient {
       headers.set(this.antiForgery.headerName, this.antiForgery.requestToken)
     }
 
+    const resolvedCache = fetchInit.cache ?? (sideEffect ? undefined : 'no-store')
     const response = await window.fetch(url, {
       ...fetchInit,
       method,
       headers,
       credentials: 'same-origin',
+      // 禁用 GET/HEAD 浏览器缓存，确保命令落库后重新查询能立即拿到最新投影事实
+      ...(resolvedCache ? { cache: resolvedCache } : {}),
     })
     if (response.status === 401 && !preserveSessionOnUnauthorized) {
       this.clearAntiForgeryToken()

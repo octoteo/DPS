@@ -1113,6 +1113,82 @@
         }
       }
     },
+    "/api/v1/system/exit-kiosk": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitKioskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/open-keyboard": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenKeyboardResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runtime/operating-mode": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatingModeUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatingModeUpdateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v1/commands/{commandType}": {
       "post": {
         "tags": [
@@ -1517,6 +1593,44 @@
         }
       }
     },
+    "/api/v1/devices/{deviceId}/points": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePointsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v1/devices/probe": {
       "post": {
         "tags": [
@@ -1552,6 +1666,814 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/peripheral-live": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeripheralLiveResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/peripheral-history": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeripheralHistoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/peripheral-trigger": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PeripheralTriggerRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeripheralTriggerResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/logs": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stationId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "correlationId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromUtc",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "toUtc",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLogPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/logs/recent": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceLogItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/logs/statistics": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLogStatisticsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/logs/flow/{correlationId}": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "correlationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceLogItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/jog/renew-lease": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceJogRenewLeaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/reconnect": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceReconnectResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}/points": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "abnormalOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionPointsPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}/parameters": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionParametersResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}/audits": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionAuditsPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}/diagnostics/export": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "abnormalOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionDiagnosticsExportResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
           },
           "401": {
             "description": "Unauthorized"
@@ -1739,10 +2661,10 @@
         }
       }
     },
-    "/api/v1/box-flows": {
+    "/api/v1/labels": {
       "get": {
         "tags": [
-          "Inspections"
+          "Labels"
         ],
         "parameters": [
           {
@@ -1770,7 +2692,7 @@
             }
           },
           {
-            "name": "stage",
+            "name": "keyword",
             "in": "query",
             "schema": {
               "type": "string"
@@ -1778,6 +2700,41 @@
           },
           {
             "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bindingStatus",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workOrderCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lineStage",
             "in": "query",
             "schema": {
               "type": "string"
@@ -1790,7 +2747,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BoxFlowPageResponse"
+                  "$ref": "#/components/schemas/BarcodeLabelPageResponse"
                 }
               }
             }
@@ -1814,10 +2771,19 @@
         }
       }
     },
-    "/api/v1/box-flows/in-flight": {
+    "/api/v1/labels/mes-preview": {
       "get": {
         "tags": [
-          "Inspections"
+          "Labels"
+        ],
+        "parameters": [
+          {
+            "name": "workOrderCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -1825,7 +2791,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InFlightLabelsResponse"
+                  "$ref": "#/components/schemas/MesWorkOrderLabelsPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }
@@ -1839,10 +2815,10 @@
         }
       }
     },
-    "/api/v1/box-flows/{barcode}": {
+    "/api/v1/labels/{barcode}": {
       "get": {
         "tags": [
-          "Inspections"
+          "Labels"
         ],
         "parameters": [
           {
@@ -1860,7 +2836,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BoxFlowResponse"
+                  "$ref": "#/components/schemas/BarcodeLabelResponse"
                 }
               }
             }
@@ -1873,31 +2849,6 @@
           },
           "404": {
             "description": "Not Found"
-          }
-        }
-      }
-    },
-    "/api/v1/labels/in-flight": {
-      "get": {
-        "tags": [
-          "Labels"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InFlightLabelsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
           }
         }
       }
@@ -2424,6 +3375,439 @@
           }
         }
       },
+      "BarcodeLabelImportItemPayload": {
+        "required": [
+          "barcode"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "workOrderCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedMaterialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedMaterialName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "netWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "measuredWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "producedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "remark": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BarcodeLabelPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BarcodeLabelResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pendingBindingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "boundCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "inProgressCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "mesConnected": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "BarcodeLabelResponse": {
+        "required": [
+          "barcode",
+          "workOrderCode",
+          "finishedMaterialCode",
+          "finishedMaterialName",
+          "producedAt",
+          "grossWeightKg",
+          "netWeightKg",
+          "weightKg",
+          "remark",
+          "source",
+          "materialBindingStatus",
+          "status",
+          "lineStage",
+          "mesSyncedAt",
+          "batchId",
+          "recipeVersionId",
+          "recipeCode",
+          "weightUnit",
+          "weightQuality",
+          "weightFreshness",
+          "weightStable",
+          "weightObservedAt",
+          "nominalPackedUnitWeightKg",
+          "deviationKg",
+          "deviationPercent",
+          "verdict",
+          "judgmentReason",
+          "policyVersion",
+          "route",
+          "routingPolicyVersion",
+          "routedAt",
+          "blockedReason",
+          "blockDetail",
+          "createdBy",
+          "createdAt",
+          "identifiedAt",
+          "updatedAt",
+          "endedAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "workOrderCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedMaterialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedMaterialName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "producedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "grossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "netWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "weightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "remark": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/LabelSource"
+          },
+          "materialBindingStatus": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LabelStatus"
+          },
+          "lineStage": {
+            "$ref": "#/components/schemas/LinePassStage"
+          },
+          "mesSyncedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeVersionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recipeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightQuality": {
+            "type": "string"
+          },
+          "weightFreshness": {
+            "type": "string"
+          },
+          "weightStable": {
+            "type": "boolean"
+          },
+          "weightObservedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "nominalPackedUnitWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviationKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "deviationPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WeightVerdict"
+              }
+            ]
+          },
+          "judgmentReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "policyVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "route": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PalletRoute"
+              }
+            ]
+          },
+          "routingPolicyVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "routedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "blockedReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LabelBlockReason"
+              }
+            ]
+          },
+          "blockDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "identifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "BatchCompletePayload": {
         "required": [
           "batchId"
@@ -2778,366 +4162,6 @@
             "format": "date-time"
           }
         }
-      },
-      "BoxFlowBlockReason": {
-        "enum": [
-          "WeightEvidenceInvalid",
-          "WeightPolicyUnconfigured",
-          "WeightBaselineMissing",
-          "ScaleResultUnknown",
-          "CompletionConflict",
-          "RouteIdentityMismatch",
-          "RouteReadFailed",
-          "RoutePolicyUnconfigured",
-          "RouteDomainUnavailable",
-          "RouteCompletionConflict",
-          "PickIdentityMismatch",
-          "RobotBusy",
-          "PickFailed",
-          "PlaceTargetUnavailable",
-          "PlaceFailed",
-          null
-        ]
-      },
-      "BoxFlowPageResponse": {
-        "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BoxFlowResponse"
-            }
-          },
-          "page": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageSize": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "total": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "BoxFlowResponse": {
-        "required": [
-          "barcode",
-          "batchId",
-          "recipeVersionId",
-          "recipeCode",
-          "stage",
-          "version",
-          "qrReqSeq",
-          "qrResultSeq",
-          "scaleReqSeq",
-          "weightResultSeq",
-          "routingReqSeq",
-          "route",
-          "routingPolicyVersion",
-          "routeResultSeq",
-          "routedAt",
-          "weightKg",
-          "weightUnit",
-          "weightQuality",
-          "weightFreshness",
-          "weightStable",
-          "weightObservedAt",
-          "nominalPackedUnitWeightKg",
-          "deviationKg",
-          "deviationPercent",
-          "verdict",
-          "judgmentReason",
-          "policyVersion",
-          "blockedReason",
-          "blockDetail",
-          "identifiedAt",
-          "updatedAt",
-          "endedAt"
-        ],
-        "type": "object",
-        "properties": {
-          "barcode": {
-            "type": "string"
-          },
-          "batchId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "recipeVersionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recipeCode": {
-            "type": "string"
-          },
-          "stage": {
-            "$ref": "#/components/schemas/BoxFlowStage"
-          },
-          "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "qrReqSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "qrResultSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "scaleReqSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "weightResultSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "routingReqSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "route": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/PalletRoute"
-              }
-            ]
-          },
-          "routingPolicyVersion": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "routeResultSeq": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "routedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "weightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "weightUnit": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "weightQuality": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "weightFreshness": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "weightStable": {
-            "type": "boolean"
-          },
-          "weightObservedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "nominalPackedUnitWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "deviationKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "deviationPercent": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "verdict": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/WeightVerdict"
-              }
-            ]
-          },
-          "judgmentReason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "policyVersion": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "blockedReason": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/BoxFlowBlockReason"
-              }
-            ]
-          },
-          "blockDetail": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "identifiedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "endedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "grossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "netWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "materialBindingStatus": {
-            "type": "string",
-            "default": "Bound"
-          }
-        }
-      },
-      "BoxFlowStage": {
-        "enum": [
-          "Identified",
-          "Weighing",
-          "Judged",
-          "Weighed",
-          "RejectedNg",
-          "Routing",
-          "RouteCommitted",
-          "Routed",
-          "Picking",
-          "HeldByRobot",
-          "Placing",
-          "Placed",
-          "Blocked"
-        ]
       },
       "BoxPlacementResponse": {
         "required": [
@@ -4636,7 +5660,35 @@
               "string"
             ],
             "format": "double",
-            "default": 850
+            "default": 0
+          }
+        }
+      },
+      "DeviceJogRenewLeaseResponse": {
+        "required": [
+          "success",
+          "deviceId",
+          "remainingMs",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "remainingMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -4741,6 +5793,12 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "observationSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4826,6 +5884,164 @@
           }
         }
       },
+      "DeviceLogItem": {
+        "required": [
+          "logId",
+          "correlationId",
+          "deviceId",
+          "stationId",
+          "interactionType",
+          "direction",
+          "status",
+          "durationMs",
+          "payloadSummary",
+          "detail",
+          "occurredAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "logId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "stationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "interactionType": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "payloadSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceLogPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceLogItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DeviceLogStatisticsResponse": {
+        "required": [
+          "todayTotal",
+          "avgScanLatencyMs",
+          "avgScaleLatencyMs",
+          "watchdogRescueCount"
+        ],
+        "type": "object",
+        "properties": {
+          "todayTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "avgScanLatencyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "avgScaleLatencyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "watchdogRescueCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "DeviceManualPositionPayload": {
         "type": "object",
         "properties": {
@@ -4894,7 +6110,84 @@
               "string"
             ],
             "format": "double",
-            "default": 850
+            "default": 0
+          }
+        }
+      },
+      "DevicePointItemSnapshot": {
+        "required": [
+          "pointKey",
+          "nodeId",
+          "area",
+          "category",
+          "dataType",
+          "access",
+          "currentValue",
+          "quality",
+          "sampledAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "pointKey": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string"
+          },
+          "currentValue": { },
+          "quality": {
+            "type": "string"
+          },
+          "sampledAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DevicePointsResponse": {
+        "required": [
+          "deviceId",
+          "sampledAtUtc",
+          "totalCount",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "sampledAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevicePointItemSnapshot"
+            }
           }
         }
       },
@@ -4943,6 +6236,25 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DeviceReconnectResponse": {
+        "required": [
+          "success",
+          "deviceId",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -5615,6 +6927,21 @@
           "AxisLocked"
         ]
       },
+      "ExitKioskResponse": {
+        "required": [
+          "success",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "ExpandedBoxPlacementResponse": {
         "required": [
           "globalSequence",
@@ -5807,72 +7134,164 @@
           }
         }
       },
-      "InFlightLabelsResponse": {
+      "JsonElement": { },
+      "LabelBatchImportPayload": {
         "required": [
-          "items",
-          "totalCount",
-          "pendingCount"
+          "items"
         ],
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/InFlightLabelSummary"
+              "required": [
+                "barcode"
+              ],
+              "type": "object",
+              "properties": {
+                "barcode": {
+                  "type": "string"
+                },
+                "workOrderCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "finishedMaterialCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "finishedMaterialName": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "grossWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "netWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "measuredWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "producedAt": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "date-time"
+                },
+                "remark": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              }
             }
           },
-          "totalCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
+          "source": {
             "type": [
-              "integer",
+              "null",
               "string"
-            ],
-            "format": "int32"
-          },
-          "pendingCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "mesConnected": {
-            "type": "boolean",
-            "default": false
+            ]
           }
         }
       },
-      "InFlightLabelSummary": {
+      "LabelBindMaterialPayload": {
         "required": [
-          "barcode",
-          "materialCode",
-          "materialName",
-          "grossWeightKg",
-          "netWeightKg",
-          "weightKg",
-          "stage",
-          "materialBindingStatus",
-          "route",
-          "identifiedAt",
-          "updatedAt"
+          "barcode"
         ],
         "type": "object",
         "properties": {
           "barcode": {
             "type": "string"
           },
-          "materialCode": {
+          "finishedMaterialCode": {
             "type": [
               "null",
               "string"
             ]
           },
-          "materialName": {
+          "recipeVersionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "LabelBlockReason": {
+        "enum": [
+          "WeightEvidenceInvalid",
+          "WeightPolicyUnconfigured",
+          "WeightBaselineMissing",
+          "ScaleResultUnknown",
+          "CompletionConflict",
+          "RouteIdentityMismatch",
+          "RouteReadFailed",
+          "RoutePolicyUnconfigured",
+          "RouteDomainUnavailable",
+          "RouteCompletionConflict",
+          "PickIdentityMismatch",
+          "RobotBusy",
+          "PickFailed",
+          "PlaceTargetUnavailable",
+          "PlaceFailed",
+          null
+        ]
+      },
+      "LabelCreatePayload": {
+        "required": [
+          "barcode"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "workOrderCode": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "finishedMaterialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipeVersionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "grossWeightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -5892,7 +7311,7 @@
             ],
             "format": "double"
           },
-          "weightKg": {
+          "measuredWeightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
@@ -5901,46 +7320,192 @@
             ],
             "format": "double"
           },
-          "stage": {
-            "$ref": "#/components/schemas/BoxFlowStage"
-          },
-          "materialBindingStatus": {
-            "type": "string"
-          },
-          "route": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/PalletRoute"
-              }
+          "remark": {
+            "type": [
+              "null",
+              "string"
             ]
-          },
-          "identifiedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },
-      "JsonElement": { },
-      "LabelBindMaterialPayload": {
+      "LabelRemovePayload": {
         "required": [
-          "barcode",
-          "recipeVersionId"
+          "barcode"
         ],
         "type": "object",
         "properties": {
           "barcode": {
             "type": "string"
           },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LabelSource": {
+        "enum": [
+          "MesSync",
+          "ExcelImport",
+          "LineScan",
+          "Manual"
+        ]
+      },
+      "LabelStatus": {
+        "enum": [
+          "Created",
+          "InProgress",
+          "Completed",
+          "Ng",
+          "Voided"
+        ]
+      },
+      "LabelSyncFromMesPayload": {
+        "required": [
+          "workOrderCode",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "workOrderCode": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "required": [
+                "barcode"
+              ],
+              "type": "object",
+              "properties": {
+                "barcode": {
+                  "type": "string"
+                },
+                "workOrderCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "finishedMaterialCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "finishedMaterialName": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "grossWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "netWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "measuredWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "producedAt": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "date-time"
+                },
+                "remark": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "LabelUpdatePayload": {
+        "required": [
+          "barcode"
+        ],
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "workOrderCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishedMaterialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "recipeVersionId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
+          },
+          "grossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "netWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "measuredWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "remark": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5999,6 +7564,24 @@
             "format": "int32"
           }
         }
+      },
+      "LinePassStage": {
+        "enum": [
+          "Idle",
+          "Identified",
+          "Weighing",
+          "Judged",
+          "Weighed",
+          "RejectedNg",
+          "Routing",
+          "RouteCommitted",
+          "Routed",
+          "Picking",
+          "HeldByRobot",
+          "Placing",
+          "Placed",
+          "Blocked"
+        ]
       },
       "LoginRequest": {
         "required": [
@@ -6632,6 +8215,37 @@
           "NeedsMapping"
         ]
       },
+      "MesWorkOrderLabelsPreviewResponse": {
+        "required": [
+          "success",
+          "statusCode",
+          "message",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BarcodeLabelImportItemPayload"
+            }
+          }
+        }
+      },
       "ObservabilityDatabaseResponse": {
         "required": [
           "schemaVersion",
@@ -6727,12 +8341,58 @@
           }
         }
       },
+      "OpenKeyboardResponse": {
+        "required": [
+          "success",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "OperatingMode": {
         "enum": [
           "Unknown",
           "Manual",
           "Automatic"
         ]
+      },
+      "OperatingModeUpdateRequest": {
+        "required": [
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatingModeUpdateResponse": {
+        "required": [
+          "previousMode",
+          "currentMode",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "previousMode": {
+            "type": "string"
+          },
+          "currentMode": {
+            "type": "string"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "PackagingMaterialRevisionSnapshotResponse": {
         "required": [
@@ -7590,6 +9250,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "recipeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7608,6 +9274,280 @@
           "Active",
           "Inactive"
         ]
+      },
+      "PeripheralHistoryResponse": {
+        "required": [
+          "deviceId",
+          "page",
+          "pageSize",
+          "totalCount",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeripheralRecordItem"
+            }
+          }
+        }
+      },
+      "PeripheralLiveResponse": {
+        "required": [
+          "deviceId",
+          "deviceType",
+          "protocol",
+          "connected",
+          "sampledAtUtc",
+          "currentWeight",
+          "weightUnit",
+          "isStable",
+          "lastBarcode",
+          "lastScanTimeUtc",
+          "quality",
+          "history"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "sampledAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currentWeight": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isStable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lastBarcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastScanTimeUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "quality": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeripheralRecordItem"
+            }
+          },
+          "decimals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 3
+          }
+        }
+      },
+      "PeripheralRecordItem": {
+        "required": [
+          "sequence",
+          "deviceId",
+          "timestampUtc",
+          "barcode",
+          "weight",
+          "unit",
+          "stable",
+          "quality",
+          "freshness",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "timestampUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weight": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "quality": {
+            "type": "string"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PeripheralTriggerRequest": {
+        "type": "object",
+        "properties": {
+          "parameter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PeripheralTriggerResponse": {
+        "required": [
+          "success",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weight": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "latencyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "decimals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 3
+          }
+        }
       },
       "PickPointCalibrationResponse": {
         "required": [
@@ -8770,14 +10710,14 @@
         "enum": [
           "RobotTaskUnknown",
           "HeldByRobotStalled",
-          "BoxFlowBlocked"
+          "BarcodeLabelBlocked"
         ]
       },
       "RecoveryTargetKind": {
         "enum": [
           "PickTask",
           "PlaceTask",
-          "BoxFlow"
+          "BarcodeLabel"
         ]
       },
       "RecoveryVerdict": {
@@ -8946,6 +10886,595 @@
           },
           "identity": {
             "type": "string"
+          }
+        }
+      },
+      "SubscriptionAssociatedDevice": {
+        "required": [
+          "deviceId",
+          "deviceName",
+          "deviceType",
+          "revision",
+          "activeRevision",
+          "hasDraft"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "deviceName": {
+            "type": "string"
+          },
+          "deviceType": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasDraft": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SubscriptionAuditItem": {
+        "required": [
+          "auditId",
+          "timestampUtc",
+          "operator",
+          "actionType",
+          "reason",
+          "scope",
+          "result",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "auditId": {
+            "type": "string"
+          },
+          "timestampUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operator": {
+            "type": "string"
+          },
+          "actionType": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "SubscriptionAuditsPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionAuditItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SubscriptionDetailResponse": {
+        "required": [
+          "subscriptionId",
+          "subscriptionName",
+          "endpointUrl",
+          "status",
+          "statusText",
+          "associatedDevices",
+          "activePointsCount",
+          "totalPointsCount",
+          "publishingIntervalMs",
+          "keepAliveCount",
+          "lifetimeCount",
+          "maxNotificationsPerPublish",
+          "lastPublishTimeUtc",
+          "hasPendingDraft",
+          "pendingDraftSummary",
+          "connectionEpoch",
+          "lastError"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string"
+          },
+          "subscriptionName": {
+            "type": "string"
+          },
+          "endpointUrl": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusText": {
+            "type": "string"
+          },
+          "associatedDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionAssociatedDevice"
+            }
+          },
+          "activePointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalPointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishingIntervalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "keepAliveCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lifetimeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maxNotificationsPerPublish": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastPublishTimeUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasPendingDraft": {
+            "type": "boolean"
+          },
+          "pendingDraftSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectionEpoch": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SubscriptionDiagnosticsExportResponse": {
+        "required": [
+          "subscriptionId",
+          "content",
+          "fileName",
+          "exportedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "exportedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SubscriptionItem": {
+        "required": [
+          "subscriptionId",
+          "subscriptionName",
+          "endpointUrl",
+          "associatedDevices",
+          "status",
+          "statusText",
+          "activePointsCount",
+          "totalPointsCount",
+          "publishingIntervalMs",
+          "lastPublishTimeUtc",
+          "hasPendingDraft"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string"
+          },
+          "subscriptionName": {
+            "type": "string"
+          },
+          "endpointUrl": {
+            "type": "string"
+          },
+          "associatedDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionAssociatedDevice"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusText": {
+            "type": "string"
+          },
+          "activePointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalPointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishingIntervalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastPublishTimeUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasPendingDraft": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SubscriptionMetrics": {
+        "required": [
+          "totalPlanned",
+          "establishedCount",
+          "abnormalCount",
+          "unestablishedCount"
+        ],
+        "type": "object",
+        "properties": {
+          "totalPlanned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "establishedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "abnormalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unestablishedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SubscriptionPageResponse": {
+        "required": [
+          "metrics",
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "$ref": "#/components/schemas/SubscriptionMetrics"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SubscriptionParameterItem": {
+        "required": [
+          "name",
+          "displayName",
+          "activeValue",
+          "revisedValue",
+          "draftValue",
+          "unit",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "activeValue": { },
+          "revisedValue": { },
+          "draftValue": { },
+          "unit": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "SubscriptionParametersResponse": {
+        "required": [
+          "subscriptionId",
+          "parameters"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionParameterItem"
+            }
+          }
+        }
+      },
+      "SubscriptionPointItem": {
+        "required": [
+          "pointId",
+          "pointName",
+          "nodeId",
+          "dataType",
+          "quality",
+          "qualityText",
+          "value",
+          "samplingIntervalMs",
+          "assignedDevices",
+          "isRequired",
+          "isAbnormal",
+          "failureReason",
+          "lastUpdatedUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "pointId": {
+            "type": "string"
+          },
+          "pointName": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "string"
+          },
+          "qualityText": {
+            "type": "string"
+          },
+          "value": { },
+          "samplingIntervalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "assignedDevices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "isAbnormal": {
+            "type": "boolean"
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastUpdatedUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SubscriptionPointsPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionPointItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -9256,14 +11785,14 @@
       },
       "TraceDetailResponse": {
         "required": [
-          "flow",
+          "label",
           "pickTasks",
           "placeTasks"
         ],
         "type": "object",
         "properties": {
-          "flow": {
-            "$ref": "#/components/schemas/BoxFlowResponse"
+          "label": {
+            "$ref": "#/components/schemas/BarcodeLabelResponse"
           },
           "pickTasks": {
             "type": "array",
@@ -9590,10 +12119,10 @@
       "name": "Devices"
     },
     {
-      "name": "Batches"
+      "name": "Subscriptions"
     },
     {
-      "name": "Inspections"
+      "name": "Batches"
     },
     {
       "name": "Labels"
@@ -9652,6 +12181,11 @@
     "Device.Park": "#/components/schemas/DeviceParkPayload",
     "Device.Calibrate": "#/components/schemas/DeviceCalibratePayload",
     "Device.AcknowledgePlcDialog": "#/components/schemas/DeviceAcknowledgePlcDialogPayload",
-    "Label.BindMaterial": "#/components/schemas/LabelBindMaterialPayload"
+    "Label.BindMaterial": "#/components/schemas/LabelBindMaterialPayload",
+    "Label.Create": "#/components/schemas/LabelCreatePayload",
+    "Label.Remove": "#/components/schemas/LabelRemovePayload",
+    "Label.Update": "#/components/schemas/LabelUpdatePayload",
+    "Label.BatchImport": "#/components/schemas/LabelBatchImportPayload",
+    "Label.SyncFromMes": "#/components/schemas/LabelSyncFromMesPayload"
   }
 }

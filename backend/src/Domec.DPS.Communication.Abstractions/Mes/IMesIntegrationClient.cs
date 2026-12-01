@@ -17,6 +17,28 @@ public sealed record MesBarcodeResolution(
     string? Message = null);
 
 /// <summary>
+/// MES 工单条码标签查询明细项。
+/// </summary>
+public sealed record MesWorkOrderLabelItem(
+    string Barcode,
+    string? WorkOrderCode = null,
+    string? FinishedMaterialCode = null,
+    string? FinishedMaterialName = null,
+    decimal? GrossWeightKg = null,
+    decimal? NetWeightKg = null,
+    DateTimeOffset? ProducedAt = null,
+    string? Remark = null);
+
+/// <summary>
+/// MES 工单条码标签查询结果。
+/// </summary>
+public sealed record MesWorkOrderLabelsResult(
+    bool Success,
+    int StatusCode,
+    string Message,
+    IReadOnlyList<MesWorkOrderLabelItem> Items);
+
+/// <summary>
 /// 工业断路器（Circuit Breaker）状态机枚举。
 /// </summary>
 public enum CircuitBreakerState
@@ -63,6 +85,14 @@ public interface IMesIntegrationClient : IMesWeightReporter, IMesPalletReporter
         decimal? grossWeightKg = null,
         decimal? netWeightKg = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 按生产单号从 MES 查询生产单条码标签清单（标准适配器契约）。
+    /// </summary>
+    ValueTask<MesWorkOrderLabelsResult> QueryWorkOrderLabelsAsync(
+        string workOrderCode,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(new MesWorkOrderLabelsResult(false, 501, "当前 MES 客户端未实现生产单条码查询。", []));
 
     /// <summary>
     /// 检查 MES 当前集成连接健康状态。

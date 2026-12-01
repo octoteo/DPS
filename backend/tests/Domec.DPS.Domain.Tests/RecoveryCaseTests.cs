@@ -27,8 +27,8 @@ public sealed class RecoveryCaseTests
     public void Resolve_requires_operator_and_reason()
     {
         var recoveryCase = RecoveryCase.Open(
-            Guid.NewGuid(), RecoveryTargetKind.BoxFlow, "BOX-2", "BOX-2",
-            RecoveryReason.BoxFlowBlocked, "weight policy unconfigured", Now);
+            Guid.NewGuid(), RecoveryTargetKind.BarcodeLabel, "BOX-2", "BOX-2",
+            RecoveryReason.BarcodeLabelBlocked, "weight policy unconfigured", Now);
 
         Assert.Throws<DomainRuleException>(() =>
             recoveryCase.Resolve(RecoveryVerdict.ConfirmedHeldByRobot, " ", "reason", Now.AddMinutes(1)));

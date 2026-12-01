@@ -178,9 +178,29 @@ public sealed record PalletStationChanged(
     int TotalPlacedCount,
     DateTimeOffset ChangedAt);
 
-[JsonConverter(typeof(JsonStringEnumConverter<BoxFlowStage>))]
-public enum BoxFlowStage
+[JsonConverter(typeof(JsonStringEnumConverter<LabelSource>))]
+public enum LabelSource
 {
+    MesSync,
+    ExcelImport,
+    LineScan,
+    Manual,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<LabelStatus>))]
+public enum LabelStatus
+{
+    Created,
+    InProgress,
+    Completed,
+    Ng,
+    Voided,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<LinePassStage>))]
+public enum LinePassStage
+{
+    Idle,
     Identified,
     Weighing,
     Judged,
@@ -196,8 +216,8 @@ public enum BoxFlowStage
     Blocked,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<BoxFlowBlockReason>))]
-public enum BoxFlowBlockReason
+[JsonConverter(typeof(JsonStringEnumConverter<LabelBlockReason>))]
+public enum LabelBlockReason
 {
     WeightEvidenceInvalid,
     WeightPolicyUnconfigured,
@@ -231,26 +251,27 @@ public enum PalletRoute
     Manual, // 人工码垛区域 / 溢出旁路（防死锁）
 }
 
-public sealed record BoxFlowResponse(
+public sealed record BarcodeLabelResponse(
     string Barcode,
-    Guid? BatchId,
-    Guid RecipeVersionId,
-    string RecipeCode,
-    BoxFlowStage Stage,
-    long Version,
-    long QrReqSeq,
-    long? QrResultSeq,
-    long? ScaleReqSeq,
-    long? WeightResultSeq,
-    long? RoutingReqSeq,
-    PalletRoute? Route,
-    string? RoutingPolicyVersion,
-    long? RouteResultSeq,
-    DateTimeOffset? RoutedAt,
+    string? WorkOrderCode,
+    string? FinishedMaterialCode,
+    string? FinishedMaterialName,
+    DateTimeOffset? ProducedAt,
+    decimal? GrossWeightKg,
+    decimal? NetWeightKg,
     decimal? WeightKg,
+    string? Remark,
+    LabelSource Source,
+    string MaterialBindingStatus,
+    LabelStatus Status,
+    LinePassStage LineStage,
+    DateTimeOffset? MesSyncedAt,
+    Guid? BatchId,
+    Guid? RecipeVersionId,
+    string? RecipeCode,
     string? WeightUnit,
-    string? WeightQuality,
-    string? WeightFreshness,
+    string WeightQuality,
+    string WeightFreshness,
     bool WeightStable,
     DateTimeOffset? WeightObservedAt,
     decimal? NominalPackedUnitWeightKg,
@@ -259,44 +280,53 @@ public sealed record BoxFlowResponse(
     WeightVerdict? Verdict,
     string? JudgmentReason,
     string? PolicyVersion,
-    BoxFlowBlockReason? BlockedReason,
+    PalletRoute? Route,
+    string? RoutingPolicyVersion,
+    DateTimeOffset? RoutedAt,
+    LabelBlockReason? BlockedReason,
     string? BlockDetail,
-    DateTimeOffset IdentifiedAt,
+    string? CreatedBy,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? IdentifiedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? EndedAt,
+    long Version);
+
+public sealed record BarcodeLabelPageResponse(
+    IReadOnlyList<BarcodeLabelResponse> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    int PendingBindingCount = 0,
+    int BoundCount = 0,
+    int InProgressCount = 0,
+    bool MesConnected = false);
+
+public sealed record BarcodeLabelImportItemPayload(
+    string Barcode,
+    string? WorkOrderCode = null,
+    string? FinishedMaterialCode = null,
+    string? FinishedMaterialName = null,
     decimal? GrossWeightKg = null,
     decimal? NetWeightKg = null,
-    string MaterialBindingStatus = "Bound");
-
-public sealed record InFlightLabelSummary(
-    string Barcode,
-    string? MaterialCode,
-    string? MaterialName,
-    decimal? GrossWeightKg,
-    decimal? NetWeightKg,
-    decimal? WeightKg,
-    BoxFlowStage Stage,
-    string MaterialBindingStatus,
-    PalletRoute? Route,
-    DateTimeOffset IdentifiedAt,
-    DateTimeOffset UpdatedAt,
-    string? RecipeCode = null);
-
-public sealed record InFlightLabelsResponse(
-    IReadOnlyList<InFlightLabelSummary> Items,
-    int TotalCount,
-    int PendingCount,
-    bool MesConnected = false);
+    decimal? MeasuredWeightKg = null,
+    DateTimeOffset? ProducedAt = null,
+    string? Remark = null);
 
 public sealed record LabelBindMaterialPayload(
     string Barcode,
-    Guid RecipeVersionId);
+    string? FinishedMaterialCode = null,
+    Guid? RecipeVersionId = null);
 
 public sealed record LabelCreatePayload(
     string Barcode,
+    string? WorkOrderCode = null,
+    string? FinishedMaterialCode = null,
     Guid? RecipeVersionId = null,
     decimal? GrossWeightKg = null,
-    decimal? NetWeightKg = null);
+    decimal? NetWeightKg = null,
+    decimal? MeasuredWeightKg = null,
+    string? Remark = null);
 
 public sealed record LabelRemovePayload(
     string Barcode,
@@ -304,23 +334,36 @@ public sealed record LabelRemovePayload(
 
 public sealed record LabelUpdatePayload(
     string Barcode,
+    string? WorkOrderCode = null,
+    string? FinishedMaterialCode = null,
     Guid? RecipeVersionId = null,
     decimal? GrossWeightKg = null,
-    decimal? NetWeightKg = null);
+    decimal? NetWeightKg = null,
+    decimal? MeasuredWeightKg = null,
+    string? Remark = null);
 
-public sealed record BoxFlowPageResponse(
-    IReadOnlyList<BoxFlowResponse> Items,
-    int Page,
-    int PageSize,
-    int Total);
+public sealed record LabelBatchImportPayload(
+    IReadOnlyList<BarcodeLabelImportItemPayload> Items,
+    string? Source = null);
 
-public sealed record BoxFlowChanged(
+public sealed record LabelSyncFromMesPayload(
+    string WorkOrderCode,
+    IReadOnlyList<BarcodeLabelImportItemPayload> Items);
+
+public sealed record MesWorkOrderLabelsPreviewResponse(
+    bool Success,
+    int StatusCode,
+    string Message,
+    IReadOnlyList<BarcodeLabelImportItemPayload> Items);
+
+public sealed record BarcodeLabelChanged(
     string Barcode,
     long Version,
-    BoxFlowStage Stage,
+    LabelStatus Status,
+    LinePassStage LineStage,
     WeightVerdict? Verdict,
     PalletRoute? Route,
-    BoxFlowBlockReason? BlockedReason,
+    LabelBlockReason? BlockedReason,
     DateTimeOffset ChangedAt);
 
 
@@ -337,7 +380,7 @@ public enum RecoveryTargetKind
 {
     PickTask,
     PlaceTask,
-    BoxFlow,
+    BarcodeLabel,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<RecoveryReason>))]
@@ -345,7 +388,7 @@ public enum RecoveryReason
 {
     RobotTaskUnknown,
     HeldByRobotStalled,
-    BoxFlowBlocked,
+    BarcodeLabelBlocked,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<RecoveryVerdict>))]
@@ -465,7 +508,7 @@ public sealed record TracePlaceTaskResponse(
     DateTimeOffset? FinishedAt);
 
 public sealed record TraceDetailResponse(
-    BoxFlowResponse Flow,
+    BarcodeLabelResponse Label,
     IReadOnlyList<TracePickTaskResponse> PickTasks,
     IReadOnlyList<TracePlaceTaskResponse> PlaceTasks);
 

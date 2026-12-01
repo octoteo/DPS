@@ -132,7 +132,7 @@ function verdictLabel(verdict: RecoveryVerdict | null): string {
 const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
   { value: 'ConfirmedStillAtPickStation', label: '确认仍在 Pick 工位' },
   { value: 'ConfirmedHeldByRobot', label: '确认仍在机器人手端' },
-  { value: 'ConfirmedPlaced', label: '确认已码放（Target 为 BoxFlow 时需要码垛工位/顺序）' },
+  { value: 'ConfirmedPlaced', label: '确认已码放（Target 为 条码标签 时需要码垛工位/顺序）' },
 ]
 </script>
 
@@ -226,7 +226,7 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
       title="恢复案例处置"
       :target="resolveTarget?.targetId ?? 'Unknown'"
       :current-state="resolveTarget?.status ?? 'Unknown'"
-      impact="处置结论将结案该 RecoveryCase；原任务、Audit 与 Evidence 保留。BoxFlow 已码放结论需要码垛工位与顺序。"
+      impact="处置结论将结案该 RecoveryCase；原任务、Audit 与 Evidence 保留。条码标签 已码放结论需要码垛工位与顺序。"
       requires-reason
       requires-reauthentication
       @close="closeResolve"

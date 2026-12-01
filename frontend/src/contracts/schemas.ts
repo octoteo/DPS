@@ -603,7 +603,12 @@ export const PalletStationSchema = z
 
 export const PalletStationPageSchema = z.object({ items: z.array(PalletStationSchema) }).strict()
 
-export const BoxFlowStageSchema = z.enum([
+export const LabelSourceSchema = z.enum(['MesSync', 'ExcelImport', 'LineScan', 'Manual'])
+
+export const LabelStatusSchema = z.enum(['Created', 'InProgress', 'Completed', 'Ng', 'Voided'])
+
+export const LinePassStageSchema = z.enum([
+  'Idle',
   'Identified',
   'Weighing',
   'Judged',
@@ -619,7 +624,7 @@ export const BoxFlowStageSchema = z.enum([
   'Blocked',
 ])
 
-export const BoxFlowBlockReasonSchema = z.enum([
+export const LabelBlockReasonSchema = z.enum([
   'WeightEvidenceInvalid',
   'WeightPolicyUnconfigured',
   'WeightBaselineMissing',
@@ -641,7 +646,7 @@ export const PalletRouteSchema = z.enum(['Upper', 'Lower', 'Manual'])
 
 export const WeightVerdictSchema = z.enum(['Continue', 'Ng'])
 
-export const RecoveryTargetKindSchema = z.enum(['PickTask', 'PlaceTask', 'BoxFlow'])
+export const RecoveryTargetKindSchema = z.enum(['PickTask', 'PlaceTask', 'BarcodeLabel'])
 
 export const RecoveryCaseStatusSchema = z.enum(['Open', 'Resolved', 'Cancelled'])
 
@@ -653,7 +658,7 @@ export const RecoveryVerdictSchema = z.enum([
 
 export const ControlLeaseStatusSchema = z.enum(['Held', 'Released', 'Expired', 'TakenOver'])
 
-export const RecoveryReasonSchema = z.enum(['RobotTaskUnknown', 'HeldByRobotStalled', 'BoxFlowBlocked'])
+export const RecoveryReasonSchema = z.enum(['RobotTaskUnknown', 'HeldByRobotStalled', 'BarcodeLabelBlocked'])
 
 export const RecoveryCaseSchema = z
   .object({
@@ -895,91 +900,109 @@ export const ControlLeaseChangedSchema = z
   })
   .strict()
 
-export const BoxFlowChangedSchema = z
+export const BarcodeLabelChangedSchema = z
   .object({
     barcode: nonEmptyText,
     version,
-    stage: BoxFlowStageSchema,
+    status: LabelStatusSchema,
+    lineStage: LinePassStageSchema,
     verdict: WeightVerdictSchema.nullable(),
     route: PalletRouteSchema.nullable(),
-    blockedReason: BoxFlowBlockReasonSchema.nullable(),
+    blockedReason: LabelBlockReasonSchema.nullable(),
     changedAt: timestamp,
   })
   .strict()
 
-export const BoxFlowSchema = z
+export const BarcodeLabelSchema = z
   .object({
     barcode: nonEmptyText,
-    batchId: nonEmptyText.nullable(),
-    recipeVersionId: nonEmptyText,
-    recipeCode: nonEmptyText,
-    stage: BoxFlowStageSchema,
-    version,
-    qrReqSeq: version,
-    qrResultSeq: version.nullable(),
-    scaleReqSeq: version.nullable(),
-    weightResultSeq: version.nullable(),
-    routingReqSeq: version.nullable(),
-    route: PalletRouteSchema.nullable(),
-    routingPolicyVersion: z.string().nullable(),
-    routeResultSeq: version.nullable(),
-    routedAt: timestamp.nullable(),
+    workOrderCode: z.string().nullable(),
+    finishedMaterialCode: z.string().nullable(),
+    finishedMaterialName: z.string().nullable(),
+    producedAt: timestamp.nullable(),
+    grossWeightKg: z.number().nullable(),
+    netWeightKg: z.number().nullable(),
     weightKg: z.number().nullable(),
+    remark: z.string().nullable(),
+    source: LabelSourceSchema,
+    materialBindingStatus: nonEmptyText,
+    status: LabelStatusSchema,
+    lineStage: LinePassStageSchema,
+    mesSyncedAt: timestamp.nullable(),
+    batchId: nonEmptyText.nullable(),
+    recipeVersionId: nonEmptyText.nullable(),
+    recipeCode: z.string().nullable(),
     weightUnit: z.string().nullable(),
     weightQuality: nonEmptyText,
     weightFreshness: nonEmptyText,
     weightStable: z.boolean(),
     weightObservedAt: timestamp.nullable(),
-    nominalPackedUnitWeightKg: z.number().positive().nullable(),
+    nominalPackedUnitWeightKg: z.number().nonnegative().nullable(),
     deviationKg: z.number().nullable(),
     deviationPercent: z.number().nullable(),
     verdict: WeightVerdictSchema.nullable(),
     judgmentReason: z.string().nullable(),
     policyVersion: z.string().nullable(),
-    blockedReason: BoxFlowBlockReasonSchema.nullable(),
+    route: PalletRouteSchema.nullable(),
+    routingPolicyVersion: z.string().nullable(),
+    routedAt: timestamp.nullable(),
+    blockedReason: LabelBlockReasonSchema.nullable(),
     blockDetail: z.string().nullable(),
-    identifiedAt: timestamp,
+    createdBy: z.string().nullable(),
+    createdAt: timestamp,
+    identifiedAt: timestamp.nullable(),
     updatedAt: timestamp,
     endedAt: timestamp.nullable(),
-    grossWeightKg: z.number().nullable().optional(),
-    netWeightKg: z.number().nullable().optional(),
-    materialBindingStatus: z.string().optional(),
+    version,
   })
   .strict()
 
-export const InFlightLabelSummarySchema = z
+export const BarcodeLabelPageSchema = z
+  .object({
+    items: z.array(BarcodeLabelSchema),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+    pendingBindingCount: z.number().int().nonnegative().optional(),
+    boundCount: z.number().int().nonnegative().optional(),
+    inProgressCount: z.number().int().nonnegative().optional(),
+    mesConnected: z.boolean().optional(),
+  })
+  .strict()
+
+export const BarcodeLabelImportItemSchema = z
   .object({
     barcode: nonEmptyText,
-    recipeCode: z.string().nullable().optional(),
-    materialCode: z.string().nullable(),
-    materialName: z.string().nullable().optional(),
-    grossWeightKg: z.number().nullable(),
-    netWeightKg: z.number().nullable(),
-    weightKg: z.number().nullable().optional(),
+    workOrderCode: z.string().nullable().optional(),
+    finishedMaterialCode: z.string().nullable().optional(),
+    finishedMaterialName: z.string().nullable().optional(),
+    grossWeightKg: z.number().nullable().optional(),
+    netWeightKg: z.number().nullable().optional(),
     measuredWeightKg: z.number().nullable().optional(),
-    stage: BoxFlowStageSchema,
-    materialBindingStatus: nonEmptyText,
-    route: PalletRouteSchema.nullable(),
-    identifiedAt: timestamp,
-    updatedAt: timestamp,
+    producedAt: timestamp.nullable().optional(),
+    remark: z.string().nullable().optional(),
   })
   .strict()
 
-export const InFlightLabelsResponseSchema = z
+export const MesWorkOrderLabelsPreviewResponseSchema = z
   .object({
-    items: z.array(InFlightLabelSummarySchema),
-    totalCount: z.number().int().nonnegative(),
-    pendingCount: z.number().int().nonnegative(),
-    mesConnected: z.boolean(),
+    success: z.boolean(),
+    statusCode: z.number().int(),
+    message: z.string(),
+    items: z.array(BarcodeLabelImportItemSchema),
   })
   .strict()
 
 export const LabelCreatePayloadSchema = z
   .object({
     barcode: nonEmptyText,
+    workOrderCode: z.string().nullable().optional(),
+    finishedMaterialCode: z.string().nullable().optional(),
     recipeVersionId: z.string().nullable().optional(),
     grossWeightKg: z.number().nullable().optional(),
     netWeightKg: z.number().nullable().optional(),
+    measuredWeightKg: z.number().nullable().optional(),
+    remark: z.string().nullable().optional(),
   })
   .strict()
 
@@ -993,15 +1016,19 @@ export const LabelRemovePayloadSchema = z
 export const LabelUpdatePayloadSchema = z
   .object({
     barcode: nonEmptyText,
+    workOrderCode: z.string().nullable().optional(),
+    finishedMaterialCode: z.string().nullable().optional(),
     recipeVersionId: z.string().nullable().optional(),
     grossWeightKg: z.number().nullable().optional(),
     netWeightKg: z.number().nullable().optional(),
+    measuredWeightKg: z.number().nullable().optional(),
+    remark: z.string().nullable().optional(),
   })
   .strict()
 
 export const TraceDetailSchema = z
   .object({
-    flow: BoxFlowSchema,
+    label: BarcodeLabelSchema,
     pickTasks: z.array(TracePickTaskSchema),
     placeTasks: z.array(TracePlaceTaskSchema),
   })
@@ -1269,8 +1296,8 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...envelopeMetadata,
-    type: z.literal('BoxFlowChanged'),
-    data: BoxFlowChangedSchema,
+    type: z.literal('BarcodeLabelChanged'),
+    data: BarcodeLabelChangedSchema,
   }),
   z.object({
     ...envelopeMetadata,

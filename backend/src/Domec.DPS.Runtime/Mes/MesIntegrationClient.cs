@@ -216,6 +216,107 @@ public sealed partial class MesIntegrationClient : IMesIntegrationClient
         }
     }
 
+    public async ValueTask<MesWorkOrderLabelsResult> QueryWorkOrderLabelsAsync(
+        string workOrderCode,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(workOrderCode))
+        {
+            return new MesWorkOrderLabelsResult(false, 400, "生产单号不能为空。", []);
+        }
+
+        var enabledStr = await systemConfigReader.GetValueAsync("Mes.Integration.Enabled", cancellationToken).ConfigureAwait(false);
+        var enabled = string.Equals(enabledStr, "true", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(enabledStr, "1", StringComparison.Ordinal);
+        if (!enabled)
+        {
+            return new MesWorkOrderLabelsResult(false, 503, "MES 集成未启用，请在系统配置中开启 Mes.Integration.Enabled。", []);
+        }
+
+        var baseUrl = await systemConfigReader.GetValueAsync("Mes.Integration.BaseUrl", cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            return new MesWorkOrderLabelsResult(false, 500, "MES 基础接口地址（Mes.Integration.BaseUrl）未配置。", []);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!TryAcquireExecutionPermission(now, out var isTrialProbe))
+        {
+            return new MesWorkOrderLabelsResult(false, 503, "MES 客户端断路器已熔断，暂缓拉取工单条码。", []);
+        }
+
+        var endpointTemplate = await systemConfigReader.GetValueAsync("Mes.Integration.WorkOrderLabelsEndpoint", cancellationToken).ConfigureAwait(false);
+        var relativePath = string.IsNullOrWhiteSpace(endpointTemplate)
+            ? $"api/v1/work-orders/{Uri.EscapeDataString(workOrderCode.Trim())}/labels"
+            : endpointTemplate.Trim()
+                .Replace("{workOrderCode}", Uri.EscapeDataString(workOrderCode.Trim()), StringComparison.OrdinalIgnoreCase)
+                .TrimStart('/');
+
+        var apiKey = await systemConfigReader.GetValueAsync("Mes.Integration.ApiKey", cancellationToken).ConfigureAwait(false);
+        var secretKey = await systemConfigReader.GetValueAsync("Mes.Integration.SecretKey", cancellationToken).ConfigureAwait(false);
+        var timeoutStr = await systemConfigReader.GetValueAsync("Mes.Integration.TimeoutMs", cancellationToken).ConfigureAwait(false);
+        var timeoutMs = int.TryParse(timeoutStr, out var t) && t > 0 ? t : 5000;
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
+
+        bool callSucceeded = false;
+        try
+        {
+            var requestUri = new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), relativePath);
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                request.Headers.Add("X-Api-Key", apiKey.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(secretKey))
+            {
+                request.Headers.Add("X-Secret-Key", secretKey.Trim());
+            }
+
+            var response = await httpClient.SendAsync(request, cts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var statusCode = (int)response.StatusCode;
+                if (statusCode >= 500 || statusCode == 408)
+                {
+                    await RecordFailureAsync(isTrialProbe, $"HTTP-{statusCode}", cancellationToken).ConfigureAwait(false);
+                }
+                else if (isTrialProbe)
+                {
+                    await RecordSuccessAsync(isTrialProbe, cancellationToken).ConfigureAwait(false);
+                    callSucceeded = true;
+                }
+                return new MesWorkOrderLabelsResult(false, statusCode, $"MES 返回 HTTP {statusCode}。", []);
+            }
+
+            var responseJson = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var parsed = string.IsNullOrWhiteSpace(responseJson)
+                ? null
+                : JsonSerializer.Deserialize<MesWorkOrderLabelsResult>(responseJson, JsonOptions);
+            await RecordSuccessAsync(isTrialProbe, cancellationToken).ConfigureAwait(false);
+            callSucceeded = true;
+            return parsed ?? new MesWorkOrderLabelsResult(true, 200, "查询成功（无数据）。", []);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            await RecordFailureAsync(isTrialProbe, $"Timeout-{timeoutMs}ms", cancellationToken).ConfigureAwait(false);
+            return new MesWorkOrderLabelsResult(false, 408, $"MES 工单条码查询超时 ({timeoutMs}ms)。", []);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecordFailureAsync(isTrialProbe, ex.GetType().Name, cancellationToken).ConfigureAwait(false);
+            return new MesWorkOrderLabelsResult(false, 500, $"MES 工单条码查询异常: {ex.Message}", []);
+        }
+        finally
+        {
+            if (isTrialProbe && !callSucceeded)
+            {
+                ReleaseTrialProbeLock();
+            }
+        }
+    }
+
     public async ValueTask<bool> PingAsync(CancellationToken cancellationToken = default)
     {
         var enabledStr = await systemConfigReader.GetValueAsync("Mes.Integration.Enabled", cancellationToken).ConfigureAwait(false);

@@ -104,32 +104,32 @@ internal sealed class StartupReconcileWorker(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        // 3. 开机自愈对账第三步：对所有停滞流转中的 BoxFlow 幂等建案
-        foreach (var flow in await recoveryRepository.ReadStalledBoxFlowsAsync(cancellationToken).ConfigureAwait(false))
+        // 3. 开机自愈对账第三步：对所有停滞流转中的 BarcodeLabel 幂等建案
+        foreach (var flow in await recoveryRepository.ReadStalledBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (flow.Stage == BoxFlowStage.Picking)
+            if (flow.LineStage == LinePassStage.Picking)
             {
-                // 若存在已建案处于 Unknown 的对应 PickTask（按条码匹配），跳过重复为 BoxFlow 建案，交由 PickTask 统一处置
+                // 若存在已建案处于 Unknown 的对应 PickTask（按条码匹配），跳过重复为 BarcodeLabel 建案，交由 PickTask 统一处置
                 if (unknownPickTasks.Any(p => string.Equals(p.Barcode, flow.Id, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
             }
 
-            var (reason, detail) = flow.Stage switch
+            var (reason, detail) = flow.LineStage switch
             {
-                BoxFlowStage.Picking => (RecoveryReason.HeldByRobotStalled,
-                    $"BoxFlow '{flow.Id}' is Picking without an active pick task outcome; operator reconciliation is required."),
-                BoxFlowStage.HeldByRobot => (RecoveryReason.HeldByRobotStalled,
-                    $"BoxFlow '{flow.Id}' is HeldByRobot without an active place task; operator reconciliation is required."),
-                BoxFlowStage.Placing => (RecoveryReason.HeldByRobotStalled,
-                    $"BoxFlow '{flow.Id}' is Placing without a provable place outcome; operator reconciliation is required."),
-                _ => (RecoveryReason.BoxFlowBlocked,
-                    $"BoxFlow '{flow.Id}' is Blocked: {flow.BlockedReason}."),
+                LinePassStage.Picking => (RecoveryReason.HeldByRobotStalled,
+                    $"BarcodeLabel '{flow.Id}' is Picking without an active pick task outcome; operator reconciliation is required."),
+                LinePassStage.HeldByRobot => (RecoveryReason.HeldByRobotStalled,
+                    $"BarcodeLabel '{flow.Id}' is HeldByRobot without an active place task; operator reconciliation is required."),
+                LinePassStage.Placing => (RecoveryReason.HeldByRobotStalled,
+                    $"BarcodeLabel '{flow.Id}' is Placing without a provable place outcome; operator reconciliation is required."),
+                _ => (RecoveryReason.BarcodeLabelBlocked,
+                    $"BarcodeLabel '{flow.Id}' is Blocked: {flow.BlockedReason}."),
             };
             await EnsureCaseAsync(
                 recoveryRepository,
-                RecoveryTargetKind.BoxFlow,
+                RecoveryTargetKind.BarcodeLabel,
                 flow.Id,
                 flow.Id,
                 reason,

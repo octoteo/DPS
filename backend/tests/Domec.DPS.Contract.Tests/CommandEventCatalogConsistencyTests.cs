@@ -118,7 +118,7 @@ public sealed class CommandEventCatalogConsistencyTests
             "RecipeVersionChanged",
             "BatchChanged",
             "PalletStationChanged",
-            "BoxFlowChanged",
+            "BarcodeLabelChanged",
             "RecoveryCaseChanged",
             "ControlLeaseChanged",
             "SystemDictUpdated",

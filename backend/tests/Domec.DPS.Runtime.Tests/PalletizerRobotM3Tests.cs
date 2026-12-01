@@ -287,7 +287,7 @@ public sealed class PalletizerRobotM3Tests
     }
 
     // =========================================================================
-    // 3. 吸盘决策验证 (PalletKinematics.DecideSuctionCups & BoxFlow)
+    // 3. 吸盘决策验证 (PalletKinematics.DecideSuctionCups & BarcodeLabel)
     // =========================================================================
 
     [Theory]
@@ -322,7 +322,7 @@ public sealed class PalletizerRobotM3Tests
             PackagingMaterialWidthMm: (decimal)width,
             PackagingMaterialHeightMm: 100m);
 
-        var flow = BoxFlow.Create("BOX-CUP-TEST", Guid.NewGuid(), recipe, 1, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-CUP-TEST", Guid.NewGuid(), recipe, Now);
         Assert.Equal(expectedCups, flow.DecideSuctionCups());
     }
 
@@ -644,33 +644,33 @@ public sealed class PalletizerRobotM3Tests
         public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(false); }
         public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new InspectionRejectionCommit(true, 1L)); }
         public ValueTask<bool> TryCommitQrTriggerAsync(long qrReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BoxFlow?>(null); }
-        public ValueTask<long> CommitBoxFlowIdentityAsync(BoxFlow flow, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BarcodeLabel?>(null); }
+        public ValueTask<long> CommitBarcodeLabelIdentityAsync(BarcodeLabel flow, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<bool> TryCommitScaleTriggerAsync(long scaleReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<bool> TryCommitScaleRequestAsync(BoxFlow flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel flow, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new InspectionRejectionCommit(true, 1L)); }
-        public ValueTask<long> CommitWeightResultAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
-        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<bool> TryCommitRoutingRequestAsync(BoxFlow flow, long expectedVersion, long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<long> CommitRouteDecisionAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
-        public ValueTask<bool> TryCommitRoutingCompletionAsync(BoxFlow? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long routingDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<long> CommitWeightResultAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel flow, long expectedVersion, long routingReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? flow, long? expectedVersion, InspectionEvent? inspectionEvent, long routingDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new InspectionRejectionCommit(true, 1L)); }
-        public ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BoxFlow?>(null); }
-        public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new BoxFlowPage([], 1, 10, 0)); }
-        public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<BoxFlow>>([]); }
+        public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<BarcodeLabel?>(null); }
+        public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(new BarcodeLabelPage([], 1, 10, 0, 0, 0, 0)); }
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>([]); }
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(false); }
-        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BoxFlow flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<PickTask?>(null); }
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<PickTask>>([]); }
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]); }
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
-        public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(flow); }
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BoxFlow flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(flow); }
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<PlaceTask?>(null); }
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BoxFlow flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
-        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BoxFlow flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<long> ReadMaxSeqAsync(string cursorKey, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(0L); }
     }

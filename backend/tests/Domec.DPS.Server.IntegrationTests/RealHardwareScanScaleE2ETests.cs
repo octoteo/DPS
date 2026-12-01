@@ -273,17 +273,17 @@ public sealed class RealHardwareScanScaleE2ETests
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
         var testBarcode = "BOX-VERIFIED-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var flow = BoxFlow.Create(testBarcode, null, CreateSampleSnapshot(), 10, DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(testBarcode, null, CreateSampleSnapshot(), DateTimeOffset.UtcNow);
 
         var cursor1 = new RuntimeEventCursor("e2e-test", 1, 1);
-        await repository.CommitBoxFlowIdentityAsync(flow, cursor1, CancellationToken.None);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, cursor1, CancellationToken.None);
 
-        var persistedFlow = await repository.FindBoxFlowAsync(testBarcode, CancellationToken.None);
+        var persistedFlow = await repository.FindBarcodeLabelAsync(testBarcode, CancellationToken.None);
         Assert.NotNull(persistedFlow);
-        Assert.Equal(BoxFlowStage.Identified, persistedFlow.Stage);
+        Assert.Equal(LinePassStage.Identified, persistedFlow.LineStage);
 
         // 开始称重
-        persistedFlow.BeginWeighing(101, DateTimeOffset.UtcNow);
+        persistedFlow.BeginWeighing(DateTimeOffset.UtcNow);
         var cursor2 = new RuntimeEventCursor("e2e-test", 2, 2);
         var ok = await repository.TryCommitScaleRequestAsync(persistedFlow, persistedFlow.Version - 1, 101, cursor2, CancellationToken.None);
         Assert.True(ok);
@@ -306,9 +306,9 @@ public sealed class RealHardwareScanScaleE2ETests
         Assert.True(resultSeq > 0);
 
         // 验证最终状态持久化
-        var finalFlow = await repository.FindBoxFlowAsync(testBarcode, CancellationToken.None);
+        var finalFlow = await repository.FindBarcodeLabelAsync(testBarcode, CancellationToken.None);
         Assert.NotNull(finalFlow);
-        Assert.Equal(BoxFlowStage.Judged, finalFlow.Stage);
+        Assert.Equal(LinePassStage.Judged, finalFlow.LineStage);
         Assert.Equal(10.05m, finalFlow.WeightKg);
         Assert.Equal(WeightVerdict.Continue, finalFlow.Verdict);
     }

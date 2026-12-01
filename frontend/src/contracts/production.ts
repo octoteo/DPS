@@ -97,6 +97,7 @@ export interface PalletStation {
   blockedReason: string | null
   createdAt: string
   updatedAt: string
+  recipeCode?: string | null
 }
 
 export interface BatchCreatePayload {
@@ -130,7 +131,12 @@ export interface PalletConfirmClearedPayload {
   plcResult: string
 }
 
-export type BoxFlowStage =
+export type LabelSource = 'MesSync' | 'ExcelImport' | 'LineScan' | 'Manual'
+
+export type LabelStatus = 'Created' | 'InProgress' | 'Completed' | 'Ng' | 'Voided'
+
+export type LinePassStage =
+  | 'Idle'
   | 'Identified'
   | 'Weighing'
   | 'Judged'
@@ -145,7 +151,7 @@ export type BoxFlowStage =
   | 'Placed'
   | 'Blocked'
 
-export type BoxFlowBlockReason =
+export type LabelBlockReason =
   | 'WeightEvidenceInvalid'
   | 'WeightPolicyUnconfigured'
   | 'WeightBaselineMissing'
@@ -166,23 +172,24 @@ export type WeightVerdict = 'Continue' | 'Ng'
 
 export type PalletRoute = 'Upper' | 'Lower' | 'Manual'
 
-export interface BoxFlow {
+export interface BarcodeLabel {
   barcode: string
-  batchId: string | null
-  recipeVersionId: string
-  recipeCode: string
-  stage: BoxFlowStage
-  version: number
-  qrReqSeq: number
-  qrResultSeq: number | null
-  scaleReqSeq: number | null
-  weightResultSeq: number | null
-  routingReqSeq: number | null
-  route: PalletRoute | null
-  routingPolicyVersion: string | null
-  routeResultSeq: number | null
-  routedAt: string | null
+  workOrderCode: string | null
+  finishedMaterialCode: string | null
+  finishedMaterialName: string | null
+  producedAt: string | null
+  grossWeightKg: number | null
+  netWeightKg: number | null
   weightKg: number | null
+  remark: string | null
+  source: LabelSource
+  materialBindingStatus: string
+  status: LabelStatus
+  lineStage: LinePassStage
+  mesSyncedAt: string | null
+  batchId: string | null
+  recipeVersionId: string | null
+  recipeCode: string | null
   weightUnit: string | null
   weightQuality: string
   weightFreshness: string
@@ -194,50 +201,57 @@ export interface BoxFlow {
   verdict: WeightVerdict | null
   judgmentReason: string | null
   policyVersion: string | null
-  blockedReason: BoxFlowBlockReason | null
+  route: PalletRoute | null
+  routingPolicyVersion: string | null
+  routedAt: string | null
+  blockedReason: LabelBlockReason | null
   blockDetail: string | null
-  identifiedAt: string
+  createdBy: string | null
+  createdAt: string
+  identifiedAt: string | null
   updatedAt: string
   endedAt: string | null
+  version: number
+}
+
+export interface BarcodeLabelPage {
+  items: BarcodeLabel[]
+  page: number
+  pageSize: number
+  total: number
+  pendingBindingCount?: number | undefined
+  boundCount?: number | undefined
+  inProgressCount?: number | undefined
+  mesConnected?: boolean | undefined
+}
+
+export interface BarcodeLabelImportItem {
+  barcode: string
+  workOrderCode?: string | null | undefined
+  finishedMaterialCode?: string | null | undefined
+  finishedMaterialName?: string | null | undefined
   grossWeightKg?: number | null | undefined
   netWeightKg?: number | null | undefined
-  materialBindingStatus?: string | undefined
-}
-
-export interface InFlightLabelSummary {
-  barcode: string
-  recipeCode?: string | null | undefined
-  materialCode: string | null
-  materialName?: string | null | undefined
-  grossWeightKg: number | null
-  netWeightKg: number | null
-  weightKg?: number | null | undefined
   measuredWeightKg?: number | null | undefined
-  stage: BoxFlowStage
-  materialBindingStatus: string
-  route: PalletRoute | null
-  identifiedAt: string
-  updatedAt: string
-}
-
-export interface InFlightLabelsResponse {
-  items: InFlightLabelSummary[]
-  totalCount: number
-  total?: number | undefined
-  pendingCount: number
-  mesConnected: boolean
+  producedAt?: string | null | undefined
+  remark?: string | null | undefined
 }
 
 export interface LabelBindMaterialPayload {
   barcode: string
-  recipeVersionId: string
+  finishedMaterialCode?: string | null
+  recipeVersionId?: string | null
 }
 
 export interface LabelCreatePayload {
   barcode: string
+  workOrderCode?: string | null
+  finishedMaterialCode?: string | null
   recipeVersionId?: string | null
   grossWeightKg?: number | null
   netWeightKg?: number | null
+  measuredWeightKg?: number | null
+  remark?: string | null
 }
 
 export interface LabelRemovePayload {
@@ -247,22 +261,36 @@ export interface LabelRemovePayload {
 
 export interface LabelUpdatePayload {
   barcode: string
+  workOrderCode?: string | null
+  finishedMaterialCode?: string | null
   recipeVersionId?: string | null
   grossWeightKg?: number | null
   netWeightKg?: number | null
+  measuredWeightKg?: number | null
+  remark?: string | null
 }
 
-export interface BoxFlowPage {
-  items: BoxFlow[]
-  page: number
-  pageSize: number
-  total: number
+export interface LabelBatchImportPayload {
+  items: BarcodeLabelImportItem[]
+  source?: string | null
+}
+
+export interface LabelSyncFromMesPayload {
+  workOrderCode: string
+  items: BarcodeLabelImportItem[]
+}
+
+export interface MesWorkOrderLabelsPreviewResponse {
+  success: boolean
+  statusCode: number
+  message: string
+  items: BarcodeLabelImportItem[]
 }
 
 // ---- Recovery projection (R8 runtime / R10 HMI convergence) ----
 
-export type RecoveryTargetKind = 'PickTask' | 'PlaceTask' | 'BoxFlow'
-export type RecoveryReason = 'RobotTaskUnknown' | 'HeldByRobotStalled' | 'BoxFlowBlocked'
+export type RecoveryTargetKind = 'PickTask' | 'PlaceTask' | 'BarcodeLabel'
+export type RecoveryReason = 'RobotTaskUnknown' | 'HeldByRobotStalled' | 'BarcodeLabelBlocked'
 export type RecoveryVerdict = 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced'
 export type RecoveryCaseStatus = 'Open' | 'Resolved' | 'Cancelled'
 
@@ -349,7 +377,7 @@ export interface TracePlaceTask {
 }
 
 export interface TraceDetail {
-  flow: BoxFlow
+  label: BarcodeLabel
   pickTasks: TracePickTask[]
   placeTasks: TracePlaceTask[]
 }

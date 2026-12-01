@@ -87,23 +87,21 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var repository = _provider.GetRequiredService<IInspectionRepository>();
         var flow = NewFlow("BOX-ID-0001", 5);
 
-        var resultSeq = await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
+        var resultSeq = await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
         Assert.Equal(1, resultSeq);
 
-        var persisted = await repository.FindBoxFlowAsync("BOX-ID-0001", CancellationToken.None);
+        var persisted = await repository.FindBarcodeLabelAsync("BOX-ID-0001", CancellationToken.None);
         Assert.NotNull(persisted);
-        Assert.Equal(BoxFlowStage.Identified, persisted!.Stage);
-        Assert.Equal(resultSeq, persisted.QrResultSeq);
+        Assert.Equal(LinePassStage.Identified, persisted!.LineStage);
         Assert.Equal(10m, persisted.Recipe!.NominalPackedUnitWeightKg);
 
         // INS-013：活动窗口内重复身份必须被唯一索引阻断，不能创建并行同身份流程。
         var duplicate = await Assert.ThrowsAsync<DomainRuleException>(async () =>
-            await repository.CommitBoxFlowIdentityAsync(
-                NewFlow("BOX-ID-0001", 9), Cursor(2), CancellationToken.None));
+            await repository.CommitBarcodeLabelIdentityAsync(NewFlow("BOX-ID-0001", 9), null, Cursor(2), CancellationToken.None));
         Assert.Equal("IdentityDuplicate", duplicate.Code);
 
         // 未持久化前查询不到（"先持久化再回写" 的读侧验证）。
-        Assert.Null(await repository.FindBoxFlowAsync("BOX-ID-0002", CancellationToken.None));
+        Assert.Null(await repository.FindBarcodeLabelAsync("BOX-ID-0002", CancellationToken.None));
     }
 
     [Fact]
@@ -111,15 +109,14 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
         var flow = NewFlow("BOX-WT-0001", 5);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
-        var persisted = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
+        var persisted = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
 
-        persisted.BeginWeighing(7, Now.AddMinutes(1));
+        persisted.BeginWeighing(Now.AddMinutes(1));
         Assert.True(await repository.TryCommitScaleRequestAsync(persisted, 1, 7, Cursor(2), CancellationToken.None));
 
-        var stored = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Weighing, stored.Stage);
-        Assert.Equal(7, stored.ScaleReqSeq);
+        var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Weighing, stored.LineStage);
 
         var expectedVersion = stored.Version;
         stored.ApplyWeightResult(
@@ -129,18 +126,17 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var weightResultSeq = await repository.CommitWeightResultAsync(stored, expectedVersion, Cursor(3), CancellationToken.None);
         Assert.Equal(1, weightResultSeq);
 
-        var judged = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Judged, judged.Stage);
+        var judged = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Judged, judged.LineStage);
         Assert.Equal(WeightVerdict.Continue, judged.Verdict);
-        Assert.Equal(weightResultSeq, judged.WeightResultSeq);
 
         // 完成证据消费（INS-007）：终态事实与 Done 游标同事务提交。
         var expectedFinalVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 3, Now.AddMinutes(3));
         Assert.True(await repository.TryCommitCompletionEvidenceAsync(
             judged, expectedFinalVersion, null, 3, Cursor(4), CancellationToken.None));
-        var final = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Weighed, final.Stage);
+        var final = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Weighed, final.LineStage);
         Assert.False(await repository.TryCommitCompletionEvidenceAsync(
             null, null, null, 3, Cursor(5), CancellationToken.None));
     }
@@ -170,26 +166,26 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
         var flow = NewFlow("BOX-RT-0001", 5);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
-        var stored = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        stored.BeginWeighing(7, Now.AddMinutes(1));
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
+        var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        stored.BeginWeighing(Now.AddMinutes(1));
         await repository.TryCommitScaleRequestAsync(stored, 1, 7, Cursor(2), CancellationToken.None);
-        var roundtripped = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var roundtripped = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         roundtripped.ApplyWeightResult(
             new WeightJudgmentOutcome.NotJudgable("WeightPolicyUnconfigured", "no policy"),
             null, null, DeviceQuality.Unknown, DeviceFreshness.Unknown, false, Now.AddMinutes(2),
             "Unconfigured", Now.AddMinutes(2));
         await repository.CommitWeightResultAsync(roundtripped, 2, Cursor(3), CancellationToken.None);
 
-        var blocked = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Blocked, blocked.Stage);
-        Assert.Equal(BoxFlowBlockReason.WeightPolicyUnconfigured, blocked.BlockedReason);
+        var blocked = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Blocked, blocked.LineStage);
+        Assert.Equal(LabelBlockReason.WeightPolicyUnconfigured, blocked.BlockedReason);
         Assert.Equal("Unconfigured", blocked.PolicyVersion);
         Assert.Null(blocked.WeightKg);
         Assert.NotNull(blocked.EndedAt);
 
-        var page = await repository.ReadBoxFlowsAsync(
-            new BoxFlowQuery(1, 50, BoxFlowStage.Blocked, null), CancellationToken.None);
+        var page = await repository.ReadBarcodeLabelsAsync(
+            new BarcodeLabelQuery(1, 50, LineStage: LinePassStage.Blocked), CancellationToken.None);
         Assert.Equal(1, page.Total);
     }
 
@@ -198,44 +194,43 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
         var flow = NewFlow("BOX-ROUTE-0001", 3);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
 
         // Weighed → Routing：游标与流程同事务推进（RTE-001）。
-        var stored = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        stored.BeginWeighing(5, Now.AddMinutes(1));
+        var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        stored.BeginWeighing(Now.AddMinutes(1));
         await repository.TryCommitScaleRequestAsync(stored, 1, 5, Cursor(2), CancellationToken.None);
-        var weighed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var weighed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         weighed.ApplyWeightResult(
             WeightJudgment.Evaluate(weighed.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
             "WeightPolicy-V1", Now.AddMinutes(2));
         await repository.CommitWeightResultAsync(weighed, weighed.Version - 1, Cursor(3), CancellationToken.None);
-        var judged = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var judged = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 2, Now.AddMinutes(3));
         await repository.TryCommitCompletionEvidenceAsync(judged, judged.Version - 1, null, 2, Cursor(4), CancellationToken.None);
 
-        var weighedFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Weighed, weighedFlow.Stage);
-        weighedFlow.BeginRouting(7, Now.AddMinutes(4));
+        var weighedFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Weighed, weighedFlow.LineStage);
+        weighedFlow.BeginRouting(Now.AddMinutes(4));
         Assert.True(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(5), CancellationToken.None));
         Assert.False(await repository.TryCommitRoutingRequestAsync(weighedFlow, weighedFlow.Version - 1, 7, Cursor(6), CancellationToken.None));
 
         // 路由决策提交（RTE-003）：分配回写序号并持久化 RouteCommitted。
-        var routing = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Routing, routing.Stage);
+        var routing = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Routing, routing.LineStage);
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now.AddMinutes(5));
         var routeResultSeq = await repository.CommitRouteDecisionAsync(routing, routing.Version - 1, Cursor(7), CancellationToken.None);
         Assert.Equal(1, routeResultSeq);
 
         // 路由完成证据（RTE-005）：证据一致才提交 Routed；同 Seq 幂等。
-        var committed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.RouteCommitted, committed.Stage);
+        var committed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.RouteCommitted, committed.LineStage);
         Assert.Equal(PalletRoute.Upper, committed.Route);
         committed.CompleteRouting(PalletRoute.Upper, 3, Now.AddMinutes(6));
         Assert.True(await repository.TryCommitRoutingCompletionAsync(committed, committed.Version - 1, null, 3, Cursor(8), CancellationToken.None));
-        var routed = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Routed, routed.Stage);
-        Assert.Equal(routeResultSeq, routed.RouteResultSeq);
+        var routed = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Routed, routed.LineStage);
         Assert.NotNull(routed.RoutedAt);
         Assert.False(await repository.TryCommitRoutingCompletionAsync(null, null, null, 3, Cursor(9), CancellationToken.None));
     }
@@ -260,7 +255,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     {
         var repository = _provider.GetRequiredService<IInspectionRepository>();
         var flow = NewFlow("BOX-PICK-0001", 2);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(1), CancellationToken.None);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(1), CancellationToken.None);
         var routed = await AdvanceToRoutedAsync(repository, flow.Id);
 
         // Pick 任务创建：TaskSeq 事务内分配并 Submitted（PLZ-002）。
@@ -309,24 +304,24 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(3), CancellationToken.None);
 
         var flow = NewFlow("BOX-PLACE-0001", 2);
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(4), CancellationToken.None);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(4), CancellationToken.None);
         var routed = await AdvanceToRoutedAsync(repository, flow.Id);
         var routedVersion = routed.Version;
         routed.BeginPicking(Now);
-        await repository.UpdateBoxFlowSimpleAsync(routed, routedVersion, Cursor(5), CancellationToken.None);
-        var held = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        await repository.UpdateBarcodeLabelSimpleAsync(routed, routedVersion, Cursor(5), CancellationToken.None);
+        var held = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var heldVersion = held.Version;
         held.MarkHeldByRobot(Now);
-        await repository.UpdateBoxFlowSimpleAsync(held, heldVersion, Cursor(6), CancellationToken.None);
-        var placing = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        await repository.UpdateBarcodeLabelSimpleAsync(held, heldVersion, Cursor(6), CancellationToken.None);
+        var placing = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placingVersion = placing.Version;
         placing.BeginPlacing(Now);
-        await repository.UpdateBoxFlowSimpleAsync(placing, placingVersion, Cursor(7), CancellationToken.None);
+        await repository.UpdateBarcodeLabelSimpleAsync(placing, placingVersion, Cursor(7), CancellationToken.None);
 
         var target = placing.Recipe!.Positions[0];
         var placeTask = PlaceTask.Create(
             Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, Now);
-        var placingFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var placingFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placingFlowVersion = placingFlow.Version;
         var taskSeq = await repository.TryCommitPlaceTaskAsync(
             placeTask, placingFlow, placingFlowVersion, 0, Cursor(8), CancellationToken.None);
@@ -334,7 +329,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
 
         // 原子码放提交（PLZ-007）：任务/工位/流程同一事务。
         var currentStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
-        var currentFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
+        var currentFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeTaskVersion = placeTask.Version;
         var stationVersion = currentStation.StateVersion;
         var placedFlowVersion = currentFlow.Version;
@@ -350,8 +345,8 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
 
         var finalStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
         Assert.Equal(1, finalStation.CurrentCycle!.TotalPlacedCount);
-        var finalFlow = (await repository.FindBoxFlowAsync(flow.Id, CancellationToken.None))!;
-        Assert.Equal(BoxFlowStage.Placed, finalFlow.Stage);
+        var finalFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Placed, finalFlow.LineStage);
         var finalTask = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
         Assert.Equal(RobotTaskStatus.Done, finalTask.Status);
 
@@ -398,40 +393,40 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     /// <summary>把已建身份流程推进到 Routed（称重合格 + 路由 Upper 提交 + 完成证据），供任务测试使用。</summary>
-    private static async Task<BoxFlow> AdvanceToRoutedAsync(IInspectionRepository repository, string barcode)
+    private static async Task<BarcodeLabel> AdvanceToRoutedAsync(IInspectionRepository repository, string barcode)
     {
-        var current = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var current = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var identifiedVersion = current.Version;
-        current.BeginWeighing(3, Now);
+        current.BeginWeighing(Now);
         await repository.TryCommitScaleRequestAsync(current, identifiedVersion, 3, Cursor(940), CancellationToken.None);
-        var weighing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighingVersion = weighing.Version;
         weighing.ApplyWeightResult(
             WeightJudgment.Evaluate(weighing.Recipe!.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),
             10.2m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now,
             "WeightPolicy-V1", Now);
         await repository.CommitWeightResultAsync(weighing, weighingVersion, Cursor(941), CancellationToken.None);
-        var judged = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var judged = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var judgedVersion = judged.Version;
         judged.CompleteFromEvidence(WeightVerdict.Continue, 1, Now);
         await repository.TryCommitCompletionEvidenceAsync(judged, judgedVersion, null, 1, Cursor(942), CancellationToken.None);
-        var weighed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var weighed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var weighedVersion = weighed.Version;
-        weighed.BeginRouting(4, Now);
+        weighed.BeginRouting(Now);
         await repository.TryCommitRoutingRequestAsync(weighed, weighedVersion, 4, Cursor(943), CancellationToken.None);
-        var routing = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var routing = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var routingVersion = routing.Version;
         routing.ApplyRouteDecision(PalletRoute.Upper, "RoutingPolicy-V1", Now);
         await repository.CommitRouteDecisionAsync(routing, routingVersion, Cursor(945), CancellationToken.None);
-        var committed = (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        var committed = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         var committedVersion = committed.Version;
         committed.CompleteRouting(PalletRoute.Upper, 2, Now);
         await repository.TryCommitRoutingCompletionAsync(committed, committedVersion, null, 2, Cursor(944), CancellationToken.None);
-        return (await repository.FindBoxFlowAsync(barcode, CancellationToken.None))!;
+        return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }
 
-    private static BoxFlow NewFlow(string barcode, long qrReqSeq) =>
-        BoxFlow.Create(barcode, null, ProductionSnapshot, qrReqSeq, Now);
+    private static BarcodeLabel NewFlow(string barcode, long qrReqSeq) =>
+        BarcodeLabel.CreateFromScan(barcode, null, ProductionSnapshot, Now);
 
     private static readonly RecipeProductionSnapshot ProductionSnapshot = RecipeProductionSnapshot.Capture(
         PublishedRecipe());
@@ -481,16 +476,11 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var recipe = PublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
-        var flow = BoxFlow.Create(
-            "BOX-PRECISION-01",
-            Guid.NewGuid(),
-            snapshot,
-            601,
-            Now,
+        var flow = BarcodeLabel.CreateFromScan("BOX-PRECISION-01", Guid.NewGuid(), snapshot, Now,
             grossWeightKg: 10.123456m,
             netWeightKg: 8.654321m);
 
-        flow.BeginWeighing(601, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0.123456m, 1.2345m, "Precise"),
             10.123456m,
@@ -503,7 +493,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             Now);
 
         var options = new JsonSerializerOptions();
-        var entity = BoxFlowEntity.FromDomain(flow, options);
+        var entity = BarcodeLabelEntity.FromDomain(flow, options);
         Assert.Equal(10.123456m, entity.GrossWeightKg);
         Assert.Equal(8.654321m, entity.NetWeightKg);
         Assert.Equal(10.123456m, entity.WeightKg);
@@ -525,16 +515,11 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var recipe = PublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
-        var flow = BoxFlow.Create(
-            "BOX-DB-PRECISION-01",
-            null,
-            snapshot,
-            701,
-            Now,
+        var flow = BarcodeLabel.CreateFromScan("BOX-DB-PRECISION-01", null, snapshot, Now,
             grossWeightKg: 12.345678m,
             netWeightKg: 9.876543m);
 
-        flow.BeginWeighing(701, Now);
+        flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0.345678m, 2.3456m, "PreciseDb"),
             12.345678m,
@@ -546,10 +531,10 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             "WeightPolicy-V1",
             Now);
 
-        await repository.CommitBoxFlowIdentityAsync(flow, Cursor(701), CancellationToken.None);
-        await repository.UpdateBoxFlowSimpleAsync(flow, flow.Version, Cursor(702), CancellationToken.None);
+        await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(701), CancellationToken.None);
+        await repository.UpdateBarcodeLabelSimpleAsync(flow, flow.Version, Cursor(702), CancellationToken.None);
 
-        var fromDb = await repository.FindBoxFlowAsync("BOX-DB-PRECISION-01", CancellationToken.None);
+        var fromDb = await repository.FindBarcodeLabelAsync("BOX-DB-PRECISION-01", CancellationToken.None);
         Assert.NotNull(fromDb);
         Assert.Equal(12.345678m, fromDb!.GrossWeightKg);
         Assert.Equal(9.876543m, fromDb.NetWeightKg);

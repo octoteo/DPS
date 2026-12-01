@@ -200,40 +200,45 @@ public sealed class QrCodePayloadStrategyTests
         var payload = QrCodePayloadParser.Parse(raw);
         var now = DateTimeOffset.UtcNow;
 
-        // Act 1: 通过 QrCodePayload 创建 BoxFlow
-        var flow = BoxFlow.Create(
-            payload,
+        // Act 1: 通过 QrCodePayload 创建 BarcodeLabel
+        var flow = BarcodeLabel.CreateFromScan(
+            payload.Barcode,
             batchId: Guid.NewGuid(),
             recipe: null,
-            qrReqSeq: 101,
             now: now,
-            materialBindingStatus: "Pending");
+            grossWeightKg: payload.GrossWeightKg,
+            netWeightKg: payload.NetWeightKg,
+            rawText: payload.RawText,
+            producedAt: payload.ProducedAt,
+            metadata: payload.Metadata);
 
         // Assert 1: 领域属性完全留存
         Assert.Equal("BOX-PRESERVE-001", flow.Id);
         Assert.Equal(12.3m, flow.GrossWeightKg);
         Assert.Equal(11.1m, flow.NetWeightKg);
         Assert.Equal(raw, flow.RawText);
-        Assert.Equal("LOT-FLOW-1", flow.LotNumber);
         Assert.NotNull(flow.Metadata);
 
         // Act 2: 重水化 Rehydrate
-        var rehydrated = BoxFlow.Rehydrate(
+        var rehydrated = BarcodeLabel.Rehydrate(
             flow.Id,
+            flow.WorkOrderCode,
+            flow.FinishedMaterialCode,
+            flow.FinishedMaterialName,
+            flow.ProducedAt,
+            flow.GrossWeightKg,
+            flow.NetWeightKg,
+            flow.WeightKg,
+            flow.Remark,
+            flow.Source,
+            flow.MaterialBindingStatus,
+            flow.Status,
+            flow.LineStage,
+            flow.MesSyncedAt,
+            flow.RawText,
+            flow.Metadata,
             flow.BatchId,
             flow.Recipe,
-            flow.Stage,
-            flow.Version,
-            flow.QrReqSeq,
-            flow.QrResultSeq,
-            flow.ScaleReqSeq,
-            flow.WeightResultSeq,
-            flow.RoutingReqSeq,
-            flow.Route,
-            flow.RoutingPolicyVersion,
-            flow.RouteResultSeq,
-            flow.RoutedAt,
-            flow.WeightKg,
             flow.WeightUnit,
             flow.WeightQuality,
             flow.WeightFreshness,
@@ -244,23 +249,20 @@ public sealed class QrCodePayloadStrategyTests
             flow.DeviationPercent,
             flow.Verdict,
             flow.JudgmentReason,
+            flow.Route,
+            flow.RoutingPolicyVersion,
+            flow.RoutedAt,
             flow.BlockedReason,
             flow.BlockDetail,
+            flow.CreatedBy,
+            flow.CreatedAt,
             flow.IdentifiedAt,
             flow.UpdatedAt,
             flow.EndedAt,
-            flow.GrossWeightKg,
-            flow.NetWeightKg,
-            flow.MaterialBindingStatus,
-            flow.RawText,
-            flow.LotNumber,
-            flow.LineCode,
-            flow.ProducedAt,
-            flow.Metadata);
+            flow.Version);
 
         // Assert 2: 重水化后无损还原
         Assert.Equal(flow.RawText, rehydrated.RawText);
-        Assert.Equal(flow.LotNumber, rehydrated.LotNumber);
         Assert.Equal(flow.Metadata.Count, rehydrated.Metadata.Count);
     }
 

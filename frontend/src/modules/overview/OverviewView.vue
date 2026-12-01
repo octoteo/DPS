@@ -3,7 +3,7 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { appServicesKey } from '@/app/service-key'
 import { useRuntimeStore } from '@/stores/runtime.store'
-import type { BatchSummary, PalletStation, InFlightLabelSummary } from '@/contracts/production'
+import type { BarcodeLabel, BatchSummary, PalletStation } from '@/contracts/production'
 import MiniConveyorLine from './MiniConveyorLine.vue'
 import OverviewKpiGrid, { type KpiCardItem } from './components/OverviewKpiGrid.vue'
 import ProcessStageStrip, { type StageItem } from './components/ProcessStageStrip.vue'
@@ -223,10 +223,10 @@ async function refreshData(): Promise<void> {
   }
 
   try {
-    const inFlight = await services.query.inFlightLabels()
-    inFlightPendingCount.value = inFlight.pendingCount
+    const inFlight = await services.query.labels({ page: 1, pageSize: 100, status: 'InProgress' })
+    inFlightPendingCount.value = inFlight.pendingBindingCount ?? 0
     inFlightManualCount.value = inFlight.items.filter(
-      (item: InFlightLabelSummary) => item.route === 'Manual',
+      (item: BarcodeLabel) => item.route === 'Manual',
     ).length
   } catch {
     // 优雅退化
@@ -283,7 +283,7 @@ watch(
   () => [
     runtime.palletProjectionRevision,
     runtime.batchProjectionRevision,
-    runtime.boxFlowProjectionRevision,
+    runtime.labelProjectionRevision,
   ],
   () => {
     void refreshData()

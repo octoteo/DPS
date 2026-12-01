@@ -7,7 +7,7 @@ export const zhCN = {
     materials: '物料管理',
     recipes: '码垛配方',
     pallets: '托盘管理',
-    labels: '标签管理',
+    labels: '条码标签',
     batches: '批次',
     devices: '设备管理',
     alarms: '报警中心',
@@ -383,7 +383,7 @@ export const zhCN = {
       '{type} 已受理（ID: {id}），但状态对账超时/网络查询中断。当前结果未知 (Unknown)，请勿重复提交，请核对审计日志或联系运维人工对账。',
   },
   labels: {
-    title: '标签管理',
+    title: '条码标签',
     pendingWarning: '当前有 {count} 个纸箱处于待关联物料状态，请尽快补齐关联配方以避免后续码垛停滞。',
     mesConnected: 'MES 服务已连接',
     mesDisconnected: 'MES 服务离线',

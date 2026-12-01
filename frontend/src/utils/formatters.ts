@@ -253,6 +253,14 @@ const PROBLEM_DESCRIPTIONS: Record<string, Record<SupportedLocale, string>> = {
     'zh-CN': '账号或密码错误',
     'en-US': 'Invalid account or password',
   },
+  AccountLocked: {
+    'zh-CN': '账号已被锁定',
+    'en-US': 'Account is locked',
+  },
+  AccountDisabled: {
+    'zh-CN': '账号已被禁用',
+    'en-US': 'Account is disabled',
+  },
   RoleNotFound: {
     'zh-CN': '指定的系统角色不存在',
     'en-US': 'Specified role was not found',
@@ -324,6 +332,20 @@ const PROBLEM_DESCRIPTIONS: Record<string, Record<SupportedLocale, string>> = {
 }
 
 /**
+ * 常见底层纯英文报错详情的友好中文化映射字典（AGENTS.md 规则第 16 条）
+ */
+const KNOWN_ENGLISH_DETAIL_TRANSLATIONS: Record<string, Record<SupportedLocale, string>> = {
+  'The credentials are invalid or the account is unavailable.': {
+    'zh-CN': '用户名或密码错误，或该账号处于不可用状态。请核对大小写及账号拼写后重试。',
+    'en-US': 'The credentials are invalid or the account is unavailable.',
+  },
+  'The credentials are invalid.': {
+    'zh-CN': '用户名或密码错误，请核对大小写及账号拼写后重试。',
+    'en-US': 'The credentials are invalid.',
+  },
+}
+
+/**
  * 强类型业务错误格式化管道
  * 保证事实保真性：[本地化简述]：服务器原始详情 (ProblemCode)，绝不吞掉后端代码与诊断细节。
  */
@@ -334,7 +356,11 @@ export function formatProblemCode(
   if (!problem) return localizedText(locale, { 'zh-CN': '未知系统错误', 'en-US': 'Unknown system error' })
 
   const code = problem.code || 'UnknownError'
-  const detail = problem.detail || problem.title || ''
+  let detail = problem.detail || problem.title || ''
+  const translated = detail ? KNOWN_ENGLISH_DETAIL_TRANSLATIONS[detail] : undefined
+  if (translated) {
+    detail = translated[locale]
+  }
   const mapping = PROBLEM_DESCRIPTIONS[code]
 
   const summary = mapping

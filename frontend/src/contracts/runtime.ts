@@ -4,9 +4,10 @@ export type { OperatingMode } from './common'
 import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
 import type {
   BatchStatus,
-  BoxFlowBlockReason,
-  BoxFlowStage,
   ControlLeaseSnapshot,
+  LabelBlockReason,
+  LabelStatus,
+  LinePassStage,
   PalletRoute,
   PalletStationState,
   RecoveryCaseStatus,
@@ -120,13 +121,14 @@ export interface PalletStationChanged {
   changedAt: string
 }
 
-export interface BoxFlowChanged {
+export interface BarcodeLabelChanged {
   barcode: string
   version: number
-  stage: BoxFlowStage
+  status: LabelStatus
+  lineStage: LinePassStage
   verdict: WeightVerdict | null
   route: PalletRoute | null
-  blockedReason: BoxFlowBlockReason | null
+  blockedReason: LabelBlockReason | null
   changedAt: string
 }
 

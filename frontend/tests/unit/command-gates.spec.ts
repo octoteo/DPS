@@ -40,6 +40,8 @@ describe('Command gate catalog', () => {
       'Label.Create',
       'Label.Remove',
       'Label.Update',
+      'Label.BatchImport',
+      'Label.SyncFromMes',
       'Pallet.Save',
       'Pallet.Delete',
       'Pallet.StartCycle',

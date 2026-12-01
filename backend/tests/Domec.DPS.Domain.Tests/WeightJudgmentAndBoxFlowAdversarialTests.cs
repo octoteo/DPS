@@ -7,7 +7,7 @@ using Xunit;
 namespace Domec.DPS.Domain.Tests;
 
 /// <summary>
-/// 对抗性挑战测试：Feature 12 (WeightJudgment 极值防爆) 与 Feature 13 (BoxFlow 状态机防篡改防混料)
+/// 对抗性挑战测试：Feature 12 (WeightJudgment 极值防爆) 与 Feature 13 (BarcodeLabel 状态机防篡改防混料)
 /// </summary>
 public sealed class WeightJudgmentAndBoxFlowAdversarialTests
 {
@@ -221,47 +221,48 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
 
     #endregion
 
-    #region Feature 13: BoxFlow 状态机防篡改与防混料全阶段实证
+    #region Feature 13: BarcodeLabel 状态机防篡改与防混料全阶段实证
 
     [Theory]
-    [InlineData(BoxFlowStage.Picking)]
-    [InlineData(BoxFlowStage.HeldByRobot)]
-    [InlineData(BoxFlowStage.Placing)]
-    public void BindRecipe_InActiveManipulationStages_AlwaysThrowsIllegalStageForRecipeBinding(BoxFlowStage activeStage)
+    [InlineData(LinePassStage.Picking)]
+    [InlineData(LinePassStage.HeldByRobot)]
+    [InlineData(LinePassStage.Placing)]
+    public void BindRecipe_InActiveManipulationStages_AlwaysThrowsIllegalStageForRecipeBinding(LinePassStage activeStage)
     {
         var flow = CreateFlowInStage(activeStage);
 
         var ex = Assert.Throws<DomainRuleException>(() => flow.BindRecipe(AnotherSnapshot, Now));
 
-        Assert.Equal("IllegalStageForRecipeBinding", ex.Code);
+        Assert.Equal("IllegalStageForLabelMutation", ex.Code);
         Assert.Contains(activeStage.ToString(), ex.Message);
         Assert.Equal(Snapshot.RecipeVersionId, flow.Recipe!.RecipeVersionId); // 配方绝未被篡改
     }
 
     [Theory]
-    [InlineData(BoxFlowStage.Placed)]
-    [InlineData(BoxFlowStage.RejectedNg)]
-    [InlineData(BoxFlowStage.Blocked)]
-    public void BindRecipe_InTerminalStages_AlwaysThrowsBoxFlowAlreadyTerminal(BoxFlowStage terminalStage)
+    [InlineData(LinePassStage.Placed)]
+    [InlineData(LinePassStage.RejectedNg)]
+    [InlineData(LinePassStage.Blocked)]
+    public void BindRecipe_InTerminalStages_AlwaysThrowsBoxFlowAlreadyTerminal(LinePassStage terminalStage)
     {
         var flow = CreateFlowInStage(terminalStage);
 
         var ex = Assert.Throws<DomainRuleException>(() => flow.BindRecipe(AnotherSnapshot, Now));
 
-        Assert.Equal("BoxFlowAlreadyTerminal", ex.Code);
-        Assert.Contains(terminalStage.ToString(), ex.Message);
+        Assert.Equal("LabelAlreadyTerminal", ex.Code);
+        var expectedStatus = terminalStage == LinePassStage.Placed ? "Completed" : terminalStage == LinePassStage.RejectedNg ? "Ng" : "InProgress";
+        Assert.Contains(expectedStatus, ex.Message);
         Assert.Equal(Snapshot.RecipeVersionId, flow.Recipe!.RecipeVersionId);
     }
 
     [Theory]
-    [InlineData(BoxFlowStage.Identified)]
-    [InlineData(BoxFlowStage.Weighing)]
-    [InlineData(BoxFlowStage.Judged)]
-    [InlineData(BoxFlowStage.Weighed)]
-    [InlineData(BoxFlowStage.Routing)]
-    [InlineData(BoxFlowStage.RouteCommitted)]
-    [InlineData(BoxFlowStage.Routed)]
-    public void BindRecipe_InPermittedEarlyAndInFlightStages_SuccessfullyBinds(BoxFlowStage permittedStage)
+    [InlineData(LinePassStage.Identified)]
+    [InlineData(LinePassStage.Weighing)]
+    [InlineData(LinePassStage.Judged)]
+    [InlineData(LinePassStage.Weighed)]
+    [InlineData(LinePassStage.Routing)]
+    [InlineData(LinePassStage.RouteCommitted)]
+    [InlineData(LinePassStage.Routed)]
+    public void BindRecipe_InPermittedEarlyAndInFlightStages_SuccessfullyBinds(LinePassStage permittedStage)
     {
         var flow = CreateFlowInStage(permittedStage);
         var oldVersion = flow.Version;
@@ -274,23 +275,24 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
     }
 
     [Fact]
-    public void BindRecipe_AllBoxFlowStagesExhaustivelyCovered()
+    public void BindRecipe_AllLinePassStagesExhaustivelyCovered()
     {
-        // 确保 BoxFlowStage 枚举的所有 13 个取值均在上述测试中被明确判定，无任何遗漏死角
-        var allStages = Enum.GetValues<BoxFlowStage>();
-        Assert.Equal(13, allStages.Length);
+        // 确保 LinePassStage 枚举的所有 13 个取值均在上述测试中被明确判定，无任何遗漏死角
+        var allStages = Enum.GetValues<LinePassStage>();
+        Assert.Equal(14, allStages.Length);
 
-        var activeStages = new[] { BoxFlowStage.Picking, BoxFlowStage.HeldByRobot, BoxFlowStage.Placing };
-        var terminalStages = new[] { BoxFlowStage.Placed, BoxFlowStage.RejectedNg, BoxFlowStage.Blocked };
+        var activeStages = new[] { LinePassStage.Picking, LinePassStage.HeldByRobot, LinePassStage.Placing };
+        var terminalStages = new[] { LinePassStage.Placed, LinePassStage.RejectedNg, LinePassStage.Blocked };
         var permittedStages = new[]
         {
-            BoxFlowStage.Identified,
-            BoxFlowStage.Weighing,
-            BoxFlowStage.Judged,
-            BoxFlowStage.Weighed,
-            BoxFlowStage.Routing,
-            BoxFlowStage.RouteCommitted,
-            BoxFlowStage.Routed
+            LinePassStage.Idle,
+            LinePassStage.Identified,
+            LinePassStage.Weighing,
+            LinePassStage.Judged,
+            LinePassStage.Weighed,
+            LinePassStage.Routing,
+            LinePassStage.RouteCommitted,
+            LinePassStage.Routed
         };
 
         var partitioned = activeStages.Concat(terminalStages).Concat(permittedStages).ToHashSet();
@@ -298,13 +300,13 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
     }
 
     [Theory]
-    [InlineData(BoxFlowStage.Picking)]
-    [InlineData(BoxFlowStage.HeldByRobot)]
-    [InlineData(BoxFlowStage.Placing)]
-    [InlineData(BoxFlowStage.Placed)]
-    [InlineData(BoxFlowStage.RejectedNg)]
-    [InlineData(BoxFlowStage.Blocked)]
-    public void Enrich_InActiveOrTerminalStages_SafelyIgnoredWithoutTampering(BoxFlowStage protectedStage)
+    [InlineData(LinePassStage.Picking)]
+    [InlineData(LinePassStage.HeldByRobot)]
+    [InlineData(LinePassStage.Placing)]
+    [InlineData(LinePassStage.Placed)]
+    [InlineData(LinePassStage.RejectedNg)]
+    [InlineData(LinePassStage.Blocked)]
+    public void Enrich_InActiveOrTerminalStages_SafelyIgnoredWithoutTampering(LinePassStage protectedStage)
     {
         var flow = CreateFlowInStage(protectedStage);
         var originalRecipe = flow.Recipe;
@@ -312,7 +314,7 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
         var originalVersion = flow.Version;
 
         // 尝试通过 Enrich 渗透修改
-        flow.Enrich(AnotherSnapshot, 99.9m, 88.8m, Now);
+        flow.Enrich(null, null, null, AnotherSnapshot, 99.9m, 88.8m, Now);
 
         Assert.Same(originalRecipe, flow.Recipe);
         Assert.Equal(originalGross, flow.GrossWeightKg);
@@ -320,20 +322,21 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
     }
 
     [Theory]
-    [InlineData(BoxFlowStage.Identified)]
-    [InlineData(BoxFlowStage.Weighed)]
-    [InlineData(BoxFlowStage.Routed)]
-    public void Enrich_InAllowedStages_SuccessfullyEnrichesData(BoxFlowStage stage)
+    [InlineData(LinePassStage.Identified)]
+    [InlineData(LinePassStage.Weighed)]
+    [InlineData(LinePassStage.Routed)]
+    public void Enrich_InAllowedStages_SuccessfullyEnrichesData(LinePassStage stage)
     {
         // 构造未富化的箱体（Pending）
-        var flow = BoxFlow.Create("BOX-PENDING", null, null, 1, Now, grossWeightKg: null, netWeightKg: null);
-        var flowInStage = BoxFlow.Rehydrate(
-            flow.Id, null, null, stage, 1, 1, null, null, null, null, null, null, null, null,
-            null, null, DeviceQuality.Good, DeviceFreshness.Fresh, true, null,
-            null, null, null, null, null, null, null, Now, Now, null,
-            grossWeightKg: null, netWeightKg: null, materialBindingStatus: "Pending");
+        var flowInStage = BarcodeLabel.Rehydrate(
+            "BOX-PENDING", null, null, null, null, null, null, null, null,
+            LabelSource.LineScan, "Pending", LabelStatus.InProgress, stage,
+            null, null, null, null, null, null,
+            DeviceQuality.Good, DeviceFreshness.Fresh, true, null,
+            null, null, null, null, null, null, null, null, null, null, null,
+            Now, Now, Now, null, 1);
 
-        flowInStage.Enrich(AnotherSnapshot, 25.5m, 20.0m, Now);
+        flowInStage.Enrich(null, null, null, AnotherSnapshot, 25.5m, 20.0m, Now);
 
         Assert.Equal(AnotherSnapshot.RecipeVersionId, flowInStage.Recipe!.RecipeVersionId);
         Assert.Equal("Bound", flowInStage.MaterialBindingStatus);
@@ -345,20 +348,20 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
     [Fact]
     public void BoxFlow_IllegalStateTransitionsFromTerminal_AreStrictlyBlocked()
     {
-        var terminalPlaced = CreateFlowInStage(BoxFlowStage.Placed);
-        var terminalRejected = CreateFlowInStage(BoxFlowStage.RejectedNg);
-        var terminalBlocked = CreateFlowInStage(BoxFlowStage.Blocked);
+        var terminalPlaced = CreateFlowInStage(LinePassStage.Placed);
+        var terminalRejected = CreateFlowInStage(LinePassStage.RejectedNg);
+        var terminalBlocked = CreateFlowInStage(LinePassStage.Blocked);
 
         // 处于终态的箱体禁止再次开始称重、路由、拣选等
-        Assert.Throws<DomainRuleException>(() => terminalPlaced.BeginWeighing(10, Now));
-        Assert.Throws<DomainRuleException>(() => terminalRejected.BeginRouting(10, Now));
+        Assert.Throws<DomainRuleException>(() => terminalPlaced.BeginWeighing(Now));
+        Assert.Throws<DomainRuleException>(() => terminalRejected.BeginRouting(Now));
         Assert.Throws<DomainRuleException>(() => terminalBlocked.BeginPicking(Now));
         Assert.Throws<DomainRuleException>(() => terminalPlaced.BeginPlacing(Now));
         Assert.Throws<DomainRuleException>(() => terminalPlaced.MarkPlaced(Now));
 
         // 终态 (RejectedNg) 再次 Block 抛出 BoxFlowAlreadyTerminal
-        var blockEx = Assert.Throws<DomainRuleException>(() => terminalRejected.Block(BoxFlowBlockReason.CompletionConflict, "test", Now));
-        Assert.Equal("BoxFlowAlreadyTerminal", blockEx.Code);
+        var blockEx = Assert.Throws<DomainRuleException>(() => terminalRejected.Block(LabelBlockReason.CompletionConflict, "test", Now));
+        Assert.Equal("LabelAlreadyTerminal", blockEx.Code);
     }
 
     #endregion
@@ -366,23 +369,26 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
     private static WeightEvidence CreateEvidence(decimal weightKg) =>
         new(weightKg, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now);
 
-    private static BoxFlow CreateFlowInStage(BoxFlowStage stage) =>
-        BoxFlow.Rehydrate(
+    private static BarcodeLabel CreateFlowInStage(LinePassStage stage) =>
+        BarcodeLabel.Rehydrate(
             "BOX-CHALLENGE-01",
             null,
-            Snapshot,
-            stage,
-            1,
-            1,
+            Snapshot.FinishedMaterialCode,
+            Snapshot.RecipeName,
             null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
+            10.0m,
+            9.0m,
             10.1m,
+            null,
+            LabelSource.LineScan,
+            "Bound",
+            stage == LinePassStage.Placed ? LabelStatus.Completed : stage == LinePassStage.RejectedNg ? LabelStatus.Ng : LabelStatus.InProgress,
+            stage,
+            null,
+            null,
+            null,
+            null,
+            Snapshot,
             "kg",
             DeviceQuality.Good,
             DeviceFreshness.Fresh,
@@ -395,12 +401,15 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
             "Normal",
             null,
             null,
+            null,
+            null,
+            null,
+            null,
             Now,
             Now,
-            stage is BoxFlowStage.Placed or BoxFlowStage.RejectedNg or BoxFlowStage.Blocked ? Now : null,
-            10.0m,
-            9.0m,
-            "Bound");
+            Now,
+            stage is LinePassStage.Placed or LinePassStage.RejectedNg or LinePassStage.Blocked ? Now : null,
+            1);
 
     private static RecipeVersion CreatePublishedRecipe(decimal nominalWeightKg)
     {

@@ -100,7 +100,7 @@ describe('runtime Contract validation', () => {
     ).toBe(true)
   })
 
-  it('accepts the strict BoxFlowChanged envelope and rejects unknown stage', () => {
+  it('accepts the strict BarcodeLabelChanged envelope and rejects unknown stage', () => {
     const metadata = {
       serverEpoch: 'EPOCH-TEST-1',
       snapshotVersion: 13,
@@ -110,11 +110,12 @@ describe('runtime Contract validation', () => {
       RealtimeEnvelopeSchema.safeParse({
         ...metadata,
         streamSeq: 14,
-        type: 'BoxFlowChanged',
+        type: 'BarcodeLabelChanged',
         data: {
           barcode: 'BOX-0001',
           version: 3,
-          stage: 'Weighed',
+          status: 'InProgress',
+          lineStage: 'Weighed',
           verdict: 'Continue',
           route: 'Upper',
           blockedReason: null,
@@ -126,12 +127,14 @@ describe('runtime Contract validation', () => {
       RealtimeEnvelopeSchema.safeParse({
         ...metadata,
         streamSeq: 15,
-        type: 'BoxFlowChanged',
+        type: 'BarcodeLabelChanged',
         data: {
           barcode: 'BOX-0002',
           version: 1,
-          stage: 'Exploded',
+          status: 'InProgress',
+          lineStage: 'Exploded',
           verdict: null,
+          route: null,
           blockedReason: null,
           changedAt: metadata.occurredAt,
         },

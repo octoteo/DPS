@@ -4,21 +4,21 @@ import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { BoxFlow, BoxFlowStage } from '@/contracts/production'
+import type { BarcodeLabel, LinePassStage } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
 const runtime = useRuntimeStore()
-const flows = ref<BoxFlow[]>([])
+const flows = ref<BarcodeLabel[]>([])
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const loading = ref(false)
 const error = ref<string | null>(null)
-const stageFilter = ref<BoxFlowStage | ''>('')
+const stageFilter = ref<LinePassStage | ''>('')
 let requestGeneration = 0
 
-const INACTIVE_STAGES: readonly BoxFlowStage[] = [
+const INACTIVE_STAGES: readonly LinePassStage[] = [
   'Weighed',
   'RejectedNg',
   'RouteCommitted',
@@ -26,14 +26,14 @@ const INACTIVE_STAGES: readonly BoxFlowStage[] = [
   'Blocked',
 ]
 
-const activeCount = computed(() => flows.value.filter((flow) => !INACTIVE_STAGES.includes(flow.stage)).length)
+const activeCount = computed(() => flows.value.filter((flow) => !INACTIVE_STAGES.includes(flow.lineStage)).length)
 
 onMounted(() => void loadFlows())
 onBeforeUnmount(() => {
   requestGeneration += 1
 })
 watch(
-  () => runtime.boxFlowProjectionRevision,
+  () => runtime.labelProjectionRevision,
   () => void loadFlows(),
 )
 watch(stageFilter, () => {
@@ -45,7 +45,7 @@ async function loadFlows(targetPage = page.value): Promise<void> {
   const generation = ++requestGeneration
   loading.value = true
   try {
-    const res = await services.query.boxFlows({
+    const res = await services.query.labels({
       page: targetPage,
       pageSize: pageSize.value,
       ...(stageFilter.value ? { stage: stageFilter.value } : {}),
@@ -56,26 +56,26 @@ async function loadFlows(targetPage = page.value): Promise<void> {
     total.value = res.total
     error.value = null
   } catch (cause) {
-    if (generation === requestGeneration) error.value = message(cause, 'BoxFlow Query 失败')
+    if (generation === requestGeneration) error.value = message(cause, '条码过站查询失败')
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
 }
 
-function stageTone(stage: BoxFlowStage): 'success' | 'warning' | 'info' | 'neutral' {
+function stageTone(stage: LinePassStage): 'success' | 'warning' | 'info' | 'neutral' {
   if (stage === 'Weighed') return 'success'
   if (stage === 'RejectedNg') return 'warning'
   if (stage === 'Identified' || stage === 'Weighing' || stage === 'Judged') return 'info'
   return 'neutral'
 }
 
-function deviationText(flow: BoxFlow): string {
+function deviationText(flow: BarcodeLabel): string {
   if (flow.deviationPercent === null) return '—'
   const value = String(flow.deviationPercent)
   return `${flow.deviationPercent > 0 ? '+' : ''}${value}%`
 }
 
-function weightText(flow: BoxFlow): string {
+function weightText(flow: BarcodeLabel): string {
   if (flow.weightKg === null) return '—'
   return `${String(flow.weightKg)} ${flow.weightUnit ?? 'kg'}`
 }
@@ -93,7 +93,7 @@ function message(cause: unknown, fallback: string): string {
       <div>
         <h1>S1 检测（读码与称重）</h1>
         <p>
-          单箱身份 <code>BoxFlowId = Barcode</code>；称重判定需要 Good/Fresh/Stable
+          单箱身份 <code>Barcode</code>；称重判定需要 Good/Fresh/Stable
           重量证据与版本化策略，不可判定时一律 fail-closed。
         </p>
       </div>
@@ -120,7 +120,7 @@ function message(cause: unknown, fallback: string): string {
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
 
     <section class="card">
-      <div class="card__head">BoxFlow Projection</div>
+      <div class="card__head">产线过站条码投影</div>
       <table class="flow-table" :aria-busy="loading">
         <thead>
           <tr>
@@ -139,7 +139,7 @@ function message(cause: unknown, fallback: string): string {
         <tbody>
           <tr v-for="flow in flows" :key="flow.barcode">
             <td class="mono">{{ flow.barcode }}</td>
-            <td><StatusTag :tone="stageTone(flow.stage)" :label="flow.stage" /></td>
+            <td><StatusTag :tone="stageTone(flow.lineStage)" :label="flow.lineStage" /></td>
             <td class="mono">{{ weightText(flow) }}</td>
             <td class="mono">{{ flow.nominalPackedUnitWeightKg ?? '—' }}</td>
             <td class="mono">{{ deviationText(flow) }}</td>

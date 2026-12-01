@@ -39,38 +39,21 @@ internal static class ProductionEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
-        var boxFlows = endpoints.MapGroup("/api/v1/box-flows")
-            .WithTags("Inspections")
-            .RequireAuthorization(Permissions.InspectionRead);
-        boxFlows.MapGet("", ReadBoxFlowsAsync)
-            .Produces<BoxFlowPageResponse>()
-            .ProducesValidationProblem()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden);
-        boxFlows.MapGet("/in-flight", ReadInFlightLabelsAsync)
-            .Produces<InFlightLabelsResponse>()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden);
-        boxFlows.MapGet("/{barcode}", ReadBoxFlowAsync)
-            .Produces<BoxFlowResponse>()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status404NotFound);
-
         var labels = endpoints.MapGroup("/api/v1/labels")
             .WithTags("Labels")
             .RequireAuthorization(Permissions.InspectionRead);
-        labels.MapGet("/in-flight", ReadInFlightLabelsAsync)
-            .Produces<InFlightLabelsResponse>()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden);
-        labels.MapGet("", ReadBoxFlowsAsync)
-            .Produces<BoxFlowPageResponse>()
+        labels.MapGet("", ReadLabelsAsync)
+            .Produces<BarcodeLabelPageResponse>()
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
-        labels.MapGet("/{barcode}", ReadBoxFlowAsync)
-            .Produces<BoxFlowResponse>()
+        labels.MapGet("/mes-preview", PreviewMesWorkOrderLabelsAsync)
+            .Produces<MesWorkOrderLabelsPreviewResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+        labels.MapGet("/{barcode}", ReadLabelAsync)
+            .Produces<BarcodeLabelResponse>()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
@@ -160,12 +143,18 @@ internal static class ProductionEndpoints
         return station is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.PalletStation(station));
     }
 
-    private static async Task<IResult> ReadBoxFlowsAsync(
+    private static async Task<IResult> ReadLabelsAsync(
         int? page,
         int? pageSize,
-        string? stage,
+        string? keyword,
         string? search,
+        string? source,
+        string? bindingStatus,
+        string? status,
+        string? workOrderCode,
+        string? lineStage,
         IInspectionRepository repository,
+        IServiceProvider serviceProvider,
         CancellationToken cancellationToken)
     {
         var resolvedPage = page ?? 1;
@@ -177,26 +166,71 @@ internal static class ProductionEndpoints
                 ["pagination"] = ["page must be >= 1 and pageSize must be within 1..200."],
             });
         }
-        DomainProduction.BoxFlowStage? parsedStage = null;
-        if (!string.IsNullOrWhiteSpace(stage))
+
+        DomainProduction.LabelSource? parsedSource = null;
+        if (!string.IsNullOrWhiteSpace(source))
         {
-            if (!Enum.TryParse<DomainProduction.BoxFlowStage>(stage, ignoreCase: false, out var parsed))
+            if (!Enum.TryParse<DomainProduction.LabelSource>(source.Trim(), ignoreCase: true, out var s))
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["stage"] = [$"Unknown BoxFlow stage '{stage}'."],
+                    ["source"] = [$"Unknown label source '{source}'."],
                 });
             }
-            parsedStage = parsed;
+            parsedSource = s;
         }
-        var result = await repository.ReadBoxFlowsAsync(
-            new BoxFlowQuery(resolvedPage, resolvedPageSize, parsedStage, search),
+
+        DomainProduction.LabelStatus? parsedStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            if (!Enum.TryParse<DomainProduction.LabelStatus>(status.Trim(), ignoreCase: true, out var st))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["status"] = [$"Unknown label status '{status}'."],
+                });
+            }
+            parsedStatus = st;
+        }
+
+        DomainProduction.LinePassStage? parsedLineStage = null;
+        if (!string.IsNullOrWhiteSpace(lineStage))
+        {
+            if (!Enum.TryParse<DomainProduction.LinePassStage>(lineStage.Trim(), ignoreCase: true, out var ls))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["lineStage"] = [$"Unknown line stage '{lineStage}'."],
+                });
+            }
+            parsedLineStage = ls;
+        }
+
+        var effectiveKeyword = string.IsNullOrWhiteSpace(keyword) ? search : keyword;
+        var result = await repository.ReadBarcodeLabelsAsync(
+            new BarcodeLabelQuery(
+                resolvedPage,
+                resolvedPageSize,
+                effectiveKeyword,
+                parsedSource,
+                bindingStatus,
+                parsedStatus,
+                workOrderCode,
+                parsedLineStage),
             cancellationToken).ConfigureAwait(false);
-        return Results.Ok(new BoxFlowPageResponse(
-            result.Items.Select(ProductionContractMapper.BoxFlow).ToArray(),
+
+        var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
+        var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(new BarcodeLabelPageResponse(
+            result.Items.Select(ProductionContractMapper.BarcodeLabel).ToArray(),
             result.Page,
             result.PageSize,
-            result.Total));
+            result.Total,
+            result.PendingBindingCount,
+            result.BoundCount,
+            result.InProgressCount,
+            mesConnected));
     }
 
     private static async Task<IResult> ReadRecoveryCasesAsync(
@@ -263,62 +297,55 @@ internal static class ProductionEndpoints
             now));
     }
 
-    private static async Task<IResult> ReadBoxFlowAsync(
+    private static async Task<IResult> ReadLabelAsync(
         string barcode,
         IInspectionRepository repository,
         CancellationToken cancellationToken)
     {
-        var flow = await repository.FindBoxFlowAsync(barcode, cancellationToken).ConfigureAwait(false);
-        return flow is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.BoxFlow(flow));
+        var label = await repository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
+        return label is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.BarcodeLabel(label));
     }
 
-    private static async Task<IResult> ReadInFlightLabelsAsync(
-        string? keyword,
-        string? status,
-        string? stage,
-        IInspectionRepository repository,
+    private static async Task<IResult> PreviewMesWorkOrderLabelsAsync(
+        string? workOrderCode,
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken)
     {
-        var flows = await repository.ReadInFlightBoxFlowsAsync(cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(workOrderCode))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["workOrderCode"] = ["workOrderCode is required."],
+            });
+        }
+
         var mesClient = serviceProvider.GetService<IMesIntegrationClient>();
-        var mesConnected = mesClient is not null && await mesClient.PingAsync(cancellationToken).ConfigureAwait(false);
-
-        var query = flows.AsEnumerable();
-        if (!string.IsNullOrWhiteSpace(keyword))
+        if (mesClient is null)
         {
-            var trimmed = keyword.Trim();
-            query = query.Where(f => f.Id.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
-                                     (f.Recipe?.RecipeName?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                                     (f.Recipe?.RecipeCode?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ?? false));
+            return Results.Ok(new MesWorkOrderLabelsPreviewResponse(
+                false,
+                503,
+                "系统未注册 MES 集成客户端。",
+                []));
         }
 
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            query = query.Where(f => string.Equals(f.MaterialBindingStatus, status.Trim(), StringComparison.OrdinalIgnoreCase));
-        }
+        var res = await mesClient.QueryWorkOrderLabelsAsync(workOrderCode.Trim(), cancellationToken).ConfigureAwait(false);
+        var items = res.Items.Select(item => new BarcodeLabelImportItemPayload(
+            item.Barcode,
+            item.WorkOrderCode ?? workOrderCode.Trim(),
+            item.FinishedMaterialCode,
+            item.FinishedMaterialName,
+            item.GrossWeightKg,
+            item.NetWeightKg,
+            null,
+            item.ProducedAt,
+            item.Remark)).ToArray();
 
-        if (!string.IsNullOrWhiteSpace(stage) && Enum.TryParse<DomainProduction.BoxFlowStage>(stage.Trim(), true, out var parsedStage))
-        {
-            query = query.Where(f => f.Stage == parsedStage);
-        }
-
-        var items = query.Select(flow => new InFlightLabelSummary(
-            flow.Id,
-            flow.Recipe?.FinishedMaterialCode ?? flow.Recipe?.RecipeCode,
-            flow.Recipe?.RecipeName,
-            flow.GrossWeightKg,
-            flow.NetWeightKg,
-            flow.WeightKg,
-            ProductionContractMapper.Parse<BoxFlowStage>(flow.Stage),
-            flow.MaterialBindingStatus,
-            flow.Route is null ? null : ProductionContractMapper.Parse<PalletRoute>(flow.Route),
-            flow.IdentifiedAt,
-            flow.UpdatedAt,
-            flow.Recipe?.RecipeCode)).ToArray();
-
-        var pendingCount = flows.Count(flow => string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase));
-        return Results.Ok(new InFlightLabelsResponse(items, flows.Count, pendingCount, mesConnected));
+        return Results.Ok(new MesWorkOrderLabelsPreviewResponse(
+            res.Success,
+            res.StatusCode,
+            res.Message,
+            items));
     }
 }
 
@@ -466,42 +493,46 @@ internal static class ProductionContractMapper
         task.UpdatedAt,
         task.FinishedAt);
 
-    public static BoxFlowResponse BoxFlow(DomainProduction.BoxFlow flow) => new(
-        flow.Id,
-        flow.BatchId,
-        flow.Recipe?.RecipeVersionId ?? Guid.Empty,
-        flow.Recipe?.RecipeCode ?? string.Empty,
-        Parse<BoxFlowStage>(flow.Stage),
-        flow.Version,
-        flow.QrReqSeq,
-        flow.QrResultSeq,
-        flow.ScaleReqSeq,
-        flow.WeightResultSeq,
-        flow.RoutingReqSeq,
-        flow.Route is null ? null : Parse<PalletRoute>(flow.Route),
-        flow.RoutingPolicyVersion,
-        flow.RouteResultSeq,
-        flow.RoutedAt,
-        flow.WeightKg,
-        flow.WeightUnit,
-        flow.WeightQuality.ToString(),
-        flow.WeightFreshness.ToString(),
-        flow.WeightStable,
-        flow.WeightObservedAt,
-        flow.Recipe?.NominalPackedUnitWeightKg,
-        flow.DeviationKg,
-        flow.DeviationPercent,
-        flow.Verdict is null ? null : Parse<WeightVerdict>(flow.Verdict),
-        flow.JudgmentReason,
-        flow.PolicyVersion,
-        flow.BlockedReason is null ? null : Parse<BoxFlowBlockReason>(flow.BlockedReason),
-        flow.BlockDetail,
-        flow.IdentifiedAt,
-        flow.UpdatedAt,
-        flow.EndedAt,
-        flow.GrossWeightKg,
-        flow.NetWeightKg,
-        flow.MaterialBindingStatus);
+    public static BarcodeLabelResponse BarcodeLabel(DomainProduction.BarcodeLabel label) => new(
+        label.Id,
+        label.WorkOrderCode,
+        label.FinishedMaterialCode,
+        label.FinishedMaterialName,
+        label.ProducedAt,
+        label.GrossWeightKg,
+        label.NetWeightKg,
+        label.WeightKg,
+        label.Remark,
+        Parse<LabelSource>(label.Source),
+        label.MaterialBindingStatus,
+        Parse<LabelStatus>(label.Status),
+        Parse<LinePassStage>(label.LineStage),
+        label.MesSyncedAt,
+        label.BatchId,
+        label.Recipe?.RecipeVersionId,
+        label.Recipe?.RecipeCode,
+        label.WeightUnit,
+        label.WeightQuality.ToString(),
+        label.WeightFreshness.ToString(),
+        label.WeightStable,
+        label.WeightObservedAt,
+        label.Recipe?.NominalPackedUnitWeightKg,
+        label.DeviationKg,
+        label.DeviationPercent,
+        label.Verdict is null ? null : Parse<WeightVerdict>(label.Verdict),
+        label.JudgmentReason,
+        label.PolicyVersion,
+        label.Route is null ? null : Parse<PalletRoute>(label.Route),
+        label.RoutingPolicyVersion,
+        label.RoutedAt,
+        label.BlockedReason is null ? null : Parse<LabelBlockReason>(label.BlockedReason),
+        label.BlockDetail,
+        label.CreatedBy,
+        label.CreatedAt,
+        label.IdentifiedAt,
+        label.UpdatedAt,
+        label.EndedAt,
+        label.Version);
 
     internal static T Parse<T>(Enum value) where T : struct, Enum =>
         Enum.Parse<T>(value.ToString(), ignoreCase: false);

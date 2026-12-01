@@ -6,6 +6,7 @@ import { useToast } from '@/app/use-toast'
 import DeviceLedgerTab from './DeviceLedgerTab.vue'
 import SubscriptionManagementTab from './subscriptions/SubscriptionManagementTab.vue'
 import SubscriptionDetailView from './subscriptions/SubscriptionDetailView.vue'
+import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
 
 type MainTab = 'ledger' | 'subscriptions'
 
@@ -94,7 +95,8 @@ async function handleResync(subscriptionId: string) {
   try {
     await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Observation.Resynchronize',
       {
         commandId,
@@ -102,11 +104,12 @@ async function handleResync(subscriptionId: string) {
         clientTimestamp: new Date().toISOString(),
         payload: { subscriptionId },
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
-    showToast(`订阅 ${subscriptionId} 重新同步已成功受理。`)
+    await services.coordinator?.resync?.('Observation resynchronized')
+    showToast(`订阅 ${subscriptionId} 重新同步已完成。`)
   } catch (err) {
-    showToast(`重新同步失败: ${err instanceof Error ? err.message : String(err)}`)
+    showToast(`重新同步失败: ${formatCommandError(err)}`)
   }
 }
 
@@ -119,7 +122,8 @@ async function handleRebuild(payload: { subscriptionId: string; reason?: string 
   try {
     await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Observation.Rebuild',
       {
         commandId,
@@ -127,11 +131,12 @@ async function handleRebuild(payload: { subscriptionId: string; reason?: string 
         clientTimestamp: new Date().toISOString(),
         payload: { subscriptionId: subId },
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
+    await services.coordinator?.resync?.('Observation rebuilt')
     showToast(`订阅 ${subId} 采集资源重建成功。`)
   } catch (err) {
-    showToast(`重建失败: ${err instanceof Error ? err.message : String(err)}`)
+    showToast(`重建失败: ${formatCommandError(err)}`)
   }
 }
 
@@ -139,7 +144,8 @@ async function handleDiscardDraft(deviceId: string) {
   try {
     await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Device.LedgerDraftDiscard',
       {
         commandId,
@@ -147,11 +153,12 @@ async function handleDiscardDraft(deviceId: string) {
         clientTimestamp: new Date().toISOString(),
         payload: { deviceId },
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
+    await services.coordinator?.resync?.('Device ledger draft discarded')
     showToast(`设备 ${deviceId} 的未生效草稿已成功撤销，并已恢复为当前激活运行配置。`)
   } catch (err) {
-    showToast(`放弃草稿失败: ${err instanceof Error ? err.message : String(err)}`)
+    showToast(`放弃草稿失败: ${formatCommandError(err)}`)
   }
 }
 
@@ -177,7 +184,8 @@ async function handleSaveDraft(payload: {
 
     await services.auth.refreshAntiforgery()
     const commandId = crypto.randomUUID()
-    await services.commands.submit(
+    await submitAndReconcile(
+      services,
       'Device.LedgerSave',
       {
         commandId,
@@ -197,12 +205,12 @@ async function handleSaveDraft(payload: {
           criticality: existing.criticality,
         },
       },
-      { targetStateEvidence: true },
+      { prerequisites: { targetStateEvidence: true } },
     )
-
+    await services.coordinator?.resync?.('Device ledger draft saved')
     showToast(`设备 ${payload.deviceId} 的草稿配置已成功保存。`)
   } catch (err) {
-    showToast(`保存草稿失败: ${err instanceof Error ? err.message : String(err)}`)
+    showToast(`保存草稿失败: ${formatCommandError(err)}`)
   }
 }
 </script>

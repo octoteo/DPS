@@ -20,7 +20,7 @@
       "required": ["caseId", "targetKind", "targetId", "status", "verdict", "changedAt"],
       "properties": {
         "caseId": { "type": "string", "format": "uuid" },
-        "targetKind": { "type": "string", "enum": ["PickTask", "PlaceTask", "BoxFlow"] },
+        "targetKind": { "type": "string", "enum": ["PickTask", "PlaceTask", "BarcodeLabel"] },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "status": { "type": "string", "enum": ["Open", "Resolved", "Cancelled"] },
         "verdict": {

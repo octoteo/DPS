@@ -17,6 +17,8 @@
 13. 二维码载荷解析、标签生命周期与旁路防死锁不变量（Label Lifecycle & Anti-Deadlock Bypass）：CAM-01 扫码支持自适应解析标准条码、标称毛重（GrossWeightKg）与标称净重（NetWeightKg）；称重检验优先以二维码自带物理标称毛重为基准，缺失时安全回退至配方静态重量；MES 在线时执行异步富化，离线或超时降级为本地自治并标记物料为 `Pending` 放行，禁止阻断生产流转；在途活动池纸箱在码垛放料完成（`Place Done`）或人工溢流后立即结案移出，保持在途集合极简高可信；当 20 个托盘工位均处于满垛/作业中或无匹配物料时，S2 分流策略强制导向人工码垛区（`PalletRoute.Manual`）旁路溢流，杜绝主干道输送线拥堵死锁。
 14. 单 PLC 双机械手正交分区与共享端点不变量 (Single-PLC Dual-Robot Partitioning & Shared Connection Invariant)：现场码垛机械手 1 号（二层 A 区，`ROBOT-01`）与 2 号（一层 B 区，`ROBOT-02`）由同一台物理西门子 S7-1500 PLC 主控承载，共享底层通信端点（`EndpointUrl: 192.168.105.20:4840`，本地仿真为 `127.0.0.1:4840`）与单物理 Session 故障域。软件运行时逻辑解耦为两个独立的 `LogicalDevice`；各区专属运动轴、气缸、吸盘及流程交互点位严格正交绑定，公共点位（如看门狗、垛台矩阵）逻辑共享。点位绑定编译器（`BindingValidator`）对单区机器人实施正交专属豁免，放行单区绑定，严防因单区机器人缺少对方区域点位而阻断整图激活（All-or-Nothing）；上位机在线状态看门狗（`ns=3;s="上位机读写变量"."上位机在线状态"`）在单物理 PLC 下由 `ROBOT-01` 维持 1Hz 脉冲写入，`ROBOT-02` 被动订阅同步，严防双向竞态写导致看门狗闪烁断连。
 15. 工业点位寻址与 NodeId 权威事实不变量 (Canonical Device Point & NodeId Invariant)：所有涉及现场工业物理设备（西门子 PLC、工业相机、称重传感器）的点位地址（如 OPC UA NodeId、Modbus 寄存器地址或 TCP 指令报文），必须且只能以生产数据库 `device_ledger` 表的 `binding_profile`（或 C# 设备契约 `*Profile.cs`）中权威持久化的映射为唯一事实基准。严禁任何 Agent、自动化脚本或临时诊断工具凭个人经验、PLC 编程常识或思维惯性自行拼装、假定或臆测层级路径（如盲目为扁平的西门子 PLC Tag 添加多级 DB 块前缀）；在发起现场真机探针测试、读写验证或排查故障前，必须强制前置查询 `device_ledger` 提取真实 NodeId 与 DataType，严防因臆测地址导致的 `BadNodeIdUnknown` 伪故障与假阳性研判。
+16. 领域异常与操作员报错提示友好中文化不变量 (Domain Exception & Operator Error Message Invariant)：系统后端所有面向业务校验、生产作业创建、配方准入、标签建档与设备控制的 `DomainRuleException`、Command FailureDetail 以及 API 错误提示，必须且只能向前端输出清晰、友好、具有明确现场处置指引的规范简体中文（例如“配方版本「{id}」的设备生产准入状态为「未评估」，禁止用于创建生产作业。请先在配方管理中完成现场物理设备适配性评估。”），严禁直接拼接抛出纯英文机器文本或未经翻译的技术代码（如 `RecipeVersion '...' is NotEvaluated and cannot create new production work.`）；前端交互在命令被拒绝或失败时必须完整保真展示该中文处置指引，杜绝因生硬英文字符串导致现场操作员理解阻断。
+17. 配方生产准入与去过度防御不变量 (Recipe Production Eligibility & Anti-Over-Defense Invariant)：配方的生产准入以工艺生命周期为唯一事实基准。凡处于不可变的「已发布」（`Lifecycle == Published`）状态且具备固化垛型布局与内容哈希的配方版本，即具备投入生产的完整权威事实，系统直接放行用于创建批次（`Batch.Create`）、托盘工位绑定（`Pallet.BindRecipe`）、条码标签绑定（`Label.BindMaterial` / `Label.Create`）并生成 `RecipeProductionSnapshot`；严禁要求现场必须通过未冻结的次生物理设备适配评估（`Eligibility.Status == Eligible`）而过度防御阻断生产作业流转。
 
 ## 2. 事实源与冲突处理
 
@@ -136,7 +138,7 @@ PRD 说明用户需要什么、如何使用以及完成标准；实现机制进�
 
 详细结构、场景模板与图示规则遵循[文档设计规范](docs/engineering/document-style.md)。
 
-前端所有业务功能与界面一律不得向用户展示内部技术 Version（包括实体版本号、并发锁版本等，业务配方修订号 revision 除外）；界面文案应保持纯正简体中文，杜绝残留未翻译的英文标识与缩写。
+前端所有业务功能与界面一律不得向用户展示内部技术 Version（包括实体版本号、并发锁版本等，业务配方修订号 revision 除外）；界面文案、弹窗反馈、表单校验与系统提示强制保持纯正简体中文，杜绝残留未翻译的英文标识、缩写或底层纯英文报错信息（如 `RecipeVersion '...' is NotEvaluated and cannot create new production work.`）。后端领域规则异常与失败详情必须提供包含处置指引的友好中文。
 
 Root `AGENTS.md` 只保存所有 Agent 都必须长期遵守的全局规则。特定 Backend、Frontend、Contracts、Docs 的实现约束应放入对应 scoped instruction 或 canonical document，不在根文件重复复制机器已经强制的细节。
 

@@ -56,15 +56,15 @@ internal static class TraceSystemEndpoints
                 ["barcode"] = ["barcode must not be empty."],
             });
         }
-        var flow = await inspectionRepository.FindBoxFlowAsync(barcodeText, cancellationToken).ConfigureAwait(false);
-        if (flow is null)
+        var label = await inspectionRepository.FindBarcodeLabelAsync(barcodeText, cancellationToken).ConfigureAwait(false);
+        if (label is null)
         {
             return Results.NotFound();
         }
         var pickTasks = await inspectionRepository.ReadPickTasksByBarcodeAsync(barcodeText, cancellationToken).ConfigureAwait(false);
         var placeTasks = await inspectionRepository.ReadPlaceTasksByBarcodeAsync(barcodeText, cancellationToken).ConfigureAwait(false);
         return Results.Ok(new TraceDetailResponse(
-            ProductionContractMapper.BoxFlow(flow),
+            ProductionContractMapper.BarcodeLabel(label),
             pickTasks.Select(ProductionContractMapper.PickTask).ToArray(),
             placeTasks.Select(ProductionContractMapper.PlaceTask).ToArray()));
     }

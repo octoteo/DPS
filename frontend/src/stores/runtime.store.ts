@@ -13,7 +13,7 @@ interface RuntimeState {
   recipeProjectionRevision: number
   batchProjectionRevision: number
   palletProjectionRevision: number
-  boxFlowProjectionRevision: number
+  labelProjectionRevision: number
   recoveryProjectionRevision: number
   controlLeaseProjectionRevision: number
   diagnosticsDrawerOpen: boolean
@@ -37,7 +37,7 @@ export const useRuntimeStore = defineStore('runtime', {
     recipeProjectionRevision: 0,
     batchProjectionRevision: 0,
     palletProjectionRevision: 0,
-    boxFlowProjectionRevision: 0,
+    labelProjectionRevision: 0,
     recoveryProjectionRevision: 0,
     controlLeaseProjectionRevision: 0,
     diagnosticsDrawerOpen: false,
@@ -156,8 +156,8 @@ export const useRuntimeStore = defineStore('runtime', {
         this.recipeProjectionRevision += 1
       } else if (envelope.type === 'BatchChanged') {
         this.batchProjectionRevision += 1
-      } else if (envelope.type === 'BoxFlowChanged') {
-        this.boxFlowProjectionRevision += 1
+      } else if (envelope.type === 'BarcodeLabelChanged') {
+        this.labelProjectionRevision += 1
       } else if (envelope.type === 'RecoveryCaseChanged') {
         this.recoveryProjectionRevision += 1
       } else if (envelope.type === 'ControlLeaseChanged') {

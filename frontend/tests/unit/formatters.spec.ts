@@ -125,6 +125,20 @@ describe('formatters 领域术语与错误码格式化管道', () => {
       const problem = { code: 'InvalidCredentials', title: 'Unauthorized' }
       expect(formatProblemCode(problem, 'zh-CN')).toBe('[账号或密码错误]：Unauthorized (InvalidCredentials)')
     })
+
+    it('应对常见的纯英文认证报错自动转换为规范中文处置指引', () => {
+      const problem = {
+        code: 'InvalidCredentials',
+        title: 'Authentication failed',
+        detail: 'The credentials are invalid or the account is unavailable.',
+      }
+      expect(formatProblemCode(problem, 'zh-CN')).toBe(
+        '[账号或密码错误]：用户名或密码错误，或该账号处于不可用状态。请核对大小写及账号拼写后重试。 (InvalidCredentials)',
+      )
+      expect(formatProblemCode(problem, 'en-US')).toBe(
+        '[Invalid account or password]: The credentials are invalid or the account is unavailable. (InvalidCredentials)',
+      )
+    })
   })
 
   describe('formatCommandFailure 命令终态失败事实保真管道', () => {

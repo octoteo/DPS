@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
@@ -30,43 +30,43 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     private const string PlaceAcceptedCursor = InspectionSeqCursors.PlaceAccepted;
     private const string PlaceDoneCursor = InspectionSeqCursors.PlaceDone;
 
-    public ValueTask<BoxFlow?> FindBoxFlowAsync(string barcode, CancellationToken cancellationToken)
+    public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var identity = NormalizeBarcodeOrNull(barcode);
         if (identity is null)
         {
-            return ValueTask.FromResult<BoxFlow?>(null);
+            return ValueTask.FromResult<BarcodeLabel?>(null);
         }
-        var entity = database.Queryable<BoxFlowEntity>().InSingle(identity);
+        var entity = database.Queryable<BarcodeLabelEntity>().InSingle(identity);
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
     }
 
-    public ValueTask<BoxFlow?> FindFirstBoxFlowInStageAsync(BoxFlowStage stage, CancellationToken cancellationToken)
+    public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var stageText = stage.ToString();
-        var entity = database.Queryable<BoxFlowEntity>()
-            .Where(item => item.Stage == stageText)
+        var entity = database.Queryable<BarcodeLabelEntity>()
+            .Where(item => item.LineStage == stageText)
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .First();
         return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
     }
 
-    public ValueTask<BoxFlow?> FindMatchingBoxFlowForCompletionAsync(
+    public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForCompletionAsync(
         string? barcode,
         WeightVerdict? physicalVerdict,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var stageText = BoxFlowStage.Judged.ToString();
+        var stageText = LinePassStage.Judged.ToString();
         var identity = NormalizeBarcodeOrNull(barcode);
 
         // 1. 若显式携带条码，严格基于身份与阶段检索，绝不发生跨箱混淆
         if (identity is not null)
         {
-            var entity = database.Queryable<BoxFlowEntity>()
-                .Where(item => item.Barcode == identity && item.Stage == stageText)
+            var entity = database.Queryable<BarcodeLabelEntity>()
+                .Where(item => item.Barcode == identity && item.LineStage == stageText)
                 .First();
             return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
         }
@@ -77,39 +77,37 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         if (physicalVerdict is not null)
         {
             var verdictText = physicalVerdict.Value.ToString();
-            var matched = database.Queryable<BoxFlowEntity>()
-                .Where(item => item.Stage == stageText && item.Verdict == verdictText)
-                .OrderBy(item => item.WeightResultSeq ?? long.MaxValue, OrderByType.Asc)
+            var matched = database.Queryable<BarcodeLabelEntity>()
+                .Where(item => item.LineStage == stageText && item.Verdict == verdictText)
                 .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
                 .First();
             if (matched is not null)
             {
-                return ValueTask.FromResult<BoxFlow?>(matched.ToDomain(JsonOptions));
+                return ValueTask.FromResult<BarcodeLabel?>(matched.ToDomain(JsonOptions));
             }
         }
 
-        var fallback = database.Queryable<BoxFlowEntity>()
-            .Where(item => item.Stage == stageText)
-            .OrderBy(item => item.WeightResultSeq ?? long.MaxValue, OrderByType.Asc)
+        var fallback = database.Queryable<BarcodeLabelEntity>()
+            .Where(item => item.LineStage == stageText)
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .First();
         return ValueTask.FromResult(fallback is null ? null : fallback.ToDomain(JsonOptions));
     }
 
-    public ValueTask<BoxFlow?> FindMatchingBoxFlowForRoutingCompletionAsync(
+    public ValueTask<BarcodeLabel?> FindMatchingBarcodeLabelForRoutingCompletionAsync(
         string? barcode,
         PalletRoute? physicalRoute,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var stageText = BoxFlowStage.RouteCommitted.ToString();
+        var stageText = LinePassStage.RouteCommitted.ToString();
         var identity = NormalizeBarcodeOrNull(barcode);
 
         // 1. 若显式携带条码，严格基于身份与阶段检索
         if (identity is not null)
         {
-            var entity = database.Queryable<BoxFlowEntity>()
-                .Where(item => item.Barcode == identity && item.Stage == stageText)
+            var entity = database.Queryable<BarcodeLabelEntity>()
+                .Where(item => item.Barcode == identity && item.LineStage == stageText)
                 .First();
             return ValueTask.FromResult(entity is null ? null : entity.ToDomain(JsonOptions));
         }
@@ -120,39 +118,62 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         if (physicalRoute is not null)
         {
             var routeText = physicalRoute.Value.ToString();
-            var matched = database.Queryable<BoxFlowEntity>()
-                .Where(item => item.Stage == stageText && item.Route == routeText)
-                .OrderBy(item => item.RouteResultSeq ?? long.MaxValue, OrderByType.Asc)
+            var matched = database.Queryable<BarcodeLabelEntity>()
+                .Where(item => item.LineStage == stageText && item.Route == routeText)
                 .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
                 .First();
             if (matched is not null)
             {
-                return ValueTask.FromResult<BoxFlow?>(matched.ToDomain(JsonOptions));
+                return ValueTask.FromResult<BarcodeLabel?>(matched.ToDomain(JsonOptions));
             }
         }
 
-        var fallback = database.Queryable<BoxFlowEntity>()
-            .Where(item => item.Stage == stageText)
-            .OrderBy(item => item.RouteResultSeq ?? long.MaxValue, OrderByType.Asc)
+        var fallback = database.Queryable<BarcodeLabelEntity>()
+            .Where(item => item.LineStage == stageText)
             .OrderBy(item => item.UpdatedAt, OrderByType.Asc)
             .First();
         return ValueTask.FromResult(fallback is null ? null : fallback.ToDomain(JsonOptions));
     }
 
-    public ValueTask<BoxFlowPage> ReadBoxFlowsAsync(BoxFlowQuery query, CancellationToken cancellationToken)
+    public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var source = database.Queryable<BoxFlowEntity>();
-        if (query.Stage is not null)
+        var source = database.Queryable<BarcodeLabelEntity>();
+        if (query.LineStage is not null)
         {
-            var stage = query.Stage.Value.ToString();
-            source = source.Where(entity => entity.Stage == stage);
+            var stage = query.LineStage.Value.ToString();
+            source = source.Where(entity => entity.LineStage == stage);
         }
-        if (!string.IsNullOrWhiteSpace(query.Search))
+        if (query.Source is not null)
         {
-            var search = query.Search.Trim();
-            source = source.Where(entity => entity.Barcode.Contains(search));
+            var src = query.Source.Value.ToString();
+            source = source.Where(entity => entity.Source == src);
         }
+        if (!string.IsNullOrWhiteSpace(query.BindingStatus))
+        {
+            var binding = query.BindingStatus.Trim();
+            source = source.Where(entity => entity.MaterialBindingStatus == binding);
+        }
+        if (query.Status is not null)
+        {
+            var status = query.Status.Value.ToString();
+            source = source.Where(entity => entity.LabelStatus == status);
+        }
+        if (!string.IsNullOrWhiteSpace(query.WorkOrderCode))
+        {
+            var workOrder = query.WorkOrderCode.Trim();
+            source = source.Where(entity => entity.WorkOrderCode != null && entity.WorkOrderCode.Contains(workOrder));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Keyword))
+        {
+            var kw = query.Keyword.Trim();
+            source = source.Where(entity =>
+                entity.Barcode.Contains(kw) ||
+                (entity.WorkOrderCode != null && entity.WorkOrderCode.Contains(kw)) ||
+                (entity.FinishedMaterialCode != null && entity.FinishedMaterialCode.Contains(kw)) ||
+                (entity.FinishedMaterialName != null && entity.FinishedMaterialName.Contains(kw)));
+        }
+
         var total = source.Count();
         var items = source
             .OrderBy(entity => entity.UpdatedAt, OrderByType.Desc)
@@ -160,22 +181,39 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             .ToPageList(query.Page, query.PageSize)
             .Select(entity => entity.ToDomain(JsonOptions))
             .ToArray();
-        return ValueTask.FromResult(new BoxFlowPage(items, query.Page, query.PageSize, total));
+
+        var pendingBindingCount = database.Queryable<BarcodeLabelEntity>()
+            .Where(entity => entity.MaterialBindingStatus == "Pending" && entity.LabelStatus != "Voided")
+            .Count();
+        var boundCount = database.Queryable<BarcodeLabelEntity>()
+            .Where(entity => entity.MaterialBindingStatus == "Bound" && entity.LabelStatus != "Voided")
+            .Count();
+        var inProgressCount = database.Queryable<BarcodeLabelEntity>()
+            .Where(entity => entity.LabelStatus == "InProgress")
+            .Count();
+
+        return ValueTask.FromResult(new BarcodeLabelPage(
+            items,
+            query.Page,
+            query.PageSize,
+            total,
+            pendingBindingCount,
+            boundCount,
+            inProgressCount));
     }
 
-    public ValueTask<IReadOnlyList<BoxFlow>> ReadInFlightBoxFlowsAsync(CancellationToken cancellationToken)
+    public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var placedStage = BoxFlowStage.Placed.ToString();
-        var rejectedNgStage = BoxFlowStage.RejectedNg.ToString();
-        var items = database.Queryable<BoxFlowEntity>()
-            .Where(entity => entity.Stage != placedStage && entity.Stage != rejectedNgStage)
+        var inProgressStatus = LabelStatus.InProgress.ToString();
+        var items = database.Queryable<BarcodeLabelEntity>()
+            .Where(entity => entity.LabelStatus == inProgressStatus)
             .OrderBy(entity => entity.UpdatedAt, OrderByType.Desc)
             .Take(100)
             .ToList()
             .Select(entity => entity.ToDomain(JsonOptions))
             .ToArray();
-        return ValueTask.FromResult<IReadOnlyList<BoxFlow>>(items);
+        return ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(items);
     }
 
     public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken)
@@ -209,27 +247,95 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             null));
     }
 
-    public ValueTask<long> CommitBoxFlowIdentityAsync(
-        BoxFlow flow,
+    public ValueTask<long> CommitBarcodeLabelIdentityAsync(
+        BarcodeLabel label,
+        long? expectedExistingVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long resultSeq = 0;
         ExecuteAtomic(
-            "BoxFlow identity transaction failed.",
+            "BarcodeLabel identity transaction failed.",
             () =>
             {
                 resultSeq = AllocateResultSeq(QrResultCursor);
-                SetQrResultSeq(flow, resultSeq);
-                database.Insertable(BoxFlowEntity.FromDomain(flow, JsonOptions)).ExecuteCommand();
+                var entity = BarcodeLabelEntity.FromDomain(label, JsonOptions);
+                if (expectedExistingVersion.HasValue)
+                {
+                    var updated = database.Updateable(entity)
+                        .Where(current => current.Barcode == label.Id && current.Version == expectedExistingVersion.Value)
+                        .ExecuteCommand();
+                    if (updated != 1)
+                    {
+                        throw new DomainRuleException(
+                            "BarcodeLabelVersionConflict",
+                            $"BarcodeLabel '{label.Id}' no longer has expected version {expectedExistingVersion.Value}.");
+                    }
+                }
+                else
+                {
+                    database.Insertable(entity).ExecuteCommand();
+                }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor),
-            duplicateViolation: "UNIQUE constraint failed: box_flows",
+            BarcodeLabelChangedOutbox(label, cursor),
+            duplicateViolation: "UNIQUE constraint failed: barcode_labels",
             duplicateCode: "IdentityDuplicate",
-            duplicateMessage: $"BoxFlow identity '{flow.Id}' already exists in the active production window.");
+            duplicateMessage: $"BarcodeLabel identity '{label.Id}' already exists in the active production window.");
         return ValueTask.FromResult(resultSeq);
+    }
+
+    public ValueTask<BarcodeLabelBatchUpsertResult> BatchUpsertBarcodeLabelsAsync(
+        IReadOnlyList<BarcodeLabel> toInsert,
+        IReadOnlyList<(BarcodeLabel Label, long ExpectedVersion)> toUpdate,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var outboxEvents = new List<OutboxEventEntity>(toInsert.Count + toUpdate.Count);
+        ExecuteAtomic(
+            "BarcodeLabel batch upsert transaction failed.",
+            () =>
+            {
+                if (toInsert.Count > 0)
+                {
+                    var insertEntities = toInsert.Select(l => BarcodeLabelEntity.FromDomain(l, JsonOptions)).ToArray();
+                    database.Insertable(insertEntities).ExecuteCommand();
+                    outboxEvents.AddRange(toInsert.Select(l => BarcodeLabelChangedOutbox(l, cursor)));
+                }
+
+                foreach (var (label, expectedVersion) in toUpdate)
+                {
+                    var entity = BarcodeLabelEntity.FromDomain(label, JsonOptions);
+                    var updated = database.Updateable(entity)
+                        .Where(current => current.Barcode == label.Id && current.Version == expectedVersion)
+                        .ExecuteCommand();
+                    if (updated != 1)
+                    {
+                        throw new DomainRuleException(
+                            "BarcodeLabelVersionConflict",
+                            $"BarcodeLabel '{label.Id}' no longer has expected version {expectedVersion}.");
+                    }
+                    outboxEvents.Add(BarcodeLabelChangedOutbox(label, cursor));
+                }
+
+                if (outboxEvents.Count > 0)
+                {
+                    database.Insertable(outboxEvents).ExecuteCommand();
+                }
+                return true;
+            },
+            null,
+            duplicateViolation: "UNIQUE constraint failed: barcode_labels",
+            duplicateCode: "IdentityDuplicate",
+            duplicateMessage: "Duplicate barcode detected during batch import.");
+
+        return ValueTask.FromResult(new BarcodeLabelBatchUpsertResult(
+            toInsert.Count,
+            toUpdate.Count,
+            0,
+            []));
     }
 
     public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(
@@ -260,7 +366,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     }
 
     public ValueTask<bool> TryCommitScaleRequestAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedVersion,
         long seq,
         RuntimeEventCursor cursor,
@@ -275,19 +381,19 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 {
                     return false;
                 }
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor)));
+            BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(
@@ -318,7 +424,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     }
 
     public ValueTask<long> CommitWeightResultAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
@@ -326,29 +432,28 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         cancellationToken.ThrowIfCancellationRequested();
         long resultSeq = 0;
         ExecuteAtomic(
-            "BoxFlow weight result transaction failed.",
+            "BarcodeLabel weight result transaction failed.",
             () =>
             {
                 resultSeq = AllocateResultSeq(WeightResultCursor);
-                SetWeightResultSeq(flow, resultSeq);
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(resultSeq);
     }
 
     public ValueTask<bool> TryCommitCompletionEvidenceAsync(
-        BoxFlow? flow,
+        BarcodeLabel? flow,
         long? expectedVersion,
         InspectionEvent? inspectionEvent,
         long seq,
@@ -366,15 +471,15 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 }
                 if (flow is not null)
                 {
-                    var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                    var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                     var updated = database.Updateable(entity)
                         .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                         .ExecuteCommand();
                     if (updated != 1)
                     {
                         throw new DomainRuleException(
-                            "BoxFlowVersionConflict",
-                            $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                            "BarcodeLabelVersionConflict",
+                            $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                     }
                 }
                 if (inspectionEvent is not null)
@@ -383,11 +488,11 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 }
                 return true;
             },
-            flow is null ? null : BoxFlowChangedOutbox(flow, cursor)));
+            flow is null ? null : BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<bool> TryCommitRoutingRequestAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedVersion,
         long seq,
         RuntimeEventCursor cursor,
@@ -402,19 +507,19 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 {
                     return false;
                 }
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor)));
+            BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(
@@ -445,7 +550,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
     }
 
     public ValueTask<long> CommitRouteDecisionAsync(
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
@@ -453,29 +558,28 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         cancellationToken.ThrowIfCancellationRequested();
         long resultSeq = 0;
         ExecuteAtomic(
-            "BoxFlow route decision transaction failed.",
+            "BarcodeLabel route decision transaction failed.",
             () =>
             {
                 resultSeq = AllocateResultSeq(RoutingResultCursor);
-                flow.MarkRouteResultSeqAllocated(resultSeq);
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(resultSeq);
     }
 
     public ValueTask<bool> TryCommitRoutingCompletionAsync(
-        BoxFlow? flow,
+        BarcodeLabel? flow,
         long? expectedVersion,
         InspectionEvent? inspectionEvent,
         long seq,
@@ -493,15 +597,15 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 }
                 if (flow is not null)
                 {
-                    var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                    var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                     var updated = database.Updateable(entity)
                         .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
                         .ExecuteCommand();
                     if (updated != 1)
                     {
                         throw new DomainRuleException(
-                            "BoxFlowVersionConflict",
-                            $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                            "BarcodeLabelVersionConflict",
+                            $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                     }
                 }
                 if (inspectionEvent is not null)
@@ -510,12 +614,12 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 }
                 return true;
             },
-            flow is null ? null : BoxFlowChangedOutbox(flow, cursor)));
+            flow is null ? null : BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<long> TryCommitPickRequestAsync(
         PickTask task,
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedFlowVersion,
         long seq,
         RuntimeEventCursor cursor,
@@ -534,19 +638,19 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 taskSeq = AllocateResultSeq("pick-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
                 database.Insertable(PickTaskEntity.FromDomain(task)).ExecuteCommand();
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedFlowVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(committed ? taskSeq : 0);
     }
 
@@ -632,32 +736,51 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<BoxFlow> UpdateBoxFlowSimpleAsync(
-        BoxFlow flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(
+        BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ExecuteAtomic(
-            "BoxFlow update transaction failed.",
+            "BarcodeLabel update transaction failed.",
             () =>
             {
-                var updated = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                var updated = database.Updateable(BarcodeLabelEntity.FromDomain(flow, JsonOptions))
                     .Where(current => current.Barcode == flow.Id && current.Version == expectedVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(flow);
+    }
+
+    public ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(
+        string barcode,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var deleted = ExecuteAtomic(
+            "BarcodeLabel permanent deletion transaction failed.",
+            () =>
+            {
+                var count = database.Deleteable<BarcodeLabelEntity>()
+                    .Where(entity => entity.Barcode == barcode)
+                    .ExecuteCommand();
+                return count > 0;
+            },
+            BarcodeLabelDeletedOutbox(barcode, cursor));
+        return ValueTask.FromResult(deleted);
     }
 
     public ValueTask<long> TryCommitPlaceTaskAsync(
         PlaceTask task,
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedFlowVersion,
         long seq,
         RuntimeEventCursor cursor,
@@ -672,19 +795,19 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 taskSeq = AllocateResultSeq("place-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
                 database.Insertable(PlaceTaskEntity.FromDomain(task)).ExecuteCommand();
-                var entity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedFlowVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor));
         return ValueTask.FromResult(committed ? taskSeq : 0);
     }
 
@@ -735,7 +858,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         long expectedTaskVersion,
         PalletStation station,
         long expectedStationVersion,
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedFlowVersion,
         long seq,
         RuntimeEventCursor cursor,
@@ -786,26 +909,26 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                         "PalletCycleVersionConflict",
                         $"PalletCycle '{cycle.Id}' could not be persisted on placement.");
                 }
-                var flowEntity = BoxFlowEntity.FromDomain(flow, JsonOptions);
+                var flowEntity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updatedFlow = database.Updateable(flowEntity)
                     .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
                     .ExecuteCommand();
                 if (updatedFlow != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor),
+            BarcodeLabelChangedOutbox(flow, cursor),
             extraOutbox: PalletStationChangedOutbox(station, DeriveCursor(cursor))));
     }
 
     public ValueTask<bool> TryCommitPlaceFailureAsync(
         PlaceTask task,
         long expectedTaskVersion,
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedFlowVersion,
         string blockDetail,
         long seq,
@@ -831,24 +954,24 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                         "RobotTaskVersionConflict",
                         $"PlaceTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
                 }
-                var updatedFlow = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                var updatedFlow = database.Updateable(BarcodeLabelEntity.FromDomain(flow, JsonOptions))
                     .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
                     .ExecuteCommand();
                 if (updatedFlow != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor)));
+            BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<bool> TryCommitPickFailureAsync(
         PickTask task,
         long expectedTaskVersion,
-        BoxFlow flow,
+        BarcodeLabel flow,
         long expectedFlowVersion,
         string blockDetail,
         long seq,
@@ -874,18 +997,18 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                         "RobotTaskVersionConflict",
                         $"PickTask '{task.Id}' no longer has expected version {expectedTaskVersion}.");
                 }
-                var updatedFlow = database.Updateable(BoxFlowEntity.FromDomain(flow, JsonOptions))
+                var updatedFlow = database.Updateable(BarcodeLabelEntity.FromDomain(flow, JsonOptions))
                     .Where(current => current.Barcode == flow.Id && current.Version == expectedFlowVersion)
                     .ExecuteCommand();
                 if (updatedFlow != 1)
                 {
                     throw new DomainRuleException(
-                        "BoxFlowVersionConflict",
-                        $"BoxFlow '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
+                        "BarcodeLabelVersionConflict",
+                        $"BarcodeLabel '{flow.Id}' no longer has expected version {expectedFlowVersion}.");
                 }
                 return true;
             },
-            BoxFlowChangedOutbox(flow, cursor)));
+            BarcodeLabelChangedOutbox(flow, cursor)));
     }
 
     public ValueTask<bool> MarkRobotTaskUnknownAsync(
@@ -1036,12 +1159,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         return identity.Length is 0 or > 128 ? null : identity;
     }
 
-    private static void SetQrResultSeq(BoxFlow flow, long resultSeq) =>
-        flow.MarkQrResultSeqAllocated(resultSeq);
-
-    private static void SetWeightResultSeq(BoxFlow flow, long resultSeq) =>
-        flow.MarkWeightResultSeqAllocated(resultSeq);
-
+    
     private bool ExecuteAtomic(
         string failureMessage,
         Func<bool> write,
@@ -1086,22 +1204,41 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         throw new InvalidOperationException(failureMessage, result.ErrorException);
     }
 
-    private static OutboxEventEntity BoxFlowChangedOutbox(BoxFlow flow, RuntimeEventCursor cursor) => new()
+    private static OutboxEventEntity BarcodeLabelChangedOutbox(BarcodeLabel label, RuntimeEventCursor cursor) => new()
     {
         EventId = Guid.NewGuid().ToString("D"),
-        AggregateId = flow.Id,
-        AggregateType = "BoxFlow",
-        EventType = "BoxFlowChanged",
+        AggregateId = label.Id,
+        AggregateType = "BarcodeLabel",
+        EventType = "BarcodeLabelChanged",
         PayloadJson = JsonSerializer.Serialize(new
         {
-            barcode = flow.Id,
-            flow.Version,
-            stage = flow.Stage.ToString(),
-            verdict = flow.Verdict?.ToString(),
-            route = flow.Route?.ToString(),
-            blockedReason = flow.BlockedReason?.ToString(),
+            barcode = label.Id,
+            label.Version,
+            status = label.Status.ToString(),
+            lineStage = label.LineStage.ToString(),
+            verdict = label.Verdict?.ToString(),
+            route = label.Route?.ToString(),
+            blockedReason = label.BlockedReason?.ToString(),
         }, JsonOptions),
-        OccurredAt = flow.UpdatedAt.ToString("O"),
+        OccurredAt = label.UpdatedAt.ToString("O"),
+        ServerEpoch = cursor.ServerEpoch,
+        SnapshotVersion = cursor.SnapshotVersion,
+        StreamSequence = cursor.StreamSequence,
+        Attempts = 0,
+    };
+
+    private static OutboxEventEntity BarcodeLabelDeletedOutbox(string barcode, RuntimeEventCursor cursor) => new()
+    {
+        EventId = Guid.NewGuid().ToString("D"),
+        AggregateId = barcode,
+        AggregateType = "BarcodeLabel",
+        EventType = "BarcodeLabelDeleted",
+        PayloadJson = JsonSerializer.Serialize(new
+        {
+            barcode,
+            deleted = true,
+        }, JsonOptions),
+        OccurredAt = DateTimeOffset.UtcNow.ToString("O"),
         ServerEpoch = cursor.ServerEpoch,
         SnapshotVersion = cursor.SnapshotVersion,
         StreamSequence = cursor.StreamSequence,

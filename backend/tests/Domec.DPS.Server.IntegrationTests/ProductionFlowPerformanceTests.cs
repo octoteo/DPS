@@ -49,7 +49,7 @@ public sealed class ProductionFlowPerformanceTests(ITestOutputHelper output)
                 var box = await ProductionFullFlowTests.DriveBoxAsync(
                     factory, production, inspection, barcode, 10_000L * boxIndex);
                 stopwatch.Stop();
-                Assert.Equal(BoxFlowStage.Placed, box.Stage);
+                Assert.Equal(LinePassStage.Placed, box.LineStage);
                 durations.Add(stopwatch.Elapsed.TotalMilliseconds);
             }
         }
