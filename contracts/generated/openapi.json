@@ -119,14 +119,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -182,14 +182,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -303,14 +303,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -540,14 +540,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -746,16 +746,6 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -771,6 +761,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1543,14 +1543,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -1581,52 +1581,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/devices/{deviceId}/points": {
-      "get": {
-        "tags": [
-          "Devices"
-        ],
-        "parameters": [
-          {
-            "name": "deviceId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DevicePointsResponse"
-                }
-              }
-            }
           },
           "404": {
             "description": "Not Found"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
           }
         }
       }
@@ -1702,14 +1664,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -1774,14 +1736,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -1828,14 +1790,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -2048,14 +2010,14 @@
           "400": {
             "description": "Bad Request"
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -2089,14 +2051,14 @@
           "400": {
             "description": "Bad Request"
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -2190,148 +2152,6 @@
         }
       }
     },
-    "/api/v1/subscriptions/{subscriptionId}": {
-      "get": {
-        "tags": [
-          "Subscriptions"
-        ],
-        "parameters": [
-          {
-            "name": "subscriptionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubscriptionDetailResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/subscriptions/{subscriptionId}/points": {
-      "get": {
-        "tags": [
-          "Subscriptions"
-        ],
-        "parameters": [
-          {
-            "name": "subscriptionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "keyword",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "quality",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "abnormalOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "deviceId",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubscriptionPointsPageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
-      }
-    },
     "/api/v1/subscriptions/{subscriptionId}/parameters": {
       "get": {
         "tags": [
@@ -2358,14 +2178,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -2472,14 +2292,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -3092,14 +2912,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -3130,14 +2950,14 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -5873,9 +5693,9 @@
           "protocol": {
             "type": "string"
           },
-          "connectionProfile": { },
-          "bindingProfile": { },
-          "timingProfile": { },
+          "connectionProfile": {},
+          "bindingProfile": {},
+          "timingProfile": {},
           "enabled": {
             "type": "boolean"
           },
@@ -6111,51 +5931,6 @@
             ],
             "format": "double",
             "default": 0
-          }
-        }
-      },
-      "DevicePointItemSnapshot": {
-        "required": [
-          "pointKey",
-          "nodeId",
-          "area",
-          "category",
-          "dataType",
-          "access",
-          "currentValue",
-          "quality",
-          "sampledAtUtc"
-        ],
-        "type": "object",
-        "properties": {
-          "pointKey": {
-            "type": "string"
-          },
-          "nodeId": {
-            "type": "string"
-          },
-          "area": {
-            "type": "string"
-          },
-          "category": {
-            "type": "string"
-          },
-          "dataType": {
-            "type": "string"
-          },
-          "access": {
-            "type": "string"
-          },
-          "currentValue": { },
-          "quality": {
-            "type": "string"
-          },
-          "sampledAtUtc": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
@@ -7134,7 +6909,7 @@
           }
         }
       },
-      "JsonElement": { },
+      "JsonElement": {},
       "LabelBatchImportPayload": {
         "required": [
           "items"
@@ -11012,127 +10787,6 @@
           }
         }
       },
-      "SubscriptionDetailResponse": {
-        "required": [
-          "subscriptionId",
-          "subscriptionName",
-          "endpointUrl",
-          "status",
-          "statusText",
-          "associatedDevices",
-          "activePointsCount",
-          "totalPointsCount",
-          "publishingIntervalMs",
-          "keepAliveCount",
-          "lifetimeCount",
-          "maxNotificationsPerPublish",
-          "lastPublishTimeUtc",
-          "hasPendingDraft",
-          "pendingDraftSummary",
-          "connectionEpoch",
-          "lastError"
-        ],
-        "type": "object",
-        "properties": {
-          "subscriptionId": {
-            "type": "string"
-          },
-          "subscriptionName": {
-            "type": "string"
-          },
-          "endpointUrl": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "statusText": {
-            "type": "string"
-          },
-          "associatedDevices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubscriptionAssociatedDevice"
-            }
-          },
-          "activePointsCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "totalPointsCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "publishingIntervalMs": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "keepAliveCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "lifetimeCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "maxNotificationsPerPublish": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "lastPublishTimeUtc": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "hasPendingDraft": {
-            "type": "boolean"
-          },
-          "pendingDraftSummary": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "connectionEpoch": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastError": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
       "SubscriptionDiagnosticsExportResponse": {
         "required": [
           "subscriptionId",
@@ -11336,9 +10990,9 @@
           "displayName": {
             "type": "string"
           },
-          "activeValue": { },
-          "revisedValue": { },
-          "draftValue": { },
+          "activeValue": {},
+          "revisedValue": {},
+          "draftValue": {},
           "unit": {
             "type": "string"
           },
@@ -11362,78 +11016,6 @@
             "items": {
               "$ref": "#/components/schemas/SubscriptionParameterItem"
             }
-          }
-        }
-      },
-      "SubscriptionPointItem": {
-        "required": [
-          "pointId",
-          "pointName",
-          "nodeId",
-          "dataType",
-          "quality",
-          "qualityText",
-          "value",
-          "samplingIntervalMs",
-          "assignedDevices",
-          "isRequired",
-          "isAbnormal",
-          "failureReason",
-          "lastUpdatedUtc"
-        ],
-        "type": "object",
-        "properties": {
-          "pointId": {
-            "type": "string"
-          },
-          "pointName": {
-            "type": "string"
-          },
-          "nodeId": {
-            "type": "string"
-          },
-          "dataType": {
-            "type": "string"
-          },
-          "quality": {
-            "type": "string"
-          },
-          "qualityText": {
-            "type": "string"
-          },
-          "value": { },
-          "samplingIntervalMs": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "assignedDevices": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "isRequired": {
-            "type": "boolean"
-          },
-          "isAbnormal": {
-            "type": "boolean"
-          },
-          "failureReason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastUpdatedUtc": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
