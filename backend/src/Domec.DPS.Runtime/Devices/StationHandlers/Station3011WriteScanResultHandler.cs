@@ -63,9 +63,9 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             : new DeviceId("CONVEYOR-01");
 
         // 1. 数据先行：写入真实条码（或 NoRead）及扫码解析出的标称毛重/净重（失败写 0.0）
-        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3011.Barcode, isSuccess ? barcode : "NoRead", context, cancellationToken).ConfigureAwait(false);
-        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.GrossWeight, (float)(isSuccess ? grossWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
-        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.NetWeight, (float)(isSuccess ? netWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
+        var bcWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3011.Barcode, isSuccess ? barcode : "NoRead", context, cancellationToken).ConfigureAwait(false);
+        var grossWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.GrossWeight, (float)(isSuccess ? grossWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
+        var netWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.NetWeight, (float)(isSuccess ? netWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
 
         // 2. 标志在后：根据结果置位 ScanDone 或 ScanFailed
         DeviceWriteResult flagWrite;
@@ -78,18 +78,33 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             flagWrite = await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3011.ScanFailed, true, context, cancellationToken).ConfigureAwait(false);
         }
 
+        var allSucceeded = bcWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            && grossWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            && netWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+            && flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded;
+
+        var correlationId = string.IsNullOrWhiteSpace(barcode) ? null : barcode;
         logger?.Log(
             conveyorDevice.Value,
             DeviceInteractionType.ResultWriteback,
             InteractionDirection.Outbound,
-            flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3011",
-            correlationId: barcode,
+            correlationId: correlationId,
             payloadSummary: $"{{\"barcode\":\"{barcode}\",\"success\":{isSuccess.ToString().ToLowerInvariant()},\"grossWeight\":{(isSuccess ? grossWeight : 0.0)},\"netWeight\":{(isSuccess ? netWeight : 0.0)}}}",
-            detail: $"3011 扫码结果写回 ({flagWrite.TransportStatus})");
+            detail: allSucceeded
+                ? $"3011 扫码结果写回 [{(isSuccess ? "OK/ScanDone" : "NG/ScanFailed")}] ({flagWrite.TransportStatus})"
+                : $"3011 扫码结果写回失败: Barcode={bcWrite.TransportStatus}, Gross={grossWrite.TransportStatus}, Net={netWrite.TransportStatus}, Flag={flagWrite.TransportStatus}");
 
-        return flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, flagWrite.ProtocolStatus, null)
-            : DeviceIoSideEffectDispatcher.FromTransport(dispatch, flagWrite.TransportStatus, $"Station3011 write ended with status {flagWrite.TransportStatus}.", flagWrite.ProtocolStatus, flagWrite.FaultKind);
+        if (!allSucceeded)
+        {
+            var failedWrite = bcWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded ? bcWrite
+                : grossWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded ? grossWrite
+                : netWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded ? netWrite
+                : flagWrite;
+            return DeviceIoSideEffectDispatcher.FromTransport(dispatch, failedWrite.TransportStatus, $"Station3011 write ended with status {failedWrite.TransportStatus}.", failedWrite.ProtocolStatus, failedWrite.FaultKind);
+        }
+
+        return DeviceIoSideEffectDispatcher.Succeeded(dispatch, flagWrite.ProtocolStatus, null);
     }
 }

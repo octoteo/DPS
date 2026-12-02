@@ -12,6 +12,7 @@ using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Mes;
 using Domec.DPS.Runtime.Production;
 using Microsoft.Extensions.Options;
@@ -129,7 +130,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IRecipeRepository? recipeRepository = null,
     IMaterialRepository? materialRepository = null,
     IMesEnrichmentQueue? mesEnrichmentQueue = null,
-    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
+    IMaterialBomRepository? bomRepository = null,
+    IDeviceInteractionLogger? interactionLogger = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -321,6 +323,24 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         intent.Seq));
                 }
 
+                var resolvedGross = existing.GrossWeightKg ?? payload.GrossWeightKg ?? intent.GrossWeightKg ?? 0m;
+                var resolvedNet = existing.NetWeightKg ?? payload.NetWeightKg ?? intent.NetWeightKg ?? 0m;
+                interactionLogger?.Log(
+                    PlcDeviceId,
+                    DeviceInteractionType.TriggerRead,
+                    InteractionDirection.Internal,
+                    InteractionStatus.Success,
+                    stationId: "3011",
+                    correlationId: existing.Id,
+                    payloadSummary: JsonSerializer.Serialize(new
+                    {
+                        barcode = existing.Id,
+                        grossWeightKg = resolvedGross,
+                        netWeightKg = resolvedNet,
+                        mode = "existing-activate-or-rescan",
+                    }, JsonOptions),
+                    detail: $"3011 扫码建档/激活成功: 条码 {existing.Id}，标称毛重 {resolvedGross} kg，净重 {resolvedNet} kg");
+
                 return CommandExecutionResult.RequiresDispatch(
                     WriteQrResultPlan(
                         command,
@@ -328,8 +348,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         existing.Id,
                         null,
                         isSuccess: true,
-                        grossWeight: (double?)(existing.GrossWeightKg ?? payload.GrossWeightKg ?? intent.GrossWeightKg ?? 0m),
-                        netWeight: (double?)(existing.NetWeightKg ?? payload.NetWeightKg ?? intent.NetWeightKg ?? 0m)));
+                        grossWeight: (double?)resolvedGross,
+                        netWeight: (double?)resolvedNet));
             }
 
             RecipeProductionSnapshot? recipeSnapshot = activeBatch?.Recipe;
@@ -362,6 +382,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     netWeightKg,
                     intent.Seq));
             }
+
+            interactionLogger?.Log(
+                PlcDeviceId,
+                DeviceInteractionType.TriggerRead,
+                InteractionDirection.Internal,
+                InteractionStatus.Success,
+                stationId: "3011",
+                correlationId: label.Id,
+                payloadSummary: JsonSerializer.Serialize(new
+                {
+                    barcode = label.Id,
+                    grossWeightKg = grossWeightKg ?? 0m,
+                    netWeightKg = netWeightKg ?? 0m,
+                    mode = "new-scan",
+                }, JsonOptions),
+                detail: $"3011 扫码建档成功: 条码 {label.Id}，标称毛重 {grossWeightKg ?? 0m} kg，净重 {netWeightKg ?? 0m} kg");
 
             return CommandExecutionResult.RequiresDispatch(
                 WriteQrResultPlan(
@@ -517,6 +553,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighing, cancellationToken).ConfigureAwait(false);
         if (flow is null || flow.LineStage != LinePassStage.Weighing || false)
         {
+            interactionLogger?.Log(
+                ScaleDeviceId,
+                DeviceInteractionType.ScaleAcquire,
+                InteractionDirection.Internal,
+                InteractionStatus.Failed,
+                stationId: "3012",
+                correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+                payloadSummary: $"{{\"seq\":{intent.Seq}}}",
+                detail: $"3012 称重结果孤儿丢弃 (seq={intent.Seq}): 未找到处于 Weighing 状态的条码");
             await inspectionRepository.TryCommitCompletionEvidenceAsync(
                 null,
                 null,
@@ -535,10 +580,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var observedAt = intent.ObservedAt ?? UtcNow();
         var policy = await weightPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
         WeightJudgmentOutcome judgment;
+        decimal? nominalKg = null;
         if (intent.WeightKg is decimal weightKg && weightKg > 0)
         {
             var unit = string.IsNullOrWhiteSpace(intent.WeightUnit) ? "kg" : intent.WeightUnit!.Trim();
-            var nominalKg = flow.GrossWeightKg;
+            nominalKg = flow.GrossWeightKg;
             if (nominalKg is not > 0 && !string.IsNullOrWhiteSpace(flow.FinishedMaterialCode) && bomRepository is not null)
             {
                 var resolvedBom = await bomRepository.FindActiveByFinishedMaterialCodeAsync(flow.FinishedMaterialCode, cancellationToken).ConfigureAwait(false);
@@ -601,17 +647,57 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var resultSeq = await inspectionRepository.CommitWeightResultAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (judgment is WeightJudgmentOutcome.Judged judged)
         {
+            var isNg = judged.Verdict == WeightVerdict.Ng;
+            interactionLogger?.Log(
+                ScaleDeviceId,
+                DeviceInteractionType.ScaleAcquire,
+                InteractionDirection.Internal,
+                isNg ? InteractionStatus.Warning : InteractionStatus.Success,
+                stationId: "3012",
+                correlationId: flow.Id,
+                payloadSummary: JsonSerializer.Serialize(new
+                {
+                    barcode = flow.Id,
+                    weightKg = intent.WeightKg,
+                    nominalKg,
+                    deviationKg = judged.DeviationKg,
+                    deviationPercent = judged.DeviationPercent,
+                    verdict = judged.Verdict.ToString(),
+                    policy = policy?.PolicyVersion ?? "Unconfigured",
+                }, JsonOptions),
+                detail: isNg
+                    ? $"3012 称重判定 NG: 实测 {intent.WeightKg} kg，标称 {nominalKg} kg，偏差 {judged.DeviationKg} kg ({judged.DeviationPercent}%) — {judged.Reason}"
+                    : $"3012 称重判定合格 (Continue): 实测 {intent.WeightKg} kg，标称 {nominalKg} kg，偏差 {judged.DeviationPercent}%");
+
             var grossVal = intent.WeightKg.HasValue ? (double)intent.WeightKg.Value : (double?)null;
             var netVal = flow.NetWeightKg.HasValue ? (double)flow.NetWeightKg.Value : grossVal;
             return CommandExecutionResult.RequiresDispatch(
-                WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason, grossVal, netVal));
+                WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason, grossVal, netVal, flow.Id));
         }
         // NotJudgable：业务流转仍标记 Blocked 等待恢复处置，但必须向 PLC 回写 NG (QualityFlag=2) + ScaleDone=True，防止 3012 站位死等超时。
         var notJudgableReason = judgment is WeightJudgmentOutcome.NotJudgable nj
             ? nj.Reason
             : "Weight judgment could not be completed.";
+        var notJudgableCode = judgment is WeightJudgmentOutcome.NotJudgable njCode
+            ? njCode.Code
+            : "WeightJudgmentError";
+        interactionLogger?.Log(
+            ScaleDeviceId,
+            DeviceInteractionType.ScaleAcquire,
+            InteractionDirection.Internal,
+            InteractionStatus.Failed,
+            stationId: "3012",
+            correlationId: flow.Id,
+            payloadSummary: JsonSerializer.Serialize(new
+            {
+                barcode = flow.Id,
+                code = notJudgableCode,
+                weightKg = intent.WeightKg,
+                nominalKg,
+            }, JsonOptions),
+            detail: $"3012 称重不可判定 [{notJudgableCode}] (已按 NG 回写防死锁): {notJudgableReason}");
         return CommandExecutionResult.RequiresDispatch(
-            WriteWeightResultPlan(command, resultSeq, WeightVerdict.Ng, notJudgableReason));
+            WriteWeightResultPlan(command, resultSeq, WeightVerdict.Ng, notJudgableReason, barcode: flow.Id));
     }
 
     // 物理完成证据（INS-007）：只有判定与物理证据一致才提交终态事实。
@@ -714,8 +800,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighed, cancellationToken).ConfigureAwait(false);
-        if (flow is null || (flow.LineStage != LinePassStage.Weighed && !(flow.LineStage == LinePassStage.Routing && false)))
+            : (await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Judged, cancellationToken).ConfigureAwait(false)
+                ?? await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Weighed, cancellationToken).ConfigureAwait(false));
+        if (flow is null || flow.LineStage is not (LinePassStage.Judged or LinePassStage.Weighed or LinePassStage.Routing))
         {
             return await RejectRoutingRequestAsync(
                 command,
@@ -728,7 +815,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
         if (flow.LineStage == LinePassStage.Routing)
         {
-            return CommandExecutionResult.Completed();
+            var retryPayload = JsonSerializer.Serialize(new { routingReqSeq = intent.Seq, barcode = flow.Id }, JsonOptions);
+            return CommandExecutionResult.RequiresDispatch(Plan(
+                command,
+                "Inspection.RouteTrigger",
+                RoutingCameraDeviceId,
+                "CodeReader.V1:Operation.Trigger",
+                retryPayload));
         }
         var expectedVersion = flow.Version;
         if (!flow.BeginRouting(UtcNow()))
@@ -766,16 +859,21 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 null,
                 BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
                     "OrphanRoutingResult",
-                    $"CAM-02 result does not match a Routing BarcodeLabel (seq {intent.Seq})."),
+                    $"CAM-02 result does not match a Routing BarcodeLabel (seq {intent.Seq}); falling back to lower/manual route 1."),
                 intent.Seq,
                 NextCursor(),
                 cancellationToken).ConfigureAwait(false);
-            return CommandExecutionResult.Completed();
+            var fallbackSeq = intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds();
+            return CommandExecutionResult.RequiresDispatch(
+                WriteRoutingResultPlan(command, fallbackSeq, PalletRoute.Manual, null, "OrphanRoutingResult"));
         }
 
         var quality = ParseQuality(intent.Quality);
         var freshness = ParseFreshness(intent.Freshness);
-        var code = intent.Code?.Trim();
+        var parsedCam2 = !string.IsNullOrWhiteSpace(intent.Code) ? QrCodePayloadParser.Parse(intent.Code) : null;
+        var code = parsedCam2 is not null && !string.IsNullOrWhiteSpace(parsedCam2.Barcode)
+            ? parsedCam2.Barcode.Trim()
+            : intent.Code?.Trim();
         if (string.IsNullOrWhiteSpace(code) || code.Length > 128 || quality != DeviceQuality.Good || freshness != DeviceFreshness.Fresh)
         {
             return await RejectRoutingAsync(
@@ -1461,6 +1559,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             resultSeq,
             route = route?.ToString() ?? string.Empty,
+            destinationCode = route == PalletRoute.Upper ? (short)2 : (short)1,
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
         }, JsonOptions));
@@ -1494,6 +1593,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         string detail,
         CancellationToken cancellationToken)
     {
+        interactionLogger?.Log(
+            CameraDeviceId,
+            DeviceInteractionType.TriggerRead,
+            InteractionDirection.Internal,
+            InteractionStatus.Failed,
+            stationId: "3011",
+            payloadSummary: JsonSerializer.Serialize(new { eventKind, code, seq }, JsonOptions),
+            detail: $"3011 扫码业务拒绝 [{code}]: {detail}");
         var rejection = await inspectionRepository.TryCommitQrRejectionAsync(
             BuildEvent(eventKind, seq, null, code, detail),
             NextCursor(),
@@ -1514,6 +1621,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         string detail,
         CancellationToken cancellationToken)
     {
+        interactionLogger?.Log(
+            ScaleDeviceId,
+            DeviceInteractionType.ScaleAcquire,
+            InteractionDirection.Internal,
+            InteractionStatus.Failed,
+            stationId: "3012",
+            correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+            payloadSummary: $"{{\"seq\":{seq}}}",
+            detail: $"3012 称重请求被拒绝: {detail}");
         var rejection = await inspectionRepository.TryCommitScaleRejectionAsync(
             BuildEvent(InspectionEventKinds.ScaleIdentityMismatch, seq, barcode, "IdentityMismatch", detail),
             NextCursor(),
@@ -1523,7 +1639,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteWeightResultPlan(command, rejection.ResultSeq, WeightVerdict.Ng, detail, 0.0, 0.0));
+            WriteWeightResultPlan(command, rejection.ResultSeq, WeightVerdict.Ng, detail, 0.0, 0.0, barcode));
     }
 
     private ProductionSideEffectPlan WriteQrResultPlan(
@@ -1554,7 +1670,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         WeightVerdict decision,
         string reason,
         double? grossWeight = null,
-        double? netWeight = null) => Plan(
+        double? netWeight = null,
+        string? barcode = null) => Plan(
         command,
         "Inspection.WeightWriteback",
         PlcDeviceId,
@@ -1566,6 +1683,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             reason,
             grossWeight,
             netWeight,
+            barcode = barcode ?? string.Empty,
         }, JsonOptions));
 
     private ProductionSideEffectPlan Plan(

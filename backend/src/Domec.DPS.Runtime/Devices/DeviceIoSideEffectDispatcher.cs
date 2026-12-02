@@ -206,9 +206,24 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             return Succeeded(dispatch, camResult.Status.ToString(), barcode);
         }
 
-        // 2. 否则按标准设备 I/O 派发（保持仿真兼容）
+        // 2. 否则按标准设备 I/O 派发（如 CAM-02 ModbusTcp 触发拍照及仿真兼容）
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await InvokeDeviceAsync(
             device, CodeReaderProfile.Operation.Trigger, expectedBarcode, context, evidence, cancellationToken).ConfigureAwait(false);
+        sw.Stop();
+
+        var stationId = string.Equals(device.Value, "CAM-02", StringComparison.OrdinalIgnoreCase) ? "3022" : "3011";
+        _interactionLogger?.Log(
+            device.Value,
+            DeviceInteractionType.TriggerRead,
+            InteractionDirection.Outbound,
+            result.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            durationMs: (int)sw.ElapsedMilliseconds,
+            stationId: stationId,
+            correlationId: string.IsNullOrWhiteSpace(expectedBarcode) ? null : expectedBarcode,
+            payloadSummary: $"{{\"mode\":\"operation-trigger\",\"status\":\"{result.TransportStatus}\"}}",
+            detail: $"触发读码器拍照指令 ({result.TransportStatus}, 耗时 {sw.ElapsedMilliseconds}ms)");
+
         if (result.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
         {
             return FromTransport(dispatch, result.TransportStatus, $"Device '{device.Value}' operation '{CodeReaderProfile.Operation.Trigger.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus, result.FaultKind);
@@ -394,9 +409,29 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
 
             var isOk = string.Equals(payload.Decision, "Continue", StringComparison.OrdinalIgnoreCase);
             short qualityFlag = isOk ? (short)1 : (short)2;
+            var correlationId = string.IsNullOrWhiteSpace(payload.Barcode) ? null : payload.Barcode.Trim();
 
-            await WriteDeviceAsync(device, ConveyorProfile.Station3012.QualityFlag, qualityFlag, context, evidence, cancellationToken).ConfigureAwait(false);
+            var flagWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3012.QualityFlag, qualityFlag, context, evidence, cancellationToken).ConfigureAwait(false);
             var doneWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3012.ScaleDone, true, context, evidence, cancellationToken).ConfigureAwait(false);
+            var allSucceeded = flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                && doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded;
+
+            _interactionLogger?.Log(
+                device.Value,
+                DeviceInteractionType.ResultWriteback,
+                InteractionDirection.Outbound,
+                allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+                stationId: "3012",
+                correlationId: correlationId,
+                payloadSummary: $"{{\"flag\":{qualityFlag}}}",
+                detail: allSucceeded
+                    ? $"3012 称重结果写回 [flag={qualityFlag}] ({doneWrite.TransportStatus})"
+                    : $"3012 称重结果写回失败: QualityFlag={flagWrite.TransportStatus}, ScaleDone={doneWrite.TransportStatus}");
+
+            if (flagWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+            {
+                return FromTransport(dispatch, flagWrite.TransportStatus, $"Station3012 QualityFlag write ended with status {flagWrite.TransportStatus}.", flagWrite.ProtocolStatus, flagWrite.FaultKind);
+            }
 
             return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
                 ? Succeeded(dispatch, doneWrite.ProtocolStatus, null)
@@ -456,6 +491,20 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DispatchEvidence evidence,
         CancellationToken cancellationToken)
     {
+        if (string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(dispatch.OperationKey, "Conveyor.V1:Operation.Station3022WriteRoutingResult", StringComparison.Ordinal) ||
+            (_deviceCatalog is not null &&
+             _deviceCatalog.Devices.TryGetValue(device, out var catalogEntry) &&
+             catalogEntry.Bindings.Points.ContainsKey(ConveyorProfile.Station3022.ScanDone.Key.Key)))
+        {
+            if (_stationHandlers.TryGetValue("Conveyor.V1:Operation.Station3022WriteRoutingResult", out var handler))
+            {
+                return await handler.HandleAsync(device, dispatch, context, evidence, _deviceIo, cancellationToken).ConfigureAwait(false);
+            }
+            return await new StationHandlers.Station3022WriteRoutingResultHandler(_interactionLogger)
+                .HandleAsync(device, dispatch, context, evidence, _deviceIo, cancellationToken).ConfigureAwait(false);
+        }
+
         var payload = JsonSerializer.Deserialize<RoutingWritebackPayload>(dispatch.PayloadJson, JsonOptions);
         if (payload is null || payload.ResultSeq <= 0)
         {
@@ -590,7 +639,7 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
 
     private sealed record QrWritebackPayload(long ResultSeq, string? Barcode, string? RejectReason, bool? Success = null);
 
-    private sealed record WeightWritebackPayload(long ResultSeq, string? Decision, string? Reason, double? GrossWeight = null, double? NetWeight = null);
+    private sealed record WeightWritebackPayload(long ResultSeq, string? Decision, string? Reason, double? GrossWeight = null, double? NetWeight = null, string? Barcode = null);
 
     private async ValueTask<SideEffectDispatchResult> WritePickTaskAsync(
         DeviceId device,

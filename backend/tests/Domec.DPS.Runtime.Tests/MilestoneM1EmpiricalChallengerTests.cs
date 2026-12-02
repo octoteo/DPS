@@ -704,6 +704,75 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         Assert.Contains("\"success\":false", outcome.SideEffectPlan.SideEffect.PayloadJson);
     }
 
+    [Fact]
+    public async Task Challenge_S2_RoutingRequest_And_Cam2RawPayload_ShouldMatchJudgedFlow_AndOutputDestinationCode()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo);
+
+        const string barcode = "RF2667162762909";
+        var judgedLabel = BarcodeLabel.Rehydrate(
+            barcode: barcode,
+            workOrderCode: null,
+            finishedMaterialCode: null,
+            finishedMaterialName: null,
+            producedAt: null,
+            grossWeightKg: 10m,
+            netWeightKg: 9m,
+            weightKg: 9.8m,
+            remark: null,
+            source: LabelSource.LineScan,
+            materialBindingStatus: "Pending",
+            status: LabelStatus.InProgress,
+            lineStage: LinePassStage.Judged,
+            mesSyncedAt: null,
+            rawText: null,
+            metadata: null,
+            batchId: null,
+            recipe: null,
+            weightUnit: "kg",
+            weightQuality: DeviceQuality.Good,
+            weightFreshness: DeviceFreshness.Fresh,
+            weightStable: true,
+            weightObservedAt: Now,
+            policyVersion: "v1",
+            deviationKg: -0.2m,
+            deviationPercent: -2m,
+            verdict: WeightVerdict.Continue,
+            judgmentReason: "OK",
+            route: null,
+            routingPolicyVersion: null,
+            routedAt: null,
+            blockedReason: null,
+            blockDetail: null,
+            createdBy: null,
+            createdAt: Now,
+            identifiedAt: Now,
+            updatedAt: Now,
+            endedAt: null,
+            version: 3);
+        inspectionRepo.Flows[barcode] = judgedLabel;
+
+        // 1. S2 RoutingRequest（不传条码，自动匹配 Judged 阶段标签并触发 CAM-02）
+        var reqOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.RoutingRequest,
+            Seq: 7001)), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, reqOutcome.FinalState);
+        Assert.Equal("CodeReader.V1:Operation.Trigger", reqOutcome.SideEffectPlan!.SideEffect.OperationKey);
+
+        // 2. CAM-02 返回包含长前缀的原始二维码载荷，由 HandleRoutingResultAsync 解析并下发 WriteRoutingResult
+        var resOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.RoutingResult,
+            Seq: 7001,
+            Barcode: barcode,
+            Code: $"1100889874;{barcode};条码:{barcode}\r\n毛重:10\r\n净重:9",
+            Quality: "Good",
+            Freshness: "Fresh")), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, resOutcome.FinalState);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteRoutingResult", resOutcome.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Contains("\"destinationCode\":1", resOutcome.SideEffectPlan.SideEffect.PayloadJson);
+    }
+
     [Theory]
     [InlineData(0, "Good", "Fresh", true, "NonPositiveWeight")]
     [InlineData(-10.5, "Good", "Fresh", true, "NegativeWeight")]

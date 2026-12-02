@@ -290,7 +290,8 @@ function formatStatusLabel(status: string): string {
 }
 
 function formatDirectionLabel(dir: string, device: string): string {
-  if (device === 'CAM-01') return '上位机 → 相机'
+  if (device === 'CAM-01') return '上位机 → 扫码相机 1'
+  if (device === 'CAM-02') return '上位机 → 扫码相机 2'
   if (device === 'SCALE-01') return '上位机 → 称重机'
   if (device.startsWith('ROBOT')) {
     return dir === 'Inbound' ? '机械手 → 上位机' : '上位机 → 机械手'
@@ -346,7 +347,7 @@ function extractBarcode(item: DeviceLogItem): string | null {
     <header class="page-head">
       <div>
         <h1>设备交互日志</h1>
-        <p>实时监控上位机与输送线 PLC、读码相机（CAM-01）及称重机（SCALE-01）全链路握手时序与通信状态</p>
+        <p>实时监控上位机与输送线 PLC、读码相机（CAM-01 / CAM-02）及称重机（SCALE-01）全链路握手时序与通信状态</p>
       </div>
 
       <div class="page-actions">
@@ -410,7 +411,8 @@ function extractBarcode(item: DeviceLogItem): string | null {
           <select v-model="filterDevice" class="filter-select" @change="handleFilterChange">
             <option value="">全部设备</option>
             <option value="CONVEYOR-01">输送线 (CONVEYOR-01)</option>
-            <option value="CAM-01">扫码相机 (CAM-01)</option>
+            <option value="CAM-01">扫码相机 1 (CAM-01)</option>
+            <option value="CAM-02">扫码相机 2 (CAM-02)</option>
             <option value="SCALE-01">动态称重 (SCALE-01)</option>
             <option value="ROBOT-01">1号机械手 (ROBOT-01 · 二层A区)</option>
             <option value="ROBOT-02">2号机械手 (ROBOT-02 · 一层B区)</option>
@@ -425,6 +427,8 @@ function extractBarcode(item: DeviceLogItem): string | null {
             <option value="3011">3011 (扫码工位)</option>
             <option value="3012">3012 (称重工位)</option>
             <option value="3013">3013 (剔废分流)</option>
+            <option value="3022">3022 (S2扫码工位)</option>
+            <option value="3026">3026 (S2分流工位)</option>
             <option value="ZoneA">A区码垛工位 (ZoneA)</option>
             <option value="ZoneB">B区码垛工位 (ZoneB)</option>
           </select>

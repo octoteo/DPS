@@ -11,6 +11,7 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Commands;
 using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Runtime.Devices.StationHandlers;
 using Domec.DPS.Runtime.Inspection;
 using Microsoft.Extensions.DependencyInjection;
@@ -323,6 +324,73 @@ public sealed class Station3011And3012InteractionTests
         Assert.DoesNotContain("Status.Stable", io.Reads);
     }
 
+    [Theory]
+    [InlineData("Upper", null, "RF2667162727800", (short)2, "RF2667162727800")]
+    [InlineData("Lower", null, "RF2667162727800", (short)1, "RF2667162727800")]
+    [InlineData("Manual", null, "RF2667162727800", (short)1, "RF2667162727800")]
+    [InlineData("", "RouteReadFailed", "RF2667162727800", (short)1, "NoRead")]
+    public async Task Station3022WriteRoutingResult_WritesBarcodeDestinationAndScanDone_WithAuditLogs(
+        string route,
+        string? rejectReason,
+        string barcode,
+        short expectedDestination,
+        string expectedWrittenBarcode)
+    {
+        var io = new RecordingDeviceIo();
+        var logSink = new RecordingInteractionLogger();
+        var handler = new Station3022WriteRoutingResultHandler(logSink);
+        var payload = JsonSerializer.Serialize(new
+        {
+            resultSeq = 101L,
+            route,
+            barcode,
+            rejectReason = rejectReason ?? string.Empty,
+        });
+
+        var dispatch = CreateDispatch("Conveyor.V1:Operation.Station3022WriteRoutingResult", payload);
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            dispatch,
+            new DeviceIoContext(dispatch.CommandId, "test:s2", "test"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Collection(
+            io.Writes,
+            w => { Assert.Equal("Station3022.Barcode", w.Key); Assert.Equal(expectedWrittenBarcode, w.Value); },
+            w => { Assert.Equal("Station3026.Destination", w.Key); Assert.Equal(expectedDestination, w.Value); },
+            w => { Assert.Equal("Station3022.ScanDone", w.Key); Assert.Equal(true, w.Value); });
+
+        Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ConveyorDivert && e.StationId == "3026");
+        Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ResultWriteback && e.StationId == "3022");
+    }
+
+    private sealed class RecordingInteractionLogger : Devices.InteractionLogs.IDeviceInteractionLogger
+    {
+        private readonly System.Threading.Channels.Channel<Domain.Devices.DeviceInteractionEntry> _ch =
+            System.Threading.Channels.Channel.CreateUnbounded<Domain.Devices.DeviceInteractionEntry>();
+
+        public List<(Domain.Devices.DeviceInteractionType Type, string? StationId)> Entries { get; } = [];
+        public System.Threading.Channels.ChannelReader<Domain.Devices.DeviceInteractionEntry> Reader => _ch.Reader;
+        public long SuppressedCount => 0;
+
+        public void Log(
+            string deviceId,
+            Domain.Devices.DeviceInteractionType interactionType,
+            Domain.Devices.InteractionDirection direction,
+            Domain.Devices.InteractionStatus status,
+            int durationMs = 0,
+            string? stationId = null,
+            string? correlationId = null,
+            string? payloadSummary = null,
+            string? detail = null) => Entries.Add((interactionType, stationId));
+
+        public void Log(Domain.Devices.DeviceInteractionEntry entry) => Entries.Add((entry.InteractionType, entry.StationId));
+        public IReadOnlyList<Domain.Devices.DeviceInteractionEntry> GetRecentInMemory(int count = 50) => [];
+    }
+
     private static DeviceSideEffectDispatch CreateDispatch(string operationKey, string payloadJson) =>
         new(
             Guid.NewGuid(),
@@ -481,5 +549,116 @@ public sealed class Station3011And3012InteractionTests
             }
             return ValueTask.FromResult((T?)Convert.ChangeType(rawValue, typeof(T), System.Globalization.CultureInfo.InvariantCulture));
         }
+    }
+
+    [Fact]
+    public async Task Station3012Handlers_WriteAndClear_LogCorrelationIdAndNgReason()
+    {
+        var io = new RecordingDeviceIo();
+        var interactionLogger = new DeviceInteractionLogger();
+        var writeHandler = new Station3012WriteScaleResultHandler(interactionLogger);
+        var clearHandler = new Station3012ClearHandshakeHandler(interactionLogger);
+
+        const string barcode = "RF2667162761573";
+        const string ngReason = "Weight 19.07 kg deviates -6.9756% from nominal 20.5 kg and exceeds ±5% per policy system-config.";
+
+        var writeDispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3012WriteScaleResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 10L,
+                decision = "Ng",
+                reason = ngReason,
+                barcode,
+            }));
+
+        var writeResult = await writeHandler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            writeDispatch,
+            new DeviceIoContext(Guid.NewGuid(), barcode, "test:write"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, writeResult.Outcome);
+
+        var clearDispatch = CreateDispatch("Conveyor.V1:Operation.Station3012ClearHandshake", "{}");
+        var clearResult = await clearHandler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            clearDispatch,
+            new DeviceIoContext(Guid.NewGuid(), barcode, "test:clear"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, clearResult.Outcome);
+
+        var logs = interactionLogger.GetRecentInMemory(10);
+        var writeLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.ResultWriteback);
+        Assert.Equal("3012", writeLog.StationId);
+        Assert.Equal(barcode, writeLog.CorrelationId);
+        Assert.Equal(InteractionStatus.Success, writeLog.Status);
+        Assert.Contains("NG(2)", writeLog.Detail);
+        Assert.Contains(ngReason, writeLog.Detail);
+
+        var clearLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.HandshakeClear);
+        Assert.Equal("3012", clearLog.StationId);
+        Assert.Equal(barcode, clearLog.CorrelationId);
+        Assert.Equal(InteractionStatus.Success, clearLog.Status);
+    }
+
+    [Fact]
+    public async Task Station3011Handlers_WriteAndClear_LogCorrelationIdAndStatus()
+    {
+        var io = new RecordingDeviceIo();
+        var interactionLogger = new DeviceInteractionLogger();
+        var writeHandler = new Station3011WriteScanResultHandler(interactionLogger);
+        var clearHandler = new Station3011ClearHandshakeHandler(interactionLogger);
+
+        const string barcode = "RF2667162761573";
+
+        var writeDispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3011WriteScanResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 11L,
+                barcode,
+                success = true,
+                grossWeight = 20.5,
+                netWeight = 18.7,
+            }));
+
+        var writeResult = await writeHandler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            writeDispatch,
+            new DeviceIoContext(Guid.NewGuid(), barcode, "test:write3011"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, writeResult.Outcome);
+
+        var clearDispatch = CreateDispatch("Conveyor.V1:Operation.Station3011ClearHandshake", "{}");
+        var clearResult = await clearHandler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            clearDispatch,
+            new DeviceIoContext(Guid.NewGuid(), barcode, "test:clear3011"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, clearResult.Outcome);
+
+        var logs = interactionLogger.GetRecentInMemory(10);
+        var writeLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.ResultWriteback);
+        Assert.Equal("3011", writeLog.StationId);
+        Assert.Equal(barcode, writeLog.CorrelationId);
+        Assert.Equal(InteractionStatus.Success, writeLog.Status);
+        Assert.Contains("OK/ScanDone", writeLog.Detail);
+
+        var clearLog = Assert.Single(logs, l => l.InteractionType == DeviceInteractionType.HandshakeClear);
+        Assert.Equal("3011", clearLog.StationId);
+        Assert.Equal(barcode, clearLog.CorrelationId);
+        Assert.Equal(InteractionStatus.Success, clearLog.Status);
     }
 }

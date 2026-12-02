@@ -32,6 +32,8 @@ internal sealed class InspectionOrchestrationWorker(
 
     private long? _pendingQrReqSeq;
 
+    private volatile string? _active3011TraceId;
+
     private PendingRoutingRequest? _pendingRoutingRequest;
 
     /// <summary>在途 QR 触发的起拍时刻（15 秒读不到结果即放弃，fail-closed）。</summary>
@@ -40,7 +42,7 @@ internal sealed class InspectionOrchestrationWorker(
     /// <summary>信号路径读取选项：强制 Fresh Read（CacheOnly 会读到订阅缓存的上一箱旧值）。</summary>
     private static readonly DeviceIoOptions FreshReadOptions = new() { ReadMode = ReadMode.RequireFresh };
 
-    private sealed record PendingRoutingRequest(long Seq, string Barcode);
+    private sealed record PendingRoutingRequest(long Seq, string Barcode, string? BaselineCode, DateTimeOffset StartedAt);
 
     private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
 
@@ -141,6 +143,16 @@ internal sealed class InspectionOrchestrationWorker(
                     {
                         if (result.Outcome != SideEffectOutcome.Succeeded)
                         {
+                            var traceId3011 = Interlocked.Exchange(ref _active3011TraceId, null);
+                            InteractionLogger?.Log(
+                                options.Value.CameraDeviceId,
+                                DeviceInteractionType.TriggerRead,
+                                InteractionDirection.Inbound,
+                                InteractionStatus.Failed,
+                                stationId: "3011",
+                                correlationId: traceId3011,
+                                payloadSummary: JsonSerializer.Serialize(new { outcome = result.Outcome.ToString() }, JsonOptions),
+                                detail: $"3011 扫码触发派发失败 ({result.Outcome}): {result.Detail}");
                             var now = DateTimeOffset.UtcNow;
                             Observability?.RecordObservation(new PeripheralRecord(
                                 qrPayload.QrReqSeq,
@@ -175,6 +187,26 @@ internal sealed class InspectionOrchestrationWorker(
                             var quality = isNoRead ? DeviceQuality.Bad : DeviceQuality.Good;
                             var freshness = DeviceFreshness.Fresh;
                             var now = DateTimeOffset.UtcNow;
+
+                            var traceId3011 = Interlocked.Exchange(ref _active3011TraceId, null);
+                            if (!isNoRead && traceId3011 is not null)
+                            {
+                                var parsedQr = Domec.DPS.Domain.Production.QrCodePayloadParser.Parse(directCode);
+                                var aliasBarcode = !string.IsNullOrWhiteSpace(parsedQr.Barcode) ? parsedQr.Barcode.Trim() : directCode;
+                                TraceRegistry.BindAlias(traceId3011, aliasBarcode);
+                            }
+                            else if (isNoRead)
+                            {
+                                InteractionLogger?.Log(
+                                    camera.Value,
+                                    DeviceInteractionType.TriggerRead,
+                                    InteractionDirection.Inbound,
+                                    InteractionStatus.Warning,
+                                    stationId: "3011",
+                                    correlationId: traceId3011,
+                                    payloadSummary: JsonSerializer.Serialize(new { raw = directCode }, JsonOptions),
+                                    detail: $"3011 扫码直通返回未识读 ({directCode})");
+                            }
 
                             Observability?.RecordObservation(new PeripheralRecord(
                                 qrPayload.QrReqSeq,
@@ -223,7 +255,21 @@ internal sealed class InspectionOrchestrationWorker(
                                 ObservedAt: now), cancellationToken).ConfigureAwait(false);
                             return;
                         }
-                        _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode);
+                        string? baselineCode = null;
+                        if (DeviceIo is { } activeIo)
+                        {
+                            try
+                            {
+                                var cam2 = new DeviceId(options.Value.RoutingCameraDeviceId);
+                                var baselineRead = await activeIo.ReadAsync(cam2, CodeReaderProfile.Data.LastCode, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+                                baselineCode = baselineRead.Value as string;
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                RuntimeLog.InspectionOrchestrationRetry(logger, "routing-baseline-read", ex);
+                            }
+                        }
+                        _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode, baselineCode, DateTimeOffset.UtcNow);
                     }
                 }
             }
@@ -242,6 +288,15 @@ internal sealed class InspectionOrchestrationWorker(
                     var scalePayload = JsonSerializer.Deserialize<ScaleReadPayload>(dispatch.PayloadJson, JsonOptions);
                     if (scalePayload is { ScaleReqSeq: >= 0 })
                     {
+                        InteractionLogger?.Log(
+                            options.Value.ScaleDeviceId,
+                            DeviceInteractionType.ScaleAcquire,
+                            InteractionDirection.Inbound,
+                            InteractionStatus.Failed,
+                            stationId: "3012",
+                            correlationId: string.IsNullOrWhiteSpace(scalePayload.Barcode) ? null : scalePayload.Barcode,
+                            payloadSummary: $"{{\"outcome\":\"{result.Outcome}\"}}",
+                            detail: $"3012 称重派发失败 ({result.Outcome}): {result.Detail}");
                         var now = DateTimeOffset.UtcNow;
                         await SubmitSignalAsync(new InspectionSignalIntent(
                             InspectionSignalKinds.ScaleResult,
@@ -443,6 +498,16 @@ internal sealed class InspectionOrchestrationWorker(
                 {
                     _pendingQrReqSeq = null;
                     _pollStartedAt.TryRemove(pendingSeq.Value, out _);
+                    var traceId3011 = Interlocked.Exchange(ref _active3011TraceId, null);
+                    InteractionLogger?.Log(
+                        camera.Value,
+                        DeviceInteractionType.TriggerRead,
+                        InteractionDirection.Inbound,
+                        InteractionStatus.Warning,
+                        stationId: "3011",
+                        correlationId: traceId3011,
+                        payloadSummary: JsonSerializer.Serialize(new { raw = code, quality = read.Quality.ToString() }, JsonOptions),
+                        detail: $"3011 相机轮询未识读 (raw={code ?? "null"}, Quality={read.Quality})");
                     await SubmitSignalAsync(new InspectionSignalIntent(
                         InspectionSignalKinds.QrResult,
                         pendingSeq.Value,
@@ -459,6 +524,22 @@ internal sealed class InspectionOrchestrationWorker(
                 {
                     _pendingQrReqSeq = null;
                     _pollStartedAt.TryRemove(pendingSeq.Value, out _);
+                    var traceId3011 = Interlocked.Exchange(ref _active3011TraceId, null);
+                    if (traceId3011 is not null)
+                    {
+                        var parsedQr = Domec.DPS.Domain.Production.QrCodePayloadParser.Parse(code);
+                        var aliasBarcode = !string.IsNullOrWhiteSpace(parsedQr.Barcode) ? parsedQr.Barcode.Trim() : code.Trim();
+                        TraceRegistry.BindAlias(traceId3011, aliasBarcode);
+                    }
+                    InteractionLogger?.Log(
+                        camera.Value,
+                        DeviceInteractionType.TriggerRead,
+                        InteractionDirection.Inbound,
+                        InteractionStatus.Success,
+                        stationId: "3011",
+                        correlationId: traceId3011,
+                        payloadSummary: $"{{\"length\":{code.Length}}}",
+                        detail: "3011 相机轮询读码成功");
                     Observability?.RecordObservation(new PeripheralRecord(
                         pendingSeq.Value,
                         camera.Value,
@@ -486,6 +567,14 @@ internal sealed class InspectionOrchestrationWorker(
             }
             catch (Exception exception)
             {
+                InteractionLogger?.Log(
+                    camera.Value,
+                    DeviceInteractionType.TriggerRead,
+                    InteractionDirection.Inbound,
+                    InteractionStatus.Failed,
+                    stationId: "3011",
+                    correlationId: _active3011TraceId,
+                    detail: $"3011 相机轮询异常 (seq={pendingSeq.Value}): {exception.Message}");
                 RuntimeLog.InspectionOrchestrationRetry(logger, $"qr-poll seq {pendingSeq.Value}", exception);
             }
             // 3. 15s 轮询超时保底：绝不静默丢弃，向 Single Writer 提交 Bad 质量结果驱动 PLC 回写抬起气缸
@@ -494,6 +583,17 @@ internal sealed class InspectionOrchestrationWorker(
             {
                 _pollStartedAt.TryRemove(pendingSeq.Value, out _);
                 _pendingQrReqSeq = null;
+                var traceId3011 = Interlocked.Exchange(ref _active3011TraceId, null);
+                InteractionLogger?.Log(
+                    camera.Value,
+                    DeviceInteractionType.TriggerRead,
+                    InteractionDirection.Inbound,
+                    InteractionStatus.Failed,
+                    durationMs: 15000,
+                    stationId: "3011",
+                    correlationId: traceId3011,
+                    payloadSummary: "{\"reason\":\"PollTimeout15s\"}",
+                    detail: "3011 相机读码超时 (15s 内未获结果)，按 NoRead 放行抬起气缸");
 
                 await SubmitSignalAsync(new InspectionSignalIntent(
                     InspectionSignalKinds.QrResult,
@@ -522,31 +622,97 @@ internal sealed class InspectionOrchestrationWorker(
             }
             try
             {
-                var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                var code = read.Value as string;
-                if (!string.IsNullOrWhiteSpace(code))
+                var elapsed = DateTimeOffset.UtcNow - pending.StartedAt;
+                if (elapsed >= TimeSpan.FromSeconds(5))
                 {
                     _pendingRoutingRequest = null;
-                    Observability?.RecordObservation(new PeripheralRecord(
-                        pending.Seq,
+                    InteractionLogger?.Log(
                         camera.Value,
-                        read.ReceivedAt,
-                        code,
-                        null,
-                        null,
-                        null,
-                        read.Quality.ToString(),
-                        read.Freshness.ToString(),
-                        "S2 分流二次扫码"));
+                        DeviceInteractionType.TriggerRead,
+                        InteractionDirection.Inbound,
+                        InteractionStatus.Warning,
+                        durationMs: (int)elapsed.TotalMilliseconds,
+                        stationId: "3022",
+                        correlationId: pending.Barcode,
+                        payloadSummary: "{\"reason\":\"PollTimeout5s\"}",
+                        detail: $"CAM-02 读码超时 (5s 内未获新条码)，兜底按 NoRead 放行");
+
+                    var timeoutNow = DateTimeOffset.UtcNow;
                     await SubmitSignalAsync(new InspectionSignalIntent(
                         InspectionSignalKinds.RoutingResult,
                         pending.Seq,
                         Barcode: pending.Barcode,
-                        Code: code,
-                        Quality: read.Quality.ToString(),
-                        Freshness: read.Freshness.ToString(),
-                        SourceTimestamp: read.SourceTimestamp,
-                        ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
+                        Code: null,
+                        Quality: DeviceQuality.Bad.ToString(),
+                        Freshness: DeviceFreshness.Fresh.ToString(),
+                        SourceTimestamp: timeoutNow,
+                        ObservedAt: timeoutNow), stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                var rawCode = (read.Value as string)?.Trim();
+                if (!string.IsNullOrWhiteSpace(rawCode))
+                {
+                    var isOpticalNoRead =
+                        string.Equals(rawCode, "NoRead", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(rawCode, "oNeRda", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(rawCode, "ERROR", StringComparison.OrdinalIgnoreCase);
+
+                    var parsed = !isOpticalNoRead ? Domec.DPS.Domain.Production.QrCodePayloadParser.Parse(rawCode) : null;
+                    var extractedCode = parsed is not null && !string.IsNullOrWhiteSpace(parsed.Barcode)
+                        ? parsed.Barcode.Trim()
+                        : rawCode;
+
+                    var isChanged = !string.Equals(rawCode, pending.BaselineCode?.Trim(), StringComparison.Ordinal);
+                    var matchesExpected = !isOpticalNoRead && string.Equals(extractedCode, pending.Barcode, StringComparison.Ordinal);
+
+                    // 读到寄存器新值，或虽未变化但解析出的纯条码已精确匹配当前待分流箱号时立即采信
+                    if (isChanged || matchesExpected)
+                    {
+                        _pendingRoutingRequest = null;
+                        var quality = isOpticalNoRead ? DeviceQuality.Bad : read.Quality;
+                        var finalCode = isOpticalNoRead ? null : extractedCode;
+
+                        InteractionLogger?.Log(
+                            camera.Value,
+                            DeviceInteractionType.TriggerRead,
+                            InteractionDirection.Inbound,
+                            isOpticalNoRead ? InteractionStatus.Warning : InteractionStatus.Success,
+                            durationMs: (int)elapsed.TotalMilliseconds,
+                            stationId: "3022",
+                            correlationId: finalCode ?? pending.Barcode,
+                            payloadSummary: JsonSerializer.Serialize(new
+                            {
+                                raw = rawCode,
+                                barcode = finalCode ?? "NoRead",
+                            }, JsonOptions),
+                            detail: isOpticalNoRead
+                                ? $"CAM-02 光学未读出 ({rawCode})，触发 S2 旁路放行"
+                                : $"CAM-02 二次读码成功: {finalCode}");
+
+                        Observability?.RecordObservation(new PeripheralRecord(
+                            pending.Seq,
+                            camera.Value,
+                            read.ReceivedAt,
+                            finalCode,
+                            null,
+                            null,
+                            null,
+                            quality.ToString(),
+                            read.Freshness.ToString(),
+                            isOpticalNoRead ? "S2 分流二次扫码失败 (NoRead)" : "S2 分流二次扫码"));
+
+                        await SubmitSignalAsync(new InspectionSignalIntent(
+                            InspectionSignalKinds.RoutingResult,
+                            pending.Seq,
+                            Barcode: pending.Barcode,
+                            Code: finalCode,
+                            Quality: quality.ToString(),
+                            Freshness: read.Freshness.ToString(),
+                            SourceTimestamp: read.SourceTimestamp,
+                            ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -713,6 +879,19 @@ internal sealed class InspectionOrchestrationWorker(
             && weight.Freshness == DeviceFreshness.Fresh
             && weightVal is > 0;
 
+        if (!isStable)
+        {
+            InteractionLogger?.Log(
+                scale.Value,
+                DeviceInteractionType.ScaleAcquire,
+                InteractionDirection.Inbound,
+                InteractionStatus.Warning,
+                stationId: "3012",
+                correlationId: payload.Barcode,
+                payloadSummary: $"{{\"weight\":{weight.Value},\"weightKg\":{weightVal?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"},\"quality\":\"{weight.Quality}\"}}",
+                detail: $"3012 称重采样无效或未稳定: raw={weight.Value}, weightKg={weightVal}, Quality={weight.Quality}, Freshness={weight.Freshness}");
+        }
+
         Observability?.RecordObservation(new PeripheralRecord(
             payload.ScaleReqSeq,
             scale.Value,
@@ -802,50 +981,50 @@ internal sealed class InspectionOrchestrationWorker(
         bool last3028PickRequest = false;
         bool last3032PickRequest = false;
 
-        // 工业物理信号 80ms 消抖滤波器 (过滤传感器振动与反光毛刺)
-        var debounce3011 = new SignalDebounceFilter(TimeSpan.FromMilliseconds(80));
-        var debounce3012 = new SignalDebounceFilter(TimeSpan.FromMilliseconds(80));
         string? current3011TraceId = null;
         string? current3012TraceId = null;
+        string? current3022TraceId = null;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                // 每次建立订阅或断线重连时，同步基线电平
-                debounce3011.Reset(false);
-                debounce3012.Reset(false);
+                // 每次建立订阅或断线重连时复位软件边沿缓存；
+                // OPC UA DataChangeNotification 仅在值变化时推送单次通知，PLC DB 握手请求位已由 PLC 锁存，
+                // 因此直接基于边沿变化触发，不使用需要二次同值采样的 SignalDebounceFilter。
+                last3011ScanRequest = false;
+                last3012ScaleRequest = false;
+                last3022ScanRequest = false;
 
                 await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
                 {
                     var isTriggered = change.Value is bool b && b;
-                    var sampleTime = change.SourceTimestamp ?? change.ReceivedAt;
 
                     switch (change.Point.Key)
                     {
                         case "Station3011.ScanRequest":
-                            var edge3011 = debounce3011.Update(isTriggered, sampleTime);
-                            if (edge3011 == EdgeTransition.Rising && !last3011ScanRequest)
+                            if (isTriggered && !last3011ScanRequest)
                             {
                                 // 上升沿：触发 3011 扫码请求，生成全局唯一工位周期追踪号 (TraceId)
                                 last3011ScanRequest = true;
                                 current3011TraceId = TraceRegistry.CreateTraceId("3011");
+                                _active3011TraceId = current3011TraceId;
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: current3011TraceId, detail: "3011 扫码工位纸箱到位请求上升沿到达");
 
                                 // 检测到 3011 请求上升沿后立即清空：应答标志、条码缓冲区（按台账动态长度写空格刷清 S7 STRING 残留）以及毛重/净重
                                 try
                                 {
-                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-pre-clear", "system:inspection");
+                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), current3011TraceId, "orchestration:station3011-pre-clear");
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, preCtx, stoppingToken).ConfigureAwait(false);
 
-                                    var barcodeLen = await ResolveDeviceStringLengthAsync(conveyor, ConveyorProfile.Station3011.Barcode.Key.Key, 40, stoppingToken).ConfigureAwait(false);
-                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.Barcode, new string(' ', barcodeLen), preCtx, stoppingToken).ConfigureAwait(false);
+                                    await ClearPlcStringBufferAsync(deviceIo, conveyor, ConveyorProfile.Station3011.Barcode, 40, preCtx, stoppingToken).ConfigureAwait(false);
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.GrossWeight, 0.0f, preCtx, stoppingToken).ConfigureAwait(false);
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.NetWeight, 0.0f, preCtx, stoppingToken).ConfigureAwait(false);
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3011", correlationId: current3011TraceId, detail: $"3011 到位预清零失败: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3011-pre-clear", ex);
                                 }
 
@@ -854,7 +1033,7 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (edge3011 == EdgeTransition.Falling && last3011ScanRequest)
+                            else if (!isTriggered && last3011ScanRequest)
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScanDone 与 ScanFailed 为 false
                                 last3011ScanRequest = false;
@@ -862,20 +1041,20 @@ internal sealed class InspectionOrchestrationWorker(
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3011", correlationId: traceId, detail: "3011 扫码完成标志清零复位");
                                 try
                                 {
-                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-clear", "system:inspection");
+                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), traceId ?? "system:inspection", "orchestration:station3011-clear");
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, resetCtx, stoppingToken).ConfigureAwait(false);
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3011", correlationId: traceId, detail: $"3011 扫码完成标志清零失败: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3011-clear", ex);
                                 }
                             }
                             break;
 
                         case "Station3012.ScaleRequest":
-                            var edge3012 = debounce3012.Update(isTriggered, sampleTime);
-                            if (edge3012 == EdgeTransition.Rising && !last3012ScaleRequest)
+                            if (isTriggered && !last3012ScaleRequest)
                             {
                                 // 上升沿：触发 3012 称重请求，生成工位周期追踪号 (TraceId)
                                 last3012ScaleRequest = true;
@@ -885,12 +1064,13 @@ internal sealed class InspectionOrchestrationWorker(
                                 // 检测到 3012 请求上升沿后立即清空称重完成标志与品质标志（不触碰 3011 写入的毛重/净重）
                                 try
                                 {
-                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-pre-clear", "system:inspection");
+                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), current3012TraceId, "orchestration:station3012-pre-clear");
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, preCtx, stoppingToken).ConfigureAwait(false);
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.QualityFlag, (short)0, preCtx, stoppingToken).ConfigureAwait(false);
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3012", correlationId: current3012TraceId, detail: $"3012 到位预清零失败: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-pre-clear", ex);
                                 }
 
@@ -902,10 +1082,16 @@ internal sealed class InspectionOrchestrationWorker(
                                     if (bcRead.Value is string rawBc && !string.IsNullOrWhiteSpace(rawBc))
                                     {
                                         scaleBarcode = rawBc.Trim();
+                                        TraceRegistry.BindAlias(current3012TraceId, scaleBarcode);
+                                    }
+                                    else
+                                    {
+                                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3012", correlationId: current3012TraceId, detail: $"3012 到位读取条码为空 (Quality={bcRead.Quality})");
                                     }
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Failed, stationId: "3012", correlationId: current3012TraceId, detail: $"3012 到位读取条码异常: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-read-barcode", ex);
                                 }
 
@@ -914,7 +1100,7 @@ internal sealed class InspectionOrchestrationWorker(
                                     new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq, Barcode: scaleBarcode),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (edge3012 == EdgeTransition.Falling && last3012ScaleRequest)
+                            else if (!isTriggered && last3012ScaleRequest)
                             {
                                 // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
                                 last3012ScaleRequest = false;
@@ -922,11 +1108,12 @@ internal sealed class InspectionOrchestrationWorker(
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", correlationId: traceId, detail: "3012 称重完成标志清零复位");
                                 try
                                 {
-                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-clear", "system:inspection");
+                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), traceId ?? "system:inspection", "orchestration:station3012-clear");
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3012", correlationId: traceId, detail: $"3012 称重完成标志清零失败: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-clear", ex);
                                 }
                             }
@@ -936,14 +1123,42 @@ internal sealed class InspectionOrchestrationWorker(
                             if (isTriggered && !last3022ScanRequest)
                             {
                                 last3022ScanRequest = true;
+                                current3022TraceId = TraceRegistry.CreateTraceId("3022");
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3022", correlationId: current3022TraceId, detail: "3022 分流扫码工位纸箱到位请求上升沿到达");
+
+                                // 上升沿立即清零 3022 完成标志并刷清条码缓冲区，防止旧状态污染
+                                try
+                                {
+                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), current3022TraceId, "orchestration:station3022-pre-clear");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3022.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
+                                    await ClearPlcStringBufferAsync(deviceIo, conveyor, ConveyorProfile.Station3022.Barcode, 40, preCtx, stoppingToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3022", correlationId: current3022TraceId, detail: $"3022 到位预清零失败: {ex.Message}");
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-pre-clear", ex);
+                                }
+
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
                                     new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
-                            else if (!isTriggered)
+                            else if (!isTriggered && last3022ScanRequest)
                             {
                                 last3022ScanRequest = false;
+                                var traceId = current3022TraceId;
+                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3022", correlationId: traceId, detail: "3022 扫码完成标志清零复位");
+                                try
+                                {
+                                    var resetCtx = new DeviceIoContext(Guid.NewGuid(), traceId ?? "system:inspection", "orchestration:station3022-clear");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3022.ScanDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3022", correlationId: traceId, detail: $"3022 扫码完成标志清零失败: {ex.Message}");
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-clear", ex);
+                                }
                             }
                             break;
 
@@ -1112,6 +1327,22 @@ internal sealed class InspectionOrchestrationWorker(
                 RuntimeLog.WatchdogCheckDebug(logger, ex);
             }
         }
+    }
+
+    /// <summary>
+    /// 西门子 S7 STRING 缓冲区两步清零：先写等长空格物理覆写旧字符字节，再写空串 "" 将当前长度字节归零。
+    /// </summary>
+    private async ValueTask ClearPlcStringBufferAsync(
+        IDeviceIo deviceIo,
+        DeviceId deviceId,
+        DevicePoint<string> point,
+        int fallbackLength,
+        DeviceIoContext context,
+        CancellationToken cancellationToken)
+    {
+        var strLen = await ResolveDeviceStringLengthAsync(deviceId, point.Key.Key, fallbackLength, cancellationToken).ConfigureAwait(false);
+        await deviceIo.WriteAsync(deviceId, point, new string(' ', strLen), context, cancellationToken).ConfigureAwait(false);
+        await deviceIo.WriteAsync(deviceId, point, string.Empty, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

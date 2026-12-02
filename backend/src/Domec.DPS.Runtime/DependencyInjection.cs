@@ -76,6 +76,7 @@ public static class DependencyInjection
         // 注册工位复合操作策略处理器 (开闭原则 OCP)
         services.AddSingleton<IStationOperationHandler, Station3011WriteScanResultHandler>();
         services.AddSingleton<IStationOperationHandler, Station3012WriteScaleResultHandler>();
+        services.AddSingleton<IStationOperationHandler, Station3022WriteRoutingResultHandler>();
         services.AddSingleton<IStationOperationHandler, Station3011ClearHandshakeHandler>();
         services.AddSingleton<IStationOperationHandler, Station3012ClearHandshakeHandler>();
 

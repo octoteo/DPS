@@ -628,7 +628,7 @@ public sealed class BarcodeLabel
         {
             return false;
         }
-        if (LineStage != LinePassStage.Weighed)
+        if (LineStage is not (LinePassStage.Weighed or LinePassStage.Judged))
         {
             throw new DomainRuleException(
                 "RouteIdentityMismatch",
