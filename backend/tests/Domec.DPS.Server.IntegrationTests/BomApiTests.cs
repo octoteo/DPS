@@ -71,7 +71,7 @@ public sealed class BomApiTests
         Assert.Equal(2, bomPage.Items.Count);
         var bom1 = bomPage.Items.Single(x => x.PackagingMaterialCode == "PKG-540");
         var bom2 = bomPage.Items.Single(x => x.PackagingMaterialCode == "PKG-420");
-        Assert.Equal("BOM-PKG-420", bom2.BomCode);
+        Assert.Equal("PKG-420", bom2.BomCode);
 
         // 4. 在 bom1 添加成品 fg1，然后尝试向 bom2 添加同一启用成品（不勾选迁移）被拒绝，勾选迁移后改箱成功
         var addItem1 = Guid.NewGuid();

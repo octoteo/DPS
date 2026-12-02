@@ -13,7 +13,7 @@ public sealed class MaterialBomDomainTests
         var pkg = CreatePackaging("pkg-540", MaterialStatus.Active);
         var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, true, "  标准纸箱BOM  ", "admin", Now);
 
-        Assert.Equal("BOM-PKG-540", header.BomCode);
+        Assert.Equal("PKG-540", header.BomCode);
         Assert.Equal(pkg.Id, header.PackagingMaterialId);
         Assert.Equal("PKG-540", header.PackagingMaterialCode);
         Assert.True(header.IsEnabled);

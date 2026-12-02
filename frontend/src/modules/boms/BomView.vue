@@ -393,7 +393,7 @@ function openCreateHeaderModal(): void {
   void loadMaterials()
   editingHeader.value = null
   headerPkgId.value = availablePackagingForCreate.value[0]?.id ?? ''
-  headerBomCode.value = headerPkgId.value ? `BOM-${availablePackagingForCreate.value[0]?.code ?? ''}` : ''
+  headerBomCode.value = availablePackagingForCreate.value[0]?.code ?? ''
   headerIsEnabled.value = selectedPkgForCreate.value?.status !== 'Inactive'
   headerNotes.value = ''
   headerFormError.value = null
@@ -414,7 +414,7 @@ watch(headerPkgId, (newId) => {
   if (editingHeader.value) return
   const pkg = packagingMaterials.value.find((m) => m.id === newId)
   if (pkg) {
-    headerBomCode.value = `BOM-${pkg.code}`
+    headerBomCode.value = pkg.code
     if (pkg.status === 'Inactive') {
       headerIsEnabled.value = false
     }
@@ -1296,7 +1296,7 @@ onMounted(() => {
               v-model="headerBomCode"
               type="text"
               class="form-input font-mono"
-              placeholder="默认 BOM-{包装物料编码}"
+              placeholder="默认 {包装物料编码}"
             />
           </label>
 

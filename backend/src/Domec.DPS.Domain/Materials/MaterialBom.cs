@@ -183,7 +183,7 @@ public sealed class MaterialBomHeader
     private static string NormalizeBomCode(string? bomCode, string packagingMaterialCode)
     {
         var candidate = string.IsNullOrWhiteSpace(bomCode)
-            ? $"BOM-{packagingMaterialCode}"
+            ? packagingMaterialCode
             : bomCode.Trim().ToUpperInvariant();
         if (candidate.Length is 0 or > 64)
         {
