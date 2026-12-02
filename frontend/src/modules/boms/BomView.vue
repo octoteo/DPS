@@ -101,13 +101,13 @@ const runtime = useRuntimeStore()
 const toast = useToast()
 
 // 权限与命令门禁
-const createHeaderGate = useCommandGate('Bom.CreateHeader')
-const updateHeaderGate = useCommandGate('Bom.UpdateHeader')
-const deleteHeaderGate = useCommandGate('Bom.DeleteHeader')
+const createHeaderGate = useCommandGate('Bom.CreateHeader', { targetStateEvidence: true })
+const updateHeaderGate = useCommandGate('Bom.UpdateHeader', { targetStateEvidence: true })
+const deleteHeaderGate = useCommandGate('Bom.DeleteHeader', { targetStateEvidence: true })
 const batchDeleteHeadersGate = useCommandGate('Bom.BatchDeleteHeaders')
-const addItemGate = useCommandGate('Bom.AddItem')
-const updateItemGate = useCommandGate('Bom.UpdateItem')
-const removeItemGate = useCommandGate('Bom.RemoveItem')
+const addItemGate = useCommandGate('Bom.AddItem', { targetStateEvidence: true })
+const updateItemGate = useCommandGate('Bom.UpdateItem', { targetStateEvidence: true })
+const removeItemGate = useCommandGate('Bom.RemoveItem', { targetStateEvidence: true })
 const batchRemoveItemsGate = useCommandGate('Bom.BatchRemoveItems')
 const batchImportGate = useCommandGate('Bom.BatchImport')
 
@@ -901,10 +901,10 @@ onMounted(() => {
           :title="batchImportGate.disabledReason ?? undefined"
           @click="importModalOpen = true"
         >
-          Excel 批量导入
+          导入
         </IndustrialButton>
         <IndustrialButton variant="default" size="compact" :loading="exporting" @click="handleExportExcel">
-          导出当前明细
+          导出
         </IndustrialButton>
         <IndustrialButton variant="default" size="compact" :loading="loading" @click="loadHeaders(true)">
           刷新

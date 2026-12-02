@@ -182,6 +182,13 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
     expect(text).toContain('20 piece')
     expect(text).toContain('12.500')
     expect(text).not.toContain('Version:')
+
+    const createBtn = wrapper.findAll('button').find((b) => b.text().includes('新建 BOM'))
+    expect(createBtn?.attributes('disabled')).toBeUndefined()
+    const editHeaderBtn = wrapper.findAll('button').find((b) => b.text().includes('编辑头部'))
+    expect(editHeaderBtn?.attributes('disabled')).toBeUndefined()
+    const addItemBtn = wrapper.findAll('button').find((b) => b.text().includes('添加成品明细'))
+    expect(addItemBtn?.attributes('disabled')).toBeUndefined()
     expect(text).not.toContain('version:')
   })
 
