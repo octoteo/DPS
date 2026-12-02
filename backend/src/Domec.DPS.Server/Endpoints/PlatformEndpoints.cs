@@ -232,7 +232,9 @@ internal static partial class PlatformEndpoints
 
         var authentication = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme).ConfigureAwait(false);
         var roles = context.User.FindAll(ClaimTypes.Role).Select(claim => claim.Value).Distinct().Order().ToArray();
-        var permissions = context.User.FindAll(Permissions.ClaimType).Select(claim => claim.Value).Distinct().Order().ToArray();
+        var permissions = DpsPolicies.IsSuperAdmin(context.User)
+            ? Permissions.All.OrderBy(value => value, StringComparer.Ordinal).ToArray()
+            : context.User.FindAll(Permissions.ClaimType).Select(claim => claim.Value).Distinct().Order().ToArray();
         return new CurrentUserResponse(
             user.Id.ToString("D"),
             user.UserName!,

@@ -140,6 +140,29 @@ public sealed class BomApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await editor.GetAsync($"/api/v1/boms/{bom2.BomId:D}")).StatusCode);
     }
 
+    [Fact]
+    public async Task SuperAdminBootstrapReturnsAllPermissionsIncludingBomWithoutExplicitDbClaims()
+    {
+        using var factory = new DpsWebApplicationFactory();
+        const string superName = "superadmin";
+        const string superPwd = "SuperAdmin-Passw0rd!";
+        await factory.SeedOperatorAsync(superName, superPwd, includeProductionRead: false, includeSystemRead: false);
+        using var client = Client(factory);
+        await LoginAsync(client, superName, superPwd);
+
+        using var bootstrapResp = await client.GetAsync("/api/v1/bootstrap");
+        Assert.Equal(HttpStatusCode.OK, bootstrapResp.StatusCode);
+        using var doc = JsonDocument.Parse(await bootstrapResp.Content.ReadAsStringAsync());
+        var perms = doc.RootElement
+            .GetProperty("currentUser")
+            .GetProperty("permissions")
+            .EnumerateArray()
+            .Select(x => x.GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains(Domec.DPS.Contracts.Permissions.BomRead, perms);
+        Assert.Contains(Domec.DPS.Contracts.Permissions.BomEdit, perms);
+    }
+
     private static async Task<MaterialResponse> CreateMaterialAsync(
         HttpClient client,
         string code,

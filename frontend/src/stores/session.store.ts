@@ -11,19 +11,16 @@ export const useSessionStore = defineStore('session', {
   state: (): SessionState => ({ user: null, locked: false, status: 'Unknown' }),
   getters: {
     authenticated: (state) => state.status === 'Authenticated' && state.user !== null,
-    hasPermission: (state) => (permission: string) => state.user?.permissions.includes(permission) ?? false,
+    hasPermission: (state) => (permission: string) => {
+      const user = state.user
+      if (!user) return false
+      if (isSuperAdminUser(user)) return true
+      return user.permissions.includes(permission)
+    },
     hasRecentReauthentication: (state) => (atMilliseconds?: number) => {
       const user = state.user
-      if (user) {
-        const isSuperAdminRole = user.roles.some((r) => {
-          const role = r.toLowerCase()
-          return role === 'superadmin' || role === 'superadministrator'
-        })
-        const isSuperAdminUser =
-          user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
-        if (isSuperAdminRole || isSuperAdminUser) {
-          return true
-        }
+      if (user && isSuperAdminUser(user)) {
+        return true
       }
       const validUntil = user?.recentReauthenticationUntil
       const at = atMilliseconds ?? Date.now()
@@ -57,3 +54,13 @@ export const useSessionStore = defineStore('session', {
     },
   },
 })
+
+function isSuperAdminUser(user: SessionUser): boolean {
+  const isSuperAdminRole = user.roles.some((r) => {
+    const role = r.toLowerCase()
+    return role === 'superadmin' || role === 'superadministrator'
+  })
+  const isSuperAdminName =
+    user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
+  return isSuperAdminRole || isSuperAdminName
+}
