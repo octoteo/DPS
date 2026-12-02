@@ -34,27 +34,24 @@ public sealed class BomCommandExecutorAndResolutionTests
         var fgDel = CreateFg("FG-DEL-TEST", MaterialStatus.NeedsMapping);
         matRepo.Seed(pkg1, pkg2, fg1, fg2, fgInactive, fgDel);
 
-        // 1. 批量导入：按纸箱+装箱规格自动分组建头（同纸箱不同规格拆分为 2 个 BOM 头），停用物料自动置停用
+        // 1. 批量导入：按纸箱自动建头、停用物料自动置停用
         var importExecutor = new BomBatchImportCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
         var importResult = await importExecutor.ExecuteAsync(Cmd(CommandTypes.BomBatchImport, new
         {
             items = new object[]
             {
                 new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010985", packQuantity = 600, nominalGrossWeightKg = 18.5m, nominalNetWeightKg = 17.3m, isEnabled = true },
-                new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010986", packQuantity = 600, nominalGrossWeightKg = 18.5m, nominalNetWeightKg = 17.3m, isEnabled = true },
+                new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010986", packQuantity = 500, nominalGrossWeightKg = 16.2m, nominalNetWeightKg = 15.0m, isEnabled = true },
                 new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010999", packQuantity = 100, nominalGrossWeightKg = 5.0m, nominalNetWeightKg = 4.0m, isEnabled = true },
             },
             conflictStrategy = BomImportConflictStrategy.Fail,
         }), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, importResult.FinalState);
 
-        Assert.Equal(2, bomRepo.Headers.Count);
-        var header1 = bomRepo.Headers.Values.Single(h => h.PackQuantity == 600);
+        var header1 = bomRepo.Headers.Values.Single();
         var header1Items = bomRepo.Items.Values.Where(i => i.BomId == header1.Id).ToArray();
-        Assert.Equal(2, header1Items.Length);
-        var headerAlt = bomRepo.Headers.Values.Single(h => h.PackQuantity == 100);
-        var disabledAltItem = bomRepo.Items.Values.Single(i => i.BomId == headerAlt.Id);
-        Assert.False(disabledAltItem.IsEnabled);
+        Assert.Equal(3, header1Items.Length);
+        Assert.False(header1Items.Single(i => i.FinishedMaterialCode == "1100010999").IsEnabled);
 
         // 2. 删除被 BOM 引用的物料必须拦截
         var addItemExecutor = new BomAddItemCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
@@ -62,6 +59,7 @@ public sealed class BomCommandExecutorAndResolutionTests
         {
             bomId = header1.Id,
             finishedMaterialId = fgDel.Id,
+            packQuantity = 50,
             isEnabled = true,
         }), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, addRes.FinalState);
@@ -95,22 +93,18 @@ public sealed class BomCommandExecutorAndResolutionTests
         }), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, batchDisableRes.FinalState);
 
-        // 释放后，允许将 1100010985 关联到第二个纸箱 BOM 方案
+        // 释放后，允许将 1100010985 关联到第二个纸箱 BOM
         var createHeader2 = new BomCreateHeaderCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
-        await createHeader2.ExecuteAsync(Cmd(CommandTypes.BomCreateHeader, new
-        {
-            packagingMaterialId = pkg2.Id,
-            packQuantity = 400,
-            nominalGrossWeightKg = 14.2m,
-            nominalNetWeightKg = 13.0m,
-        }), CancellationToken.None);
-        var header2 = await bomRepo.FindHeaderByCodeAsync($"BOM-{pkg2.Code}", CancellationToken.None);
+        await createHeader2.ExecuteAsync(Cmd(CommandTypes.BomCreateHeader, new { packagingMaterialId = pkg2.Id }), CancellationToken.None);
+        var header2 = await bomRepo.FindHeaderByPackagingMaterialIdAsync(pkg2.Id, CancellationToken.None);
         Assert.NotNull(header2);
 
         var moveRes = await addItemExecutor.ExecuteAsync(Cmd(CommandTypes.BomAddItem, new
         {
             bomId = header2.Id,
             finishedMaterialId = fg1.Id,
+            packQuantity = 400,
+            nominalGrossWeightKg = 14.2m,
             isEnabled = true,
         }), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Completed, moveRes.FinalState);
@@ -135,9 +129,9 @@ public sealed class BomCommandExecutorAndResolutionTests
         var recipe = CreatePublishedRecipe(fgAnchor, pkg);
         recipeRepo.Seed(recipe);
 
-        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, 600, 18.5m, 17.3m, true, null, "tester", Now);
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, true, null, "tester", Now);
         await bomRepo.SaveHeaderAsync(header, null, "HeaderCreated", clock.Next(), CancellationToken.None);
-        var bomItem = header.AddItem(Guid.NewGuid(), fgTarget, pkg.Status, true, null, Now);
+        var bomItem = header.AddItem(Guid.NewGuid(), fgTarget, pkg.Status, 600, 18.5m, 17.3m, true, null, Now);
         await bomRepo.SaveItemAsync(bomItem, null, header, null, null, "ItemsChanged", clock.Next(), CancellationToken.None);
 
         // 1. 预建档导入（不填毛重），通过 BOM 自动绑定纸箱单配方
@@ -319,21 +313,13 @@ public sealed class BomCommandExecutorAndResolutionTests
             return ValueTask.FromResult<MaterialBomHeader?>(
                 MaterialBomHeader.Rehydrate(
                     h.Id, h.BomCode, h.PackagingMaterialId, h.PackagingMaterialCode,
-                    h.PackQuantity, h.NominalGrossWeightKg, h.NominalNetWeightKg,
                     h.IsEnabled, h.Notes, h.CreatedBy, h.Version, h.CreatedAt, h.UpdatedAt, children));
         }
 
-        public ValueTask<MaterialBomHeader?> FindHeaderByCodeAsync(string bomCode, CancellationToken cancellationToken)
+        public ValueTask<MaterialBomHeader?> FindHeaderByPackagingMaterialIdAsync(Guid packagingMaterialId, CancellationToken cancellationToken)
         {
-            var normalized = bomCode.Trim().ToUpperInvariant();
-            var h = Headers.Values.FirstOrDefault(x => string.Equals(x.BomCode, normalized, StringComparison.OrdinalIgnoreCase));
+            var h = Headers.Values.FirstOrDefault(x => x.PackagingMaterialId == packagingMaterialId);
             return h is null ? ValueTask.FromResult<MaterialBomHeader?>(null) : FindHeaderAsync(h.Id, cancellationToken);
-        }
-
-        public ValueTask<IReadOnlyList<MaterialBomHeader>> FindHeadersByPackagingMaterialIdAsync(Guid packagingMaterialId, CancellationToken cancellationToken)
-        {
-            var matched = Headers.Values.Where(x => x.PackagingMaterialId == packagingMaterialId).ToList();
-            return ValueTask.FromResult<IReadOnlyList<MaterialBomHeader>>(matched);
         }
 
         public ValueTask<MaterialBomItem?> FindItemAsync(Guid itemId, CancellationToken cancellationToken) =>
@@ -347,7 +333,7 @@ public sealed class BomCommandExecutorAndResolutionTests
             var fg = _materials.ById[item.FinishedMaterialId];
             return ValueTask.FromResult<ResolvedMaterialBom?>(new ResolvedMaterialBom(
                 h.Id, h.BomCode, pkg.Id, pkg.Code, pkg.Name, pkg.LengthMm, pkg.WidthMm, pkg.HeightMm, pkg.TareWeightKg,
-                fg.Id, fg.Code, fg.Name, h.PackQuantity, h.NominalGrossWeightKg, h.NominalNetWeightKg));
+                fg.Id, fg.Code, fg.Name, item.PackQuantity, item.NominalGrossWeightKg, item.NominalNetWeightKg));
         }
 
         public ValueTask<BomActiveConflict?> FindActiveConflictAsync(Guid finishedMaterialId, Guid? excludeBomId, CancellationToken cancellationToken)

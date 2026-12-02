@@ -1749,16 +1749,10 @@ export const BomHeaderResponseSchema = z
     widthMm: z.number().nullable(),
     heightMm: z.number().nullable(),
     tareWeightKg: z.number().nullable(),
-    packQuantity: z.number().int().positive(),
-    nominalGrossWeightKg: z.number().nullable(),
-    nominalNetWeightKg: z.number().nullable(),
     isEnabled: z.boolean(),
     notes: z.string().nullable(),
     enabledItemCount: z.number().int().nonnegative(),
     totalItemCount: z.number().int().nonnegative(),
-    publishedRecipeVersionId: z.string().nullable(),
-    publishedRecipeCode: z.string().nullable(),
-    publishedRecipeName: z.string().nullable(),
     version,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -1771,7 +1765,6 @@ export const BomKpiSummaryResponseSchema = z
     enabledHeaderCount: z.number().int().nonnegative(),
     boundFinishedMaterialCount: z.number().int().nonnegative(),
     unboundFinishedMaterialCount: z.number().int().nonnegative(),
-    recipeCoverageCount: z.number().int().nonnegative(),
   })
   .strict()
 
@@ -1795,6 +1788,9 @@ export const BomItemResponseSchema = z
     finishedMaterialSpec: z.string().nullable(),
     finishedMaterialStatus: nonEmptyText,
     unitOfMeasure: nonEmptyText,
+    packQuantity: z.number().int().positive(),
+    nominalGrossWeightKg: z.number().nullable(),
+    nominalNetWeightKg: z.number().nullable(),
     isEnabled: z.boolean(),
     notes: z.string().nullable(),
     version,
@@ -1847,9 +1843,6 @@ export const ResolvedMaterialBomResponseSchema = z
     packQuantity: z.number().int().positive(),
     nominalGrossWeightKg: z.number().nullable(),
     nominalNetWeightKg: z.number().nullable(),
-    publishedRecipeVersionId: z.string().nullable(),
-    publishedRecipeCode: z.string().nullable(),
-    publishedRecipeName: z.string().nullable(),
   })
   .strict()
 

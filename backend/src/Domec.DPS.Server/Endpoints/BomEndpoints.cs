@@ -1,5 +1,4 @@
 using Domec.DPS.Application.Materials;
-using Domec.DPS.Application.Recipes;
 using Domec.DPS.Contracts;
 using Domec.DPS.Contracts.Materials;
 using Domec.DPS.Server.Security;
@@ -51,7 +50,6 @@ internal static class BomEndpoints
         int? pageSize,
         string? keyword,
         bool? isEnabled,
-        bool? hasRecipe,
         IMaterialBomRepository repository,
         CancellationToken cancellationToken)
     {
@@ -76,7 +74,7 @@ internal static class BomEndpoints
         }
 
         var result = await repository.ReadHeaderPageAsync(
-            new BomHeaderQuery(requestedPage, requestedPageSize, keyword, isEnabled, hasRecipe),
+            new BomHeaderQuery(requestedPage, requestedPageSize, keyword, isEnabled),
             cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(new BomHeaderPageResponse(
@@ -88,8 +86,7 @@ internal static class BomEndpoints
                 result.Kpi.TotalHeaderCount,
                 result.Kpi.EnabledHeaderCount,
                 result.Kpi.BoundFinishedMaterialCount,
-                result.Kpi.UnboundFinishedMaterialCount,
-                result.Kpi.RecipeCoverageCount)));
+                result.Kpi.UnboundFinishedMaterialCount)));
     }
 
     private static async Task<IResult> GetUnboundFinishedMaterialsAsync(
@@ -156,7 +153,6 @@ internal static class BomEndpoints
     private static async Task<IResult> ResolveByFinishedMaterialCodeAsync(
         string finishedMaterialCode,
         IMaterialBomRepository bomRepository,
-        IRecipeRepository recipeRepository,
         CancellationToken cancellationToken)
     {
         var normalized = finishedMaterialCode?.Trim();
@@ -174,12 +170,10 @@ internal static class BomEndpoints
             return Results.NotFound(new
             {
                 code = "ActiveMaterialBomNotFound",
-                detail = $"成品物料「{normalized}」尚未配置有效的装箱物料清单（BOM）。",
+                detail = $"成品物料「{normalized}」尚未配置有效的物料清单（BOM）。",
             });
         }
 
-        var recipes = await recipeRepository.ReadPublishedByPackagingMaterialAsync(resolved.PackagingMaterialId, cancellationToken).ConfigureAwait(false);
-        var recipe = recipes.Count > 0 ? recipes[0] : null;
         return Results.Ok(new ResolvedMaterialBomResponse(
             resolved.BomId,
             resolved.BomCode,
@@ -195,10 +189,7 @@ internal static class BomEndpoints
             resolved.FinishedMaterialName,
             resolved.PackQuantity,
             resolved.NominalGrossWeightKg,
-            resolved.NominalNetWeightKg,
-            recipe?.Id,
-            recipe?.Definition.Code,
-            recipe?.Definition.Name));
+            resolved.NominalNetWeightKg));
     }
 
     private static BomHeaderResponse MapHeader(BomHeaderSummary s) => new(
@@ -212,16 +203,10 @@ internal static class BomEndpoints
         s.WidthMm,
         s.HeightMm,
         s.TareWeightKg,
-        s.PackQuantity,
-        s.NominalGrossWeightKg,
-        s.NominalNetWeightKg,
         s.IsEnabled,
         s.Notes,
         s.EnabledItemCount,
         s.TotalItemCount,
-        s.PublishedRecipeVersionId,
-        s.PublishedRecipeCode,
-        s.PublishedRecipeName,
         s.Version,
         s.CreatedAt,
         s.UpdatedAt);
@@ -235,6 +220,9 @@ internal static class BomEndpoints
         x.FinishedMaterialSpec,
         x.FinishedMaterialStatus,
         x.UnitOfMeasure,
+        x.PackQuantity,
+        x.NominalGrossWeightKg,
+        x.NominalNetWeightKg,
         x.IsEnabled,
         x.Notes,
         x.Version,

@@ -1,4 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { router } from '@/router'
 import { ApplicationError } from '@/api/http-client'
@@ -449,7 +450,7 @@ async function submitCreate() {
   createError.value = null
   try {
     await submitAndReconcile('Label.Create', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode,
@@ -494,7 +495,7 @@ async function submitEdit() {
   editError.value = null
   try {
     await submitAndReconcile('Label.Update', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: editTarget.value.barcode,
@@ -537,7 +538,7 @@ async function submitBind() {
   bindError.value = null
   try {
     await submitAndReconcile('Label.BindMaterial', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         barcode: bindTarget.value.barcode,
@@ -628,7 +629,7 @@ async function submitRemove() {
     const singleTarget = targets.length === 1 ? targets[0] : undefined
     if (singleTarget) {
       await submitAndReconcile('Label.Remove', {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: {
           barcode: singleTarget.barcode,
@@ -641,7 +642,7 @@ async function submitRemove() {
     } else {
       const barcodes = targets.map((t) => t.barcode)
       await submitAndReconcile('Label.BatchRemove', {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: {
           barcodes,
@@ -706,7 +707,7 @@ async function submitExcelImport(rows: LabelExcelRow[]) {
   importError.value = null
   try {
     await submitAndReconcile('Label.BatchImport', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         source: 'ExcelImport',
@@ -824,7 +825,7 @@ async function submitMesSync() {
   mesError.value = null
   try {
     await submitAndReconcile('Label.SyncFromMes', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         workOrderCode: mesWorkOrderCode.value.trim(),
@@ -1366,7 +1367,6 @@ async function submitMesSync() {
               >
               <span>装箱数：{{ resolvedBomPreview.packQuantity }}</span>
               <span>标称毛重：{{ resolvedBomPreview.nominalGrossWeightKg ?? '未填' }} kg</span>
-              <span>配方：{{ resolvedBomPreview.publishedRecipeCode ?? '尚未发布' }}</span>
             </div>
           </div>
           <div

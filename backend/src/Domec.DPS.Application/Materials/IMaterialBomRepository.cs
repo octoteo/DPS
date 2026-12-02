@@ -14,8 +14,7 @@ public sealed record BomHeaderQuery(
     int Page,
     int PageSize,
     string? Keyword = null,
-    bool? IsEnabled = null,
-    bool? HasRecipe = null);
+    bool? IsEnabled = null);
 
 public sealed record BomHeaderSummary(
     Guid BomId,
@@ -28,16 +27,10 @@ public sealed record BomHeaderSummary(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? TareWeightKg,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg,
-    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     int EnabledItemCount,
     int TotalItemCount,
-    Guid? PublishedRecipeVersionId,
-    string? PublishedRecipeCode,
-    string? PublishedRecipeName,
     long Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -46,8 +39,7 @@ public sealed record BomKpiSummary(
     int TotalHeaderCount,
     int EnabledHeaderCount,
     int BoundFinishedMaterialCount,
-    int UnboundFinishedMaterialCount,
-    int RecipeCoverageCount);
+    int UnboundFinishedMaterialCount);
 
 public sealed record BomHeaderPage(
     IReadOnlyList<BomHeaderSummary> Items,
@@ -65,6 +57,9 @@ public sealed record BomItemView(
     string? FinishedMaterialSpec,
     string FinishedMaterialStatus,
     string UnitOfMeasure,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg,
+    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     long Version,
@@ -103,8 +98,7 @@ public sealed record BomImportItemEntry(
     decimal? NominalGrossWeightKg = null,
     decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
-    string? Notes = null,
-    string? BomCode = null);
+    string? Notes = null);
 
 public sealed record BomBatchImportReport(
     int CreatedHeaderCount,
@@ -133,11 +127,7 @@ public interface IMaterialBomRepository
 
     ValueTask<MaterialBomHeader?> FindHeaderAsync(Guid bomId, CancellationToken cancellationToken);
 
-    ValueTask<MaterialBomHeader?> FindHeaderByCodeAsync(
-        string bomCode,
-        CancellationToken cancellationToken);
-
-    ValueTask<IReadOnlyList<MaterialBomHeader>> FindHeadersByPackagingMaterialIdAsync(
+    ValueTask<MaterialBomHeader?> FindHeaderByPackagingMaterialIdAsync(
         Guid packagingMaterialId,
         CancellationToken cancellationToken);
 

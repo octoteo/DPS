@@ -13,18 +13,12 @@ public enum BomImportConflictStrategy
 public sealed record BomCreateHeaderPayload(
     Guid PackagingMaterialId,
     string? BomCode = null,
-    int PackQuantity = 1,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
 public sealed record BomUpdateHeaderPayload(
     Guid BomId,
     string? BomCode = null,
-    int PackQuantity = 1,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
@@ -45,12 +39,18 @@ public sealed record BomBatchDeleteHeadersPayload(
 public sealed record BomAddItemPayload(
     Guid BomId,
     Guid FinishedMaterialId,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
 
 public sealed record BomUpdateItemPayload(
     Guid ItemId,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
@@ -77,8 +77,7 @@ public sealed record BomImportItemPayload(
     decimal? NominalGrossWeightKg = null,
     decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
-    string? Notes = null,
-    string? BomCode = null);
+    string? Notes = null);
 
 public sealed record BomBatchImportPayload(
     IReadOnlyList<BomImportItemPayload> Items,
@@ -95,16 +94,10 @@ public sealed record BomHeaderResponse(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? TareWeightKg,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg,
-    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     int EnabledItemCount,
     int TotalItemCount,
-    Guid? PublishedRecipeVersionId,
-    string? PublishedRecipeCode,
-    string? PublishedRecipeName,
     long Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -113,8 +106,7 @@ public sealed record BomKpiSummaryResponse(
     int TotalHeaderCount,
     int EnabledHeaderCount,
     int BoundFinishedMaterialCount,
-    int UnboundFinishedMaterialCount,
-    int RecipeCoverageCount);
+    int UnboundFinishedMaterialCount);
 
 public sealed record BomHeaderPageResponse(
     IReadOnlyList<BomHeaderResponse> Items,
@@ -132,6 +124,9 @@ public sealed record BomItemResponse(
     string? FinishedMaterialSpec,
     string FinishedMaterialStatus,
     string UnitOfMeasure,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg,
+    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     long Version,
@@ -171,10 +166,7 @@ public sealed record ResolvedMaterialBomResponse(
     string FinishedMaterialName,
     int PackQuantity,
     decimal? NominalGrossWeightKg,
-    decimal? NominalNetWeightKg,
-    Guid? PublishedRecipeVersionId,
-    string? PublishedRecipeCode,
-    string? PublishedRecipeName);
+    decimal? NominalNetWeightKg);
 
 public sealed record BomChanged(
     Guid BomId,

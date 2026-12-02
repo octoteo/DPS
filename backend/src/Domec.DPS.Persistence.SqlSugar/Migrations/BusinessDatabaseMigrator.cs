@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0045";
+    public const string CurrentVersion = "0046";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -227,7 +227,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_materials_code_normalized",
         "ix_materials_kind_status_code",
         "ux_material_bom_headers_code_norm",
-        "ix_material_bom_headers_pkg_id",
+        "ux_material_bom_headers_pkg_id",
         "ux_material_bom_items_bom_fg",
         "ux_material_bom_items_active_fg",
         "ix_material_bom_items_bom_id",
@@ -2251,6 +2251,27 @@ internal sealed class BusinessDatabaseMigrator(
                     SELECT i.nominal_gross_weight_kg FROM material_bom_items i WHERE i.bom_id = material_bom_headers.bom_id ORDER BY i.is_enabled DESC, i.created_at ASC LIMIT 1),
                 nominal_net_weight_kg = (
                     SELECT i.nominal_net_weight_kg FROM material_bom_items i WHERE i.bom_id = material_bom_headers.bom_id ORDER BY i.is_enabled DESC, i.created_at ASC LIMIT 1);
+            """),
+        new(
+            "0046",
+            "Restore unique packaging header index and backfill item pack parameters",
+            """
+            UPDATE material_bom_items
+            SET
+                pack_quantity = COALESCE(
+                    (SELECT h.pack_quantity FROM material_bom_headers h WHERE h.bom_id = material_bom_items.bom_id),
+                    pack_quantity),
+                nominal_gross_weight_kg = COALESCE(
+                    nominal_gross_weight_kg,
+                    (SELECT h.nominal_gross_weight_kg FROM material_bom_headers h WHERE h.bom_id = material_bom_items.bom_id)),
+                nominal_net_weight_kg = COALESCE(
+                    nominal_net_weight_kg,
+                    (SELECT h.nominal_net_weight_kg FROM material_bom_headers h WHERE h.bom_id = material_bom_items.bom_id));
+
+            DROP INDEX IF EXISTS ix_material_bom_headers_pkg_id;
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_material_bom_headers_pkg_id
+            ON material_bom_headers(packaging_material_id);
             """),
     ];
 

@@ -22,10 +22,10 @@ test.describe('物料清单 BOM 页面工控屏真实视口与盒模型规范验
       })
       expect(hasHorizontalScroll, 'BOM 页面不得产生水平滚动条').toBe(false)
 
-      // 2. 验证 4 个 KPI 指标卡完整渲染
+      // 2. 验证 3 个 KPI 指标卡完整渲染
       const kpiCards = page.locator('.bom-kpi-grid .kpi-card')
-      await expect(kpiCards).toHaveCount(4)
-      for (let i = 0; i < 4; i++) {
+      await expect(kpiCards).toHaveCount(3)
+      for (let i = 0; i < 3; i++) {
         await expect(kpiCards.nth(i)).toBeVisible()
       }
 

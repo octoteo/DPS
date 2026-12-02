@@ -60,28 +60,18 @@ internal sealed class BomCreateHeaderGateEvidenceProvider(
             return Deny("PackagingMaterialNotFound", "未找到指定的包装物料，请刷新物料列表。", "请核对包装物料是否已被删除。");
         }
 
+        var existing = await bomRepository.FindHeaderByPackagingMaterialIdAsync(pkg.Id, cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return Deny(
+                "BomHeaderAlreadyExists",
+                $"包装物料「{pkg.Code}」已存在物料清单头部（{existing.BomCode}），同款包装物料全厂只允许维护一个 BOM 头部。",
+                "请直接在原有 BOM 头部下添加或编辑成品明细。");
+        }
+
         try
         {
-            var probe = MaterialBomHeader.Create(
-                Guid.NewGuid(),
-                payload.BomCode,
-                pkg,
-                payload.PackQuantity,
-                payload.NominalGrossWeightKg,
-                payload.NominalNetWeightKg,
-                payload.IsEnabled,
-                payload.Notes,
-                null,
-                DateTimeOffset.UnixEpoch);
-
-            var existingByCode = await bomRepository.FindHeaderByCodeAsync(probe.BomCode, cancellationToken).ConfigureAwait(false);
-            if (existingByCode is not null)
-            {
-                return Deny(
-                    "BomCodeConflict",
-                    $"BOM 编码「{probe.BomCode}」已存在。",
-                    $"请为包装纸箱「{pkg.Code}」的当前装箱方案指定唯一 BOM 编码（如 {probe.BomCode}-{payload.PackQuantity}）。");
-            }
+            _ = MaterialBomHeader.Create(Guid.NewGuid(), payload.BomCode, pkg, payload.IsEnabled, payload.Notes, null, DateTimeOffset.UnixEpoch);
         }
         catch (DomainRuleException ex)
         {
@@ -144,23 +134,8 @@ internal sealed class BomUpdateHeaderGateEvidenceProvider(
         {
             var probe = MaterialBomHeader.Rehydrate(
                 current.Id, current.BomCode, current.PackagingMaterialId, current.PackagingMaterialCode,
-                current.PackQuantity, current.NominalGrossWeightKg, current.NominalNetWeightKg,
                 current.IsEnabled, current.Notes, current.CreatedBy, current.Version, current.CreatedAt, current.UpdatedAt);
-            probe.Update(
-                payload.BomCode,
-                payload.PackQuantity,
-                payload.NominalGrossWeightKg,
-                payload.NominalNetWeightKg,
-                payload.IsEnabled,
-                payload.Notes,
-                pkg.Status,
-                DateTimeOffset.UnixEpoch);
-
-            var existingByCode = await bomRepository.FindHeaderByCodeAsync(probe.BomCode, cancellationToken).ConfigureAwait(false);
-            if (existingByCode is not null && existingByCode.Id != current.Id)
-            {
-                return Deny("BomCodeConflict", $"BOM 编码「{probe.BomCode}」已被其他方案占用。", "请使用唯一的 BOM 编码。");
-            }
+            probe.Update(payload.BomCode, payload.IsEnabled, payload.Notes, pkg.Status, DateTimeOffset.UnixEpoch);
         }
         catch (DomainRuleException ex)
         {
@@ -300,11 +275,12 @@ internal sealed class BomAddItemGateEvidenceProvider(
         {
             _ = MaterialBomItem.Create(
                 Guid.NewGuid(), header.Id, fg, pkg.Status,
+                payload.PackQuantity, payload.NominalGrossWeightKg, payload.NominalNetWeightKg,
                 payload.IsEnabled, payload.Notes, DateTimeOffset.UnixEpoch);
         }
         catch (DomainRuleException ex)
         {
-            return Deny(ex.Code, ex.Message, "请按提示修正成品或启用状态。");
+            return Deny(ex.Code, ex.Message, "请按提示修正装箱数量、标称重量或启用状态。");
         }
 
         return CommandTargetGateEvidence.NotRequired;
@@ -382,13 +358,15 @@ internal sealed class BomUpdateItemGateEvidenceProvider(
         {
             var probe = MaterialBomItem.Rehydrate(
                 current.Id, current.BomId, current.FinishedMaterialId, current.FinishedMaterialCode,
+                current.PackQuantity, current.NominalGrossWeightKg, current.NominalNetWeightKg,
                 current.IsEnabled, current.Notes, current.Version, current.CreatedAt, current.UpdatedAt);
             probe.Update(
+                payload.PackQuantity, payload.NominalGrossWeightKg, payload.NominalNetWeightKg,
                 payload.IsEnabled, payload.Notes, pkg.Status, fg.Status, DateTimeOffset.UnixEpoch);
         }
         catch (DomainRuleException ex)
         {
-            return Deny(ex.Code, ex.Message, "请按提示修正启用状态或备注。");
+            return Deny(ex.Code, ex.Message, "请按提示修正装箱数量、标称重量或启用状态。");
         }
 
         return CommandTargetGateEvidence.NotRequired;

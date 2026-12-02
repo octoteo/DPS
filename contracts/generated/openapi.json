@@ -3005,13 +3005,6 @@
             "schema": {
               "type": "boolean"
             }
-          },
-          {
-            "name": "hasRecipe",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -11854,7 +11847,8 @@
       "BomAddItemPayload": {
         "required": [
           "bomId",
-          "finishedMaterialId"
+          "finishedMaterialId",
+          "packQuantity"
         ],
         "type": "object",
         "properties": {
@@ -11865,6 +11859,32 @@
           "finishedMaterialId": {
             "type": "string",
             "format": "uuid"
+          },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           },
           "isEnabled": {
             "type": "boolean",
@@ -12058,33 +12078,6 @@
               "string"
             ]
           },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32",
-            "default": 1
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
           "isEnabled": {
             "type": "boolean",
             "default": true
@@ -12194,16 +12187,10 @@
           "widthMm",
           "heightMm",
           "tareWeightKg",
-          "packQuantity",
-          "nominalGrossWeightKg",
-          "nominalNetWeightKg",
           "isEnabled",
           "notes",
           "enabledItemCount",
           "totalItemCount",
-          "publishedRecipeVersionId",
-          "publishedRecipeCode",
-          "publishedRecipeName",
           "version",
           "createdAt",
           "updatedAt"
@@ -12266,32 +12253,6 @@
             ],
             "format": "double"
           },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
           "isEnabled": {
             "type": "boolean"
           },
@@ -12316,25 +12277,6 @@
               "string"
             ],
             "format": "int32"
-          },
-          "publishedRecipeVersionId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "publishedRecipeCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "publishedRecipeName": {
-            "type": [
-              "null",
-              "string"
-            ]
           },
           "version": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -12364,6 +12306,9 @@
           "finishedMaterialSpec",
           "finishedMaterialStatus",
           "unitOfMeasure",
+          "packQuantity",
+          "nominalGrossWeightKg",
+          "nominalNetWeightKg",
           "isEnabled",
           "notes",
           "version",
@@ -12402,6 +12347,32 @@
           "unitOfMeasure": {
             "type": "string"
           },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
           "isEnabled": {
             "type": "boolean"
           },
@@ -12434,8 +12405,7 @@
           "totalHeaderCount",
           "enabledHeaderCount",
           "boundFinishedMaterialCount",
-          "unboundFinishedMaterialCount",
-          "recipeCoverageCount"
+          "unboundFinishedMaterialCount"
         ],
         "type": "object",
         "properties": {
@@ -12464,14 +12434,6 @@
             "format": "int32"
           },
           "unboundFinishedMaterialCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "recipeCoverageCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -12519,14 +12481,36 @@
               "string"
             ]
           },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomUpdateItemPayload": {
+        "required": [
+          "itemId",
+          "packQuantity"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "packQuantity": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
               "string"
             ],
-            "format": "int32",
-            "default": 1
+            "format": "int32"
           },
           "nominalGrossWeightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -12545,28 +12529,6 @@
               "string"
             ],
             "format": "double"
-          },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomUpdateItemPayload": {
-        "required": [
-          "itemId"
-        ],
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "format": "uuid"
           },
           "isEnabled": {
             "type": "boolean",
@@ -12600,10 +12562,7 @@
           "finishedMaterialName",
           "packQuantity",
           "nominalGrossWeightKg",
-          "nominalNetWeightKg",
-          "publishedRecipeVersionId",
-          "publishedRecipeCode",
-          "publishedRecipeName"
+          "nominalNetWeightKg"
         ],
         "type": "object",
         "properties": {
@@ -12695,25 +12654,6 @@
               "string"
             ],
             "format": "double"
-          },
-          "publishedRecipeVersionId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "publishedRecipeCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "publishedRecipeName": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },

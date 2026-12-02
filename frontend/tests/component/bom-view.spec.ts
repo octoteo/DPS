@@ -68,16 +68,10 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
       widthMm: 360,
       heightMm: 465,
       tareWeightKg: 1.2,
-      packQuantity: 20,
-      nominalGrossWeightKg: 12.5,
-      nominalNetWeightKg: 11.3,
       isEnabled: true,
       notes: '主力出口箱',
       enabledItemCount: 1,
       totalItemCount: 1,
-      publishedRecipeVersionId: '33333333-3333-3333-3333-333333333333',
-      publishedRecipeCode: 'RCP-PKG-540',
-      publishedRecipeName: '540标准配方',
       version: 3,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -93,7 +87,6 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
           enabledHeaderCount: 1,
           boundFinishedMaterialCount: 1,
           unboundFinishedMaterialCount: 2,
-          recipeCoverageCount: 1,
         },
       },
       detail: {
@@ -108,6 +101,9 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
             finishedMaterialSpec: 'DN25',
             finishedMaterialStatus: 'Active',
             unitOfMeasure: 'piece',
+            packQuantity: 20,
+            nominalGrossWeightKg: 12.5,
+            nominalNetWeightKg: 11.3,
             isEnabled: true,
             notes: null,
             version: 2,
@@ -174,18 +170,17 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
     return { wrapper: activeWrapper, services, unboundSpy }
   }
 
-  it('渲染纸箱 BOM 头部、关联配方、成品明细与 KPI，不向界面暴露技术版本号', async () => {
+  it('渲染纸箱 BOM 头部、成品明细与 KPI，不关联配方且不向界面暴露技术版本号', async () => {
     const { wrapper } = mountView()
     await flushPromises()
 
     const text = wrapper.text()
     expect(text).toContain('BOM-PKG-540')
     expect(text).toContain('PKG-540')
-    expect(text).toContain('RCP-PKG-540')
     expect(text).toContain('FG-101')
     expect(text).toContain('540×360×465 mm')
-    expect(text).toContain('20 个/箱')
-    expect(text).toContain('12.500 kg')
+    expect(text).toContain('20 piece')
+    expect(text).toContain('12.500')
     expect(text).not.toContain('Version:')
     expect(text).not.toContain('version:')
   })

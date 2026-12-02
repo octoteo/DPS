@@ -3579,7 +3579,6 @@ export type paths = {
           pageSize?: number | string
           keyword?: string
           isEnabled?: boolean
-          hasRecipe?: boolean
         }
         header?: never
         path?: never
@@ -5980,6 +5979,12 @@ export type components = {
       bomId: string
       /** Format: uuid */
       finishedMaterialId: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
       /** @default true */
       isEnabled: boolean
       notes?: null | string
@@ -6034,15 +6039,6 @@ export type components = {
       /** Format: uuid */
       packagingMaterialId: string
       bomCode?: null | string
-      /**
-       * Format: int32
-       * @default 1
-       */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg?: null | number | string
-      /** Format: double */
-      nominalNetWeightKg?: null | number | string
       /** @default true */
       isEnabled: boolean
       notes?: null | string
@@ -6085,22 +6081,12 @@ export type components = {
       heightMm: null | number | string
       /** Format: double */
       tareWeightKg: null | number | string
-      /** Format: int32 */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg: null | number | string
-      /** Format: double */
-      nominalNetWeightKg: null | number | string
       isEnabled: boolean
       notes: null | string
       /** Format: int32 */
       enabledItemCount: number | string
       /** Format: int32 */
       totalItemCount: number | string
-      /** Format: uuid */
-      publishedRecipeVersionId: null | string
-      publishedRecipeCode: null | string
-      publishedRecipeName: null | string
       /** Format: int64 */
       version: number | string
       /** Format: date-time */
@@ -6120,6 +6106,12 @@ export type components = {
       finishedMaterialSpec: null | string
       finishedMaterialStatus: string
       unitOfMeasure: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg: null | number | string
+      /** Format: double */
+      nominalNetWeightKg: null | number | string
       isEnabled: boolean
       notes: null | string
       /** Format: int64 */
@@ -6138,8 +6130,6 @@ export type components = {
       boundFinishedMaterialCount: number | string
       /** Format: int32 */
       unboundFinishedMaterialCount: number | string
-      /** Format: int32 */
-      recipeCoverageCount: number | string
     }
     BomRemoveItemPayload: {
       /** Format: uuid */
@@ -6152,15 +6142,6 @@ export type components = {
       /** Format: uuid */
       bomId: string
       bomCode?: null | string
-      /**
-       * Format: int32
-       * @default 1
-       */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg?: null | number | string
-      /** Format: double */
-      nominalNetWeightKg?: null | number | string
       /** @default true */
       isEnabled: boolean
       notes?: null | string
@@ -6168,6 +6149,12 @@ export type components = {
     BomUpdateItemPayload: {
       /** Format: uuid */
       itemId: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
       /** @default true */
       isEnabled: boolean
       notes?: null | string
@@ -6200,10 +6187,6 @@ export type components = {
       nominalGrossWeightKg: null | number | string
       /** Format: double */
       nominalNetWeightKg: null | number | string
-      /** Format: uuid */
-      publishedRecipeVersionId: null | string
-      publishedRecipeCode: null | string
-      publishedRecipeName: null | string
     }
     UnboundFinishedMaterialPageResponse: {
       items: components['schemas']['UnboundFinishedMaterialResponse'][]
@@ -8002,6 +7985,9 @@ export type WeightVerdict = 'Continue' | 'Ng' | null
 export type BomAddItemPayload = {
   bomId: string
   finishedMaterialId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
   isEnabled?: boolean
   notes?: string | null
   reassignFromConflict?: boolean
@@ -8042,9 +8028,6 @@ export type BomBatchRemoveItemsPayload = {
 export type BomCreateHeaderPayload = {
   packagingMaterialId: string
   bomCode?: string | null
-  packQuantity?: number | string
-  nominalGrossWeightKg?: number | string | null
-  nominalNetWeightKg?: number | string | null
   isEnabled?: boolean
   notes?: string | null
 }
@@ -8079,16 +8062,10 @@ export type BomHeaderResponse = {
   widthMm: number | string | null
   heightMm: number | string | null
   tareWeightKg: number | string | null
-  packQuantity: number | string
-  nominalGrossWeightKg: number | string | null
-  nominalNetWeightKg: number | string | null
   isEnabled: boolean
   notes: string | null
   enabledItemCount: number | string
   totalItemCount: number | string
-  publishedRecipeVersionId: string | null
-  publishedRecipeCode: string | null
-  publishedRecipeName: string | null
   version: number | string
   createdAt: string
   updatedAt: string
@@ -8103,6 +8080,9 @@ export type BomItemResponse = {
   finishedMaterialSpec: string | null
   finishedMaterialStatus: string
   unitOfMeasure: string
+  packQuantity: number | string
+  nominalGrossWeightKg: number | string | null
+  nominalNetWeightKg: number | string | null
   isEnabled: boolean
   notes: string | null
   version: number | string
@@ -8115,7 +8095,6 @@ export type BomKpiSummaryResponse = {
   enabledHeaderCount: number | string
   boundFinishedMaterialCount: number | string
   unboundFinishedMaterialCount: number | string
-  recipeCoverageCount: number | string
 }
 
 export type BomRemoveItemPayload = {
@@ -8127,15 +8106,15 @@ export type BomRemoveItemPayload = {
 export type BomUpdateHeaderPayload = {
   bomId: string
   bomCode?: string | null
-  packQuantity?: number | string
-  nominalGrossWeightKg?: number | string | null
-  nominalNetWeightKg?: number | string | null
   isEnabled?: boolean
   notes?: string | null
 }
 
 export type BomUpdateItemPayload = {
   itemId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
   isEnabled?: boolean
   notes?: string | null
   reassignFromConflict?: boolean
@@ -8157,9 +8136,6 @@ export type ResolvedMaterialBomResponse = {
   packQuantity: number | string
   nominalGrossWeightKg: number | string | null
   nominalNetWeightKg: number | string | null
-  publishedRecipeVersionId: string | null
-  publishedRecipeCode: string | null
-  publishedRecipeName: string | null
 }
 
 export type UnboundFinishedMaterialPageResponse = {

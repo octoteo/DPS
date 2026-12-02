@@ -48,13 +48,6 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             whereBuilder.Append(" AND h.is_enabled = @isEnabled");
         }
 
-        if (query.HasRecipe is bool hasRecipe)
-        {
-            whereBuilder.Append(hasRecipe
-                ? " AND EXISTS (SELECT 1 FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published')"
-                : " AND NOT EXISTS (SELECT 1 FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published')");
-        }
-
         var whereClause = whereBuilder.ToString();
         var countSql =
             $"""
@@ -83,23 +76,17 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 pkg.width_mm,
                 pkg.height_mm,
                 pkg.tare_weight_kg,
-                h.pack_quantity,
-                h.nominal_gross_weight_kg,
-                h.nominal_net_weight_kg,
                 h.is_enabled,
                 h.notes,
                 h.version,
                 h.created_at,
                 h.updated_at,
                 (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id AND i.is_enabled = 1) AS enabled_item_count,
-                (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id) AS total_item_count,
-                (SELECT r.recipe_version_id FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_version_id,
-                (SELECT r.code FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_code,
-                (SELECT r.name FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_name
+                (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id) AS total_item_count
             FROM material_bom_headers h
             INNER JOIN materials pkg ON pkg.material_id = h.packaging_material_id
             {whereClause}
-            ORDER BY h.is_enabled DESC, h.packaging_material_code ASC, h.bom_code ASC
+            ORDER BY h.is_enabled DESC, h.packaging_material_code ASC
             LIMIT @limit OFFSET @offset;
             """;
 
@@ -192,19 +179,13 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 pkg.width_mm,
                 pkg.height_mm,
                 pkg.tare_weight_kg,
-                h.pack_quantity,
-                h.nominal_gross_weight_kg,
-                h.nominal_net_weight_kg,
                 h.is_enabled,
                 h.notes,
                 h.version,
                 h.created_at,
                 h.updated_at,
                 (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id AND i.is_enabled = 1) AS enabled_item_count,
-                (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id) AS total_item_count,
-                (SELECT r.recipe_version_id FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_version_id,
-                (SELECT r.code FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_code,
-                (SELECT r.name FROM recipe_versions r WHERE r.packaging_material_id = h.packaging_material_id AND r.lifecycle = 'Published' ORDER BY r.is_default DESC, r.revision DESC, r.updated_at DESC LIMIT 1) AS published_recipe_name
+                (SELECT COUNT(*) FROM material_bom_items i WHERE i.bom_id = h.bom_id) AS total_item_count
             FROM material_bom_headers h
             INNER JOIN materials pkg ON pkg.material_id = h.packaging_material_id
             WHERE h.bom_id = @bomId
@@ -228,6 +209,9 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 fg.spec AS finished_material_spec,
                 fg.status AS finished_material_status,
                 fg.unit_of_measure,
+                i.pack_quantity,
+                i.nominal_gross_weight_kg,
+                i.nominal_net_weight_kg,
                 i.is_enabled,
                 i.notes,
                 i.version,
@@ -251,6 +235,9 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 GetNullableString(row, "finished_material_spec"),
                 Convert.ToString(row["finished_material_status"], CultureInfo.InvariantCulture)!,
                 Convert.ToString(row["unit_of_measure"], CultureInfo.InvariantCulture)!,
+                Convert.ToInt32(row["pack_quantity"], CultureInfo.InvariantCulture),
+                GetNullableDecimal(row, "nominal_gross_weight_kg"),
+                GetNullableDecimal(row, "nominal_net_weight_kg"),
                 Convert.ToInt32(row["is_enabled"], CultureInfo.InvariantCulture) != 0,
                 GetNullableString(row, "notes"),
                 Convert.ToInt64(row["version"], CultureInfo.InvariantCulture),
@@ -278,19 +265,14 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             headerEntity.ToDomain(itemEntities.Select(item => item.ToDomain())));
     }
 
-    public ValueTask<MaterialBomHeader?> FindHeaderByCodeAsync(
-        string bomCode,
+    public ValueTask<MaterialBomHeader?> FindHeaderByPackagingMaterialIdAsync(
+        Guid packagingMaterialId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(bomCode))
-        {
-            return ValueTask.FromResult<MaterialBomHeader?>(null);
-        }
-
-        var normalized = bomCode.Trim().ToUpperInvariant();
+        var pkgIdStr = packagingMaterialId.ToString("D");
         var headerEntity = database.Queryable<MaterialBomHeaderEntity>()
-            .First(header => header.BomCodeNormalized == normalized);
+            .First(header => header.PackagingMaterialId == pkgIdStr);
         if (headerEntity is null)
         {
             return ValueTask.FromResult<MaterialBomHeader?>(null);
@@ -301,35 +283,6 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             .ToList();
         return ValueTask.FromResult<MaterialBomHeader?>(
             headerEntity.ToDomain(itemEntities.Select(item => item.ToDomain())));
-    }
-
-    public ValueTask<IReadOnlyList<MaterialBomHeader>> FindHeadersByPackagingMaterialIdAsync(
-        Guid packagingMaterialId,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var pkgIdStr = packagingMaterialId.ToString("D");
-        var headerEntities = database.Queryable<MaterialBomHeaderEntity>()
-            .Where(header => header.PackagingMaterialId == pkgIdStr)
-            .OrderBy(header => header.BomCode)
-            .ToList();
-        if (headerEntities.Count == 0)
-        {
-            return ValueTask.FromResult<IReadOnlyList<MaterialBomHeader>>([]);
-        }
-
-        var bomIds = headerEntities.Select(h => h.BomId).ToList();
-        var itemEntities = database.Queryable<MaterialBomItemEntity>()
-            .Where(item => bomIds.Contains(item.BomId))
-            .ToList();
-        var itemsByBomId = itemEntities
-            .GroupBy(item => item.BomId, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(i => i.ToDomain()).ToList(), StringComparer.Ordinal);
-
-        var result = headerEntities
-            .Select(h => h.ToDomain(itemsByBomId.TryGetValue(h.BomId, out var items) ? items : null))
-            .ToList();
-        return ValueTask.FromResult<IReadOnlyList<MaterialBomHeader>>(result);
     }
 
     public ValueTask<MaterialBomItem?> FindItemAsync(Guid itemId, CancellationToken cancellationToken)
@@ -366,9 +319,9 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                 i.finished_material_id,
                 i.finished_material_code,
                 fg.name AS finished_material_name,
-                h.pack_quantity,
-                h.nominal_gross_weight_kg,
-                h.nominal_net_weight_kg
+                i.pack_quantity,
+                i.nominal_gross_weight_kg,
+                i.nominal_net_weight_kg
             FROM material_bom_items i
             INNER JOIN material_bom_headers h ON h.bom_id = i.bom_id
             INNER JOIN materials pkg ON pkg.material_id = h.packaging_material_id
@@ -879,14 +832,7 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
                        WHERE i.finished_material_id = m.material_id
                          AND i.is_enabled = 1
                          AND h.is_enabled = 1
-                   )) AS unbound_fg,
-                (SELECT COUNT(*)
-                 FROM material_bom_headers h
-                 WHERE EXISTS (
-                     SELECT 1 FROM recipe_versions r
-                     WHERE r.packaging_material_id = h.packaging_material_id
-                       AND r.lifecycle = 'Published'
-                 )) AS recipe_coverage;
+                   )) AS unbound_fg;
             """;
         var table = database.Ado.GetDataTable(sql);
         var row = table.Rows[0];
@@ -894,8 +840,7 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             Convert.ToInt32(row["total_headers"], CultureInfo.InvariantCulture),
             Convert.ToInt32(row["enabled_headers"], CultureInfo.InvariantCulture),
             Convert.ToInt32(row["bound_fg"], CultureInfo.InvariantCulture),
-            Convert.ToInt32(row["unbound_fg"], CultureInfo.InvariantCulture),
-            Convert.ToInt32(row["recipe_coverage"], CultureInfo.InvariantCulture));
+            Convert.ToInt32(row["unbound_fg"], CultureInfo.InvariantCulture));
     }
 
     private void ExecuteAtomic(
@@ -924,9 +869,13 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
         {
             throw new DomainRuleException("BomCodeConflict", $"BOM 编码「{bomCode}」已存在，请使用唯一的 BOM 编码。");
         }
+        if (detail.Contains("UNIQUE constraint failed: material_bom_headers.packaging_material_id", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainRuleException("PackagingMaterialBomAlreadyExists", $"包装纸箱「{packagingCode}」已建立物料清单头部，同一纸箱仅允许建立一套 BOM。");
+        }
         if (detail.Contains("UNIQUE constraint failed: material_bom_items.bom_id, material_bom_items.finished_material_id", StringComparison.OrdinalIgnoreCase))
         {
-            throw new DomainRuleException("DuplicateBomFinishedMaterial", $"BOM 方案「{bomCode}」的物料清单中已存在成品「{finishedCode}」。");
+            throw new DomainRuleException("DuplicateBomFinishedMaterial", $"包装纸箱「{packagingCode}」的物料清单中已存在成品「{finishedCode}」。");
         }
         if (detail.Contains("UNIQUE constraint failed: material_bom_items.finished_material_id", StringComparison.OrdinalIgnoreCase))
         {
@@ -966,7 +915,6 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
 
     private static BomHeaderSummary MapHeaderSummary(DataRow row)
     {
-        var recipeVersionRaw = GetNullableString(row, "published_recipe_version_id");
         return new BomHeaderSummary(
             Guid.Parse(Convert.ToString(row["bom_id"], CultureInfo.InvariantCulture)!),
             Convert.ToString(row["bom_code"], CultureInfo.InvariantCulture)!,
@@ -978,16 +926,10 @@ internal sealed class SqlSugarMaterialBomRepository(ISqlSugarClient database) : 
             GetNullableDecimal(row, "width_mm"),
             GetNullableDecimal(row, "height_mm"),
             GetNullableDecimal(row, "tare_weight_kg"),
-            Convert.ToInt32(row["pack_quantity"], CultureInfo.InvariantCulture),
-            GetNullableDecimal(row, "nominal_gross_weight_kg"),
-            GetNullableDecimal(row, "nominal_net_weight_kg"),
             Convert.ToInt32(row["is_enabled"], CultureInfo.InvariantCulture) != 0,
             GetNullableString(row, "notes"),
             Convert.ToInt32(row["enabled_item_count"], CultureInfo.InvariantCulture),
             Convert.ToInt32(row["total_item_count"], CultureInfo.InvariantCulture),
-            string.IsNullOrWhiteSpace(recipeVersionRaw) ? null : Guid.Parse(recipeVersionRaw),
-            GetNullableString(row, "published_recipe_code"),
-            GetNullableString(row, "published_recipe_name"),
             Convert.ToInt64(row["version"], CultureInfo.InvariantCulture),
             ParseDate(row["created_at"]),
             ParseDate(row["updated_at"]));
