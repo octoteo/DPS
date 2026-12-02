@@ -134,7 +134,10 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeCalibrationRead = false,
         bool includeCalibrationEdit = false,
         bool includeDeviceDebug = false,
-        bool includeDeviceControl = false)
+        bool includeDeviceControl = false,
+        bool includeBomRead = false,
+        bool includeBomEdit = false,
+        bool includeInspectionRead = false)
     {
         using var scope = Services.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<DpsRole>>();
@@ -151,7 +154,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
             $"{Convert.ToInt32(includeRoleManage)}{Convert.ToInt32(includeUserManage)}" +
             $"{Convert.ToInt32(includeAlarmAcknowledge)}{Convert.ToInt32(includeAlarmReset)}" +
-            $"{Convert.ToInt32(includeCalibrationRead)}{Convert.ToInt32(includeCalibrationEdit)}{Convert.ToInt32(includeDeviceDebug)}";
+            $"{Convert.ToInt32(includeCalibrationRead)}{Convert.ToInt32(includeCalibrationEdit)}{Convert.ToInt32(includeDeviceDebug)}" +
+            $"{Convert.ToInt32(includeDeviceControl)}{Convert.ToInt32(includeBomRead)}{Convert.ToInt32(includeBomEdit)}{Convert.ToInt32(includeInspectionRead)}";
         var role = await roleManager.FindByNameAsync(roleName);
         if (role is null)
         {
@@ -342,6 +346,27 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
                     new Claim(Permissions.ClaimType, Permissions.DeviceControl)));
+            }
+
+            if (includeBomRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.BomRead)));
+            }
+
+            if (includeBomEdit)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.BomEdit)));
+            }
+
+            if (includeInspectionRead)
+            {
+                AssertSucceeded(await roleManager.AddClaimAsync(
+                    role,
+                    new Claim(Permissions.ClaimType, Permissions.InspectionRead)));
             }
         }
 

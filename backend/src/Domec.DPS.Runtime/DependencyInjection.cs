@@ -183,6 +183,15 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICommandExecutor, MaterialSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, MaterialDeleteCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomCreateHeaderCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomUpdateHeaderCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomDeleteHeaderCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomBatchDeleteHeadersCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomAddItemCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomUpdateItemCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomRemoveItemCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomBatchRemoveItemsCommandExecutor>();
+        services.AddSingleton<ICommandExecutor, BomBatchImportCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletSaveCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletDeleteCommandExecutor>();
         return services;

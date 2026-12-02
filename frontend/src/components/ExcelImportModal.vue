@@ -11,7 +11,7 @@ import {
 
 export interface ImportPreviewItem<TRow> {
   row: TRow
-  action: 'insert' | 'update' | 'skip'
+  action: 'insert' | 'update' | 'skip' | 'error'
   note?: string
 }
 
@@ -23,6 +23,7 @@ const props = defineProps<{
   columns: ExcelColumnDef<T>[]
   submitting?: boolean
   errorMessage?: string | null
+  hintText?: string
   previewEvaluator?: (rows: T[]) => ImportPreviewItem<T>[]
 }>()
 
@@ -38,20 +39,26 @@ const parseErrors = ref<ExcelParseError[]>([])
 const previewItems = shallowRef<ImportPreviewItem<T>[]>([])
 
 const validRowsToSubmit = computed(() =>
-  previewItems.value.filter((item) => item.action !== 'skip').map((item) => item.row),
+  previewItems.value
+    .filter((item) => item.action === 'insert' || item.action === 'update')
+    .map((item) => item.row),
 )
 
 const summaryStats = computed(() => {
   let insert = 0
   let update = 0
   let skip = 0
+  let error = 0
   for (const item of previewItems.value) {
     if (item.action === 'insert') insert += 1
     else if (item.action === 'update') update += 1
+    else if (item.action === 'error') error += 1
     else skip += 1
   }
-  return { insert, update, skip }
+  return { insert, update, skip, error }
 })
+
+const hasBlockingErrors = computed(() => summaryStats.value.error > 0 || parseErrors.value.length > 0)
 
 function resetState() {
   selectedFileName.value = ''
@@ -129,7 +136,12 @@ function handleClose() {
       <div class="modal-body">
         <div class="import-toolbar">
           <div class="import-toolbar__left">
-            <IndustrialButton variant="primary" size="compact" :disabled="parsing || submitting" @click="triggerFilePick">
+            <IndustrialButton
+              variant="primary"
+              size="compact"
+              :disabled="parsing || submitting"
+              @click="triggerFilePick"
+            >
               选择 Excel / CSV 文件
             </IndustrialButton>
             <div v-if="selectedFileName" class="file-pill">
@@ -162,7 +174,9 @@ function handleClose() {
         </div>
 
         <p class="import-hint">
-          支持标准全字段模板导入，也兼容仅含「条码号 + 成品物料编码」两列的快捷 Excel 导入。
+          {{
+            hintText ?? '支持标准全字段模板导入，也兼容仅含「条码号 + 成品物料编码」两列的快捷 Excel 导入。'
+          }}
         </p>
 
         <div v-if="errorMessage" class="inline-alert error-alert" role="alert">
@@ -179,7 +193,16 @@ function handleClose() {
         <div v-if="previewItems.length > 0" class="preview-summary">
           <StatusTag tone="success" :label="`新增 ${summaryStats.insert} 条`" />
           <StatusTag tone="info" :label="`更新 ${summaryStats.update} 条`" />
-          <StatusTag v-if="summaryStats.skip > 0" tone="warning" :label="`冲突跳过 ${summaryStats.skip} 条`" />
+          <StatusTag
+            v-if="summaryStats.skip > 0"
+            tone="warning"
+            :label="`冲突跳过 ${summaryStats.skip} 条`"
+          />
+          <StatusTag
+            v-if="summaryStats.error > 0"
+            tone="danger"
+            :label="`冲突阻断 ${summaryStats.error} 条`"
+          />
         </div>
 
         <div v-if="previewItems.length > 0" class="preview-table-wrap">
@@ -197,8 +220,24 @@ function handleClose() {
                 <td class="font-mono col-idx">{{ idx + 1 }}</td>
                 <td class="col-action">
                   <StatusTag
-                    :tone="item.action === 'insert' ? 'success' : item.action === 'update' ? 'info' : 'warning'"
-                    :label="item.action === 'insert' ? '新增' : item.action === 'update' ? '覆盖' : '跳过'"
+                    :tone="
+                      item.action === 'insert'
+                        ? 'success'
+                        : item.action === 'update'
+                          ? 'info'
+                          : item.action === 'error'
+                            ? 'danger'
+                            : 'warning'
+                    "
+                    :label="
+                      item.action === 'insert'
+                        ? '新增'
+                        : item.action === 'update'
+                          ? '覆盖'
+                          : item.action === 'error'
+                            ? '阻断'
+                            : '跳过'
+                    "
                   />
                 </td>
                 <td
@@ -230,10 +269,10 @@ function handleClose() {
             variant="primary"
             size="compact"
             :loading="submitting"
-            :disabled="validRowsToSubmit.length === 0 || submitting"
+            :disabled="validRowsToSubmit.length === 0 || hasBlockingErrors || submitting"
             @click="handleConfirm"
           >
-            确认导入 ({{ validRowsToSubmit.length }})
+            {{ hasBlockingErrors ? '存在冲突阻断行，请修正' : `确认导入 (${validRowsToSubmit.length})` }}
           </IndustrialButton>
         </div>
       </footer>

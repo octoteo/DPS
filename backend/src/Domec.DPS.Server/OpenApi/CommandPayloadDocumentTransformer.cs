@@ -123,8 +123,35 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(LabelBatchImportPayload), null, cancellationToken).ConfigureAwait(false);
         var labelSyncFromMesPayload = await context.GetOrCreateSchemaAsync(
             typeof(LabelSyncFromMesPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomCreateHeaderPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomCreateHeaderPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomUpdateHeaderPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomUpdateHeaderPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomDeleteHeaderPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomDeleteHeaderPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomBatchDeleteHeadersPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomBatchDeleteHeadersPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomAddItemPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomAddItemPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomUpdateItemPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomUpdateItemPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomRemoveItemPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomRemoveItemPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomBatchRemoveItemsPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomBatchRemoveItemsPayload), null, cancellationToken).ConfigureAwait(false);
+        var bomBatchImportPayload = await context.GetOrCreateSchemaAsync(
+            typeof(BomBatchImportPayload), null, cancellationToken).ConfigureAwait(false);
         document.Components ??= new OpenApiComponents();
         document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
+        document.Components.Schemas["BomCreateHeaderPayload"] = bomCreateHeaderPayload;
+        document.Components.Schemas["BomUpdateHeaderPayload"] = bomUpdateHeaderPayload;
+        document.Components.Schemas["BomDeleteHeaderPayload"] = bomDeleteHeaderPayload;
+        document.Components.Schemas["BomBatchDeleteHeadersPayload"] = bomBatchDeleteHeadersPayload;
+        document.Components.Schemas["BomAddItemPayload"] = bomAddItemPayload;
+        document.Components.Schemas["BomUpdateItemPayload"] = bomUpdateItemPayload;
+        document.Components.Schemas["BomRemoveItemPayload"] = bomRemoveItemPayload;
+        document.Components.Schemas["BomBatchRemoveItemsPayload"] = bomBatchRemoveItemsPayload;
+        document.Components.Schemas["BomBatchImportPayload"] = bomBatchImportPayload;
         document.Components.Schemas["LabelBindMaterialPayload"] = labelBindMaterialPayload;
         document.Components.Schemas["LabelCreatePayload"] = labelCreatePayload;
         document.Components.Schemas["LabelRemovePayload"] = labelRemovePayload;
@@ -222,6 +249,15 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.LabelUpdate] = "#/components/schemas/LabelUpdatePayload",
             [CommandTypes.LabelBatchImport] = "#/components/schemas/LabelBatchImportPayload",
             [CommandTypes.LabelSyncFromMes] = "#/components/schemas/LabelSyncFromMesPayload",
+            [CommandTypes.BomCreateHeader] = "#/components/schemas/BomCreateHeaderPayload",
+            [CommandTypes.BomUpdateHeader] = "#/components/schemas/BomUpdateHeaderPayload",
+            [CommandTypes.BomDeleteHeader] = "#/components/schemas/BomDeleteHeaderPayload",
+            [CommandTypes.BomBatchDeleteHeaders] = "#/components/schemas/BomBatchDeleteHeadersPayload",
+            [CommandTypes.BomAddItem] = "#/components/schemas/BomAddItemPayload",
+            [CommandTypes.BomUpdateItem] = "#/components/schemas/BomUpdateItemPayload",
+            [CommandTypes.BomRemoveItem] = "#/components/schemas/BomRemoveItemPayload",
+            [CommandTypes.BomBatchRemoveItems] = "#/components/schemas/BomBatchRemoveItemsPayload",
+            [CommandTypes.BomBatchImport] = "#/components/schemas/BomBatchImportPayload",
         });
     }
 }

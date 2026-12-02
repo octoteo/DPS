@@ -8,6 +8,7 @@ internal static class DpsPolicies
     public const string WorkstationUnlocked = "DPS.WorkstationUnlocked";
     public const string RecentReauthentication = "DPS.RecentReauthentication";
     public const string RealtimeDeliveryReady = "DPS.RealtimeDeliveryReady";
+    public const string BomReadOrInspectionRead = "DPS.BomReadOrInspectionRead";
     public const string WorkstationLockedClaim = Identity.Sessions.DpsSessionClaims.WorkstationLocked;
     public const string ReauthenticatedUntilClaim = Identity.Sessions.DpsSessionClaims.ReauthenticatedUntil;
     public const string SessionIdClaim = Identity.Sessions.DpsSessionClaims.SessionId;

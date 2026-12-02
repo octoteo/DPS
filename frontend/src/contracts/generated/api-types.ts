@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 206
+// Schemas: 223
 
 export type paths = {
   '/api/v1/materials': {
@@ -3565,6 +3565,257 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/boms': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          keyword?: string
+          isEnabled?: boolean
+          hasRecipe?: boolean
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BomHeaderPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/unbound-finished-materials': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          keyword?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['UnboundFinishedMaterialPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/{bomId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          bomId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BomDetailResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/resolve/{finishedMaterialCode}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          finishedMaterialCode: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ResolvedMaterialBomResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -5724,6 +5975,248 @@ export type components = {
     }
     /** @enum {unknown} */
     WeightVerdict: 'Continue' | 'Ng' | null
+    BomAddItemPayload: {
+      /** Format: uuid */
+      bomId: string
+      /** Format: uuid */
+      finishedMaterialId: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+      /** @default false */
+      reassignFromConflict: boolean
+    }
+    BomBatchDeleteHeadersPayload: {
+      headers: {
+        /** Format: uuid */
+        bomId: string
+        /** Format: int64 */
+        expectedVersion: number | string
+      }[]
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomBatchImportPayload: {
+      items: {
+        packagingMaterialCode: string
+        finishedMaterialCode: string
+        /** Format: int32 */
+        packQuantity: number | string
+        /** Format: double */
+        nominalGrossWeightKg?: null | number | string
+        /** Format: double */
+        nominalNetWeightKg?: null | number | string
+        /** @default true */
+        isEnabled: boolean
+        notes?: null | string
+      }[]
+      /**
+       * @default Fail
+       * @enum {unknown}
+       */
+      conflictStrategy: 'Fail' | 'SkipConflict' | 'Reassign'
+    }
+    BomBatchRemoveItemsPayload: {
+      /** Format: uuid */
+      bomId: string
+      items: {
+        /** Format: uuid */
+        itemId: string
+        /** Format: int64 */
+        expectedVersion: number | string
+      }[]
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomCreateHeaderPayload: {
+      /** Format: uuid */
+      packagingMaterialId: string
+      bomCode?: null | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+    }
+    BomDeleteHeaderPayload: {
+      /** Format: uuid */
+      bomId: string
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomDetailResponse: {
+      header: components['schemas']['BomHeaderResponse']
+      items: components['schemas']['BomItemResponse'][]
+    }
+    BomHeaderPageResponse: {
+      items: components['schemas']['BomHeaderResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+      kpi: components['schemas']['BomKpiSummaryResponse']
+    }
+    BomHeaderResponse: {
+      /** Format: uuid */
+      bomId: string
+      bomCode: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      packagingMaterialCode: string
+      packagingMaterialName: string
+      packagingMaterialStatus: string
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      /** Format: double */
+      tareWeightKg: null | number | string
+      isEnabled: boolean
+      notes: null | string
+      /** Format: int32 */
+      enabledItemCount: number | string
+      /** Format: int32 */
+      totalItemCount: number | string
+      /** Format: uuid */
+      publishedRecipeVersionId: null | string
+      publishedRecipeCode: null | string
+      publishedRecipeName: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    BomItemResponse: {
+      /** Format: uuid */
+      itemId: string
+      /** Format: uuid */
+      bomId: string
+      /** Format: uuid */
+      finishedMaterialId: string
+      finishedMaterialCode: string
+      finishedMaterialName: string
+      finishedMaterialSpec: null | string
+      finishedMaterialStatus: string
+      unitOfMeasure: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg: null | number | string
+      /** Format: double */
+      nominalNetWeightKg: null | number | string
+      isEnabled: boolean
+      notes: null | string
+      /** Format: int64 */
+      version: number | string
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    BomKpiSummaryResponse: {
+      /** Format: int32 */
+      totalHeaderCount: number | string
+      /** Format: int32 */
+      enabledHeaderCount: number | string
+      /** Format: int32 */
+      boundFinishedMaterialCount: number | string
+      /** Format: int32 */
+      unboundFinishedMaterialCount: number | string
+      /** Format: int32 */
+      recipeCoverageCount: number | string
+    }
+    BomRemoveItemPayload: {
+      /** Format: uuid */
+      itemId: string
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomUpdateHeaderPayload: {
+      /** Format: uuid */
+      bomId: string
+      bomCode?: null | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+    }
+    BomUpdateItemPayload: {
+      /** Format: uuid */
+      itemId: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+      /** @default false */
+      reassignFromConflict: boolean
+    }
+    ResolvedMaterialBomResponse: {
+      /** Format: uuid */
+      bomId: string
+      bomCode: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      packagingMaterialCode: string
+      packagingMaterialName: string
+      /** Format: double */
+      packagingLengthMm: null | number | string
+      /** Format: double */
+      packagingWidthMm: null | number | string
+      /** Format: double */
+      packagingHeightMm: null | number | string
+      /** Format: double */
+      packagingTareWeightKg: null | number | string
+      /** Format: uuid */
+      finishedMaterialId: string
+      finishedMaterialCode: string
+      finishedMaterialName: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg: null | number | string
+      /** Format: double */
+      nominalNetWeightKg: null | number | string
+      /** Format: uuid */
+      publishedRecipeVersionId: null | string
+      publishedRecipeCode: null | string
+      publishedRecipeName: null | string
+    }
+    UnboundFinishedMaterialPageResponse: {
+      items: components['schemas']['UnboundFinishedMaterialResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    UnboundFinishedMaterialResponse: {
+      /** Format: uuid */
+      materialId: string
+      code: string
+      name: string
+      spec: null | string
+      status: string
+      unitOfMeasure: string
+    }
   }
   responses: never
   parameters: never
@@ -7499,3 +7992,182 @@ export type UserResetPasswordPayload = {
 }
 
 export type WeightVerdict = 'Continue' | 'Ng' | null
+
+export type BomAddItemPayload = {
+  bomId: string
+  finishedMaterialId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
+  isEnabled?: boolean
+  notes?: string | null
+  reassignFromConflict?: boolean
+}
+
+export type BomBatchDeleteHeadersPayload = {
+  headers: {
+    bomId: string
+    expectedVersion: number | string
+  }[]
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomBatchImportPayload = {
+  items: {
+    packagingMaterialCode: string
+    finishedMaterialCode: string
+    packQuantity: number | string
+    nominalGrossWeightKg?: number | string | null
+    nominalNetWeightKg?: number | string | null
+    isEnabled?: boolean
+    notes?: string | null
+  }[]
+  conflictStrategy?: 'Fail' | 'SkipConflict' | 'Reassign'
+}
+
+export type BomBatchRemoveItemsPayload = {
+  bomId: string
+  items: {
+    itemId: string
+    expectedVersion: number | string
+  }[]
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomCreateHeaderPayload = {
+  packagingMaterialId: string
+  bomCode?: string | null
+  isEnabled?: boolean
+  notes?: string | null
+}
+
+export type BomDeleteHeaderPayload = {
+  bomId: string
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomDetailResponse = {
+  header: BomHeaderResponse
+  items: BomItemResponse[]
+}
+
+export type BomHeaderPageResponse = {
+  items: BomHeaderResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+  kpi: BomKpiSummaryResponse
+}
+
+export type BomHeaderResponse = {
+  bomId: string
+  bomCode: string
+  packagingMaterialId: string
+  packagingMaterialCode: string
+  packagingMaterialName: string
+  packagingMaterialStatus: string
+  lengthMm: number | string | null
+  widthMm: number | string | null
+  heightMm: number | string | null
+  tareWeightKg: number | string | null
+  isEnabled: boolean
+  notes: string | null
+  enabledItemCount: number | string
+  totalItemCount: number | string
+  publishedRecipeVersionId: string | null
+  publishedRecipeCode: string | null
+  publishedRecipeName: string | null
+  version: number | string
+  createdAt: string
+  updatedAt: string
+}
+
+export type BomItemResponse = {
+  itemId: string
+  bomId: string
+  finishedMaterialId: string
+  finishedMaterialCode: string
+  finishedMaterialName: string
+  finishedMaterialSpec: string | null
+  finishedMaterialStatus: string
+  unitOfMeasure: string
+  packQuantity: number | string
+  nominalGrossWeightKg: number | string | null
+  nominalNetWeightKg: number | string | null
+  isEnabled: boolean
+  notes: string | null
+  version: number | string
+  createdAt: string
+  updatedAt: string
+}
+
+export type BomKpiSummaryResponse = {
+  totalHeaderCount: number | string
+  enabledHeaderCount: number | string
+  boundFinishedMaterialCount: number | string
+  unboundFinishedMaterialCount: number | string
+  recipeCoverageCount: number | string
+}
+
+export type BomRemoveItemPayload = {
+  itemId: string
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomUpdateHeaderPayload = {
+  bomId: string
+  bomCode?: string | null
+  isEnabled?: boolean
+  notes?: string | null
+}
+
+export type BomUpdateItemPayload = {
+  itemId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
+  isEnabled?: boolean
+  notes?: string | null
+  reassignFromConflict?: boolean
+}
+
+export type ResolvedMaterialBomResponse = {
+  bomId: string
+  bomCode: string
+  packagingMaterialId: string
+  packagingMaterialCode: string
+  packagingMaterialName: string
+  packagingLengthMm: number | string | null
+  packagingWidthMm: number | string | null
+  packagingHeightMm: number | string | null
+  packagingTareWeightKg: number | string | null
+  finishedMaterialId: string
+  finishedMaterialCode: string
+  finishedMaterialName: string
+  packQuantity: number | string
+  nominalGrossWeightKg: number | string | null
+  nominalNetWeightKg: number | string | null
+  publishedRecipeVersionId: string | null
+  publishedRecipeCode: string | null
+  publishedRecipeName: string | null
+}
+
+export type UnboundFinishedMaterialPageResponse = {
+  items: UnboundFinishedMaterialResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type UnboundFinishedMaterialResponse = {
+  materialId: string
+  code: string
+  name: string
+  spec: string | null
+  status: string
+  unitOfMeasure: string
+}

@@ -22,7 +22,8 @@ internal sealed partial class MesEnrichmentWorker(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IProductionCoordinator coordinator,
-    ILogger<MesEnrichmentWorker> logger) : BackgroundService
+    ILogger<MesEnrichmentWorker> logger,
+    IMaterialBomRepository? bomRepository = null) : BackgroundService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -62,17 +63,39 @@ internal sealed partial class MesEnrichmentWorker(
             }
 
             Guid? matchedRecipeId = null;
+            decimal? bomGrossWeightKg = null;
+            decimal? bomNetWeightKg = null;
             if (!string.IsNullOrWhiteSpace(resolution.MaterialCode))
             {
                 var material = await materialRepository.FindByCodeAsync(resolution.MaterialCode, cancellationToken).ConfigureAwait(false);
                 if (material is not null)
                 {
-                    var publishedRecipes = await recipeRepository.ReadPublishedByDependencyAsync(material.Id, cancellationToken).ConfigureAwait(false);
+                    IReadOnlyList<RecipeVersion> publishedRecipes = [];
+                    var targetL = resolution.LengthMm is > 0 ? resolution.LengthMm : material.LengthMm;
+                    var targetW = resolution.WidthMm is > 0 ? resolution.WidthMm : material.WidthMm;
+                    var targetH = resolution.HeightMm is > 0 ? resolution.HeightMm : material.HeightMm;
+
+                    if (bomRepository is not null)
+                    {
+                        var bom = await bomRepository.FindActiveByFinishedMaterialCodeAsync(resolution.MaterialCode, cancellationToken).ConfigureAwait(false);
+                        if (bom is not null)
+                        {
+                            bomGrossWeightKg = bom.NominalGrossWeightKg;
+                            bomNetWeightKg = bom.NominalNetWeightKg;
+                            publishedRecipes = await recipeRepository.ReadPublishedByPackagingMaterialAsync(bom.PackagingMaterialId, cancellationToken).ConfigureAwait(false);
+                            targetL = resolution.LengthMm is > 0 ? resolution.LengthMm : bom.PackagingLengthMm;
+                            targetW = resolution.WidthMm is > 0 ? resolution.WidthMm : bom.PackagingWidthMm;
+                            targetH = resolution.HeightMm is > 0 ? resolution.HeightMm : bom.PackagingHeightMm;
+                        }
+                    }
+
+                    if (publishedRecipes.Count == 0)
+                    {
+                        publishedRecipes = await recipeRepository.ReadPublishedByDependencyAsync(material.Id, cancellationToken).ConfigureAwait(false);
+                    }
+
                     if (publishedRecipes.Count > 0)
                     {
-                        var targetL = resolution.LengthMm is > 0 ? resolution.LengthMm : material.LengthMm;
-                        var targetW = resolution.WidthMm is > 0 ? resolution.WidthMm : material.WidthMm;
-                        var targetH = resolution.HeightMm is > 0 ? resolution.HeightMm : material.HeightMm;
                         var selected = AdaptiveRecipeResolver.SelectBestRecipe(publishedRecipes, targetL, targetW, targetH);
                         matchedRecipeId = selected?.Id;
                     }
@@ -84,8 +107,8 @@ internal sealed partial class MesEnrichmentWorker(
                 Seq: item.QrReqSeq,
                 Barcode: item.Barcode,
                 RecipeVersionId: matchedRecipeId,
-                GrossWeightKg: resolution.GrossWeightKg,
-                NetWeightKg: resolution.NetWeightKg,
+                GrossWeightKg: resolution.GrossWeightKg ?? bomGrossWeightKg,
+                NetWeightKg: resolution.NetWeightKg ?? bomNetWeightKg,
                 MaterialCode: resolution.MaterialCode);
 
             var command = new CommandSubmission(

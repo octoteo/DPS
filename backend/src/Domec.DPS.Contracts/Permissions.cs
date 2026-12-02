@@ -8,6 +8,8 @@ public static class Permissions
     public const string ProductionControl = "Production.Control";
     public const string MaterialRead = "Material.Read";
     public const string MaterialEdit = "Material.Edit";
+    public const string BomRead = "Bom.Read";
+    public const string BomEdit = "Bom.Edit";
     public const string RecipeRead = "Recipe.Read";
     public const string RecipeEdit = "Recipe.Edit";
     public const string RecipePublish = "Recipe.Publish";
@@ -45,6 +47,7 @@ public static class Permissions
     [
         ProductionRead, ProductionControl,
         MaterialRead, MaterialEdit,
+        BomRead, BomEdit,
         RecipeRead, RecipeEdit, RecipePublish,
         PalletRead, PalletChange,
         DeviceRead, DeviceDebug, DeviceControl, DeviceConfigure,

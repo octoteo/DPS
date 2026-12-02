@@ -57,25 +57,51 @@ internal static class LabelMaterialResolver
         Guid? explicitRecipeVersionId,
         IMaterialRepository materialRepository,
         IRecipeRepository recipeRepository,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IMaterialBomRepository? bomRepository = null)
     {
         RecipeProductionSnapshot? snapshot = null;
         string? materialName = null;
 
         if (!string.IsNullOrWhiteSpace(finishedMaterialCode))
         {
-            var material = await materialRepository.FindByCodeAsync(finishedMaterialCode.Trim(), cancellationToken).ConfigureAwait(false);
+            var normalizedCode = finishedMaterialCode.Trim();
+            var material = await materialRepository.FindByCodeAsync(normalizedCode, cancellationToken).ConfigureAwait(false);
             if (material is not null)
             {
                 materialName = material.Name;
-                var publishedRecipes = await recipeRepository.ReadPublishedByDependencyAsync(material.Id, cancellationToken).ConfigureAwait(false);
+
+                IReadOnlyList<RecipeVersion> publishedRecipes = [];
+                decimal? targetL = material.LengthMm;
+                decimal? targetW = material.WidthMm;
+                decimal? targetH = material.HeightMm;
+
+                // 优先通过“成品 -> 有效 BOM -> 包装纸箱 -> 纸箱单配方”确定性匹配
+                if (bomRepository is not null)
+                {
+                    var bom = await bomRepository.FindActiveByFinishedMaterialCodeAsync(normalizedCode, cancellationToken).ConfigureAwait(false);
+                    if (bom is not null)
+                    {
+                        publishedRecipes = await recipeRepository.ReadPublishedByPackagingMaterialAsync(bom.PackagingMaterialId, cancellationToken).ConfigureAwait(false);
+                        targetL = bom.PackagingLengthMm;
+                        targetW = bom.PackagingWidthMm;
+                        targetH = bom.PackagingHeightMm;
+                    }
+                }
+
+                // 未配置 BOM 时兼容回退历史直绑配方（无配方则返回 null，不阻断建档，S2 安全导向 Manual 旁路）
+                if (publishedRecipes.Count == 0)
+                {
+                    publishedRecipes = await recipeRepository.ReadPublishedByDependencyAsync(material.Id, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (publishedRecipes.Count > 0)
                 {
                     var selected = AdaptiveRecipeResolver.SelectBestRecipe(
                         publishedRecipes,
-                        material.LengthMm,
-                        material.WidthMm,
-                        material.HeightMm);
+                        targetL,
+                        targetW,
+                        targetH);
                     if (selected is not null)
                     {
                         try
@@ -84,7 +110,7 @@ internal static class LabelMaterialResolver
                         }
                         catch (DomainRuleException)
                         {
-                            // 预解析配方时，若已发布配方尚未完成现场物理设备评估(NotEvaluated)或物理约束未通过，
+                            // 预解析配方时，若已发布配方尚未完成现场物理设备评估或物理约束未通过，
                             // 安全降级为 null，保证条码标签主数据建档与批量导入正常落库。
                             snapshot = null;
                         }
@@ -123,7 +149,8 @@ internal sealed class LabelCreateCommandExecutor(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -155,7 +182,8 @@ internal sealed class LabelCreateCommandExecutor(
                 intent.RecipeVersionId,
                 materialRepository,
                 recipeRepository,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bomRepository).ConfigureAwait(false);
 
             var now = timeProvider.GetUtcNow();
             var (snapshotVersion, streamSequence) = versionClock.Advance();
@@ -348,7 +376,8 @@ internal sealed class LabelUpdateCommandExecutor(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -380,7 +409,8 @@ internal sealed class LabelUpdateCommandExecutor(
                 intent.RecipeVersionId,
                 materialRepository,
                 recipeRepository,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bomRepository).ConfigureAwait(false);
 
             label.UpdateDetails(
                 intent.WorkOrderCode,
@@ -417,7 +447,8 @@ internal sealed class LabelBatchImportCommandExecutor(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -451,7 +482,8 @@ internal sealed class LabelBatchImportCommandExecutor(
                 recipeRepository,
                 versionClock,
                 timeProvider,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bomRepository).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or DomainRuleException)
         {
@@ -470,7 +502,8 @@ internal sealed class LabelSyncFromMesCommandExecutor(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -510,7 +543,8 @@ internal sealed class LabelSyncFromMesCommandExecutor(
                 recipeRepository,
                 versionClock,
                 timeProvider,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bomRepository).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or DomainRuleException)
         {
@@ -533,7 +567,8 @@ internal static class LabelBulkUpsertHelper
         IRecipeRepository recipeRepository,
         IRuntimeVersionClock versionClock,
         TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IMaterialBomRepository? bomRepository = null)
     {
         var now = timeProvider.GetUtcNow();
         var toInsert = new List<BarcodeLabel>();
@@ -553,7 +588,8 @@ internal static class LabelBulkUpsertHelper
                 null,
                 materialRepository,
                 recipeRepository,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bomRepository).ConfigureAwait(false);
 
             var matName = resolvedName ?? entry.FinishedMaterialName;
             var existing = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);

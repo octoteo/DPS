@@ -49,6 +49,13 @@ internal sealed class MaterialDeleteCommandExecutor(
                     $"Material is referenced by {recipeCount} recipe version(s).");
             }
 
+            var bomCount = await repository.CountBomReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
+            if (bomCount > 0)
+            {
+                throw new DomainRuleException("MaterialReferencedByBom",
+                    $"物料「{material.Code}」已被 {bomCount} 条物料清单（BOM）引用，请先从物料清单中移除或删除相关记录后再试。");
+            }
+
             var batchCount = await repository.CountBatchReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
             var palletCycleCount = await repository.CountPalletCycleReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
             if (batchCount > 0 || palletCycleCount > 0)

@@ -520,6 +520,37 @@
       ],
       "tbcIds": [],
       "status": "Implemented"
+    },
+    {
+      "id": "TRACE-MATERIAL-BOM",
+      "requirementIds": [
+        "BOM-001..005"
+      ],
+      "canonicalSources": [
+        "docs/work-items/material-bom-management/spec.md"
+      ],
+      "implementationEvidence": [
+        "backend/src/Domec.DPS.Domain/Materials/MaterialBom.cs",
+        "backend/src/Domec.DPS.Application/Materials/IMaterialBomRepository.cs",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Migrations/0044_add_material_bom_header_and_items.sql",
+        "backend/src/Domec.DPS.Persistence.SqlSugar/Materials/SqlSugarMaterialBomRepository.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/BomCommandExecutors.cs",
+        "backend/src/Domec.DPS.Server/Endpoints/BomEndpoints.cs",
+        "backend/src/Domec.DPS.Server/Security/BomGateEvidenceProviders.cs",
+        "backend/src/Domec.DPS.Contracts/Materials/BomContracts.cs",
+        "contracts/generated/realtime/bom-changed.schema.json",
+        "frontend/src/modules/boms"
+      ],
+      "verificationEvidence": [
+        "backend/tests/Domec.DPS.Domain.Tests/MaterialBomDomainTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarMaterialBomRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Runtime.Tests/BomCommandExecutorAndResolutionTests.cs",
+        "backend/tests/Domec.DPS.Contract.Tests/BomContractTests.cs",
+        "backend/tests/Domec.DPS.Server.IntegrationTests/BomApiTests.cs",
+        "frontend/tests/component/bom-view.spec.ts"
+      ],
+      "tbcIds": [],
+      "status": "Implemented"
     }
   ]
 }

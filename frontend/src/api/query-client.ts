@@ -1,4 +1,10 @@
 import type { PagedResult } from '@/contracts/common'
+import type {
+  BomDetailResponse,
+  BomHeaderPageResponse,
+  ResolvedMaterialBomResponse,
+  UnboundFinishedMaterialPageResponse,
+} from '@/contracts/bom'
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { RuntimeObservability } from '@/contracts/observability'
 import type {
@@ -101,6 +107,10 @@ import {
   MaterialSchema,
   MaterialDetailSchema,
   MaterialRecipeUsagePageSchema,
+  BomHeaderPageResponseSchema,
+  BomDetailResponseSchema,
+  UnboundFinishedMaterialPageResponseSchema,
+  ResolvedMaterialBomResponseSchema,
   PagedResultSchema,
   PalletSchema,
   RecipeSummarySchema,
@@ -144,6 +154,12 @@ export interface MaterialPageRequest extends PageRequest {
   kind?: Material['kind']
   status?: Material['status']
   search?: string
+}
+
+export interface BomHeaderPageRequest extends PageRequest {
+  keyword?: string | undefined
+  isEnabled?: boolean | undefined
+  hasRecipe?: boolean | undefined
 }
 
 export interface PalletPageRequest extends PageRequest {
@@ -193,6 +209,12 @@ export interface QueryPort {
   materials(request?: MaterialPageRequest): Promise<PagedResult<Material>>
   materialDetail(id: string): Promise<MaterialDetail>
   materialRecipeUsages(id: string, request?: PageRequest): Promise<MaterialRecipeUsagePage>
+  boms(request?: BomHeaderPageRequest): Promise<BomHeaderPageResponse>
+  bomDetail(bomId: string): Promise<BomDetailResponse>
+  bomUnboundFinishedMaterials(
+    request?: PageRequest & { keyword?: string | undefined },
+  ): Promise<UnboundFinishedMaterialPageResponse>
+  resolveBom(finishedMaterialCode: string): Promise<ResolvedMaterialBomResponse>
   pallets(request?: PalletPageRequest): Promise<PagedResult<Pallet>>
   pallet(id: string): Promise<Pallet>
   recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
@@ -326,6 +348,40 @@ export class QueryClient implements QueryPort {
     return await this.http.request(
       `/api/v1/materials/${encodeURIComponent(id)}/recipe-usages?${params.toString()}`,
       MaterialRecipeUsagePageSchema,
+    )
+  }
+
+  async boms(request: BomHeaderPageRequest = {}): Promise<BomHeaderPageResponse> {
+    assertQueryActive('BomList')
+    const params = pageParams(request)
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    if (request.isEnabled !== undefined) params.set('isEnabled', String(request.isEnabled))
+    if (request.hasRecipe !== undefined) params.set('hasRecipe', String(request.hasRecipe))
+    return await this.http.request(`/api/v1/boms?${params.toString()}`, BomHeaderPageResponseSchema)
+  }
+
+  async bomDetail(bomId: string): Promise<BomDetailResponse> {
+    assertQueryActive('BomDetail')
+    return await this.http.request(`/api/v1/boms/${encodeURIComponent(bomId)}`, BomDetailResponseSchema)
+  }
+
+  async bomUnboundFinishedMaterials(
+    request: PageRequest & { keyword?: string | undefined } = {},
+  ): Promise<UnboundFinishedMaterialPageResponse> {
+    assertQueryActive('BomUnboundFinishedMaterials')
+    const params = pageParams(request)
+    if (request.keyword?.trim()) params.set('keyword', request.keyword.trim())
+    return await this.http.request(
+      `/api/v1/boms/unbound-finished-materials?${params.toString()}`,
+      UnboundFinishedMaterialPageResponseSchema,
+    )
+  }
+
+  async resolveBom(finishedMaterialCode: string): Promise<ResolvedMaterialBomResponse> {
+    assertQueryActive('BomResolve')
+    return await this.http.request(
+      `/api/v1/boms/resolve/${encodeURIComponent(finishedMaterialCode)}`,
+      ResolvedMaterialBomResponseSchema,
     )
   }
 

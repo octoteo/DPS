@@ -75,6 +75,7 @@ public static class DependencyInjection
         services.AddSingleton<IDictStore, SqlSugarDictStore>();
         services.AddSingleton<ICommandAuditReader, SqlSugarCommandAuditReader>();
         services.AddSingleton<IMaterialRepository, SqlSugarMaterialRepository>();
+        services.AddSingleton<IMaterialBomRepository, SqlSugarMaterialBomRepository>();
         services.AddSingleton<IPalletRepository, SqlSugarPalletRepository>();
         services.AddSingleton<ICapabilityRepository, SqlSugarCapabilityRepository>();
         services.AddSingleton<ICapabilityImpactReader, SqlSugarCapabilityImpactReader>();

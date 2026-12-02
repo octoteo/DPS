@@ -1,0 +1,487 @@
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Materials;
+using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Recipes;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Domain.Capabilities;
+using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Common;
+using Domec.DPS.Domain.Materials;
+using Domec.DPS.Domain.Production;
+using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Runtime.Commands;
+using Microsoft.Extensions.Options;
+
+namespace Domec.DPS.Runtime.Tests;
+
+public sealed class BomCommandExecutorAndResolutionTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task BomCrud_BatchImport_And_BatchRemove_EnforceInvariants()
+    {
+        var matRepo = new MemoryMaterialRepo();
+        var bomRepo = new MemoryBomRepo(matRepo);
+        var clock = new FixedRuntimeClock();
+
+        var pkg1 = CreatePkg("5100000545", MaterialStatus.Active);
+        var pkg2 = CreatePkg("5100000546", MaterialStatus.Active);
+        var fg1 = CreateFg("1100010985", MaterialStatus.Active);
+        var fg2 = CreateFg("1100010986", MaterialStatus.Active);
+        var fgInactive = CreateFg("1100010999", MaterialStatus.Inactive);
+        var fgDel = CreateFg("FG-DEL-TEST", MaterialStatus.NeedsMapping);
+        matRepo.Seed(pkg1, pkg2, fg1, fg2, fgInactive, fgDel);
+
+        // 1. 批量导入：自动建头、停用物料自动置停用
+        var importExecutor = new BomBatchImportCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
+        var importResult = await importExecutor.ExecuteAsync(Cmd(CommandTypes.BomBatchImport, new
+        {
+            items = new object[]
+            {
+                new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010985", packQuantity = 600, nominalGrossWeightKg = 18.5m, nominalNetWeightKg = 17.3m, isEnabled = true },
+                new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010986", packQuantity = 500, nominalGrossWeightKg = 16.2m, nominalNetWeightKg = 15.0m, isEnabled = true },
+                new { packagingMaterialCode = "5100000545", finishedMaterialCode = "1100010999", packQuantity = 100, nominalGrossWeightKg = 5.0m, nominalNetWeightKg = 4.0m, isEnabled = true },
+            },
+            conflictStrategy = BomImportConflictStrategy.Fail,
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, importResult.FinalState);
+
+        var header1 = bomRepo.Headers.Values.Single();
+        Assert.Equal(3, header1.Items.Count);
+        Assert.False(header1.Items.Single(i => i.FinishedMaterialCode == "1100010999").IsEnabled);
+
+        // 2. 删除被 BOM 引用的物料必须拦截
+        var addItemExecutor = new BomAddItemCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
+        var addRes = await addItemExecutor.ExecuteAsync(Cmd(CommandTypes.BomAddItem, new
+        {
+            bomId = header1.Id,
+            finishedMaterialId = fgDel.Id,
+            packQuantity = 50,
+            isEnabled = true,
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, addRes.FinalState);
+
+        var delMatExecutor = new MaterialDeleteCommandExecutor(matRepo);
+        var delMatRes = await delMatExecutor.ExecuteAsync(Cmd(CommandTypes.MaterialDelete, new { materialId = fgDel.Id }, expectedVersion: 1), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Failed, delMatRes.FinalState);
+        Assert.Equal("MaterialReferencedByBom", delMatRes.FailureCode);
+
+        // 3. 启用状态下禁止物理删除 BOM 头部
+        var delHeaderExecutor = new BomDeleteHeaderCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
+        var delHeaderBlocked = await delHeaderExecutor.ExecuteAsync(Cmd(CommandTypes.BomDeleteHeader, new
+        {
+            bomId = header1.Id,
+            physicalDelete = true,
+        }, expectedVersion: 1), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Failed, delHeaderBlocked.FinalState);
+        Assert.Equal("BomHeaderHasEnabledItems", delHeaderBlocked.FailureCode);
+
+        // 4. 批量软停用所有启用明细，然后释放唯一占用
+        var enabledEntries = header1.Items.Where(i => i.IsEnabled).Select(i => new { itemId = i.Id, expectedVersion = i.Version }).ToArray();
+        var batchRemoveExecutor = new BomBatchRemoveItemsCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
+        var batchDisableRes = await batchRemoveExecutor.ExecuteAsync(Cmd(CommandTypes.BomBatchRemoveItems, new
+        {
+            bomId = header1.Id,
+            items = enabledEntries,
+            physicalDelete = false,
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, batchDisableRes.FinalState);
+
+        // 释放后，允许将 1100010985 关联到第二个纸箱
+        var createHeader2 = new BomCreateHeaderCommandExecutor(bomRepo, matRepo, clock, TimeProvider.System);
+        await createHeader2.ExecuteAsync(Cmd(CommandTypes.BomCreateHeader, new { packagingMaterialId = pkg2.Id }), CancellationToken.None);
+        var header2 = await bomRepo.FindHeaderByPackagingMaterialIdAsync(pkg2.Id, CancellationToken.None);
+        Assert.NotNull(header2);
+
+        var moveRes = await addItemExecutor.ExecuteAsync(Cmd(CommandTypes.BomAddItem, new
+        {
+            bomId = header2.Id,
+            finishedMaterialId = fg1.Id,
+            packQuantity = 400,
+            nominalGrossWeightKg = 14.2m,
+            isEnabled = true,
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, moveRes.FinalState);
+    }
+
+    [Fact]
+    public async Task LabelAndS1Scale_ResolvePackagingRecipeAndFallbackBomGrossWeight()
+    {
+        var matRepo = new MemoryMaterialRepo();
+        var bomRepo = new MemoryBomRepo(matRepo);
+        var recipeRepo = new MemoryRecipeRepo();
+        var inspRepo = new MemoryInspectionRepo();
+        var prodRepo = new MemoryProductionRepo();
+        var clock = new FixedRuntimeClock();
+
+        var pkg = CreatePkg("5100000545", MaterialStatus.Active);
+        var fgAnchor = CreateFg("1100010001", MaterialStatus.Active);
+        var fgTarget = CreateFg("1100010985", MaterialStatus.Active);
+        var fgNoBom = CreateFg("1100099999", MaterialStatus.Active);
+        matRepo.Seed(pkg, fgAnchor, fgTarget, fgNoBom);
+
+        var recipe = CreatePublishedRecipe(fgAnchor, pkg);
+        recipeRepo.Seed(recipe);
+
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, true, null, "tester", Now);
+        await bomRepo.SaveHeaderAsync(header, null, "HeaderCreated", clock.Next(), CancellationToken.None);
+        var bomItem = header.AddItem(Guid.NewGuid(), fgTarget, pkg.Status, 600, 18.5m, 17.3m, true, null, Now);
+        await bomRepo.SaveItemAsync(bomItem, null, header, null, null, "ItemsChanged", clock.Next(), CancellationToken.None);
+
+        // 1. 预建档导入（不填毛重），通过 BOM 自动绑定纸箱单配方
+        var labelCreate = new LabelCreateCommandExecutor(inspRepo, matRepo, recipeRepo, clock, TimeProvider.System, bomRepo);
+        var createRes = await labelCreate.ExecuteAsync(Cmd(CommandTypes.LabelCreate, new
+        {
+            barcode = "RF-BOM-001",
+            finishedMaterialCode = "1100010985",
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, createRes.FinalState);
+
+        var label = await inspRepo.FindBarcodeLabelAsync("RF-BOM-001", CancellationToken.None);
+        Assert.NotNull(label);
+        Assert.NotNull(label.Recipe);
+        Assert.Equal(recipe.Id, label.Recipe.RecipeVersionId);
+        Assert.Null(label.GrossWeightKg);
+
+        // 2. 扫码激活 -> 称重请求 -> 称重结果（未带标签毛重，应回落 BOM 标称毛重 18.5 kg 判定！）
+        var inspectionExecutor = new InspectionProcessSignalCommandExecutor(
+            inspRepo,
+            prodRepo,
+            new FixedWeightPolicyProvider(),
+            new FixedRoutingPolicyProvider(),
+            Options.Create(new InspectionRuntimeOptions()),
+            clock,
+            TimeProvider.System,
+            recipeRepository: recipeRepo,
+            materialRepository: matRepo,
+            bomRepository: bomRepo);
+
+        await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.QrResult, Seq: 1, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
+        await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.ScaleRequest, Seq: 2, Barcode: "RF-BOM-001")), CancellationToken.None);
+        await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.ScaleResult, Seq: 3, Barcode: "RF-BOM-001", WeightKg: 18.6m, WeightUnit: "kg", Quality: "Good", Freshness: "Fresh", Stable: true)), CancellationToken.None);
+
+        var afterScale = await inspRepo.FindBarcodeLabelAsync("RF-BOM-001", CancellationToken.None);
+        Assert.NotNull(afterScale);
+        Assert.Equal(WeightVerdict.Continue, afterScale.Verdict);
+        Assert.Equal(0.1m, afterScale.DeviationKg);
+
+        // 3. 缺 BOM 的成品允许安全建档（Recipe=null），且不阻断流水
+        var noBomRes = await labelCreate.ExecuteAsync(Cmd(CommandTypes.LabelCreate, new
+        {
+            barcode = "RF-NOBOM-001",
+            finishedMaterialCode = "1100099999",
+        }), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Completed, noBomRes.FinalState);
+        var noBomLabel = await inspRepo.FindBarcodeLabelAsync("RF-NOBOM-001", CancellationToken.None);
+        Assert.NotNull(noBomLabel);
+        Assert.Null(noBomLabel.Recipe);
+    }
+
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static Material CreatePkg(string code, MaterialStatus status) =>
+        Material.Create(Guid.NewGuid(), code, $"纸箱 {code}", MaterialKind.Packaging, status,
+            540m, 360m, 465m, "piece", null, null, 1.2m, status == MaterialStatus.Active, null, Now, capabilityValidated: true);
+
+    private static Material CreateFg(string code, MaterialStatus status) =>
+        Material.Create(Guid.NewGuid(), code, $"成品 {code}", MaterialKind.FinishedGoods, status,
+            null, null, null, "set", null, null, null, false, null, Now);
+
+    private static ProductionCommand Cmd(string type, object payload, long? expectedVersion = null) =>
+        ProductionCommand.Create(
+            Guid.NewGuid(),
+            type,
+            JsonSerializer.Serialize(payload, WebJsonOptions),
+            "hash",
+            "tester",
+            "corr",
+            "test",
+            expectedVersion,
+            Now);
+
+    private static RecipeVersion CreatePublishedRecipe(Material finished, Material packaging)
+    {
+        var placement = new BoxPlacement(Guid.NewGuid(), 1, 500m, 600m, BoxRotation.Deg0, "Right");
+        var def = new RecipeDefinition(
+            "RCP-BOX-540",
+            "540x360x465 标准配方",
+            finished.Id,
+            packaging.Id,
+            10.0m,
+            [new LayerPattern("P1", [placement])],
+            new LayerRule(LayerRuleKind.SinglePatternRepeat, "P1", null, 2));
+        var deps = new RecipeDependencySnapshot(
+            new MaterialRevisionSnapshot(finished.Id, finished.Version, finished.Code, finished.Name, finished.Kind.ToString(), finished.Status.ToString()),
+            new PackagingMaterialRevisionSnapshot(packaging.Id, packaging.Version, packaging.Code, packaging.Name, packaging.Kind.ToString(), packaging.Status.ToString(), 540m, 360m, 465m, true, "Right"),
+            new CapabilityRevisionSnapshot(Guid.NewGuid(), 1, 1, "NormalizedHorizontalSides", 200m, 1000m, 200m, 1000m, 100m, 1000m));
+        var constraints = new RecipeSiteConstraints(
+            "gripper-rules/1", ["Right"], 0.5m, 500m,
+            new PalletSpecificationSnapshot("pallet/1", 1400m, 1200m, 3000m, 2000m), 0m);
+        var compilation = RecipeCompiler.Compile(def, deps, constraints, RecipeGeometry.RuleSetVersion);
+        var rv = RecipeVersion.CreateDraft(Guid.NewGuid(), Guid.NewGuid(), 1, def, "tester", Now);
+        rv.SaveDraft(def, RecipeLifecycle.ReviewReady, Now);
+        rv.SaveDraft(def, RecipeLifecycle.Approved, Now);
+        rv.Publish(compilation, "tester", "publish", Now);
+        return rv;
+    }
+
+    private sealed class FixedRuntimeClock : IRuntimeVersionClock
+    {
+        private long _seq = 10;
+        public string ServerEpoch => "TEST-EPOCH";
+        public long SnapshotVersion => _seq;
+        public long LastStreamSequence => _seq;
+        public (long SnapshotVersion, long StreamSequence) Advance()
+        {
+            var next = Interlocked.Increment(ref _seq);
+            return (next, next);
+        }
+        public RuntimeEventCursor Next()
+        {
+            var (s, q) = Advance();
+            return new RuntimeEventCursor(ServerEpoch, s, q);
+        }
+    }
+
+    private sealed class FixedWeightPolicyProvider : IWeightJudgmentPolicyProvider
+    {
+        public ValueTask<WeightPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<WeightPolicyV1?>(WeightPolicyV1.Create("WP-V1", 5m));
+    }
+
+    private sealed class FixedRoutingPolicyProvider : IRoutingPolicyProvider
+    {
+        public ValueTask<RoutingPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<RoutingPolicyV1?>(RoutingPolicyV1.Create("RP-V1", PalletRoute.Upper));
+    }
+
+    private sealed class MemoryMaterialRepo : IMaterialRepository
+    {
+        public Dictionary<Guid, Material> ById { get; } = [];
+        public Func<Guid, int>? BomRefCounter { get; set; }
+
+        public void Seed(params Material[] items)
+        {
+            foreach (var item in items) ById[item.Id] = item;
+        }
+
+        public ValueTask<Material?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ById.GetValueOrDefault(id));
+        public ValueTask<Material?> FindByCodeAsync(string code, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(ById.Values.FirstOrDefault(m => string.Equals(m.Code, code.Trim(), StringComparison.OrdinalIgnoreCase)));
+        public ValueTask<MaterialPage> ReadPageAsync(MaterialQuery query, CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
+        public ValueTask SaveAsync(Material material, long? expectedVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask SaveAndInvalidateRecipesAsync(Material material, long? expectedVersion, IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<int> CountRecipeReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> CountBomReferencesAsync(Guid materialId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(BomRefCounter?.Invoke(materialId) ?? 0);
+        public ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask<int> CountPalletCycleReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
+        public ValueTask DeleteAsync(Guid id, long expectedVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<MaterialRecipeUsagePage> ReadRecipeUsagesPageAsync(Guid materialId, int page, int pageSize, CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
+    }
+
+    private sealed class MemoryBomRepo : IMaterialBomRepository
+    {
+        private readonly MemoryMaterialRepo _materials;
+        public Dictionary<Guid, MaterialBomHeader> Headers { get; } = [];
+        public Dictionary<Guid, MaterialBomItem> Items { get; } = [];
+
+        public MemoryBomRepo(MemoryMaterialRepo materials)
+        {
+            _materials = materials;
+            _materials.BomRefCounter = id =>
+                Headers.Values.Count(h => h.PackagingMaterialId == id) +
+                Items.Values.Count(i => i.FinishedMaterialId == id);
+        }
+
+        public ValueTask<MaterialBomHeader?> FindHeaderAsync(Guid bomId, CancellationToken cancellationToken)
+        {
+            if (!Headers.TryGetValue(bomId, out var h)) return ValueTask.FromResult<MaterialBomHeader?>(null);
+            var children = Items.Values.Where(i => i.BomId == bomId).ToArray();
+            return ValueTask.FromResult<MaterialBomHeader?>(
+                MaterialBomHeader.Rehydrate(h.Id, h.BomCode, h.PackagingMaterialId, h.PackagingMaterialCode, h.IsEnabled, h.Notes, h.CreatedBy, h.Version, h.CreatedAt, h.UpdatedAt, children));
+        }
+
+        public ValueTask<MaterialBomHeader?> FindHeaderByPackagingMaterialIdAsync(Guid packagingMaterialId, CancellationToken cancellationToken)
+        {
+            var h = Headers.Values.FirstOrDefault(x => x.PackagingMaterialId == packagingMaterialId);
+            return h is null ? ValueTask.FromResult<MaterialBomHeader?>(null) : FindHeaderAsync(h.Id, cancellationToken);
+        }
+
+        public ValueTask<MaterialBomItem?> FindItemAsync(Guid itemId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Items.GetValueOrDefault(itemId));
+
+        public ValueTask<ResolvedMaterialBom?> FindActiveByFinishedMaterialCodeAsync(string finishedMaterialCode, CancellationToken cancellationToken)
+        {
+            var item = Items.Values.FirstOrDefault(i => i.IsEnabled && string.Equals(i.FinishedMaterialCode, finishedMaterialCode.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (item is null || !Headers.TryGetValue(item.BomId, out var h) || !h.IsEnabled) return ValueTask.FromResult<ResolvedMaterialBom?>(null);
+            var pkg = _materials.ById[h.PackagingMaterialId];
+            var fg = _materials.ById[item.FinishedMaterialId];
+            return ValueTask.FromResult<ResolvedMaterialBom?>(new ResolvedMaterialBom(
+                h.Id, h.BomCode, pkg.Id, pkg.Code, pkg.Name, pkg.LengthMm, pkg.WidthMm, pkg.HeightMm, pkg.TareWeightKg,
+                fg.Id, fg.Code, fg.Name, item.PackQuantity, item.NominalGrossWeightKg, item.NominalNetWeightKg));
+        }
+
+        public ValueTask<BomActiveConflict?> FindActiveConflictAsync(Guid finishedMaterialId, Guid? excludeBomId, CancellationToken cancellationToken)
+        {
+            var item = Items.Values.FirstOrDefault(i => i.IsEnabled && i.FinishedMaterialId == finishedMaterialId && (excludeBomId == null || i.BomId != excludeBomId));
+            if (item is null) return ValueTask.FromResult<BomActiveConflict?>(null);
+            var h = Headers[item.BomId];
+            return ValueTask.FromResult<BomActiveConflict?>(new BomActiveConflict(item.Id, h.Id, h.BomCode, h.PackagingMaterialCode, item.Version));
+        }
+
+        public ValueTask<int> CountEnabledItemsAsync(Guid bomId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Items.Values.Count(i => i.BomId == bomId && i.IsEnabled));
+
+        public ValueTask SaveHeaderAsync(MaterialBomHeader header, long? expectedVersion, string changeKind, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            Headers[header.Id] = header;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask DeleteHeaderAsync(MaterialBomHeader header, long expectedVersion, bool physicalDelete, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            if (physicalDelete) Headers.Remove(header.Id);
+            else Headers[header.Id] = header;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<BomBatchRemoveResult> BatchDeleteHeadersAsync(IReadOnlyList<(MaterialBomHeader Header, long ExpectedVersion)> toDisable, IReadOnlyList<(MaterialBomHeader Header, long ExpectedVersion)> toPhysicalDelete, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            foreach (var (h, _) in toDisable) Headers[h.Id] = h;
+            foreach (var (h, _) in toPhysicalDelete) Headers.Remove(h.Id);
+            return ValueTask.FromResult(new BomBatchRemoveResult(toDisable.Count, toPhysicalDelete.Count));
+        }
+
+        public ValueTask SaveItemAsync(MaterialBomItem item, long? expectedVersion, MaterialBomHeader parentHeader, MaterialBomItem? conflictToDisable, long? conflictExpectedVersion, string changeKind, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            if (conflictToDisable is not null) Items[conflictToDisable.Id] = conflictToDisable;
+            Items[item.Id] = item;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask RemoveItemAsync(MaterialBomItem item, long expectedVersion, MaterialBomHeader parentHeader, bool physicalDelete, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            if (physicalDelete) Items.Remove(item.Id);
+            else Items[item.Id] = item;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<BomBatchRemoveResult> BatchRemoveItemsAsync(MaterialBomHeader parentHeader, IReadOnlyList<(MaterialBomItem Item, long ExpectedVersion)> toDisable, IReadOnlyList<(MaterialBomItem Item, long ExpectedVersion)> toPhysicalDelete, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            foreach (var (i, _) in toDisable) Items[i.Id] = i;
+            foreach (var (i, _) in toPhysicalDelete) Items.Remove(i.Id);
+            return ValueTask.FromResult(new BomBatchRemoveResult(toDisable.Count, toPhysicalDelete.Count));
+        }
+
+        public ValueTask<BomBatchImportReport> BatchImportAsync(IReadOnlyList<MaterialBomHeader> newHeaders, IReadOnlyList<(MaterialBomItem Item, long? ExpectedVersion, bool IsNew)> itemWrites, IReadOnlyList<(MaterialBomItem ConflictItem, long ExpectedVersion)> conflictsToDisable, int skippedCount, int reassignedCount, int autoDisabledInactiveCount, IReadOnlyList<string> messages, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            foreach (var h in newHeaders) Headers[h.Id] = h;
+            foreach (var (c, _) in conflictsToDisable) Items[c.Id] = c;
+            foreach (var (i, _, _) in itemWrites) Items[i.Id] = i;
+            return ValueTask.FromResult(new BomBatchImportReport(newHeaders.Count, itemWrites.Count(w => w.IsNew), itemWrites.Count(w => !w.IsNew), skippedCount, reassignedCount, autoDisabledInactiveCount, messages));
+        }
+
+        public ValueTask<BomHeaderPage> ReadHeaderPageAsync(BomHeaderQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<UnboundFinishedMaterialPage> ReadUnboundFinishedMaterialsAsync(int page, int pageSize, string? keyword, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<BomDetailView?> GetHeaderDetailAsync(Guid bomId, CancellationToken cancellationToken) => throw new NotImplementedException();
+    }
+
+    private sealed class MemoryRecipeRepo : IRecipeRepository
+    {
+        private readonly Dictionary<Guid, RecipeVersion> _recipes = [];
+        public void Seed(RecipeVersion r) => _recipes[r.Id] = r;
+        public ValueTask<RecipeVersion?> FindAsync(Guid recipeVersionId, CancellationToken cancellationToken) => ValueTask.FromResult(_recipes.GetValueOrDefault(recipeVersionId));
+        public ValueTask<IReadOnlyList<RecipeVersion>> ReadPublishedByDependencyAsync(Guid? materialId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<RecipeVersion>>(_recipes.Values.Where(r => r.Lifecycle == RecipeLifecycle.Published && (materialId == null || r.Definition.FinishedMaterialId == materialId || r.Definition.PackagingMaterialId == materialId)).ToArray());
+        public ValueTask<IReadOnlyList<RecipeVersion>> ReadPublishedByPackagingMaterialAsync(Guid packagingMaterialId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<RecipeVersion>>(_recipes.Values.Where(r => r.Lifecycle == RecipeLifecycle.Published && r.Definition.PackagingMaterialId == packagingMaterialId).ToArray());
+        public ValueTask<RecipeVersionPage> ReadPageAsync(RecipeVersionQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask SaveDraftAsync(RecipeVersion recipe, long? expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask CreateRevisionAsync(Guid sourceRecipeVersionId, long sourceExpectedVersion, RecipeVersion revision, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask PublishAsync(RecipeVersion recipe, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+    }
+
+    private sealed class MemoryInspectionRepo : IInspectionRepository
+    {
+        private readonly Dictionary<string, BarcodeLabel> _labels = new(StringComparer.OrdinalIgnoreCase);
+        private long _resultSeq;
+
+        public ValueTask<BarcodeLabel?> FindBarcodeLabelAsync(string barcode, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(_labels.GetValueOrDefault(barcode));
+        public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(_labels.Values.FirstOrDefault(l => l.LineStage == stage));
+        public ValueTask<BarcodeLabelBatchUpsertResult> BatchUpsertBarcodeLabelsAsync(IReadOnlyList<BarcodeLabel> toInsert, IReadOnlyList<(BarcodeLabel Label, long ExpectedVersion)> toUpdate, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            foreach (var l in toInsert) _labels[l.Id] = l;
+            foreach (var (l, _) in toUpdate) _labels[l.Id] = l;
+            return ValueTask.FromResult(new BarcodeLabelBatchUpsertResult(toInsert.Count, toUpdate.Count, 0, []));
+        }
+        public ValueTask<long> CommitBarcodeLabelIdentityAsync(BarcodeLabel label, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            _labels[label.Id] = label;
+            return ValueTask.FromResult(++_resultSeq);
+        }
+        public ValueTask<bool> TryCommitScaleRequestAsync(BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            _labels[label.Id] = label;
+            return ValueTask.FromResult(true);
+        }
+        public ValueTask<long> CommitWeightResultAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        {
+            _labels[label.Id] = label;
+            return ValueTask.FromResult(++_resultSeq);
+        }
+        public ValueTask<bool> IsSeqProcessedAsync(string cursorKey, long seq, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask<bool> TryCommitQrTriggerAsync(long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<InspectionRejectionCommit> TryCommitQrRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
+        public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
+        public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>([]);
+        public ValueTask<bool> TryCommitCompletionEvidenceAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitRoutingRequestAsync(BarcodeLabel label, long expectedVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<long> CommitRouteDecisionAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
+        public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new InspectionRejectionCommit(true, ++_resultSeq));
+        public ValueTask<bool> TryCommitRoutingCompletionAsync(BarcodeLabel? label, long? expectedVersion, InspectionEvent? inspectionEvent, long doneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel label, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
+        public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
+        public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult<PickTask?>(null);
+        public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel label, long expectedFlowVersion, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(++_resultSeq);
+        public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult<PlaceTask?>(null);
+        public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => ValueTask.FromResult<PlaceTask?>(null);
+        public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel label, long expectedFlowVersion, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel label, long expectedFlowVersion, string reason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(label);
+        public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string detail, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+        public ValueTask<bool> DeleteBarcodeLabelPermanentlyAsync(string barcode, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(false);
+        public ValueTask<BarcodeLabelBatchRemoveResult> BatchRemoveBarcodeLabelsAsync(IReadOnlyList<(BarcodeLabel Label, long ExpectedVersion)> toSoftVoid, IReadOnlyList<string> toPhysicalDelete, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.FromResult(new BarcodeLabelBatchRemoveResult(0, 0));
+        public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<PickTask>>([]);
+        public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]);
+    }
+
+    private sealed class MemoryProductionRepo : IProductionRepository
+    {
+        public ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken) => ValueTask.FromResult<Batch?>(null);
+        public ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken) => ValueTask.FromResult<Batch?>(null);
+        public ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask CreateBatchAsync(Batch batch, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask UpdateBatchAsync(Batch batch, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken) => ValueTask.FromResult<IReadOnlyList<PalletStation>>([]);
+        public ValueTask<PalletStation?> FindPalletStationAsync(string palletStationId, CancellationToken cancellationToken) => ValueTask.FromResult<PalletStation?>(null);
+        public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken) => ValueTask.FromResult<PalletCycle?>(null);
+        public ValueTask StartPalletCycleAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask UpdatePalletStationAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+}

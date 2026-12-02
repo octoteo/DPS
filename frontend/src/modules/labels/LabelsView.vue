@@ -1,6 +1,8 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { router } from '@/router'
 import { ApplicationError } from '@/api/http-client'
+import type { ResolvedMaterialBomResponse } from '@/contracts/bom'
 import { useServices } from '@/app/use-services'
 import { useToast } from '@/app/use-toast'
 import ExcelImportModal, { type ImportPreviewItem } from '@/components/ExcelImportModal.vue'
@@ -149,6 +151,9 @@ const bindModalOpen = ref(false)
 const bindTarget = ref<BarcodeLabel | null>(null)
 const bindMaterialCode = ref('')
 const bindError = ref<string | null>(null)
+const resolvedBomPreview = ref<ResolvedMaterialBomResponse | null>(null)
+const resolvedBomMissing = ref(false)
+const resolvedBomLoading = ref(false)
 
 // 删除弹窗（统一支持单条删除与批量删除）
 const removeModalOpen = ref(false)
@@ -181,14 +186,39 @@ const mesSyncGate = useCommandGate('Label.SyncFromMes')
 let requestGeneration = 0
 let refreshTimer: number | null = null
 
-const finishedMaterials = computed(() =>
-  activeMaterials.value.filter((m) => m.kind === 'FinishedGoods'),
-)
+const finishedMaterials = computed(() => activeMaterials.value.filter((m) => m.kind === 'FinishedGoods'))
 
 const selectedBindMaterial = computed(() => {
   if (!bindMaterialCode.value) return null
   return finishedMaterials.value.find((m) => m.code === bindMaterialCode.value.trim()) || null
 })
+
+watch(
+  () => [bindModalOpen.value, bindMaterialCode.value] as const,
+  async ([isOpen, code]) => {
+    const trimmed = code.trim()
+    resolvedBomPreview.value = null
+    resolvedBomMissing.value = false
+    if (!isOpen || !trimmed || typeof services.query.resolveBom !== 'function') {
+      return
+    }
+    resolvedBomLoading.value = true
+    try {
+      const res = await services.query.resolveBom(trimmed)
+      if (bindMaterialCode.value.trim() === trimmed) {
+        resolvedBomPreview.value = res
+      }
+    } catch (err) {
+      if (bindMaterialCode.value.trim() === trimmed) {
+        if (err instanceof ApplicationError && err.problem.status === 404) {
+          resolvedBomMissing.value = true
+        }
+      }
+    } finally {
+      resolvedBomLoading.value = false
+    }
+  },
+)
 
 const existingBarcodeMap = computed(() => {
   const map = new Map<string, BarcodeLabel>()
@@ -341,11 +371,7 @@ function canEdit(item: BarcodeLabel): boolean {
 }
 
 function canDelete(item: BarcodeLabel): boolean {
-  return (
-    item.lineStage !== 'Picking' &&
-    item.lineStage !== 'HeldByRobot' &&
-    item.lineStage !== 'Placing'
-  )
+  return item.lineStage !== 'Picking' && item.lineStage !== 'HeldByRobot' && item.lineStage !== 'Placing'
 }
 
 let reconcileGeneration = 0
@@ -572,7 +598,9 @@ function openRemoveModal(item: BarcodeLabel) {
 }
 
 function openBatchRemoveModal() {
-  const targets = pageData.value.items.filter((item) => selectedBarcodes.value.includes(item.barcode) && canDelete(item))
+  const targets = pageData.value.items.filter(
+    (item) => selectedBarcodes.value.includes(item.barcode) && canDelete(item),
+  )
   if (targets.length === 0) return
   openRemoveTargets(targets)
 }
@@ -820,7 +848,9 @@ async function submitMesSync() {
     <header class="page-head">
       <div>
         <h1>条码标签</h1>
-        <p class="page-sub">统一管理生产条码主数据、MES 生产单标签拉取、Excel 批量导入及成品物料关联（一物一码）。</p>
+        <p class="page-sub">
+          统一管理生产条码主数据、MES 生产单标签拉取、Excel 批量导入及成品物料关联（一物一码）。
+        </p>
       </div>
       <div class="page-actions">
         <div class="action-group">
@@ -1079,7 +1109,13 @@ async function submitMesSync() {
     </section>
 
     <!-- 新增标签弹窗 -->
-    <div v-if="createModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="createModalOpen = false">
+    <div
+      v-if="createModalOpen"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="createModalOpen = false"
+    >
       <div class="modal-card">
         <header class="modal-header">
           <h2>新增条码标签</h2>
@@ -1090,11 +1126,21 @@ async function submitMesSync() {
           <div class="form-grid">
             <label class="form-field">
               <span>条码号 *</span>
-              <input v-model="createForm.barcode" type="text" class="form-input" placeholder="扫描或输入唯一条码" />
+              <input
+                v-model="createForm.barcode"
+                type="text"
+                class="form-input"
+                placeholder="扫描或输入唯一条码"
+              />
             </label>
             <label class="form-field">
               <span>生产单号</span>
-              <input v-model="createForm.workOrderCode" type="text" class="form-input" placeholder="如 WO-20261126-01" />
+              <input
+                v-model="createForm.workOrderCode"
+                type="text"
+                class="form-input"
+                placeholder="如 WO-20261126-01"
+              />
             </label>
             <label class="form-field">
               <span>成品物料编码</span>
@@ -1108,7 +1154,12 @@ async function submitMesSync() {
             </label>
             <label class="form-field">
               <span>标称毛重 (kg)</span>
-              <input v-model.number="createForm.grossWeightKg" type="number" step="0.001" class="form-input" />
+              <input
+                v-model.number="createForm.grossWeightKg"
+                type="number"
+                step="0.001"
+                class="form-input"
+              />
             </label>
             <label class="form-field">
               <span>标称净重 (kg)</span>
@@ -1116,7 +1167,12 @@ async function submitMesSync() {
             </label>
             <label class="form-field">
               <span>实际重量 (kg)</span>
-              <input v-model.number="createForm.measuredWeightKg" type="number" step="0.001" class="form-input" />
+              <input
+                v-model.number="createForm.measuredWeightKg"
+                type="number"
+                step="0.001"
+                class="form-input"
+              />
             </label>
             <label class="form-field form-field--full">
               <span>备注</span>
@@ -1125,7 +1181,9 @@ async function submitMesSync() {
           </div>
         </div>
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" @click="createModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="createModalOpen = false"
+            >取消</IndustrialButton
+          >
           <IndustrialButton variant="primary" size="compact" :loading="submitting" @click="submitCreate">
             确认新增
           </IndustrialButton>
@@ -1134,7 +1192,13 @@ async function submitMesSync() {
     </div>
 
     <!-- 编辑标签弹窗 -->
-    <div v-if="editModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="editModalOpen = false">
+    <div
+      v-if="editModalOpen"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="editModalOpen = false"
+    >
       <div class="modal-card">
         <header class="modal-header">
           <h2>编辑标签 · {{ editTarget?.barcode }}</h2>
@@ -1166,7 +1230,12 @@ async function submitMesSync() {
             </label>
             <label class="form-field">
               <span>实际重量 (kg)</span>
-              <input v-model.number="editForm.measuredWeightKg" type="number" step="0.001" class="form-input" />
+              <input
+                v-model.number="editForm.measuredWeightKg"
+                type="number"
+                step="0.001"
+                class="form-input"
+              />
             </label>
             <label class="form-field form-field--full">
               <span>备注</span>
@@ -1175,7 +1244,9 @@ async function submitMesSync() {
           </div>
         </div>
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" @click="editModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="editModalOpen = false"
+            >取消</IndustrialButton
+          >
           <IndustrialButton variant="primary" size="compact" :loading="submitting" @click="submitEdit">
             保存修改
           </IndustrialButton>
@@ -1184,7 +1255,13 @@ async function submitMesSync() {
     </div>
 
     <!-- 快捷关联物料弹窗 -->
-    <div v-if="bindModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="bindModalOpen = false">
+    <div
+      v-if="bindModalOpen"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="bindModalOpen = false"
+    >
       <div class="modal-card modal-card--sm">
         <header class="modal-header">
           <div class="modal-title-wrap">
@@ -1203,15 +1280,22 @@ async function submitMesSync() {
             </div>
             <div class="bind-context-item">
               <span class="bind-context-label">来源 / 状态</span>
-              <span class="bind-context-value">{{ sourceText(bindTarget?.source) }} · {{ statusText(bindTarget?.status) }}</span>
+              <span class="bind-context-value"
+                >{{ sourceText(bindTarget?.source) }} · {{ statusText(bindTarget?.status) }}</span
+              >
             </div>
             <div class="bind-context-item">
               <span class="bind-context-label">生产单号</span>
-              <span class="bind-context-value font-mono">{{ bindTarget?.workOrderCode || '未绑定生产单' }}</span>
+              <span class="bind-context-value font-mono">{{
+                bindTarget?.workOrderCode || '未绑定生产单'
+              }}</span>
             </div>
             <div class="bind-context-item">
               <span class="bind-context-label">标称 / 实际重量</span>
-              <span class="bind-context-value font-mono">{{ weightDisplay(bindTarget?.grossWeightKg) }} / {{ weightDisplay(bindTarget?.weightKg) }}</span>
+              <span class="bind-context-value font-mono"
+                >{{ weightDisplay(bindTarget?.grossWeightKg) }} /
+                {{ weightDisplay(bindTarget?.weightKg) }}</span
+              >
             </div>
           </div>
 
@@ -1245,14 +1329,69 @@ async function submitMesSync() {
             <div class="selected-material-details">
               <span v-if="selectedBindMaterial.spec">规格：{{ selectedBindMaterial.spec }}</span>
               <span v-if="selectedBindMaterial.dimensionsMm">
-                尺寸：{{ selectedBindMaterial.dimensionsMm.length }}×{{ selectedBindMaterial.dimensionsMm.width }}×{{ selectedBindMaterial.dimensionsMm.height }} mm
+                尺寸：{{ selectedBindMaterial.dimensionsMm.length }}×{{
+                  selectedBindMaterial.dimensionsMm.width
+                }}×{{ selectedBindMaterial.dimensionsMm.height }} mm
               </span>
-              <span v-if="selectedBindMaterial.tareWeightKg">皮重：{{ selectedBindMaterial.tareWeightKg }} kg</span>
+              <span v-if="selectedBindMaterial.tareWeightKg"
+                >皮重：{{ selectedBindMaterial.tareWeightKg }} kg</span
+              >
             </div>
+          </div>
+
+          <div v-if="resolvedBomLoading" class="bom-resolve-card">正在反查装箱 BOM 与码垛配方…</div>
+          <div v-else-if="resolvedBomPreview" class="bom-resolve-card bom-resolve-card--ok">
+            <div class="bom-resolve-head">
+              <strong
+                >命中装箱 BOM：<span class="font-mono">{{ resolvedBomPreview.bomCode }}</span></strong
+              >
+              <button
+                type="button"
+                class="bom-jump-btn"
+                @click="
+                  () => {
+                    bindModalOpen = false
+                    void router.push('/boms')
+                  }
+                "
+              >
+                前往 BOM 配置 →
+              </button>
+            </div>
+            <div class="selected-material-details font-mono">
+              <span
+                >纸箱：{{ resolvedBomPreview.packagingMaterialCode }}（{{
+                  resolvedBomPreview.packagingMaterialName
+                }}）</span
+              >
+              <span>装箱数：{{ resolvedBomPreview.packQuantity }}</span>
+              <span>标称毛重：{{ resolvedBomPreview.nominalGrossWeightKg ?? '未填' }} kg</span>
+              <span>配方：{{ resolvedBomPreview.publishedRecipeCode ?? '尚未发布' }}</span>
+            </div>
+          </div>
+          <div
+            v-else-if="resolvedBomMissing && bindMaterialCode.trim()"
+            class="bom-resolve-card bom-resolve-card--warn"
+          >
+            <span>该成品尚未配置有效装箱 BOM，产线 S1/S2 将以非阻断方式旁路放行。</span>
+            <button
+              type="button"
+              class="bom-jump-btn"
+              @click="
+                () => {
+                  bindModalOpen = false
+                  void router.push('/boms')
+                }
+              "
+            >
+              去配置 BOM →
+            </button>
           </div>
         </div>
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" @click="bindModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="bindModalOpen = false"
+            >取消</IndustrialButton
+          >
           <IndustrialButton
             variant="primary"
             size="compact"
@@ -1267,12 +1406,20 @@ async function submitMesSync() {
     </div>
 
     <!-- 删除确认弹窗（统一支持单个/批量、软删除/物理删除） -->
-    <div v-if="removeModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="removeModalOpen = false">
+    <div
+      v-if="removeModalOpen"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="removeModalOpen = false"
+    >
       <div class="modal-card modal-card--sm">
         <header class="modal-header">
           <div class="modal-title-wrap">
             <h2>{{ isBatchRemove ? `批量删除条码标签 (${removeTargets.length} 条)` : '删除条码标签' }}</h2>
-            <span v-if="!isBatchRemove" class="modal-subtitle font-mono">{{ removeTargets[0]?.barcode }}</span>
+            <span v-if="!isBatchRemove" class="modal-subtitle font-mono">{{
+              removeTargets[0]?.barcode
+            }}</span>
           </div>
           <button class="modal-close" aria-label="关闭" @click="removeModalOpen = false">×</button>
         </header>
@@ -1282,7 +1429,11 @@ async function submitMesSync() {
           <div v-if="isBatchRemove" class="batch-targets-preview">
             <span class="batch-targets-label">即将处理以下 {{ removeTargets.length }} 个条码：</span>
             <div class="batch-targets-chips">
-              <span v-for="t in removeTargets.slice(0, 8)" :key="t.barcode" class="batch-target-chip font-mono">
+              <span
+                v-for="t in removeTargets.slice(0, 8)"
+                :key="t.barcode"
+                class="batch-target-chip font-mono"
+              >
                 {{ t.barcode }}
               </span>
               <span v-if="removeTargets.length > 8" class="batch-targets-more">
@@ -1294,25 +1445,23 @@ async function submitMesSync() {
           <div class="delete-mode-selector">
             <span class="selector-label">选择删除方式：</span>
             <div class="delete-radio-group">
-              <label
-                class="delete-radio-option"
-                :class="{ active: removeMode === 'soft' }"
-              >
+              <label class="delete-radio-option" :class="{ active: removeMode === 'soft' }">
                 <input v-model="removeMode" type="radio" value="soft" />
                 <div class="radio-content">
                   <strong class="radio-title">软删除（置为已作废，默认推荐）</strong>
-                  <span class="radio-desc">将条码标记为「已作废」，保留数据库流转主数据与物料关联事实，遵循一物一码不可再次上机，用于追溯审计。</span>
+                  <span class="radio-desc"
+                    >将条码标记为「已作废」，保留数据库流转主数据与物料关联事实，遵循一物一码不可再次上机，用于追溯审计。</span
+                  >
                 </div>
               </label>
 
-              <label
-                class="delete-radio-option danger-option"
-                :class="{ active: removeMode === 'physical' }"
-              >
+              <label class="delete-radio-option danger-option" :class="{ active: removeMode === 'physical' }">
                 <input v-model="removeMode" type="radio" value="physical" />
                 <div class="radio-content">
                   <strong class="radio-title text-danger">物理删除（彻底抹除）</strong>
-                  <span class="radio-desc">从数据库彻底删除该条码标签记录，彻底释放一物一码占用（可用于误扫录入、测试数据清理或允许后续重新录入同一条码）。</span>
+                  <span class="radio-desc"
+                    >从数据库彻底删除该条码标签记录，彻底释放一物一码占用（可用于误扫录入、测试数据清理或允许后续重新录入同一条码）。</span
+                  >
                 </div>
               </label>
             </div>
@@ -1328,13 +1477,17 @@ async function submitMesSync() {
               v-model="removeReason"
               type="text"
               class="form-input"
-              :placeholder="removeMode === 'physical' ? '如：测试数据清理 / 误录入纠正' : '如：标签破损 / 生产单取消'"
+              :placeholder="
+                removeMode === 'physical' ? '如：测试数据清理 / 误录入纠正' : '如：标签破损 / 生产单取消'
+              "
               @keyup.enter="submitRemove"
             />
           </label>
         </div>
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" @click="removeModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="removeModalOpen = false"
+            >取消</IndustrialButton
+          >
           <IndustrialButton
             :variant="removeMode === 'physical' ? 'danger' : 'default'"
             size="compact"
@@ -1356,7 +1509,13 @@ async function submitMesSync() {
     </div>
 
     <!-- MES 生产单条码查询与同步弹窗 -->
-    <div v-if="mesModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="mesModalOpen = false">
+    <div
+      v-if="mesModalOpen"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="mesModalOpen = false"
+    >
       <div class="modal-card">
         <header class="modal-header">
           <h2>从 MES 查询生产单条码标签</h2>
@@ -1371,7 +1530,12 @@ async function submitMesSync() {
               placeholder="输入生产单号（如 WO-20261126-01）"
               @keyup.enter="queryMesWorkOrder"
             />
-            <IndustrialButton variant="primary" size="compact" :loading="mesLoading" @click="queryMesWorkOrder">
+            <IndustrialButton
+              variant="primary"
+              size="compact"
+              :loading="mesLoading"
+              @click="queryMesWorkOrder"
+            >
               查询拉取
             </IndustrialButton>
           </div>
@@ -1402,7 +1566,9 @@ async function submitMesSync() {
           </div>
         </div>
         <footer class="modal-footer">
-          <IndustrialButton variant="default" size="compact" @click="mesModalOpen = false">取消</IndustrialButton>
+          <IndustrialButton variant="default" size="compact" @click="mesModalOpen = false"
+            >取消</IndustrialButton
+          >
           <IndustrialButton
             variant="primary"
             size="compact"
@@ -1431,9 +1597,7 @@ async function submitMesSync() {
     />
 
     <datalist id="finished-material-options">
-      <option v-for="m in finishedMaterials" :key="m.id" :value="m.code">
-        {{ m.code }} - {{ m.name }}
-      </option>
+      <option v-for="m in finishedMaterials" :key="m.id" :value="m.code">{{ m.code }} - {{ m.name }}</option>
     </datalist>
   </div>
 </template>
@@ -1923,7 +2087,7 @@ async function submitMesSync() {
   background: rgba(255, 77, 79, 0.04);
 }
 
-.delete-radio-option input[type="radio"] {
+.delete-radio-option input[type='radio'] {
   margin-top: 3px;
 }
 
@@ -2049,5 +2213,45 @@ async function submitMesSync() {
 .batch-targets-more {
   font-size: 12px;
   color: var(--text-muted, #7c7467);
+}
+
+.bom-resolve-card {
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--dps-border, #dfd7c8);
+  background: var(--dps-surface-2, #f3efe6);
+}
+
+.bom-resolve-card--ok {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.bom-resolve-card--warn {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bom-resolve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bom-jump-btn {
+  border: none;
+  background: none;
+  color: var(--dps-accent, #b45309);
+  cursor: pointer;
+  font-size: 12px;
+  text-decoration: underline;
+  padding: 0;
 }
 </style>

@@ -47,6 +47,11 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/materials', '物料管理'),
   },
   {
+    path: '/boms',
+    component: () => import('@/modules/boms/BomView.vue'),
+    meta: accessMeta('/boms', '物料清单'),
+  },
+  {
     path: '/recipes',
     component: () => import('@/modules/recipes/RecipesView.vue'),
     meta: accessMeta('/recipes', '码垛配方'),

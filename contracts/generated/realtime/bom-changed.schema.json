@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:domec:dps:realtime:2.1.0-candidate:bom-changed",
+  "title": "DPS BomChanged realtime envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "serverEpoch",
+    "snapshotVersion",
+    "streamSeq",
+    "occurredAt",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "serverEpoch": { "type": "string", "format": "uuid" },
+    "snapshotVersion": { "type": "integer", "minimum": 0 },
+    "streamSeq": { "type": "integer", "minimum": 0 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "type": { "const": "BomChanged" },
+    "data": { "$ref": "#/$defs/bomChanged" }
+  },
+  "$defs": {
+    "bomChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bomId",
+        "bomCode",
+        "packagingMaterialCode",
+        "changeKind",
+        "version",
+        "changedAt"
+      ],
+      "properties": {
+        "bomId": { "type": "string", "format": "uuid" },
+        "bomCode": { "type": "string", "minLength": 1 },
+        "packagingMaterialCode": { "type": "string", "minLength": 1 },
+        "changeKind": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

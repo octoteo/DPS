@@ -77,6 +77,19 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
         return ValueTask.FromResult(count);
     }
 
+    public ValueTask<int> CountBomReferencesAsync(Guid materialId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var materialIdStr = materialId.ToString("D");
+        var headerCount = database.Queryable<MaterialBomHeaderEntity>()
+            .Where(h => h.PackagingMaterialId == materialIdStr)
+            .Count();
+        var itemCount = database.Queryable<MaterialBomItemEntity>()
+            .Where(i => i.FinishedMaterialId == materialIdStr)
+            .Count();
+        return ValueTask.FromResult(headerCount + itemCount);
+    }
+
     public ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

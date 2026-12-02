@@ -23,6 +23,10 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/materials/{id}/recipe-usages", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/boms", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/boms/unbound-finished-materials", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/boms/{bomId}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/boms/resolve/{finishedMaterialCode}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallets", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallets/{id}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes", out _));
@@ -98,6 +102,12 @@ public sealed class OpenApiArtifactTests
         Assert.Equal(
             "#/components/schemas/MaterialDeletePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Material.Delete").GetString());
+        Assert.Equal(
+            "#/components/schemas/BomCreateHeaderPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Bom.CreateHeader").GetString());
+        Assert.Equal(
+            "#/components/schemas/BomBatchImportPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Bom.BatchImport").GetString());
         Assert.False(
             root.GetProperty("x-dps-command-payloads").TryGetProperty("Inspection.ProcessSignal", out _),
             "Inspection.ProcessSignal is a system-internal command and must not be exposed via the HTTP contract.");

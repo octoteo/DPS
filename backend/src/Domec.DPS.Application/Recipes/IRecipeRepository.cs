@@ -15,6 +15,11 @@ public interface IRecipeRepository
         Guid? materialId,
         CancellationToken cancellationToken);
 
+    ValueTask<IReadOnlyList<RecipeVersion>> ReadPublishedByPackagingMaterialAsync(
+        Guid packagingMaterialId,
+        CancellationToken cancellationToken) =>
+        ReadPublishedByDependencyAsync(packagingMaterialId, cancellationToken);
+
     ValueTask SaveDraftAsync(
         RecipeVersion recipe,
         long? expectedVersion,

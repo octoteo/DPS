@@ -82,6 +82,7 @@ onBeforeUnmount(() => {
 const ICON_PATHS: Record<string, string> = {
   overview: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
   materials: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
+  boms: 'M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h6m-3-3v6',
   recipes:
     'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
   pallets: 'M2 17h20v3H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4zM2 9h20v2H2zm2-4h4v2H4zm6 0h4v2h-4zm6 0h4v2h-4z',
@@ -132,6 +133,7 @@ function navIconPath(icon: string): string {
 const primaryNav = computed<NavigationItem[]>(() => [
   { to: '/overview', icon: 'overview', label: t('nav.overview') },
   { to: '/materials', icon: 'materials', label: t('nav.materials') },
+  { to: '/boms', icon: 'boms', label: t('nav.boms') },
   { to: '/recipes', icon: 'recipes', label: t('nav.recipes') },
   { to: '/pallets', icon: 'pallets', label: t('nav.pallets') },
   { to: '/labels', icon: 'labels', label: t('nav.labels') },

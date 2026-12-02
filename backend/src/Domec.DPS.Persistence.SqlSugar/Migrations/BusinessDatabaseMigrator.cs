@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0043";
+    public const string CurrentVersion = "0044";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -56,6 +56,17 @@ internal sealed class BusinessDatabaseMigrator(
                 "length_mm", "width_mm", "height_mm", "unit_of_measure", "barcode", "gtin",
                 "tare_weight_kg", "enabled_for_palletizing", "notes", "version", "created_at", "updated_at",
                 "spec", "label_face",
+            ],
+            ["material_bom_headers"] =
+            [
+                "bom_id", "bom_code", "bom_code_normalized", "packaging_material_id", "packaging_material_code",
+                "is_enabled", "notes", "created_by", "version", "created_at", "updated_at",
+            ],
+            ["material_bom_items"] =
+            [
+                "item_id", "bom_id", "finished_material_id", "finished_material_code",
+                "pack_quantity", "nominal_gross_weight_kg", "nominal_net_weight_kg",
+                "is_enabled", "notes", "version", "created_at", "updated_at",
             ],
             ["pallets"] =
             [
@@ -214,6 +225,12 @@ internal sealed class BusinessDatabaseMigrator(
         "ix_outbox_events_epoch_pending",
         "ux_materials_code_normalized",
         "ix_materials_kind_status_code",
+        "ux_material_bom_headers_code_norm",
+        "ux_material_bom_headers_pkg_id",
+        "ux_material_bom_items_bom_fg",
+        "ux_material_bom_items_active_fg",
+        "ix_material_bom_items_bom_id",
+        "ix_material_bom_items_fg_code",
         "ux_pallets_code_normalized",
         "ix_pallets_area_status_code",
         "ux_capability_scope_revision",
@@ -2150,6 +2167,61 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_barcode_labels_work_order
             ON barcode_labels(work_order_code, updated_at DESC);
+            """),
+        new(
+            "0044",
+            "Add material_bom_headers and material_bom_items tables",
+            """
+            CREATE TABLE IF NOT EXISTS material_bom_headers (
+                bom_id TEXT NOT NULL PRIMARY KEY,
+                bom_code TEXT NOT NULL,
+                bom_code_normalized TEXT NOT NULL,
+                packaging_material_id TEXT NOT NULL,
+                packaging_material_code TEXT NOT NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+                notes TEXT NULL,
+                created_by TEXT NULL,
+                version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (packaging_material_id) REFERENCES materials(material_id)
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_material_bom_headers_code_norm
+            ON material_bom_headers(bom_code_normalized);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_material_bom_headers_pkg_id
+            ON material_bom_headers(packaging_material_id);
+
+            CREATE TABLE IF NOT EXISTS material_bom_items (
+                item_id TEXT NOT NULL PRIMARY KEY,
+                bom_id TEXT NOT NULL,
+                finished_material_id TEXT NOT NULL,
+                finished_material_code TEXT NOT NULL,
+                pack_quantity INTEGER NOT NULL DEFAULT 1 CHECK (pack_quantity > 0),
+                nominal_gross_weight_kg NUMERIC NULL,
+                nominal_net_weight_kg NUMERIC NULL,
+                is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+                notes TEXT NULL,
+                version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (bom_id) REFERENCES material_bom_headers(bom_id) ON DELETE CASCADE,
+                FOREIGN KEY (finished_material_id) REFERENCES materials(material_id)
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_material_bom_items_bom_fg
+            ON material_bom_items(bom_id, finished_material_id);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_material_bom_items_active_fg
+            ON material_bom_items(finished_material_id)
+            WHERE is_enabled = 1;
+
+            CREATE INDEX IF NOT EXISTS ix_material_bom_items_bom_id
+            ON material_bom_items(bom_id);
+
+            CREATE INDEX IF NOT EXISTS ix_material_bom_items_fg_code
+            ON material_bom_items(finished_material_code);
             """),
     ];
 

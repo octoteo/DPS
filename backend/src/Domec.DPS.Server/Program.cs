@@ -187,6 +187,12 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceSetSuctionG
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceManualPositionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceCalibrateGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, DeviceWritePointGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomCreateHeaderGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomUpdateHeaderGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomDeleteHeaderGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomAddItemGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomUpdateItemGateEvidenceProvider>();
+builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BomRemoveItemGateEvidenceProvider>();
 builder.Services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
 
 builder.Services.AddOptions<ReleaseOptions>()
@@ -246,6 +252,20 @@ builder.Services.AddAuthorization(options =>
     {
         policy.RequireAuthenticatedUser();
         policy.AddRequirements(new RealtimeDeliveryReadyRequirement());
+    });
+    options.AddPolicy(DpsPolicies.BomReadOrInspectionRead, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context =>
+            DpsPolicies.IsSuperAdmin(context.User) ||
+            context.User.HasClaim(Permissions.ClaimType, Permissions.BomRead) ||
+            context.User.HasClaim(Permissions.ClaimType, Permissions.InspectionRead));
+        policy.RequireAssertion(context =>
+            DpsPolicies.IsSuperAdmin(context.User) ||
+            DpsPolicies.HasCompletedFirstPasswordChange(context.User));
+        policy.RequireAssertion(context =>
+            DpsPolicies.IsSuperAdmin(context.User) ||
+            DpsPolicies.IsWorkstationUnlocked(context.User));
     });
     foreach (var permission in Permissions.All)
     {
@@ -317,6 +337,7 @@ app.MapCommandEndpoints();
 app.MapAuditEndpoints();
 app.MapObservabilityEndpoints();
 app.MapMaterialEndpoints();
+app.MapBomEndpoints();
 app.MapPalletEndpoints();
 app.MapCapabilityEndpoints();
 app.MapDeviceEndpoints();

@@ -5,6 +5,7 @@ export const enUS = {
     groupSystem: 'System Management',
     overview: 'Production Overview',
     materials: 'Materials',
+    boms: 'Material BOM',
     recipes: 'Palletizing Recipes',
     pallets: 'Production Pallets',
     labels: 'Barcode Labels',

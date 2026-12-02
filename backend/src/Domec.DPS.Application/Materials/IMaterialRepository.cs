@@ -17,6 +17,8 @@ public interface IMaterialRepository
         CancellationToken cancellationToken);
 
     ValueTask<int> CountRecipeReferencesAsync(Guid materialId, CancellationToken cancellationToken);
+    ValueTask<int> CountBomReferencesAsync(Guid materialId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(0);
     ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken);
     ValueTask<int> CountPalletCycleReferencesAsync(Guid materialId, CancellationToken cancellationToken);
     ValueTask DeleteAsync(Guid id, long expectedVersion, CancellationToken cancellationToken);

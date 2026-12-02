@@ -145,6 +145,25 @@ public sealed class GeneratedRealtimeSchemaTests
         Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
     }
 
+    [Fact]
+    public void GeneratedBomChangedSchemaHasExpectedStructure()
+    {
+        var root = ReadSchema("bom-changed.schema.json");
+        var projection = root.GetProperty("$defs").GetProperty("bomChanged");
+
+        Assert.Equal(
+            "BomChanged",
+            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+        Assert.True(projection.GetProperty("properties").TryGetProperty("bomId", out _));
+        Assert.True(projection.GetProperty("properties").TryGetProperty("bomCode", out _));
+        Assert.True(projection.GetProperty("properties").TryGetProperty("packagingMaterialCode", out _));
+        Assert.True(projection.GetProperty("properties").TryGetProperty("changeKind", out _));
+        Assert.True(projection.GetProperty("properties").TryGetProperty("version", out _));
+        Assert.True(projection.GetProperty("properties").TryGetProperty("changedAt", out _));
+        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
+        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
+    }
+
     private static JsonElement ReadSchema(string fileName)
     {
         var path = Path.Combine(

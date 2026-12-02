@@ -24,7 +24,8 @@ internal sealed class LabelBindMaterialCommandExecutor(
     IMaterialRepository materialRepository,
     IRecipeRepository recipeRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -58,7 +59,8 @@ internal sealed class LabelBindMaterialCommandExecutor(
                     intent.RecipeVersionId,
                     materialRepository,
                     recipeRepository,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    bomRepository).ConfigureAwait(false);
                 label.BindMaterial(intent.FinishedMaterialCode.Trim(), matName, recipeSnapshot, now);
             }
             else if (intent.RecipeVersionId.HasValue && intent.RecipeVersionId.Value != Guid.Empty)

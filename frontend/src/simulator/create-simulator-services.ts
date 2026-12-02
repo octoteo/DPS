@@ -24,6 +24,12 @@ import type {
 import type { CommandReceipt, CommandRequest, CommandStatus } from '@/contracts/commands'
 import type { CommandAuditItem } from '@/contracts/audit'
 import type { PagedResult } from '@/contracts/common'
+import type {
+  BomDetailResponse,
+  BomHeaderPageResponse,
+  ResolvedMaterialBomResponse,
+  UnboundFinishedMaterialPageResponse,
+} from '@/contracts/bom'
 import type { RuntimeObservability } from '@/contracts/observability'
 import type {
   CapabilityActivatePayload,
@@ -115,6 +121,8 @@ const permissions = [
   PERMISSIONS.productionRead,
   PERMISSIONS.materialRead,
   PERMISSIONS.materialEdit,
+  PERMISSIONS.bomRead,
+  PERMISSIONS.bomEdit,
   PERMISSIONS.recipeRead,
   PERMISSIONS.recipeEdit,
   PERMISSIONS.recipePublish,
@@ -2452,6 +2460,103 @@ class SimulatorQuery implements QueryPort {
 
   labels(): Promise<BarcodeLabelPage> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  boms(): Promise<BomHeaderPageResponse> {
+    const header = {
+      bomId: '11111111-1111-1111-1111-111111111111',
+      bomCode: 'BOM-PKG-540',
+      packagingMaterialId: '22222222-2222-2222-2222-222222222222',
+      packagingMaterialCode: 'PKG-540',
+      packagingMaterialName: '540标准大纸箱',
+      packagingMaterialStatus: 'Active',
+      lengthMm: 540,
+      widthMm: 360,
+      heightMm: 465,
+      tareWeightKg: 1.2,
+      isEnabled: true,
+      notes: '主力出口箱',
+      enabledItemCount: 1,
+      totalItemCount: 1,
+      publishedRecipeVersionId: '33333333-3333-3333-3333-333333333333',
+      publishedRecipeCode: 'RCP-PKG-540',
+      publishedRecipeName: '540标准配方',
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+    return Promise.resolve({
+      items: [header],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+      kpi: {
+        totalHeaderCount: 1,
+        enabledHeaderCount: 1,
+        boundFinishedMaterialCount: 1,
+        unboundFinishedMaterialCount: 0,
+        recipeCoverageCount: 1,
+      },
+    })
+  }
+
+  bomDetail(bomId: string): Promise<BomDetailResponse> {
+    if (bomId !== '11111111-1111-1111-1111-111111111111') {
+      return Promise.reject(new Error('BomHeaderNotFound'))
+    }
+    const header = {
+      bomId: '11111111-1111-1111-1111-111111111111',
+      bomCode: 'BOM-PKG-540',
+      packagingMaterialId: '22222222-2222-2222-2222-222222222222',
+      packagingMaterialCode: 'PKG-540',
+      packagingMaterialName: '540标准大纸箱',
+      packagingMaterialStatus: 'Active',
+      lengthMm: 540,
+      widthMm: 360,
+      heightMm: 465,
+      tareWeightKg: 1.2,
+      isEnabled: true,
+      notes: '主力出口箱',
+      enabledItemCount: 1,
+      totalItemCount: 1,
+      publishedRecipeVersionId: '33333333-3333-3333-3333-333333333333',
+      publishedRecipeCode: 'RCP-PKG-540',
+      publishedRecipeName: '540标准配方',
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+    return Promise.resolve({
+      header,
+      items: [
+        {
+          itemId: '44444444-4444-4444-4444-444444444444',
+          bomId: header.bomId,
+          finishedMaterialId: '55555555-5555-5555-5555-555555555555',
+          finishedMaterialCode: 'FG-101',
+          finishedMaterialName: '日丰PPR三通',
+          finishedMaterialSpec: 'DN25',
+          finishedMaterialStatus: 'Active',
+          unitOfMeasure: 'piece',
+          packQuantity: 20,
+          nominalGrossWeightKg: 12.5,
+          nominalNetWeightKg: 11.3,
+          isEnabled: true,
+          notes: '标准装箱',
+          version: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ],
+    })
+  }
+
+  bomUnboundFinishedMaterials(): Promise<UnboundFinishedMaterialPageResponse> {
+    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
+  }
+
+  resolveBom(): Promise<ResolvedMaterialBomResponse> {
+    return Promise.reject(new Error('ActiveMaterialBomNotFound'))
   }
 
   label(): Promise<BarcodeLabel> {

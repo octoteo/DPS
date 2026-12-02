@@ -37,4 +37,31 @@ public static partial class CommandTypes
 
     /// <summary>OPC UA / 连接观察底层资源重建命令。</summary>
     public const string ObservationRebuild = "Observation.Rebuild";
+
+    /// <summary>新增包装纸箱物料清单头部命令。</summary>
+    public const string BomCreateHeader = "Bom.CreateHeader";
+
+    /// <summary>更新包装纸箱物料清单头部命令。</summary>
+    public const string BomUpdateHeader = "Bom.UpdateHeader";
+
+    /// <summary>删除或停用包装纸箱物料清单头部命令。</summary>
+    public const string BomDeleteHeader = "Bom.DeleteHeader";
+
+    /// <summary>批量删除或停用包装纸箱物料清单头部命令。</summary>
+    public const string BomBatchDeleteHeaders = "Bom.BatchDeleteHeaders";
+
+    /// <summary>向物料清单添加成品物料明细命令。</summary>
+    public const string BomAddItem = "Bom.AddItem";
+
+    /// <summary>更新物料清单成品明细参数命令。</summary>
+    public const string BomUpdateItem = "Bom.UpdateItem";
+
+    /// <summary>删除或停用物料清单成品明细命令。</summary>
+    public const string BomRemoveItem = "Bom.RemoveItem";
+
+    /// <summary>批量删除或停用物料清单成品明细命令。</summary>
+    public const string BomBatchRemoveItems = "Bom.BatchRemoveItems";
+
+    /// <summary>扁平 Excel 物料清单聚合批量导入命令。</summary>
+    public const string BomBatchImport = "Bom.BatchImport";
 }

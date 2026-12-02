@@ -67,6 +67,23 @@ internal sealed class SqlSugarRecipeRepository(ISqlSugarClient database) : IReci
         return ValueTask.FromResult(recipes);
     }
 
+    public ValueTask<IReadOnlyList<RecipeVersion>> ReadPublishedByPackagingMaterialAsync(
+        Guid packagingMaterialId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var pkgId = packagingMaterialId.ToString("D");
+        IReadOnlyList<RecipeVersion> recipes = database.Queryable<RecipeVersionEntity>()
+            .Where(entity => entity.Lifecycle == "Published" && entity.PackagingMaterialId == pkgId)
+            .OrderBy(entity => entity.IsDefault, OrderByType.Desc)
+            .OrderBy(entity => entity.Revision, OrderByType.Desc)
+            .OrderBy(entity => entity.RecipeVersionId, OrderByType.Asc)
+            .ToList()
+            .Select(entity => entity.ToDomain())
+            .ToArray();
+        return ValueTask.FromResult(recipes);
+    }
+
     public ValueTask SaveDraftAsync(
         RecipeVersion recipe,
         long? expectedVersion,

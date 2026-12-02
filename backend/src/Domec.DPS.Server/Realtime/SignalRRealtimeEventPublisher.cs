@@ -1,6 +1,7 @@
 using Domec.DPS.Application.Realtime;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts.Commands;
+using Domec.DPS.Contracts.Materials;
 using Domec.DPS.Contracts.Production;
 using Domec.DPS.Contracts.Recipes;
 using Domec.DPS.Contracts.Runtime;
@@ -37,6 +38,7 @@ internal sealed class SignalRRealtimeEventPublisher(
             ControlLeaseNotification controlLease => ControlLeaseEnvelope(controlLease),
             SystemDictUpdatedNotification dict => DictEnvelope(dict),
             PlcDialogNotification dialog => PlcDialogEnvelope(dialog),
+            BomChangedNotification bom => BomEnvelope(bom),
             _ => throw new InvalidDataException($"Unsupported realtime event '{notification.EventType}'."),
         };
         await hubContext.Clients.All.SendAsync("RuntimeEvent", envelope, cancellationToken).ConfigureAwait(false);
@@ -177,5 +179,19 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.DialogType,
             notification.DialogMessage,
             notification.IsRequested,
+            notification.OccurredAt));
+
+    private RealtimeEnvelope<BomChanged> BomEnvelope(BomChangedNotification notification) => new(
+        versionClock.ServerEpoch,
+        notification.SnapshotVersion,
+        notification.StreamSequence,
+        notification.OccurredAt,
+        notification.EventType,
+        new BomChanged(
+            notification.BomId,
+            notification.BomCode,
+            notification.PackagingMaterialCode,
+            notification.ChangeKind,
+            notification.Version,
             notification.OccurredAt));
 }

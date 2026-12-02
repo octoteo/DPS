@@ -252,6 +252,16 @@ stateDiagram-v2
 | `MAT-009` | MAT | P1 | 如现场需要记录空包装物料自重，可维护可选 TareWeight；该值与 A～L 表“单重”语义严格区分。 | UI/导出明确标注“空包装自重”，不会被默认用于 S1 包装成品重量判定。 |
 | `MAT-010` | MAT | P0 | 系统不得把 A～L 表中的“单重”自动迁移为 PackagingMaterial 自重。 | 旧数据迁移必须先确认语义，未确认时保持待映射。 |
 
+### BOM 能力验收
+
+| Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |
+|---|---|---|---|---|
+| `BOM-001` | BOM | P0 | 系统必须采用标准“头-体（Header-Detail）”反向装箱 BOM 模型：每个包装物料（纸箱）全厂最多允许建立 1 个 `MaterialBomHeader`，物理尺寸与空箱皮重以 `materials` 为唯一事实源。 | 同一纸箱重复建头被拒绝；列表和详情直接关联展示纸箱尺寸与皮重。 |
+| `BOM-002` | BOM | P0 | 同一款成品物料全厂仅允许在 1 条启用状态（`is_enabled=1`）的 BOM 明细中出现，确保 S1 扫码与标签解析唯一锁定纸箱与标称重量；停用历史明细保留追溯。 | 跨纸箱冲突时支持显式拒斥或一键迁移改箱，数据库中存在启用态部分唯一索引保护。 |
+| `BOM-003` | BOM | P0 | 系统权限目录独立提供 `Bom.Read` 与 `Bom.Edit` 原子权限，并对头部与明细全面支持单条与批量操作（支持软停用与物理删除，且存在启用明细时禁止直接物理删除 BOM 头）。 | 仅持 `Bom.Read` 无法写操作；存在启用明细时物理删头被拒绝。 |
+| `BOM-004` | BOM | P1 | BOM 管理支持扁平化 Excel 模板一键导入，按包装物料编码自动聚合成头并批量 Upsert 明细；引用 `Inactive` 停用物料时允许以停用态保存并禁止启用。 | 导入预览正确拦截文件内冲突成品；停用物料导入后自动降级为停用状态。 |
+| `BOM-005` | BOM | P0 | 产线 S1 扫码与称重联动支持按 `FinishedMaterialCode` 反查有效 BOM 及对应纸箱已发布码垛配方；重量校验遵循 `Label.GrossWeightKg > BOM.NominalGrossWeightKg > Recipe.NominalPackedUnitWeightKg`，缺 BOM/配方时维持非阻断 Manual 旁路。 | 产线端到端与运行时测试覆盖标签权重回落及缺 BOM/配方旁路分流。 |
+
 ### MIG-DATA 能力验收
 
 | Requirement ID | 能力/类别 | 优先级 | 业务规则 | 验收条件 |

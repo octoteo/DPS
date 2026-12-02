@@ -5,6 +5,7 @@ export const zhCN = {
     groupSystem: '系统管理',
     overview: '生产总览',
     materials: '物料管理',
+    boms: '物料清单',
     recipes: '码垛配方',
     pallets: '托盘管理',
     labels: '条码标签',

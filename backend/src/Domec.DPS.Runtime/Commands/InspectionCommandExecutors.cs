@@ -117,7 +117,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IMesIntegrationClient? mesIntegrationClient = null,
     IRecipeRepository? recipeRepository = null,
     IMaterialRepository? materialRepository = null,
-    IMesEnrichmentQueue? mesEnrichmentQueue = null) : ISingleWriterCommandExecutor
+    IMesEnrichmentQueue? mesEnrichmentQueue = null,
+    IMaterialBomRepository? bomRepository = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -268,9 +269,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         null,
                         materialRepository,
                         recipeRepository,
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        bomRepository).ConfigureAwait(false);
                 }
-                resolvedRecipe ??= activeBatch?.Recipe;
+                // 仅当标签尚未绑定特定成品编码时才回落活动批次配方；已有成品编码却无 BOM/配方时保持 null，S2 自动走 Manual 旁路防死锁
+                if (resolvedRecipe is null && string.IsNullOrWhiteSpace(existing.FinishedMaterialCode))
+                {
+                    resolvedRecipe = activeBatch?.Recipe;
+                }
 
                 existing.ActivateFromScan(activeBatch?.Id, resolvedRecipe, payload.RawText, UtcNow());
                 var activatedResultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
@@ -492,7 +498,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         if (intent.WeightKg is decimal weightKg && weightKg > 0)
         {
             var unit = string.IsNullOrWhiteSpace(intent.WeightUnit) ? "kg" : intent.WeightUnit!.Trim();
-            var nominalKg = flow.GrossWeightKg is > 0 ? flow.GrossWeightKg : flow.Recipe?.NominalPackedUnitWeightKg;
+            var nominalKg = flow.GrossWeightKg;
+            if (nominalKg is not > 0 && !string.IsNullOrWhiteSpace(flow.FinishedMaterialCode) && bomRepository is not null)
+            {
+                var resolvedBom = await bomRepository.FindActiveByFinishedMaterialCodeAsync(flow.FinishedMaterialCode, cancellationToken).ConfigureAwait(false);
+                nominalKg = resolvedBom?.NominalGrossWeightKg;
+            }
+            nominalKg ??= flow.Recipe?.NominalPackedUnitWeightKg;
 
             if (nominalKg is > 0)
             {

@@ -166,3 +166,17 @@ public sealed record PlcDialogNotification(
         SnapshotVersion,
         StreamSequence);
 
+public sealed record BomChangedNotification(
+    Guid BomId,
+    string BomCode,
+    string PackagingMaterialCode,
+    string ChangeKind,
+    long Version,
+    DateTimeOffset OccurredAt,
+    long SnapshotVersion,
+    long StreamSequence) : RealtimeNotification(
+        "BomChanged",
+        OccurredAt,
+        SnapshotVersion,
+        StreamSequence);
+

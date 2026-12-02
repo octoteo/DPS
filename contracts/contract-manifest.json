@@ -32,7 +32,8 @@
       "BarcodeLabelChanged",
       "RecoveryCaseChanged",
       "ControlLeaseChanged",
-      "SystemDictUpdated"
+      "SystemDictUpdated",
+      "BomChanged"
     ],
     "deliveryReadiness": {
       "bootstrapAndSnapshotProjection": "required",

@@ -190,7 +190,7 @@ internal static class PermissionsCatalog
 
     public static readonly string[] All =
     [
-        "Production.Read", "Production.Control", "Material.Read", "Material.Edit",
+        "Production.Read", "Production.Control", "Material.Read", "Material.Edit", "Bom.Read", "Bom.Edit",
         "Recipe.Read", "Recipe.Edit", "Recipe.Publish", "Pallet.Read", "Pallet.Change",
         "Device.Read", "Device.Debug", "Device.Control", "Device.Configure",
         "Calibration.Read", "Calibration.Edit", "Alarm.Read", "Alarm.Acknowledge", "Alarm.Reset",

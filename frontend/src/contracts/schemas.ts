@@ -1282,6 +1282,17 @@ export const PlcDialogChangedSchema = z
   })
   .strict()
 
+export const BomChangedSchema = z
+  .object({
+    bomId: nonEmptyText,
+    bomCode: nonEmptyText,
+    packagingMaterialCode: nonEmptyText,
+    changeKind: nonEmptyText,
+    version,
+    changedAt: timestamp,
+  })
+  .strict()
+
 export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelopeMetadata,
@@ -1327,6 +1338,11 @@ export const RealtimeEnvelopeSchema = z.discriminatedUnion('type', [
     ...envelopeMetadata,
     type: z.literal('PlcDialogChanged'),
     data: PlcDialogChangedSchema,
+  }),
+  z.object({
+    ...envelopeMetadata,
+    type: z.literal('BomChanged'),
+    data: BomChangedSchema,
   }),
 ])
 
@@ -1720,6 +1736,122 @@ export const DeviceLogPageResponseSchema = z.object({
   pageSize: z.number().int(),
   totalCount: z.number().int(),
 })
+
+export const BomHeaderResponseSchema = z
+  .object({
+    bomId: nonEmptyText,
+    bomCode: nonEmptyText,
+    packagingMaterialId: nonEmptyText,
+    packagingMaterialCode: nonEmptyText,
+    packagingMaterialName: nonEmptyText,
+    packagingMaterialStatus: nonEmptyText,
+    lengthMm: z.number().nullable(),
+    widthMm: z.number().nullable(),
+    heightMm: z.number().nullable(),
+    tareWeightKg: z.number().nullable(),
+    isEnabled: z.boolean(),
+    notes: z.string().nullable(),
+    enabledItemCount: z.number().int().nonnegative(),
+    totalItemCount: z.number().int().nonnegative(),
+    publishedRecipeVersionId: z.string().nullable(),
+    publishedRecipeCode: z.string().nullable(),
+    publishedRecipeName: z.string().nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const BomKpiSummaryResponseSchema = z
+  .object({
+    totalHeaderCount: z.number().int().nonnegative(),
+    enabledHeaderCount: z.number().int().nonnegative(),
+    boundFinishedMaterialCount: z.number().int().nonnegative(),
+    unboundFinishedMaterialCount: z.number().int().nonnegative(),
+    recipeCoverageCount: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export const BomHeaderPageResponseSchema = z
+  .object({
+    items: z.array(BomHeaderResponseSchema),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+    kpi: BomKpiSummaryResponseSchema,
+  })
+  .strict()
+
+export const BomItemResponseSchema = z
+  .object({
+    itemId: nonEmptyText,
+    bomId: nonEmptyText,
+    finishedMaterialId: nonEmptyText,
+    finishedMaterialCode: nonEmptyText,
+    finishedMaterialName: nonEmptyText,
+    finishedMaterialSpec: z.string().nullable(),
+    finishedMaterialStatus: nonEmptyText,
+    unitOfMeasure: nonEmptyText,
+    packQuantity: z.number().int().positive(),
+    nominalGrossWeightKg: z.number().nullable(),
+    nominalNetWeightKg: z.number().nullable(),
+    isEnabled: z.boolean(),
+    notes: z.string().nullable(),
+    version,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict()
+
+export const BomDetailResponseSchema = z
+  .object({
+    header: BomHeaderResponseSchema,
+    items: z.array(BomItemResponseSchema),
+  })
+  .strict()
+
+export const UnboundFinishedMaterialResponseSchema = z
+  .object({
+    materialId: nonEmptyText,
+    code: nonEmptyText,
+    name: nonEmptyText,
+    spec: z.string().nullable(),
+    status: nonEmptyText,
+    unitOfMeasure: nonEmptyText,
+  })
+  .strict()
+
+export const UnboundFinishedMaterialPageResponseSchema = z
+  .object({
+    items: z.array(UnboundFinishedMaterialResponseSchema),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    total: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export const ResolvedMaterialBomResponseSchema = z
+  .object({
+    bomId: nonEmptyText,
+    bomCode: nonEmptyText,
+    packagingMaterialId: nonEmptyText,
+    packagingMaterialCode: nonEmptyText,
+    packagingMaterialName: nonEmptyText,
+    packagingLengthMm: z.number().nullable(),
+    packagingWidthMm: z.number().nullable(),
+    packagingHeightMm: z.number().nullable(),
+    packagingTareWeightKg: z.number().nullable(),
+    finishedMaterialId: nonEmptyText,
+    finishedMaterialCode: nonEmptyText,
+    finishedMaterialName: nonEmptyText,
+    packQuantity: z.number().int().positive(),
+    nominalGrossWeightKg: z.number().nullable(),
+    nominalNetWeightKg: z.number().nullable(),
+    publishedRecipeVersionId: z.string().nullable(),
+    publishedRecipeCode: z.string().nullable(),
+    publishedRecipeName: z.string().nullable(),
+  })
+  .strict()
 
 export const DeviceLogStatisticsResponseSchema = z.object({
   todayTotal: z.number(),

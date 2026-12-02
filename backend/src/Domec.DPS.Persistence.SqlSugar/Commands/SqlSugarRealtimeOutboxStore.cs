@@ -134,6 +134,7 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
             "ControlLeaseChanged" => ToControlLeaseNotification(entity, occurredAt),
             "SystemDictUpdated" => ToSystemDictUpdatedNotification(entity, occurredAt),
+            "BomChanged" => ToBomChangedNotification(entity, occurredAt),
             _ when string.Equals(entity.AggregateType, "ProductionCommand", StringComparison.Ordinal) =>
                 ToCommandNotification(entity, occurredAt),
             _ => throw new InvalidOperationException(
@@ -433,6 +434,38 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         Guid TypeInstanceId,
         long Version,
         string Action);
+
+    private static BomChangedNotification ToBomChangedNotification(
+        OutboxEventEntity entity,
+        DateTimeOffset occurredAt)
+    {
+        var payload = JsonSerializer.Deserialize<BomChangedOutboxPayload>(entity.PayloadJson, SerializerOptions)
+            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
+        if (string.IsNullOrWhiteSpace(payload.BomCode) ||
+            string.IsNullOrWhiteSpace(payload.PackagingMaterialCode) ||
+            string.IsNullOrWhiteSpace(payload.ChangeKind) ||
+            entity.SnapshotVersion is null ||
+            entity.StreamSequence is null)
+        {
+            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid BomChanged payload or cursor.");
+        }
+        return new BomChangedNotification(
+            payload.BomId,
+            payload.BomCode,
+            payload.PackagingMaterialCode,
+            payload.ChangeKind,
+            payload.Version,
+            occurredAt,
+            entity.SnapshotVersion.Value,
+            entity.StreamSequence.Value);
+    }
+
+    private sealed record BomChangedOutboxPayload(
+        Guid BomId,
+        string BomCode,
+        string PackagingMaterialCode,
+        string ChangeKind,
+        long Version);
 }
 
 /// <summary>ControlLeaseChanged outbox 载荷；LeaseId 为空表示 RemoteControlPolicy 变更。</summary>

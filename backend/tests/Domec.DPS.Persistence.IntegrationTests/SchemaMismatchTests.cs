@@ -51,7 +51,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             () => migrator.ValidateAsync(CancellationToken.None));
 
         Assert.Contains("missing required migration 0014", exception.Message);
-        Assert.Contains("current is 0043", exception.Message);
+        Assert.Contains("current is 0044", exception.Message);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => migrator.ValidateAsync(CancellationToken.None));
 
-        Assert.Contains("does not match the required 0043 schema", exception.Message);
+        Assert.Contains("does not match the required 0044 schema", exception.Message);
         Assert.Contains("materials", exception.Message);
     }
 
@@ -169,8 +169,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
         await using var provider = CreateProvider(dbPath);
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
 
-        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0043"）。
-        const string currentVersion = "0043";
+        // SchemaVersion 记录必须正确更新到当前版本（BusinessDatabaseMigrator.CurrentVersion = "0044"）。
+        const string currentVersion = "0044";
         var status = await migrator.GetStatusAsync(CancellationToken.None);
         Assert.Equal(currentVersion, status.Version);
         Assert.True(status.Writable);
@@ -193,8 +193,8 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             countCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCount = Convert.ToInt32(
                 await countCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0043）。
-            Assert.Equal(43, rowCount);
+            // 迁移记录必须与 BusinessDatabaseMigrator 内置的迁移集合一一对应（0001..0044）。
+            Assert.Equal(44, rowCount);
         }
 
         // 再次 Migrate 必须保持幂等：SchemaVersion 记录不变。
@@ -204,7 +204,7 @@ public sealed class SchemaMismatchTests : IAsyncLifetime
             recountCmd.CommandText = "SELECT COUNT(*) FROM schema_history;";
             var rowCountAfterRemigrate = Convert.ToInt32(
                 await recountCmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-            Assert.Equal(43, rowCountAfterRemigrate);
+            Assert.Equal(44, rowCountAfterRemigrate);
         }
     }
 

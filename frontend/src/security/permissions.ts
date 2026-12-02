@@ -3,6 +3,8 @@ export const PERMISSIONS = {
   productionControl: 'Production.Control',
   materialRead: 'Material.Read',
   materialEdit: 'Material.Edit',
+  bomRead: 'Bom.Read',
+  bomEdit: 'Bom.Edit',
   recipeRead: 'Recipe.Read',
   recipeEdit: 'Recipe.Edit',
   recipePublish: 'Recipe.Publish',

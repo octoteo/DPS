@@ -20,6 +20,10 @@ public sealed class GeneratedOpenApiTests
         "/api/v1/audit/commands",
         "/api/v1/observability/runtime",
         "/api/v1/materials",
+        "/api/v1/boms",
+        "/api/v1/boms/unbound-finished-materials",
+        "/api/v1/boms/{bomId}",
+        "/api/v1/boms/resolve/{finishedMaterialCode}",
         "/api/v1/pallets",
         "/api/v1/pallets/{id}",
         "/api/v1/system/capabilities",
@@ -72,6 +76,9 @@ public sealed class GeneratedOpenApiTests
         Assert.Equal(
             "#/components/schemas/MaterialSavePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Material.Save").GetString());
+        Assert.Equal(
+            "#/components/schemas/BomCreateHeaderPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Bom.CreateHeader").GetString());
         var palletPayload = schemas.GetProperty("PalletSavePayload").GetProperty("properties");
         Assert.True(palletPayload.TryGetProperty("palletId", out _));
         Assert.True(palletPayload.TryGetProperty("maxLoadKg", out _));

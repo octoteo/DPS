@@ -14,6 +14,7 @@ interface RuntimeState {
   batchProjectionRevision: number
   palletProjectionRevision: number
   labelProjectionRevision: number
+  bomProjectionRevision: number
   recoveryProjectionRevision: number
   controlLeaseProjectionRevision: number
   diagnosticsDrawerOpen: boolean
@@ -38,6 +39,7 @@ export const useRuntimeStore = defineStore('runtime', {
     batchProjectionRevision: 0,
     palletProjectionRevision: 0,
     labelProjectionRevision: 0,
+    bomProjectionRevision: 0,
     recoveryProjectionRevision: 0,
     controlLeaseProjectionRevision: 0,
     diagnosticsDrawerOpen: false,
@@ -158,6 +160,8 @@ export const useRuntimeStore = defineStore('runtime', {
         this.batchProjectionRevision += 1
       } else if (envelope.type === 'BarcodeLabelChanged') {
         this.labelProjectionRevision += 1
+      } else if (envelope.type === 'BomChanged') {
+        this.bomProjectionRevision += 1
       } else if (envelope.type === 'RecoveryCaseChanged') {
         this.recoveryProjectionRevision += 1
       } else if (envelope.type === 'ControlLeaseChanged') {

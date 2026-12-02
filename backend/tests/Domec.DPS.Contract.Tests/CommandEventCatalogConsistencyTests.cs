@@ -122,6 +122,7 @@ public sealed class CommandEventCatalogConsistencyTests
             "RecoveryCaseChanged",
             "ControlLeaseChanged",
             "SystemDictUpdated",
+            "BomChanged",
         };
 
     [Fact]

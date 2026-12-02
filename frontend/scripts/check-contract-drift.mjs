@@ -15,6 +15,13 @@ const generatedTypesPath = resolve(contractsDir, 'generated', 'api-types.ts')
 const TYPE_MAPPING = [
   { handWritten: 'Material', openApi: 'MaterialResponse', source: 'domain.ts' },
   { handWritten: 'MaterialSavePayload', openApi: 'MaterialSavePayload', source: 'domain.ts' },
+  { handWritten: 'BomHeaderResponse', openApi: 'BomHeaderResponse', source: 'bom.ts' },
+  { handWritten: 'BomItemResponse', openApi: 'BomItemResponse', source: 'bom.ts' },
+  { handWritten: 'BomDetailResponse', openApi: 'BomDetailResponse', source: 'bom.ts' },
+  { handWritten: 'ResolvedMaterialBomResponse', openApi: 'ResolvedMaterialBomResponse', source: 'bom.ts' },
+  { handWritten: 'BomCreateHeaderPayload', openApi: 'BomCreateHeaderPayload', source: 'bom.ts' },
+  { handWritten: 'BomAddItemPayload', openApi: 'BomAddItemPayload', source: 'bom.ts' },
+  { handWritten: 'BomBatchImportPayload', openApi: 'BomBatchImportPayload', source: 'bom.ts' },
   { handWritten: 'Pallet', openApi: 'PalletResponse', source: 'domain.ts' },
   { handWritten: 'PalletSavePayload', openApi: 'PalletSavePayload', source: 'domain.ts' },
   { handWritten: 'PalletDeletePayload', openApi: 'PalletDeletePayload', source: 'domain.ts' },
@@ -222,6 +229,7 @@ async function loadHandWrittenSources() {
     'common.ts',
     'observability.ts',
     'production.ts',
+    'bom.ts',
   ]
   const sources = {}
   for (const file of files) {

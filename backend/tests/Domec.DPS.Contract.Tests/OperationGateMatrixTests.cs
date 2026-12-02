@@ -98,7 +98,7 @@ public sealed class OperationGateMatrixTests
                 ReadStrings(command, "allowedRuntimeStates").Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(60, active.Count);
+        Assert.Equal(69, active.Count);
         Assert.Contains(CommandTypes.DeviceLedgerDraftDiscard, active.Keys);
         Assert.Contains(CommandTypes.ObservationResynchronize, active.Keys);
         Assert.Contains(CommandTypes.ObservationRebuild, active.Keys);
@@ -131,6 +131,15 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.SystemPing, active.Keys);
         Assert.Contains(CommandTypes.MaterialSave, active.Keys);
         Assert.Contains(CommandTypes.MaterialDelete, active.Keys);
+        Assert.Contains(CommandTypes.BomCreateHeader, active.Keys);
+        Assert.Contains(CommandTypes.BomUpdateHeader, active.Keys);
+        Assert.Contains(CommandTypes.BomDeleteHeader, active.Keys);
+        Assert.Contains(CommandTypes.BomBatchDeleteHeaders, active.Keys);
+        Assert.Contains(CommandTypes.BomAddItem, active.Keys);
+        Assert.Contains(CommandTypes.BomUpdateItem, active.Keys);
+        Assert.Contains(CommandTypes.BomRemoveItem, active.Keys);
+        Assert.Contains(CommandTypes.BomBatchRemoveItems, active.Keys);
+        Assert.Contains(CommandTypes.BomBatchImport, active.Keys);
         Assert.Contains(CommandTypes.PalletSave, active.Keys);
         Assert.Contains(CommandTypes.PalletDelete, active.Keys);
         Assert.Contains(CommandTypes.CapabilitySaveDraft, active.Keys);
