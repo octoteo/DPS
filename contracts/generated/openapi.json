@@ -11854,8 +11854,7 @@
       "BomAddItemPayload": {
         "required": [
           "bomId",
-          "finishedMaterialId",
-          "packQuantity"
+          "finishedMaterialId"
         ],
         "type": "object",
         "properties": {
@@ -11866,32 +11865,6 @@
           "finishedMaterialId": {
             "type": "string",
             "format": "uuid"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
           },
           "isEnabled": {
             "type": "boolean",
@@ -12085,6 +12058,33 @@
               "string"
             ]
           },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 1
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
           "isEnabled": {
             "type": "boolean",
             "default": true
@@ -12194,6 +12194,9 @@
           "widthMm",
           "heightMm",
           "tareWeightKg",
+          "packQuantity",
+          "nominalGrossWeightKg",
+          "nominalNetWeightKg",
           "isEnabled",
           "notes",
           "enabledItemCount",
@@ -12255,6 +12258,32 @@
             "format": "double"
           },
           "tareWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
@@ -12335,9 +12364,6 @@
           "finishedMaterialSpec",
           "finishedMaterialStatus",
           "unitOfMeasure",
-          "packQuantity",
-          "nominalGrossWeightKg",
-          "nominalNetWeightKg",
           "isEnabled",
           "notes",
           "version",
@@ -12375,32 +12401,6 @@
           },
           "unitOfMeasure": {
             "type": "string"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
           },
           "isEnabled": {
             "type": "boolean"
@@ -12519,36 +12519,14 @@
               "string"
             ]
           },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomUpdateItemPayload": {
-        "required": [
-          "itemId",
-          "packQuantity"
-        ],
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "packQuantity": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
               "string"
             ],
-            "format": "int32"
+            "format": "int32",
+            "default": 1
           },
           "nominalGrossWeightKg": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -12567,6 +12545,28 @@
               "string"
             ],
             "format": "double"
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomUpdateItemPayload": {
+        "required": [
+          "itemId"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
           },
           "isEnabled": {
             "type": "boolean",

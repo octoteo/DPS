@@ -3,6 +3,9 @@ export type BomImportConflictStrategy = 'Fail' | 'SkipConflict' | 'Reassign'
 export interface BomCreateHeaderPayload {
   packagingMaterialId: string
   bomCode?: string | null
+  packQuantity: number
+  nominalGrossWeightKg?: number | null
+  nominalNetWeightKg?: number | null
   isEnabled?: boolean
   notes?: string | null
 }
@@ -10,6 +13,9 @@ export interface BomCreateHeaderPayload {
 export interface BomUpdateHeaderPayload {
   bomId: string
   bomCode?: string | null
+  packQuantity: number
+  nominalGrossWeightKg?: number | null
+  nominalNetWeightKg?: number | null
   isEnabled?: boolean
   notes?: string | null
 }
@@ -34,9 +40,6 @@ export interface BomBatchDeleteHeadersPayload {
 export interface BomAddItemPayload {
   bomId: string
   finishedMaterialId: string
-  packQuantity: number
-  nominalGrossWeightKg?: number | null
-  nominalNetWeightKg?: number | null
   isEnabled?: boolean
   notes?: string | null
   reassignFromConflict?: boolean
@@ -44,9 +47,6 @@ export interface BomAddItemPayload {
 
 export interface BomUpdateItemPayload {
   itemId: string
-  packQuantity: number
-  nominalGrossWeightKg?: number | null
-  nominalNetWeightKg?: number | null
   isEnabled?: boolean
   notes?: string | null
   reassignFromConflict?: boolean
@@ -78,6 +78,7 @@ export interface BomImportItemPayload {
   nominalNetWeightKg?: number | null
   isEnabled?: boolean
   notes?: string | null
+  bomCode?: string | null
 }
 
 export interface BomBatchImportPayload {
@@ -96,6 +97,9 @@ export interface BomHeaderResponse {
   widthMm: number | null
   heightMm: number | null
   tareWeightKg: number | null
+  packQuantity: number
+  nominalGrossWeightKg: number | null
+  nominalNetWeightKg: number | null
   isEnabled: boolean
   notes: string | null
   enabledItemCount: number
@@ -133,9 +137,6 @@ export interface BomItemResponse {
   finishedMaterialSpec: string | null
   finishedMaterialStatus: string
   unitOfMeasure: string
-  packQuantity: number
-  nominalGrossWeightKg: number | null
-  nominalNetWeightKg: number | null
   isEnabled: boolean
   notes: string | null
   version: number

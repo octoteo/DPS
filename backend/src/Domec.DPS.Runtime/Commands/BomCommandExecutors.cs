@@ -12,12 +12,18 @@ namespace Domec.DPS.Runtime.Commands;
 public sealed record BomCreateHeaderIntent(
     Guid PackagingMaterialId,
     string? BomCode = null,
+    int PackQuantity = 1,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
 public sealed record BomUpdateHeaderIntent(
     Guid BomId,
     string? BomCode = null,
+    int PackQuantity = 1,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
@@ -38,18 +44,12 @@ public sealed record BomBatchDeleteHeadersIntent(
 public sealed record BomAddItemIntent(
     Guid BomId,
     Guid FinishedMaterialId,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
 
 public sealed record BomUpdateItemIntent(
     Guid ItemId,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
@@ -133,22 +133,25 @@ internal sealed class BomCreateHeaderCommandExecutor(
             var pkg = await MaterialRepository.FindAsync(intent.PackagingMaterialId, cancellationToken).ConfigureAwait(false)
                 ?? throw new DomainRuleException("PackagingMaterialNotFound", "未找到指定的包装纸箱物料，请刷新物料主档后重试。");
 
-            var existing = await BomRepository.FindHeaderByPackagingMaterialIdAsync(pkg.Id, cancellationToken).ConfigureAwait(false);
-            if (existing is not null)
-            {
-                throw new DomainRuleException(
-                    "PackagingMaterialBomAlreadyExists",
-                    $"包装纸箱「{pkg.Code}」已建立物料清单「{existing.BomCode}」，同一纸箱仅允许建立一套 BOM。");
-            }
-
             var header = MaterialBomHeader.Create(
                 Guid.NewGuid(),
                 intent.BomCode,
                 pkg,
+                intent.PackQuantity,
+                intent.NominalGrossWeightKg,
+                intent.NominalNetWeightKg,
                 intent.IsEnabled,
                 intent.Notes,
                 command.ActorUserId,
                 TimeProvider.GetUtcNow());
+
+            var existing = await BomRepository.FindHeaderByCodeAsync(header.BomCode, cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                throw new DomainRuleException(
+                    "BomCodeConflict",
+                    $"BOM 编码「{header.BomCode}」已存在，请为当前装箱方案指定唯一的 BOM 编码（如 {header.BomCode}-{intent.PackQuantity}）。");
+            }
 
             await BomRepository.SaveHeaderAsync(header, null, "HeaderCreated", NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
@@ -184,7 +187,15 @@ internal sealed class BomUpdateHeaderCommandExecutor(
             var pkg = await MaterialRepository.FindAsync(header.PackagingMaterialId, cancellationToken).ConfigureAwait(false)
                 ?? throw new DomainRuleException("PackagingMaterialNotFound", $"未找到包装纸箱「{header.PackagingMaterialCode}」。");
 
-            header.Update(intent.BomCode, intent.IsEnabled, intent.Notes, pkg.Status, TimeProvider.GetUtcNow());
+            header.Update(
+                intent.BomCode,
+                intent.PackQuantity,
+                intent.NominalGrossWeightKg,
+                intent.NominalNetWeightKg,
+                intent.IsEnabled,
+                intent.Notes,
+                pkg.Status,
+                TimeProvider.GetUtcNow());
             await BomRepository.SaveHeaderAsync(header, expectedVersion, "HeaderUpdated", NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.Completed();
         }
@@ -346,9 +357,6 @@ internal sealed class BomAddItemCommandExecutor(
                 Guid.NewGuid(),
                 fg,
                 pkg.Status,
-                intent.PackQuantity,
-                intent.NominalGrossWeightKg,
-                intent.NominalNetWeightKg,
                 intent.IsEnabled,
                 intent.Notes,
                 now);
@@ -422,9 +430,6 @@ internal sealed class BomUpdateItemCommandExecutor(
 
             var now = TimeProvider.GetUtcNow();
             item.Update(
-                intent.PackQuantity,
-                intent.NominalGrossWeightKg,
-                intent.NominalNetWeightKg,
                 intent.IsEnabled,
                 intent.Notes,
                 pkg.Status,
@@ -609,12 +614,13 @@ internal sealed class BomBatchImportCommandExecutor(
 
             var now = TimeProvider.GetUtcNow();
             var materialCache = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
-            var headerCache = new Dictionary<Guid, MaterialBomHeader>();
+            var pkgHeadersCache = new Dictionary<Guid, List<MaterialBomHeader>>();
+            var headersByCode = new Dictionary<string, MaterialBomHeader>(StringComparer.OrdinalIgnoreCase);
             var newHeaders = new List<MaterialBomHeader>();
             var itemWrites = new List<(MaterialBomItem Item, long? ExpectedVersion, bool IsNew)>();
             var conflictsToDisable = new List<(MaterialBomItem ConflictItem, long ExpectedVersion)>();
             var disabledConflictIds = new HashSet<Guid>();
-            var batchActiveFinishedToPkg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var batchActiveFinishedToBom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var seenPair = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var messages = new List<string>();
             var skippedCount = 0;
@@ -634,13 +640,7 @@ internal sealed class BomBatchImportCommandExecutor(
                     throw new DomainRuleException("InvalidBomImportRow", $"第 {rowNo} 行的包装物料编码与成品物料编码均不能为空。");
                 }
 
-                var pairKey = $"{pkgCode}::{fgCode}";
-                if (!seenPair.Add(pairKey))
-                {
-                    skippedCount++;
-                    messages.Add($"第 {rowNo} 行：同文件内重复的纸箱「{pkgCode}」- 成品「{fgCode}」组合已忽略。");
-                    continue;
-                }
+                MaterialBomHeader.ValidatePackParameters(row.PackQuantity, row.NominalGrossWeightKg, row.NominalNetWeightKg);
 
                 var pkg = await ResolveMaterialAsync(pkgCode, materialCache, cancellationToken).ConfigureAwait(false)
                     ?? throw new DomainRuleException("PackagingMaterialNotFound", $"第 {rowNo} 行：未找到包装物料「{pkgCode}」，请先在物料管理中建档。");
@@ -656,16 +656,69 @@ internal sealed class BomBatchImportCommandExecutor(
                     throw new DomainRuleException("FinishedGoodsRequiredForBomItem", $"第 {rowNo} 行：物料「{fgCode}」不是成品物料，不能作为 BOM 明细。");
                 }
 
-                if (!headerCache.TryGetValue(pkg.Id, out var header))
+                if (!pkgHeadersCache.TryGetValue(pkg.Id, out var pkgHeaders))
                 {
-                    header = await BomRepository.FindHeaderByPackagingMaterialIdAsync(pkg.Id, cancellationToken).ConfigureAwait(false);
-                    if (header is null)
+                    pkgHeaders = (await BomRepository.FindHeadersByPackagingMaterialIdAsync(pkg.Id, cancellationToken).ConfigureAwait(false)).ToList();
+                    pkgHeadersCache[pkg.Id] = pkgHeaders;
+                    foreach (var existing in pkgHeaders)
                     {
-                        var headerEnabled = pkg.Status != MaterialStatus.Inactive;
-                        header = MaterialBomHeader.Create(Guid.NewGuid(), null, pkg, headerEnabled, null, command.ActorUserId, now);
-                        newHeaders.Add(header);
+                        headersByCode[existing.BomCode] = existing;
                     }
-                    headerCache[pkg.Id] = header;
+                }
+
+                MaterialBomHeader? header = null;
+                var explicitCode = string.IsNullOrWhiteSpace(row.BomCode) ? null : row.BomCode.Trim().ToUpperInvariant();
+                if (explicitCode is not null)
+                {
+                    if (!headersByCode.TryGetValue(explicitCode, out header))
+                    {
+                        header = await BomRepository.FindHeaderByCodeAsync(explicitCode, cancellationToken).ConfigureAwait(false);
+                        if (header is not null)
+                        {
+                            headersByCode[header.BomCode] = header;
+                        }
+                    }
+                    if (header is not null && header.PackagingMaterialId != pkg.Id)
+                    {
+                        throw new DomainRuleException(
+                            "BomCodeConflict",
+                            $"第 {rowNo} 行：BOM 编码「{explicitCode}」已关联纸箱「{header.PackagingMaterialCode}」，与当前行纸箱「{pkg.Code}」不一致。");
+                    }
+                }
+                else
+                {
+                    header = pkgHeaders.FirstOrDefault(h =>
+                        h.PackQuantity == row.PackQuantity &&
+                        h.NominalGrossWeightKg == row.NominalGrossWeightKg &&
+                        h.NominalNetWeightKg == row.NominalNetWeightKg);
+                }
+
+                if (header is null)
+                {
+                    var candidateCode = explicitCode ?? await GenerateUniqueBomCodeAsync(pkg.Code, row.PackQuantity, headersByCode, cancellationToken).ConfigureAwait(false);
+                    var headerEnabled = pkg.Status != MaterialStatus.Inactive;
+                    header = MaterialBomHeader.Create(
+                        Guid.NewGuid(),
+                        candidateCode,
+                        pkg,
+                        row.PackQuantity,
+                        row.NominalGrossWeightKg,
+                        row.NominalNetWeightKg,
+                        headerEnabled,
+                        null,
+                        command.ActorUserId,
+                        now);
+                    newHeaders.Add(header);
+                    pkgHeaders.Add(header);
+                    headersByCode[header.BomCode] = header;
+                }
+
+                var pairKey = $"{header.BomCode}::{fgCode}";
+                if (!seenPair.Add(pairKey))
+                {
+                    skippedCount++;
+                    messages.Add($"第 {rowNo} 行：同文件内重复的 BOM 方案「{header.BomCode}」- 成品「{fgCode}」组合已忽略。");
+                    continue;
                 }
 
                 var effectiveEnabled = row.IsEnabled;
@@ -678,12 +731,12 @@ internal sealed class BomBatchImportCommandExecutor(
 
                 if (effectiveEnabled)
                 {
-                    if (batchActiveFinishedToPkg.TryGetValue(fg.Code, out var otherBatchPkg) &&
-                        !string.Equals(otherBatchPkg, pkg.Code, StringComparison.OrdinalIgnoreCase))
+                    if (batchActiveFinishedToBom.TryGetValue(fg.Code, out var otherBatchBom) &&
+                        !string.Equals(otherBatchBom, header.BomCode, StringComparison.OrdinalIgnoreCase))
                     {
                         throw new DomainRuleException(
                             "DuplicateActiveFinishedInImport",
-                            $"第 {rowNo} 行：同一文件内成品「{fg.Code}」同时启用归属于纸箱「{otherBatchPkg}」与「{pkg.Code}」，违反成品单归属唯一性约束，请修正后重新导入。");
+                            $"第 {rowNo} 行：同一文件内成品「{fg.Code}」同时启用归属于 BOM 方案「{otherBatchBom}」与「{header.BomCode}」，违反成品单归属唯一性约束，请修正后重新导入。");
                     }
 
                     var dbConflict = await BomRepository.FindActiveConflictAsync(fg.Id, header.Id, cancellationToken).ConfigureAwait(false);
@@ -694,10 +747,10 @@ internal sealed class BomBatchImportCommandExecutor(
                             case BomImportConflictStrategy.Fail:
                                 throw new DomainRuleException(
                                     "FinishedMaterialAlreadyBoundToActiveBom",
-                                    $"第 {rowNo} 行：成品「{fg.Code}」已在纸箱「{dbConflict.ConflictingPackagingMaterialCode}」启用关联，当前策略禁止覆盖。请选择“跳过冲突”或“迁移并停用旧归属”。");
+                                    $"第 {rowNo} 行：成品「{fg.Code}」已在方案「{dbConflict.ConflictingBomCode}」（纸箱「{dbConflict.ConflictingPackagingMaterialCode}」）启用关联，当前策略禁止覆盖。请选择“跳过冲突”或“迁移并停用旧归属”。");
                             case BomImportConflictStrategy.SkipConflict:
                                 skippedCount++;
-                                messages.Add($"第 {rowNo} 行：成品「{fg.Code}」已启用归属于纸箱「{dbConflict.ConflictingPackagingMaterialCode}」，已按策略跳过。");
+                                messages.Add($"第 {rowNo} 行：成品「{fg.Code}」已启用归属于方案「{dbConflict.ConflictingBomCode}」，已按策略跳过。");
                                 continue;
                             case BomImportConflictStrategy.Reassign:
                                 var oldItem = await BomRepository.FindItemAsync(dbConflict.ConflictingItemId, cancellationToken).ConfigureAwait(false);
@@ -713,7 +766,7 @@ internal sealed class BomBatchImportCommandExecutor(
                         }
                     }
 
-                    batchActiveFinishedToPkg[fg.Code] = pkg.Code;
+                    batchActiveFinishedToBom[fg.Code] = header.BomCode;
                 }
 
                 var existingItem = header.Items.FirstOrDefault(i => i.FinishedMaterialId == fg.Id);
@@ -721,9 +774,6 @@ internal sealed class BomBatchImportCommandExecutor(
                 {
                     var expectedItemVersion = existingItem.Version;
                     existingItem.Update(
-                        row.PackQuantity,
-                        row.NominalGrossWeightKg,
-                        row.NominalNetWeightKg,
                         effectiveEnabled,
                         row.Notes,
                         pkg.Status,
@@ -737,9 +787,6 @@ internal sealed class BomBatchImportCommandExecutor(
                         Guid.NewGuid(),
                         fg,
                         pkg.Status,
-                        row.PackQuantity,
-                        row.NominalGrossWeightKg,
-                        row.NominalNetWeightKg,
                         effectiveEnabled,
                         row.Notes,
                         now);
@@ -781,5 +828,38 @@ internal sealed class BomBatchImportCommandExecutor(
             cache[code] = found;
         }
         return found;
+    }
+
+    private async ValueTask<string> GenerateUniqueBomCodeAsync(
+        string packagingCode,
+        int packQuantity,
+        Dictionary<string, MaterialBomHeader> headersByCode,
+        CancellationToken cancellationToken)
+    {
+        var baseCode = $"BOM-{packagingCode}";
+        if (!headersByCode.ContainsKey(baseCode) &&
+            await BomRepository.FindHeaderByCodeAsync(baseCode, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return baseCode;
+        }
+
+        var withQty = $"{baseCode}-{packQuantity}";
+        if (!headersByCode.ContainsKey(withQty) &&
+            await BomRepository.FindHeaderByCodeAsync(withQty, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return withQty;
+        }
+
+        for (var seq = 2; seq <= 999; seq++)
+        {
+            var candidate = $"{withQty}-{seq}";
+            if (!headersByCode.ContainsKey(candidate) &&
+                await BomRepository.FindHeaderByCodeAsync(candidate, cancellationToken).ConfigureAwait(false) is null)
+            {
+                return candidate;
+            }
+        }
+
+        return $"{baseCode}-{Guid.NewGuid():N}"[..Math.Min(64, baseCode.Length + 9)];
     }
 }

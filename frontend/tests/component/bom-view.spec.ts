@@ -68,6 +68,9 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
       widthMm: 360,
       heightMm: 465,
       tareWeightKg: 1.2,
+      packQuantity: 20,
+      nominalGrossWeightKg: 12.5,
+      nominalNetWeightKg: 11.3,
       isEnabled: true,
       notes: '主力出口箱',
       enabledItemCount: 1,
@@ -105,9 +108,6 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
             finishedMaterialSpec: 'DN25',
             finishedMaterialStatus: 'Active',
             unitOfMeasure: 'piece',
-            packQuantity: 20,
-            nominalGrossWeightKg: 12.5,
-            nominalNetWeightKg: 11.3,
             isEnabled: true,
             notes: null,
             version: 2,
@@ -184,6 +184,8 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
     expect(text).toContain('RCP-PKG-540')
     expect(text).toContain('FG-101')
     expect(text).toContain('540×360×465 mm')
+    expect(text).toContain('20 个/箱')
+    expect(text).toContain('12.500 kg')
     expect(text).not.toContain('Version:')
     expect(text).not.toContain('version:')
   })

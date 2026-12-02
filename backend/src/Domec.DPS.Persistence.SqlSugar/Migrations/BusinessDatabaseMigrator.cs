@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0044";
+    public const string CurrentVersion = "0045";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -61,6 +61,7 @@ internal sealed class BusinessDatabaseMigrator(
             [
                 "bom_id", "bom_code", "bom_code_normalized", "packaging_material_id", "packaging_material_code",
                 "is_enabled", "notes", "created_by", "version", "created_at", "updated_at",
+                "pack_quantity", "nominal_gross_weight_kg", "nominal_net_weight_kg",
             ],
             ["material_bom_items"] =
             [
@@ -226,7 +227,7 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_materials_code_normalized",
         "ix_materials_kind_status_code",
         "ux_material_bom_headers_code_norm",
-        "ux_material_bom_headers_pkg_id",
+        "ix_material_bom_headers_pkg_id",
         "ux_material_bom_items_bom_fg",
         "ux_material_bom_items_active_fg",
         "ix_material_bom_items_bom_id",
@@ -2222,6 +2223,34 @@ internal sealed class BusinessDatabaseMigrator(
 
             CREATE INDEX IF NOT EXISTS ix_material_bom_items_fg_code
             ON material_bom_items(finished_material_code);
+            """),
+        new(
+            "0045",
+            "Move pack quantity and nominal weights to material_bom_headers and allow multiple BOM schemes per packaging material",
+            """
+            DROP INDEX IF EXISTS ux_material_bom_headers_pkg_id;
+
+            CREATE INDEX IF NOT EXISTS ix_material_bom_headers_pkg_id
+            ON material_bom_headers(packaging_material_id);
+
+            ALTER TABLE material_bom_headers
+            ADD COLUMN pack_quantity INTEGER NOT NULL DEFAULT 1 CHECK (pack_quantity > 0);
+
+            ALTER TABLE material_bom_headers
+            ADD COLUMN nominal_gross_weight_kg NUMERIC NULL;
+
+            ALTER TABLE material_bom_headers
+            ADD COLUMN nominal_net_weight_kg NUMERIC NULL;
+
+            UPDATE material_bom_headers
+            SET
+                pack_quantity = COALESCE(
+                    (SELECT i.pack_quantity FROM material_bom_items i WHERE i.bom_id = material_bom_headers.bom_id ORDER BY i.is_enabled DESC, i.created_at ASC LIMIT 1),
+                    1),
+                nominal_gross_weight_kg = (
+                    SELECT i.nominal_gross_weight_kg FROM material_bom_items i WHERE i.bom_id = material_bom_headers.bom_id ORDER BY i.is_enabled DESC, i.created_at ASC LIMIT 1),
+                nominal_net_weight_kg = (
+                    SELECT i.nominal_net_weight_kg FROM material_bom_items i WHERE i.bom_id = material_bom_headers.bom_id ORDER BY i.is_enabled DESC, i.created_at ASC LIMIT 1);
             """),
     ];
 

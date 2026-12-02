@@ -41,7 +41,7 @@ public sealed class SqlSugarPalletRepositoryTests : IAsyncLifetime
         await using var provider = CreateProvider();
         var migrator = provider.GetRequiredService<IBusinessDatabaseMigrator>();
         await migrator.MigrateAsync(CancellationToken.None);
-        Assert.Equal("0044", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
+        Assert.Equal("0045", (await migrator.GetStatusAsync(CancellationToken.None)).Version);
 
         var repository = provider.GetRequiredService<IPalletRepository>();
         var dictStore = provider.GetRequiredService<IDictStore>();

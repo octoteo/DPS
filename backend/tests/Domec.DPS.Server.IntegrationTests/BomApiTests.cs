@@ -29,7 +29,7 @@ public sealed class BomApiTests
         await SetAntiforgeryAsync(reader);
         using var forbiddenResp = await reader.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomCreateHeader}",
-            Request(Guid.NewGuid(), null, new BomCreateHeaderPayload(Guid.NewGuid(), "BOM-DENIED")));
+            Request(Guid.NewGuid(), null, new BomCreateHeaderPayload(Guid.NewGuid(), "BOM-DENIED", 10)));
         Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
 
         // 2. BOM 编辑 + 物料编辑用户准备纸箱与成品物料
@@ -47,43 +47,50 @@ public sealed class BomApiTests
         var fg1 = await CreateMaterialAsync(editor, "FG-101", "直通三通", MaterialKind.FinishedGoods, MaterialStatus.Active, null, null, null, null);
         var fg2 = await CreateMaterialAsync(editor, "FG-102", "弯头配件", MaterialKind.FinishedGoods, MaterialStatus.Inactive, null, null, null, null);
 
-        // 3. 创建两个纸箱 BOM 头部
+        // 3. 创建三个 BOM 方案头部（其中两个共用 pkg1 但不同装箱数/重量）
         var createH1 = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomCreateHeader}",
-            Request(createH1, null, new BomCreateHeaderPayload(pkg1.Id, "BOM-PKG-540", true, "主纸箱")))).StatusCode);
+            Request(createH1, null, new BomCreateHeaderPayload(pkg1.Id, "BOM-PKG-540", 20, 12.5m, 11.3m, true, "主纸箱20装")))).StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, createH1)).State);
+
+        var createH1B = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.BomCreateHeader}",
+            Request(createH1B, null, new BomCreateHeaderPayload(pkg1.Id, "BOM-PKG-540-30", 30, 18.0m, 16.8m, true, "主纸箱30装")))).StatusCode);
+        Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, createH1B)).State);
 
         var createH2 = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomCreateHeader}",
-            Request(createH2, null, new BomCreateHeaderPayload(pkg2.Id, null, true, null)))).StatusCode);
+            Request(createH2, null, new BomCreateHeaderPayload(pkg2.Id, null, 10, 8.0m, 7.1m, true, null)))).StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, createH2)).State);
 
         var bomPage = await editor.GetFromJsonAsync<BomHeaderPageResponse>("/api/v1/boms?page=1&pageSize=20");
         Assert.NotNull(bomPage);
-        Assert.Equal(2, bomPage.Items.Count);
-        var bom1 = bomPage.Items.Single(x => x.PackagingMaterialCode == "PKG-540");
+        Assert.Equal(3, bomPage.Items.Count);
+        var bom1 = bomPage.Items.Single(x => x.BomCode == "BOM-PKG-540");
         var bom2 = bomPage.Items.Single(x => x.PackagingMaterialCode == "PKG-420");
         Assert.Equal("BOM-PKG-420", bom2.BomCode);
+        Assert.Equal(10, bom2.PackQuantity);
 
         // 4. 在 bom1 添加成品 fg1，然后尝试向 bom2 添加同一启用成品（不勾选迁移）被拒绝，勾选迁移后改箱成功
         var addItem1 = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomAddItem}",
-            Request(addItem1, null, new BomAddItemPayload(bom1.BomId, fg1.Id, 20, 12.5m, 11.3m, true, "一箱20个")))).StatusCode);
+            Request(addItem1, null, new BomAddItemPayload(bom1.BomId, fg1.Id, true, "适用主纸箱")))).StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, addItem1)).State);
 
         using var conflictAddResp = await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomAddItem}",
-            Request(Guid.NewGuid(), null, new BomAddItemPayload(bom2.BomId, fg1.Id, 10, 8.0m, 7.1m, true, null, ReassignFromConflict: false)));
+            Request(Guid.NewGuid(), null, new BomAddItemPayload(bom2.BomId, fg1.Id, true, null, ReassignFromConflict: false)));
         Assert.Equal(HttpStatusCode.Conflict, conflictAddResp.StatusCode);
         Assert.Equal("BomFinishedMaterialConflict", await ProblemCodeAsync(conflictAddResp));
 
         var reassignCmd = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomAddItem}",
-            Request(reassignCmd, null, new BomAddItemPayload(bom2.BomId, fg1.Id, 10, 8.0m, 7.1m, true, "迁移过来", ReassignFromConflict: true)))).StatusCode);
+            Request(reassignCmd, null, new BomAddItemPayload(bom2.BomId, fg1.Id, true, "迁移过来", ReassignFromConflict: true)))).StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, reassignCmd)).State);
 
         // 验证解析端点（含 Inspection.Read 用户也允许访问）
@@ -98,12 +105,12 @@ public sealed class BomApiTests
         Assert.Equal("PKG-420", resolved.PackagingMaterialCode);
         Assert.Equal(10, resolved.PackQuantity);
 
-        // 5. Excel 批量导入包含停用成品 fg2 -> 自动置为停用
+        // 5. Excel 批量导入包含停用成品 fg2（参数与 BOM-PKG-540 一致，自动归组到 bom1）-> 自动置为停用
         var importCmd = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await editor.PostAsJsonAsync(
             $"/api/v1/commands/{CommandTypes.BomBatchImport}",
             Request(importCmd, null, new BomBatchImportPayload(
-                [new BomImportItemPayload("PKG-540", "FG-102", 50, 15.0m, 13.8m, true, "导入停用料")],
+                [new BomImportItemPayload("PKG-540", "FG-102", 20, 12.5m, 11.3m, true, "导入停用料")],
                 BomImportConflictStrategy.Fail)))).StatusCode);
         Assert.Equal(CommandState.Completed, (await WaitForTerminalAsync(editor, importCmd)).State);
 

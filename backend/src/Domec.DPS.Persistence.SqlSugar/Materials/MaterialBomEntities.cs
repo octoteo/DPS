@@ -12,6 +12,9 @@ internal sealed class MaterialBomHeaderEntity
     [SugarColumn(ColumnName = "bom_code_normalized")] public string BomCodeNormalized { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "packaging_material_id")] public string PackagingMaterialId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "packaging_material_code")] public string PackagingMaterialCode { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "pack_quantity")] public int PackQuantity { get; set; } = 1;
+    [SugarColumn(ColumnName = "nominal_gross_weight_kg", IsNullable = true)] public decimal? NominalGrossWeightKg { get; set; }
+    [SugarColumn(ColumnName = "nominal_net_weight_kg", IsNullable = true)] public decimal? NominalNetWeightKg { get; set; }
     [SugarColumn(ColumnName = "is_enabled")] public int IsEnabled { get; set; } = 1;
     [SugarColumn(ColumnName = "notes", IsNullable = true)] public string? Notes { get; set; }
     [SugarColumn(ColumnName = "created_by", IsNullable = true)] public string? CreatedBy { get; set; }
@@ -26,6 +29,9 @@ internal sealed class MaterialBomHeaderEntity
         BomCodeNormalized = header.BomCode.Trim().ToUpperInvariant(),
         PackagingMaterialId = header.PackagingMaterialId.ToString("D"),
         PackagingMaterialCode = header.PackagingMaterialCode,
+        PackQuantity = header.PackQuantity,
+        NominalGrossWeightKg = header.NominalGrossWeightKg,
+        NominalNetWeightKg = header.NominalNetWeightKg,
         IsEnabled = header.IsEnabled ? 1 : 0,
         Notes = header.Notes,
         CreatedBy = header.CreatedBy,
@@ -40,6 +46,9 @@ internal sealed class MaterialBomHeaderEntity
             BomCode,
             Guid.Parse(PackagingMaterialId),
             PackagingMaterialCode,
+            PackQuantity,
+            NominalGrossWeightKg,
+            NominalNetWeightKg,
             IsEnabled != 0,
             Notes,
             CreatedBy,
@@ -56,9 +65,6 @@ internal sealed class MaterialBomItemEntity
     [SugarColumn(ColumnName = "bom_id")] public string BomId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "finished_material_id")] public string FinishedMaterialId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "finished_material_code")] public string FinishedMaterialCode { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "pack_quantity")] public int PackQuantity { get; set; } = 1;
-    [SugarColumn(ColumnName = "nominal_gross_weight_kg", IsNullable = true)] public decimal? NominalGrossWeightKg { get; set; }
-    [SugarColumn(ColumnName = "nominal_net_weight_kg", IsNullable = true)] public decimal? NominalNetWeightKg { get; set; }
     [SugarColumn(ColumnName = "is_enabled")] public int IsEnabled { get; set; } = 1;
     [SugarColumn(ColumnName = "notes", IsNullable = true)] public string? Notes { get; set; }
     [SugarColumn(ColumnName = "version")] public long Version { get; set; }
@@ -71,9 +77,6 @@ internal sealed class MaterialBomItemEntity
         BomId = item.BomId.ToString("D"),
         FinishedMaterialId = item.FinishedMaterialId.ToString("D"),
         FinishedMaterialCode = item.FinishedMaterialCode,
-        PackQuantity = item.PackQuantity,
-        NominalGrossWeightKg = item.NominalGrossWeightKg,
-        NominalNetWeightKg = item.NominalNetWeightKg,
         IsEnabled = item.IsEnabled ? 1 : 0,
         Notes = item.Notes,
         Version = item.Version,
@@ -87,9 +90,6 @@ internal sealed class MaterialBomItemEntity
             Guid.Parse(BomId),
             Guid.Parse(FinishedMaterialId),
             FinishedMaterialCode,
-            PackQuantity,
-            NominalGrossWeightKg,
-            NominalNetWeightKg,
             IsEnabled != 0,
             Notes,
             Version,

@@ -13,12 +13,18 @@ public enum BomImportConflictStrategy
 public sealed record BomCreateHeaderPayload(
     Guid PackagingMaterialId,
     string? BomCode = null,
+    int PackQuantity = 1,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
 public sealed record BomUpdateHeaderPayload(
     Guid BomId,
     string? BomCode = null,
+    int PackQuantity = 1,
+    decimal? NominalGrossWeightKg = null,
+    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null);
 
@@ -39,18 +45,12 @@ public sealed record BomBatchDeleteHeadersPayload(
 public sealed record BomAddItemPayload(
     Guid BomId,
     Guid FinishedMaterialId,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
 
 public sealed record BomUpdateItemPayload(
     Guid ItemId,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg = null,
-    decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
     string? Notes = null,
     bool ReassignFromConflict = false);
@@ -77,7 +77,8 @@ public sealed record BomImportItemPayload(
     decimal? NominalGrossWeightKg = null,
     decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
-    string? Notes = null);
+    string? Notes = null,
+    string? BomCode = null);
 
 public sealed record BomBatchImportPayload(
     IReadOnlyList<BomImportItemPayload> Items,
@@ -94,6 +95,9 @@ public sealed record BomHeaderResponse(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? TareWeightKg,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg,
+    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     int EnabledItemCount,
@@ -128,9 +132,6 @@ public sealed record BomItemResponse(
     string? FinishedMaterialSpec,
     string FinishedMaterialStatus,
     string UnitOfMeasure,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg,
-    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     long Version,

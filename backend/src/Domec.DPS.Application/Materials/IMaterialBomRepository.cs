@@ -28,6 +28,9 @@ public sealed record BomHeaderSummary(
     decimal? WidthMm,
     decimal? HeightMm,
     decimal? TareWeightKg,
+    int PackQuantity,
+    decimal? NominalGrossWeightKg,
+    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     int EnabledItemCount,
@@ -62,9 +65,6 @@ public sealed record BomItemView(
     string? FinishedMaterialSpec,
     string FinishedMaterialStatus,
     string UnitOfMeasure,
-    int PackQuantity,
-    decimal? NominalGrossWeightKg,
-    decimal? NominalNetWeightKg,
     bool IsEnabled,
     string? Notes,
     long Version,
@@ -103,7 +103,8 @@ public sealed record BomImportItemEntry(
     decimal? NominalGrossWeightKg = null,
     decimal? NominalNetWeightKg = null,
     bool IsEnabled = true,
-    string? Notes = null);
+    string? Notes = null,
+    string? BomCode = null);
 
 public sealed record BomBatchImportReport(
     int CreatedHeaderCount,
@@ -132,7 +133,11 @@ public interface IMaterialBomRepository
 
     ValueTask<MaterialBomHeader?> FindHeaderAsync(Guid bomId, CancellationToken cancellationToken);
 
-    ValueTask<MaterialBomHeader?> FindHeaderByPackagingMaterialIdAsync(
+    ValueTask<MaterialBomHeader?> FindHeaderByCodeAsync(
+        string bomCode,
+        CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<MaterialBomHeader>> FindHeadersByPackagingMaterialIdAsync(
         Guid packagingMaterialId,
         CancellationToken cancellationToken);
 

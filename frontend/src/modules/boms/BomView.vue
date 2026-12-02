@@ -26,6 +26,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 import { exportToExcel, type ExcelColumnDef } from '@/utils/excel-transfer'
 
 type BomExcelRow = {
+  bomCode: string | null
   packagingMaterialCode: string
   finishedMaterialCode: string
   packQuantity: number
@@ -36,6 +37,14 @@ type BomExcelRow = {
 }
 
 const bomExcelColumns: ExcelColumnDef<BomExcelRow>[] = [
+  {
+    key: 'bomCode',
+    header: 'BOM 编码',
+    aliases: ['方案编码', 'BOM编码', 'bomCode'],
+    type: 'string',
+    example: 'BOM-PKG-540-20',
+    width: 22,
+  },
   {
     key: 'packagingMaterialCode',
     header: '包装物料编码',
@@ -155,6 +164,9 @@ const headerModalOpen = ref(false)
 const editingHeader = ref<BomHeaderResponse | null>(null)
 const headerPkgId = ref('')
 const headerBomCode = ref('')
+const headerPackQuantity = ref(1)
+const headerNominalGross = ref<string>('')
+const headerNominalNet = ref<string>('')
 const headerIsEnabled = ref(true)
 const headerNotes = ref('')
 const headerFormError = ref<string | null>(null)
@@ -163,9 +175,6 @@ const headerFormError = ref<string | null>(null)
 const itemModalOpen = ref(false)
 const editingItem = ref<BomItemResponse | null>(null)
 const itemFinishedId = ref('')
-const itemPackQuantity = ref(1)
-const itemNominalGross = ref<string>('')
-const itemNominalNet = ref<string>('')
 const itemIsEnabled = ref(true)
 const itemNotes = ref('')
 const itemReassignConflict = ref(false)
@@ -209,11 +218,7 @@ const packagingMaterials = computed(() => allMaterials.value.filter((m) => m.kin
 
 const finishedMaterials = computed(() => allMaterials.value.filter((m) => m.kind === 'FinishedGoods'))
 
-const existingPkgHeaderIds = computed(() => new Set(headerPage.value.items.map((h) => h.packagingMaterialId)))
-
-const availablePackagingForCreate = computed(() =>
-  packagingMaterials.value.filter((m) => !existingPkgHeaderIds.value.has(m.id)),
-)
+const availablePackagingForCreate = computed(() => packagingMaterials.value)
 
 const selectedPkgForCreate = computed(
   () => packagingMaterials.value.find((m) => m.id === headerPkgId.value) ?? null,
@@ -393,11 +398,26 @@ async function submitAndWait(
 }
 
 // ---- BOM 头部新建/编辑 ----
+function suggestBomCodeForPackaging(pkgCode: string): string {
+  const existingCodes = new Set(headerPage.value.items.map((h) => h.bomCode.toUpperCase()))
+  const base = `BOM-${pkgCode}`
+  if (!existingCodes.has(base.toUpperCase())) return base
+  for (let i = 2; i <= 99; i++) {
+    const candidate = `${base}-${String(i)}`
+    if (!existingCodes.has(candidate.toUpperCase())) return candidate
+  }
+  return base
+}
+
 function openCreateHeaderModal(): void {
   void loadMaterials()
   editingHeader.value = null
-  headerPkgId.value = availablePackagingForCreate.value[0]?.id ?? ''
-  headerBomCode.value = headerPkgId.value ? `BOM-${availablePackagingForCreate.value[0]?.code ?? ''}` : ''
+  const firstPkg = availablePackagingForCreate.value[0]
+  headerPkgId.value = firstPkg?.id ?? ''
+  headerBomCode.value = firstPkg ? suggestBomCodeForPackaging(firstPkg.code) : ''
+  headerPackQuantity.value = 1
+  headerNominalGross.value = ''
+  headerNominalNet.value = ''
   headerIsEnabled.value = selectedPkgForCreate.value?.status !== 'Inactive'
   headerNotes.value = ''
   headerFormError.value = null
@@ -408,6 +428,9 @@ function openEditHeaderModal(header: BomHeaderResponse): void {
   editingHeader.value = header
   headerPkgId.value = header.packagingMaterialId
   headerBomCode.value = header.bomCode
+  headerPackQuantity.value = header.packQuantity
+  headerNominalGross.value = header.nominalGrossWeightKg !== null ? String(header.nominalGrossWeightKg) : ''
+  headerNominalNet.value = header.nominalNetWeightKg !== null ? String(header.nominalNetWeightKg) : ''
   headerIsEnabled.value = header.isEnabled
   headerNotes.value = header.notes ?? ''
   headerFormError.value = null
@@ -418,15 +441,47 @@ watch(headerPkgId, (newId) => {
   if (editingHeader.value) return
   const pkg = packagingMaterials.value.find((m) => m.id === newId)
   if (pkg) {
-    headerBomCode.value = `BOM-${pkg.code}`
+    headerBomCode.value = suggestBomCodeForPackaging(pkg.code)
     if (pkg.status === 'Inactive') {
       headerIsEnabled.value = false
     }
   }
 })
 
+function applyEstimatedGrossWeight(): void {
+  const net = Number.parseFloat(headerNominalNet.value)
+  if (!Number.isFinite(net) || net <= 0) {
+    headerFormError.value = '请先填写有效的单箱标称净重（大于 0），再自动计算估算毛重'
+    return
+  }
+  const tare = editingHeader.value?.tareWeightKg ?? selectedPkgForCreate.value?.tareWeightKg ?? 0
+  headerNominalGross.value = (net + tare).toFixed(3).replace(/\.?0+$/, '')
+  headerFormError.value = null
+}
+
 async function submitHeaderForm(): Promise<void> {
   headerFormError.value = null
+  const packQty = Math.trunc(headerPackQuantity.value)
+  if (!Number.isFinite(packQty) || packQty < 1) {
+    headerFormError.value = '装箱数量必须为大于或等于 1 的整数'
+    return
+  }
+
+  const gross = headerNominalGross.value.trim() ? Number(headerNominalGross.value.trim()) : null
+  const net = headerNominalNet.value.trim() ? Number(headerNominalNet.value.trim()) : null
+  if (gross !== null && (!Number.isFinite(gross) || gross <= 0)) {
+    headerFormError.value = '单箱标称毛重若填写，必须大于 0'
+    return
+  }
+  if (net !== null && (!Number.isFinite(net) || net <= 0)) {
+    headerFormError.value = '单箱标称净重若填写，必须大于 0'
+    return
+  }
+  if (gross !== null && net !== null && gross < net) {
+    headerFormError.value = '单箱标称毛重不能小于单箱标称净重'
+    return
+  }
+
   submitting.value = true
   try {
     if (editingHeader.value) {
@@ -435,6 +490,9 @@ async function submitHeaderForm(): Promise<void> {
         {
           bomId: editingHeader.value.bomId,
           bomCode: headerBomCode.value.trim() || null,
+          packQuantity: packQty,
+          nominalGrossWeightKg: gross,
+          nominalNetWeightKg: net,
           isEnabled: headerIsEnabled.value,
           notes: headerNotes.value.trim() || null,
         },
@@ -450,6 +508,9 @@ async function submitHeaderForm(): Promise<void> {
       await submitAndWait('Bom.CreateHeader', {
         packagingMaterialId: headerPkgId.value,
         bomCode: headerBomCode.value.trim() || null,
+        packQuantity: packQty,
+        nominalGrossWeightKg: gross,
+        nominalNetWeightKg: net,
         isEnabled: headerIsEnabled.value,
         notes: headerNotes.value.trim() || null,
       })
@@ -469,9 +530,6 @@ function openAddItemModal(preselectFinishedId?: string): void {
   void loadMaterials()
   editingItem.value = null
   itemFinishedId.value = preselectFinishedId ?? ''
-  itemPackQuantity.value = 1
-  itemNominalGross.value = ''
-  itemNominalNet.value = ''
   const targetMat = preselectFinishedId
     ? finishedMaterials.value.find((m) => m.id === preselectFinishedId)
     : null
@@ -487,9 +545,6 @@ function openEditItemModal(item: BomItemResponse): void {
   void loadMaterials()
   editingItem.value = item
   itemFinishedId.value = item.finishedMaterialId
-  itemPackQuantity.value = item.packQuantity
-  itemNominalGross.value = item.nominalGrossWeightKg !== null ? String(item.nominalGrossWeightKg) : ''
-  itemNominalNet.value = item.nominalNetWeightKg !== null ? String(item.nominalNetWeightKg) : ''
   itemIsEnabled.value = item.isEnabled
   itemNotes.value = item.notes ?? ''
   itemReassignConflict.value = false
@@ -505,41 +560,9 @@ watch(itemFinishedId, (newId) => {
   }
 })
 
-function applyEstimatedGrossWeight(): void {
-  const net = Number.parseFloat(itemNominalNet.value)
-  if (!Number.isFinite(net) || net <= 0) {
-    itemFormError.value = '请先填写有效的单箱标称净重（大于 0），再自动计算估算毛重'
-    return
-  }
-  const tare = selectedDetail.value?.header.tareWeightKg ?? 0
-  itemNominalGross.value = (net + tare).toFixed(3).replace(/\.?0+$/, '')
-  itemFormError.value = null
-}
-
 async function submitItemForm(): Promise<void> {
   if (!selectedDetail.value) return
   itemFormError.value = null
-
-  const packQty = Math.trunc(itemPackQuantity.value)
-  if (!Number.isFinite(packQty) || packQty < 1) {
-    itemFormError.value = '装箱数量必须为大于或等于 1 的整数'
-    return
-  }
-
-  const gross = itemNominalGross.value.trim() ? Number(itemNominalGross.value.trim()) : null
-  const net = itemNominalNet.value.trim() ? Number(itemNominalNet.value.trim()) : null
-  if (gross !== null && (!Number.isFinite(gross) || gross <= 0)) {
-    itemFormError.value = '单箱标称毛重若填写，必须大于 0'
-    return
-  }
-  if (net !== null && (!Number.isFinite(net) || net <= 0)) {
-    itemFormError.value = '单箱标称净重若填写，必须大于 0'
-    return
-  }
-  if (gross !== null && net !== null && gross < net) {
-    itemFormError.value = '单箱标称毛重不能小于单箱标称净重'
-    return
-  }
 
   submitting.value = true
   try {
@@ -548,9 +571,6 @@ async function submitItemForm(): Promise<void> {
         'Bom.UpdateItem',
         {
           itemId: editingItem.value.itemId,
-          packQuantity: packQty,
-          nominalGrossWeightKg: gross,
-          nominalNetWeightKg: net,
           isEnabled: itemIsEnabled.value,
           notes: itemNotes.value.trim() || null,
           reassignFromConflict: itemReassignConflict.value,
@@ -567,9 +587,6 @@ async function submitItemForm(): Promise<void> {
       await submitAndWait('Bom.AddItem', {
         bomId: selectedDetail.value.header.bomId,
         finishedMaterialId: itemFinishedId.value,
-        packQuantity: packQty,
-        nominalGrossWeightKg: gross,
-        nominalNetWeightKg: net,
         isEnabled: itemIsEnabled.value,
         notes: itemNotes.value.trim() || null,
         reassignFromConflict: itemReassignConflict.value,
@@ -699,8 +716,18 @@ function parseEnabledCell(val: unknown): boolean {
   return !['false', '0', 'no', 'n', '停用', '禁用', '否'].includes(text)
 }
 
+function buildBomSchemeKey(row: BomExcelRow): string {
+  const explicit = row.bomCode?.trim().toUpperCase()
+  if (explicit) return `CODE:${explicit}`
+  const pkg = row.packagingMaterialCode.trim().toUpperCase()
+  const qty = Math.trunc(row.packQuantity)
+  const gross = row.nominalGrossWeightKg ?? ''
+  const net = row.nominalNetWeightKg ?? ''
+  return `SPEC:${pkg}|${String(qty)}|${String(gross)}|${String(net)}`
+}
+
 function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[] {
-  const activeFinishedToPkg = new Map<string, string>()
+  const activeFinishedToScheme = new Map<string, string>()
   const duplicateActiveFinished = new Set<string>()
 
   for (const row of rows) {
@@ -708,11 +735,12 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
     const pkgCode = row.packagingMaterialCode.trim().toUpperCase()
     const enabled = parseEnabledCell(row.isEnabled)
     if (!fgCode || !pkgCode || !enabled) continue
-    const existingPkg = activeFinishedToPkg.get(fgCode)
-    if (existingPkg && existingPkg !== pkgCode) {
+    const schemeKey = buildBomSchemeKey(row)
+    const existingScheme = activeFinishedToScheme.get(fgCode)
+    if (existingScheme && existingScheme !== schemeKey) {
       duplicateActiveFinished.add(fgCode)
     } else {
-      activeFinishedToPkg.set(fgCode, pkgCode)
+      activeFinishedToScheme.set(fgCode, schemeKey)
     }
   }
 
@@ -738,8 +766,11 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
       return {
         row,
         action: 'error',
-        note: `同一文件内启用成品「${fgCode}」被重复分配到多个不同包装物料，违反全厂唯一归属约束`,
+        note: `同一文件内启用成品「${fgCode}」被重复分配到多个不同 BOM 方案，违反全厂唯一归属约束`,
       }
+    }
+    if (!Number.isFinite(row.packQuantity) || Math.trunc(row.packQuantity) < 1) {
+      return { row, action: 'error', note: '装箱数量必须为大于或等于 1 的整数' }
     }
     if (
       row.nominalGrossWeightKg !== null &&
@@ -749,8 +780,14 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
       return { row, action: 'error', note: '标称毛重不能小于标称净重' }
     }
 
-    const headerExists = headerPage.value.items.some(
-      (h) => h.packagingMaterialCode.toUpperCase() === pkgCode.toUpperCase(),
+    const explicitCode = row.bomCode?.trim().toUpperCase()
+    const headerExists = headerPage.value.items.some((h) =>
+      explicitCode
+        ? h.bomCode.toUpperCase() === explicitCode
+        : h.packagingMaterialCode.toUpperCase() === pkgCode.toUpperCase() &&
+          h.packQuantity === Math.trunc(row.packQuantity) &&
+          h.nominalGrossWeightKg === row.nominalGrossWeightKg &&
+          h.nominalNetWeightKg === row.nominalNetWeightKg,
     )
     const inactiveHint =
       pkgMat.status === 'Inactive' || fgMat.status === 'Inactive'
@@ -760,7 +797,7 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
     return {
       row,
       action: headerExists ? 'update' : 'insert',
-      note: `${headerExists ? '按包装物料聚合追加/更新明细' : '自动新建 BOM 头并导入明细'}${inactiveHint}`,
+      note: `${headerExists ? '按 BOM 方案聚合追加/更新明细' : '自动新建 BOM 方案并导入明细'}${inactiveHint}`,
     }
   })
 }
@@ -770,6 +807,7 @@ async function handleImportConfirm(rows: BomExcelRow[]): Promise<void> {
   submitting.value = true
   try {
     const items: BomImportItemPayload[] = rows.map((r) => ({
+      bomCode: r.bomCode ? r.bomCode.trim() : null,
       packagingMaterialCode: r.packagingMaterialCode.trim(),
       finishedMaterialCode: r.finishedMaterialCode.trim(),
       packQuantity: Math.trunc(r.packQuantity),
@@ -800,11 +838,12 @@ function handleExportExcel(): void {
       const h = selectedDetail.value.header
       for (const item of selectedDetail.value.items) {
         exportRows.push({
+          bomCode: h.bomCode,
           packagingMaterialCode: h.packagingMaterialCode,
           finishedMaterialCode: item.finishedMaterialCode,
-          packQuantity: item.packQuantity,
-          nominalGrossWeightKg: item.nominalGrossWeightKg,
-          nominalNetWeightKg: item.nominalNetWeightKg,
+          packQuantity: h.packQuantity,
+          nominalGrossWeightKg: h.nominalGrossWeightKg,
+          nominalNetWeightKg: h.nominalNetWeightKg,
           isEnabled: item.isEnabled ? '启用' : '停用',
           notes: item.notes,
         })
@@ -1034,8 +1073,8 @@ onMounted(() => {
               <span class="pkg-name">{{ h.packagingMaterialName }}</span>
             </div>
             <div class="header-item-meta font-mono">
-              <span>{{ dimensionText(h) }}</span>
-              <span>皮重 {{ h.tareWeightKg !== null ? `${h.tareWeightKg} kg` : '—' }}</span>
+              <span>{{ h.packQuantity }} 装</span>
+              <span>毛重 {{ h.nominalGrossWeightKg !== null ? `${h.nominalGrossWeightKg} kg` : '—' }}</span>
             </div>
             <div class="header-item-foot">
               <span class="item-count-badge font-mono"
@@ -1143,6 +1182,23 @@ onMounted(() => {
                 </span>
               </div>
               <div class="meta-cell">
+                <span class="meta-label">装箱规格 / 标称重量</span>
+                <span class="meta-value font-mono">
+                  {{ selectedDetail.header.packQuantity }} 个/箱 · 毛重
+                  {{
+                    selectedDetail.header.nominalGrossWeightKg !== null
+                      ? `${selectedDetail.header.nominalGrossWeightKg.toFixed(3)} kg`
+                      : '—'
+                  }}
+                  · 净重
+                  {{
+                    selectedDetail.header.nominalNetWeightKg !== null
+                      ? `${selectedDetail.header.nominalNetWeightKg.toFixed(3)} kg`
+                      : '—'
+                  }}
+                </span>
+              </div>
+              <div class="meta-cell">
                 <span class="meta-label">关联码垛配方</span>
                 <span class="meta-value">
                   <template v-if="selectedDetail.header.publishedRecipeVersionId">
@@ -1211,9 +1267,6 @@ onMounted(() => {
                   <th>成品物料编码</th>
                   <th>品名与规格</th>
                   <th>物料状态</th>
-                  <th>装箱数量</th>
-                  <th>标称毛重(kg)</th>
-                  <th>标称净重(kg)</th>
                   <th>BOM 行状态</th>
                   <th>备注</th>
                   <th>操作</th>
@@ -1221,7 +1274,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-if="filteredDetailItems.length === 0">
-                  <td colspan="10" class="empty-cell">当前 BOM 暂无匹配的成品物料明细</td>
+                  <td colspan="7" class="empty-cell">当前 BOM 暂无匹配的成品物料明细</td>
                 </tr>
                 <tr v-for="item in filteredDetailItems" :key="item.itemId">
                   <td class="col-check">
@@ -1249,13 +1302,6 @@ onMounted(() => {
                       "
                       :label="statusText(item.finishedMaterialStatus)"
                     />
-                  </td>
-                  <td class="font-mono">{{ item.packQuantity }} {{ item.unitOfMeasure }}</td>
-                  <td class="font-mono">
-                    {{ item.nominalGrossWeightKg !== null ? item.nominalGrossWeightKg.toFixed(3) : '—' }}
-                  </td>
-                  <td class="font-mono">
-                    {{ item.nominalNetWeightKg !== null ? item.nominalNetWeightKg.toFixed(3) : '—' }}
                   </td>
                   <td>
                     <StatusTag
@@ -1309,7 +1355,7 @@ onMounted(() => {
           <label v-if="!editingHeader" class="form-field">
             <span>选择包装物料 *</span>
             <select v-model="headerPkgId" class="form-select">
-              <option value="">-- 请选择尚未建 BOM 头的包装物料 --</option>
+              <option value="">-- 请选择包装物料 --</option>
               <option v-for="pkg in availablePackagingForCreate" :key="pkg.id" :value="pkg.id">
                 {{ pkg.code }} · {{ pkg.name }} ({{ statusText(pkg.status) }})
               </option>
@@ -1341,6 +1387,43 @@ onMounted(() => {
               placeholder="默认 BOM-{包装物料编码}"
             />
           </label>
+
+          <div class="form-grid-2">
+            <label class="form-field">
+              <span>每箱装箱数量 *</span>
+              <input
+                v-model.number="headerPackQuantity"
+                type="number"
+                min="1"
+                step="1"
+                class="form-input font-mono"
+              />
+            </label>
+            <label class="form-field">
+              <span>单箱标称净重 (kg)</span>
+              <input
+                v-model="headerNominalNet"
+                type="text"
+                class="form-input font-mono"
+                placeholder="如 11.3"
+              />
+            </label>
+          </div>
+
+          <div class="form-field">
+            <span>单箱标称毛重 (kg)</span>
+            <div class="input-with-btn">
+              <input
+                v-model="headerNominalGross"
+                type="text"
+                class="form-input font-mono"
+                placeholder="S1 称重基准，如 12.5"
+              />
+              <IndustrialButton variant="default" size="compact" @click="applyEstimatedGrossWeight">
+                净重 + 皮重估算
+              </IndustrialButton>
+            </div>
+          </div>
 
           <label class="checkbox-field">
             <input
@@ -1409,43 +1492,6 @@ onMounted(() => {
             <span class="font-mono"
               >{{ editingItem.finishedMaterialCode }} · {{ editingItem.finishedMaterialName }}</span
             >
-          </div>
-
-          <div class="form-grid-2">
-            <label class="form-field">
-              <span>每箱装箱数量 *</span>
-              <input
-                v-model.number="itemPackQuantity"
-                type="number"
-                min="1"
-                step="1"
-                class="form-input font-mono"
-              />
-            </label>
-            <label class="form-field">
-              <span>单箱标称净重 (kg)</span>
-              <input
-                v-model="itemNominalNet"
-                type="text"
-                class="form-input font-mono"
-                placeholder="如 11.3"
-              />
-            </label>
-          </div>
-
-          <div class="form-field">
-            <span>单箱标称毛重 (kg)</span>
-            <div class="input-with-btn">
-              <input
-                v-model="itemNominalGross"
-                type="text"
-                class="form-input font-mono"
-                placeholder="S1 称重基准，如 12.5"
-              />
-              <IndustrialButton variant="default" size="compact" @click="applyEstimatedGrossWeight">
-                净重 + 皮重估算
-              </IndustrialButton>
-            </div>
           </div>
 
           <label class="checkbox-field">
