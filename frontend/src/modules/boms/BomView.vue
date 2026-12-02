@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onMounted, ref, watch } from 'vue'
 import { router } from '@/router'
 import { ApplicationError } from '@/api/http-client'
@@ -37,8 +38,8 @@ type BomExcelRow = {
 const bomExcelColumns: ExcelColumnDef<BomExcelRow>[] = [
   {
     key: 'packagingMaterialCode',
-    header: '包装纸箱编码',
-    aliases: ['纸箱编码', '包装物料编码', '纸箱', 'packagingCode', 'packagingMaterialCode'],
+    header: '包装物料编码',
+    aliases: ['包装编码', '包装物料编码', '纸箱编码', 'packagingCode', 'packagingMaterialCode'],
     required: true,
     type: 'string',
     example: 'PKG-540-360',
@@ -322,7 +323,7 @@ async function loadDetail(bomId: string): Promise<void> {
       selectedDetail.value = null
       selectedBomId.value = null
     } else {
-      error.value = err instanceof ApplicationError ? err.problem.detail : '加载纸箱 BOM 详情失败'
+      error.value = err instanceof ApplicationError ? err.problem.detail : '加载 BOM 详情失败'
     }
   } finally {
     if (gen === detailGeneration) detailLoading.value = false
@@ -367,7 +368,7 @@ async function submitAndWait(
   expectedVersion?: number,
 ): Promise<CommandStatus> {
   const req: CommandRequest<unknown> = {
-    commandId: crypto.randomUUID(),
+    commandId: createUuid(),
     payload,
     clientTimestamp: new Date().toISOString(),
     ...(expectedVersion !== undefined ? { expectedVersion } : {}),
@@ -442,7 +443,7 @@ async function submitHeaderForm(): Promise<void> {
       toast.success('BOM 头部已更新')
     } else {
       if (!headerPkgId.value) {
-        headerFormError.value = '请选择要建档的包装物料（纸箱）'
+        headerFormError.value = '请选择要建档的包装物料'
         submitting.value = false
         return
       }
@@ -452,7 +453,7 @@ async function submitHeaderForm(): Promise<void> {
         isEnabled: headerIsEnabled.value,
         notes: headerNotes.value.trim() || null,
       })
-      toast.success('已创建包装纸箱 BOM 头部')
+      toast.success('已创建 BOM 头部')
     }
     headerModalOpen.value = false
     await loadHeaders(true)
@@ -573,7 +574,7 @@ async function submitItemForm(): Promise<void> {
         notes: itemNotes.value.trim() || null,
         reassignFromConflict: itemReassignConflict.value,
       })
-      toast.success('已添加成品物料至当前纸箱 BOM')
+      toast.success('已添加成品物料至当前 BOM')
     }
     itemModalOpen.value = false
     await loadHeaders(true)
@@ -725,7 +726,7 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
       return { row, action: 'error', note: `包装物料「${pkgCode}」不存在于基础物料库` }
     }
     if (pkgMat.kind !== 'Packaging') {
-      return { row, action: 'error', note: `物料「${pkgCode}」不是包装物料（纸箱）` }
+      return { row, action: 'error', note: `物料「${pkgCode}」不是包装物料` }
     }
     if (!fgMat) {
       return { row, action: 'error', note: `成品物料「${fgCode}」不存在于基础物料库` }
@@ -737,7 +738,7 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
       return {
         row,
         action: 'error',
-        note: `同一文件内启用成品「${fgCode}」被重复分配到多个不同纸箱，违反全厂唯一归属约束`,
+        note: `同一文件内启用成品「${fgCode}」被重复分配到多个不同包装物料，违反全厂唯一归属约束`,
       }
     }
     if (
@@ -759,7 +760,7 @@ function evaluateBomImport(rows: BomExcelRow[]): ImportPreviewItem<BomExcelRow>[
     return {
       row,
       action: headerExists ? 'update' : 'insert',
-      note: `${headerExists ? '按纸箱聚合追加/更新明细' : '自动新建纸箱头并导入明细'}${inactiveHint}`,
+      note: `${headerExists ? '按包装物料聚合追加/更新明细' : '自动新建 BOM 头并导入明细'}${inactiveHint}`,
     }
   })
 }
@@ -782,7 +783,7 @@ async function handleImportConfirm(rows: BomExcelRow[]): Promise<void> {
       conflictStrategy: importStrategy.value,
     })
     importModalOpen.value = false
-    toast.success(`已成功批量导入 ${String(items.length)} 条装箱 BOM 记录`)
+    toast.success(`已成功批量导入 ${String(items.length)} 条 BOM 记录`)
     await loadHeaders(true)
   } catch (err) {
     importError.value = err instanceof ApplicationError ? err.problem.detail : '批量导入失败，请核对文件内容'
@@ -810,7 +811,7 @@ function handleExportExcel(): void {
       }
     }
     if (exportRows.length === 0) {
-      toast.info('当前选中 BOM 无明细可导出，请先选中含明细的纸箱 BOM')
+      toast.info('当前选中 BOM 无明细可导出，请先选中含明细的 BOM')
       return
     }
     const code = selectedDetail.value?.header.bomCode ?? '物料清单'
@@ -846,7 +847,7 @@ function quickBindFromUnbound(materialId: string): void {
   if (selectedDetail.value) {
     openAddItemModal(materialId)
   } else {
-    toast.info('请先在左侧选择或创建一个包装纸箱 BOM 头部')
+    toast.info('请先在左侧选择或创建一个 BOM 头部')
   }
 }
 
@@ -888,8 +889,8 @@ onMounted(() => {
     <!-- 顶部标题与操作条 -->
     <header class="bom-header">
       <div class="bom-header__title-group">
-        <h1>物料清单（装箱 BOM）</h1>
-        <p class="bom-subtitle">标准“头-体”反向装箱结构 · 1 款纸箱对应 1 套 BOM 头与唯一码垛配方</p>
+        <h1>物料清单</h1>
+        <p class="bom-subtitle">维护包装物料与成品的对应关系，关联码垛配方与称重基准</p>
       </div>
       <div class="bom-header__actions">
         <IndustrialButton
@@ -899,7 +900,7 @@ onMounted(() => {
           :title="createHeaderGate.disabledReason ?? undefined"
           @click="openCreateHeaderModal"
         >
-          + 新建纸箱 BOM
+          + 新建 BOM
         </IndustrialButton>
         <IndustrialButton
           variant="default"
@@ -922,7 +923,7 @@ onMounted(() => {
     <!-- KPI 摘要卡片 -->
     <section class="bom-kpi-grid" aria-label="BOM 核心统计">
       <div class="kpi-card">
-        <span class="kpi-label">纸箱 BOM 头部</span>
+        <span class="kpi-label">BOM 头部</span>
         <div class="kpi-value-row font-mono">
           <strong>{{ headerPage.kpi.enabledHeaderCount }}</strong>
           <span class="kpi-sub">/ {{ headerPage.kpi.totalHeaderCount }} 启用</span>
@@ -945,7 +946,7 @@ onMounted(() => {
         </div>
       </button>
       <div class="kpi-card">
-        <span class="kpi-label">纸箱单配方覆盖</span>
+        <span class="kpi-label">配方覆盖</span>
         <div class="kpi-value-row font-mono">
           <strong>{{ headerPage.kpi.recipeCoverageCount }}</strong>
           <span class="kpi-sub">/ {{ headerPage.kpi.totalHeaderCount }} 已发布配方</span>
@@ -961,7 +962,7 @@ onMounted(() => {
       <aside class="panel-card bom-list-pane">
         <div class="pane-head">
           <div class="pane-title-row">
-            <span class="pane-title">纸箱 BOM 列表</span>
+            <span class="pane-title">BOM 列表</span>
             <span class="pane-count font-mono">{{ headerPage.total }}</span>
           </div>
           <div class="list-filters">
@@ -969,7 +970,7 @@ onMounted(() => {
               v-model="keyword"
               type="text"
               class="form-input"
-              placeholder="搜 BOM / 纸箱 / 成品编码反查"
+              placeholder="搜 BOM / 包装物料 / 成品编码"
             />
             <div class="filter-select-row">
               <select v-model="enabledFilter" class="form-select">
@@ -1000,13 +1001,13 @@ onMounted(() => {
           </div>
           <label v-if="headerPage.items.length > 0" class="select-all-row">
             <input type="checkbox" :checked="allHeadersChecked" @change="toggleAllHeaders" />
-            <span>全选当前页纸箱 BOM</span>
+            <span>全选当前页 BOM</span>
           </label>
         </div>
 
         <div class="header-list-scroll">
-          <div v-if="loading && headerPage.items.length === 0" class="empty-box">正在加载纸箱 BOM...</div>
-          <div v-else-if="headerPage.items.length === 0" class="empty-box">暂无匹配的包装纸箱 BOM</div>
+          <div v-if="loading && headerPage.items.length === 0" class="empty-box">正在加载 BOM...</div>
+          <div v-else-if="headerPage.items.length === 0" class="empty-box">暂无匹配的 BOM</div>
           <div
             v-for="h in headerPage.items"
             :key="h.bomId"
@@ -1075,7 +1076,7 @@ onMounted(() => {
       <!-- 右侧 BOM 详情及成品明细面板 -->
       <section class="panel-card bom-detail-pane">
         <div v-if="!selectedDetail && !detailLoading" class="empty-detail">
-          <p>请在左侧选择一款包装纸箱 BOM 查看关联成品明细，或点击右上角「新建纸箱 BOM」。</p>
+          <p>请在左侧选择一个 BOM 查看关联成品明细，或点击右上角「新建 BOM」。</p>
         </div>
 
         <template v-else-if="selectedDetail">
@@ -1091,7 +1092,7 @@ onMounted(() => {
                 <StatusTag
                   v-if="selectedDetail.header.packagingMaterialStatus === 'Inactive'"
                   tone="danger"
-                  label="纸箱物料已停用"
+                  label="包装物料已停用"
                 />
               </div>
               <div class="detail-header-actions">
@@ -1124,14 +1125,14 @@ onMounted(() => {
 
             <div class="detail-meta-grid">
               <div class="meta-cell">
-                <span class="meta-label">包装纸箱（唯一事实源）</span>
+                <span class="meta-label">包装物料</span>
                 <span class="meta-value">
                   <span class="font-mono">{{ selectedDetail.header.packagingMaterialCode }}</span>
                   · {{ selectedDetail.header.packagingMaterialName }}
                 </span>
               </div>
               <div class="meta-cell">
-                <span class="meta-label">物理尺寸 / 空箱皮重</span>
+                <span class="meta-label">物理尺寸 / 皮重</span>
                 <span class="meta-value font-mono">
                   {{ dimensionText(selectedDetail.header) }} · 皮重
                   {{
@@ -1142,7 +1143,7 @@ onMounted(() => {
                 </span>
               </div>
               <div class="meta-cell">
-                <span class="meta-label">关联纸箱单配方</span>
+                <span class="meta-label">关联码垛配方</span>
                 <span class="meta-value">
                   <template v-if="selectedDetail.header.publishedRecipeVersionId">
                     <span class="font-mono recipe-link-text">{{
@@ -1152,7 +1153,7 @@ onMounted(() => {
                     <button type="button" class="link-btn" @click="goToRecipes">前往配方 →</button>
                   </template>
                   <template v-else>
-                    <span class="recipe-missing-text">尚未发布该纸箱的标准码垛配方</span>
+                    <span class="recipe-missing-text">尚未发布对应码垛配方</span>
                     <button type="button" class="link-btn" @click="goToRecipes">去配置 →</button>
                   </template>
                 </span>
@@ -1220,7 +1221,7 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-if="filteredDetailItems.length === 0">
-                  <td colspan="10" class="empty-cell">当前纸箱暂无匹配的成品物料明细</td>
+                  <td colspan="10" class="empty-cell">当前 BOM 暂无匹配的成品物料明细</td>
                 </tr>
                 <tr v-for="item in filteredDetailItems" :key="item.itemId">
                   <td class="col-check">
@@ -1299,14 +1300,14 @@ onMounted(() => {
     >
       <div class="modal-card modal-card--md">
         <header class="modal-header">
-          <h2>{{ editingHeader ? '编辑纸箱 BOM 头部' : '新建包装纸箱 BOM 头部' }}</h2>
+          <h2>{{ editingHeader ? '编辑 BOM 头部' : '新建 BOM 头部' }}</h2>
           <button class="modal-close" aria-label="关闭" @click="headerModalOpen = false">×</button>
         </header>
         <div class="modal-body">
           <p v-if="headerFormError" class="inline-alert error-alert" role="alert">{{ headerFormError }}</p>
 
           <label v-if="!editingHeader" class="form-field">
-            <span>选择包装纸箱物料 *</span>
+            <span>选择包装物料 *</span>
             <select v-model="headerPkgId" class="form-select">
               <option value="">-- 请选择尚未建 BOM 头的包装物料 --</option>
               <option v-for="pkg in availablePackagingForCreate" :key="pkg.id" :value="pkg.id">
@@ -1315,7 +1316,7 @@ onMounted(() => {
             </select>
           </label>
           <div v-else class="readonly-box">
-            <span class="readonly-label">关联包装纸箱</span>
+            <span class="readonly-label">关联包装物料</span>
             <span class="font-mono"
               >{{ editingHeader.packagingMaterialCode }} · {{ editingHeader.packagingMaterialName }}</span
             >
@@ -1337,7 +1338,7 @@ onMounted(() => {
               v-model="headerBomCode"
               type="text"
               class="form-input font-mono"
-              placeholder="默认 BOM-{纸箱编码}"
+              placeholder="默认 BOM-{包装物料编码}"
             />
           </label>
 
@@ -1350,7 +1351,7 @@ onMounted(() => {
               "
             />
             <span>
-              启用该纸箱 BOM 头部
+              启用该 BOM 头部
               <small
                 v-if="(editingHeader?.packagingMaterialStatus ?? selectedPkgForCreate?.status) === 'Inactive'"
                 class="text-danger"
@@ -1386,7 +1387,7 @@ onMounted(() => {
     >
       <div class="modal-card modal-card--md">
         <header class="modal-header">
-          <h2>{{ editingItem ? '编辑 BOM 成品明细' : '添加成品物料至当前纸箱 BOM' }}</h2>
+          <h2>{{ editingItem ? '编辑 BOM 成品明细' : '添加成品物料至当前 BOM' }}</h2>
           <button class="modal-close" aria-label="关闭" @click="itemModalOpen = false">×</button>
         </header>
         <div class="modal-body">
@@ -1466,7 +1467,7 @@ onMounted(() => {
 
           <label v-if="itemIsEnabled" class="checkbox-field">
             <input v-model="itemReassignConflict" type="checkbox" />
-            <span>若该成品目前启用归属其他纸箱，自动停用原冲突明细并改箱归属本纸箱</span>
+            <span>若该成品目前启用归属其他包装物料，自动停用原冲突明细并迁移至当前 BOM</span>
           </label>
 
           <label class="form-field">
@@ -1537,7 +1538,7 @@ onMounted(() => {
                 <p>
                   {{
                     removeScope === 'header'
-                      ? '永久移除空纸箱 BOM 头部及已停用的历史子行；若仍存在启用中明细则禁止删除。'
+                      ? '永久移除空 BOM 头部及已停用的历史子行；若仍存在启用中明细则禁止删除。'
                       : '从数据库中彻底移除该明细行，无法再恢复追溯。'
                   }}
                 </p>
@@ -1551,7 +1552,7 @@ onMounted(() => {
               v-model="removeReason"
               type="text"
               class="form-input"
-              placeholder="如：纸箱退市 / 工艺改箱"
+              placeholder="如：物料停用 / 工艺调整"
             />
           </label>
         </div>
@@ -1581,7 +1582,7 @@ onMounted(() => {
     >
       <div class="modal-card modal-card--lg">
         <header class="modal-header">
-          <h2>全厂未挂接有效装箱 BOM 的成品物料 ({{ unboundData.total }})</h2>
+          <h2>全厂未挂接有效 BOM 的成品物料 ({{ unboundData.total }})</h2>
           <button class="modal-close" aria-label="关闭" @click="unboundModalOpen = false">×</button>
         </header>
         <div class="modal-body">
@@ -1644,7 +1645,7 @@ onMounted(() => {
                       :disabled="!selectedDetail || !addItemGate.allowed"
                       @click="quickBindFromUnbound(m.materialId)"
                     >
-                      添加到当前纸箱 BOM
+                      添加到当前 BOM
                     </button>
                   </td>
                 </tr>
@@ -1674,14 +1675,14 @@ onMounted(() => {
     <!-- Excel 扁平表批量导入弹窗 -->
     <ExcelImportModal
       :open="importModalOpen"
-      title="Excel 扁平 BOM 批量导入（自动按纸箱聚合）"
-      template-file-name="装箱BOM导入模板"
-      sheet-name="装箱BOM"
+      title="Excel 批量导入 BOM"
+      template-file-name="物料清单导入模板"
+      sheet-name="物料清单"
       :columns="bomExcelColumns"
       :submitting="submitting"
       :error-message="importError"
       :preview-evaluator="evaluateBomImport"
-      hint-text="支持扁平表导入：系统按「包装纸箱编码」自动分组建头，再批量写入成品明细；若同份文件内将同一启用成品分配到不同纸箱，预览时将直接标红阻断。当前冲突处置策略：可在导入前调整。"
+      hint-text="支持扁平表导入：系统按「包装物料编码」自动分组建头，再批量写入成品明细；若同份文件内将同一启用成品分配到不同包装物料，预览时将直接标红阻断。"
       @close="importModalOpen = false"
       @confirm="handleImportConfirm"
     />

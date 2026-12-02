@@ -205,7 +205,7 @@ describe('BomView - 物料清单（标准头-体架构）组件测试', () => {
     const { wrapper } = mountView()
     await flushPromises()
 
-    const createBtn = wrapper.findAll('button').find((b) => b.text().includes('新建纸箱 BOM'))
+    const createBtn = wrapper.findAll('button').find((b) => b.text().includes('新建 BOM'))
     expect(createBtn?.attributes('disabled')).toBeDefined()
     const addItemBtn = wrapper.findAll('button').find((b) => b.text().includes('添加成品明细'))
     expect(addItemBtn?.attributes('disabled')).toBeDefined()

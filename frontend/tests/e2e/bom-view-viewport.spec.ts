@@ -11,7 +11,7 @@ test.describe('物料清单 BOM 页面工控屏真实视口与盒模型规范验
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.goto('/boms')
 
-      const heading = page.locator('h1', { hasText: '物料清单（装箱 BOM）' })
+      const heading = page.locator('h1', { hasText: '物料清单' })
       await expect(heading).toBeVisible()
       await expect(page.getByText('BOM-PKG-540').first()).toBeVisible()
       await expect(page.getByText('FG-101').first()).toBeVisible()
