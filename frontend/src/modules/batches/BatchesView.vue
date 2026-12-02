@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -138,7 +139,7 @@ async function submit(
     const receipt = await services.commands.submit(
       commandType,
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         ...(expectedVersion === undefined ? {} : { expectedVersion }),
         ...(reason ? { reason } : {}),
         clientTimestamp: new Date().toISOString(),

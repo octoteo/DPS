@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onMounted, ref } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -176,7 +177,7 @@ async function saveStationCalibration(): Promise<void> {
       services,
       'Calibration.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         expectedVersion: station.version,
         reason: `操作员修改 ${station.stationId} 工位物理原点标定`,
@@ -221,7 +222,7 @@ async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
       services,
       'Calibration.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         expectedVersion: existingPick?.version ?? 1,
         reason: `操作员更新 ${area} 区进料抓取点基准绝对坐标`,

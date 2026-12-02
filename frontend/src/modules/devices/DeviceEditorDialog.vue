@@ -1730,12 +1730,6 @@ function handleSave(): void {
             </select>
           </div>
 
-          <div v-if="protocol === 'ModbusTcp'" class="form-item form-item--full modbus-tbc-warning">
-            <div class="warning-banner">
-              ⚠️ 现场点表未签署（BLOCKED_TBC）：物理 Modbus 设备在生产环境下将严格阻断激活，仅允许模拟器联调。
-            </div>
-          </div>
-
           <div class="form-item form-item--full">
             <fieldset class="connection-fieldset">
               <legend>通信连接参数</legend>
@@ -2262,15 +2256,6 @@ function handleSave(): void {
 .form-tip {
   font-size: 12px;
   color: var(--dps-muted);
-}
-
-.warning-banner {
-  padding: 8px 12px;
-  background: rgb(234 179 8 / 10%);
-  color: var(--dps-warning);
-  border: 1px solid rgb(234 179 8 / 25%);
-  border-radius: 4px;
-  font-size: 12px;
 }
 
 .checkbox-label {

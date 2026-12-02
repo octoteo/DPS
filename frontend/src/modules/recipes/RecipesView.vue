@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -404,7 +405,7 @@ function syncAlternatingLayerFromPrimary(): void {
     Deg270: 'Deg90',
   }
   const newPlacements = primaryPlacements.map((p) => ({
-    placementId: crypto.randomUUID(),
+    placementId: createUuid(),
     sequence: p.sequence,
     xMm: Math.round((palletLength - p.xMm) * 10) / 10,
     yMm: Math.round((palletWidth - p.yMm) * 10) / 10,
@@ -430,7 +431,7 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
     const primary = form.patterns.find((p) => p.key === form.layerRule.primaryPatternKey)
     if (primary) {
       primary.placements = candidate.placements.map((p) => ({
-        placementId: p.placementId || crypto.randomUUID(),
+        placementId: p.placementId || createUuid(),
         sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
@@ -447,7 +448,7 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
     }
     if (candidate.alternatePlacements && candidate.alternatePlacements.length > 0) {
       alternate.placements = candidate.alternatePlacements.map((p) => ({
-        placementId: p.placementId || crypto.randomUUID(),
+        placementId: p.placementId || createUuid(),
         sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
@@ -461,7 +462,7 @@ function applyCandidate(candidate: AutoLayoutCandidate): void {
     const targetPattern = activePattern.value
     if (targetPattern) {
       targetPattern.placements = candidate.placements.map((p) => ({
-        placementId: p.placementId || crypto.randomUUID(),
+        placementId: p.placementId || createUuid(),
         sequence: p.sequence,
         xMm: p.xMm,
         yMm: p.yMm,
@@ -520,7 +521,7 @@ function addBox(): void {
   const inherentLabelFace = pkg?.labelFace ?? frozenPkg?.labelFace ?? 'Front'
 
   error.value = null
-  const newPlacementId = crypto.randomUUID()
+  const newPlacementId = createUuid()
   pattern.placements.push({
     placementId: newPlacementId,
     sequence: pattern.placements.length + 1,
@@ -764,7 +765,7 @@ function setRuleKind(kind: 'SinglePatternRepeat' | 'Alternating'): void {
         key: altKey,
         placements: (primaryPattern.value?.placements ?? []).map((placement) => ({
           ...placement,
-          placementId: crypto.randomUUID(),
+          placementId: createUuid(),
         })),
       }
       form.patterns.push(alternate)
@@ -835,7 +836,7 @@ async function submitAndReconcile(
     const receipt = await services.commands.submit(
       commandType,
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         ...(expectedVersion === undefined ? {} : { expectedVersion }),
         ...(reason ? { reason } : {}),
         clientTimestamp: new Date().toISOString(),

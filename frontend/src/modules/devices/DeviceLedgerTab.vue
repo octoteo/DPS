@@ -1,4 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApplicationError } from '@/api/http-client'
@@ -34,7 +35,6 @@ const DEVICE_ERROR_MESSAGES: Record<string, string> = {
   EndpointProtocolMismatch: 'OPC UA 终结点协议头必须为 opc.tcp://。',
   OpcUaEndpointHostMismatch: 'OPC UA 终结点主机与配置的主机 IP/域名不一致。',
   OpcUaEndpointPortMismatch: 'OPC UA 终结点端口与配置的端口号不一致。',
-  SitePointTableNotConfirmed: '现场点表未签署确认，生产环境 Modbus 通信激活已被系统自动阻断。',
   DeviceActivationInProgress: '该设备当前正处于激活生效处理流程中，请勿重复提交。',
   DeviceBindingCompilationFailed: '底层通信绑定校验失败，请核查点位与操作映射配置。',
   DeviceVersionConflict: '设备台账已被其他操作员修改，请刷新列表后重试。',
@@ -310,7 +310,7 @@ async function handleSaveDraft(data: { payload: DeviceLedgerSavePayload; reason:
   saveError.value = null
   try {
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     const requestPayload = {
       commandId,
       payload: data.payload,
@@ -348,7 +348,7 @@ async function handleConfirmActivate(reasonText: string): Promise<void> {
   activateError.value = null
   try {
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     await services.commands.submit(
       'Device.LedgerActivate',
       {

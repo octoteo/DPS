@@ -36,7 +36,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
     private DeviceRuntimeHost _host = null!;
     private DeviceIoService _service = null!;
     private static readonly DeviceId Device = TestKit.ConveyorId;
-    private static readonly DevicePoint<double> BoxLengthPoint = ConveyorProfile.Recipe.BoxLength;
+    private static readonly DevicePoint<float> BoxLengthPoint = ConveyorProfile.Recipe.BoxLength;
 
     public async Task InitializeAsync()
     {
@@ -87,7 +87,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
         var updated = await _store.UpdateAsync(new DeviceChange(
             Device,
             BoxLengthPoint.Key,
-            12.5,
+            12.5f,
             DeviceQuality.Good,
             DeviceFreshness.Fresh,
             DateTimeOffset.UtcNow,
@@ -98,7 +98,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
 
         // 验证初态正常读取
         var freshRead = await _service.ReadAsync(Device, BoxLengthPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
-        Assert.Equal(12.5, freshRead.Value);
+        Assert.Equal(12.5f, freshRead.Value);
         Assert.Equal(DeviceFreshness.Fresh, freshRead.Freshness);
         Assert.Equal(DeviceQuality.Good, freshRead.Quality);
 
@@ -124,7 +124,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
         var updated = await _store.UpdateAsync(new DeviceChange(
             Device,
             BoxLengthPoint.Key,
-            25.0,
+            25.0f,
             DeviceQuality.Good,
             DeviceFreshness.Fresh,
             now,
@@ -135,7 +135,7 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
 
         var result = await _service.ReadAsync(Device, BoxLengthPoint, new DeviceIoOptions { ReadMode = ReadMode.CacheOnly }, CancellationToken.None);
 
-        Assert.Equal(25.0, result.Value);
+        Assert.Equal(25.0f, result.Value);
         Assert.Equal(DeviceQuality.Good, result.Quality);
         Assert.Equal(DeviceFreshness.Fresh, result.Freshness);
     }

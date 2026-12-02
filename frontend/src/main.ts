@@ -10,7 +10,10 @@ import { usePreferencesStore } from './stores/preferences.store'
 import { useRuntimeStore } from './stores/runtime.store'
 import { useSessionStore } from './stores/session.store'
 import { initGlobalVirtualKeyboard } from './app/use-global-virtual-keyboard'
+import { installCryptoRandomUuidPolyfill } from './utils/uuid'
 import './styles/index.css'
+
+installCryptoRandomUuidPolyfill()
 
 async function bootstrapApplication(): Promise<void> {
   const app = createApp(App as Component)

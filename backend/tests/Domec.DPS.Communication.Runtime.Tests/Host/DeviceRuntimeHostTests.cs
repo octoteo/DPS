@@ -166,25 +166,25 @@ public sealed class DeviceRuntimeHostTests : IAsyncLifetime, IDisposable
         var connection = _driver.Connections.Single();
 
         // 全链路：协议通知 → Runtime 聚合 → StateStore → ReadAsync 快照读（文档 #31）。
-        connection.PublishNotification("Station3028.BoxLength", 2.5);
+        connection.PublishNotification("Station3028.BoxLength", 2.5f);
         await TestKit.WaitForAsync(
-            () => _store.GetEntry(TestKit.ConveyorId, "Station3028.BoxLength") is { Value: 2.5 },
+            () => _store.GetEntry(TestKit.ConveyorId, "Station3028.BoxLength") is { Value: 2.5f },
             context: "StateStore 收到 Station3028.BoxLength=2.5");
 
         var value = await _io.ReadAsync(
             TestKit.ConveyorId,
             ConveyorProfile.Station3028.BoxLength);
-        Assert.Equal(2.5, value.Value);
+        Assert.Equal(2.5f, value.Value);
         Assert.Equal(DeviceQuality.Good, value.Quality);
 
         // WriteAsync 走队列 → Fake 连接记录写入。
         var write = await _io.WriteAsync(
             TestKit.ConveyorId,
             ConveyorProfile.Station3028.BoxLength,
-            3.75,
+            3.75f,
             new DeviceIoContext(CommandId: Guid.NewGuid(), Priority: DeviceIoPriority.P1Control));
         Assert.Equal(DeviceTransportStatus.ProtocolSucceeded, write.TransportStatus);
-        Assert.Contains(connection.Writes, entry => entry.PointKey == "Station3028.BoxLength" && Equals(entry.Value, 3.75));
+        Assert.Contains(connection.Writes, entry => entry.PointKey == "Station3028.BoxLength" && Equals(entry.Value, 3.75f));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+import { createUuid } from '@/utils/uuid'
 import type { RecipeSaveDraftPayload } from '@/contracts/domain'
 
 export interface TemplateMaterialCandidate {
@@ -540,7 +541,7 @@ export const RECIPE_TEMPLATES: RecipeTemplateItem[] = definitions.map((definitio
         placements: definition.placements.map((p, i) => ({
           ...p,
           sequence: i + 1,
-          placementId: crypto.randomUUID(),
+          placementId: createUuid(),
         })),
       },
       ...(definition.alternatePlacements
@@ -550,7 +551,7 @@ export const RECIPE_TEMPLATES: RecipeTemplateItem[] = definitions.map((definitio
               placements: definition.alternatePlacements.map((p, i) => ({
                 ...p,
                 sequence: i + 1,
-                placementId: crypto.randomUUID(),
+                placementId: createUuid(),
               })),
             },
           ]

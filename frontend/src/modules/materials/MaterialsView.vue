@@ -1,4 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -154,7 +155,7 @@ async function confirmDeactivate(reason: string): Promise<void> {
     const receipt = await services.commands.submit(
       'Material.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
         reason,
@@ -216,7 +217,7 @@ async function quickActivate(target: Material): Promise<void> {
     const receipt = await services.commands.submit(
       'Material.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
         reason: '快捷启用物料',
@@ -259,7 +260,7 @@ async function confirmDelete(reason: string): Promise<void> {
     const receipt = await services.commands.submit(
       'Material.Delete',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
         reason,
@@ -309,7 +310,7 @@ async function save(payload: MaterialSavePayload): Promise<void> {
     const receipt = await services.commands.submit(
       'Material.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         ...(selected.value ? { expectedVersion: selected.value.version } : {}),
         clientTimestamp: new Date().toISOString(),
         payload,

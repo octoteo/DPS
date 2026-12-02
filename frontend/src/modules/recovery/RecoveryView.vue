@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
@@ -82,7 +83,7 @@ async function submitResolve(reason: string): Promise<void> {
     const receipt = await services.commands.submit(
       'Recovery.ResolveTask',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         reason,
         clientTimestamp: new Date().toISOString(),
         payload: { caseId: recoveryCase.caseId, verdict: resolveVerdict.value },

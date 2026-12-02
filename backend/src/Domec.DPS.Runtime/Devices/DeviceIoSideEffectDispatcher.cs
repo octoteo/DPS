@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Catalog;
@@ -255,6 +256,45 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        // 直接复用与工程诊断（TriggerPeripheralAsync）相同的底层读取路径：
+        // 新鲜读取 ScaleProfile.Data.Weight，避免对只读 Modbus 称重仪表寄存器 0 发送 FC06 写入指令触发 ModbusException。
+        try
+        {
+            var freshRead = new DeviceIoOptions { ReadMode = ReadMode.RequireFresh };
+            var weightRead = await _deviceIo.ReadAsync(device, ScaleProfile.Data.Weight, freshRead, cancellationToken).ConfigureAwait(false);
+            evidence.Observe(weightRead.Quality == DeviceQuality.Good ? DeviceTransportStatus.ProtocolSucceeded : DeviceTransportStatus.Unknown);
+            sw.Stop();
+
+            var readSucceeded = weightRead.Quality == DeviceQuality.Good;
+            _interactionLogger?.Log(
+                device.Value,
+                DeviceInteractionType.ScaleAcquire,
+                InteractionDirection.Outbound,
+                readSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+                durationMs: (int)sw.ElapsedMilliseconds,
+                stationId: "3012",
+                correlationId: barcode,
+                payloadSummary: $"{{\"weight\":{weightRead.Value}}}",
+                detail: $"称重采集结果 (Data.Weight直读): {weightRead.Quality} (耗时 {sw.ElapsedMilliseconds}ms)");
+
+            if (!readSucceeded)
+            {
+                return FromTransport(
+                    dispatch,
+                    DeviceTransportStatus.Unknown,
+                    $"Device '{device.Value}' weight read returned quality {weightRead.Quality}.",
+                    weightRead.ProtocolStatus,
+                    DeviceIoFaultKind.RemoteFailed);
+            }
+
+            return Succeeded(dispatch, weightRead.ProtocolStatus, JsonSerializer.Serialize(weightRead.Value, JsonOptions));
+        }
+        catch (NotSupportedException)
+        {
+            // 测试替身未实现 ReadAsync 时回退到 Operation.ReadStable 调用
+        }
+
         var result = await InvokeDeviceAsync(device, ScaleProfile.Operation.ReadStable, barcode, context, evidence, cancellationToken).ConfigureAwait(false);
         sw.Stop();
         _interactionLogger?.Log(
@@ -353,12 +393,8 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             }
 
             var isOk = string.Equals(payload.Decision, "Continue", StringComparison.OrdinalIgnoreCase);
-            var gross = payload.GrossWeight ?? 0.0;
-            var net = payload.NetWeight ?? gross;
-            var qualityFlag = isOk ? 1 : 2;
+            short qualityFlag = isOk ? (short)1 : (short)2;
 
-            await WriteDeviceAsync(device, ConveyorProfile.Station3012.GrossWeight, gross, context, evidence, cancellationToken).ConfigureAwait(false);
-            await WriteDeviceAsync(device, ConveyorProfile.Station3012.NetWeight, net, context, evidence, cancellationToken).ConfigureAwait(false);
             await WriteDeviceAsync(device, ConveyorProfile.Station3012.QualityFlag, qualityFlag, context, evidence, cancellationToken).ConfigureAwait(false);
             var doneWrite = await WriteDeviceAsync(device, ConveyorProfile.Station3012.ScaleDone, true, context, evidence, cancellationToken).ConfigureAwait(false);
 

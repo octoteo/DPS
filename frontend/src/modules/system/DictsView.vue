@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -457,7 +458,7 @@ async function runCommand(
   submitting.value = true
   rawCommandError.value = null
   const gen = ++commandGeneration
-  const initialCommandId = crypto.randomUUID()
+  const initialCommandId = createUuid()
   let trackingCommandId: string = initialCommandId
   let sendAttempted = false
   let accepted = false

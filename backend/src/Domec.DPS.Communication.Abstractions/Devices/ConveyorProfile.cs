@@ -24,16 +24,16 @@ public static class ConveyorProfile
 
     public static class Recipe
     {
-        /// <summary>标准箱子长度 (mm)。</summary>
-        public static readonly DevicePoint<double> BoxLength =
+        /// <summary>标准箱子长度 (mm, REAL)。</summary>
+        public static readonly DevicePoint<float> BoxLength =
             new(new DevicePointKey(ProfileId, "Recipe.BoxLength"), DeviceAccess.WriteOnly);
 
-        /// <summary>标准箱子宽度 (mm)。</summary>
-        public static readonly DevicePoint<double> BoxWidth =
+        /// <summary>标准箱子宽度 (mm, REAL)。</summary>
+        public static readonly DevicePoint<float> BoxWidth =
             new(new DevicePointKey(ProfileId, "Recipe.BoxWidth"), DeviceAccess.WriteOnly);
 
-        /// <summary>标准箱子高度 (mm)。</summary>
-        public static readonly DevicePoint<double> BoxHeight =
+        /// <summary>标准箱子高度 (mm, REAL)。</summary>
+        public static readonly DevicePoint<float> BoxHeight =
             new(new DevicePointKey(ProfileId, "Recipe.BoxHeight"), DeviceAccess.WriteOnly);
     }
 
@@ -83,16 +83,40 @@ public static class ConveyorProfile
             new(new DevicePointKey(ProfileId, "Station3012.ScaleDone"), DeviceAccess.WriteOnly);
 
         /// <summary>3012 毛重 (DPS -> PLC, REAL)。</summary>
-        public static readonly DevicePoint<double> GrossWeight =
+        public static readonly DevicePoint<float> GrossWeight =
             new(new DevicePointKey(ProfileId, "Station3012.GrossWeight"), DeviceAccess.WriteOnly);
 
         /// <summary>3012 净重 (DPS -> PLC, REAL)。</summary>
-        public static readonly DevicePoint<double> NetWeight =
+        public static readonly DevicePoint<float> NetWeight =
             new(new DevicePointKey(ProfileId, "Station3012.NetWeight"), DeviceAccess.WriteOnly);
 
-        /// <summary>3012 不良品标识 (DPS -> PLC, 1:OK, 2:NG)。</summary>
-        public static readonly DevicePoint<int> QualityFlag =
+        /// <summary>3012 不良品标识 (DPS -> PLC, INT, 1:OK, 2:NG)。</summary>
+        public static readonly DevicePoint<short> QualityFlag =
             new(new DevicePointKey(ProfileId, "Station3012.QualityFlag"), DeviceAccess.WriteOnly);
+
+        /// <summary>3012 当前纸箱条码 (PLC -> DPS, STRING[40])。</summary>
+        public static readonly DevicePoint<string> Barcode =
+            new(new DevicePointKey(ProfileId, "Station3012.Barcode"), DeviceAccess.ReadObserve);
+
+        /// <summary>3012 PLC 传回毛重 (PLC -> DPS, REAL)。</summary>
+        public static readonly DevicePoint<float> PlcGrossWeight =
+            new(new DevicePointKey(ProfileId, "Station3012.PlcGrossWeight"), DeviceAccess.ReadObserve);
+
+        /// <summary>3012 PLC 传回净重 (PLC -> DPS, REAL)。</summary>
+        public static readonly DevicePoint<float> PlcNetWeight =
+            new(new DevicePointKey(ProfileId, "Station3012.PlcNetWeight"), DeviceAccess.ReadObserve);
+
+        /// <summary>3012 PLC 传回箱子长度 (PLC -> DPS, REAL, mm)。</summary>
+        public static readonly DevicePoint<float> BoxLength =
+            new(new DevicePointKey(ProfileId, "Station3012.BoxLength"), DeviceAccess.ReadObserve);
+
+        /// <summary>3012 PLC 传回箱子宽度 (PLC -> DPS, REAL, mm)。</summary>
+        public static readonly DevicePoint<float> BoxWidth =
+            new(new DevicePointKey(ProfileId, "Station3012.BoxWidth"), DeviceAccess.ReadObserve);
+
+        /// <summary>3012 PLC 传回箱子高度 (PLC -> DPS, REAL, mm)。</summary>
+        public static readonly DevicePoint<float> BoxHeight =
+            new(new DevicePointKey(ProfileId, "Station3012.BoxHeight"), DeviceAccess.ReadObserve);
     }
 
     #endregion
@@ -128,8 +152,8 @@ public static class ConveyorProfile
 
     public static class Station3026
     {
-        /// <summary>3026 分流目的地决策 (DPS -> PLC, 1:下层, 2:上层)。</summary>
-        public static readonly DevicePoint<int> Destination =
+        /// <summary>3026 分流目的地决策 (DPS -> PLC, INT, 1:下层, 2:上层)。</summary>
+        public static readonly DevicePoint<short> Destination =
             new(new DevicePointKey(ProfileId, "Station3026.Destination"), DeviceAccess.WriteOnly);
     }
 
@@ -152,23 +176,23 @@ public static class ConveyorProfile
             new(new DevicePointKey(ProfileId, "Station3028.Barcode"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 箱体毛重 (PLC -> DPS, REAL)。</summary>
-        public static readonly DevicePoint<double> GrossWeight =
+        public static readonly DevicePoint<float> GrossWeight =
             new(new DevicePointKey(ProfileId, "Station3028.GrossWeight"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 箱体净重 (PLC -> DPS, REAL)。</summary>
-        public static readonly DevicePoint<double> NetWeight =
+        public static readonly DevicePoint<float> NetWeight =
             new(new DevicePointKey(ProfileId, "Station3028.NetWeight"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 箱子长度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxLength =
+        public static readonly DevicePoint<float> BoxLength =
             new(new DevicePointKey(ProfileId, "Station3028.BoxLength"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 箱子宽度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxWidth =
+        public static readonly DevicePoint<float> BoxWidth =
             new(new DevicePointKey(ProfileId, "Station3028.BoxWidth"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 箱子高度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxHeight =
+        public static readonly DevicePoint<float> BoxHeight =
             new(new DevicePointKey(ProfileId, "Station3028.BoxHeight"), DeviceAccess.ReadObserve);
 
         /// <summary>3028 数据接收完成 (DPS -> PLC)。</summary>
@@ -179,8 +203,8 @@ public static class ConveyorProfile
         public static readonly DevicePoint<bool> PickDone =
             new(new DevicePointKey(ProfileId, "Station3028.PickDone"), DeviceAccess.WriteOnly);
 
-        /// <summary>3028 不良品标识 (DPS -> PLC, 1:OK, 2:NG)。</summary>
-        public static readonly DevicePoint<int> QualityFlag =
+        /// <summary>3028 不良品标识 (DPS -> PLC, INT, 1:OK, 2:NG)。</summary>
+        public static readonly DevicePoint<short> QualityFlag =
             new(new DevicePointKey(ProfileId, "Station3028.QualityFlag"), DeviceAccess.WriteOnly);
     }
 
@@ -203,28 +227,32 @@ public static class ConveyorProfile
             new(new DevicePointKey(ProfileId, "Station3032.Barcode"), DeviceAccess.ReadObserve);
 
         /// <summary>3032 箱体毛重 (PLC -> DPS, REAL)。</summary>
-        public static readonly DevicePoint<double> GrossWeight =
+        public static readonly DevicePoint<float> GrossWeight =
             new(new DevicePointKey(ProfileId, "Station3032.GrossWeight"), DeviceAccess.ReadObserve);
 
         /// <summary>3032 箱体净重 (PLC -> DPS, REAL)。</summary>
-        public static readonly DevicePoint<double> NetWeight =
+        public static readonly DevicePoint<float> NetWeight =
             new(new DevicePointKey(ProfileId, "Station3032.NetWeight"), DeviceAccess.ReadObserve);
 
         /// <summary>3032 箱子长度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxLength =
+        public static readonly DevicePoint<float> BoxLength =
             new(new DevicePointKey(ProfileId, "Station3032.BoxLength"), DeviceAccess.ReadObserve);
 
         /// <summary>3032 箱子宽度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxWidth =
+        public static readonly DevicePoint<float> BoxWidth =
             new(new DevicePointKey(ProfileId, "Station3032.BoxWidth"), DeviceAccess.ReadObserve);
 
         /// <summary>3032 箱子高度 (PLC -> DPS, REAL, mm)。</summary>
-        public static readonly DevicePoint<double> BoxHeight =
+        public static readonly DevicePoint<float> BoxHeight =
             new(new DevicePointKey(ProfileId, "Station3032.BoxHeight"), DeviceAccess.ReadObserve);
 
-        /// <summary>3032 不良品标识 (PLC -> DPS, 1:OK, 2:NG)。</summary>
-        public static readonly DevicePoint<int> QualityFlag =
+        /// <summary>3032 不良品标识 (PLC -> DPS, INT, 1:OK, 2:NG)。</summary>
+        public static readonly DevicePoint<short> QualityFlag =
             new(new DevicePointKey(ProfileId, "Station3032.QualityFlag"), DeviceAccess.ReadObserve);
+
+        /// <summary>3032 写入不良品标识 (DPS -> PLC, INT, 1:OK, 2:NG)。</summary>
+        public static readonly DevicePoint<short> WriteQualityFlag =
+            new(new DevicePointKey(ProfileId, "Station3032.WriteQualityFlag"), DeviceAccess.WriteOnly);
 
         /// <summary>3032 数据接收完成 (DPS -> PLC)。</summary>
         public static readonly DevicePoint<bool> DataAck =
@@ -245,9 +273,9 @@ public static class ConveyorProfile
             // 全线基础与心跳
             new DevicePointDefinition("Watchdog.LocalHeartbeat", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Watchdog.RemoteHeartbeat", DeviceAccess.WriteOnly, typeof(bool)),
-            new DevicePointDefinition("Recipe.BoxLength", DeviceAccess.WriteOnly, typeof(double)),
-            new DevicePointDefinition("Recipe.BoxWidth", DeviceAccess.WriteOnly, typeof(double)),
-            new DevicePointDefinition("Recipe.BoxHeight", DeviceAccess.WriteOnly, typeof(double)),
+            new DevicePointDefinition("Recipe.BoxLength", DeviceAccess.WriteOnly, typeof(float)),
+            new DevicePointDefinition("Recipe.BoxWidth", DeviceAccess.WriteOnly, typeof(float)),
+            new DevicePointDefinition("Recipe.BoxHeight", DeviceAccess.WriteOnly, typeof(float)),
 
             // 1# 扫码工位 (3011)
             new DevicePointDefinition("Station3011.ScanRequest", DeviceAccess.ReadObserve, typeof(bool)),
@@ -260,9 +288,15 @@ public static class ConveyorProfile
             new DevicePointDefinition("Station3012.DataRequest", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3012.DataAck", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3012.ScaleDone", DeviceAccess.WriteOnly, typeof(bool)),
-            new DevicePointDefinition("Station3012.GrossWeight", DeviceAccess.WriteOnly, typeof(double)),
-            new DevicePointDefinition("Station3012.NetWeight", DeviceAccess.WriteOnly, typeof(double)),
-            new DevicePointDefinition("Station3012.QualityFlag", DeviceAccess.WriteOnly, typeof(int)),
+            new DevicePointDefinition("Station3012.GrossWeight", DeviceAccess.WriteOnly, typeof(float)),
+            new DevicePointDefinition("Station3012.NetWeight", DeviceAccess.WriteOnly, typeof(float)),
+            new DevicePointDefinition("Station3012.QualityFlag", DeviceAccess.WriteOnly, typeof(short)),
+            new DevicePointDefinition("Station3012.Barcode", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Station3012.PlcGrossWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3012.PlcNetWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3012.BoxLength", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3012.BoxWidth", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3012.BoxHeight", DeviceAccess.ReadObserve, typeof(float)),
 
             // 2# 扫码工位 (3022)
             new DevicePointDefinition("Station3022.ScanRequest", DeviceAccess.ReadObserve, typeof(bool)),
@@ -272,31 +306,32 @@ public static class ConveyorProfile
             new DevicePointDefinition("Station3022.Barcode", DeviceAccess.WriteOnly, typeof(string)),
 
             // 分流工位 (3026)
-            new DevicePointDefinition("Station3026.Destination", DeviceAccess.WriteOnly, typeof(int)),
+            new DevicePointDefinition("Station3026.Destination", DeviceAccess.WriteOnly, typeof(short)),
 
             // 1# 码垛抓取位 (P3028)
             new DevicePointDefinition("Station3028.DataReady", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3028.PickRequest", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3028.Barcode", DeviceAccess.ReadObserve, typeof(string)),
-            new DevicePointDefinition("Station3028.GrossWeight", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3028.NetWeight", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3028.BoxLength", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3028.BoxWidth", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3028.BoxHeight", DeviceAccess.ReadObserve, typeof(double)),
+            new DevicePointDefinition("Station3028.GrossWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3028.NetWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3028.BoxLength", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3028.BoxWidth", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3028.BoxHeight", DeviceAccess.ReadObserve, typeof(float)),
             new DevicePointDefinition("Station3028.DataAck", DeviceAccess.WriteOnly, typeof(bool)),
             new DevicePointDefinition("Station3028.PickDone", DeviceAccess.WriteOnly, typeof(bool)),
-            new DevicePointDefinition("Station3028.QualityFlag", DeviceAccess.WriteOnly, typeof(int)),
+            new DevicePointDefinition("Station3028.QualityFlag", DeviceAccess.WriteOnly, typeof(short)),
 
             // 2# 码垛抓取位 (P3032)
             new DevicePointDefinition("Station3032.DataReady", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3032.PickRequest", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3032.Barcode", DeviceAccess.ReadObserve, typeof(string)),
-            new DevicePointDefinition("Station3032.GrossWeight", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3032.NetWeight", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3032.BoxLength", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3032.BoxWidth", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3032.BoxHeight", DeviceAccess.ReadObserve, typeof(double)),
-            new DevicePointDefinition("Station3032.QualityFlag", DeviceAccess.ReadObserve, typeof(int)),
+            new DevicePointDefinition("Station3032.GrossWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3032.NetWeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3032.BoxLength", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3032.BoxWidth", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3032.BoxHeight", DeviceAccess.ReadObserve, typeof(float)),
+            new DevicePointDefinition("Station3032.QualityFlag", DeviceAccess.ReadObserve, typeof(short)),
+            new DevicePointDefinition("Station3032.WriteQualityFlag", DeviceAccess.WriteOnly, typeof(short)),
             new DevicePointDefinition("Station3032.DataAck", DeviceAccess.WriteOnly, typeof(bool)),
             new DevicePointDefinition("Station3032.PickDone", DeviceAccess.WriteOnly, typeof(bool)),
         ],
@@ -321,6 +356,12 @@ public static class ConveyorProfile
         ["Station3012.GrossWeight"] = "ns=3;s=\"TO_PLC\".\"毛重\"",
         ["Station3012.NetWeight"] = "ns=3;s=\"TO_PLC\".\"净重\"",
         ["Station3012.QualityFlag"] = "ns=3;s=\"TO_PLC\".\"3012不良品标识\"",
+        ["Station3012.Barcode"] = "ns=3;s=\"PLC_TO\".\"3012条码\"",
+        ["Station3012.PlcGrossWeight"] = "ns=3;s=\"PLC_TO\".\"3012毛重\"",
+        ["Station3012.PlcNetWeight"] = "ns=3;s=\"PLC_TO\".\"3012净重\"",
+        ["Station3012.BoxLength"] = "ns=3;s=\"PLC_TO\".\"3012箱子长度\"",
+        ["Station3012.BoxWidth"] = "ns=3;s=\"PLC_TO\".\"3012箱子宽度\"",
+        ["Station3012.BoxHeight"] = "ns=3;s=\"PLC_TO\".\"3012箱子高度\"",
         ["Station3022.ScanRequest"] = "ns=3;s=\"PLC_TO\".\"3022扫码请求\"",
         ["Station3022.DataRequest"] = "ns=3;s=\"PLC_TO\".\"3022数据请求\"",
         ["Station3022.DataAck"] = "ns=3;s=\"PLC_TO\".\"3022数据接收完成\"",
@@ -347,6 +388,7 @@ public static class ConveyorProfile
         ["Station3032.BoxWidth"] = "ns=3;s=\"PLC_TO\".\"3032箱子宽度\"",
         ["Station3032.BoxHeight"] = "ns=3;s=\"PLC_TO\".\"3032箱子高度\"",
         ["Station3032.QualityFlag"] = "ns=3;s=\"PLC_TO\".\"3032不良品标识\"",
+        ["Station3032.WriteQualityFlag"] = "ns=3;s=\"TO_PLC\".\"3032不良品标识\"",
         ["Station3032.DataAck"] = "ns=3;s=\"TO_PLC\".\"3032数据接收完成\"",
         ["Station3032.PickDone"] = "ns=3;s=\"TO_PLC\".\"3032取料完成\""
     };

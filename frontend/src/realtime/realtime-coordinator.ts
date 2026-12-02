@@ -185,7 +185,9 @@ export class RealtimeCoordinator {
         runtime.resetForAnonymous()
         return false
       }
+      await this.disconnectTransport()
       runtime.markOffline(error)
+      this.scheduleRecoveryStart()
       return false
     }
   }
@@ -337,6 +339,7 @@ export class RealtimeCoordinator {
         return
       }
       runtime.markOffline(error)
+      if (this.isCurrentSynchronization(synchronizationCycle)) this.scheduleRecoveryStart(1_000)
     }
   }
 

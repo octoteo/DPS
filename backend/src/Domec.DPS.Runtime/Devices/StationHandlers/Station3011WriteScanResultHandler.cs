@@ -30,6 +30,8 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
     {
         string barcode = string.Empty;
         bool isSuccess = false;
+        double grossWeight = 0.0;
+        double netWeight = 0.0;
 
         using (var doc = JsonDocument.Parse(dispatch.PayloadJson))
         {
@@ -46,14 +48,24 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             {
                 isSuccess = string.IsNullOrEmpty(rProp.GetString()) && !string.IsNullOrEmpty(barcode) && !string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase);
             }
+            if (isSuccess && root.TryGetProperty("grossWeight", out var gProp) && gProp.ValueKind == JsonValueKind.Number)
+            {
+                grossWeight = gProp.GetDouble();
+            }
+            if (isSuccess && root.TryGetProperty("netWeight", out var nProp) && nProp.ValueKind == JsonValueKind.Number)
+            {
+                netWeight = nProp.GetDouble();
+            }
         }
 
         var conveyorDevice = string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase)
             ? device
             : new DeviceId("CONVEYOR-01");
 
-        // 1. 数据先行：写入真实条码或 NoRead
+        // 1. 数据先行：写入真实条码（或 NoRead）及扫码解析出的标称毛重/净重（失败写 0.0）
         await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3011.Barcode, isSuccess ? barcode : "NoRead", context, cancellationToken).ConfigureAwait(false);
+        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.GrossWeight, (float)(isSuccess ? grossWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
+        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.NetWeight, (float)(isSuccess ? netWeight : 0.0), context, cancellationToken).ConfigureAwait(false);
 
         // 2. 标志在后：根据结果置位 ScanDone 或 ScanFailed
         DeviceWriteResult flagWrite;
@@ -73,7 +85,7 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3011",
             correlationId: barcode,
-            payloadSummary: $"{{\"barcode\":\"{barcode}\",\"success\":{isSuccess.ToString().ToLowerInvariant()}}}",
+            payloadSummary: $"{{\"barcode\":\"{barcode}\",\"success\":{isSuccess.ToString().ToLowerInvariant()},\"grossWeight\":{(isSuccess ? grossWeight : 0.0)},\"netWeight\":{(isSuccess ? netWeight : 0.0)}}}",
             detail: $"3011 扫码结果写回 ({flagWrite.TransportStatus})");
 
         return flagWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded

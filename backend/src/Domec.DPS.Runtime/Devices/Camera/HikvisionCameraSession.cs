@@ -130,7 +130,8 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
                 }
                 catch (Exception ex) when (ex is SocketException or IOException)
                 {
-                    // 指令通道短暂异常不阻断轮询，标记套接字待重建
+                    // 指令通道短暂异常不阻断本轮轮询，立即释放失效触发套接字以便下次重连
+                    CloseTriggerSocket();
                     RuntimeLog.CameraCommandChannelWarn(_logger, ex);
                 }
             }
@@ -183,6 +184,8 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
 
             if (detectedStrLen <= 0)
             {
+                // 超时未收到相机响应，重置双通道会话以防止半开或僵死连接持续超时
+                CloseSockets();
                 var latency = sw.ElapsedMilliseconds;
                 RuntimeLog.CameraTriggerTimeout(_logger, options.PollTimeoutMs, latency);
                 return new CameraExecutionResult(
@@ -276,6 +279,10 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
         if (_modbusClient is not null && _modbusClient.Connected && _modbusStream is not null &&
             string.Equals(_currentHost, host, StringComparison.OrdinalIgnoreCase))
         {
+            if (_triggerClient is null || !_triggerClient.Connected || _triggerStream is null)
+            {
+                await TryReconnectTriggerChannelAsync(host, options, cancellationToken).ConfigureAwait(false);
+            }
             return true;
         }
 
@@ -291,21 +298,7 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
             _modbusClient = modbus;
             _modbusStream = modbus.GetStream();
 
-            try
-            {
-                var trigger = new TcpClient { NoDelay = true };
-                using (var triConnectCts = new CancellationTokenSource(options.ConnectTimeoutMs))
-                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, triConnectCts.Token))
-                {
-                    await trigger.ConnectAsync(host, options.CommandPort, linked.Token).ConfigureAwait(false);
-                }
-                _triggerClient = trigger;
-                _triggerStream = trigger.GetStream();
-            }
-            catch (Exception ex)
-            {
-                RuntimeLog.CameraCommandChannelWarn(_logger, ex);
-            }
+            await TryReconnectTriggerChannelAsync(host, options, cancellationToken).ConfigureAwait(false);
 
             _currentHost = host;
             RuntimeLog.CameraSessionConnected(_logger, host, options.ModbusPort, options.CommandPort);
@@ -316,6 +309,25 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
             CloseSockets();
             RuntimeLog.CameraSessionConnectFailed(_logger, host, options.ModbusPort, ex);
             return false;
+        }
+    }
+
+    private async Task TryReconnectTriggerChannelAsync(string host, CameraHardwareOptions options, CancellationToken cancellationToken)
+    {
+        CloseTriggerSocket();
+        try
+        {
+            var trigger = new TcpClient { NoDelay = true };
+            using var triConnectCts = new CancellationTokenSource(options.ConnectTimeoutMs);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, triConnectCts.Token);
+            await trigger.ConnectAsync(host, options.CommandPort, linked.Token).ConfigureAwait(false);
+            _triggerClient = trigger;
+            _triggerStream = trigger.GetStream();
+        }
+        catch (Exception ex)
+        {
+            CloseTriggerSocket();
+            RuntimeLog.CameraCommandChannelWarn(_logger, ex);
         }
     }
 
@@ -344,16 +356,21 @@ public sealed class HikvisionCameraSession : IHikvisionCameraSession, IDisposabl
         return fullFrame;
     }
 
+    private void CloseTriggerSocket()
+    {
+        try { _triggerStream?.Dispose(); } catch { }
+        try { _triggerClient?.Dispose(); } catch { }
+        _triggerStream = null;
+        _triggerClient = null;
+    }
+
     private void CloseSockets()
     {
         try { _modbusStream?.Dispose(); } catch { }
         try { _modbusClient?.Dispose(); } catch { }
-        try { _triggerStream?.Dispose(); } catch { }
-        try { _triggerClient?.Dispose(); } catch { }
+        CloseTriggerSocket();
         _modbusStream = null;
         _modbusClient = null;
-        _triggerStream = null;
-        _triggerClient = null;
         _currentHost = null;
     }
 

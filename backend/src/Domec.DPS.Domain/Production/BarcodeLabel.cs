@@ -81,6 +81,16 @@ public sealed class BarcodeLabel
         Status == LabelStatus.Created ||
         (Status == LabelStatus.InProgress && string.Equals(MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) && !IsActiveRoboticManipulation);
 
+    /// <summary>
+    /// 方案 A：仅当标签尚未完成码垛（非 Completed/Placed）且未处于机械手抓取中时，
+    /// 允许 3011 重复扫码就地重置流转状态并更新毛/净重。
+    /// </summary>
+    public bool CanRescanReset =>
+        Status != LabelStatus.Created &&
+        Status != LabelStatus.Completed &&
+        LineStage != LinePassStage.Placed &&
+        !IsActiveRoboticManipulation;
+
     /// <summary>创建预建档标签（MES 同步 / Excel 导入 / 人工新建）。</summary>
     public static BarcodeLabel CreatePreRegistered(
         string barcode,
@@ -208,6 +218,76 @@ public sealed class BarcodeLabel
         RawText = rawText ?? RawText;
         Status = LabelStatus.InProgress;
         LineStage = LinePassStage.Identified;
+        IdentifiedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// 产线 CAM-01 重复扫到未码垛完成（InProgress/Blocked/Ng/Voided）的同一箱体时，
+    /// 重置称重/分流/阻断状态并刷新毛净重与入站时间，保留主数据及已绑定的物料/批次关联。
+    /// </summary>
+    public void ResetFromRescan(
+        Guid? batchId,
+        RecipeProductionSnapshot? resolvedRecipe,
+        decimal? grossWeightKg,
+        decimal? netWeightKg,
+        string? rawText,
+        IReadOnlyDictionary<string, string>? metadata,
+        DateTimeOffset now)
+    {
+        if (!CanRescanReset)
+        {
+            throw new DomainRuleException(
+                "IdentityDuplicate",
+                $"Barcode '{Id}' is in status '{Status}' (Stage: '{LineStage}') and cannot be rescanned.");
+        }
+
+        ValidateNonNegativeWeights(grossWeightKg, netWeightKg, null);
+        ValidateRecipe(resolvedRecipe);
+
+        BatchId = batchId ?? BatchId;
+        if (resolvedRecipe is not null)
+        {
+            Recipe = resolvedRecipe;
+            FinishedMaterialCode ??= resolvedRecipe.FinishedMaterialCode;
+            MaterialBindingStatus = "Bound";
+        }
+
+        if (grossWeightKg.HasValue)
+        {
+            GrossWeightKg = grossWeightKg;
+        }
+        if (netWeightKg.HasValue)
+        {
+            NetWeightKg = netWeightKg;
+        }
+
+        RawText = rawText ?? RawText;
+        if (metadata is { Count: > 0 })
+        {
+            Metadata = metadata;
+        }
+
+        Status = LabelStatus.InProgress;
+        LineStage = LinePassStage.Identified;
+        WeightKg = null;
+        WeightUnit = null;
+        WeightQuality = default;
+        WeightFreshness = default;
+        WeightStable = false;
+        WeightObservedAt = null;
+        PolicyVersion = null;
+        DeviationKg = null;
+        DeviationPercent = null;
+        Verdict = null;
+        JudgmentReason = null;
+        Route = null;
+        RoutingPolicyVersion = null;
+        RoutedAt = null;
+        BlockedReason = null;
+        BlockDetail = null;
+        EndedAt = null;
         IdentifiedAt = now;
         UpdatedAt = now;
         Version++;

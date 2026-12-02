@@ -62,7 +62,7 @@ public sealed class DeviceLedgerDeterministicActivationTests
         var command = CreateActivateCommand("ROBOT-01", expectedVersion: 1);
         var result = await _activateExecutor.ExecuteAsync(command, CancellationToken.None);
 
-        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.True(result.FinalState == ProductionCommandStatus.Completed, $"{result.FailureCode}: {result.FailureDetail}");
         var saved = await _repository.FindAsync("ROBOT-01", CancellationToken.None);
         Assert.NotNull(saved);
         Assert.Equal(2, saved.ActiveRevision);
@@ -112,17 +112,38 @@ public sealed class DeviceLedgerDeterministicActivationTests
         var command = CreateActivateCommand("ROBOT-01", expectedVersion: 1);
         var result = await _activateExecutor.ExecuteAsync(command, CancellationToken.None);
 
-        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
+        Assert.True(result.FinalState == ProductionCommandStatus.Completed, $"{result.FailureCode}: {result.FailureDetail}");
         Assert.False(_reloader.IsOperationSuspended("ROBOT-01"));
     }
 
     [Fact]
-    public async Task Scenario4_ProductionModbusActivation_IsBlockedWithTbcCode()
+    public async Task Scenario4_ProductionModbusActivation_IsAllowedWithoutTbcBlock()
     {
+        ushort address = 100;
+        var points = ConveyorProfile.Descriptor.Points.ToDictionary(
+            p => p.Key,
+            p =>
+            {
+                var dataType = p.Type == typeof(float) ? "Float32"
+                    : p.Type == typeof(string) ? "String"
+                    : p.Type == typeof(short) ? "Int16"
+                    : "Bool";
+                ushort? regCount = p.Type == typeof(string) ? (ushort)16 : null;
+                return PointBindingEntry.Modbus(ModbusArea.HoldingRegister, address++, dataType, registerCount: regCount);
+            });
+        var operations = ConveyorProfile.Descriptor.Operations.ToDictionary(
+            o => o.Key,
+            _ => OperationBindingEntry.ModbusWriteSequence([address++]));
+        var modbusBindingJson = JsonSerializer.Serialize(new BindingProfile(
+            "Conveyor.V1.ModbusTcp",
+            "ModbusTcp",
+            points,
+            operations));
+
         var draft = CreateValidDraft("PLC-01") with
         {
             Protocol = "ModbusTcp",
-            BindingProfileJson = "{\"profileId\":\"Modbus.V1\",\"protocol\":\"ModbusTcp\",\"points\":{},\"operations\":{}}",
+            BindingProfileJson = modbusBindingJson,
             ConnectionProfileJson = "{\"host\":\"192.168.1.100\",\"port\":502}"
         };
         await _repository.SaveDraftAsync(draft, null, CancellationToken.None);
@@ -130,8 +151,7 @@ public sealed class DeviceLedgerDeterministicActivationTests
         var command = CreateActivateCommand("PLC-01", expectedVersion: 1);
         var result = await _activateExecutor.ExecuteAsync(command, CancellationToken.None);
 
-        Assert.Equal(ProductionCommandStatus.Failed, result.FinalState);
-        Assert.Equal("SitePointTableNotConfirmed", result.FailureCode);
+        Assert.True(result.FinalState == ProductionCommandStatus.Completed, $"{result.FailureCode}: {result.FailureDetail}");
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServices } from '@/app/use-services'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
@@ -140,7 +141,7 @@ async function submit(
   try {
     await services.auth.refreshAntiforgery()
     const receipt = await services.commands.submit(commandType, {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       ...(reason ? { reason } : {}),
       clientTimestamp: new Date().toISOString(),
       payload,

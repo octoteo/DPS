@@ -27,7 +27,8 @@ public sealed record PointBindingEntry(
     [property: JsonPropertyName("dataType")] string? DataType,
     [property: JsonPropertyName("wordOrder")] string? WordOrder,
     [property: JsonPropertyName("source")] string? Source,
-    [property: JsonPropertyName("registerCount")] ushort? RegisterCountOverride = null)
+    [property: JsonPropertyName("registerCount")] ushort? RegisterCountOverride = null,
+    [property: JsonPropertyName("stringLength")] int? StringLength = null)
 {
     public const string PointKind = "Point";
 

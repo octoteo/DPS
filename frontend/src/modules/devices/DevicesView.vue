@@ -1,4 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
@@ -94,7 +95,7 @@ function showToast(msg: string) {
 async function handleResync(subscriptionId: string) {
   try {
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     await submitAndReconcile(
       services,
       'Observation.Resynchronize',
@@ -121,7 +122,7 @@ async function handleRebuild(payload: { subscriptionId: string; reason?: string 
       : payload.reason?.trim() || '操作员确认重建底层采集资源'
   try {
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     await submitAndReconcile(
       services,
       'Observation.Rebuild',
@@ -143,7 +144,7 @@ async function handleRebuild(payload: { subscriptionId: string; reason?: string 
 async function handleDiscardDraft(deviceId: string) {
   try {
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     await submitAndReconcile(
       services,
       'Device.LedgerDraftDiscard',
@@ -183,7 +184,7 @@ async function handleSaveDraft(payload: {
     }
 
     await services.auth.refreshAntiforgery()
-    const commandId = crypto.randomUUID()
+    const commandId = createUuid()
     await submitAndReconcile(
       services,
       'Device.LedgerSave',

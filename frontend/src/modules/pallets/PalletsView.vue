@@ -1,4 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
@@ -184,7 +185,7 @@ async function toggleStatus(target: Pallet): Promise<void> {
     const receipt = await services.commands.submit(
       'Pallet.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
         reason,
@@ -243,7 +244,7 @@ async function save(payload: PalletSavePayload, reason: string): Promise<void> {
     const receipt = await services.commands.submit(
       'Pallet.Save',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         ...(selected.value ? { expectedVersion: selected.value.version } : {}),
         clientTimestamp: new Date().toISOString(),
         reason,
@@ -300,7 +301,7 @@ async function confirmDelete(reason: string): Promise<void> {
     const receipt = await services.commands.submit(
       'Pallet.Delete',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: target.version,
         clientTimestamp: new Date().toISOString(),
         reason: reason || '删除托盘',

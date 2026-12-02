@@ -1,0 +1,485 @@
+using System.Text.Json;
+using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Devices;
+using Domec.DPS.Application.Production;
+using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Abstractions.Bindings;
+using Domec.DPS.Communication.Abstractions.Devices;
+using Domec.DPS.Communication.Abstractions.Io;
+using Domec.DPS.Communication.Runtime.Catalog;
+using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Devices;
+using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Devices.StationHandlers;
+using Domec.DPS.Runtime.Inspection;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Domec.DPS.Runtime.Tests;
+
+public sealed class Station3011And3012InteractionTests
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    [Fact]
+    public async Task Station3011WriteScanResult_Success_WritesBarcodeGrossNetThenScanDone()
+    {
+        var io = new RecordingDeviceIo();
+        var handler = new Station3011WriteScanResultHandler();
+        var dispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3011WriteScanResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 1L,
+                barcode = "RF2668421656990",
+                success = true,
+                grossWeight = 17.9,
+                netWeight = 16.9,
+            }));
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            dispatch,
+            new DeviceIoContext(Guid.NewGuid(), "test", "system"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal(
+            [
+                ("Station3011.Barcode", (object?)"RF2668421656990"),
+                ("Station3012.GrossWeight", 17.9f),
+                ("Station3012.NetWeight", 16.9f),
+                ("Station3011.ScanDone", true),
+            ],
+            io.Writes);
+    }
+
+    [Fact]
+    public async Task Station3011WriteScanResult_NoRead_WritesZeroWeightsAndScanFailed()
+    {
+        var io = new RecordingDeviceIo();
+        var handler = new Station3011WriteScanResultHandler();
+        var dispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3011WriteScanResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 2L,
+                barcode = "NoRead",
+                rejectReason = "ReadFailed",
+                success = false,
+                grossWeight = 17.9,
+                netWeight = 16.9,
+            }));
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            dispatch,
+            new DeviceIoContext(Guid.NewGuid(), "test", "system"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal(
+            [
+                ("Station3011.Barcode", (object?)"NoRead"),
+                ("Station3012.GrossWeight", 0.0f),
+                ("Station3012.NetWeight", 0.0f),
+                ("Station3011.ScanFailed", true),
+            ],
+            io.Writes);
+    }
+
+    [Theory]
+    [InlineData("Continue", (short)1)]
+    [InlineData("Ng", (short)2)]
+    public async Task Station3012WriteScaleResult_WritesOnlyQualityFlagAndScaleDone(string decision, short expectedFlag)
+    {
+        var io = new RecordingDeviceIo();
+        var handler = new Station3012WriteScaleResultHandler();
+        var dispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3012WriteScaleResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 3L,
+                decision,
+                grossWeight = (double?)null,
+                netWeight = (double?)null,
+            }));
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            dispatch,
+            new DeviceIoContext(Guid.NewGuid(), "test", "system"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal(
+            [
+                ("Station3012.QualityFlag", (object?)expectedFlag),
+                ("Station3012.ScaleDone", true),
+            ],
+            io.Writes);
+    }
+
+    [Fact]
+    public async Task ResolveDeviceStringLength_ReadsConfiguredLengthFromLedger_AndFallsBackWhenMissing()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo>(new RecordingDeviceIo());
+        services.AddSingleton<IDeviceLedgerRepository>(new StubLedgerRepository("""
+            {"points":{"Station3011.Barcode":{"kind":"Point","nodeId":"ns=3;s=\"TO_PLC\".\"3011条码\"","stringLength":64}}}
+            """));
+        using var provider = services.BuildServiceProvider();
+
+        var worker = new InspectionOrchestrationWorker(
+            provider,
+            new RecordingProductionCoordinator(),
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        var configured = await worker.ResolveDeviceStringLengthAsync(
+            new DeviceId("CONVEYOR-01"),
+            ConveyorProfile.Station3011.Barcode.Key.Key,
+            40,
+            CancellationToken.None);
+
+        var fallback = await worker.ResolveDeviceStringLengthAsync(
+            new DeviceId("CONVEYOR-01"),
+            "Station3022.Barcode",
+            40,
+            CancellationToken.None);
+
+        Assert.Equal(64, configured);
+        Assert.Equal(40, fallback);
+    }
+
+    [Fact]
+    public async Task OnSideEffectCompleted_CameraTriggerTimeout_SubmitsBadQrResult()
+    {
+        var coordinator = new RecordingProductionCoordinator();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo>(new RecordingDeviceIo());
+        using var provider = services.BuildServiceProvider();
+
+        var worker = new InspectionOrchestrationWorker(
+            provider,
+            coordinator,
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", "{\"qrReqSeq\":1001}");
+        var result = new SideEffectDispatchResult(
+            Guid.NewGuid(),
+            dispatch.DispatchId,
+            dispatch.EffectId,
+            dispatch.CommandId,
+            SideEffectOutcome.DispatchedButUnknown,
+            DateTimeOffset.UtcNow,
+            "TriggerTimeout",
+            "Trigger timed out after 2000ms without response");
+
+        await worker.OnSideEffectCompletedAsync(dispatch, result, CancellationToken.None);
+
+        var submitted = Assert.Single(coordinator.Submitted);
+        var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submitted.PayloadJson, JsonOptions);
+        Assert.NotNull(intent);
+        Assert.Equal(InspectionSignalKinds.QrResult, intent.Kind);
+        Assert.Equal(1001L, intent.Seq);
+        Assert.Equal("Bad", intent.Quality);
+        Assert.Null(intent.Code);
+    }
+
+    [Fact]
+    public async Task OnSideEffectCompleted_ScaleReadTimeout_SubmitsBadScaleResult()
+    {
+        var coordinator = new RecordingProductionCoordinator();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo>(new RecordingDeviceIo());
+        using var provider = services.BuildServiceProvider();
+
+        var worker = new InspectionOrchestrationWorker(
+            provider,
+            coordinator,
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        var dispatch = CreateDispatch("Scale.V1:Operation.ReadStable", "{\"barcode\":\"RF001\",\"scaleReqSeq\":2002}");
+        var result = new SideEffectDispatchResult(
+            Guid.NewGuid(),
+            dispatch.DispatchId,
+            dispatch.EffectId,
+            dispatch.CommandId,
+            SideEffectOutcome.DispatchedButUnknown,
+            DateTimeOffset.UtcNow,
+            "ScaleTimeout",
+            "Scale read timed out");
+
+        await worker.OnSideEffectCompletedAsync(dispatch, result, CancellationToken.None);
+
+        var submitted = Assert.Single(coordinator.Submitted);
+        var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submitted.PayloadJson, JsonOptions);
+        Assert.NotNull(intent);
+        Assert.Equal(InspectionSignalKinds.ScaleResult, intent.Kind);
+        Assert.Equal(2002L, intent.Seq);
+        Assert.Equal("RF001", intent.Barcode);
+        Assert.Equal("Bad", intent.Quality);
+        Assert.Null(intent.WeightKg);
+    }
+
+    [Fact]
+    public async Task SideEffectDispatcher_ScaleReadStable_ReadsDataWeightDirectly()
+    {
+        var io = new RecordingDeviceIo { NextDoubleRead = 982.0 };
+        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+        var dispatch = new DeviceSideEffectDispatch(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "SCALE-01",
+            "Scale.V1:Operation.ReadStable",
+            "{\"barcode\":\"RF001\",\"scaleReqSeq\":3001}",
+            Guid.NewGuid().ToString("N"),
+            1,
+            "test-epoch",
+            DateTimeOffset.UtcNow);
+
+        var result = await dispatcher.DispatchAsync(dispatch, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal("982", result.ResponseJson);
+        Assert.Contains("Data.Weight", io.Reads);
+        Assert.Empty(io.Invokes);
+    }
+
+    [Fact]
+    public async Task ConfiguredWeightPolicyProvider_PrefersSystemConfigTolerance_AndFallsBackToOptions()
+    {
+        var providerWithConfig = new ConfiguredWeightJudgmentPolicyProvider(
+            Options.Create(new InspectionWeightPolicyOptions { PolicyVersion = "opt-v1", TolerancePercent = 2m }),
+            new StubSystemConfigReader("7.5"));
+
+        var fromConfig = await providerWithConfig.GetPolicyAsync(CancellationToken.None);
+        Assert.NotNull(fromConfig);
+        Assert.Equal("system-config", fromConfig.PolicyVersion);
+        Assert.Equal(7.5m, fromConfig.TolerancePercent);
+
+        var providerWithoutConfig = new ConfiguredWeightJudgmentPolicyProvider(
+            Options.Create(new InspectionWeightPolicyOptions { PolicyVersion = "opt-v1", TolerancePercent = 3m }),
+            new StubSystemConfigReader(null));
+
+        var fromOptions = await providerWithoutConfig.GetPolicyAsync(CancellationToken.None);
+        Assert.NotNull(fromOptions);
+        Assert.Equal("opt-v1", fromOptions.PolicyVersion);
+        Assert.Equal(3m, fromOptions.TolerancePercent);
+    }
+
+    [Fact]
+    public async Task Worker_ScaleReadStable_Succeeded_MarksStableTrue_WhenWeightIsGoodFreshPositive_WithoutReadingStatusStable()
+    {
+        var coordinator = new RecordingProductionCoordinator();
+        var io = new RecordingDeviceIo { NextDoubleRead = 976.0 };
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo>(io);
+        using var provider = services.BuildServiceProvider();
+
+        var worker = new InspectionOrchestrationWorker(
+            provider,
+            coordinator,
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        var dispatch = CreateDispatch("Scale.V1:Operation.ReadStable", "{\"barcode\":\"RF2667162727800\",\"scaleReqSeq\":3002}");
+        var result = new SideEffectDispatchResult(
+            Guid.NewGuid(),
+            dispatch.DispatchId,
+            dispatch.EffectId,
+            dispatch.CommandId,
+            SideEffectOutcome.Succeeded,
+            DateTimeOffset.UtcNow,
+            null,
+            null);
+
+        await worker.OnSideEffectCompletedAsync(dispatch, result, CancellationToken.None);
+
+        var submitted = Assert.Single(coordinator.Submitted);
+        var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submitted.PayloadJson, JsonOptions);
+        Assert.NotNull(intent);
+        Assert.Equal(InspectionSignalKinds.ScaleResult, intent.Kind);
+        Assert.Equal("RF2667162727800", intent.Barcode);
+        Assert.Equal(9.76m, intent.WeightKg);
+        Assert.Equal("Good", intent.Quality);
+        Assert.Equal("Fresh", intent.Freshness);
+        Assert.True(intent.Stable);
+        Assert.DoesNotContain("Status.Stable", io.Reads);
+    }
+
+    private static DeviceSideEffectDispatch CreateDispatch(string operationKey, string payloadJson) =>
+        new(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "CONVEYOR-01",
+            operationKey,
+            payloadJson,
+            Guid.NewGuid().ToString("N"),
+            1,
+            "test-epoch",
+            DateTimeOffset.UtcNow);
+
+    private sealed class RecordingDeviceIo : IDeviceIo
+    {
+        public List<(string Key, object? Value)> Writes { get; } = [];
+        public List<string> Reads { get; } = [];
+        public List<string> Invokes { get; } = [];
+        public double NextDoubleRead { get; init; }
+
+        public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Reads.Add(point.Key.Key);
+            object? val = typeof(T) == typeof(double) ? NextDoubleRead : default(T);
+            return new DeviceValue<T>((T)val!, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
+        }
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Read(device, point, null, cancellationToken));
+
+        public ValueTask<DeviceValue<T>> ReadAsync<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Read(device, point, options, cancellationToken));
+
+        public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Writes.Add((point.Key.Key, value));
+            return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, null, DateTimeOffset.UtcNow);
+        }
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Write(device, point, value, context, null, cancellationToken));
+
+        public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Write(device, point, value, context, options, cancellationToken));
+
+        public IDisposable Observe(DeviceId device, IReadOnlyCollection<DevicePointKey> points, Action<DeviceChange> callback, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default) =>
+            EmptyChanges();
+
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            EmptyChanges();
+
+        public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Invokes.Add(operation.Key);
+            object? val = typeof(TResponse) == typeof(double) ? NextDoubleRead : default(TResponse);
+            return new DeviceInvokeResult<TResponse>(DeviceTransportStatus.ProtocolSucceeded, (TResponse)val!, null, DateTimeOffset.UtcNow);
+        }
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Invoke(device, operation, request, context, null, cancellationToken));
+
+        public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Invoke(device, operation, request, context, options, cancellationToken));
+
+        private static async IAsyncEnumerable<DeviceChange> EmptyChanges()
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+    }
+
+    private sealed class RecordingProductionCoordinator : IProductionCoordinator
+    {
+        public List<CommandSubmission> Submitted { get; } = [];
+
+        public ValueTask<CommandReceipt> SubmitAsync(CommandSubmission submission, CancellationToken cancellationToken)
+        {
+            Submitted.Add(submission);
+            return ValueTask.FromResult(new CommandReceipt(
+                Guid.NewGuid(),
+                submission.CorrelationId,
+                ProductionCommandStatus.Accepted,
+                DateTimeOffset.UtcNow,
+                1,
+                false));
+        }
+
+        public ValueTask<ProductionCommand?> FindAsync(Guid commandId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ProductionCommand?>(null);
+
+        public ValueTask<CommandExecutionResult> ExecuteCommandAsync(Guid commandId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask RecordOutcomeAsync(Guid commandId, CommandExecutionResult result, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public ValueTask RecordSideEffectResultAsync(SideEffectDispatchResult result, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class StubLedgerRepository(string bindingProfileJson) : IDeviceLedgerRepository
+    {
+        public ValueTask<DeviceLedgerDraft?> FindAsync(string deviceId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<DeviceLedgerDraft?>(new DeviceLedgerDraft(
+                deviceId,
+                deviceId,
+                "Conveyor",
+                "Conveyor.V1",
+                "OpcUa",
+                "{}",
+                bindingProfileJson,
+                null,
+                true,
+                "Critical",
+                1,
+                1,
+                null,
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow));
+
+        public ValueTask<DeviceLedgerPage> ReadPageAsync(DeviceLedgerQuery query, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask SaveDraftAsync(DeviceLedgerDraft draft, long? expectedVersion, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask StageCandidateAsync(CandidateActivationIdentity identity, long expectedVersion, IReadOnlyList<DeviceConfigAsset> assets, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask CommitDecisionAsync(CandidateActivationIdentity identity, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask ConfirmCommitAsync(CandidateActivationIdentity identity, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask AbortPreparedAsync(string deviceId, string activationId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<DeviceLedgerDraft>> GetPendingActivationsAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask ActivateAsync(string deviceId, long expectedVersion, string configurationSha256, IReadOnlyList<DeviceConfigAsset> activationAssets, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask<int?> GetActiveRevisionAsync(string deviceId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public ValueTask DiscardDraftAsync(string deviceId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class StubSystemConfigReader(string? rawValue) : ISystemConfigReader
+    {
+        public ValueTask<string?> GetValueAsync(string code, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(rawValue);
+
+        public ValueTask<T?> GetValueAsync<T>(string code, CancellationToken cancellationToken) where T : struct
+        {
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return ValueTask.FromResult<T?>(null);
+            }
+            return ValueTask.FromResult((T?)Convert.ChangeType(rawValue, typeof(T), System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+}

@@ -168,10 +168,6 @@ internal sealed class DeviceLedgerActivateGateEvidenceProvider(
             return Deny("DeviceActivationInProgress",
                 $"Device '{draft.DeviceId}' is currently in activation phase '{draft.ActivationPhase}'.");
 
-        if (string.Equals(draft.Protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
-            return Deny("SitePointTableNotConfirmed",
-                "Modbus TCP devices cannot be activated in production without confirmed point table evidence (BLOCKED_TBC).");
-
         try
         {
             var conn = JsonSerializer.Deserialize<Domec.DPS.Communication.Abstractions.Bindings.ConnectionProfileDescriptor>(draft.ConnectionProfileJson, JsonOptions);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useServices } from '@/app/use-services'
@@ -73,7 +74,7 @@ async function handleAcknowledge(alarm: AlarmProjection) {
       services,
       'Alarm.Acknowledge',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         reason,
         clientTimestamp: new Date().toISOString(),
         payload: { alarmId: alarm.alarmId, note: reason },
@@ -107,7 +108,7 @@ async function handleAcknowledgeAll() {
         services,
         'Alarm.Acknowledge',
         {
-          commandId: crypto.randomUUID(),
+          commandId: createUuid(),
           reason,
           clientTimestamp: new Date().toISOString(),
           payload: { alarmId: alarm.alarmId, note: reason },
@@ -145,7 +146,7 @@ async function handleConfirmReset(reason: string) {
       services,
       'Alarm.Reset',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         expectedVersion: alarm.version,
         reason,
         clientTimestamp: new Date().toISOString(),

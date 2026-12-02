@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -308,7 +309,7 @@ async function executeWritePoint(
     await services.commands.submit(
       'Device.WritePoint',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
         reason: reasonText,
@@ -513,7 +514,7 @@ function handleStartJog(payload: {
     .submit(
       'Device.StartJog',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: requestPayload,
         reason: effectiveReason.value,
@@ -536,7 +537,7 @@ function handleStopJog(payload: { axis: string }): void {
   isJogPressed.value = false
   services.commands
     .submit('Device.StopJog', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         robotId: currentRobotId.value,
@@ -578,7 +579,7 @@ function handleSetSuction(payload: {
     .submit(
       'Device.SetSuction',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
         reason: effectiveReason.value,
@@ -627,7 +628,7 @@ function handleManualPosition(payload: {
     .submit(
       'Device.ManualPosition',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
         reason: effectiveReason.value,
@@ -662,7 +663,7 @@ function handlePark(payload?: { safeHeightZ?: number }): void {
     .submit(
       'Device.Park',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: {
           robotId: currentRobotId.value,
@@ -700,7 +701,7 @@ function handleHome(payload?: { safeHeightZ?: number }): void {
     .submit(
       'Device.Home',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: {
           robotId: currentRobotId.value,
@@ -726,7 +727,7 @@ function handleHome(payload?: { safeHeightZ?: number }): void {
 function handleStopMotion(): void {
   void services.commands
     .submit('Device.StopJog', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         robotId: currentRobotId.value,
@@ -764,7 +765,7 @@ function handleToggleServo(): void {
     .submit(
       'Device.SetAxisEnable',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
         reason: effectiveReason.value,
@@ -802,7 +803,7 @@ function handleResetStepSequence(): void {
     .submit(
       'Device.ResetFlow',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload: req,
         reason: effectiveReason.value,
@@ -841,7 +842,7 @@ function handleStationClear(stationId: string): void {
     .submit(
       'Pallet.RequestClear',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload,
         expectedVersion,
@@ -881,7 +882,7 @@ function handleStationConfirm(stationId: string): void {
     .submit(
       'Pallet.ConfirmCleared',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload,
         expectedVersion,
@@ -976,7 +977,7 @@ async function executeCalibrate(
     await services.commands.submit(
       'Device.Calibrate',
       {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         clientTimestamp: new Date().toISOString(),
         payload,
         reason: reasonText,

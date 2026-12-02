@@ -304,7 +304,7 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
         _output.WriteLine($"阶段二 Write 成功，模拟器 RemoteHeartbeat={_conveyorTcpSimulator.GetPointValue("Watchdog.RemoteHeartbeat")}");
 
         // 初始同步（Synchronizing）后 CustomTcp 快照可读：BoxLength 初值 1.25（Echo read 语义）。
-        DeviceValue<double>? boxLength = null;
+        DeviceValue<float>? boxLength = null;
         using (var readDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
         {
             while (!readDeadline.IsCancellationRequested)
@@ -322,7 +322,7 @@ public sealed class ProtocolSwitchingTests : IAsyncLifetime
         }
 
         Assert.NotNull(boxLength);
-        Assert.Equal(1.25, boxLength!.Value);
+        Assert.Equal(1.25f, boxLength!.Value);
         Assert.Equal(DeviceQuality.Good, boxLength.Quality);
         _output.WriteLine($"阶段二 Read BoxLength={boxLength.Value}（Custom TCP Echo 初值）");
     }

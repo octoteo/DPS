@@ -145,19 +145,6 @@ internal static class DeviceLedgerCommandHelpers
             }
         }
     }
-    /// <summary>
-    /// Modbus 生产激活阻断门禁（spec §2.1）：
-    /// 本阶段物理设备 ModbusTcp 在生产环境下统一阻断，错误码 SitePointTableNotConfirmed。
-    /// </summary>
-    public static void ValidateProductionModbusActivation(string protocol)
-    {
-        if (string.Equals(protocol, "ModbusTcp", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DomainRuleException("SitePointTableNotConfirmed",
-                "Modbus TCP devices cannot be activated in production without confirmed point table evidence (BLOCKED_TBC).");
-        }
-    }
-
     /// <summary>计算配置指纹（文档 #44/#45）：对 DeviceProfile/Protocol/Binding/Connection/Timing JSON 拼接取 SHA256。</summary>
     public static string ComputeConfigurationSha256(
         string deviceProfile,

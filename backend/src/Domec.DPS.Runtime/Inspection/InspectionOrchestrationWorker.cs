@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
+using Domec.DPS.Application.Devices;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Communication.Abstractions.Devices;
@@ -125,13 +126,9 @@ internal sealed class InspectionOrchestrationWorker(
                 return;
             }
         }
-        if (result.Outcome != SideEffectOutcome.Succeeded)
+        if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
         {
-            return;
-        }
-        try
-        {
-            if (string.Equals(dispatch.OperationKey, "CodeReader.V1:Operation.Trigger", StringComparison.Ordinal))
+            try
             {
                 // CAM-01（QR）与 CAM-02（Routing）共用 Trigger 操作，以载荷字段
                 // 区分归属：必须按"属性是否存在"判别——反序列化后 QrReqSeq 缺省
@@ -142,6 +139,32 @@ internal sealed class InspectionOrchestrationWorker(
                     var qrPayload = JsonSerializer.Deserialize<CameraTriggerPayload>(dispatch.PayloadJson, JsonOptions);
                     if (qrPayload is { QrReqSeq: >= 0 })
                     {
+                        if (result.Outcome != SideEffectOutcome.Succeeded)
+                        {
+                            var now = DateTimeOffset.UtcNow;
+                            Observability?.RecordObservation(new PeripheralRecord(
+                                qrPayload.QrReqSeq,
+                                options.Value.CameraDeviceId,
+                                now,
+                                null,
+                                null,
+                                null,
+                                null,
+                                DeviceQuality.Bad.ToString(),
+                                DeviceFreshness.Fresh.ToString(),
+                                $"S1 扫码触发失败 ({result.Outcome}): {result.Detail}"));
+
+                            await SubmitSignalAsync(new InspectionSignalIntent(
+                                InspectionSignalKinds.QrResult,
+                                qrPayload.QrReqSeq,
+                                Code: null,
+                                Quality: DeviceQuality.Bad.ToString(),
+                                Freshness: DeviceFreshness.Fresh.ToString(),
+                                SourceTimestamp: now,
+                                ObservedAt: now), cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+
                         var directCode = result.ResponseJson?.Trim();
                         if (!string.IsNullOrWhiteSpace(directCode))
                         {
@@ -186,19 +209,65 @@ internal sealed class InspectionOrchestrationWorker(
                     var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
                     if (routingPayload is { RoutingReqSeq: >= 0 } && !string.IsNullOrWhiteSpace(routingPayload.Barcode))
                     {
+                        if (result.Outcome != SideEffectOutcome.Succeeded)
+                        {
+                            var now = DateTimeOffset.UtcNow;
+                            await SubmitSignalAsync(new InspectionSignalIntent(
+                                InspectionSignalKinds.RoutingResult,
+                                routingPayload.RoutingReqSeq,
+                                Barcode: routingPayload.Barcode,
+                                Code: null,
+                                Quality: DeviceQuality.Bad.ToString(),
+                                Freshness: DeviceFreshness.Fresh.ToString(),
+                                SourceTimestamp: now,
+                                ObservedAt: now), cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
                         _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode);
                     }
                 }
-                return;
             }
-            if (string.Equals(dispatch.OperationKey, "Scale.V1:Operation.ReadStable", StringComparison.Ordinal))
+            catch (Exception exception)
             {
+                RuntimeLog.InspectionOrchestrationRetry(logger, "side-effect-observer", exception);
+            }
+            return;
+        }
+        if (string.Equals(dispatch.OperationKey, "Scale.V1:Operation.ReadStable", StringComparison.Ordinal))
+        {
+            try
+            {
+                if (result.Outcome != SideEffectOutcome.Succeeded)
+                {
+                    var scalePayload = JsonSerializer.Deserialize<ScaleReadPayload>(dispatch.PayloadJson, JsonOptions);
+                    if (scalePayload is { ScaleReqSeq: >= 0 })
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        await SubmitSignalAsync(new InspectionSignalIntent(
+                            InspectionSignalKinds.ScaleResult,
+                            scalePayload.ScaleReqSeq,
+                            Barcode: scalePayload.Barcode,
+                            WeightKg: null,
+                            WeightUnit: "kg",
+                            Quality: DeviceQuality.Bad.ToString(),
+                            Freshness: DeviceFreshness.Fresh.ToString(),
+                            Stable: false,
+                            SourceTimestamp: now,
+                            ObservedAt: now), cancellationToken).ConfigureAwait(false);
+                    }
+                    return;
+                }
                 await SubmitScaleResultFromDeviceAsync(DeviceIo!, dispatch, cancellationToken).ConfigureAwait(false);
             }
+            catch (Exception exception)
+            {
+                RuntimeLog.InspectionOrchestrationRetry(logger, "side-effect-observer", exception);
+            }
+            return;
         }
-        catch (Exception exception)
+        if (result.Outcome != SideEffectOutcome.Succeeded)
         {
-            RuntimeLog.InspectionOrchestrationRetry(logger, "side-effect-observer", exception);
+            return;
         }
     }
     /// <summary>启动扫描：把当前 PLC 握手点值作为信号重放，executor 端 Seq 游标负责去重。</summary>
@@ -609,8 +678,20 @@ internal sealed class InspectionOrchestrationWorker(
         }
         var scale = new DeviceId(options.Value.ScaleDeviceId);
         var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
-        var stable = await deviceIo.ReadAsync(scale, ScaleProfile.Status.Stable, FreshReadOptions, cancellationToken).ConfigureAwait(false);
-        var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        var unitValue = "kg";
+        try
+        {
+            var unit = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Unit, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+            if (unit.Quality == DeviceQuality.Good && !string.IsNullOrWhiteSpace(unit.Value))
+            {
+                unitValue = unit.Value.Trim();
+            }
+        }
+        catch (DeviceIoException)
+        {
+            // 现场称重仪未提供单位寄存器或读取异常时安全回退默认 kg
+        }
+
         var decimals = 2;
         if (ConfigReader is not null)
         {
@@ -626,14 +707,20 @@ internal sealed class InspectionOrchestrationWorker(
             ? Convert.ToDouble(weight.Value, System.Globalization.CultureInfo.InvariantCulture) * scaleFactor
             : (double?)null;
 
+        // 现场动态称重机无独立稳定标志寄存器：PLC 3012 到位请求时已完成称重采样保持，
+        // 只要 Data.Weight 具备 Good + Fresh 且读数为正值即认定稳定有效。
+        var isStable = weight.Quality == DeviceQuality.Good
+            && weight.Freshness == DeviceFreshness.Fresh
+            && weightVal is > 0;
+
         Observability?.RecordObservation(new PeripheralRecord(
             payload.ScaleReqSeq,
             scale.Value,
             weight.ReceivedAt,
             payload.Barcode,
             weightVal,
-            unit.Value,
-            stable.Value == true,
+            unitValue,
+            isStable,
             weight.Quality.ToString(),
             weight.Freshness.ToString(),
             "S1 称重生产触发"));
@@ -643,10 +730,10 @@ internal sealed class InspectionOrchestrationWorker(
             payload.ScaleReqSeq,
             Barcode: payload.Barcode,
             WeightKg: weightVal is not null ? Convert.ToDecimal(weightVal.Value, System.Globalization.CultureInfo.InvariantCulture) : null,
-            WeightUnit: unit.Value,
+            WeightUnit: unitValue,
             Quality: weight.Quality.ToString(),
             Freshness: weight.Freshness.ToString(),
-            Stable: stable.Value == true,
+            Stable: isStable,
             ObservedAt: weight.ReceivedAt), cancellationToken).ConfigureAwait(false);
     }
 
@@ -745,19 +832,21 @@ internal sealed class InspectionOrchestrationWorker(
                                 current3011TraceId = TraceRegistry.CreateTraceId("3011");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3011", correlationId: current3011TraceId, detail: "3011 扫码工位纸箱到位请求上升沿到达");
 
-                                // 前置防重清理：若前次发生网络丢沿导致 ScanDone 仍为 true，先防御性拉低
+                                // 检测到 3011 请求上升沿后立即清空：应答标志、条码缓冲区（按台账动态长度写空格刷清 S7 STRING 残留）以及毛重/净重
                                 try
                                 {
-                                    var preDone = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3011.ScanDone, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                                    if (preDone.Value is bool pdb && pdb)
-                                    {
-                                        var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-pre-clear", "system:inspection");
-                                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
-                                        await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, preCtx, stoppingToken).ConfigureAwait(false);
-                                    }
+                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3011-pre-clear", "system:inspection");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.ScanFailed, false, preCtx, stoppingToken).ConfigureAwait(false);
+
+                                    var barcodeLen = await ResolveDeviceStringLengthAsync(conveyor, ConveyorProfile.Station3011.Barcode.Key.Key, 40, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3011.Barcode, new string(' ', barcodeLen), preCtx, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.GrossWeight, 0.0f, preCtx, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.NetWeight, 0.0f, preCtx, stoppingToken).ConfigureAwait(false);
                                 }
-                                catch
+                                catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3011-pre-clear", ex);
                                 }
 
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
@@ -792,9 +881,37 @@ internal sealed class InspectionOrchestrationWorker(
                                 last3012ScaleRequest = true;
                                 current3012TraceId = TraceRegistry.CreateTraceId("3012");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3012", correlationId: current3012TraceId, detail: "3012 称重工位纸箱到位请求上升沿到达");
+
+                                // 检测到 3012 请求上升沿后立即清空称重完成标志与品质标志（不触碰 3011 写入的毛重/净重）
+                                try
+                                {
+                                    var preCtx = new DeviceIoContext(Guid.NewGuid(), "orchestration:station3012-pre-clear", "system:inspection");
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, preCtx, stoppingToken).ConfigureAwait(false);
+                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.QualityFlag, (short)0, preCtx, stoppingToken).ConfigureAwait(false);
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-pre-clear", ex);
+                                }
+
+                                // 读取 PLC_TO.3012条码 并随 ScaleRequest 提交，实现 3012 精准按条码匹配（不再 FIFO 盲捞）
+                                string? scaleBarcode = null;
+                                try
+                                {
+                                    var bcRead = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3012.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                                    if (bcRead.Value is string rawBc && !string.IsNullOrWhiteSpace(rawBc))
+                                    {
+                                        scaleBarcode = rawBc.Trim();
+                                    }
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-read-barcode", ex);
+                                }
+
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq),
+                                    new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq, Barcode: scaleBarcode),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else if (edge3012 == EdgeTransition.Falling && last3012ScaleRequest)
@@ -995,5 +1112,74 @@ internal sealed class InspectionOrchestrationWorker(
                 RuntimeLog.WatchdogCheckDebug(logger, ex);
             }
         }
+    }
+
+    /// <summary>
+    /// 从设备台账（device_ledger.binding_profile）动态读取字符串点位长度；未配置时安全回退默认值。
+    /// </summary>
+    internal async ValueTask<int> ResolveDeviceStringLengthAsync(
+        DeviceId deviceId,
+        string pointKey,
+        int fallbackLength,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            IDeviceLedgerRepository? ledgerRepo = null;
+            IServiceScope? scope = null;
+            try
+            {
+                var scopeFactory = provider.GetService<IServiceScopeFactory>();
+                if (scopeFactory is not null)
+                {
+                    scope = scopeFactory.CreateScope();
+                    ledgerRepo = scope.ServiceProvider.GetService<IDeviceLedgerRepository>();
+                }
+                else
+                {
+                    ledgerRepo = provider.GetService<IDeviceLedgerRepository>();
+                }
+
+                if (ledgerRepo is not null)
+                {
+                    var draft = await ledgerRepo.FindAsync(deviceId.Value, cancellationToken).ConfigureAwait(false);
+                    var configured = TryExtractStringLength(draft?.BindingProfileJson, pointKey);
+                    if (configured is > 0)
+                    {
+                        return configured.Value;
+                    }
+                }
+            }
+            finally
+            {
+                scope?.Dispose();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            RuntimeLog.InspectionOrchestrationRetry(logger, $"resolve-string-length:{deviceId.Value}:{pointKey}", ex);
+        }
+
+        return fallbackLength;
+    }
+
+    private static int? TryExtractStringLength(string? bindingProfileJson, string pointKey)
+    {
+        if (string.IsNullOrWhiteSpace(bindingProfileJson))
+        {
+            return null;
+        }
+        using var doc = JsonDocument.Parse(bindingProfileJson);
+        if (doc.RootElement.TryGetProperty("points", out var points) &&
+            points.ValueKind == JsonValueKind.Object &&
+            points.TryGetProperty(pointKey, out var point) &&
+            point.ValueKind == JsonValueKind.Object &&
+            point.TryGetProperty("stringLength", out var lenProp) &&
+            lenProp.TryGetInt32(out var length) &&
+            length > 0)
+        {
+            return length;
+        }
+        return null;
     }
 }

@@ -28,33 +28,18 @@ internal sealed class Station3012WriteScaleResultHandler(IDeviceInteractionLogge
         IDeviceIo deviceIo,
         CancellationToken cancellationToken)
     {
-        double gross = 0.0;
-        double net = 0.0;
-        int qualityFlag = 2; // 默认 NG 防御
+        short qualityFlag = 2; // 默认 NG 防御
 
         using (var doc = JsonDocument.Parse(dispatch.PayloadJson))
         {
             var root = doc.RootElement;
-            if (root.TryGetProperty("grossWeight", out var gProp))
+            if (root.TryGetProperty("qualityFlag", out var qfProp) && qfProp.ValueKind == JsonValueKind.Number)
             {
-                gross = gProp.GetDouble();
+                qualityFlag = qfProp.GetInt16();
             }
-            if (root.TryGetProperty("netWeight", out var nProp))
+            else if (root.TryGetProperty("decision", out var dProp) && dProp.ValueKind == JsonValueKind.String)
             {
-                net = nProp.GetDouble();
-            }
-            else
-            {
-                net = gross;
-            }
-
-            if (root.TryGetProperty("qualityFlag", out var qfProp))
-            {
-                qualityFlag = qfProp.GetInt32();
-            }
-            else if (root.TryGetProperty("decision", out var dProp))
-            {
-                qualityFlag = string.Equals(dProp.GetString(), "Continue", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+                qualityFlag = string.Equals(dProp.GetString(), "Continue", StringComparison.OrdinalIgnoreCase) ? (short)1 : (short)2;
             }
         }
 
@@ -62,9 +47,7 @@ internal sealed class Station3012WriteScaleResultHandler(IDeviceInteractionLogge
             ? device
             : new DeviceId("CONVEYOR-01");
 
-        // 1. 数据先行：写入毛重、净重、品质标志
-        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.GrossWeight, gross, context, cancellationToken).ConfigureAwait(false);
-        await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.NetWeight, net, context, cancellationToken).ConfigureAwait(false);
+        // 1. 数据先行：仅写入品质标志（毛重/净重已由 3011 扫码阶段写入，3012 不再覆盖）
         await deviceIo.WriteAsync(conveyorDevice, ConveyorProfile.Station3012.QualityFlag, qualityFlag, context, cancellationToken).ConfigureAwait(false);
 
         // 2. 标志在后：置位 ScaleDone 完成标志
@@ -76,7 +59,7 @@ internal sealed class Station3012WriteScaleResultHandler(IDeviceInteractionLogge
             InteractionDirection.Outbound,
             doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3012",
-            payloadSummary: $"{{\"gross\":{gross},\"net\":{net},\"flag\":{qualityFlag}}}",
+            payloadSummary: $"{{\"flag\":{qualityFlag}}}",
             detail: $"3012 称重结果写回 ({doneWrite.TransportStatus})");
 
         return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded

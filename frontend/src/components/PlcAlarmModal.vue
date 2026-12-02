@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '@/utils/uuid'
 import { computed, ref } from 'vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import { useServices } from '@/app/use-services'
@@ -28,7 +29,7 @@ async function handleAcknowledge(confirmed: boolean): Promise<void> {
 
   try {
     await services.commands.submit('Device.AcknowledgePlcDialog', {
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       clientTimestamp: new Date().toISOString(),
       payload: {
         area: currentArea,

@@ -53,14 +53,11 @@ internal sealed class DeviceLedgerActivateCommandExecutor(
                 throw new DomainRuleException("DeviceActivationInProgress",
                     $"Device '{draft.DeviceId}' is currently in activation phase '{draft.ActivationPhase}'.");
 
-            // 1. 协议现场确认阻断门禁（生产环境 Modbus 物理设备阻断）
-            DeviceLedgerCommandHelpers.ValidateProductionModbusActivation(draft.Protocol);
-
-            // 2. 生效地址强校验（必须为真实物理地址，且 OPC UA 终结点强一致）
+            // 1. 生效地址强校验（必须为真实物理地址，且 OPC UA 终结点强一致）
             var connection = ParseConnectionProfile(draft);
             DeviceLedgerCommandHelpers.ValidateEffectiveEndpoint(draft.Protocol, connection, requireSiteConfirmed: true);
 
-            // 3. 编译验证（文档 #44：验证通过才激活）
+            // 2. 编译验证（文档 #44：验证通过才激活）
             var bindingProfile = ParseBindingProfile(draft);
             var validationEntry = DeviceLedgerCommandHelpers.BuildValidationEntry(draft, bindingProfile);
             DeviceLedgerCommandHelpers.ValidateCompilation(catalog, validationEntry, bindingProfile);

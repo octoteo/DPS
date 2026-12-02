@@ -36,6 +36,8 @@ public sealed class ConveyorProfileTests
         Assert.Equal("Station3012.NetWeight", ConveyorProfile.Station3012.NetWeight.Key.Key);
         Assert.Equal("Station3012.QualityFlag", ConveyorProfile.Station3012.QualityFlag.Key.Key);
         Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3012.QualityFlag.Access);
+        Assert.Equal("Station3012.Barcode", ConveyorProfile.Station3012.Barcode.Key.Key);
+        Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3012.Barcode.Access);
 
         // 4. 2# 扫码工位 (3022)
         Assert.Equal("Station3022.ScanRequest", ConveyorProfile.Station3022.ScanRequest.Key.Key);
@@ -72,6 +74,8 @@ public sealed class ConveyorProfileTests
         Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3032.Barcode.Access);
         Assert.Equal("Station3032.QualityFlag", ConveyorProfile.Station3032.QualityFlag.Key.Key);
         Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3032.QualityFlag.Access);
+        Assert.Equal("Station3032.WriteQualityFlag", ConveyorProfile.Station3032.WriteQualityFlag.Key.Key);
+        Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3032.WriteQualityFlag.Access);
         Assert.Equal("Station3032.DataAck", ConveyorProfile.Station3032.DataAck.Key.Key);
         Assert.Equal(DeviceAccess.WriteOnly, ConveyorProfile.Station3032.DataAck.Access);
         Assert.Equal("Station3032.PickDone", ConveyorProfile.Station3032.PickDone.Key.Key);
@@ -85,18 +89,18 @@ public sealed class ConveyorProfileTests
         Assert.Equal("Conveyor.V1", descriptor.ProfileId);
         Assert.Equal("V1", descriptor.Version);
 
-        // 44个真实西门子现场点位（严格清洗无多余虚拟/兼容节点）
-        Assert.Equal(44, descriptor.Points.Count);
+        // 51个真实西门子现场点位（含 3012 回传点位与 3032 写入点位，严格对齐 PLC 地址空间）
+        Assert.Equal(51, descriptor.Points.Count);
         Assert.Empty(descriptor.Operations);
 
         // 确保所有点位键名无重复
         var uniqueKeys = descriptor.Points.Select(p => p.Key).Distinct(StringComparer.Ordinal).Count();
-        Assert.Equal(44, uniqueKeys);
+        Assert.Equal(51, uniqueKeys);
 
         // 确保能从 DeviceProfileRegistry 正常解析
         var resolved = DeviceProfileRegistry.Resolve("Conveyor.V1");
         Assert.NotNull(resolved);
-        Assert.Equal(44, resolved.Points.Count);
+        Assert.Equal(51, resolved.Points.Count);
         Assert.Empty(resolved.Operations);
 
         // 验证西门子现场 OPC UA NodeId 映射格式对齐 (ns=3, 带引号语法)

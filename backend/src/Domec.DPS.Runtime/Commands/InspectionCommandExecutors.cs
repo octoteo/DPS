@@ -65,19 +65,30 @@ public sealed class InspectionRoutingPolicyOptions
 }
 
 internal sealed class ConfiguredWeightJudgmentPolicyProvider(
-    IOptions<InspectionWeightPolicyOptions> options) : IWeightJudgmentPolicyProvider
+    IOptions<InspectionWeightPolicyOptions> options,
+    ISystemConfigReader? configReader = null) : IWeightJudgmentPolicyProvider
 {
-    public ValueTask<WeightPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken)
+    public async ValueTask<WeightPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (configReader is not null)
+        {
+            var configuredTolerance = await configReader.GetValueAsync<decimal>(
+                "process.weight.tolerancePercent",
+                cancellationToken).ConfigureAwait(false);
+            if (configuredTolerance is > 0 and <= 100)
+            {
+                return WeightPolicyV1.Create("system-config", configuredTolerance.Value);
+            }
+        }
+
         var settings = options.Value;
         if (string.IsNullOrWhiteSpace(settings.PolicyVersion) ||
             settings.TolerancePercent is not (> 0 and <= 100))
         {
-            return ValueTask.FromResult<WeightPolicyV1?>(null);
+            return null;
         }
-        return ValueTask.FromResult<WeightPolicyV1?>(
-            WeightPolicyV1.Create(settings.PolicyVersion!, settings.TolerancePercent!.Value));
+        return WeightPolicyV1.Create(settings.PolicyVersion!, settings.TolerancePercent!.Value);
     }
 }
 
@@ -247,18 +258,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var existing = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                if (existing.Status != LabelStatus.Created)
+                if (existing.Status != LabelStatus.Created && !existing.CanRescanReset)
                 {
                     return await RejectQrAsync(
                         command,
                         InspectionEventKinds.QrIdentityDuplicate,
                         intent.Seq,
                         "IdentityDuplicate",
-                        $"Barcode '{barcode}' already owns a BarcodeLabel in status '{existing.Status}'.",
+                        $"Barcode '{barcode}' already owns a BarcodeLabel in status '{existing.Status}' (Stage: '{existing.LineStage}').",
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                // 预建档标签（MES 同步 / Excel 导入 / 人工录入）首次扫码上机：激活状态并继承关联物料与配方
+                // 预建档（Created）首次激活，或未完成码垛（InProgress/Blocked/Ng/Voided）重扫重置
                 var expectedVersion = existing.Version;
                 RecipeProductionSnapshot? resolvedRecipe = existing.Recipe;
                 if (resolvedRecipe is null && !string.IsNullOrWhiteSpace(existing.FinishedMaterialCode) &&
@@ -278,8 +289,23 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     resolvedRecipe = activeBatch?.Recipe;
                 }
 
-                existing.ActivateFromScan(activeBatch?.Id, resolvedRecipe, payload.RawText, UtcNow());
-                var activatedResultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
+                if (existing.Status == LabelStatus.Created)
+                {
+                    existing.ActivateFromScan(activeBatch?.Id, resolvedRecipe, payload.RawText, UtcNow());
+                }
+                else
+                {
+                    existing.ResetFromRescan(
+                        activeBatch?.Id,
+                        resolvedRecipe,
+                        payload.GrossWeightKg ?? intent.GrossWeightKg,
+                        payload.NetWeightKg ?? intent.NetWeightKg,
+                        payload.RawText,
+                        payload.Metadata,
+                        UtcNow());
+                }
+
+                var committedResultSeq = await inspectionRepository.CommitBarcodeLabelIdentityAsync(
                     existing,
                     expectedVersion,
                     NextCursor(),
@@ -296,7 +322,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 }
 
                 return CommandExecutionResult.RequiresDispatch(
-                    WriteQrResultPlan(command, activatedResultSeq, existing.Id, null, isSuccess: true));
+                    WriteQrResultPlan(
+                        command,
+                        committedResultSeq,
+                        existing.Id,
+                        null,
+                        isSuccess: true,
+                        grossWeight: (double?)(existing.GrossWeightKg ?? payload.GrossWeightKg ?? intent.GrossWeightKg ?? 0m),
+                        netWeight: (double?)(existing.NetWeightKg ?? payload.NetWeightKg ?? intent.NetWeightKg ?? 0m)));
             }
 
             RecipeProductionSnapshot? recipeSnapshot = activeBatch?.Recipe;
@@ -331,7 +364,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             }
 
             return CommandExecutionResult.RequiresDispatch(
-                WriteQrResultPlan(command, resultSeq, label.Id, null, isSuccess: true));
+                WriteQrResultPlan(
+                    command,
+                    resultSeq,
+                    label.Id,
+                    null,
+                    isSuccess: true,
+                    grossWeight: (double?)(grossWeightKg ?? 0m),
+                    netWeight: (double?)(netWeightKg ?? 0m)));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -430,7 +470,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Identified, cancellationToken).ConfigureAwait(false);
+            : null;
         if (flow is null || (flow.LineStage != LinePassStage.Identified && !(flow.LineStage == LinePassStage.Weighing && false)))
         {
             return await RejectScaleRequestAsync(
@@ -566,8 +606,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.RequiresDispatch(
                 WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason, grossVal, netVal));
         }
-        // NotJudgable：fail-closed，不向 PLC 输出业务判定；流程已 Blocked，等待恢复处置。
-        return CommandExecutionResult.Completed();
+        // NotJudgable：业务流转仍标记 Blocked 等待恢复处置，但必须向 PLC 回写 NG (QualityFlag=2) + ScaleDone=True，防止 3012 站位死等超时。
+        var notJudgableReason = judgment is WeightJudgmentOutcome.NotJudgable nj
+            ? nj.Reason
+            : "Weight judgment could not be completed.";
+        return CommandExecutionResult.RequiresDispatch(
+            WriteWeightResultPlan(command, resultSeq, WeightVerdict.Ng, notJudgableReason));
     }
 
     // 物理完成证据（INS-007）：只有判定与物理证据一致才提交终态事实。
@@ -1460,7 +1504,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteQrResultPlan(command, rejection.ResultSeq, "NoRead", code, isSuccess: false));
+            WriteQrResultPlan(command, rejection.ResultSeq, "NoRead", code, isSuccess: false, grossWeight: 0.0, netWeight: 0.0));
     }
 
     private async ValueTask<CommandExecutionResult> RejectScaleRequestAsync(
@@ -1487,7 +1531,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         long resultSeq,
         string? barcode,
         string? rejectReason,
-        bool isSuccess = true) => Plan(
+        bool isSuccess = true,
+        double? grossWeight = null,
+        double? netWeight = null) => Plan(
         command,
         "Inspection.QrWriteback",
         PlcDeviceId,
@@ -1498,6 +1544,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
             success = isSuccess,
+            grossWeight = grossWeight ?? 0.0,
+            netWeight = netWeight ?? 0.0,
         }, JsonOptions));
 
     private ProductionSideEffectPlan WriteWeightResultPlan(

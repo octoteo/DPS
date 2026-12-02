@@ -564,6 +564,146 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         Assert.Empty(inFlightStep7);
     }
 
+    [Fact]
+    public async Task Challenge_ScaleRequest_WithEmptyBarcode_ShouldNotBlindlyPullIdentifiedQueue_AndMustRejectWithNg()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo);
+
+        // 先让另一个箱子进入 Identified 队列（模拟上游有待称重箱子）
+        var qrIntent = new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.QrResult,
+            Seq: 6001,
+            Barcode: "BOX-IDENTIFIED-QUEUE-01",
+            Code: "BOX-IDENTIFIED-QUEUE-01",
+            Quality: "Good",
+            Freshness: "Fresh");
+        var qrResult = await executor.ExecuteAsync(CreateCommand(qrIntent), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, qrResult.FinalState);
+
+        // 发送条码为空的 3012 称重请求（如 3011 NoRead 后箱子流到 3012）
+        var emptyBarcodeScaleReq = new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.ScaleRequest,
+            Seq: 6002,
+            Barcode: null);
+        var outcome = await executor.ExecuteAsync(CreateCommand(emptyBarcodeScaleReq), CancellationToken.None);
+
+        // 严禁盲捞 Identified 队列，必须直接判定 IdentityMismatch 并回写 PLC NG 放行
+        Assert.Equal(ProductionCommandStatus.Executing, outcome.FinalState);
+        Assert.NotNull(outcome.SideEffectPlan);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteWeightResult", outcome.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Contains("Ng", outcome.SideEffectPlan.SideEffect.PayloadJson, StringComparison.OrdinalIgnoreCase);
+
+        var queuedFlow = await inspectionRepo.FindBarcodeLabelAsync("BOX-IDENTIFIED-QUEUE-01", CancellationToken.None);
+        Assert.NotNull(queuedFlow);
+        Assert.Equal(LinePassStage.Identified, queuedFlow.LineStage);
+    }
+
+    [Fact]
+    public async Task Challenge_QrResult_Rescan_BlockedLabel_ResetsStageAndUpdatesWeights()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo);
+
+        const string barcode = "BOX-RESCAN-BLOCKED-01";
+        var blockedLabel = BarcodeLabel.CreateFromScan(barcode, null, null, Now, grossWeightKg: 10m, netWeightKg: 9m);
+        blockedLabel.BeginWeighing(Now);
+        blockedLabel.Block(LabelBlockReason.WeightEvidenceInvalid, "Stable=False", Now);
+        inspectionRepo.Flows[barcode] = blockedLabel;
+
+        var rescanIntent = new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.QrResult,
+            Seq: 6010,
+            Barcode: barcode,
+            Code: barcode,
+            Quality: "Good",
+            Freshness: "Fresh",
+            GrossWeightKg: 10.5m,
+            NetWeightKg: 9.5m);
+
+        var outcome = await executor.ExecuteAsync(CreateCommand(rescanIntent), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, outcome.FinalState);
+        Assert.NotNull(outcome.SideEffectPlan);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteQrResult", outcome.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Contains("\"success\":true", outcome.SideEffectPlan.SideEffect.PayloadJson);
+
+        var updated = await inspectionRepo.FindBarcodeLabelAsync(barcode, CancellationToken.None);
+        Assert.NotNull(updated);
+        Assert.Equal(LabelStatus.InProgress, updated.Status);
+        Assert.Equal(LinePassStage.Identified, updated.LineStage);
+        Assert.Equal(10.5m, updated.GrossWeightKg);
+        Assert.Equal(9.5m, updated.NetWeightKg);
+        Assert.Null(updated.WeightKg);
+        Assert.Null(updated.BlockedReason);
+        Assert.Null(updated.EndedAt);
+    }
+
+    [Fact]
+    public async Task Challenge_QrResult_Rescan_CompletedLabel_MustRejectAsIdentityDuplicate()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo);
+
+        const string barcode = "BOX-RESCAN-COMPLETED-01";
+        var completedLabel = BarcodeLabel.Rehydrate(
+            barcode: barcode,
+            workOrderCode: null,
+            finishedMaterialCode: null,
+            finishedMaterialName: null,
+            producedAt: null,
+            grossWeightKg: 10m,
+            netWeightKg: 9m,
+            weightKg: 10m,
+            remark: null,
+            source: LabelSource.LineScan,
+            materialBindingStatus: "Pending",
+            status: LabelStatus.Completed,
+            lineStage: LinePassStage.Placed,
+            mesSyncedAt: null,
+            rawText: null,
+            metadata: null,
+            batchId: null,
+            recipe: null,
+            weightUnit: "kg",
+            weightQuality: DeviceQuality.Good,
+            weightFreshness: DeviceFreshness.Fresh,
+            weightStable: true,
+            weightObservedAt: Now,
+            policyVersion: "v1",
+            deviationKg: 0m,
+            deviationPercent: 0m,
+            verdict: WeightVerdict.Continue,
+            judgmentReason: "OK",
+            route: PalletRoute.Manual,
+            routingPolicyVersion: "v1",
+            routedAt: Now,
+            blockedReason: null,
+            blockDetail: null,
+            createdBy: null,
+            createdAt: Now,
+            identifiedAt: Now,
+            updatedAt: Now,
+            endedAt: Now,
+            version: 5);
+        inspectionRepo.Flows[barcode] = completedLabel;
+
+        var rescanIntent = new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.QrResult,
+            Seq: 6011,
+            Barcode: barcode,
+            Code: barcode,
+            Quality: "Good",
+            Freshness: "Fresh",
+            GrossWeightKg: 10m,
+            NetWeightKg: 9m);
+
+        var outcome = await executor.ExecuteAsync(CreateCommand(rescanIntent), CancellationToken.None);
+        Assert.Equal(ProductionCommandStatus.Executing, outcome.FinalState);
+        Assert.NotNull(outcome.SideEffectPlan);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteQrResult", outcome.SideEffectPlan.SideEffect.OperationKey);
+        Assert.Contains("\"success\":false", outcome.SideEffectPlan.SideEffect.PayloadJson);
+    }
+
     [Theory]
     [InlineData(0, "Good", "Fresh", true, "NonPositiveWeight")]
     [InlineData(-10.5, "Good", "Fresh", true, "NegativeWeight")]
@@ -601,9 +741,14 @@ public sealed class MilestoneM1EmpiricalChallengerTests
 
         var result = await executor.ExecuteAsync(CreateCommand(badScaleIntent), CancellationToken.None);
 
-        // 实证 1: 命令执行状态为 Completed，且绝不下发任何 SideEffectPlan 放行信号
-        Assert.Equal(ProductionCommandStatus.Completed, result.FinalState);
-        Assert.Null(result.SideEffectPlan);
+        // 实证 1: 必须下发 WriteWeightResult (NG, qualityFlag=2) 兜底回写 PLC 防止 3012 死等超时，绝不能下发 Continue 放行指令
+        Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
+        Assert.NotNull(result.SideEffectPlan);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteWeightResult", result.SideEffectPlan.SideEffect.OperationKey);
+        using (var payloadDoc = JsonDocument.Parse(result.SideEffectPlan.SideEffect.PayloadJson))
+        {
+            Assert.Equal("Ng", payloadDoc.RootElement.GetProperty("decision").GetString());
+        }
 
         // 实证 2: 箱体状态进入 Blocked，阻断进入 S2
         var updated = await inspectionRepo.FindBarcodeLabelAsync(barcode, CancellationToken.None);
@@ -954,7 +1099,8 @@ public sealed class MilestoneM1EmpiricalChallengerTests
             ValueTask.FromResult(Flows.Values.FirstOrDefault(f => f.LineStage == stage));
 
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new InspectionRejectionCommit(true, 1L));
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
