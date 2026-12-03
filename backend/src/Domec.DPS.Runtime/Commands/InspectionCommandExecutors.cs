@@ -878,6 +878,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectRoutingAsync(
                 command,
+                intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds(),
                 flow,
                 InspectionEventKinds.RouteReadFailed,
                 "RouteReadFailed",
@@ -888,6 +889,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return await RejectRoutingAsync(
                 command,
+                intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds(),
                 flow,
                 InspectionEventKinds.RouteIdentityMismatch,
                 "RouteIdentityMismatch",
@@ -900,15 +902,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var decision = Routing.Evaluate(policy, availability);
         if (decision is not RoutingDecisionOutcome.Decided decided)
         {
-            // SITE-005：策略未配置或无可用层 → 阻断，不输出任何路由（RTE-006）。
+            // 策略未配置或无可用层 → 记录阻断原因，同时按旁路防死锁准则写回 1 (下层人工区) 放行，杜绝输送线卡死。
             var notRoutable = (RoutingDecisionOutcome.NotRoutable)decision;
             var expectedBlockedVersion = flow.Version;
             flow.Block(
                 notRoutable.Code == "RouteDomainUnavailable" ? LabelBlockReason.RouteDomainUnavailable : LabelBlockReason.RoutePolicyUnconfigured,
                 notRoutable.Reason,
                 UtcNow());
-            await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
-            return CommandExecutionResult.Completed();
+            var blockedResultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
+            return CommandExecutionResult.RequiresDispatch(
+                WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code));
         }
 
         var expectedVersion = flow.Version;
@@ -1436,6 +1439,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
 
     private async ValueTask<CommandExecutionResult> RejectRoutingAsync(
         ProductionCommand command,
+        long seq,
         BarcodeLabel flow,
         string eventKind,
         string code,
@@ -1443,7 +1447,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         CancellationToken cancellationToken)
     {
         var rejection = await inspectionRepository.TryCommitRoutingRejectionAsync(
-            BuildEvent(eventKind, 0, flow.Id, code, detail),
+            BuildEvent(eventKind, seq, flow.Id, code, detail),
             NextCursor(),
             cancellationToken).ConfigureAwait(false);
         if (!rejection.Committed)

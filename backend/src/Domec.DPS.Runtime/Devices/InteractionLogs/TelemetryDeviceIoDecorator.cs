@@ -407,6 +407,8 @@ public sealed class TelemetryDeviceIoDecorator : IDeviceIo
         if (pointOrOp.Contains("3011")) return "3011";
         if (pointOrOp.Contains("3012")) return "3012";
         if (pointOrOp.Contains("3013")) return "3013";
+        if (pointOrOp.Contains("3022")) return "3022";
+        if (pointOrOp.Contains("3026")) return "3026";
         if (pointOrOp.Contains(".A.", StringComparison.OrdinalIgnoreCase)) return "ZoneA";
         if (pointOrOp.Contains(".B.", StringComparison.OrdinalIgnoreCase)) return "ZoneB";
         return null;
