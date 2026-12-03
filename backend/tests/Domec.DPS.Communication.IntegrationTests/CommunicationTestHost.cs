@@ -516,9 +516,17 @@ internal static class CommunicationTestKit
             {
                 values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(false);
             }
+            else if (p.Type == typeof(float))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(0.0f);
+            }
             else if (p.Type == typeof(double))
             {
                 values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+            }
+            else if (p.Type == typeof(short))
+            {
+                values[p.Key] = System.Text.Json.JsonSerializer.SerializeToElement((short)0);
             }
             else if (p.Type == typeof(int))
             {

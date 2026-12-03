@@ -1756,7 +1756,9 @@ public sealed class SimulationNodeManager : CustomNodeManager2
     private static (BuiltInType Type, object DefaultValue) ResolveBuiltInTypeAndDefault(Type type)
     {
         if (type == typeof(bool)) return (BuiltInType.Boolean, false);
+        if (type == typeof(short)) return (BuiltInType.Int16, (short)0);
         if (type == typeof(int)) return (BuiltInType.Int32, 0);
+        if (type == typeof(float)) return (BuiltInType.Float, 0.0f);
         if (type == typeof(double)) return (BuiltInType.Double, 0.0);
         if (type == typeof(string)) return (BuiltInType.String, string.Empty);
         if (type == typeof(bool[])) return (BuiltInType.Boolean, new bool[101]);
