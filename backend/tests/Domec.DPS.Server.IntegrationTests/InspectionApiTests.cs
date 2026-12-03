@@ -112,6 +112,8 @@ public sealed class InspectionApiTests
         Assert.True(await repository.TryCommitScaleRequestAsync(
             flow, 1, 9, Cursor(factory), CancellationToken.None));
 
+        // 称重策略未配置：阻断流转并向 PLC 回写 NG 放行（防 3012 卡死）；
+        // 无设备台账时回写保持 NotDispatched（命令不投影终态）。
         var command = await SubmitSignalAsync(
             factory,
             Signal(
@@ -122,9 +124,11 @@ public sealed class InspectionApiTests
                 weightUnit: "kg",
                 quality: "Good",
                 freshness: "Fresh",
-                stable: true));
+                stable: true),
+            requireTerminal: false);
 
-        Assert.Equal(ProductionCommandStatus.Completed, command.Status);
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {command.Status}");
         var blocked = await repository.FindBarcodeLabelAsync("BOX-BLOCK-1", CancellationToken.None);
         Assert.NotNull(blocked);
         Assert.Equal(LinePassStage.Blocked, blocked!.LineStage);
@@ -184,8 +188,9 @@ public sealed class InspectionApiTests
         Assert.True(await repository.TryCommitRoutingRequestAsync(
             flow, flow.Version - 1, 31, Cursor(factory), CancellationToken.None));
 
-        // CAM-02 结果 Good/Fresh 且身份一致，但 SITE-005 策略未配置 → 路由 fail-closed 阻断（RTE-006）。
-        await SubmitSignalAsync(
+        // CAM-02 结果 Good/Fresh 且身份一致，但 SITE-005 策略未配置 → 阻断流转并下发 Manual 旁路放行（防死锁）；
+        // 无设备台账时回写保持 NotDispatched（命令不投影终态）。
+        var command = await SubmitSignalAsync(
             factory,
             Signal(
                 InspectionSignalKinds.RoutingResult,
@@ -193,7 +198,11 @@ public sealed class InspectionApiTests
                 barcode: "BOX-ROUTE-BLOCK-1",
                 code: "BOX-ROUTE-BLOCK-1",
                 quality: "Good",
-                freshness: "Fresh"));
+                freshness: "Fresh"),
+            requireTerminal: false);
+
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
+            $"expected non-terminal NotDispatched command, got {command.Status}");
 
         var blocked = await repository.FindBarcodeLabelAsync("BOX-ROUTE-BLOCK-1", CancellationToken.None);
         Assert.NotNull(blocked);

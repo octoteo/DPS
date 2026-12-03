@@ -44,6 +44,7 @@ public sealed class ConveyorProfileTests
         Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3022.ScanRequest.Access);
         Assert.Equal("Station3022.ScanDone", ConveyorProfile.Station3022.ScanDone.Key.Key);
         Assert.Equal("Station3022.Barcode", ConveyorProfile.Station3022.Barcode.Key.Key);
+        Assert.Equal(DeviceAccess.ReadObserve, ConveyorProfile.Station3022.Barcode.Access);
 
         // 5. 分流工位 (3026)
         Assert.Equal("Station3026.Destination", ConveyorProfile.Station3026.Destination.Key.Key);

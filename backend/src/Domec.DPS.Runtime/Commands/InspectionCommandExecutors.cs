@@ -1434,7 +1434,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteRoutingResultPlan(command, rejection.ResultSeq, null, null, "RouteIdentityMismatch"));
+            WriteRoutingResultPlan(command, rejection.ResultSeq, PalletRoute.Manual, null, "RouteIdentityMismatch"));
     }
 
     private async ValueTask<CommandExecutionResult> RejectRoutingAsync(
@@ -1455,7 +1455,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteRoutingResultPlan(command, rejection.ResultSeq, null, null, code));
+            WriteRoutingResultPlan(command, rejection.ResultSeq, PalletRoute.Manual, flow.Id, code));
     }
 
     /// <summary>

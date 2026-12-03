@@ -773,6 +773,133 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         Assert.Contains("\"destinationCode\":1", resOutcome.SideEffectPlan.SideEffect.PayloadJson);
     }
 
+    [Fact]
+    public async Task Challenge_S2_ConsecutiveRouteReadFailed_ShouldEachDispatchManualWriteback()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo);
+
+        foreach (var (barcode, seq) in new[] { ("RF-FAIL-1", 7101L), ("RF-FAIL-2", 7102L) })
+        {
+            inspectionRepo.Flows[barcode] = BarcodeLabel.Rehydrate(
+                barcode: barcode,
+                workOrderCode: null,
+                finishedMaterialCode: null,
+                finishedMaterialName: null,
+                producedAt: null,
+                grossWeightKg: 10m,
+                netWeightKg: 9m,
+                weightKg: 9.8m,
+                remark: null,
+                source: LabelSource.LineScan,
+                materialBindingStatus: "Pending",
+                status: LabelStatus.InProgress,
+                lineStage: LinePassStage.Routing,
+                mesSyncedAt: null,
+                rawText: null,
+                metadata: null,
+                batchId: null,
+                recipe: null,
+                weightUnit: "kg",
+                weightQuality: DeviceQuality.Good,
+                weightFreshness: DeviceFreshness.Fresh,
+                weightStable: true,
+                weightObservedAt: Now,
+                policyVersion: "v1",
+                deviationKg: -0.2m,
+                deviationPercent: -2m,
+                verdict: WeightVerdict.Continue,
+                judgmentReason: "OK",
+                route: null,
+                routingPolicyVersion: null,
+                routedAt: null,
+                blockedReason: null,
+                blockDetail: null,
+                createdBy: null,
+                createdAt: Now,
+                identifiedAt: Now,
+                updatedAt: Now,
+                endedAt: null,
+                version: 4);
+
+            var outcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+                Kind: InspectionSignalKinds.RoutingResult,
+                Seq: seq,
+                Barcode: barcode,
+                Code: null,
+                Quality: "Bad",
+                Freshness: "Fresh")), CancellationToken.None);
+
+            Assert.Equal(ProductionCommandStatus.Executing, outcome.FinalState);
+            Assert.Equal("PlcHandshake.V1:Operation.WriteRoutingResult", outcome.SideEffectPlan!.SideEffect.OperationKey);
+            Assert.Contains("\"route\":\"Manual\"", outcome.SideEffectPlan.SideEffect.PayloadJson);
+            Assert.Contains("\"destinationCode\":1", outcome.SideEffectPlan.SideEffect.PayloadJson);
+        }
+    }
+
+    [Fact]
+    public async Task Challenge_S2_NotRoutable_ShouldBlockFlowAndDispatchManualBypass()
+    {
+        var inspectionRepo = new ChallengerMemoryInspectionRepository();
+        var executor = CreateSignalExecutor(inspectionRepo, routingPolicyVersion: null, routingPriority: null);
+
+        const string barcode = "RF-NOROUTE-1";
+        inspectionRepo.Flows[barcode] = BarcodeLabel.Rehydrate(
+            barcode: barcode,
+            workOrderCode: null,
+            finishedMaterialCode: null,
+            finishedMaterialName: null,
+            producedAt: null,
+            grossWeightKg: 10m,
+            netWeightKg: 9m,
+            weightKg: 9.8m,
+            remark: null,
+            source: LabelSource.LineScan,
+            materialBindingStatus: "Pending",
+            status: LabelStatus.InProgress,
+            lineStage: LinePassStage.Routing,
+            mesSyncedAt: null,
+            rawText: null,
+            metadata: null,
+            batchId: null,
+            recipe: null,
+            weightUnit: "kg",
+            weightQuality: DeviceQuality.Good,
+            weightFreshness: DeviceFreshness.Fresh,
+            weightStable: true,
+            weightObservedAt: Now,
+            policyVersion: "v1",
+            deviationKg: -0.2m,
+            deviationPercent: -2m,
+            verdict: WeightVerdict.Continue,
+            judgmentReason: "OK",
+            route: null,
+            routingPolicyVersion: null,
+            routedAt: null,
+            blockedReason: null,
+            blockDetail: null,
+            createdBy: null,
+            createdAt: Now,
+            identifiedAt: Now,
+            updatedAt: Now,
+            endedAt: null,
+            version: 4);
+
+        var outcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.RoutingResult,
+            Seq: 7201,
+            Barcode: barcode,
+            Code: barcode,
+            Quality: "Good",
+            Freshness: "Fresh")), CancellationToken.None);
+
+        Assert.Equal(LinePassStage.Blocked, inspectionRepo.Flows[barcode].LineStage);
+        Assert.Equal(ProductionCommandStatus.Executing, outcome.FinalState);
+        Assert.Equal("PlcHandshake.V1:Operation.WriteRoutingResult", outcome.SideEffectPlan!.SideEffect.OperationKey);
+        Assert.Contains("\"route\":\"Manual\"", outcome.SideEffectPlan.SideEffect.PayloadJson);
+        Assert.Contains("\"destinationCode\":1", outcome.SideEffectPlan.SideEffect.PayloadJson);
+    }
+
     [Theory]
     [InlineData(0, "Good", "Fresh", true, "NonPositiveWeight")]
     [InlineData(-10.5, "Good", "Fresh", true, "NegativeWeight")]
@@ -963,7 +1090,9 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         IRecipeRepository? recipeRepo = null,
         IMaterialRepository? materialRepo = null,
         IMesIntegrationClient? mesClient = null,
-        IMesEnrichmentQueue? enrichmentQueue = null)
+        IMesEnrichmentQueue? enrichmentQueue = null,
+        string? routingPolicyVersion = "R-POLICY-CHALLENGER-01",
+        string? routingPriority = "Upper")
     {
         var runtimeOptions = Options.Create(new InspectionRuntimeOptions
         {
@@ -979,8 +1108,8 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         });
         var routingPolicyOptions = Options.Create(new InspectionRoutingPolicyOptions
         {
-            PolicyVersion = "R-POLICY-CHALLENGER-01",
-            Priority = "Upper"
+            PolicyVersion = routingPolicyVersion,
+            Priority = routingPriority
         });
 
         return new InspectionProcessSignalCommandExecutor(
@@ -1168,9 +1297,15 @@ public sealed class MilestoneM1EmpiricalChallengerTests
             ValueTask.FromResult(Flows.Values.FirstOrDefault(f => f.LineStage == stage));
 
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
+        private readonly HashSet<(string Kind, long Seq)> _routingRejectionKeys = [];
+        private long _routingRejectionSeq;
+
         public ValueTask<InspectionRejectionCommit> TryCommitScaleRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
             ValueTask.FromResult(new InspectionRejectionCommit(true, 1L));
-        public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(_routingRejectionKeys.Add((inspectionEvent.Kind, inspectionEvent.Seq))
+                ? new InspectionRejectionCommit(true, ++_routingRejectionSeq)
+                : new InspectionRejectionCommit(false, 0L));
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindPickTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();

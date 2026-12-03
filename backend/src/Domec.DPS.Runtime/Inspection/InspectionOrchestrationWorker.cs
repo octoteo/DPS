@@ -34,7 +34,7 @@ internal sealed class InspectionOrchestrationWorker(
 
     private volatile string? _active3011TraceId;
 
-    private PendingRoutingRequest? _pendingRoutingRequest;
+    private volatile PendingRoutingRequest? _pendingRoutingRequest;
 
     /// <summary>在途 QR 触发的起拍时刻（15 秒读不到结果即放弃，fail-closed）。</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTimeOffset> _pollStartedAt = new();
@@ -1126,12 +1126,11 @@ internal sealed class InspectionOrchestrationWorker(
                                 current3022TraceId = TraceRegistry.CreateTraceId("3022");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3022", correlationId: current3022TraceId, detail: "3022 分流扫码工位纸箱到位请求上升沿到达");
 
-                                // 上升沿立即清零 3022 完成标志并刷清条码缓冲区，防止旧状态污染
+                                // 上升沿仅清零 3022 完成标志（3022 条码由 PLC 写入，上位机只读，绝不刷清或覆写）
                                 try
                                 {
                                     var preCtx = new DeviceIoContext(Guid.NewGuid(), current3022TraceId, "orchestration:station3022-pre-clear");
                                     await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3022.ScanDone, false, preCtx, stoppingToken).ConfigureAwait(false);
-                                    await ClearPlcStringBufferAsync(deviceIo, conveyor, ConveyorProfile.Station3022.Barcode, 40, preCtx, stoppingToken).ConfigureAwait(false);
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
@@ -1139,9 +1138,38 @@ internal sealed class InspectionOrchestrationWorker(
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-pre-clear", ex);
                                 }
 
+                                // 读取 PLC 写入的 TO_PLC."3022条码" 并随 RoutingRequest 提交，实现精准按条码匹配
+                                string? routingBarcode = null;
+                                try
+                                {
+                                    var bcRead = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3022.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
+                                    if (bcRead.Value is string rawBc && !string.IsNullOrWhiteSpace(rawBc))
+                                    {
+                                        var trimmed = rawBc.Trim();
+                                        if (!string.Equals(trimmed, "NoRead", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            routingBarcode = trimmed;
+                                            TraceRegistry.BindAlias(current3022TraceId, routingBarcode);
+                                        }
+                                        else
+                                        {
+                                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: "3022 到位读取条码为 NoRead，回退队列匹配");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: $"3022 到位读取条码为空 (Quality={bcRead.Quality})");
+                                    }
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Failed, stationId: "3022", correlationId: current3022TraceId, detail: $"3022 到位读取条码异常: {ex.Message}");
+                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-read-barcode", ex);
+                                }
+
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
+                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq, Barcode: routingBarcode),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else if (!isTriggered && last3022ScanRequest)

@@ -91,7 +91,13 @@ internal sealed class Station3011WriteScanResultHandler(IDeviceInteractionLogger
             allSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3011",
             correlationId: correlationId,
-            payloadSummary: $"{{\"barcode\":\"{barcode}\",\"success\":{isSuccess.ToString().ToLowerInvariant()},\"grossWeight\":{(isSuccess ? grossWeight : 0.0)},\"netWeight\":{(isSuccess ? netWeight : 0.0)}}}",
+            payloadSummary: JsonSerializer.Serialize(new
+            {
+                barcode,
+                success = isSuccess,
+                grossWeight = isSuccess ? grossWeight : 0.0,
+                netWeight = isSuccess ? netWeight : 0.0,
+            }, JsonOptions),
             detail: allSucceeded
                 ? $"3011 扫码结果写回 [{(isSuccess ? "OK/ScanDone" : "NG/ScanFailed")}] ({flagWrite.TransportStatus})"
                 : $"3011 扫码结果写回失败: Barcode={bcWrite.TransportStatus}, Gross={grossWrite.TransportStatus}, Net={netWrite.TransportStatus}, Flag={flagWrite.TransportStatus}");

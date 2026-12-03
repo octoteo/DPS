@@ -12,7 +12,7 @@ using Domec.DPS.Runtime.Devices.InteractionLogs;
 namespace Domec.DPS.Runtime.Devices.StationHandlers;
 
 /// <summary>
-/// 3022 复扫与 3026 分流结果写回处理器（先写 3022 条码与 3026 目的地，后置位 3022 扫码完成）。
+/// 3022 复扫与 3026 分流结果写回处理器（先写 3026 目的地，后置位 3022 扫码完成；3022 条码由 PLC 写入且上位机只读）。
 /// </summary>
 internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
@@ -66,23 +66,7 @@ internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLog
             ? device
             : new DeviceId("CONVEYOR-01");
 
-        // 1. 数据先行：写入 3022 条码（失败写 NoRead）与 3026 目的地（1=下层/人工/异常，2=上层）
-        var barcodeWrite = await deviceIo.WriteAsync(
-            conveyorDevice,
-            ConveyorProfile.Station3022.Barcode,
-            isSuccess ? barcode : "NoRead",
-            context,
-            cancellationToken).ConfigureAwait(false);
-        if (barcodeWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-        {
-            return DeviceIoSideEffectDispatcher.FromTransport(
-                dispatch,
-                barcodeWrite.TransportStatus,
-                $"Station3022 barcode write ended with status {barcodeWrite.TransportStatus}.",
-                barcodeWrite.ProtocolStatus,
-                barcodeWrite.FaultKind);
-        }
-
+        // 1. 数据先行：写入 3026 目的地（1=下层/人工/异常，2=上层；3022 条码为 PLC 只读节点，上位机不覆写）
         var destWrite = await deviceIo.WriteAsync(
             conveyorDevice,
             ConveyorProfile.Station3026.Destination,

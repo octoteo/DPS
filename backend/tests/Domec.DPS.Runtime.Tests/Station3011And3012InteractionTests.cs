@@ -325,16 +325,15 @@ public sealed class Station3011And3012InteractionTests
     }
 
     [Theory]
-    [InlineData("Upper", null, "RF2667162727800", (short)2, "RF2667162727800")]
-    [InlineData("Lower", null, "RF2667162727800", (short)1, "RF2667162727800")]
-    [InlineData("Manual", null, "RF2667162727800", (short)1, "RF2667162727800")]
-    [InlineData("", "RouteReadFailed", "RF2667162727800", (short)1, "NoRead")]
-    public async Task Station3022WriteRoutingResult_WritesBarcodeDestinationAndScanDone_WithAuditLogs(
+    [InlineData("Upper", null, "RF2667162727800", (short)2)]
+    [InlineData("Lower", null, "RF2667162727800", (short)1)]
+    [InlineData("Manual", null, "RF2667162727800", (short)1)]
+    [InlineData("", "RouteReadFailed", "RF2667162727800", (short)1)]
+    public async Task Station3022WriteRoutingResult_WritesDestinationAndScanDone_WithoutOverwritingReadOnlyBarcode(
         string route,
         string? rejectReason,
         string barcode,
-        short expectedDestination,
-        string expectedWrittenBarcode)
+        short expectedDestination)
     {
         var io = new RecordingDeviceIo();
         var logSink = new RecordingInteractionLogger();
@@ -359,12 +358,114 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
         Assert.Collection(
             io.Writes,
-            w => { Assert.Equal("Station3022.Barcode", w.Key); Assert.Equal(expectedWrittenBarcode, w.Value); },
             w => { Assert.Equal("Station3026.Destination", w.Key); Assert.Equal(expectedDestination, w.Value); },
             w => { Assert.Equal("Station3022.ScanDone", w.Key); Assert.Equal(true, w.Value); });
+        Assert.DoesNotContain(io.Writes, w => w.Key == "Station3022.Barcode");
 
         Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ConveyorDivert && e.StationId == "3026");
         Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ResultWriteback && e.StationId == "3022");
+    }
+
+    [Fact]
+    public async Task Station3022ScanRequest_RisingEdge_ReadsBarcodeWithoutClearing_AndSubmitsRoutingRequest()
+    {
+        const string expectedBarcode = "RF2667162762909";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var io = new RecordingDeviceIo
+        {
+            StringReads = { ["Station3022.Barcode"] = expectedBarcode },
+        };
+        io.QueuedChanges.Add(new DeviceChange(
+            new DeviceId("CONVEYOR-01"),
+            ConveyorProfile.Station3022.ScanRequest.Key,
+            true,
+            DeviceQuality.Good,
+            DeviceFreshness.Fresh,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            1,
+            1));
+
+        var coordinator = new RecordingProductionCoordinator();
+        coordinator.OnSubmit = () => cts.Cancel();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IDeviceIo>(io);
+        using var provider = services.BuildServiceProvider();
+
+        var worker = new InspectionOrchestrationWorker(
+            provider,
+            coordinator,
+            Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()),
+            NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(cts.Token);
+        try
+        {
+            await Task.Delay(500, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Contains(io.Writes, w => w.Key == "Station3022.ScanDone" && Equals(w.Value, false));
+        Assert.DoesNotContain(io.Writes, w => w.Key == "Station3022.Barcode");
+        Assert.Contains("Station3022.Barcode", io.Reads);
+
+        var submitted = Assert.Single(coordinator.Submitted);
+        Assert.Contains($"\"barcode\":\"{expectedBarcode}\"", submitted.PayloadJson);
+    }
+
+    [Fact]
+    public async Task Station3011WriteScanResult_SpecialCharactersInBarcode_ProducesValidJsonPayloadSummary()
+    {
+        var io = new RecordingDeviceIo();
+        var logger = new DeviceInteractionLogger();
+        var handler = new Station3011WriteScanResultHandler(logger);
+
+        const string rawBarcode = "BC\"123\\456\nLINE2";
+        var dispatch = CreateDispatch(
+            "Conveyor.V1:Operation.Station3011WriteScanResult",
+            JsonSerializer.Serialize(new
+            {
+                resultSeq = 21L,
+                barcode = rawBarcode,
+                success = true,
+                grossWeight = 10.5,
+                netWeight = 9.5,
+            }));
+
+        var result = await handler.HandleAsync(
+            new DeviceId("CONVEYOR-01"),
+            dispatch,
+            new DeviceIoContext(Guid.NewGuid(), "corr-special", "test"),
+            new DispatchEvidence(),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        var log = Assert.Single(logger.GetRecentInMemory(10));
+        Assert.NotNull(log.PayloadSummary);
+        using var doc = JsonDocument.Parse(log.PayloadSummary!);
+        Assert.Equal(rawBarcode, doc.RootElement.GetProperty("barcode").GetString());
+    }
+
+    [Fact]
+    public async Task TelemetryDeviceIoDecorator_InfersStation3022And3026()
+    {
+        var inner = new RecordingDeviceIo();
+        var logger = new DeviceInteractionLogger();
+        var decorator = new TelemetryDeviceIoDecorator(inner, logger);
+        var ctx = new DeviceIoContext(Guid.NewGuid(), "corr-telemetry", "test");
+
+        await decorator.WriteAsync(new DeviceId("CONVEYOR-01"), ConveyorProfile.Station3022.ScanDone, true, ctx, CancellationToken.None);
+        await decorator.WriteAsync(new DeviceId("CONVEYOR-01"), ConveyorProfile.Station3026.Destination, (short)1, ctx, CancellationToken.None);
+
+        var logs = logger.GetRecentInMemory(10);
+        Assert.Contains(logs, l => l.StationId == "3022");
+        Assert.Contains(logs, l => l.StationId == "3026");
     }
 
     private sealed class RecordingInteractionLogger : Devices.InteractionLogs.IDeviceInteractionLogger
@@ -409,12 +510,18 @@ public sealed class Station3011And3012InteractionTests
         public List<(string Key, object? Value)> Writes { get; } = [];
         public List<string> Reads { get; } = [];
         public List<string> Invokes { get; } = [];
+        public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
+        public List<DeviceChange> QueuedChanges { get; } = [];
         public double NextDoubleRead { get; init; }
 
         public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
             Reads.Add(point.Key.Key);
-            object? val = typeof(T) == typeof(double) ? NextDoubleRead : default(T);
+            object? val = typeof(T) == typeof(double)
+                ? NextDoubleRead
+                : typeof(T) == typeof(string) && StringReads.TryGetValue(point.Key.Key, out var strVal)
+                    ? strVal
+                    : default(T);
             return new DeviceValue<T>((T)val!, DeviceQuality.Good, DeviceFreshness.Fresh, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1, null);
         }
 
@@ -440,10 +547,10 @@ public sealed class Station3011And3012InteractionTests
             throw new NotSupportedException();
 
         public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default) =>
-            EmptyChanges();
+            StreamChanges(QueuedChanges, cancellationToken);
 
         public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
-            EmptyChanges();
+            StreamChanges(QueuedChanges, cancellationToken);
 
         public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -458,20 +565,33 @@ public sealed class Station3011And3012InteractionTests
         public ValueTask<DeviceInvokeResult<TResponse>> InvokeAsync<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Invoke(device, operation, request, context, options, cancellationToken));
 
-        private static async IAsyncEnumerable<DeviceChange> EmptyChanges()
+        private static async IAsyncEnumerable<DeviceChange> StreamChanges(
+            List<DeviceChange> changes,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            await Task.CompletedTask;
-            yield break;
+            foreach (var change in changes)
+            {
+                yield return change;
+            }
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
     }
 
     private sealed class RecordingProductionCoordinator : IProductionCoordinator
     {
         public List<CommandSubmission> Submitted { get; } = [];
+        public Action? OnSubmit { get; set; }
 
         public ValueTask<CommandReceipt> SubmitAsync(CommandSubmission submission, CancellationToken cancellationToken)
         {
             Submitted.Add(submission);
+            OnSubmit?.Invoke();
             return ValueTask.FromResult(new CommandReceipt(
                 Guid.NewGuid(),
                 submission.CorrelationId,
