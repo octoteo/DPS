@@ -478,7 +478,7 @@ function handleClose() {
 
 .preview-table td.col-wrap {
   white-space: normal;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   min-width: 96px;
 }
 

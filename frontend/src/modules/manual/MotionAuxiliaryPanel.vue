@@ -53,7 +53,7 @@ const AXIS_RATED_MDI: Record<'X' | 'Y' | 'Z' | 'R', { max: number; unit: string 
 function getEstimatedMdiSpeed(axis: 'X' | 'Y' | 'Z' | 'R'): string {
   const cfg = AXIS_RATED_MDI[axis]
   const pct = Math.max(1, Math.min(100, speedPercent.value || 20))
-  const spd = Math.round((cfg.max * pct) / 100 * 10) / 10
+  const spd = Math.round(((cfg.max * pct) / 100) * 10) / 10
   return `${String(spd)} ${cfg.unit}`
 }
 
@@ -362,7 +362,7 @@ function handleRequestCalibrate(): void {
   align-items: center;
   justify-content: space-between;
   padding: 4px 10px;
-  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  background: var(--dps-surface-2, rgb(0 0 0 / 2%));
   border: 1px dashed var(--dps-border);
   border-radius: 4px;
   font-size: 11px;
@@ -405,7 +405,7 @@ function handleRequestCalibrate(): void {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  background: var(--dps-surface-2, rgb(0 0 0 / 2%));
   padding: 3px 8px;
   border-radius: 4px;
   border: 1px solid var(--dps-border);
@@ -447,7 +447,6 @@ function handleRequestCalibrate(): void {
 .speed-slider {
   width: 110px;
   height: 6px;
-  -webkit-appearance: none;
   appearance: none;
   background: var(--dps-border);
   border-radius: 3px;
@@ -457,14 +456,13 @@ function handleRequestCalibrate(): void {
 }
 
 .speed-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
   appearance: none;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--dps-primary);
   border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
   cursor: pointer;
   transition: transform 100ms ease;
 }

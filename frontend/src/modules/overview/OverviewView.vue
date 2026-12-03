@@ -225,9 +225,7 @@ async function refreshData(): Promise<void> {
   try {
     const inFlight = await services.query.labels({ page: 1, pageSize: 100, status: 'InProgress' })
     inFlightPendingCount.value = inFlight.pendingBindingCount ?? 0
-    inFlightManualCount.value = inFlight.items.filter(
-      (item: BarcodeLabel) => item.route === 'Manual',
-    ).length
+    inFlightManualCount.value = inFlight.items.filter((item: BarcodeLabel) => item.route === 'Manual').length
   } catch {
     // 优雅退化
   }
@@ -280,11 +278,7 @@ function initMockEvents(): void {
 }
 
 watch(
-  () => [
-    runtime.palletProjectionRevision,
-    runtime.batchProjectionRevision,
-    runtime.labelProjectionRevision,
-  ],
+  () => [runtime.palletProjectionRevision, runtime.batchProjectionRevision, runtime.labelProjectionRevision],
   () => {
     void refreshData()
   },

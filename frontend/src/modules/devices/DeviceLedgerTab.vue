@@ -759,6 +759,7 @@ function getEndpointNotice(device: DeviceLedgerItem | null): string {
   overflow: hidden;
 }
 
+/* stylelint-disable-next-line selector-pseudo-class-no-unknown */
 .table-card :deep(.data-table-region) {
   flex: 1;
   min-height: 0;

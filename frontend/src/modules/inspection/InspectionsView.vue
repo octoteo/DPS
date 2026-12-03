@@ -26,7 +26,9 @@ const INACTIVE_STAGES: readonly LinePassStage[] = [
   'Blocked',
 ]
 
-const activeCount = computed(() => flows.value.filter((flow) => !INACTIVE_STAGES.includes(flow.lineStage)).length)
+const activeCount = computed(
+  () => flows.value.filter((flow) => !INACTIVE_STAGES.includes(flow.lineStage)).length,
+)
 
 onMounted(() => void loadFlows())
 onBeforeUnmount(() => {
@@ -93,8 +95,8 @@ function message(cause: unknown, fallback: string): string {
       <div>
         <h1>S1 检测（读码与称重）</h1>
         <p>
-          单箱身份 <code>Barcode</code>；称重判定需要 Good/Fresh/Stable
-          重量证据与版本化策略，不可判定时一律 fail-closed。
+          单箱身份 <code>Barcode</code>；称重判定需要 Good/Fresh/Stable 重量证据与版本化策略，不可判定时一律
+          fail-closed。
         </p>
       </div>
       <div class="page-actions">
@@ -123,41 +125,43 @@ function message(cause: unknown, fallback: string): string {
       <div class="card__head">产线过站条码投影</div>
       <div class="table-container">
         <table class="flow-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>Barcode</th>
-            <th>阶段</th>
-            <th>重量</th>
-            <th>基准 (kg)</th>
-            <th>偏差</th>
-            <th>判定</th>
-            <th>路由</th>
-            <th>策略版本</th>
-            <th>阻断原因</th>
-            <th>更新时间</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="flow in flows" :key="flow.barcode">
-            <td class="mono">{{ flow.barcode }}</td>
-            <td><StatusTag :tone="stageTone(flow.lineStage)" :label="flow.lineStage" /></td>
-            <td class="mono">{{ weightText(flow) }}</td>
-            <td class="mono">{{ flow.nominalPackedUnitWeightKg ?? '—' }}</td>
-            <td class="mono">{{ deviationText(flow) }}</td>
-            <td>
-              <span v-if="flow.verdict" :class="flow.verdict === 'Continue' ? 'verdict-ok' : 'verdict-ng'">{{
-                flow.verdict
-              }}</span>
-              <span v-else>—</span>
-            </td>
-            <td class="mono">{{ flow.route ?? '—' }}</td>
-            <td class="mono">{{ flow.policyVersion ?? 'Unconfigured' }}</td>
-            <td :title="flow.blockDetail ?? undefined">{{ flow.blockedReason ?? '—' }}</td>
-            <td class="mono">{{ flow.updatedAt }}</td>
-          </tr>
-          <tr v-if="!loading && flows.length === 0">
-            <td colspan="10" class="empty-state">尚无单箱流程</td>
-          </tr>
+          <thead>
+            <tr>
+              <th>Barcode</th>
+              <th>阶段</th>
+              <th>重量</th>
+              <th>基准 (kg)</th>
+              <th>偏差</th>
+              <th>判定</th>
+              <th>路由</th>
+              <th>策略版本</th>
+              <th>阻断原因</th>
+              <th>更新时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="flow in flows" :key="flow.barcode">
+              <td class="mono">{{ flow.barcode }}</td>
+              <td><StatusTag :tone="stageTone(flow.lineStage)" :label="flow.lineStage" /></td>
+              <td class="mono">{{ weightText(flow) }}</td>
+              <td class="mono">{{ flow.nominalPackedUnitWeightKg ?? '—' }}</td>
+              <td class="mono">{{ deviationText(flow) }}</td>
+              <td>
+                <span
+                  v-if="flow.verdict"
+                  :class="flow.verdict === 'Continue' ? 'verdict-ok' : 'verdict-ng'"
+                  >{{ flow.verdict }}</span
+                >
+                <span v-else>—</span>
+              </td>
+              <td class="mono">{{ flow.route ?? '—' }}</td>
+              <td class="mono">{{ flow.policyVersion ?? 'Unconfigured' }}</td>
+              <td :title="flow.blockDetail ?? undefined">{{ flow.blockedReason ?? '—' }}</td>
+              <td class="mono">{{ flow.updatedAt }}</td>
+            </tr>
+            <tr v-if="!loading && flows.length === 0">
+              <td colspan="10" class="empty-state">尚无单箱流程</td>
+            </tr>
           </tbody>
         </table>
       </div>

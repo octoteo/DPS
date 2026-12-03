@@ -49,9 +49,9 @@ describe('R12 prototype-parity views', () => {
   it('trace view searches a barcode and renders flow plus task projections', async () => {
     const traceDetail = vi.fn().mockResolvedValue({
       label: {
-        barcode: "BOX-TR-1",
-        source: "LineScan",
-        status: "Completed",
+        barcode: 'BOX-TR-1',
+        source: 'LineScan',
+        status: 'Completed',
         id: 'BOX-TR-1',
         batchId: 'b-1',
         recipe: {

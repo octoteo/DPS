@@ -1769,19 +1769,19 @@ async function submitMesSync() {
   font-size: 13px;
 }
 
-.labels-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--dps-surface-2, #f7f4ed);
-}
-
 .labels-table th,
 .labels-table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-color);
   text-align: left;
   white-space: nowrap;
+}
+
+.labels-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dps-surface-2, #f7f4ed);
 }
 
 .row-pending {
@@ -2043,6 +2043,7 @@ async function submitMesSync() {
   background: var(--status-info-bg, #e6f4ff);
   color: var(--status-info-fg, #0958d9);
 }
+
 .delete-mode-selector {
   margin-bottom: 12px;
 }
@@ -2079,12 +2080,12 @@ async function submitMesSync() {
 
 .delete-radio-option.active {
   border-color: var(--color-primary, #1890ff);
-  background: rgba(24, 144, 255, 0.04);
+  background: rgb(24 144 255 / 4%);
 }
 
 .delete-radio-option.danger-option.active {
   border-color: #ff4d4f;
-  background: rgba(255, 77, 79, 0.04);
+  background: rgb(255 77 79 / 4%);
 }
 
 .delete-radio-option input[type='radio'] {

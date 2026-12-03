@@ -106,33 +106,33 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
         <div class="card__head">Pick 任务（{{ trace.pickTasks.length }}）</div>
         <div class="table-container">
           <table class="task-table" :aria-busy="loading">
-          <thead>
-            <tr>
-              <th>TaskId</th>
-              <th>区域</th>
-              <th>机器人</th>
-              <th>PickReqSeq</th>
-              <th>TaskSeq</th>
-              <th>状态</th>
-              <th>说明</th>
-              <th>更新时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="task in trace.pickTasks" :key="task.taskId">
-              <td class="mono">{{ task.taskId.slice(0, 8) }}</td>
-              <td>{{ task.area }}</td>
-              <td>{{ task.robotId }}</td>
-              <td class="mono">{{ task.pickReqSeq }}</td>
-              <td class="mono">{{ task.taskSeq ?? '—' }}</td>
-              <td><StatusTag :tone="statusTone(task.status)" :label="task.status" /></td>
-              <td>{{ task.failureDetail ?? '—' }}</td>
-              <td class="mono">{{ task.updatedAt }}</td>
-            </tr>
-            <tr v-if="trace.pickTasks.length === 0">
-              <td colspan="8" class="empty-state">没有抓取任务</td>
-            </tr>
-          </tbody>
+            <thead>
+              <tr>
+                <th>TaskId</th>
+                <th>区域</th>
+                <th>机器人</th>
+                <th>PickReqSeq</th>
+                <th>TaskSeq</th>
+                <th>状态</th>
+                <th>说明</th>
+                <th>更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="task in trace.pickTasks" :key="task.taskId">
+                <td class="mono">{{ task.taskId.slice(0, 8) }}</td>
+                <td>{{ task.area }}</td>
+                <td>{{ task.robotId }}</td>
+                <td class="mono">{{ task.pickReqSeq }}</td>
+                <td class="mono">{{ task.taskSeq ?? '—' }}</td>
+                <td><StatusTag :tone="statusTone(task.status)" :label="task.status" /></td>
+                <td>{{ task.failureDetail ?? '—' }}</td>
+                <td class="mono">{{ task.updatedAt }}</td>
+              </tr>
+              <tr v-if="trace.pickTasks.length === 0">
+                <td colspan="8" class="empty-state">没有抓取任务</td>
+              </tr>
+            </tbody>
           </table>
         </div>
       </section>
@@ -141,32 +141,32 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
         <div class="card__head">Place 任务（{{ trace.placeTasks.length }}）</div>
         <div class="table-container">
           <table class="task-table" :aria-busy="loading">
-          <thead>
-            <tr>
-              <th>TaskId</th>
-              <th>区域</th>
-              <th>机器人</th>
-              <th>工位</th>
-              <th>层/箱位</th>
-              <th>TaskSeq</th>
-              <th>状态</th>
-              <th>更新时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="task in trace.placeTasks" :key="task.taskId">
-              <td class="mono">{{ task.taskId.slice(0, 8) }}</td>
-              <td>{{ task.area }}</td>
-              <td>{{ task.robotId }}</td>
-              <td class="mono">{{ task.palletStationId }}</td>
-              <td class="mono">L{{ task.layerNumber }} · #{{ task.globalSequence }}</td>
-              <td class="mono">{{ task.taskSeq ?? '—' }}</td>
-              <td><StatusTag :tone="statusTone(task.status)" :label="task.status" /></td>
-              <td class="mono">{{ task.updatedAt }}</td>
-            </tr>
-            <tr v-if="trace.placeTasks.length === 0">
-              <td colspan="8" class="empty-state">没有放箱任务</td>
-            </tr>
+            <thead>
+              <tr>
+                <th>TaskId</th>
+                <th>区域</th>
+                <th>机器人</th>
+                <th>工位</th>
+                <th>层/箱位</th>
+                <th>TaskSeq</th>
+                <th>状态</th>
+                <th>更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="task in trace.placeTasks" :key="task.taskId">
+                <td class="mono">{{ task.taskId.slice(0, 8) }}</td>
+                <td>{{ task.area }}</td>
+                <td>{{ task.robotId }}</td>
+                <td class="mono">{{ task.palletStationId }}</td>
+                <td class="mono">L{{ task.layerNumber }} · #{{ task.globalSequence }}</td>
+                <td class="mono">{{ task.taskSeq ?? '—' }}</td>
+                <td><StatusTag :tone="statusTone(task.status)" :label="task.status" /></td>
+                <td class="mono">{{ task.updatedAt }}</td>
+              </tr>
+              <tr v-if="trace.placeTasks.length === 0">
+                <td colspan="8" class="empty-state">没有放箱任务</td>
+              </tr>
             </tbody>
           </table>
         </div>

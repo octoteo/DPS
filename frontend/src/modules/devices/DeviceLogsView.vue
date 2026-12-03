@@ -347,7 +347,9 @@ function extractBarcode(item: DeviceLogItem): string | null {
     <header class="page-head">
       <div>
         <h1>设备交互日志</h1>
-        <p>实时监控上位机与输送线 PLC、读码相机（CAM-01 / CAM-02）及称重机（SCALE-01）全链路握手时序与通信状态</p>
+        <p>
+          实时监控上位机与输送线 PLC、读码相机（CAM-01 / CAM-02）及称重机（SCALE-01）全链路握手时序与通信状态
+        </p>
       </div>
 
       <div class="page-actions">

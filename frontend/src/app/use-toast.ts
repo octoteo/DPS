@@ -86,8 +86,7 @@ function resumeTimer(id: string): void {
 }
 
 function show(message: string, options?: ToastOptions | ToastTone): string {
-  const normalizedOptions: ToastOptions =
-    typeof options === 'string' ? { tone: options } : (options ?? {})
+  const normalizedOptions: ToastOptions = typeof options === 'string' ? { tone: options } : (options ?? {})
 
   const tone: ToastTone = normalizedOptions.tone ?? 'info'
   const durationMs: number = normalizedOptions.durationMs ?? DEFAULT_DURATION_MS

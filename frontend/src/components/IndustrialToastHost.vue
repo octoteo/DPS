@@ -84,7 +84,9 @@ const { toasts, dismiss, pauseTimer, resumeTimer } = useToast()
   width: 100%;
   padding: 10px 14px;
   border-radius: var(--dps-radius, 4px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+  box-shadow:
+    0 4px 16px rgb(0 0 0 / 16%),
+    0 1px 3px rgb(0 0 0 / 10%);
   box-sizing: border-box;
   font-family: var(--dps-font-body);
   font-size: 13px;
@@ -121,7 +123,7 @@ const { toasts, dismiss, pauseTimer, resumeTimer } = useToast()
   display: flex;
   align-items: center;
   gap: 6px;
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .toast-badge {
@@ -132,7 +134,7 @@ const { toasts, dismiss, pauseTimer, resumeTimer } = useToast()
   font-size: 11px;
   font-weight: 800;
   border-radius: 9999px;
-  background: currentColor;
+  background: currentcolor;
   color: var(--dps-surface);
   line-height: 1;
 }
@@ -140,7 +142,7 @@ const { toasts, dismiss, pauseTimer, resumeTimer } = useToast()
 .toast-close-btn {
   background: transparent;
   border: none;
-  color: currentColor;
+  color: currentcolor;
   font-size: 18px;
   font-weight: 700;
   cursor: pointer;
@@ -153,17 +155,19 @@ const { toasts, dismiss, pauseTimer, resumeTimer } = useToast()
   border-radius: var(--dps-radius, 4px);
   opacity: 0.7;
   flex-shrink: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .toast-close-btn:hover {
   opacity: 1;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentcolor 12%, transparent);
 }
 
 .toast-close-btn:active {
   opacity: 1;
-  background: color-mix(in srgb, currentColor 20%, transparent);
+  background: color-mix(in srgb, currentcolor 20%, transparent);
 }
 
 /* 工业语义色标绑定 (Strict Tokens & color-mix) */

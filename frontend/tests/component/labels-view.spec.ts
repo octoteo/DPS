@@ -304,7 +304,9 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     expect(wrapper.text()).toContain('物理删除（彻底抹除）')
 
     // 默认软删除
-    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认软删除（作废）'))
+    const confirmBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('确认软删除（作废）'))
     expect(confirmBtn).toBeDefined()
     await confirmBtn!.trigger('click')
     await flushPromises()
@@ -357,7 +359,9 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     await flushPromises()
 
     // 切换到物理删除单选
-    const physicalRadio = wrapper.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'physical')
+    const physicalRadio = wrapper
+      .findAll('input[type="radio"]')
+      .find((r) => (r.element as HTMLInputElement).value === 'physical')
     expect(physicalRadio).toBeDefined()
     await physicalRadio!.setValue(true)
     await flushPromises()
@@ -365,7 +369,9 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     expect(wrapper.text()).toContain('高危操作警告：')
     expect(wrapper.text()).toContain('确认彻底物理删除')
 
-    const confirmPhysicalBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认彻底物理删除'))
+    const confirmPhysicalBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('确认彻底物理删除'))
     expect(confirmPhysicalBtn).toBeDefined()
     await confirmPhysicalBtn!.trigger('click')
     await flushPromises()
@@ -411,7 +417,9 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
 
     // 验证自动默认选中物理删除
     expect(wrapper.text()).toContain('高危操作警告：')
-    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认彻底物理删除'))
+    const confirmBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('确认彻底物理删除'))
     expect(confirmBtn).toBeDefined()
   })
 
@@ -507,7 +515,9 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('批量删除条码标签 (2 条)')
-    const confirmBtn = wrapper.findAll('.modal-footer button').find((b) => b.text().includes('确认批量软删除 (2 条)'))
+    const confirmBtn = wrapper
+      .findAll('.modal-footer button')
+      .find((b) => b.text().includes('确认批量软删除 (2 条)'))
     expect(confirmBtn).toBeDefined()
     await confirmBtn!.trigger('click')
     await flushPromises()
@@ -579,8 +589,11 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
   ): VueWrapper {
     const services = {
       query: {
-        labels: queryOverrides.labels ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 }),
-        materials: queryOverrides.materials ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+        labels:
+          queryOverrides.labels ?? vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 }),
+        materials:
+          queryOverrides.materials ??
+          vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
         previewMesWorkOrderLabels: queryOverrides.previewMesWorkOrderLabels ?? vi.fn(),
       },
       auth: {

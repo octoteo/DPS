@@ -11,7 +11,15 @@ const props = withDefaults(
     loading?: boolean
     type?: 'button' | 'submit'
   }>(),
-  { variant: 'default', size: 'touch', disabled: false, disabledReason: null, busy: false, loading: false, type: 'button' },
+  {
+    variant: 'default',
+    size: 'touch',
+    disabled: false,
+    disabledReason: null,
+    busy: false,
+    loading: false,
+    type: 'button',
+  },
 )
 
 const normalizedSize = computed(() => (props.size === 'sm' || props.size === 'small' ? 'dense' : props.size))

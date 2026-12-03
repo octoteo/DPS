@@ -594,7 +594,9 @@ async function runCommand(
     command.value = terminal
     if (terminal.state !== 'Completed') {
       rawCommandError.value = { kind: 'terminal', command: terminal }
-      toast.danger(`${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '命令未完成，需要人工对账'}`)
+      toast.danger(
+        `${terminal.failureCode ?? terminal.state}：${terminal.failureDetail ?? '命令未完成，需要人工对账'}`,
+      )
     } else {
       toast.success(`${commandType} 操作成功完成`)
     }

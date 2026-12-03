@@ -77,8 +77,7 @@ export async function submitAndReconcile<T>(
 ): Promise<CommandStatus> {
   const { prerequisites, ...reconcileOpts } = options
   const receipt = (await services.commands.submit(commandType, request, prerequisites)) as
-    | { commandId?: string }
-    | undefined
+    { commandId?: string } | undefined
   const commandId = receipt?.commandId ?? request.commandId
   const terminal = await reconcileCommand(services, commandId, reconcileOpts)
   if (terminal.state !== 'Completed') {

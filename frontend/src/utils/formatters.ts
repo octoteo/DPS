@@ -760,7 +760,8 @@ export function formatRailDeviceQuality(
   const qDict = RAIL_DEVICE_QUALITY_SHORT[locale]
   const fDict = RAIL_DEVICE_FRESHNESS_SHORT[locale]
   const qStr = (quality && qDict[quality as keyof typeof qDict]) ?? (locale === 'en-US' ? 'Unknown' : '未知')
-  const fStr = (freshness && fDict[freshness as keyof typeof fDict]) ?? (locale === 'en-US' ? 'Unknown' : '未知')
+  const fStr =
+    (freshness && fDict[freshness as keyof typeof fDict]) ?? (locale === 'en-US' ? 'Unknown' : '未知')
   return `${qStr}/${fStr}`
 }
 

@@ -264,7 +264,11 @@ async function handleWritePoint(payload: {
   }
 
   // 超级管理员豁免所有门禁；普通管理员在非再认证阻断（如模式不对）时拦截
-  if (!isSuperAdmin.value && !writePointGate.value.allowed && writePointGate.value.code !== 'RecentReauthenticationRequired') {
+  if (
+    !isSuperAdmin.value &&
+    !writePointGate.value.allowed &&
+    writePointGate.value.code !== 'RecentReauthenticationRequired'
+  ) {
     showFeedback(writePointGate.value.disabledReason ?? '当前安全门禁禁止单点写入。', 'danger')
     return
   }
@@ -677,10 +681,7 @@ function handlePark(payload?: { safeHeightZ?: number }): void {
       },
     )
     .then(() => {
-      showFeedback(
-        `一键安全回待料位指令已下发：Z 轴优先抬升至 ≤${targetSafeZ.toString()} mm 避让`,
-        'success',
-      )
+      showFeedback(`一键安全回待料位指令已下发：Z 轴优先抬升至 ≤${targetSafeZ.toString()} mm 避让`, 'success')
       void pollTelemetry()
     })
     .catch((err: unknown) => {
@@ -715,7 +716,10 @@ function handleHome(payload?: { safeHeightZ?: number }): void {
       },
     )
     .then(() => {
-      showFeedback(`一键回原点指令已下发：机械手正在安全抬升（≤${targetSafeZ.toString()} mm）并归零`, 'success')
+      showFeedback(
+        `一键回原点指令已下发：机械手正在安全抬升（≤${targetSafeZ.toString()} mm）并归零`,
+        'success',
+      )
       void pollTelemetry()
     })
     .catch((err: unknown) => {
@@ -935,7 +939,11 @@ function cancelCalibrate(): void {
 
 async function confirmCalibrate(): Promise<void> {
   if (!calibrateModalData.value) return
-  if (!isSuperAdmin.value && !calibrateGate.value.allowed && calibrateGate.value.code !== 'RecentReauthenticationRequired') {
+  if (
+    !isSuperAdmin.value &&
+    !calibrateGate.value.allowed &&
+    calibrateGate.value.code !== 'RecentReauthenticationRequired'
+  ) {
     showFeedback(calibrateGate.value.disabledReason ?? '当前安全门禁禁止示教标定操作。', 'danger')
     return
   }

@@ -118,30 +118,30 @@ function batchTone(status: BatchSummary['status']): 'success' | 'warning' | 'inf
       <div class="card__head">批次生产汇总（Batch Query 投影）</div>
       <div class="table-container">
         <table class="report-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>批次号</th>
-            <th>状态</th>
-            <th>成品物料</th>
-            <th>计划 / 实际</th>
-            <th>来源</th>
-            <th>开始时间</th>
-            <th>版本</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="batch in pagedBatches" :key="batch.batchId">
-            <td class="mono">{{ batch.code }}</td>
-            <td><StatusTag :tone="batchTone(batch.status)" :label="batch.status" /></td>
-            <td class="mono">{{ batch.recipe.finishedMaterialId.slice(0, 8) }}</td>
-            <td class="mono">{{ batch.plannedQuantity }} / {{ batch.actualQuantity }}</td>
-            <td>{{ batch.source }}</td>
-            <td class="mono">{{ batch.startedAt ?? '—' }}</td>
-            <td class="mono">{{ batch.version }}</td>
-          </tr>
-          <tr v-if="batches.length === 0">
-            <td colspan="7" class="empty-state">没有批次事实</td>
-          </tr>
+          <thead>
+            <tr>
+              <th>批次号</th>
+              <th>状态</th>
+              <th>成品物料</th>
+              <th>计划 / 实际</th>
+              <th>来源</th>
+              <th>开始时间</th>
+              <th>版本</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="batch in pagedBatches" :key="batch.batchId">
+              <td class="mono">{{ batch.code }}</td>
+              <td><StatusTag :tone="batchTone(batch.status)" :label="batch.status" /></td>
+              <td class="mono">{{ batch.recipe.finishedMaterialId.slice(0, 8) }}</td>
+              <td class="mono">{{ batch.plannedQuantity }} / {{ batch.actualQuantity }}</td>
+              <td>{{ batch.source }}</td>
+              <td class="mono">{{ batch.startedAt ?? '—' }}</td>
+              <td class="mono">{{ batch.version }}</td>
+            </tr>
+            <tr v-if="batches.length === 0">
+              <td colspan="7" class="empty-state">没有批次事实</td>
+            </tr>
           </tbody>
         </table>
       </div>

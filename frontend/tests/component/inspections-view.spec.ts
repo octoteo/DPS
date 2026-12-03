@@ -108,7 +108,7 @@ function boxFlow(overrides: Partial<BarcodeLabel>): BarcodeLabel {
     version: 1,
     route: null,
     routingPolicyVersion: null,
-    
+
     routedAt: null,
     weightKg: null,
     weightUnit: null,

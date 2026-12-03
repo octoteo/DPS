@@ -579,7 +579,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--dps-surface-2, rgba(0, 0, 0, 0.02));
+  background: var(--dps-surface-2, rgb(0 0 0 / 2%));
   padding: 3px 8px;
   border-radius: 4px;
   border: 1px solid var(--dps-border);
@@ -615,7 +615,6 @@ onBeforeUnmount(() => {
 .speed-slider {
   width: 110px;
   height: 6px;
-  -webkit-appearance: none;
   appearance: none;
   background: var(--dps-border);
   border-radius: 3px;
@@ -625,14 +624,13 @@ onBeforeUnmount(() => {
 }
 
 .speed-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
   appearance: none;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--dps-primary);
   border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
   cursor: pointer;
   transition: transform 100ms ease;
 }
@@ -672,7 +670,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 3px 8px;
-  background: rgba(0, 0, 0, 0.02);
+  background: rgb(0 0 0 / 2%);
   border: 1px dashed var(--dps-border);
   border-radius: 3px;
   font-size: 11px;

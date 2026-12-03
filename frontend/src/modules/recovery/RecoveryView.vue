@@ -162,47 +162,47 @@ const verdictOptions: Array<{ value: RecoveryVerdict; label: string }> = [
       <div class="card__head">RecoveryCase Projection</div>
       <div class="table-container">
         <table class="recovery-table" :aria-busy="loading">
-        <thead>
-          <tr>
-            <th>CaseId</th>
-            <th>目标类型</th>
-            <th>目标</th>
-            <th>条码</th>
-            <th>原因</th>
-            <th>状态</th>
-            <th>结论</th>
-            <th>更新时间</th>
-            <th>处置</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in visibleCases" :key="item.caseId">
-            <td class="mono">{{ item.caseId.slice(0, 8) }}</td>
-            <td>{{ item.targetKind }}</td>
-            <td class="mono">{{ item.targetId }}</td>
-            <td class="mono">{{ item.barcode ?? '—' }}</td>
-            <td>
-              {{ item.reason }}<span v-if="item.reasonDetail"> · {{ item.reasonDetail }}</span>
-            </td>
-            <td><StatusTag :tone="statusTone(item.status)" :label="item.status" /></td>
-            <td>{{ verdictLabel(item.verdict) }}</td>
-            <td class="mono">{{ item.updatedAt }}</td>
-            <td>
-              <IndustrialButton
-                v-if="item.status === 'Open'"
-                variant="ghost"
-                :disabled="!resolveGate.allowed"
-                :disabled-reason="resolveGate.disabledReason ?? null"
-                @click="openResolve(item)"
-              >
-                处置…
-              </IndustrialButton>
-              <span v-else class="mono muted">{{ item.resolvedBy ?? '—' }}</span>
-            </td>
-          </tr>
-          <tr v-if="visibleCases.length === 0">
-            <td colspan="9" class="empty-state">没有符合条件的恢复案例</td>
-          </tr>
+          <thead>
+            <tr>
+              <th>CaseId</th>
+              <th>目标类型</th>
+              <th>目标</th>
+              <th>条码</th>
+              <th>原因</th>
+              <th>状态</th>
+              <th>结论</th>
+              <th>更新时间</th>
+              <th>处置</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in visibleCases" :key="item.caseId">
+              <td class="mono">{{ item.caseId.slice(0, 8) }}</td>
+              <td>{{ item.targetKind }}</td>
+              <td class="mono">{{ item.targetId }}</td>
+              <td class="mono">{{ item.barcode ?? '—' }}</td>
+              <td>
+                {{ item.reason }}<span v-if="item.reasonDetail"> · {{ item.reasonDetail }}</span>
+              </td>
+              <td><StatusTag :tone="statusTone(item.status)" :label="item.status" /></td>
+              <td>{{ verdictLabel(item.verdict) }}</td>
+              <td class="mono">{{ item.updatedAt }}</td>
+              <td>
+                <IndustrialButton
+                  v-if="item.status === 'Open'"
+                  variant="ghost"
+                  :disabled="!resolveGate.allowed"
+                  :disabled-reason="resolveGate.disabledReason ?? null"
+                  @click="openResolve(item)"
+                >
+                  处置…
+                </IndustrialButton>
+                <span v-else class="mono muted">{{ item.resolvedBy ?? '—' }}</span>
+              </td>
+            </tr>
+            <tr v-if="visibleCases.length === 0">
+              <td colspan="9" class="empty-state">没有符合条件的恢复案例</td>
+            </tr>
           </tbody>
         </table>
       </div>
