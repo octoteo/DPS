@@ -1351,23 +1351,23 @@ onBeforeUnmount(() => {
         </footer>
       </div>
     </div>
-  </div>
 
-  <!-- 高风险操作二次确认与管理员密码提权对话框 -->
-  <HighRiskConfirmDialog
-    :open="highRiskDialog.open"
-    :title="highRiskDialog.title"
-    :target="highRiskDialog.target"
-    :current-state="highRiskDialog.currentState"
-    :impact="highRiskDialog.impact"
-    :requires-reauthentication="highRiskDialog.requiresReauth"
-    :requires-reason="true"
-    :default-reason="highRiskDialog.defaultReason"
-    :external-error="highRiskDialog.error"
-    :external-busy="highRiskDialog.busy"
-    @confirm="onHighRiskConfirm"
-    @close="closeHighRiskDialog"
-  />
+    <!-- 高风险操作二次确认与管理员密码提权对话框 -->
+    <HighRiskConfirmDialog
+      :open="highRiskDialog.open"
+      :title="highRiskDialog.title"
+      :target="highRiskDialog.target"
+      :current-state="highRiskDialog.currentState"
+      :impact="highRiskDialog.impact"
+      :requires-reauthentication="highRiskDialog.requiresReauth"
+      :requires-reason="true"
+      :default-reason="highRiskDialog.defaultReason"
+      :external-error="highRiskDialog.error"
+      :external-busy="highRiskDialog.busy"
+      @confirm="onHighRiskConfirm"
+      @close="closeHighRiskDialog"
+    />
+  </div>
 </template>
 
 <style scoped>

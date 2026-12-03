@@ -566,6 +566,11 @@ describe('ManualView Component Interaction & Safety Matrix Tests (Milestone 6 / 
   })
 
   it('teaches and calibrates station datum via Device.Calibrate with modal confirmation', async () => {
+    const session = useSessionStore()
+    session.replaceUser({
+      ...session.user!,
+      recentReauthenticationUntil: new Date(Date.now() + 300_000).toISOString(),
+    })
     const wrapper = mountView()
     await flushPromises()
 
