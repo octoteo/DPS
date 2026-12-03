@@ -173,7 +173,7 @@ export function useToast(): {
   resumeTimer: (id: string) => void
 } {
   return {
-    toasts: readonly(toasts) as DeepReadonly<Ref<ToastItem[]>>,
+    toasts: readonly(toasts),
     show,
     success,
     warning,

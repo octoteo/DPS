@@ -77,21 +77,18 @@ function getEstimatedSpeed(axisKey: 'X' | 'Y' | 'Z' | 'R'): string {
   const ratio = Math.max(1, Math.min(100, percent)) / 100
   if (axisKey === 'X') {
     const spd = Math.round(500 * ratio)
-    return `${spd} mm/s (全速 500)`
+    return `${String(spd)} mm/s (全速 500)`
   }
   if (axisKey === 'Y') {
     const spd = Math.round(400 * ratio)
-    return `${spd} mm/s (全速 400)`
+    return `${String(spd)} mm/s (全速 400)`
   }
   if (axisKey === 'Z') {
     const spd = Math.round(300 * ratio)
-    return `${spd} mm/s (全速 300)`
+    return `${String(spd)} mm/s (全速 300)`
   }
-  if (axisKey === 'R') {
-    const spd = Math.round(90 * ratio)
-    return `${spd} °/s (全速 180)`
-  }
-  return '-'
+  const spd = Math.round(90 * ratio)
+  return `${String(spd)} °/s (全速 180)`
 }
 
 // 轴定义矩阵（根据工区 A / B 动态适配限位与轴代号，优先采用由 PLC 遥测读取的真实软限位）
@@ -100,17 +97,17 @@ const axisDefinitions = computed<AxisDefinition[]>(() => {
   const limits = props.softLimits
 
   // 默认限位（当上层未传入动态软限位时采用的标准安全基线）
-  const minX = limits?.X?.min ?? 0
-  const maxX = limits?.X?.max ?? 3000
+  const minX = limits.X?.min ?? 0
+  const maxX = limits.X?.max ?? 3000
 
-  const minY = limits?.Y?.min ?? (isA ? 0 : -2000)
-  const maxY = limits?.Y?.max ?? 2000
+  const minY = limits.Y?.min ?? (isA ? 0 : -2000)
+  const maxY = limits.Y?.max ?? 2000
 
-  const minZ = limits?.Z?.min ?? 0
-  const maxZ = limits?.Z?.max ?? 1500
+  const minZ = limits.Z?.min ?? 0
+  const maxZ = limits.Z?.max ?? 1500
 
-  const minR = limits?.R?.min ?? -180
-  const maxR = limits?.R?.max ?? 180
+  const minR = limits.R?.min ?? -180
+  const maxR = limits.R?.max ?? 180
 
   return [
     {
@@ -322,12 +319,12 @@ onBeforeUnmount(() => {
           </div>
           <div class="slider-container">
             <input
+              v-model.number="speedPercent"
               type="range"
               class="speed-slider"
               min="1"
               max="100"
               step="1"
-              v-model.number="speedPercent"
               title="拖动平滑调节四轴点动速度百分比 (1% ~ 100%)"
             />
             <div class="slider-ticks">

@@ -54,7 +54,7 @@ function getEstimatedMdiSpeed(axis: 'X' | 'Y' | 'Z' | 'R'): string {
   const cfg = AXIS_RATED_MDI[axis]
   const pct = Math.max(1, Math.min(100, speedPercent.value || 20))
   const spd = Math.round((cfg.max * pct) / 100 * 10) / 10
-  return `${spd} ${cfg.unit}`
+  return `${String(spd)} ${cfg.unit}`
 }
 
 // 一键读取当前机械手遥测坐标为目标
@@ -190,12 +190,12 @@ function handleRequestCalibrate(): void {
           </div>
           <div class="slider-container">
             <input
+              v-model.number="speedPercent"
               type="range"
               class="speed-slider"
               min="1"
               max="100"
               step="1"
-              v-model.number="speedPercent"
               :disabled="disabled"
               title="拖动平滑调节四轴 MDI 绝对定位速度百分比 (1% ~ 100%)"
             />

@@ -945,7 +945,7 @@ async function confirmCalibrate(): Promise<void> {
     openHighRiskDialog({
       title: '工位示教基准标定确认',
       target: `工位 ${data.targetStationId}`,
-      currentState: `标定坐标: X=${data.X}, Y=${data.Y}, Z=${data.Z}, R=${data.R}`,
+      currentState: `标定坐标: X=${String(data.X)}, Y=${String(data.Y)}, Z=${String(data.Z)}, R=${String(data.R)}`,
       impact: '将直接覆写机械手物理工位示教基准点，后续码垛放料作业将以该坐标为新基准。',
       requiresReauth: true,
       defaultReason: effectiveReason.value || '机械原点校准',
