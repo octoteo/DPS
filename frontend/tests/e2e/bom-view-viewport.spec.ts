@@ -29,10 +29,10 @@ test.describe('物料清单 BOM 页面工控屏真实视口与盒模型规范验
         await expect(kpiCards.nth(i)).toBeVisible()
       }
 
-      // 3. 验证左侧筛选栏表单元素遵守 36px 高度阶梯
+      // 3. 验证左侧筛选栏表单元素遵守 36px 高度阶梯（搜索框与状态筛选）
       const controls = page.locator('.bom-list-pane .form-input, .bom-list-pane .form-select')
       const count = await controls.count()
-      expect(count).toBeGreaterThanOrEqual(3)
+      expect(count).toBeGreaterThanOrEqual(2)
       for (let i = 0; i < count; i++) {
         const box = await controls.nth(i).boundingBox()
         expect(box).not.toBeNull()

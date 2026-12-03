@@ -80,7 +80,7 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
       const nowIso = new Date().toISOString()
       store.snapshot.devices = [
         {
-          deviceId: 'PLC-MAIN',
+          deviceId: 'CONVEYOR-01',
           runtimeState: 'Running',
           quality: 'Uncertain',
           freshness: 'Unknown',
@@ -128,10 +128,10 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(commCell.locator('strong')).toHaveText('▲ 版本不兼容')
 
     // 强断言：设备显示注入状态；软件版本显示 HMI 版本，完整服务端版本保留在诊断提示。
-    const plcCell = page.locator('.runtime-rail__cell--device').filter({ hasText: 'PLC' })
+    const plcCell = page.locator('.runtime-rail__cell--device').filter({ hasText: '主输送线' })
     await expect(plcCell).toBeVisible()
-    await expect(plcCell.locator('.runtime-rail__value').nth(0)).toContainText('Running')
-    await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
+    await expect(plcCell.locator('.runtime-rail__value').nth(0)).toContainText('运行中')
+    await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· 可疑/未知')
 
     const releaseCell = page.locator('.runtime-rail__cell--release')
     await expect(releaseCell).toBeVisible()
@@ -172,8 +172,9 @@ test.describe('工控机典型视口 (1024x768 & 1280x800) 与英文本地化端
     await expect(commCell.locator('strong')).toHaveText('▲ Version Mismatch')
 
     // 强断言：英文模式下设备与版本诊断仍持续反映 Store 中的注入状态。
-    await expect(plcCell).toBeVisible()
-    await expect(plcCell.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
+    const plcCellEn = page.locator('.runtime-rail__cell--device').filter({ hasText: 'CONVEYOR' })
+    await expect(plcCellEn).toBeVisible()
+    await expect(plcCellEn.locator('.runtime-rail__subvalue')).toHaveText('· Uncertain/Unknown')
     await expect(releaseCell).toBeVisible()
     await expect(releaseCell.locator('.runtime-rail__value')).toHaveText(`V${hmiVersion}`)
     await expect(releaseCell).toHaveAttribute('title', `Server 0.1.0-engineering-build; HMI ${hmiReleaseId}`)

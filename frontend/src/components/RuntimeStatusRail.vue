@@ -461,14 +461,14 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
 @media (width <= 1365px) {
   .runtime-rail {
     grid-template-columns:
-      minmax(0, 0.82fr) minmax(0, 1.15fr) repeat(6, minmax(0, 0.68fr))
-      minmax(0, 0.78fr) minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
+      minmax(0, 0.8fr) minmax(0, 0.98fr) repeat(6, minmax(0, 0.78fr))
+      minmax(0, 0.95fr) minmax(0, 0.72fr) minmax(0, 0.66fr) minmax(0, 0.62fr);
     width: 100%;
     max-width: 100vw;
   }
 
   .runtime-rail__cell {
-    padding: 4px 3px 3px;
+    padding: 4px 2px 3px;
   }
 
   .runtime-rail__label {
@@ -479,18 +479,23 @@ const isBlocked = computed(() => operationalReady.value === false || serviceRead
   .runtime-rail__value,
   .runtime-rail__facts,
   .runtime-rail__readiness strong {
-    font-size: 9px;
+    font-size: 8.5px;
     line-height: 1.15;
   }
 
   .runtime-rail__cell--release .runtime-rail__value {
-    font-size: 8.5px;
-    letter-spacing: -0.01em;
+    font-size: 8px;
+    letter-spacing: -0.02em;
   }
 
   .runtime-rail__subvalue {
-    font-size: 8px;
-    letter-spacing: -0.02em;
+    font-family: var(--dps-font-sans, inherit);
+    font-size: 7px;
+    letter-spacing: -0.03em;
+  }
+
+  .runtime-rail__subsep {
+    margin-right: 0;
   }
 }
 </style>

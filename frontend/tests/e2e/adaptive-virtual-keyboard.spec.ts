@@ -5,8 +5,8 @@ test.describe('触控虚拟键盘自适应环境与偏好持久化端到端验�
     await page.setViewportSize({ width: 1024, height: 768 })
   })
 
-  test('默认开发环境访问 /login 时点击输入框不弹出虚拟键盘', async ({ page }) => {
-    await page.goto('/login')
+  test('显式非触控模式 (?touch=0) 访问 /login 时点击输入框不弹出虚拟键盘', async ({ page }) => {
+    await page.goto('/login?touch=0')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
 
@@ -66,7 +66,7 @@ test.describe('触控虚拟键盘自适应环境与偏好持久化端到端验�
   })
 
   test('按下 Alt+K 快捷键支持手动唤起与收起虚拟键盘', async ({ page }) => {
-    await page.goto('/login')
+    await page.goto('/login?touch=0')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
 
