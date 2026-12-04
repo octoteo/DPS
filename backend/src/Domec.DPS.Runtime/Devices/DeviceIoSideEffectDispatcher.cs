@@ -206,7 +206,24 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             return Succeeded(dispatch, camResult.Status.ToString(), barcode);
         }
 
-        // 2. 否则按标准设备 I/O 派发（如 CAM-02 ModbusTcp 触发拍照及仿真兼容）
+        string? routingBaselineResponse = null;
+        using (var payload = JsonDocument.Parse(dispatch.PayloadJson))
+        {
+            if (payload.RootElement.TryGetProperty("routingReqSeq", out _))
+            {
+                var baseline = await _deviceIo.ReadAsync(device, CodeReaderProfile.Data.LastCode,
+                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
+                if (baseline.Quality != DeviceQuality.Good || baseline.Freshness != DeviceFreshness.Fresh)
+                {
+                    return NotDispatched(dispatch, "复扫相机当前读码缓冲区不可读取，请检查相机通信。",
+                        "RoutingCameraBaselineUnavailable");
+                }
+
+                routingBaselineResponse = JsonSerializer.Serialize(baseline.Value?.Trim(), JsonOptions);
+            }
+        }
+
+        // 按台账操作绑定触发相机。复扫基线必须在触发之前读取。
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await InvokeDeviceAsync(
             device, CodeReaderProfile.Operation.Trigger, expectedBarcode, context, evidence, cancellationToken).ConfigureAwait(false);
@@ -229,7 +246,7 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             return FromTransport(dispatch, result.TransportStatus, $"Device '{device.Value}' operation '{CodeReaderProfile.Operation.Trigger.Key}' ended with transport status {result.TransportStatus}.", result.ProtocolStatus, result.FaultKind);
         }
 
-        return Succeeded(dispatch, result.ProtocolStatus, result.Response);
+        return Succeeded(dispatch, result.ProtocolStatus, routingBaselineResponse);
     }
 
     private async ValueTask<SideEffectDispatchResult> InvokeAsync<TRequest, TResponse>(

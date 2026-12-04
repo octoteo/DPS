@@ -329,7 +329,7 @@ public sealed class Station3011And3012InteractionTests
     [InlineData("Lower", null, "RF2667162727800", (short)1)]
     [InlineData("Manual", null, "RF2667162727800", (short)1)]
     [InlineData("", "RouteReadFailed", "RF2667162727800", (short)1)]
-    public async Task Station3022WriteRoutingResult_WritesDestinationAndScanDone_WithoutOverwritingReadOnlyBarcode(
+    public async Task Station3022WriteRoutingResult_WritesAllDataBeforeScanDone(
         string route,
         string? rejectReason,
         string barcode,
@@ -344,6 +344,9 @@ public sealed class Station3011And3012InteractionTests
             route,
             barcode,
             rejectReason = rejectReason ?? string.Empty,
+            boxLengthMm = 300,
+            boxWidthMm = 250,
+            boxHeightMm = 200,
         });
 
         var dispatch = CreateDispatch("Conveyor.V1:Operation.Station3022WriteRoutingResult", payload);
@@ -358,12 +361,46 @@ public sealed class Station3011And3012InteractionTests
         Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
         Assert.Collection(
             io.Writes,
-            w => { Assert.Equal("Station3026.Destination", w.Key); Assert.Equal(expectedDestination, w.Value); },
-            w => { Assert.Equal("Station3022.ScanDone", w.Key); Assert.Equal(true, w.Value); });
-        Assert.DoesNotContain(io.Writes, w => w.Key == "Station3022.Barcode");
+            w => Assert.Equal(("Station3022.Barcode", (object?)barcode), w),
+            w => Assert.Equal(("Recipe.BoxLength", (object?)300f), w),
+            w => Assert.Equal(("Recipe.BoxWidth", (object?)250f), w),
+            w => Assert.Equal(("Recipe.BoxHeight", (object?)200f), w),
+            w => Assert.Equal(("Station3032.WriteQualityFlag", (object?)(short)(route == "Manual" || rejectReason is not null ? 2 : 1)), w),
+            w => Assert.Equal(("Station3026.Destination", (object?)expectedDestination), w),
+            w => Assert.Equal(("Station3022.ScanDone", (object?)true), w));
 
         Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ConveyorDivert && e.StationId == "3026");
         Assert.Contains(logSink.Entries, e => e.Type == Domain.Devices.DeviceInteractionType.ResultWriteback && e.StationId == "3022");
+    }
+
+    [Fact]
+    public async Task Station3022WriteRoutingResult_PartialWriteDoesNotSignalDone()
+    {
+        var io = new RecordingDeviceIo { RejectedWrite = "Station3032.WriteQualityFlag" };
+        var dispatch = CreateDispatch("Conveyor.V1:Operation.Station3022WriteRoutingResult", "{\"route\":\"Manual\"}");
+        var dispatcher = new DeviceIoSideEffectDispatcher(io, stationHandlers: [new Station3022WriteRoutingResultHandler()]);
+
+        var result = await dispatcher.DispatchAsync(dispatch, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.DispatchedButUnknown, result.Outcome);
+        Assert.Equal(("Station3022.Barcode", (object?)"NoRead"), io.Writes[0]);
+        Assert.DoesNotContain(io.Writes, write => write.Key == "Station3022.ScanDone");
+    }
+
+    [Fact]
+    public async Task Station3022Trigger_CapturesBaselineBeforeCameraUpdatesResult()
+    {
+        var io = new RecordingDeviceIo { StringReads = { ["Data.LastCode"] = "previous" } };
+        io.OnInvoke = () => io.StringReads["Data.LastCode"] = "current";
+        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+        var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", "{\"routingReqSeq\":42}") with { DeviceId = "CAM-02" };
+
+        var result = await dispatcher.DispatchAsync(dispatch, CancellationToken.None);
+
+        Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
+        Assert.Equal("previous", JsonSerializer.Deserialize<string>(result.ResponseJson!));
+        Assert.Single(io.Invokes);
+        Assert.Equal("current", io.StringReads["Data.LastCode"]);
     }
 
     [Fact]
@@ -513,6 +550,8 @@ public sealed class Station3011And3012InteractionTests
         public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
         public List<DeviceChange> QueuedChanges { get; } = [];
         public double NextDoubleRead { get; init; }
+        public string? RejectedWrite { get; init; }
+        public Action? OnInvoke { get; set; }
 
         public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -534,7 +573,9 @@ public sealed class Station3011And3012InteractionTests
         public DeviceWriteResult Write<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
             Writes.Add((point.Key.Key, value));
-            return new DeviceWriteResult(DeviceTransportStatus.ProtocolSucceeded, null, DateTimeOffset.UtcNow);
+            var status = point.Key.Key == RejectedWrite
+                ? DeviceTransportStatus.ProtocolRejected : DeviceTransportStatus.ProtocolSucceeded;
+            return new DeviceWriteResult(status, null, DateTimeOffset.UtcNow);
         }
 
         public ValueTask<DeviceWriteResult> WriteAsync<T>(DeviceId device, DevicePoint<T> point, T value, DeviceIoContext context, CancellationToken cancellationToken = default) =>
@@ -555,6 +596,7 @@ public sealed class Station3011And3012InteractionTests
         public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
             Invokes.Add(operation.Key);
+            OnInvoke?.Invoke();
             object? val = typeof(TResponse) == typeof(double) ? NextDoubleRead : default(TResponse);
             return new DeviceInvokeResult<TResponse>(DeviceTransportStatus.ProtocolSucceeded, (TResponse)val!, null, DateTimeOffset.UtcNow);
         }

@@ -704,11 +704,13 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         Assert.Contains("\"success\":false", outcome.SideEffectPlan.SideEffect.PayloadJson);
     }
 
-    [Fact]
-    public async Task Challenge_S2_RoutingRequest_And_Cam2RawPayload_ShouldMatchJudgedFlow_AndOutputDestinationCode()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Challenge_S2_RoutingRequest_And_Cam2RawPayload_ShouldMatchJudgedFlow_AndOutputDestinationCode(bool conveyor)
     {
         var inspectionRepo = new ChallengerMemoryInspectionRepository();
-        var executor = CreateSignalExecutor(inspectionRepo);
+        var executor = CreateSignalExecutor(inspectionRepo, plcDeviceId: conveyor ? "CONVEYOR-01" : "PLC-01");
 
         const string barcode = "RF2667162762909";
         var judgedLabel = BarcodeLabel.Rehydrate(
@@ -753,24 +755,31 @@ public sealed class MilestoneM1EmpiricalChallengerTests
             version: 3);
         inspectionRepo.Flows[barcode] = judgedLabel;
 
-        // 1. S2 RoutingRequest（不传条码，自动匹配 Judged 阶段标签并触发 CAM-02）
+        // PLC 未带有效条码时，现场由 CAM-02 读码确认标签。
         var reqOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingRequest,
             Seq: 7001)), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Executing, reqOutcome.FinalState);
         Assert.Equal("CodeReader.V1:Operation.Trigger", reqOutcome.SideEffectPlan!.SideEffect.OperationKey);
 
+        if (conveyor)
+        {
+            Assert.Equal(LinePassStage.Judged, judgedLabel.LineStage);
+            Assert.DoesNotContain(barcode, reqOutcome.SideEffectPlan.SideEffect.PayloadJson);
+        }
+
         // 2. CAM-02 返回包含长前缀的原始二维码载荷，由 HandleRoutingResultAsync 解析并下发 WriteRoutingResult
         var resOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
             Seq: 7001,
-            Barcode: barcode,
+            Barcode: conveyor ? null : barcode,
             Code: $"1100889874;{barcode};条码:{barcode}\r\n毛重:10\r\n净重:9",
             Quality: "Good",
             Freshness: "Fresh")), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Executing, resOutcome.FinalState);
         Assert.Equal("PlcHandshake.V1:Operation.WriteRoutingResult", resOutcome.SideEffectPlan!.SideEffect.OperationKey);
         Assert.Contains("\"destinationCode\":1", resOutcome.SideEffectPlan.SideEffect.PayloadJson);
+        Assert.Contains(barcode, resOutcome.SideEffectPlan.SideEffect.PayloadJson);
     }
 
     [Fact]
@@ -1092,11 +1101,12 @@ public sealed class MilestoneM1EmpiricalChallengerTests
         IMesIntegrationClient? mesClient = null,
         IMesEnrichmentQueue? enrichmentQueue = null,
         string? routingPolicyVersion = "R-POLICY-CHALLENGER-01",
-        string? routingPriority = "Upper")
+        string? routingPriority = "Upper",
+        string plcDeviceId = "PLC-01")
     {
         var runtimeOptions = Options.Create(new InspectionRuntimeOptions
         {
-            PlcDeviceId = "PLC-01",
+            PlcDeviceId = plcDeviceId,
             ScaleDeviceId = "SCALE-01",
             CameraDeviceId = "CAM-01",
             RoutingCameraDeviceId = "CAM-02"

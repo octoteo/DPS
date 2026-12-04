@@ -42,7 +42,7 @@ internal sealed class InspectionOrchestrationWorker(
     /// <summary>信号路径读取选项：强制 Fresh Read（CacheOnly 会读到订阅缓存的上一箱旧值）。</summary>
     private static readonly DeviceIoOptions FreshReadOptions = new() { ReadMode = ReadMode.RequireFresh };
 
-    private sealed record PendingRoutingRequest(long Seq, string Barcode, string? BaselineCode, DateTimeOffset StartedAt);
+    private sealed record PendingRoutingRequest(long Seq, string? Barcode, string? BaselineCode, DateTimeOffset StartedAt);
 
     private IDeviceIo? DeviceIo => provider.GetService<IDeviceIo>();
 
@@ -239,7 +239,7 @@ internal sealed class InspectionOrchestrationWorker(
                 if (document.RootElement.TryGetProperty("routingReqSeq", out _))
                 {
                     var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
-                    if (routingPayload is { RoutingReqSeq: >= 0 } && !string.IsNullOrWhiteSpace(routingPayload.Barcode))
+                    if (routingPayload is { RoutingReqSeq: >= 0 })
                     {
                         if (result.Outcome != SideEffectOutcome.Succeeded)
                         {
@@ -255,21 +255,11 @@ internal sealed class InspectionOrchestrationWorker(
                                 ObservedAt: now), cancellationToken).ConfigureAwait(false);
                             return;
                         }
-                        string? baselineCode = null;
-                        if (DeviceIo is { } activeIo)
-                        {
-                            try
-                            {
-                                var cam2 = new DeviceId(options.Value.RoutingCameraDeviceId);
-                                var baselineRead = await activeIo.ReadAsync(cam2, CodeReaderProfile.Data.LastCode, FreshReadOptions, cancellationToken).ConfigureAwait(false);
-                                baselineCode = baselineRead.Value as string;
-                            }
-                            catch (Exception ex) when (ex is not OperationCanceledException)
-                            {
-                                RuntimeLog.InspectionOrchestrationRetry(logger, "routing-baseline-read", ex);
-                            }
-                        }
-                        _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq, routingPayload.Barcode, baselineCode, DateTimeOffset.UtcNow);
+                        var baselineCode = result.ResponseJson is { } response
+                            ? JsonSerializer.Deserialize<string>(response, JsonOptions)
+                            : null;
+                        _pendingRoutingRequest = new PendingRoutingRequest(routingPayload.RoutingReqSeq,
+                            routingPayload.Barcode, baselineCode, DateTimeOffset.UtcNow);
                     }
                 }
             }
@@ -652,7 +642,9 @@ internal sealed class InspectionOrchestrationWorker(
 
                 var read = await deviceIo.ReadAsync(camera, CodeReaderProfile.Data.LastCode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                 var rawCode = (read.Value as string)?.Trim();
-                if (!string.IsNullOrWhiteSpace(rawCode))
+                if (read is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh }
+                    && !string.IsNullOrWhiteSpace(rawCode)
+                    && !string.Equals(rawCode, pending.BaselineCode, StringComparison.Ordinal))
                 {
                     var isOpticalNoRead =
                         string.Equals(rawCode, "NoRead", StringComparison.OrdinalIgnoreCase) ||
@@ -664,55 +656,48 @@ internal sealed class InspectionOrchestrationWorker(
                         ? parsed.Barcode.Trim()
                         : rawCode;
 
-                    var isChanged = !string.Equals(rawCode, pending.BaselineCode?.Trim(), StringComparison.Ordinal);
-                    var matchesExpected = !isOpticalNoRead && string.Equals(extractedCode, pending.Barcode, StringComparison.Ordinal);
+                    _pendingRoutingRequest = null;
+                    var quality = isOpticalNoRead ? DeviceQuality.Bad : read.Quality;
+                    var finalCode = isOpticalNoRead ? null : extractedCode;
 
-                    // 读到寄存器新值，或虽未变化但解析出的纯条码已精确匹配当前待分流箱号时立即采信
-                    if (isChanged || matchesExpected)
-                    {
-                        _pendingRoutingRequest = null;
-                        var quality = isOpticalNoRead ? DeviceQuality.Bad : read.Quality;
-                        var finalCode = isOpticalNoRead ? null : extractedCode;
+                    InteractionLogger?.Log(
+                        camera.Value,
+                        DeviceInteractionType.TriggerRead,
+                        InteractionDirection.Inbound,
+                        isOpticalNoRead ? InteractionStatus.Warning : InteractionStatus.Success,
+                        durationMs: (int)elapsed.TotalMilliseconds,
+                        stationId: "3022",
+                        correlationId: finalCode ?? pending.Barcode,
+                        payloadSummary: JsonSerializer.Serialize(new
+                        {
+                            raw = rawCode,
+                            barcode = finalCode ?? "NoRead",
+                        }, JsonOptions),
+                        detail: isOpticalNoRead
+                            ? $"CAM-02 光学未读出 ({rawCode})，触发 S2 旁路放行"
+                            : $"CAM-02 二次读码成功: {finalCode}");
 
-                        InteractionLogger?.Log(
-                            camera.Value,
-                            DeviceInteractionType.TriggerRead,
-                            InteractionDirection.Inbound,
-                            isOpticalNoRead ? InteractionStatus.Warning : InteractionStatus.Success,
-                            durationMs: (int)elapsed.TotalMilliseconds,
-                            stationId: "3022",
-                            correlationId: finalCode ?? pending.Barcode,
-                            payloadSummary: JsonSerializer.Serialize(new
-                            {
-                                raw = rawCode,
-                                barcode = finalCode ?? "NoRead",
-                            }, JsonOptions),
-                            detail: isOpticalNoRead
-                                ? $"CAM-02 光学未读出 ({rawCode})，触发 S2 旁路放行"
-                                : $"CAM-02 二次读码成功: {finalCode}");
+                    Observability?.RecordObservation(new PeripheralRecord(
+                        pending.Seq,
+                        camera.Value,
+                        read.ReceivedAt,
+                        finalCode,
+                        null,
+                        null,
+                        null,
+                        quality.ToString(),
+                        read.Freshness.ToString(),
+                        isOpticalNoRead ? "S2 分流二次扫码失败 (NoRead)" : "S2 分流二次扫码"));
 
-                        Observability?.RecordObservation(new PeripheralRecord(
-                            pending.Seq,
-                            camera.Value,
-                            read.ReceivedAt,
-                            finalCode,
-                            null,
-                            null,
-                            null,
-                            quality.ToString(),
-                            read.Freshness.ToString(),
-                            isOpticalNoRead ? "S2 分流二次扫码失败 (NoRead)" : "S2 分流二次扫码"));
-
-                        await SubmitSignalAsync(new InspectionSignalIntent(
-                            InspectionSignalKinds.RoutingResult,
-                            pending.Seq,
-                            Barcode: pending.Barcode,
-                            Code: finalCode,
-                            Quality: quality.ToString(),
-                            Freshness: read.Freshness.ToString(),
-                            SourceTimestamp: read.SourceTimestamp,
-                            ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
-                    }
+                    await SubmitSignalAsync(new InspectionSignalIntent(
+                        InspectionSignalKinds.RoutingResult,
+                        pending.Seq,
+                        Barcode: pending.Barcode,
+                        Code: finalCode,
+                        Quality: quality.ToString(),
+                        Freshness: read.Freshness.ToString(),
+                        SourceTimestamp: read.SourceTimestamp,
+                        ObservedAt: read.ReceivedAt), stoppingToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -1079,7 +1064,8 @@ internal sealed class InspectionOrchestrationWorker(
                                 try
                                 {
                                     var bcRead = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3012.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                                    if (bcRead.Value is string rawBc && !string.IsNullOrWhiteSpace(rawBc))
+                                    if (bcRead is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string rawBc }
+                                        && !string.IsNullOrWhiteSpace(rawBc))
                                     {
                                         scaleBarcode = rawBc.Trim();
                                         TraceRegistry.BindAlias(current3012TraceId, scaleBarcode);
@@ -1126,7 +1112,7 @@ internal sealed class InspectionOrchestrationWorker(
                                 current3022TraceId = TraceRegistry.CreateTraceId("3022");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3022", correlationId: current3022TraceId, detail: "3022 分流扫码工位纸箱到位请求上升沿到达");
 
-                                // 上升沿仅清零 3022 完成标志（3022 条码由 PLC 写入，上位机只读，绝不刷清或覆写）
+                                // 上升沿只清完成位，保留 PLC 随请求提供的条码直到结果写回。
                                 try
                                 {
                                     var preCtx = new DeviceIoContext(Guid.NewGuid(), current3022TraceId, "orchestration:station3022-pre-clear");
@@ -1143,7 +1129,8 @@ internal sealed class InspectionOrchestrationWorker(
                                 try
                                 {
                                     var bcRead = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3022.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                                    if (bcRead.Value is string rawBc && !string.IsNullOrWhiteSpace(rawBc))
+                                    if (bcRead is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string rawBc }
+                                        && !string.IsNullOrWhiteSpace(rawBc))
                                     {
                                         var trimmed = rawBc.Trim();
                                         if (!string.Equals(trimmed, "NoRead", StringComparison.OrdinalIgnoreCase))
@@ -1153,7 +1140,7 @@ internal sealed class InspectionOrchestrationWorker(
                                         }
                                         else
                                         {
-                                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: "3022 到位读取条码为 NoRead，回退队列匹配");
+                                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: "3022 到位条码为 NoRead，等待复扫确认箱号");
                                         }
                                     }
                                     else

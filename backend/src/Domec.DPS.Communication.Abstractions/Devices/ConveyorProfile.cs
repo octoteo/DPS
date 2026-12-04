@@ -141,9 +141,9 @@ public static class ConveyorProfile
         public static readonly DevicePoint<bool> ScanDone =
             new(new DevicePointKey(ProfileId, "Station3022.ScanDone"), DeviceAccess.WriteOnly);
 
-        /// <summary>3022 当前纸箱条码 (PLC -> DPS, STRING[40])。</summary>
+        /// <summary>3022 当前纸箱条码（可随请求提供，DPS 写回复扫结果，STRING[40]）。</summary>
         public static readonly DevicePoint<string> Barcode =
-            new(new DevicePointKey(ProfileId, "Station3022.Barcode"), DeviceAccess.ReadObserve);
+            new(new DevicePointKey(ProfileId, "Station3022.Barcode"), DeviceAccess.ReadWrite);
     }
 
     #endregion
@@ -303,7 +303,7 @@ public static class ConveyorProfile
             new DevicePointDefinition("Station3022.DataRequest", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3022.DataAck", DeviceAccess.ReadObserve, typeof(bool)),
             new DevicePointDefinition("Station3022.ScanDone", DeviceAccess.WriteOnly, typeof(bool)),
-            new DevicePointDefinition("Station3022.Barcode", DeviceAccess.ReadObserve, typeof(string)),
+            new DevicePointDefinition("Station3022.Barcode", DeviceAccess.ReadWrite, typeof(string)),
 
             // 分流工位 (3026)
             new DevicePointDefinition("Station3026.Destination", DeviceAccess.WriteOnly, typeof(short)),

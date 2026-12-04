@@ -798,6 +798,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         var barcode = intent.Barcode?.Trim();
+        if (string.IsNullOrEmpty(barcode) && IsConveyorHandshake)
+        {
+            return CommandExecutionResult.RequiresDispatch(Plan(
+                command,
+                "Inspection.RouteTrigger",
+                RoutingCameraDeviceId,
+                "CodeReader.V1:Operation.Trigger",
+                JsonSerializer.Serialize(new { routingReqSeq = intent.Seq }, JsonOptions)));
+        }
+
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
             : (await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Judged, cancellationToken).ConfigureAwait(false)
@@ -849,32 +859,54 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         CancellationToken cancellationToken)
     {
         var barcode = intent.Barcode?.Trim();
-        var flow = !string.IsNullOrEmpty(barcode)
-            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
-            : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Routing, cancellationToken).ConfigureAwait(false);
-        if (flow is null || flow.LineStage != LinePassStage.Routing)
-        {
-            await inspectionRepository.TryCommitRoutingCompletionAsync(
-                null,
-                null,
-                BuildEvent(InspectionEventKinds.OrphanRoutingEvidence, intent.Seq, barcode,
-                    "OrphanRoutingResult",
-                    $"CAM-02 result does not match a Routing BarcodeLabel (seq {intent.Seq}); falling back to lower/manual route 1."),
-                intent.Seq,
-                NextCursor(),
-                cancellationToken).ConfigureAwait(false);
-            var fallbackSeq = intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds();
-            return CommandExecutionResult.RequiresDispatch(
-                WriteRoutingResultPlan(command, fallbackSeq, PalletRoute.Manual, null, "OrphanRoutingResult"));
-        }
-
         var quality = ParseQuality(intent.Quality);
         var freshness = ParseFreshness(intent.Freshness);
         var parsedCam2 = !string.IsNullOrWhiteSpace(intent.Code) ? QrCodePayloadParser.Parse(intent.Code) : null;
         var code = parsedCam2 is not null && !string.IsNullOrWhiteSpace(parsedCam2.Barcode)
             ? parsedCam2.Barcode.Trim()
             : intent.Code?.Trim();
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 128 || quality != DeviceQuality.Good || freshness != DeviceFreshness.Fresh)
+        var flow = !string.IsNullOrEmpty(barcode)
+            ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
+            : IsConveyorHandshake
+                ? null
+                : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Routing, cancellationToken).ConfigureAwait(false);
+        var usableCode = !string.IsNullOrWhiteSpace(code) && code.Length <= (IsConveyorHandshake ? 40 : 128)
+            && quality == DeviceQuality.Good && freshness == DeviceFreshness.Fresh;
+        if (string.IsNullOrEmpty(barcode) && IsConveyorHandshake && usableCode && code is not null)
+        {
+            flow = await inspectionRepository.FindBarcodeLabelAsync(code, cancellationToken).ConfigureAwait(false);
+            if (flow?.LineStage is LinePassStage.Judged or LinePassStage.Weighed)
+            {
+                var version = flow.Version;
+                if (!flow.BeginRouting(UtcNow()) ||
+                    !await inspectionRepository.TryCommitRoutingRequestAsync(
+                        flow, version, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false))
+                {
+                    return CommandExecutionResult.Completed();
+                }
+            }
+        }
+
+        if (flow is null || flow.LineStage != LinePassStage.Routing)
+        {
+            var failureCode = usableCode ? "OrphanRoutingResult" : "RouteReadFailed";
+            await inspectionRepository.TryCommitRoutingCompletionAsync(
+                null,
+                null,
+                BuildEvent(usableCode ? InspectionEventKinds.OrphanRoutingEvidence : InspectionEventKinds.RouteReadFailed,
+                    intent.Seq, barcode, failureCode, usableCode
+                        ? "复扫条码未匹配正在流转的标签，请在人工码垛区核对纸箱标签。"
+                        : "复扫未取得本轮的有效条码，请在人工码垛区核对标签和相机。"),
+                intent.Seq,
+                NextCursor(),
+                cancellationToken).ConfigureAwait(false);
+            var fallbackSeq = intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds();
+            return CommandExecutionResult.RequiresDispatch(
+                WriteRoutingResultPlan(command, fallbackSeq, PalletRoute.Manual,
+                    IsConveyorHandshake && string.IsNullOrEmpty(barcode) && usableCode ? code : null, failureCode));
+        }
+
+        if (!usableCode)
         {
             return await RejectRoutingAsync(
                 command,
@@ -911,14 +943,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 UtcNow());
             var blockedResultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.RequiresDispatch(
-                WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code));
+                WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code, flow.Recipe));
         }
 
         var expectedVersion = flow.Version;
         flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow());
         var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
-            WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null));
+            WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, flow.Recipe));
     }
 
     // 物理分流完成证据（RTE-005）：证据路由与判定路由一致才提交 Routed 终态。
@@ -1455,7 +1487,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteRoutingResultPlan(command, rejection.ResultSeq, PalletRoute.Manual, flow.Id, code));
+            WriteRoutingResultPlan(command, rejection.ResultSeq, PalletRoute.Manual,
+                IsConveyorHandshake ? null : flow.Id, code));
     }
 
     /// <summary>
@@ -1475,7 +1508,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         };
 
         // 如果纸箱处于待关联状态 (Pending) 或无配方，无法进行自动化码垛，直接走 Manual 旁路防死锁
-        if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || flow.Recipe is null)
+        if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || flow.Recipe is null
+            || (IsConveyorHandshake && flow.Recipe is not
+                { PackagingMaterialLengthMm: > 0, PackagingMaterialWidthMm: > 0, PackagingMaterialHeightMm: > 0 }))
         {
             return availability;
         }
@@ -1549,12 +1584,16 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         return availability;
     }
 
+    private bool IsConveyorHandshake =>
+        string.Equals(PlcDeviceId, runtimeOptions.Value.ConveyorDeviceId, StringComparison.OrdinalIgnoreCase);
+
     private ProductionSideEffectPlan WriteRoutingResultPlan(
         ProductionCommand command,
         long resultSeq,
         PalletRoute? route,
         string? barcode,
-        string? rejectReason) => Plan(
+        string? rejectReason,
+        RecipeProductionSnapshot? recipe = null) => Plan(
         command,
         "Inspection.RouteWriteback",
         PlcDeviceId,
@@ -1566,6 +1605,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             destinationCode = route == PalletRoute.Upper ? (short)2 : (short)1,
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
+            boxLengthMm = recipe?.PackagingMaterialLengthMm,
+            boxWidthMm = recipe?.PackagingMaterialWidthMm,
+            boxHeightMm = recipe?.PackagingMaterialHeightMm,
         }, JsonOptions));
 
     private static bool TryParseRoute(string? decision, out PalletRoute route)

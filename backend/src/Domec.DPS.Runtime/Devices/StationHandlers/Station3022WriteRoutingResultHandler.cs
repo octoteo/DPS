@@ -12,7 +12,7 @@ using Domec.DPS.Runtime.Devices.InteractionLogs;
 namespace Domec.DPS.Runtime.Devices.StationHandlers;
 
 /// <summary>
-/// 3022 复扫与 3026 分流结果写回处理器（先写 3026 目的地，后置位 3022 扫码完成；3022 条码由 PLC 写入且上位机只读）。
+/// 先回写复扫条码、箱规与分流数据，再提交扫码完成标志。
 /// </summary>
 internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLogger? logger = null) : IStationOperationHandler
 {
@@ -28,107 +28,91 @@ internal sealed class Station3022WriteRoutingResultHandler(IDeviceInteractionLog
         IDeviceIo deviceIo,
         CancellationToken cancellationToken)
     {
-        string barcode = string.Empty;
-        string route = string.Empty;
-        string rejectReason = string.Empty;
-        short destination = 1; // 默认及 Manual/异常兜底全部流向下层 (1: 下层/人工区, 2: 上层)
+        var payload = JsonSerializer.Deserialize<RoutingWriteback>(dispatch.PayloadJson, JsonOptions)
+            ?? new RoutingWriteback(null, null, null, null, null, null, null);
+        var barcode = string.IsNullOrWhiteSpace(payload.Barcode) ? "NoRead" : payload.Barcode;
+        var isSuccess = string.IsNullOrEmpty(payload.RejectReason)
+            && !string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase);
+        var manual = !isSuccess || string.Equals(payload.Route, "Manual", StringComparison.OrdinalIgnoreCase);
+        short destination = !manual && (payload.DestinationCode == 2 ||
+            string.Equals(payload.Route, "Upper", StringComparison.OrdinalIgnoreCase)) ? (short)2 : (short)1;
+        var conveyorDevice = new DeviceId(device.Value);
 
-        using (var doc = JsonDocument.Parse(dispatch.PayloadJson))
+        var previousWriteSucceeded = false;
+        async ValueTask<SideEffectDispatchResult?> WriteAsync<T>(DevicePoint<T> point, T value)
         {
-            var root = doc.RootElement;
-            if (root.TryGetProperty("barcode", out var bProp))
+            var write = await deviceIo.WriteAsync(conveyorDevice, point, value, context, cancellationToken).ConfigureAwait(false);
+            evidence.Observe(write.TransportStatus);
+            if (write.TransportStatus == DeviceTransportStatus.ProtocolSucceeded)
             {
-                barcode = bProp.GetString() ?? string.Empty;
+                previousWriteSucceeded = true;
+                return null;
             }
-            if (root.TryGetProperty("route", out var rProp))
+
+            var failure = DeviceIoSideEffectDispatcher.FromTransport(dispatch, write.TransportStatus,
+                $"复扫结果写入失败（{point.Key.Key}）。请检查设备通信及测点配置。",
+                write.ProtocolStatus, write.FaultKind);
+            return previousWriteSucceeded ? failure with { Outcome = SideEffectOutcome.DispatchedButUnknown } : failure;
+        }
+
+        var failure = await WriteAsync(ConveyorProfile.Station3022.Barcode, barcode).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (payload is { BoxLengthMm: > 0, BoxWidthMm: > 0, BoxHeightMm: > 0 })
+        {
+            failure = await WriteAsync(ConveyorProfile.Recipe.BoxLength, payload.BoxLengthMm.Value).ConfigureAwait(false)
+                ?? await WriteAsync(ConveyorProfile.Recipe.BoxWidth, payload.BoxWidthMm.Value).ConfigureAwait(false)
+                ?? await WriteAsync(ConveyorProfile.Recipe.BoxHeight, payload.BoxHeightMm.Value).ConfigureAwait(false);
+            if (failure is not null)
             {
-                route = rProp.GetString() ?? string.Empty;
-            }
-            if (root.TryGetProperty("rejectReason", out var errProp))
-            {
-                rejectReason = errProp.GetString() ?? string.Empty;
-            }
-            if (root.TryGetProperty("destinationCode", out var dProp) && dProp.ValueKind == JsonValueKind.Number && dProp.TryGetInt16(out var code))
-            {
-                destination = code == 2 ? (short)2 : (short)1;
-            }
-            else if (string.Equals(route, "Upper", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(rejectReason))
-            {
-                destination = 2;
+                return failure;
             }
         }
 
-        bool isSuccess = string.IsNullOrEmpty(rejectReason)
-            && !string.IsNullOrWhiteSpace(barcode)
-            && !string.Equals(barcode, "NoRead", StringComparison.OrdinalIgnoreCase);
-
-        var conveyorDevice = string.Equals(device.Value, "CONVEYOR-01", StringComparison.OrdinalIgnoreCase)
-            ? device
-            : new DeviceId("CONVEYOR-01");
-
-        // 1. 数据先行：写入 3026 目的地（1=下层/人工/异常，2=上层；3022 条码为 PLC 只读节点，上位机不覆写）
-        var destWrite = await deviceIo.WriteAsync(
-            conveyorDevice,
-            ConveyorProfile.Station3026.Destination,
-            destination,
-            context,
-            cancellationToken).ConfigureAwait(false);
-
+        failure = await WriteAsync(ConveyorProfile.Station3032.WriteQualityFlag, manual ? (short)2 : (short)1).ConfigureAwait(false)
+            ?? await WriteAsync(ConveyorProfile.Station3026.Destination, destination).ConfigureAwait(false);
         logger?.Log(
             conveyorDevice.Value,
             DeviceInteractionType.ConveyorDivert,
             InteractionDirection.Outbound,
-            destWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            failure is null ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3026",
             correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
             payloadSummary: JsonSerializer.Serialize(new
             {
-                route = string.IsNullOrEmpty(route) ? "FallbackLower" : route,
+                route = manual ? "Manual" : payload.Route,
                 destination,
             }, JsonOptions),
-            detail: $"3026 分流目的地写入: {(destination == 2 ? "2 (上层)" : "1 (下层/人工)")} ({destWrite.TransportStatus})");
+            detail: $"3026 分流目的地写入: {destination}");
 
-        if (destWrite.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        if (failure is not null)
         {
-            return DeviceIoSideEffectDispatcher.FromTransport(
-                dispatch,
-                destWrite.TransportStatus,
-                $"Station3026 destination write ended with status {destWrite.TransportStatus}.",
-                destWrite.ProtocolStatus,
-                destWrite.FaultKind);
+            return failure;
         }
 
-        // 2. 标志在后：置位 3022 扫码完成放行
-        var doneWrite = await deviceIo.WriteAsync(
-            conveyorDevice,
-            ConveyorProfile.Station3022.ScanDone,
-            true,
-            context,
-            cancellationToken).ConfigureAwait(false);
-
+        failure = await WriteAsync(ConveyorProfile.Station3022.ScanDone, true).ConfigureAwait(false);
         logger?.Log(
             conveyorDevice.Value,
             DeviceInteractionType.ResultWriteback,
             InteractionDirection.Outbound,
-            doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded ? InteractionStatus.Success : InteractionStatus.Failed,
+            failure is null ? InteractionStatus.Success : InteractionStatus.Failed,
             stationId: "3022",
             correlationId: string.IsNullOrWhiteSpace(barcode) ? null : barcode,
             payloadSummary: JsonSerializer.Serialize(new
             {
-                barcode = isSuccess ? barcode : "NoRead",
+                barcode,
                 destination,
                 success = isSuccess,
-                rejectReason,
+                payload.RejectReason,
             }, JsonOptions),
-            detail: $"3022 分流扫码结果写回 ({doneWrite.TransportStatus})");
+            detail: failure?.Detail ?? "3022 分流扫码结果写回完成");
 
-        return doneWrite.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
-            ? DeviceIoSideEffectDispatcher.Succeeded(dispatch, doneWrite.ProtocolStatus, null)
-            : DeviceIoSideEffectDispatcher.FromTransport(
-                dispatch,
-                doneWrite.TransportStatus,
-                $"Station3022 ScanDone write ended with status {doneWrite.TransportStatus}.",
-                doneWrite.ProtocolStatus,
-                doneWrite.FaultKind);
+        return failure ?? DeviceIoSideEffectDispatcher.Succeeded(dispatch, null, null);
     }
+
+    private sealed record RoutingWriteback(string? Barcode, string? Route, string? RejectReason,
+        short? DestinationCode, float? BoxLengthMm, float? BoxWidthMm, float? BoxHeightMm);
 }
