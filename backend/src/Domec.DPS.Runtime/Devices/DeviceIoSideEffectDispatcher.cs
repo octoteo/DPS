@@ -29,13 +29,15 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
     private readonly Dictionary<string, IStationOperationHandler> _stationHandlers;
     private readonly IDeviceInteractionLogger? _interactionLogger;
     private readonly DeviceCatalog? _deviceCatalog;
+    private readonly Func<DeviceCatalog?>? _activeCatalog;
 
     public DeviceIoSideEffectDispatcher(
         IDeviceIo deviceIo,
         ICameraDriver? cameraDriver = null,
         IEnumerable<IStationOperationHandler>? stationHandlers = null,
         IDeviceInteractionLogger? interactionLogger = null,
-        DeviceCatalog? deviceCatalog = null)
+        DeviceCatalog? deviceCatalog = null,
+        Func<DeviceCatalog?>? activeCatalog = null)
     {
         _deviceIo = deviceIo;
         _cameraDriver = cameraDriver;
@@ -43,6 +45,7 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             ?? new Dictionary<string, IStationOperationHandler>(StringComparer.Ordinal);
         _interactionLogger = interactionLogger;
         _deviceCatalog = deviceCatalog;
+        _activeCatalog = activeCatalog;
     }
 
     public async ValueTask<SideEffectDispatchResult> DispatchAsync(
@@ -220,6 +223,18 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
                 }
 
                 routingBaselineResponse = JsonSerializer.Serialize(baseline.Value?.Trim(), JsonOptions);
+                var catalog = _activeCatalog?.Invoke() ?? _deviceCatalog;
+                if (catalog is not null && catalog.Devices.TryGetValue(device, out var camera)
+                    && UsesModbusTriggerEdge(camera))
+                {
+                    var reset = await InvokeDeviceAsync(device, CodeReaderProfile.Operation.Reset, new Unit(),
+                        context, evidence, cancellationToken).ConfigureAwait(false);
+                    if (reset.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
+                    {
+                        return FromTransport(dispatch, reset.TransportStatus, "复扫相机触发复位失败，请检查相机通信。",
+                            reset.ProtocolStatus, reset.FaultKind);
+                    }
+                }
             }
         }
 
@@ -247,6 +262,17 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         return Succeeded(dispatch, result.ProtocolStatus, routingBaselineResponse);
+    }
+
+    private static bool UsesModbusTriggerEdge(DeviceCatalogEntry camera)
+    {
+        var operations = camera.Bindings.Operations;
+        return string.Equals(camera.Bindings.ProtocolId, "ModbusTcp", StringComparison.OrdinalIgnoreCase)
+            && operations.TryGetValue(CodeReaderProfile.Operation.Trigger.Key, out var trigger)
+            && operations.TryGetValue(CodeReaderProfile.Operation.Reset.Key, out var reset)
+            && trigger.Entry is { WriteSequence: [var triggerAddress], WriteValues: [1] }
+            && reset.Entry is { WriteSequence: [var resetAddress], WriteValues: [0] }
+            && triggerAddress == resetAddress;
     }
 
     private async ValueTask<SideEffectDispatchResult> InvokeAsync<TRequest, TResponse>(

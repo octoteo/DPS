@@ -7,6 +7,7 @@ using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Communication.Runtime.Catalog;
+using Domec.DPS.Communication.Runtime.Protocols;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Commands;
@@ -387,19 +388,33 @@ public sealed class Station3011And3012InteractionTests
         Assert.DoesNotContain(io.Writes, write => write.Key == "Station3022.ScanDone");
     }
 
-    [Fact]
-    public async Task Station3022Trigger_CapturesBaselineBeforeCameraUpdatesResult()
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    public async Task Station3022Trigger_CapturesBaselineAndRearmsOnlyMatchingRegister(ushort resetAddress, bool rearm)
     {
         var io = new RecordingDeviceIo { StringReads = { ["Data.LastCode"] = "previous" } };
         io.OnInvoke = () => io.StringReads["Data.LastCode"] = "current";
-        var dispatcher = new DeviceIoSideEffectDispatcher(io);
+        var device = new DeviceId("CAM-02");
+        var operations = new Dictionary<string, CompiledOperationBinding>
+        {
+            ["Operation.Trigger"] = new("Operation.Trigger", CodeReaderProfile.Descriptor.Operations[0],
+                OperationBindingEntry.ModbusWriteSequence([7], [1])),
+            ["Operation.Reset"] = new("Operation.Reset", CodeReaderProfile.Descriptor.Operations[1],
+                OperationBindingEntry.ModbusWriteSequence([resetAddress], [0])),
+        };
+        var bindings = new CompiledDeviceBindings(device, "ModbusTcp", CodeReaderProfile.ProfileId,
+            new Dictionary<string, CompiledPointBinding>(), operations);
+        var catalog = DeviceCatalog.CreateForTesting(new DeviceCatalogEntry(device, "test", bindings, null!, default, 1));
+        var dispatcher = new DeviceIoSideEffectDispatcher(io, activeCatalog: () => catalog);
         var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", "{\"routingReqSeq\":42}") with { DeviceId = "CAM-02" };
 
         var result = await dispatcher.DispatchAsync(dispatch, CancellationToken.None);
 
         Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
         Assert.Equal("previous", JsonSerializer.Deserialize<string>(result.ResponseJson!));
-        Assert.Single(io.Invokes);
+        string[] expected = rearm ? ["Operation.Reset", "Operation.Trigger"] : ["Operation.Trigger"];
+        Assert.Equal(expected, io.Invokes);
         Assert.Equal("current", io.StringReads["Data.LastCode"]);
     }
 

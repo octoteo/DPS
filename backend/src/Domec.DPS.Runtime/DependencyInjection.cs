@@ -96,7 +96,8 @@ public static class DependencyInjection
                     provider.GetService<ICameraDriver>(),
                     provider.GetServices<IStationOperationHandler>(),
                     provider.GetService<IDeviceInteractionLogger>(),
-                    provider.GetService<DeviceCatalog>())
+                    provider.GetService<DeviceCatalog>(),
+                    provider.GetService<Func<DeviceCatalog?>>())
                 : new UnavailableDeviceSideEffectDispatcher());
         services.TryAddSingleton<IDeviceWriteChannel>(provider =>
             new DeviceWriteChannel(provider.GetService<IDeviceIo>(), provider.GetService<Microsoft.Extensions.Logging.ILogger<DeviceWriteChannel>>()));

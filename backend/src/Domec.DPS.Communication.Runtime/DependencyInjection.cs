@@ -84,6 +84,11 @@ public static class DependencyInjection
                 provider.GetRequiredService<BindingCompiler>(),
                 provider.GetRequiredService<ICommunicationProfileSource>()));
         services.AddSingleton<DeviceRuntimeRegistry>();
+        services.AddSingleton<Func<DeviceCatalog?>>(provider =>
+        {
+            var registry = provider.GetRequiredService<DeviceRuntimeRegistry>();
+            return () => registry.CurrentCatalog;
+        });
         services.AddSingleton(PlcErrorMappingCatalog.Unconfigured);
         services.AddSingleton<IDeviceIo, DeviceIoService>();
         services.TryAddSingleton<IDeviceLedgerSource, InMemoryDeviceLedgerSource>();
