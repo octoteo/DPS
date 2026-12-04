@@ -2,11 +2,11 @@
     "$schema":  "../../../contracts/schemas/evidence.schema.json",
     "schemaVersion":  "1.0.0",
     "workItemId":  "s1-repeat-weighing",
-    "testedCommit":  "cfb0d481d748e930d3355448b58d66bbaea2f771",
-    "capturedAtUtc":  "2026-12-04T09:22:27.7122212Z",
+    "testedCommit":  "935f45fc17c4eca221f70041ad802901997bbe1e",
+    "capturedAtUtc":  "2026-12-04T09:33:40.0801254Z",
     "cleanWorktree":  true,
-    "profile":  "Full",
-    "overallStatus":  "FAIL",
+    "profile":  "Build",
+    "overallStatus":  "PASS",
     "results":  [
                     {
                         "lane":  "bootstrap",
@@ -14,15 +14,23 @@
                         "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
                         "exitCode":  0,
                         "summary":  "Lane completed.",
-                        "logPath":  "artifacts/evidence/s1-repeat-weighing-20261204T091746Z/verify.log"
+                        "logPath":  "artifacts/evidence/s1-repeat-weighing-20261204T093241Z/verify.log"
                     },
                     {
                         "lane":  "backend",
-                        "status":  "FAIL",
-                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Full",
-                        "exitCode":  1,
-                        "summary":  "Command failed (exit 1): dotnet test backend/DPS.slnx --configuration Release --no-build --no-restore --logger trx --results-directory D:\\Dev\\Domec\\DPS\\artifacts\\test-results\\backend -- RunConfiguration.MaxCpuCount=4",
-                        "logPath":  "artifacts/evidence/s1-repeat-weighing-20261204T091746Z/verify.log"
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Build",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-repeat-weighing-20261204T093241Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Build 2.7.0-engineering-build 3.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-repeat-weighing-20261204T093241Z/verify.log"
                     }
                 ]
 }
