@@ -1,0 +1,36 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "s1-weight-result",
+    "testedCommit":  "101779956b77deadae61ac833f8bf0324564515f",
+    "capturedAtUtc":  "2026-12-04T08:48:07.6673661Z",
+    "cleanWorktree":  true,
+    "profile":  "Build",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-weight-result-20261204T084641Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Build",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-weight-result-20261204T084641Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Build 2.7.0-engineering-build 3.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s1-weight-result-20261204T084641Z/verify.log"
+                    }
+                ]
+}
