@@ -644,7 +644,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             stable,
             observedAt,
             policy?.PolicyVersion ?? "Unconfigured",
-            UtcNow());
+            UtcNow(),
+            finalizeNgAtS1: IsConveyorHandshake);
         var resultSeq = await inspectionRepository.CommitWeightResultAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (judgment is WeightJudgmentOutcome.Judged judged)
         {

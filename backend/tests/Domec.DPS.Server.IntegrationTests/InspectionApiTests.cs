@@ -137,6 +137,34 @@ public sealed class InspectionApiTests
     }
 
     [Fact]
+    public async Task Conveyor_weight_ng_persists_the_verdict_and_rejected_status_before_plc_writeback()
+    {
+        const string barcode = "BOX-S1-NG";
+        using var factory = CreateFactory(weightPolicyVersion: "WeightPolicy-V1");
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var flow = await CreateIdentifiedFlowAsync(factory, barcode);
+        var identifiedVersion = flow.Version;
+        Assert.True(flow.BeginWeighing(DateTimeOffset.UtcNow));
+        Assert.True(await repository.TryCommitScaleRequestAsync(
+            flow, identifiedVersion, 9, Cursor(factory), CancellationToken.None));
+
+        var command = await SubmitSignalAsync(factory, Signal(
+            InspectionSignalKinds.ScaleResult, 9, barcode: barcode, weightKg: 12m, weightUnit: "kg",
+            quality: "Good", freshness: "Fresh", stable: true), requireTerminal: false);
+
+        Assert.True(command.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted);
+        var rejected = Assert.IsType<BarcodeLabel>(
+            await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None));
+        Assert.Equal(WeightVerdict.Ng, rejected.Verdict);
+        Assert.Equal(LabelStatus.Ng, rejected.Status);
+        Assert.Equal(LinePassStage.RejectedNg, rejected.LineStage);
+        Assert.Equal(12m, rejected.WeightKg);
+        Assert.Equal(2m, rejected.DeviationKg);
+        Assert.Equal(flow.Version + 1, rejected.Version);
+        Assert.NotNull(rejected.EndedAt);
+    }
+
+    [Fact]
     public async Task Scale_identity_mismatch_rejects_without_touching_the_scale()
     {
         using var factory = CreateFactory();
@@ -247,7 +275,7 @@ public sealed class InspectionApiTests
         client.DefaultRequestHeaders.Add(token.HeaderName, token.RequestToken);
     }
 
-    private static DpsWebApplicationFactory CreateFactory() => new(
+    private static DpsWebApplicationFactory CreateFactory(string? weightPolicyVersion = null) => new(
         configureTestServices: services =>
         {
             services.RemoveAll<ICameraDriver>();
@@ -255,7 +283,8 @@ public sealed class InspectionApiTests
         extraConfiguration: new Dictionary<string, string?>
         {
             ["Inspection:OrchestrationEnabled"] = "false",
-            ["Inspection:WeightPolicy:PolicyVersion"] = null,
+            ["Inspection:WeightPolicy:PolicyVersion"] = weightPolicyVersion,
+            ["Inspection:WeightPolicy:TolerancePercent"] = weightPolicyVersion is null ? null : "5",
         });
 
     private static InspectionSignalIntent Signal(

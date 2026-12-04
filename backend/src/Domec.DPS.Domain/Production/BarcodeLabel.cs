@@ -526,7 +526,8 @@ public sealed class BarcodeLabel
         bool stable,
         DateTimeOffset observedAt,
         string policyVersion,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool finalizeNgAtS1 = false)
     {
         if (LineStage != LinePassStage.Weighing)
         {
@@ -551,6 +552,12 @@ public sealed class BarcodeLabel
                 DeviationPercent = judged.DeviationPercent;
                 JudgmentReason = judged.Reason;
                 LineStage = LinePassStage.Judged;
+                if (finalizeNgAtS1 && judged.Verdict == WeightVerdict.Ng)
+                {
+                    LineStage = LinePassStage.RejectedNg;
+                    Status = LabelStatus.Ng;
+                    EndedAt = now;
+                }
                 break;
             case WeightJudgmentOutcome.NotJudgable notJudgable:
                 LineStage = LinePassStage.Blocked;
