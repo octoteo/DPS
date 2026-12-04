@@ -1,0 +1,36 @@
+{
+    "$schema":  "../../../contracts/schemas/evidence.schema.json",
+    "schemaVersion":  "1.0.0",
+    "workItemId":  "s2-camera-trigger",
+    "testedCommit":  "2d4c3e2da42bf1f50a2d3495f6b79f2e0ff42833",
+    "capturedAtUtc":  "2026-12-04T07:34:13.1182093Z",
+    "cleanWorktree":  true,
+    "profile":  "Build",
+    "overallStatus":  "PASS",
+    "results":  [
+                    {
+                        "lane":  "bootstrap",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\bootstrap.ps1",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s2-camera-trigger-20261204T073246Z/verify.log"
+                    },
+                    {
+                        "lane":  "backend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-backend.ps1 Build",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s2-camera-trigger-20261204T073246Z/verify.log"
+                    },
+                    {
+                        "lane":  "frontend",
+                        "status":  "PASS",
+                        "command":  "D:\\Dev\\Domec\\DPS\\eng\\verify-frontend.ps1 Build 2.7.0-engineering-build 3.1.0-candidate",
+                        "exitCode":  0,
+                        "summary":  "Lane completed.",
+                        "logPath":  "artifacts/evidence/s2-camera-trigger-20261204T073246Z/verify.log"
+                    }
+                ]
+}
