@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApplicationError } from '@/api/http-client'
 import { useServices } from '@/app/use-services'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import type { BarcodeLabel, LinePassStage } from '@/contracts/production'
+import WeightResultCell from '@/components/WeightResultCell.vue'
+import type { BarcodeLabel, LabelBlockReason, LinePassStage, PalletRoute } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 
 const services = useServices()
@@ -57,8 +57,8 @@ async function loadFlows(targetPage = page.value): Promise<void> {
     page.value = res.page
     total.value = res.total
     error.value = null
-  } catch (cause) {
-    if (generation === requestGeneration) error.value = message(cause, '条码过站查询失败')
+  } catch {
+    if (generation === requestGeneration) error.value = '条码过站查询失败，请刷新后重试。'
   } finally {
     if (generation === requestGeneration) loading.value = false
   }
@@ -71,21 +71,49 @@ function stageTone(stage: LinePassStage): 'success' | 'warning' | 'info' | 'neut
   return 'neutral'
 }
 
-function deviationText(flow: BarcodeLabel): string {
-  if (flow.deviationPercent === null) return '—'
-  const value = String(flow.deviationPercent)
-  return `${flow.deviationPercent > 0 ? '+' : ''}${value}%`
+const stageLabels: Record<LinePassStage, string> = {
+  Idle: '待过站',
+  Identified: '等待称重',
+  Weighing: '称重中',
+  Judged: '已判定，等待处理确认',
+  Weighed: '称重完成',
+  RejectedNg: '已剔除',
+  Routing: '分流中',
+  RouteCommitted: '已决定分流，等待确认',
+  Routed: '已分流',
+  Picking: '取箱中',
+  HeldByRobot: '机械手持箱',
+  Placing: '放箱中',
+  Placed: '已码放',
+  Blocked: '已阻断',
+}
+
+const routeLabels: Record<PalletRoute, string> = {
+  Upper: '上层自动码垛',
+  Lower: '下层自动码垛',
+  Manual: '人工码垛',
+}
+
+const blockedLabels: Record<LabelBlockReason, string> = {
+  WeightEvidenceInvalid: '称重读数无效',
+  WeightPolicyUnconfigured: '未配置称重规则',
+  WeightBaselineMissing: '缺少称重基准',
+  ScaleResultUnknown: '称重结果未知',
+  CompletionConflict: 'PLC 完成回执与判定不一致',
+  RouteIdentityMismatch: '分流条码不一致',
+  RouteReadFailed: '复扫未读出条码',
+  RoutePolicyUnconfigured: '未配置分流规则',
+  RouteDomainUnavailable: '无可用分流工位',
+  RouteCompletionConflict: '实际分流结果与判定不一致',
+  PickIdentityMismatch: '取箱条码不一致',
+  RobotBusy: '机械手忙',
+  PickFailed: '取箱失败',
+  PlaceTargetUnavailable: '放箱工位不可用',
+  PlaceFailed: '放箱失败',
 }
 
 function weightText(flow: BarcodeLabel): string {
-  if (flow.weightKg === null) return '—'
-  return `${String(flow.weightKg)} ${flow.weightUnit ?? 'kg'}`
-}
-
-function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApplicationError)
-    return `${cause.problem.code}：${cause.problem.detail || cause.problem.title}`
-  return cause instanceof Error ? cause.message : fallback
+  return flow.weightKg === null ? '—' : flow.weightKg + ' kg'
 }
 </script>
 
@@ -94,10 +122,6 @@ function message(cause: unknown, fallback: string): string {
     <header class="page-head">
       <div>
         <h1>S1 检测（读码与称重）</h1>
-        <p>
-          单箱身份 <code>Barcode</code>；称重判定需要 Good/Fresh/Stable 重量证据与版本化策略，不可判定时一律
-          fail-closed。
-        </p>
       </div>
       <div class="page-actions">
         <label class="stage-filter"
@@ -106,11 +130,11 @@ function message(cause: unknown, fallback: string): string {
             <option value="">全部</option>
             <option value="Identified">已识别（等待称重）</option>
             <option value="Weighing">称重中</option>
-            <option value="Judged">已判定（等待完成证据）</option>
+            <option value="Judged">已判定（等待处理确认）</option>
             <option value="Weighed">合格完成</option>
-            <option value="RejectedNg">NG</option>
+            <option value="RejectedNg">已剔除</option>
             <option value="Routing">分流中</option>
-            <option value="RouteCommitted">已定路由（等待证据）</option>
+            <option value="RouteCommitted">已决定分流（等待确认）</option>
             <option value="Routed">已分流</option>
             <option value="Blocked">阻断</option>
           </select></label
@@ -122,19 +146,16 @@ function message(cause: unknown, fallback: string): string {
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
 
     <section class="card table-card">
-      <div class="card__head">产线过站条码投影</div>
+      <div class="card__head">纸箱过站记录</div>
       <div class="table-container">
         <table class="flow-table" :aria-busy="loading">
           <thead>
             <tr>
-              <th>Barcode</th>
+              <th>条码号</th>
               <th>阶段</th>
-              <th>重量</th>
-              <th>基准 (kg)</th>
-              <th>偏差</th>
-              <th>判定</th>
-              <th>路由</th>
-              <th>策略版本</th>
+              <th>实测重量</th>
+              <th>称重结果</th>
+              <th>分流方向</th>
               <th>阻断原因</th>
               <th>更新时间</th>
             </tr>
@@ -142,25 +163,20 @@ function message(cause: unknown, fallback: string): string {
           <tbody>
             <tr v-for="flow in flows" :key="flow.barcode">
               <td class="mono">{{ flow.barcode }}</td>
-              <td><StatusTag :tone="stageTone(flow.lineStage)" :label="flow.lineStage" /></td>
-              <td class="mono">{{ weightText(flow) }}</td>
-              <td class="mono">{{ flow.nominalPackedUnitWeightKg ?? '—' }}</td>
-              <td class="mono">{{ deviationText(flow) }}</td>
               <td>
-                <span
-                  v-if="flow.verdict"
-                  :class="flow.verdict === 'Continue' ? 'verdict-ok' : 'verdict-ng'"
-                  >{{ flow.verdict }}</span
-                >
-                <span v-else>—</span>
+                <StatusTag
+                  :tone="stageTone(flow.lineStage)"
+                  :label="flow.status === 'Voided' ? '已作废' : stageLabels[flow.lineStage]"
+                />
               </td>
-              <td class="mono">{{ flow.route ?? '—' }}</td>
-              <td class="mono">{{ flow.policyVersion ?? 'Unconfigured' }}</td>
-              <td :title="flow.blockDetail ?? undefined">{{ flow.blockedReason ?? '—' }}</td>
+              <td class="mono">{{ weightText(flow) }}</td>
+              <td><WeightResultCell :label="flow" /></td>
+              <td>{{ flow.route ? routeLabels[flow.route] : '—' }}</td>
+              <td>{{ flow.blockedReason ? blockedLabels[flow.blockedReason] : '—' }}</td>
               <td class="mono">{{ flow.updatedAt }}</td>
             </tr>
             <tr v-if="!loading && flows.length === 0">
-              <td colspan="10" class="empty-state">尚无单箱流程</td>
+              <td colspan="7" class="empty-state">尚无单箱流程</td>
             </tr>
           </tbody>
         </table>
@@ -243,16 +259,6 @@ function message(cause: unknown, fallback: string): string {
   padding: 0.4rem 0.6rem;
   text-align: left;
   border-bottom: 1px solid color-mix(in srgb, currentcolor 12%, transparent);
-}
-
-.verdict-ok {
-  color: var(--dps-status-success, #1c7d43);
-  font-weight: 600;
-}
-
-.verdict-ng {
-  color: var(--dps-status-warning, #b45309);
-  font-weight: 600;
 }
 
 .empty-state {

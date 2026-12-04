@@ -43,11 +43,20 @@ describe('S1 inspection BarcodeLabel projection', () => {
     })
   })
 
-  it('renders weight, deviation, policy version and judgment basis per box (INS-011)', async () => {
+  it('shows Chinese verdicts and the original judgment basis in read-only details', async () => {
     const flows = [
       boxFlowWeighted({ lineStage: 'Weighed', verdict: 'Continue' }),
-      boxFlowWeighted({ lineStage: 'RejectedNg', verdict: 'Ng' }),
-      boxFlow({ lineStage: 'Blocked', blockedReason: 'WeightPolicyUnconfigured' }),
+      boxFlowWeighted({
+        barcode: 'BOX-0002',
+        lineStage: 'Judged',
+        verdict: 'Ng',
+        weightKg: 12,
+        deviationKg: 2,
+        deviationPercent: 20,
+        judgmentReason: 'Weight 12 kg deviates 20% from nominal 10 kg and exceeds ±5% per policy test.',
+      }),
+      boxFlow({ barcode: 'BOX-0003', lineStage: 'Blocked', blockedReason: 'WeightPolicyUnconfigured' }),
+      boxFlow({ barcode: 'BOX-0004', lineStage: 'RejectedNg', status: 'Voided', verdict: 'Ng' }),
     ]
     const services = servicesWith({
       labels: vi.fn().mockResolvedValue({ items: flows, page: 1, pageSize: 200, total: 3 }),
@@ -59,12 +68,23 @@ describe('S1 inspection BarcodeLabel projection', () => {
 
     expect(wrapper.text()).toContain('BOX-0001')
     expect(wrapper.text()).toContain('1.05 kg')
-    expect(wrapper.text()).toContain('+2.4%')
-    expect(wrapper.text()).toContain('WeightPolicy-V1')
-    expect(wrapper.text()).toContain('Weighed')
-    expect(wrapper.text()).toContain('RejectedNg')
-    expect(wrapper.text()).toContain('WeightPolicyUnconfigured')
-    expect(wrapper.text()).toContain('S1 检测')
+    expect(wrapper.text()).toContain('称重合格')
+    expect(wrapper.text()).toContain('称重不合格')
+    expect(wrapper.text()).toContain('称重无法判定')
+    expect(wrapper.text()).toContain('未配置称重规则')
+    expect(wrapper.text()).toContain('已作废')
+    expect(wrapper.text()).not.toContain('WeightPolicy-V1')
+    expect(wrapper.text()).not.toContain('RejectedNg')
+
+    const details = wrapper.get('button[aria-label="称重不合格，查看称重详情"]')
+    await details.trigger('click')
+    await flushPromises()
+    const dialog = document.querySelector<HTMLDialogElement>('dialog')
+    expect(dialog?.textContent).toContain('实测重量12 kg')
+    expect(dialog?.textContent).toContain('判定基准10 kg')
+    expect(dialog?.textContent).toContain('+2 kg（+20%）')
+    expect(dialog?.textContent).toContain('超出允许偏差 ±5%')
+    wrapper.unmount()
   })
 
   it('keeps the view read-only: no command buttons are offered on the S1 page', async () => {
@@ -81,7 +101,7 @@ describe('S1 inspection BarcodeLabel projection', () => {
     const buttons = wrapper.findAll('button').filter((button) => button.attributes('disabled') === undefined)
     expect(wrapper.findComponent({ name: 'IndustrialPagination' }).exists()).toBe(true)
     expect(buttons).toHaveLength(0)
-    expect(wrapper.text()).toContain('fail-closed')
+    expect(wrapper.text()).toContain('纸箱过站记录')
   })
 })
 

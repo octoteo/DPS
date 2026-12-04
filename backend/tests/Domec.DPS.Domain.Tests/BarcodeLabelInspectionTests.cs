@@ -110,6 +110,28 @@ public sealed class BoxFlowInspectionTests
     }
 
     [Fact]
+    public void Weight_ng_updates_label_status_only_after_matching_plc_rejection()
+    {
+        var label = BarcodeLabel.CreateFromScan("BOX-NG-CONFIRM", null, Snapshot, Now);
+        label.BeginWeighing(Now.AddMinutes(1));
+        label.ApplyWeightResult(
+            WeightJudgment.Evaluate(10m, Policy(5), Evidence(12m)),
+            12m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now.AddMinutes(2),
+            "WeightPolicy-V1", Now.AddMinutes(2));
+
+        Assert.Equal(WeightVerdict.Ng, label.Verdict);
+        Assert.Equal(LabelStatus.InProgress, label.Status);
+        Assert.Equal(LinePassStage.Judged, label.LineStage);
+        Assert.Null(label.EndedAt);
+
+        Assert.True(label.CompleteFromEvidence(WeightVerdict.Ng, 4, Now.AddMinutes(3)));
+
+        Assert.Equal(LabelStatus.Ng, label.Status);
+        Assert.Equal(LinePassStage.RejectedNg, label.LineStage);
+        Assert.Equal(Now.AddMinutes(3), label.EndedAt);
+    }
+
+    [Fact]
     public void Duplicate_barcode_identity_is_rejected_by_the_aggregate_factory()
     {
         // 身份唯一性由 barcode_labels 主键 + TryCommit 保证；聚合工厂只承担格式约束与重复窗检查入口。

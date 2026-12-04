@@ -109,6 +109,45 @@ describe('LabelsView - 条码标签管理重构组件测试', () => {
     expect(text).not.toContain('box_flow')
   })
 
+  it('判定更新后显示称重不合格，实际剔除后才更新标签状态', async () => {
+    const pending = makeBarcodeLabel({ barcode: 'BOX-NG-001', status: 'InProgress', lineStage: 'Weighing' })
+    const judged: BarcodeLabel = {
+      ...pending,
+      lineStage: 'Judged',
+      verdict: 'Ng',
+      weightKg: 12,
+      deviationKg: 2,
+    }
+    const rejected: BarcodeLabel = { ...judged, lineStage: 'RejectedNg', status: 'Ng' }
+    const labels = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [pending], page: 1, pageSize: 20, total: 1 })
+      .mockResolvedValueOnce({ items: [judged], page: 1, pageSize: 20, total: 1 })
+      .mockResolvedValue({ items: [rejected], page: 1, pageSize: 20, total: 1 })
+    const wrapper = mountLabelsView({
+      labels,
+      materials: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 200, total: 0 }),
+    })
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).not.toContain('称重不合格')
+
+    const runtime = useRuntimeStore()
+    runtime.labelProjectionRevision += 1
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('称重不合格')
+    expect(wrapper.get('tbody').text()).toContain('作业中')
+    expect(wrapper.get('tbody').text()).not.toContain('异常剔除')
+
+    runtime.labelProjectionRevision += 1
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('称重不合格')
+    expect(wrapper.get('tbody').text()).toContain('异常剔除')
+  })
+
   it('支持手动新增条码标签并提交 Label.Create 命令', async () => {
     const submitMock = vi.fn().mockResolvedValue({ commandId: 'cmd-1', state: 'Completed' })
     const wrapper = mountLabelsView(

@@ -10,6 +10,7 @@ import ExcelImportModal, { type ImportPreviewItem } from '@/components/ExcelImpo
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import IndustrialPagination from '@/components/IndustrialPagination.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import WeightResultCell from '@/components/WeightResultCell.vue'
 import type { CommandRequest, CommandStatus } from '@/contracts/commands'
 import type { Material } from '@/contracts/domain'
 import type {
@@ -1000,6 +1001,7 @@ async function submitMesSync() {
               <th>来源</th>
               <th>关联状态</th>
               <th>标签状态</th>
+              <th>称重结果</th>
               <th>标称毛重</th>
               <th>标称净重</th>
               <th>实际重量</th>
@@ -1049,6 +1051,7 @@ async function submitMesSync() {
               <td>
                 <StatusTag :tone="statusTone(item.status)" :label="statusText(item.status)" />
               </td>
+              <td><WeightResultCell :label="item" /></td>
               <td class="font-mono">{{ weightDisplay(item.grossWeightKg) }}</td>
               <td class="font-mono">{{ weightDisplay(item.netWeightKg) }}</td>
               <td class="font-mono">{{ weightDisplay(item.weightKg) }}</td>
@@ -1085,7 +1088,7 @@ async function submitMesSync() {
               </td>
             </tr>
             <tr v-if="!loading && pageData.items.length === 0">
-              <td colspan="13" class="empty-state">暂无匹配的条码标签记录</td>
+              <td colspan="14" class="empty-state">暂无匹配的条码标签记录</td>
             </tr>
           </tbody>
         </table>
