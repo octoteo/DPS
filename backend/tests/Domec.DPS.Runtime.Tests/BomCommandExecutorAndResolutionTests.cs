@@ -111,7 +111,7 @@ public sealed class BomCommandExecutorAndResolutionTests
     }
 
     [Fact]
-    public async Task LabelAndS1Scale_ResolvePackagingRecipeAndFallbackBomGrossWeight()
+    public async Task LabelS1AndS2_ResolveBomWeightAndCurrentPackagingDimensions()
     {
         var matRepo = new MemoryMaterialRepo();
         var bomRepo = new MemoryBomRepo(matRepo);
@@ -173,6 +173,24 @@ public sealed class BomCommandExecutorAndResolutionTests
         Assert.NotNull(afterScale);
         Assert.Equal(WeightVerdict.Continue, afterScale.Verdict);
         Assert.Equal(0.1m, afterScale.DeviationKg);
+
+        // 包装物料箱规已更新，标签仍保存旧配方尺寸。S2 回写当前 BOM 箱规并走人工。
+        Assert.Equal(540m, afterScale.Recipe!.PackagingMaterialLengthMm);
+        pkg.Update(pkg.Code, pkg.Name, pkg.Kind, pkg.Status, 550m, 370m, 470m,
+            pkg.UnitOfMeasure, pkg.Barcode, pkg.Gtin, pkg.TareWeightKg,
+            pkg.EnabledForPalletizing, pkg.Notes, Now.AddSeconds(1), capabilityValidated: true);
+
+        var s2 = await inspectionExecutor.ExecuteAsync(Cmd(CommandTypes.InspectionProcessSignal, new InspectionSignalIntent(
+            Kind: InspectionSignalKinds.RoutingResult, Seq: 4, Code: "RF-BOM-001", Quality: "Good", Freshness: "Fresh")), CancellationToken.None);
+
+        Assert.Equal(ProductionCommandStatus.Executing, s2.FinalState);
+        using var payload = JsonDocument.Parse(s2.SideEffectPlan!.SideEffect.PayloadJson);
+        Assert.Equal("RF-BOM-001", payload.RootElement.GetProperty("barcode").GetString());
+        Assert.Equal("Manual", payload.RootElement.GetProperty("route").GetString());
+        Assert.Equal(550m, payload.RootElement.GetProperty("boxLengthMm").GetDecimal());
+        Assert.Equal(370m, payload.RootElement.GetProperty("boxWidthMm").GetDecimal());
+        Assert.Equal(470m, payload.RootElement.GetProperty("boxHeightMm").GetDecimal());
+        Assert.Equal(540m, afterScale.Recipe.PackagingMaterialLengthMm);
 
         // 3. 缺 BOM 的成品允许安全建档（Recipe=null），且不阻断流水
         var noBomRes = await labelCreate.ExecuteAsync(Cmd(CommandTypes.LabelCreate, new

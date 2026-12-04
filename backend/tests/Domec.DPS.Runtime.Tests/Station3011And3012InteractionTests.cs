@@ -446,13 +446,13 @@ public sealed class Station3011And3012InteractionTests
     }
 
     [Fact]
-    public async Task Station3022ScanRequest_RisingEdge_ReadsBarcodeWithoutClearing_AndSubmitsRoutingRequest()
+    public async Task Station3022ScanRequest_RisingEdge_SubmitsRoutingRequestWithoutReadingBarcodeOutput()
     {
-        const string expectedBarcode = "RF2667162762909";
+        const string previousBarcode = "RF2667162762909";
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var io = new RecordingDeviceIo
         {
-            StringReads = { ["Station3022.Barcode"] = expectedBarcode },
+            StringReads = { ["Station3022.Barcode"] = previousBarcode },
         };
         io.QueuedChanges.Add(new DeviceChange(
             new DeviceId("CONVEYOR-01"),
@@ -491,10 +491,13 @@ public sealed class Station3011And3012InteractionTests
 
         Assert.Contains(io.Writes, w => w.Key == "Station3022.ScanDone" && Equals(w.Value, false));
         Assert.DoesNotContain(io.Writes, w => w.Key == "Station3022.Barcode");
-        Assert.Contains("Station3022.Barcode", io.Reads);
+        Assert.DoesNotContain("Station3022.Barcode", io.Reads);
 
         var submitted = Assert.Single(coordinator.Submitted);
-        Assert.Contains($"\"barcode\":\"{expectedBarcode}\"", submitted.PayloadJson);
+        var intent = JsonSerializer.Deserialize<InspectionSignalIntent>(submitted.PayloadJson, JsonOptions);
+        Assert.NotNull(intent);
+        Assert.Equal(InspectionSignalKinds.RoutingRequest, intent.Kind);
+        Assert.Null(intent.Barcode);
     }
 
     [Fact]

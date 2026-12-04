@@ -9,6 +9,7 @@ using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
+using Domec.DPS.Domain.Materials;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Domain.Recipes;
 using Domec.DPS.Runtime.Devices;
@@ -787,7 +788,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         return CommandExecutionResult.Completed();
     }
 
-    // S2 到位请求（RTE-001/002）：Seq 幂等；只接受 Weighed 阶段且 PLC Barcode 命中活动 BarcodeLabel。
+    // 现场 S2 到位后直接复扫；序号协议仍可携带条码。
     private async ValueTask<CommandExecutionResult> HandleRoutingRequestAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
@@ -797,8 +798,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         {
             return CommandExecutionResult.Completed();
         }
-        var barcode = intent.Barcode?.Trim();
-        if (string.IsNullOrEmpty(barcode) && IsConveyorHandshake)
+        if (IsConveyorHandshake)
         {
             return CommandExecutionResult.RequiresDispatch(Plan(
                 command,
@@ -808,6 +808,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 JsonSerializer.Serialize(new { routingReqSeq = intent.Seq }, JsonOptions)));
         }
 
+        var barcode = intent.Barcode?.Trim();
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
             : (await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Judged, cancellationToken).ConfigureAwait(false)
@@ -852,13 +853,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             payload));
     }
 
-    // 二次读码结果（RTE-002/003/004）：CAM-02 Barcode 必须命中且与 PLC Barcode 一致才允许路由。
+    // 现场 S2 用相机实扫条码确认标签并解析箱规；序号协议保留 PLC 条码校验。
     private async ValueTask<CommandExecutionResult> HandleRoutingResultAsync(
         InspectionSignalIntent intent,
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        var barcode = intent.Barcode?.Trim();
+        var barcode = IsConveyorHandshake ? null : intent.Barcode?.Trim();
         var quality = ParseQuality(intent.Quality);
         var freshness = ParseFreshness(intent.Freshness);
         var parsedCam2 = !string.IsNullOrWhiteSpace(intent.Code) ? QrCodePayloadParser.Parse(intent.Code) : null;
@@ -872,7 +873,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 : await inspectionRepository.FindFirstBarcodeLabelInStageAsync(LinePassStage.Routing, cancellationToken).ConfigureAwait(false);
         var usableCode = !string.IsNullOrWhiteSpace(code) && code.Length <= (IsConveyorHandshake ? 40 : 128)
             && quality == DeviceQuality.Good && freshness == DeviceFreshness.Fresh;
-        if (string.IsNullOrEmpty(barcode) && IsConveyorHandshake && usableCode && code is not null)
+        if (IsConveyorHandshake && usableCode && code is not null)
         {
             flow = await inspectionRepository.FindBarcodeLabelAsync(code, cancellationToken).ConfigureAwait(false);
             if (flow?.LineStage is LinePassStage.Judged or LinePassStage.Weighed)
@@ -886,6 +887,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 }
             }
         }
+
+        var bom = IsConveyorHandshake && usableCode && bomRepository is not null
+            && flow?.FinishedMaterialCode is { Length: > 0 } finishedMaterialCode
+                ? await bomRepository.FindActiveByFinishedMaterialCodeAsync(finishedMaterialCode, cancellationToken).ConfigureAwait(false)
+                : null;
 
         if (flow is null || flow.LineStage != LinePassStage.Routing)
         {
@@ -903,7 +909,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var fallbackSeq = intent.Seq > 0 ? intent.Seq : UtcNow().ToUnixTimeMilliseconds();
             return CommandExecutionResult.RequiresDispatch(
                 WriteRoutingResultPlan(command, fallbackSeq, PalletRoute.Manual,
-                    IsConveyorHandshake && string.IsNullOrEmpty(barcode) && usableCode ? code : null, failureCode));
+                    IsConveyorHandshake && usableCode ? code : null, failureCode, bom));
         }
 
         if (!usableCode)
@@ -930,7 +936,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var policy = await routingPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
-        var availability = await ComputeRouteAvailabilityAsync(flow, cancellationToken).ConfigureAwait(false);
+        var availability = await ComputeRouteAvailabilityAsync(flow, bom, cancellationToken).ConfigureAwait(false);
         var decision = Routing.Evaluate(policy, availability);
         if (decision is not RoutingDecisionOutcome.Decided decided)
         {
@@ -943,14 +949,14 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 UtcNow());
             var blockedResultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedBlockedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
             return CommandExecutionResult.RequiresDispatch(
-                WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code, flow.Recipe));
+                WriteRoutingResultPlan(command, blockedResultSeq, PalletRoute.Manual, flow.Id, notRoutable.Code, bom));
         }
 
         var expectedVersion = flow.Version;
         flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow());
         var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
-            WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, flow.Recipe));
+            WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, bom));
     }
 
     // 物理分流完成证据（RTE-005）：证据路由与判定路由一致才提交 Routed 终态。
@@ -1498,6 +1504,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     /// </summary>
     private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(
         BarcodeLabel flow,
+        ResolvedMaterialBom? bom,
         CancellationToken cancellationToken)
     {
         var availability = new Dictionary<PalletRoute, bool>
@@ -1507,10 +1514,19 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             [PalletRoute.Manual] = true,
         };
 
-        // 如果纸箱处于待关联状态 (Pending) 或无配方，无法进行自动化码垛，直接走 Manual 旁路防死锁
-        if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || flow.Recipe is null
-            || (IsConveyorHandshake && flow.Recipe is not
-                { PackagingMaterialLengthMm: > 0, PackagingMaterialWidthMm: > 0, PackagingMaterialHeightMm: > 0 }))
+        var recipe = flow.Recipe;
+        if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || recipe is null)
+        {
+            return availability;
+        }
+
+        // 现场只使用生效 BOM 箱规回写。箱规与机器人使用的固化几何不一致时走人工。
+        if (IsConveyorHandshake &&
+            (bom is not { PackagingLengthMm: > 0, PackagingWidthMm: > 0, PackagingHeightMm: > 0 }
+                || bom.PackagingMaterialId != recipe.PackagingMaterialId
+                || bom.PackagingLengthMm != recipe.PackagingMaterialLengthMm
+                || bom.PackagingWidthMm != recipe.PackagingMaterialWidthMm
+                || bom.PackagingHeightMm != recipe.PackagingMaterialHeightMm))
         {
             return availability;
         }
@@ -1547,8 +1563,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 }
 
                 // 配方匹配：托盘工位配方必须与当前纸箱配方一致
-                if (!string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
-                    cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+                if (!string.Equals(cycle.Recipe.RecipeCode, recipe.RecipeCode, StringComparison.Ordinal) &&
+                    cycle.Recipe.RecipeId != recipe.RecipeId)
                 {
                     continue;
                 }
@@ -1571,8 +1587,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         or LinePassStage.HeldByRobot
                         or LinePassStage.Placing) &&
                 (b.Recipe is null ||
-                 string.Equals(b.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) ||
-                 b.Recipe.RecipeId == flow.Recipe.RecipeId));
+                 string.Equals(b.Recipe.RecipeCode, recipe.RecipeCode, StringComparison.Ordinal) ||
+                 b.Recipe.RecipeId == recipe.RecipeId));
 
             var availableCapacity = totalOpenSlots - inFlightRoutedCount;
             if (availableCapacity > 0)
@@ -1593,7 +1609,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         PalletRoute? route,
         string? barcode,
         string? rejectReason,
-        RecipeProductionSnapshot? recipe = null) => Plan(
+        ResolvedMaterialBom? bom = null) => Plan(
         command,
         "Inspection.RouteWriteback",
         PlcDeviceId,
@@ -1605,9 +1621,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             destinationCode = route == PalletRoute.Upper ? (short)2 : (short)1,
             barcode = barcode ?? string.Empty,
             rejectReason = rejectReason ?? string.Empty,
-            boxLengthMm = recipe?.PackagingMaterialLengthMm,
-            boxWidthMm = recipe?.PackagingMaterialWidthMm,
-            boxHeightMm = recipe?.PackagingMaterialHeightMm,
+            boxLengthMm = bom?.PackagingLengthMm,
+            boxWidthMm = bom?.PackagingWidthMm,
+            boxHeightMm = bom?.PackagingHeightMm,
         }, JsonOptions));
 
     private static bool TryParseRoute(string? decision, out PalletRoute route)

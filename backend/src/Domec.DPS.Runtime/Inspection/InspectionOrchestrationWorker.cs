@@ -1134,7 +1134,7 @@ internal sealed class InspectionOrchestrationWorker(
                                 current3022TraceId = TraceRegistry.CreateTraceId("3022");
                                 InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Success, stationId: "3022", correlationId: current3022TraceId, detail: "3022 分流扫码工位纸箱到位请求上升沿到达");
 
-                                // 上升沿只清完成位，保留 PLC 随请求提供的条码直到结果写回。
+                                // 到位只清完成位，3022 条码由本轮复扫结果写回。
                                 try
                                 {
                                     var preCtx = new DeviceIoContext(Guid.NewGuid(), current3022TraceId, "orchestration:station3022-pre-clear");
@@ -1146,39 +1146,9 @@ internal sealed class InspectionOrchestrationWorker(
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-pre-clear", ex);
                                 }
 
-                                // 读取 PLC 写入的 TO_PLC."3022条码" 并随 RoutingRequest 提交，实现精准按条码匹配
-                                string? routingBarcode = null;
-                                try
-                                {
-                                    var bcRead = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3022.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
-                                    if (bcRead is { Quality: DeviceQuality.Good, Freshness: DeviceFreshness.Fresh, Value: string rawBc }
-                                        && !string.IsNullOrWhiteSpace(rawBc))
-                                    {
-                                        var trimmed = rawBc.Trim();
-                                        if (!string.Equals(trimmed, "NoRead", StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            routingBarcode = trimmed;
-                                            TraceRegistry.BindAlias(current3022TraceId, routingBarcode);
-                                        }
-                                        else
-                                        {
-                                            InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: "3022 到位条码为 NoRead，等待复扫确认箱号");
-                                        }
-                                    }
-                                    else
-                                    {
-                                        InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Warning, stationId: "3022", correlationId: current3022TraceId, detail: $"3022 到位读取条码为空 (Quality={bcRead.Quality})");
-                                    }
-                                }
-                                catch (Exception ex) when (ex is not OperationCanceledException)
-                                {
-                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.ArrivalRequest, InteractionDirection.Inbound, InteractionStatus.Failed, stationId: "3022", correlationId: current3022TraceId, detail: $"3022 到位读取条码异常: {ex.Message}");
-                                    RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-read-barcode", ex);
-                                }
-
                                 var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq, Barcode: routingBarcode),
+                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else if (!isTriggered && last3022ScanRequest)

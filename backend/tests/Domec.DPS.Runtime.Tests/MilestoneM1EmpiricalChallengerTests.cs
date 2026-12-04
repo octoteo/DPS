@@ -755,24 +755,25 @@ public sealed class MilestoneM1EmpiricalChallengerTests
             version: 3);
         inspectionRepo.Flows[barcode] = judgedLabel;
 
-        // PLC 未带有效条码时，现场由 CAM-02 读码确认标签。
+        // 现场请求携带旧条码时仍以 CAM-02 本轮复扫为准。
         var reqOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingRequest,
-            Seq: 7001)), CancellationToken.None);
+            Seq: 7001,
+            Barcode: conveyor ? "STALE-PLC-CODE" : null)), CancellationToken.None);
         Assert.Equal(ProductionCommandStatus.Executing, reqOutcome.FinalState);
         Assert.Equal("CodeReader.V1:Operation.Trigger", reqOutcome.SideEffectPlan!.SideEffect.OperationKey);
 
         if (conveyor)
         {
             Assert.Equal(LinePassStage.Judged, judgedLabel.LineStage);
-            Assert.DoesNotContain(barcode, reqOutcome.SideEffectPlan.SideEffect.PayloadJson);
+            Assert.DoesNotContain("barcode", reqOutcome.SideEffectPlan.SideEffect.PayloadJson);
         }
 
         // 2. CAM-02 返回包含长前缀的原始二维码载荷，由 HandleRoutingResultAsync 解析并下发 WriteRoutingResult
         var resOutcome = await executor.ExecuteAsync(CreateCommand(new InspectionSignalIntent(
             Kind: InspectionSignalKinds.RoutingResult,
             Seq: 7001,
-            Barcode: conveyor ? null : barcode,
+            Barcode: conveyor ? "STALE-PLC-CODE" : barcode,
             Code: $"1100889874;{barcode};条码:{barcode}\r\n毛重:10\r\n净重:9",
             Quality: "Good",
             Freshness: "Fresh")), CancellationToken.None);
