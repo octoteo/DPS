@@ -76,10 +76,64 @@ function Get-DpsCredential([string]$TargetHost = "192.168.105.8", [string]$UserN
     return $cred
 }
 
+function Resolve-DpsInstallDir {
+    [CmdletBinding()]
+    param([string]$InstallDir = "")
+
+    if (-not [string]::IsNullOrWhiteSpace($InstallDir)) {
+        return $InstallDir
+    }
+
+    try {
+        $regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\Domec DPS Server"
+        if (Test-Path $regPath) {
+            $img = (Get-ItemProperty -Path $regPath -Name "ImagePath" -ErrorAction SilentlyContinue).ImagePath
+            if ($img -and $img -match '"?([^"]+?\\server\\Domec\.DPS\.Server\.exe)"?') {
+                $serverDir = Split-Path -Parent $Matches[1]
+                $candidate = Split-Path -Parent $serverDir
+                if (Test-Path $candidate) { return $candidate }
+            }
+        }
+    } catch { }
+
+    return "C:\Program Files\Domec\DPS\current"
+}
+
+function Resolve-DpsDataRoot {
+    [CmdletBinding()]
+    param(
+        [string]$DataRoot = "",
+        [string]$InstallDir = ""
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($DataRoot)) {
+        return $DataRoot
+    }
+
+    $resolvedInstall = Resolve-DpsInstallDir -InstallDir $InstallDir
+    $cfgPath = Join-Path $resolvedInstall "server\appsettings.Production.json"
+    if (Test-Path -LiteralPath $cfgPath) {
+        try {
+            $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($cfg.Paths -and -not [string]::IsNullOrWhiteSpace($cfg.Paths.DataRoot)) {
+                return $cfg.Paths.DataRoot
+            }
+        } catch { }
+    }
+
+    if (Test-Path -LiteralPath "D:\Domec\DPS\production.db") {
+        return "D:\Domec\DPS"
+    }
+
+    return "C:\ProgramData\Domec\DPS"
+}
+
 function Find-DpsSqlite([string]$RepoRoot) {
+    $installedDir = Resolve-DpsInstallDir
     $candidates = @(
         (Join-Path $RepoRoot "deploy\windows\sqlite3.exe"),
         (Join-Path $RepoRoot "tools\sqlite3.exe"),
+        (Join-Path $installedDir "tools\sqlite3.exe"),
         "C:\Program Files\Domec\DPS\current\tools\sqlite3.exe",
         "D:\DPS-Deploy\DPS-2.7.0-offline\tools\sqlite3.exe"
     )
@@ -90,9 +144,11 @@ function Find-DpsSqlite([string]$RepoRoot) {
 }
 
 function Find-DpsUpdater([string]$RepoRoot) {
+    $installedDir = Resolve-DpsInstallDir
     $candidates = @(
         (Join-Path $RepoRoot "backend\src\Domec.DPS.Updater\bin\Release\net10.0\win-x64\publish\Domec.DPS.Updater.exe"),
         (Join-Path $RepoRoot "tools\updater\Domec.DPS.Updater.exe"),
+        (Join-Path $installedDir "tools\updater\Domec.DPS.Updater.exe"),
         "C:\Program Files\Domec\DPS\current\tools\updater\Domec.DPS.Updater.exe",
         "D:\DPS-Deploy\DPS-2.7.0-offline\tools\updater\Domec.DPS.Updater.exe"
     )
@@ -114,4 +170,4 @@ function Out-DpsResult($ResultObject, [switch]$AsJson) {
     }
 }
 
-Export-ModuleMember -Function Write-DpsHostColor, Write-DpsStep, Write-DpsSuccess, Write-DpsFail, Write-DpsWarn, Assert-DpsAdministrator, Get-DpsCredential, Find-DpsSqlite, Find-DpsUpdater, Out-DpsResult
+Export-ModuleMember -Function Write-DpsHostColor, Write-DpsStep, Write-DpsSuccess, Write-DpsFail, Write-DpsWarn, Assert-DpsAdministrator, Get-DpsCredential, Resolve-DpsInstallDir, Resolve-DpsDataRoot, Find-DpsSqlite, Find-DpsUpdater, Out-DpsResult

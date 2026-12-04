@@ -9,14 +9,37 @@
 [CmdletBinding()]
 param(
     [string]$NewPassword = "",
-    [string]$DataRoot = "C:\ProgramData\Domec\DPS",
-    [string]$InstallDir = "C:\Program Files\Domec\DPS\current",
+    [string]$DataRoot = "",
+    [string]$InstallDir = "",
     [switch]$ForceDefaultPassword,
     [switch]$NonInteractive
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+    $InstallDir = "C:\Program Files\Domec\DPS\current"
+    try {
+        $regImg = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Domec DPS Server" -Name "ImagePath" -ErrorAction SilentlyContinue).ImagePath
+        if ($regImg -and $regImg -match '"?([^"]+?\\server\\Domec\.DPS\.Server\.exe)"?') {
+            $cand = Split-Path -Parent (Split-Path -Parent $Matches[1])
+            if (Test-Path -LiteralPath $cand) { $InstallDir = $cand }
+        }
+    } catch { }
+}
+if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+    $cfgPath = Join-Path $InstallDir "server\appsettings.Production.json"
+    if (Test-Path -LiteralPath $cfgPath) {
+        try {
+            $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($cfg.Paths -and -not [string]::IsNullOrWhiteSpace($cfg.Paths.DataRoot)) { $DataRoot = $cfg.Paths.DataRoot }
+        } catch { }
+    }
+    if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+        $DataRoot = if (Test-Path -LiteralPath "D:\Domec\DPS\identity.db") { "D:\Domec\DPS" } else { "C:\ProgramData\Domec\DPS" }
+    }
+}
 
 # 1. Windows 系统管理员自提权门禁
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

@@ -7,17 +7,19 @@
 function Get-DpsDatabaseStatus {
     [CmdletBinding()]
     param(
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+        [string]$DataRoot = "",
         [string]$SqliteExe = ""
     )
 
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot
     $prodDb = Join-Path $DataRoot "production.db"
     $idDb = Join-Path $DataRoot "identity.db"
 
     if ([string]::IsNullOrWhiteSpace($SqliteExe)) {
+        $installDir = Resolve-DpsInstallDir
         $SqliteExe = "tools\sqlite3.exe"
         if (-not (Test-Path $SqliteExe)) {
-            $SqliteExe = "C:\Program Files\Domec\DPS\current\tools\sqlite3.exe"
+            $SqliteExe = Join-Path $installDir "tools\sqlite3.exe"
         }
         if (-not (Test-Path $SqliteExe)) {
             $SqliteExe = "D:\DPS-Deploy\DPS-2.7.0-offline\tools\sqlite3.exe"
@@ -53,10 +55,11 @@ function Get-DpsDatabaseStatus {
 function New-DpsDatabaseSnapshot {
     [CmdletBinding()]
     param(
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+        [string]$DataRoot = "",
         [string]$Tag = "manual"
     )
 
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot
     $prodDb = Join-Path $DataRoot "production.db"
     if (-not (Test-Path $prodDb)) {
         throw "生产数据库未找到: $prodDb"
@@ -79,19 +82,21 @@ function New-DpsDatabaseSnapshot {
 function Invoke-DpsDatabaseMigration {
     [CmdletBinding()]
     param(
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+        [string]$DataRoot = "",
         [string]$SqliteExe = "",
         [string]$PatchSqlPath = "",
         [string]$TargetVersion = "0029"
     )
 
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot
     $prodDb = Join-Path $DataRoot "production.db"
     if (-not (Test-Path $prodDb)) {
         throw "未找到生产数据库: $prodDb"
     }
 
     if ([string]::IsNullOrWhiteSpace($SqliteExe)) {
-        $SqliteExe = "C:\Program Files\Domec\DPS\current\tools\sqlite3.exe"
+        $installDir = Resolve-DpsInstallDir
+        $SqliteExe = Join-Path $installDir "tools\sqlite3.exe"
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "D:\DPS-Deploy\DPS-2.7.0-offline\tools\sqlite3.exe" }
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "deploy\windows\sqlite3.exe" }
     }

@@ -7,17 +7,19 @@
 function Get-DpsAuthStatus {
     [CmdletBinding()]
     param(
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+        [string]$DataRoot = "",
         [string]$SqliteExe = ""
     )
 
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot
     $idDb = Join-Path $DataRoot "identity.db"
     if (-not (Test-Path $idDb)) {
         return [PSCustomObject]@{ IdentityDbExists = $false }
     }
 
     if ([string]::IsNullOrWhiteSpace($SqliteExe)) {
-        $SqliteExe = "C:\Program Files\Domec\DPS\current\tools\sqlite3.exe"
+        $installDir = Resolve-DpsInstallDir
+        $SqliteExe = Join-Path $installDir "tools\sqlite3.exe"
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "D:\DPS-Deploy\DPS-2.7.0-offline\tools\sqlite3.exe" }
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "deploy\windows\sqlite3.exe" }
     }
@@ -55,15 +57,17 @@ function Unlock-DpsUser {
     [CmdletBinding()]
     param(
         [string]$UserName = "admin",
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+        [string]$DataRoot = "",
         [string]$SqliteExe = ""
     )
 
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot
     $idDb = Join-Path $DataRoot "identity.db"
     if (-not (Test-Path $idDb)) { throw "身份库不存在: $idDb" }
 
     if ([string]::IsNullOrWhiteSpace($SqliteExe)) {
-        $SqliteExe = "C:\Program Files\Domec\DPS\current\tools\sqlite3.exe"
+        $installDir = Resolve-DpsInstallDir
+        $SqliteExe = Join-Path $installDir "tools\sqlite3.exe"
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "D:\DPS-Deploy\DPS-2.7.0-offline\tools\sqlite3.exe" }
         if (-not (Test-Path $SqliteExe)) { $SqliteExe = "deploy\windows\sqlite3.exe" }
     }
@@ -79,9 +83,12 @@ function Invoke-DpsPasswordReset {
     [CmdletBinding()]
     param(
         [string]$NewPassword = "Domec@DPS2026!",
-        [string]$DataRoot = "C:\ProgramData\Domec\DPS",
-        [string]$InstallDir = "C:\Program Files\Domec\DPS\current"
+        [string]$DataRoot = "",
+        [string]$InstallDir = ""
     )
+
+    $InstallDir = Resolve-DpsInstallDir -InstallDir $InstallDir
+    $DataRoot = Resolve-DpsDataRoot -DataRoot $DataRoot -InstallDir $InstallDir
 
     $scriptPath = Join-Path $InstallDir "deploy\windows\Reset-DpsAdminPassword.ps1"
     if (-not (Test-Path $scriptPath)) {

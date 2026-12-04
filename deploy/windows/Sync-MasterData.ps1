@@ -13,12 +13,25 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$DataRoot = "C:\ProgramData\Domec\DPS",
+    [string]$DataRoot = "",
     [string]$SourceDataRoot = ""
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+    $cfgPath = "C:\Program Files\Domec\DPS\current\server\appsettings.Production.json"
+    if (Test-Path -LiteralPath $cfgPath) {
+        try {
+            $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($cfg.Paths -and -not [string]::IsNullOrWhiteSpace($cfg.Paths.DataRoot)) { $DataRoot = $cfg.Paths.DataRoot }
+        } catch { }
+    }
+    if ([string]::IsNullOrWhiteSpace($DataRoot)) {
+        $DataRoot = if (Test-Path -LiteralPath "D:\Domec\DPS\production.db") { "D:\Domec\DPS" } else { "C:\ProgramData\Domec\DPS" }
+    }
+}
 
 function Write-HostColor([string]$Text, [ConsoleColor]$Color) {
     Write-Host $Text -ForegroundColor $Color
