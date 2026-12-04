@@ -152,6 +152,13 @@ function Repair-DpsShortcutIcons {
 
     # 2. 检查并确保公共桌面标准快捷方式完好
     $installRoot = "C:\Program Files\Domec\DPS\current"
+    try {
+        $regImg = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Domec DPS Server" -Name "ImagePath" -ErrorAction SilentlyContinue).ImagePath
+        if ($regImg -and $regImg -match '"?([^"]+?\\server\\Domec\.DPS\.Server\.exe)"?') {
+            $cand = Split-Path -Parent (Split-Path -Parent $Matches[1])
+            if (Test-Path -LiteralPath $cand) { $installRoot = $cand }
+        }
+    } catch { }
     $launcherExe = Join-Path $installRoot "launcher\Domec.DPS.KioskLauncher.exe"
     $logoIco = Join-Path $installRoot "server\wwwroot\assets\domec-app.ico"
     $exitScript = "C:\DPS-Deploy\DPS-2.7.0-offline\deploy\windows\退出触控全屏.ps1"
@@ -262,16 +269,17 @@ function Capture-DpsScreen {
     }
 
     # 本地执行模式（通过计划任务保证在 Session 1 桌面渲染上下文中捕获）
-    $tempScript = "C:\ProgramData\Domec\DPS\__capture_screen.ps1"
-    $remoteOut = "C:\ProgramData\Domec\DPS\__kiosk_capture.png"
-    $logPath = "C:\ProgramData\Domec\DPS\__capture.log"
+    $workDir = Join-Path $env:SystemRoot "Temp"
+    $tempScript = Join-Path $workDir "__capture_screen.ps1"
+    $remoteOut = Join-Path $workDir "__kiosk_capture.png"
+    $logPath = Join-Path $workDir "__capture.log"
 
     $scriptContent = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$remoteOut = "C:\ProgramData\Domec\DPS\__kiosk_capture.png"
-$logPath = "C:\ProgramData\Domec\DPS\__capture.log"
+$remoteOut = "__REMOTEOUT__"
+$logPath = "__LOGPATH__"
 
 try {
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -286,7 +294,7 @@ try {
 } catch {
     "ERROR|$($_.Exception.Message)" | Out-File $logPath -Encoding UTF8
 }
-'@
+'@.Replace("__REMOTEOUT__", $remoteOut).Replace("__LOGPATH__", $logPath)
     Set-Content -LiteralPath $tempScript -Value $scriptContent -Encoding UTF8
 
     $taskName = "DPS_CaptureScreen_Task"
@@ -364,9 +372,10 @@ function Invoke-DpsKioskAutoLogin {
         }
     }
 
-    $tempScript = "C:\ProgramData\Domec\DPS\__autologin.ps1"
-    $shotPath = "C:\ProgramData\Domec\DPS\__autologin_screen.png"
-    $logPath = "C:\ProgramData\Domec\DPS\__autologin.log"
+    $workDir = Join-Path $env:SystemRoot "Temp"
+    $tempScript = Join-Path $workDir "__autologin.ps1"
+    $shotPath = Join-Path $workDir "__autologin_screen.png"
+    $logPath = Join-Path $workDir "__autologin.log"
 
     # 密码特殊字符转义 (保留原始值供 STA 剪贴板真实粘贴，杜绝 SendKeys 字符篡改与 CapsLock 冲突)
     $cleanPassword = $Password
@@ -561,6 +570,13 @@ function Start-DpsKiosk {
     }
 
     $installRoot = "C:\Program Files\Domec\DPS\current"
+    try {
+        $regImg = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Domec DPS Server" -Name "ImagePath" -ErrorAction SilentlyContinue).ImagePath
+        if ($regImg -and $regImg -match '"?([^"]+?\\server\\Domec\.DPS\.Server\.exe)"?') {
+            $cand = Split-Path -Parent (Split-Path -Parent $Matches[1])
+            if (Test-Path -LiteralPath $cand) { $installRoot = $cand }
+        }
+    } catch { }
     $launcherExe = Join-Path $installRoot "tools\kiosk-launcher\Domec.DPS.KioskLauncher.exe"
     if (-not (Test-Path -LiteralPath $launcherExe)) {
         throw "未找到 KioskLauncher 程序: $launcherExe"
@@ -579,7 +595,7 @@ function Start-DpsKiosk {
         }
     }
 
-    $cmdFile = "C:\ProgramData\Domec\DPS\__launch_kiosk.cmd"
+    $cmdFile = Join-Path $env:SystemRoot "Temp\__launch_kiosk.cmd"
     $lines = @(
         "@echo off",
         "start `"`" `"$launcherExe`" --url http://127.0.0.1:$Port/"
