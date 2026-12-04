@@ -70,7 +70,6 @@ public static class DependencyInjection
             .BindConfiguration(InspectionHardwareOptions.SectionName);
 
         // 注册受管相机长连接保活会话与专属驱动
-        services.AddSingleton<IHikvisionCameraSession, HikvisionCameraSession>();
         services.AddSingleton<ICameraDriver, HikvisionModbusCameraDriver>();
 
         // 注册工位复合操作策略处理器 (开闭原则 OCP)

@@ -109,47 +109,36 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         DispatchEvidence evidence,
         CancellationToken cancellationToken)
     {
-        string expectedBarcode = string.Empty;
-        using (var document = JsonDocument.Parse(dispatch.PayloadJson))
-        {
-            foreach (var property in document.RootElement.EnumerateObject())
-            {
-                if (property.Name.Equals("barcode", StringComparison.OrdinalIgnoreCase) &&
-                    property.Value.ValueKind == JsonValueKind.String)
-                {
-                    expectedBarcode = property.Value.GetString() ?? string.Empty;
-                    break;
-                }
-            }
-        }
+        using var document = JsonDocument.Parse(dispatch.PayloadJson);
+        var payload = document.RootElement;
+        var expectedBarcode = payload.TryGetProperty("barcode", out var barcodeProperty)
+            && barcodeProperty.ValueKind == JsonValueKind.String
+            ? barcodeProperty.GetString() ?? string.Empty
+            : string.Empty;
+        var isRouting = payload.TryGetProperty("routingReqSeq", out _);
+        var stationId = isRouting ? "3022" : "3011";
+        var catalog = _activeCatalog?.Invoke() ?? _deviceCatalog;
+        var camera = catalog is not null && catalog.Devices.TryGetValue(device, out var entry) ? entry : null;
+        var connection = camera?.ConnectionOptions.ConnectionProfile;
 
-        // 1. 若注入了读码相机驱动（如海康受管长连接驱动），优先使用驱动执行原子拍读与故障分类
-        if (_cameraDriver is not null && string.Equals(device.Value, "CAM-01", StringComparison.OrdinalIgnoreCase))
+        if (_cameraDriver is not null && connection?.Host is { Length: > 0 } host
+            && string.Equals(camera?.Bindings?.ProtocolId ?? connection.Protocol,
+                _cameraDriver.DriverProtocol, StringComparison.OrdinalIgnoreCase)
+            && (isRouting || string.Equals(device.Value, "CAM-01", StringComparison.OrdinalIgnoreCase)))
         {
-            // 从台账目录中动态获取相机连接配置（Host与UnitId），彻底解除写死物理IP隐患
-            string host = "192.168.105.60";
-            int unitId = 1;
-            if (_deviceCatalog is not null && _deviceCatalog.Devices.TryGetValue(device, out var catalogEntry))
+            var unitId = connection.ExtraOptions is not null
+                && connection.ExtraOptions.TryGetValue("unitId", out var configuredUnit)
+                && byte.TryParse(configuredUnit, out var parsedUnit)
+                    ? parsedUnit
+                    : 1;
+            var isLocalSimulation = string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
+            if (!isLocalSimulation)
             {
-                var conn = catalogEntry.ConnectionOptions.ConnectionProfile;
-                if (!string.IsNullOrWhiteSpace(conn.Host))
-                {
-                    host = conn.Host;
-                }
-                if (conn.ExtraOptions is not null &&
-                    conn.ExtraOptions.TryGetValue("unitId", out var unitIdStr) &&
-                    int.TryParse(unitIdStr, out var parsedUnitId))
-                {
-                    unitId = parsedUnitId;
-                }
+                return await TriggerAndReadCameraAsync(device, stationId, dispatch, host, unitId, cancellationToken)
+                    .ConfigureAwait(false);
             }
-
-            // 本地仿真直通判定（Simulated Bypass）：
-            // 若连接主机指向 127.0.0.1 或 localhost，判定为本地仿真环境。
-            // 在仿真环境下无需模拟物理相机曝光，亦无需监听 2001 端口与清零水印，直接生成合规模拟条码返回。
-            bool isLocalSimulation = string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
-                                     string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase);
-            if (isLocalSimulation)
+            if (!isRouting)
             {
                 var simBarcode = !string.IsNullOrWhiteSpace(expectedBarcode)
                     ? expectedBarcode
@@ -168,72 +157,28 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
 
                 return Succeeded(dispatch, "Success", simBarcode);
             }
-
-            var camResult = await _cameraDriver.TriggerAndReadAsync(device, host, unitId, cancellationToken).ConfigureAwait(false);
-            var barcode = camResult.Barcode ?? "NoRead";
-            var transportStatus = camResult.Status switch
-            {
-                CameraExecutionStatus.Success or CameraExecutionStatus.OpticalNoRead => DeviceTransportStatus.ProtocolSucceeded,
-                CameraExecutionStatus.TriggerTimeout => DeviceTransportStatus.TimedOut,
-                CameraExecutionStatus.HardwareDisconnected => DeviceTransportStatus.ConnectionLost,
-                _ => DeviceTransportStatus.ProtocolRejected
-            };
-
-            var interStatus = camResult.Status switch
-            {
-                CameraExecutionStatus.Success => InteractionStatus.Success,
-                CameraExecutionStatus.OpticalNoRead => InteractionStatus.Warning,
-                _ => InteractionStatus.Failed
-            };
-            _interactionLogger?.Log(
-                "CAM-01",
-                DeviceInteractionType.TriggerRead,
-                InteractionDirection.Outbound,
-                interStatus,
-                (int)camResult.LatencyMs,
-                stationId: "3011",
-                correlationId: barcode,
-                payloadSummary: $"{{\"barcode\":\"{barcode}\"}}",
-                detail: camResult.Detail);
-
-            if (transportStatus != DeviceTransportStatus.ProtocolSucceeded)
-            {
-                return FromTransport(
-                    dispatch,
-                    transportStatus,
-                    $"CAM-01 触发响应异常: {camResult.Detail} (耗时={camResult.LatencyMs}ms)",
-                    camResult.Status.ToString(),
-                    camResult.Status == CameraExecutionStatus.HardwareDisconnected ? DeviceIoFaultKind.RemoteFailed : DeviceIoFaultKind.RemoteRejected);
-            }
-
-            return Succeeded(dispatch, camResult.Status.ToString(), barcode);
         }
 
         string? routingBaselineResponse = null;
-        using (var payload = JsonDocument.Parse(dispatch.PayloadJson))
+        if (isRouting)
         {
-            if (payload.RootElement.TryGetProperty("routingReqSeq", out _))
+            var baseline = await _deviceIo.ReadAsync(device, CodeReaderProfile.Data.LastCode,
+                new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
+            if (baseline.Quality != DeviceQuality.Good || baseline.Freshness != DeviceFreshness.Fresh)
             {
-                var baseline = await _deviceIo.ReadAsync(device, CodeReaderProfile.Data.LastCode,
-                    new DeviceIoOptions { ReadMode = ReadMode.RequireFresh }, cancellationToken).ConfigureAwait(false);
-                if (baseline.Quality != DeviceQuality.Good || baseline.Freshness != DeviceFreshness.Fresh)
-                {
-                    return NotDispatched(dispatch, "复扫相机当前读码缓冲区不可读取，请检查相机通信。",
-                        "RoutingCameraBaselineUnavailable");
-                }
+                return NotDispatched(dispatch, "复扫相机当前读码缓冲区不可读取，请检查相机通信。",
+                    "RoutingCameraBaselineUnavailable");
+            }
 
-                routingBaselineResponse = JsonSerializer.Serialize(baseline.Value?.Trim(), JsonOptions);
-                var catalog = _activeCatalog?.Invoke() ?? _deviceCatalog;
-                if (catalog is not null && catalog.Devices.TryGetValue(device, out var camera)
-                    && UsesModbusTriggerEdge(camera))
+            routingBaselineResponse = JsonSerializer.Serialize(baseline.Value?.Trim(), JsonOptions);
+            if (camera is not null && UsesModbusTriggerEdge(camera))
+            {
+                var reset = await InvokeDeviceAsync(device, CodeReaderProfile.Operation.Reset, new Unit(),
+                    context, evidence, cancellationToken).ConfigureAwait(false);
+                if (reset.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
                 {
-                    var reset = await InvokeDeviceAsync(device, CodeReaderProfile.Operation.Reset, new Unit(),
-                        context, evidence, cancellationToken).ConfigureAwait(false);
-                    if (reset.TransportStatus != DeviceTransportStatus.ProtocolSucceeded)
-                    {
-                        return FromTransport(dispatch, reset.TransportStatus, "复扫相机触发复位失败，请检查相机通信。",
-                            reset.ProtocolStatus, reset.FaultKind);
-                    }
+                    return FromTransport(dispatch, reset.TransportStatus, "复扫相机触发复位失败，请检查相机通信。",
+                        reset.ProtocolStatus, reset.FaultKind);
                 }
             }
         }
@@ -244,7 +189,6 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
             device, CodeReaderProfile.Operation.Trigger, expectedBarcode, context, evidence, cancellationToken).ConfigureAwait(false);
         sw.Stop();
 
-        var stationId = string.Equals(device.Value, "CAM-02", StringComparison.OrdinalIgnoreCase) ? "3022" : "3011";
         _interactionLogger?.Log(
             device.Value,
             DeviceInteractionType.TriggerRead,
@@ -262,6 +206,54 @@ internal sealed class DeviceIoSideEffectDispatcher : IDeviceSideEffectDispatcher
         }
 
         return Succeeded(dispatch, result.ProtocolStatus, routingBaselineResponse);
+    }
+
+    private async ValueTask<SideEffectDispatchResult> TriggerAndReadCameraAsync(
+        DeviceId device,
+        string stationId,
+        DeviceSideEffectDispatch dispatch,
+        string host,
+        int unitId,
+        CancellationToken cancellationToken)
+    {
+        var camResult = await _cameraDriver!.TriggerAndReadAsync(device, host, unitId, cancellationToken).ConfigureAwait(false);
+        var barcode = camResult.Barcode ?? "NoRead";
+        var transportStatus = camResult.Status switch
+        {
+            CameraExecutionStatus.Success or CameraExecutionStatus.OpticalNoRead => DeviceTransportStatus.ProtocolSucceeded,
+            CameraExecutionStatus.TriggerTimeout => DeviceTransportStatus.TimedOut,
+            CameraExecutionStatus.HardwareDisconnected => DeviceTransportStatus.ConnectionLost,
+            _ => DeviceTransportStatus.ProtocolRejected
+        };
+
+        var interStatus = camResult.Status switch
+        {
+            CameraExecutionStatus.Success => InteractionStatus.Success,
+            CameraExecutionStatus.OpticalNoRead => InteractionStatus.Warning,
+            _ => InteractionStatus.Failed
+        };
+        _interactionLogger?.Log(
+            device.Value,
+            DeviceInteractionType.TriggerRead,
+            InteractionDirection.Outbound,
+            interStatus,
+            (int)camResult.LatencyMs,
+            stationId: stationId,
+            correlationId: barcode,
+            payloadSummary: JsonSerializer.Serialize(new { barcode }, JsonOptions),
+            detail: camResult.Detail);
+
+        if (transportStatus != DeviceTransportStatus.ProtocolSucceeded)
+        {
+            return FromTransport(
+                dispatch,
+                transportStatus,
+                $"{device.Value} 拍照读码失败，请检查相机连接与触发配置（耗时 {camResult.LatencyMs} ms）。",
+                camResult.Status.ToString(),
+                camResult.Status == CameraExecutionStatus.HardwareDisconnected ? DeviceIoFaultKind.RemoteFailed : DeviceIoFaultKind.RemoteRejected);
+        }
+
+        return Succeeded(dispatch, camResult.Status.ToString(), barcode);
     }
 
     private static bool UsesModbusTriggerEdge(DeviceCatalogEntry camera)

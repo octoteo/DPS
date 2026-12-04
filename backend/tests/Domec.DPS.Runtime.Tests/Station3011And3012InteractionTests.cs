@@ -405,7 +405,10 @@ public sealed class Station3011And3012InteractionTests
         };
         var bindings = new CompiledDeviceBindings(device, "ModbusTcp", CodeReaderProfile.ProfileId,
             new Dictionary<string, CompiledPointBinding>(), operations);
-        var catalog = DeviceCatalog.CreateForTesting(new DeviceCatalogEntry(device, "test", bindings, null!, default, 1));
+        var connection = new ProtocolConnectionOptions(device,
+            new ConnectionProfileDescriptor("ModbusTcp", "127.0.0.1", 502, new Dictionary<string, string?>()),
+            new TimingProfile(null, null, null, 100, 1, 3));
+        var catalog = DeviceCatalog.CreateForTesting(new DeviceCatalogEntry(device, "test", bindings, connection, default, 1));
         var dispatcher = new DeviceIoSideEffectDispatcher(io, activeCatalog: () => catalog);
         var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", "{\"routingReqSeq\":42}") with { DeviceId = "CAM-02" };
 
@@ -416,6 +419,30 @@ public sealed class Station3011And3012InteractionTests
         string[] expected = rearm ? ["Operation.Reset", "Operation.Trigger"] : ["Operation.Trigger"];
         Assert.Equal(expected, io.Invokes);
         Assert.Equal("current", io.StringReads["Data.LastCode"]);
+    }
+
+    [Theory]
+    [InlineData("Success", "RF2667162762909", "Good")]
+    [InlineData("OpticalNoRead", "NoRead", "Bad")]
+    public async Task Station3022_ManagedReadSubmitsRoutingResultWithoutPolling(
+        string protocolCode, string response, string quality)
+    {
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(new RecordingDeviceIo()).BuildServiceProvider();
+        var worker = new InspectionOrchestrationWorker(
+            provider, coordinator, Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+        var dispatch = CreateDispatch("CodeReader.V1:Operation.Trigger", """{ "routingReqSeq": 42 }""")
+            with { DeviceId = "CAM-02" };
+        var result = DeviceIoSideEffectDispatcher.Succeeded(dispatch, protocolCode, response);
+
+        await worker.OnSideEffectCompletedAsync(dispatch, result, CancellationToken.None);
+
+        using var signal = JsonDocument.Parse(Assert.Single(coordinator.Submitted).PayloadJson);
+        Assert.Equal("RoutingResult", signal.RootElement.GetProperty("kind").GetString());
+        Assert.Equal(42, signal.RootElement.GetProperty("seq").GetInt64());
+        Assert.Equal(quality, signal.RootElement.GetProperty("quality").GetString());
+        Assert.Equal(quality == "Good" ? response : null, signal.RootElement.GetProperty("code").GetString());
     }
 
     [Fact]

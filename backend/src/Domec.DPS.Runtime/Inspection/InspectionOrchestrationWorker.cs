@@ -7,6 +7,7 @@ using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Communication.Abstractions.Io;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Runtime.Commands;
+using Domec.DPS.Runtime.Devices.Camera;
 using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -181,8 +182,7 @@ internal sealed class InspectionOrchestrationWorker(
                         if (!string.IsNullOrWhiteSpace(directCode))
                         {
                             var camera = new DeviceId(options.Value.CameraDeviceId);
-                            var isNoRead = string.Equals(directCode, "NOREAD", StringComparison.OrdinalIgnoreCase) ||
-                                           string.Equals(directCode, "ERROR", StringComparison.OrdinalIgnoreCase);
+                            var isNoRead = IsOpticalNoRead(directCode);
 
                             var quality = isNoRead ? DeviceQuality.Bad : DeviceQuality.Good;
                             var freshness = DeviceFreshness.Fresh;
@@ -241,20 +241,40 @@ internal sealed class InspectionOrchestrationWorker(
                     var routingPayload = JsonSerializer.Deserialize<RoutingTriggerPayload>(dispatch.PayloadJson, JsonOptions);
                     if (routingPayload is { RoutingReqSeq: >= 0 })
                     {
-                        if (result.Outcome != SideEffectOutcome.Succeeded)
+                        var isDirectResult = result.ProtocolCode is
+                            nameof(CameraExecutionStatus.Success) or nameof(CameraExecutionStatus.OpticalNoRead);
+                        if (result.Outcome != SideEffectOutcome.Succeeded || isDirectResult)
                         {
+                            var raw = result.ResponseJson?.Trim();
+                            var code = result.Outcome == SideEffectOutcome.Succeeded &&
+                                result.ProtocolCode == nameof(CameraExecutionStatus.Success) &&
+                                !string.IsNullOrWhiteSpace(raw) && !IsOpticalNoRead(raw) ? raw : null;
                             var now = DateTimeOffset.UtcNow;
+                            var quality = code is null ? DeviceQuality.Bad : DeviceQuality.Good;
+                            InteractionLogger?.Log(
+                                dispatch.DeviceId,
+                                DeviceInteractionType.TriggerRead,
+                                InteractionDirection.Inbound,
+                                code is null ? InteractionStatus.Warning : InteractionStatus.Success,
+                                stationId: "3022",
+                                correlationId: routingPayload.Barcode,
+                                detail: code is null ? "3022 本轮复扫未取得有效条码" : "3022 本轮复扫取码成功");
+                            Observability?.RecordObservation(new PeripheralRecord(
+                                routingPayload.RoutingReqSeq, dispatch.DeviceId, now, code, null, null, null,
+                                quality.ToString(), DeviceFreshness.Fresh.ToString(),
+                                code is null ? "S2 复扫未读出" : "S2 复扫读取成功"));
                             await SubmitSignalAsync(new InspectionSignalIntent(
                                 InspectionSignalKinds.RoutingResult,
                                 routingPayload.RoutingReqSeq,
                                 Barcode: routingPayload.Barcode,
-                                Code: null,
-                                Quality: DeviceQuality.Bad.ToString(),
+                                Code: code,
+                                Quality: quality.ToString(),
                                 Freshness: DeviceFreshness.Fresh.ToString(),
                                 SourceTimestamp: now,
                                 ObservedAt: now), cancellationToken).ConfigureAwait(false);
                             return;
                         }
+
                         var baselineCode = result.ResponseJson is { } response
                             ? JsonSerializer.Deserialize<string>(response, JsonOptions)
                             : null;
@@ -598,6 +618,11 @@ internal sealed class InspectionOrchestrationWorker(
         }
     }
 
+    private static bool IsOpticalNoRead(string code) =>
+        string.Equals(code, "NoRead", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(code, "oNeRda", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(code, "ERROR", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>S2 读码结果轮询：与 QR 同型，读到码即提交 RoutingResult（Seq 幂等）。</summary>
     private async Task PollRoutingCameraAsync(IDeviceIo deviceIo, CancellationToken stoppingToken)
     {
@@ -646,10 +671,7 @@ internal sealed class InspectionOrchestrationWorker(
                     && !string.IsNullOrWhiteSpace(rawCode)
                     && !string.Equals(rawCode, pending.BaselineCode, StringComparison.Ordinal))
                 {
-                    var isOpticalNoRead =
-                        string.Equals(rawCode, "NoRead", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(rawCode, "oNeRda", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(rawCode, "ERROR", StringComparison.OrdinalIgnoreCase);
+                    var isOpticalNoRead = IsOpticalNoRead(rawCode);
 
                     var parsed = !isOpticalNoRead ? Domec.DPS.Domain.Production.QrCodePayloadParser.Parse(rawCode) : null;
                     var extractedCode = parsed is not null && !string.IsNullOrWhiteSpace(parsed.Barcode)

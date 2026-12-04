@@ -1,3 +1,4 @@
+using Domec.DPS.Runtime.Devices.InteractionLogs;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Communication.Abstractions.Bindings;
 using Domec.DPS.Communication.Abstractions.Devices;
@@ -145,17 +146,22 @@ public sealed class DeviceIoSideEffectDispatcherTests
         Assert.Null(stubDriver.LastHost); // 验证根本没有调用物理驱动
     }
 
-    [Fact]
-    public async Task Cam01_WhenPhysicalHostConfigured_PassesConfiguredHostAndUnitIdToDriver()
+    [Theory]
+    [InlineData("CAM-01", "{\"qrReqSeq\":1}", "3011", "192.168.105.77", CameraExecutionStatus.Success)]
+    [InlineData("CAM-02", "{\"routingReqSeq\":1}", "3022", "192.168.105.78", CameraExecutionStatus.Success)]
+    [InlineData("CAM-02", "{\"routingReqSeq\":1}", "3022", "192.168.105.78", CameraExecutionStatus.OpticalNoRead)]
+    public async Task PhysicalCamera_UsesSameDriverAndReturnsCurrentResult(
+        string deviceId, string payload, string stationId, string host, CameraExecutionStatus status)
     {
-        var stubDriver = new StubCameraDriver();
+        var stubDriver = new StubCameraDriver { Status = status };
+        var log = new DeviceInteractionLogger();
         var camEntry = new DeviceCatalogEntry(
-            new DeviceId("CAM-01"),
-            "CAM-01-Conn",
+            new DeviceId(deviceId),
+            "camera-connection",
             null!,
             new ProtocolConnectionOptions(
-                new DeviceId("CAM-01"),
-                new ConnectionProfileDescriptor("ModbusTcp", "192.168.105.77", 502, new Dictionary<string, string?> { ["unitId"] = "3" }),
+                new DeviceId(deviceId),
+                new ConnectionProfileDescriptor("ModbusTcp", host, 502, new Dictionary<string, string?> { ["unitId"] = "3" }),
                 new TimingProfile(null, null, null, 100, 1, 3)),
             DeviceCriticality.Normal,
             1);
@@ -164,16 +170,20 @@ public sealed class DeviceIoSideEffectDispatcherTests
         var dispatcher = new DeviceIoSideEffectDispatcher(
             new StubDeviceIo(),
             cameraDriver: stubDriver,
-            deviceCatalog: catalog);
+            interactionLogger: log,
+            activeCatalog: () => catalog);
 
         var result = await dispatcher.DispatchAsync(
-            Dispatch("CodeReader.V1:Operation.Trigger", "{\"qrReqSeq\":1}"),
+            Dispatch("CodeReader.V1:Operation.Trigger", payload) with { DeviceId = deviceId },
             CancellationToken.None);
 
         Assert.Equal(SideEffectOutcome.Succeeded, result.Outcome);
-        Assert.Equal("TEST-PHYSICAL-BARCODE", result.ResponseJson);
-        Assert.Equal("192.168.105.77", stubDriver.LastHost); // 验证动态传了配置的 Host
-        Assert.Equal(3, stubDriver.LastUnitId); // 验证动态传了配置的 UnitId
+        Assert.Equal(status.ToString(), result.ProtocolCode);
+        Assert.Equal(status == CameraExecutionStatus.Success ? "TEST-PHYSICAL-BARCODE" : "NoRead", result.ResponseJson);
+        Assert.Equal(host, stubDriver.LastHost);
+        Assert.Equal(3, stubDriver.LastUnitId);
+        Assert.True(log.Reader.TryRead(out var entry));
+        Assert.Equal(stationId, entry.StationId);
     }
 
     private sealed class StubCameraDriver : ICameraDriver
@@ -181,6 +191,7 @@ public sealed class DeviceIoSideEffectDispatcherTests
         public string DriverProtocol => "ModbusTcp";
         public string? LastHost { get; private set; }
         public int LastUnitId { get; private set; }
+        public CameraExecutionStatus Status { get; init; } = CameraExecutionStatus.Success;
 
         public ValueTask<CameraExecutionResult> TriggerAndReadAsync(
             DeviceId deviceId,
@@ -191,8 +202,8 @@ public sealed class DeviceIoSideEffectDispatcherTests
             LastHost = host;
             LastUnitId = unitId;
             return ValueTask.FromResult(new CameraExecutionResult(
-                CameraExecutionStatus.Success,
-                "TEST-PHYSICAL-BARCODE",
+                Status,
+                Status == CameraExecutionStatus.Success ? "TEST-PHYSICAL-BARCODE" : "NoRead",
                 15,
                 "OK"));
         }
