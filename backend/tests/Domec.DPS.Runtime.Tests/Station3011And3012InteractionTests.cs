@@ -446,6 +446,51 @@ public sealed class Station3011And3012InteractionTests
     }
 
     [Fact]
+    public async Task Station3012ScaleRequest_ResubscribeRequiresFreshResetBeforeAnotherWeighing()
+    {
+        const string barcode = "RF2660544821583";
+        var point = ConveyorProfile.Station3012.ScaleRequest.Key;
+        var conveyor = new DeviceId("CONVEYOR-01");
+        var now = DateTimeOffset.UtcNow;
+        var high = new DeviceChange(conveyor, point, true, DeviceQuality.Good, DeviceFreshness.Fresh, now, now, 1, 1);
+        var low = high with { Value = false };
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var io = new RecordingDeviceIo
+        {
+            StringReads = { [ConveyorProfile.Station3012.Barcode.Key.Key] = barcode },
+            OnConveyorSubscriptionsExhausted = () => processed.TrySetResult(),
+        };
+        io.ConveyorSubscriptions.Enqueue([high]);
+        io.ConveyorSubscriptions.Enqueue([low with { Freshness = DeviceFreshness.Stale }, high, low, high]);
+        var coordinator = new RecordingProductionCoordinator();
+        using var provider = new ServiceCollection().AddSingleton<IDeviceIo>(io).BuildServiceProvider();
+        using var worker = new InspectionOrchestrationWorker(
+            provider, coordinator, Options.Create(new InspectionRuntimeOptions()),
+            Options.Create(new InspectionHardwareOptions()), NullLogger<InspectionOrchestrationWorker>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        var requests = coordinator.Submitted.Select(item =>
+            JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!).ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request =>
+        {
+            Assert.Equal(InspectionSignalKinds.ScaleRequest, request.Kind);
+            Assert.Equal(barcode, request.Barcode);
+        });
+        Assert.True(requests[1].Seq > requests[0].Seq);
+        Assert.Equal(3, io.Writes.Count(write => write.Key == "Station3012.ScaleDone" && Equals(write.Value, false)));
+    }
+
+    [Fact]
     public async Task Station3022ScanRequest_RisingEdge_SubmitsRoutingRequestWithoutReadingBarcodeOutput()
     {
         const string previousBarcode = "RF2667162762909";
@@ -594,6 +639,8 @@ public sealed class Station3011And3012InteractionTests
         public List<string> Invokes { get; } = [];
         public Dictionary<string, string?> StringReads { get; } = new(StringComparer.Ordinal);
         public List<DeviceChange> QueuedChanges { get; } = [];
+        public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
+        public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
         public string? RejectedWrite { get; init; }
         public Action? OnInvoke { get; set; }
@@ -632,11 +679,21 @@ public sealed class Station3011And3012InteractionTests
         public IDisposable Observe(DeviceId device, IReadOnlyCollection<DevicePointKey> points, Action<DeviceChange> callback, DeviceIoOptions? options = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default) =>
-            StreamChanges(QueuedChanges, cancellationToken);
+        public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, CancellationToken cancellationToken = default)
+        {
+            if (points.Contains(ConveyorProfile.Station3012.ScaleRequest.Key))
+            {
+                if (ConveyorSubscriptions.TryDequeue(out var changes))
+                {
+                    return StreamChanges(changes, complete: true, cancellationToken);
+                }
+                OnConveyorSubscriptionsExhausted?.Invoke();
+            }
+            return StreamChanges(QueuedChanges, complete: false, cancellationToken);
+        }
 
         public IAsyncEnumerable<DeviceChange> ObserveAsync(DeviceId device, IReadOnlyCollection<DevicePointKey> points, DeviceIoOptions options, CancellationToken cancellationToken = default) =>
-            StreamChanges(QueuedChanges, cancellationToken);
+            StreamChanges(QueuedChanges, complete: false, cancellationToken);
 
         public DeviceInvokeResult<TResponse> Invoke<TRequest, TResponse>(DeviceId device, DeviceOperation<TRequest, TResponse> operation, TRequest request, DeviceIoContext context, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -654,11 +711,16 @@ public sealed class Station3011And3012InteractionTests
 
         private static async IAsyncEnumerable<DeviceChange> StreamChanges(
             List<DeviceChange> changes,
+            bool complete,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var change in changes)
             {
                 yield return change;
+            }
+            if (complete)
+            {
+                yield break;
             }
             try
             {
