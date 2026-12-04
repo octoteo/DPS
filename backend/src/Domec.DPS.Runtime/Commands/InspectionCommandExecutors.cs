@@ -508,23 +508,20 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         var flow = !string.IsNullOrEmpty(barcode)
             ? await inspectionRepository.FindBarcodeLabelAsync(barcode!, cancellationToken).ConfigureAwait(false)
             : null;
-        if (flow is null || (flow.LineStage != LinePassStage.Identified && !(flow.LineStage == LinePassStage.Weighing && false)))
+        var allowReweigh = IsConveyorHandshake;
+        if (flow is null || !flow.CanBeginWeighing(allowReweigh))
         {
             return await RejectScaleRequestAsync(
                 command,
                 intent.Seq,
                 barcode,
                 flow is null
-                    ? "IdentityMismatch: PLC barcode has no BarcodeLabel in the active production window."
-                    : $"IdentityMismatch: BarcodeLabel '{flow.Id}' is in stage {flow.LineStage} and cannot begin weighing.",
+                    ? "未找到称重工位条码对应的标签。请核对 3012 工位条码和上游扫码记录。"
+                    : $"标签「{flow.Id}」当前无法开始称重。请核对 3012 工位条码和纸箱流转状态。",
                 cancellationToken).ConfigureAwait(false);
         }
-        if (flow.LineStage == LinePassStage.Weighing)
-        {
-            return CommandExecutionResult.Completed();
-        }
         var expectedVersion = flow.Version;
-        if (!flow.BeginWeighing(UtcNow()))
+        if (!flow.BeginWeighing(UtcNow(), allowReweigh))
         {
             return CommandExecutionResult.Completed();
         }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -162,6 +163,77 @@ public sealed class InspectionApiTests
         Assert.Equal(2m, rejected.DeviationKg);
         Assert.Equal(flow.Version + 1, rejected.Version);
         Assert.NotNull(rejected.EndedAt);
+    }
+
+    [Theory]
+    [InlineData(2282, 2235, "Continue")]
+    [InlineData(2282, 2450, "Ng")]
+    [InlineData(2450, 2282, "Continue")]
+    [InlineData(0, 2282, "Continue")]
+    public async Task Conveyor_new_scale_request_reweighs_the_same_barcode(
+        int firstWeightHundredths, int secondWeightHundredths, string secondDecision)
+    {
+        const string barcode = "RF2660544821583";
+        const long firstSeq = 1796371855498;
+        const long secondSeq = 1796371855499;
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
+            extraConfiguration: new Dictionary<string, string?>
+            {
+                ["Inspection:OrchestrationEnabled"] = "false",
+                ["Inspection:WeightPolicy:PolicyVersion"] = "Test",
+                ["Inspection:WeightPolicy:TolerancePercent"] = "10",
+            });
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var label = BarcodeLabel.CreateFromScan(barcode, null, null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
+        await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
+
+        foreach (var (seq, weightHundredths) in new[] { (firstSeq, firstWeightHundredths), (secondSeq, secondWeightHundredths) })
+        {
+            var request = Signal(InspectionSignalKinds.ScaleRequest, seq, barcode);
+            Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
+            Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
+            var result = Signal(InspectionSignalKinds.ScaleResult, seq, barcode, quality: "Good", freshness: "Fresh",
+                stable: true, weightKg: weightHundredths / 100m, weightUnit: "kg");
+            Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, result)).Status);
+            Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
+        }
+
+        var reads = dispatcher.Dispatches.Where(item => item.OperationKey == "Scale.V1:Operation.ReadStable");
+        Assert.Collection(reads,
+            read => Assert.Equal(firstSeq, JsonSerializer.Deserialize<JsonElement>(read.PayloadJson).GetProperty("scaleReqSeq").GetInt64()),
+            read => Assert.Equal(secondSeq, JsonSerializer.Deserialize<JsonElement>(read.PayloadJson).GetProperty("scaleReqSeq").GetInt64()));
+        var writebacks = dispatcher.Dispatches
+            .Where(item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult")
+            .Select(item => JsonSerializer.Deserialize<JsonElement>(item.PayloadJson));
+        Assert.Collection(writebacks,
+            first => Assert.Equal(firstWeightHundredths == 2282 ? "Continue" : "Ng", first.GetProperty("decision").GetString()),
+            second =>
+            {
+                Assert.Equal(barcode, second.GetProperty("barcode").GetString());
+                Assert.Equal(secondDecision, second.GetProperty("decision").GetString());
+                Assert.Equal(secondWeightHundredths / 100m, second.GetProperty("grossWeight").GetDecimal());
+            });
+        var updated = Assert.IsType<BarcodeLabel>(await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None));
+        Assert.Equal(secondWeightHundredths / 100m, updated.WeightKg);
+        Assert.Equal(secondDecision == "Ng" ? LabelStatus.Ng : LabelStatus.InProgress, updated.Status);
+        Assert.Equal(secondDecision == "Ng" ? LinePassStage.RejectedNg : LinePassStage.Judged, updated.LineStage);
+        Assert.Null(updated.BlockedReason);
+    }
+
+    private sealed class RecordingInspectionDispatcher : IDeviceSideEffectDispatcher
+    {
+        public ConcurrentQueue<DeviceSideEffectDispatch> Dispatches { get; } = new();
+
+        public ValueTask<SideEffectDispatchResult> DispatchAsync(
+            DeviceSideEffectDispatch dispatch, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Dispatches.Enqueue(dispatch);
+            return ValueTask.FromResult(new SideEffectDispatchResult(Guid.NewGuid(), dispatch.DispatchId,
+                dispatch.EffectId, dispatch.CommandId, SideEffectOutcome.Succeeded, DateTimeOffset.UtcNow));
+        }
     }
 
     [Fact]

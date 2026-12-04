@@ -499,17 +499,47 @@ public sealed class BarcodeLabel
         Version++;
     }
 
-    public bool BeginWeighing(DateTimeOffset now)
+    public bool CanBeginWeighing(bool allowReweigh = false) =>
+        LineStage == LinePassStage.Identified ||
+        (allowReweigh && (LineStage switch
+        {
+            LinePassStage.Judged or LinePassStage.Weighed => Status == LabelStatus.InProgress,
+            LinePassStage.RejectedNg => Status == LabelStatus.Ng && Verdict == WeightVerdict.Ng && WeightObservedAt.HasValue,
+            LinePassStage.Blocked => Status == LabelStatus.InProgress &&
+                BlockedReason is LabelBlockReason.WeightEvidenceInvalid or LabelBlockReason.WeightPolicyUnconfigured
+                    or LabelBlockReason.WeightBaselineMissing,
+            _ => false,
+        }));
+
+    public bool BeginWeighing(DateTimeOffset now, bool allowReweigh = false)
     {
         if (LineStage == LinePassStage.Weighing)
         {
             return false;
         }
-        if (LineStage != LinePassStage.Identified)
+        if (!CanBeginWeighing(allowReweigh))
         {
             throw new DomainRuleException(
                 "IdentityMismatch",
-                $"Barcode '{Id}' is in stage {LineStage} and cannot begin weighing.");
+                $"标签「{Id}」当前无法开始称重。请核对 3012 工位条码和纸箱流转状态。");
+        }
+        if (LineStage != LinePassStage.Identified)
+        {
+            Status = LabelStatus.InProgress;
+            EndedAt = null;
+            BlockedReason = null;
+            BlockDetail = null;
+            WeightKg = null;
+            WeightUnit = null;
+            WeightQuality = DeviceQuality.Unknown;
+            WeightFreshness = DeviceFreshness.Unknown;
+            WeightStable = false;
+            WeightObservedAt = null;
+            PolicyVersion = null;
+            Verdict = null;
+            DeviationKg = null;
+            DeviationPercent = null;
+            JudgmentReason = null;
         }
         LineStage = LinePassStage.Weighing;
         UpdatedAt = now;

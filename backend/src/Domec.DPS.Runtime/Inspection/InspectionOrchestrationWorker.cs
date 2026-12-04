@@ -996,11 +996,8 @@ internal sealed class InspectionOrchestrationWorker(
         {
             try
             {
-                // 每次建立订阅或断线重连时复位软件边沿缓存；
-                // OPC UA DataChangeNotification 仅在值变化时推送单次通知，PLC DB 握手请求位已由 PLC 锁存，
-                // 因此直接基于边沿变化触发，不使用需要二次同值采样的 SignalDebounceFilter。
+                // 3012 保留上次电平，避免重新订阅收到仍为高电平的请求时重复称重。
                 last3011ScanRequest = false;
-                last3012ScaleRequest = false;
                 last3022ScanRequest = false;
 
                 await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
@@ -1061,6 +1058,11 @@ internal sealed class InspectionOrchestrationWorker(
                             break;
 
                         case "Station3012.ScaleRequest":
+                            if (change.Value is not bool || change.Quality != DeviceQuality.Good ||
+                                change.Freshness != DeviceFreshness.Fresh)
+                            {
+                                break;
+                            }
                             if (isTriggered && !last3012ScaleRequest)
                             {
                                 // 上升沿：触发 3012 称重请求，生成工位周期追踪号 (TraceId)
