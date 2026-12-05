@@ -132,7 +132,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IMaterialRepository? materialRepository = null,
     IMesEnrichmentQueue? mesEnrichmentQueue = null,
     IMaterialBomRepository? bomRepository = null,
-    IDeviceInteractionLogger? interactionLogger = null) : ISingleWriterCommandExecutor
+    IDeviceInteractionLogger? interactionLogger = null,
+    ISystemConfigReader? configReader = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -631,6 +632,8 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 "No positive weight reading accompanied the scale dispatch result.");
         }
 
+        var commissioningPass = judgment is not WeightJudgmentOutcome.Judged { Verdict: WeightVerdict.Continue } &&
+            await IsScaleCommissioningPassEnabledAsync(cancellationToken).ConfigureAwait(false);
         var expectedVersion = flow.Version;
         flow.ApplyWeightResult(
             judgment,
@@ -642,7 +645,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             observedAt,
             policy?.PolicyVersion ?? "Unconfigured",
             UtcNow(),
-            finalizeNgAtS1: IsConveyorHandshake);
+            finalizeNgAtS1: IsConveyorHandshake && !commissioningPass);
         var resultSeq = await inspectionRepository.CommitWeightResultAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         if (judgment is WeightJudgmentOutcome.Judged judged)
         {
@@ -671,9 +674,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             var grossVal = intent.WeightKg.HasValue ? (double)intent.WeightKg.Value : (double?)null;
             var netVal = flow.NetWeightKg.HasValue ? (double)flow.NetWeightKg.Value : grossVal;
             return CommandExecutionResult.RequiresDispatch(
-                WriteWeightResultPlan(command, resultSeq, judged.Verdict, judged.Reason, grossVal, netVal, flow.Id));
+                WriteWeightResultPlan(command, resultSeq, commissioningPass ? WeightVerdict.Continue : judged.Verdict,
+                    commissioningPass ? "调试放行：实测重量超出允许误差。" : judged.Reason, grossVal, netVal, flow.Id));
         }
-        // NotJudgable：业务流转仍标记 Blocked 等待恢复处置，但必须向 PLC 回写 NG (QualityFlag=2) + ScaleDone=True，防止 3012 站位死等超时。
+        // 无法判定时保留标签的阻断原因，调试放行仅改变 3012 的物理回写。
         var notJudgableReason = judgment is WeightJudgmentOutcome.NotJudgable nj
             ? nj.Reason
             : "Weight judgment could not be completed.";
@@ -694,9 +698,10 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 weightKg = intent.WeightKg,
                 nominalKg,
             }, JsonOptions),
-            detail: $"3012 称重不可判定 [{notJudgableCode}] (已按 NG 回写防死锁): {notJudgableReason}");
+            detail: $"3012 称重不可判定 [{notJudgableCode}]：{notJudgableReason}");
         return CommandExecutionResult.RequiresDispatch(
-            WriteWeightResultPlan(command, resultSeq, WeightVerdict.Ng, notJudgableReason, barcode: flow.Id));
+            WriteWeightResultPlan(command, resultSeq, commissioningPass ? WeightVerdict.Continue : WeightVerdict.Ng,
+                commissioningPass ? "调试放行：称重无法判定，请在人工码垛区核对纸箱。" : notJudgableReason, barcode: flow.Id));
     }
 
     // 物理完成证据（INS-007）：只有判定与物理证据一致才提交终态事实。
@@ -1681,6 +1686,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         string detail,
         CancellationToken cancellationToken)
     {
+        var commissioningPass = await IsScaleCommissioningPassEnabledAsync(cancellationToken).ConfigureAwait(false);
         interactionLogger?.Log(
             ScaleDeviceId,
             DeviceInteractionType.ScaleAcquire,
@@ -1699,8 +1705,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
         return CommandExecutionResult.RequiresDispatch(
-            WriteWeightResultPlan(command, rejection.ResultSeq, WeightVerdict.Ng, detail, 0.0, 0.0, barcode));
+            WriteWeightResultPlan(command, rejection.ResultSeq, commissioningPass ? WeightVerdict.Continue : WeightVerdict.Ng,
+                commissioningPass ? $"调试放行：{detail}" : detail, 0.0, 0.0, barcode));
     }
+
+    private async ValueTask<bool> IsScaleCommissioningPassEnabledAsync(CancellationToken cancellationToken) =>
+        IsConveyorHandshake && configReader is not null &&
+        await configReader.GetValueAsync<bool>("process.weight.commissioningPass", cancellationToken).ConfigureAwait(false) == true;
 
     private ProductionSideEffectPlan WriteQrResultPlan(
         ProductionCommand command,

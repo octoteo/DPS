@@ -291,6 +291,10 @@ internal sealed class InspectionOrchestrationWorker(
         }
         if (string.Equals(dispatch.OperationKey, "Scale.V1:Operation.ReadStable", StringComparison.Ordinal))
         {
+            if (!options.Value.OrchestrationEnabled)
+            {
+                return;
+            }
             try
             {
                 if (result.Outcome != SideEffectOutcome.Succeeded)
@@ -307,18 +311,7 @@ internal sealed class InspectionOrchestrationWorker(
                             correlationId: string.IsNullOrWhiteSpace(scalePayload.Barcode) ? null : scalePayload.Barcode,
                             payloadSummary: $"{{\"outcome\":\"{result.Outcome}\"}}",
                             detail: $"3012 称重派发失败 ({result.Outcome}): {result.Detail}");
-                        var now = DateTimeOffset.UtcNow;
-                        await SubmitSignalAsync(new InspectionSignalIntent(
-                            InspectionSignalKinds.ScaleResult,
-                            scalePayload.ScaleReqSeq,
-                            Barcode: scalePayload.Barcode,
-                            WeightKg: null,
-                            WeightUnit: "kg",
-                            Quality: DeviceQuality.Bad.ToString(),
-                            Freshness: DeviceFreshness.Fresh.ToString(),
-                            Stable: false,
-                            SourceTimestamp: now,
-                            ObservedAt: now), cancellationToken).ConfigureAwait(false);
+                        await SubmitUnavailableScaleResultAsync(scalePayload, cancellationToken).ConfigureAwait(false);
                     }
                     return;
                 }
@@ -850,7 +843,17 @@ internal sealed class InspectionOrchestrationWorker(
             return;
         }
         var scale = new DeviceId(options.Value.ScaleDeviceId);
-        var weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        DeviceValue<double> weight;
+        try
+        {
+            weight = await deviceIo.ReadAsync(scale, ScaleProfile.Data.Weight, FreshReadOptions, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DeviceIoException exception)
+        {
+            RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-read-weight", exception);
+            await SubmitUnavailableScaleResultAsync(payload, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var unitValue = "kg";
         try
         {
@@ -921,6 +924,21 @@ internal sealed class InspectionOrchestrationWorker(
             Freshness: weight.Freshness.ToString(),
             Stable: isStable,
             ObservedAt: weight.ReceivedAt), cancellationToken).ConfigureAwait(false);
+    }
+
+    private ValueTask SubmitUnavailableScaleResultAsync(ScaleReadPayload payload, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return SubmitSignalAsync(new InspectionSignalIntent(
+            InspectionSignalKinds.ScaleResult,
+            payload.ScaleReqSeq,
+            Barcode: payload.Barcode,
+            WeightUnit: "kg",
+            Quality: DeviceQuality.Bad.ToString(),
+            Freshness: DeviceFreshness.Unknown.ToString(),
+            Stable: false,
+            SourceTimestamp: now,
+            ObservedAt: now), cancellationToken);
     }
 
     private async ValueTask SubmitSignalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken)

@@ -199,12 +199,15 @@ public sealed class Station3011And3012InteractionTests
         Assert.Null(intent.Code);
     }
 
-    [Fact]
-    public async Task OnSideEffectCompleted_ScaleReadTimeout_SubmitsBadScaleResult()
+    [Theory]
+    [InlineData(SideEffectOutcome.DispatchedButUnknown, false)]
+    [InlineData(SideEffectOutcome.Succeeded, true)]
+    public async Task OnSideEffectCompleted_ScaleReadTimeout_SubmitsBadScaleResult(
+        SideEffectOutcome outcome, bool failWeightRead)
     {
         var coordinator = new RecordingProductionCoordinator();
         var services = new ServiceCollection();
-        services.AddSingleton<IDeviceIo>(new RecordingDeviceIo());
+        services.AddSingleton<IDeviceIo>(new RecordingDeviceIo { FailWeightRead = failWeightRead });
         using var provider = services.BuildServiceProvider();
 
         var worker = new InspectionOrchestrationWorker(
@@ -220,7 +223,7 @@ public sealed class Station3011And3012InteractionTests
             dispatch.DispatchId,
             dispatch.EffectId,
             dispatch.CommandId,
-            SideEffectOutcome.DispatchedButUnknown,
+            outcome,
             DateTimeOffset.UtcNow,
             "ScaleTimeout",
             "Scale read timed out");
@@ -642,12 +645,17 @@ public sealed class Station3011And3012InteractionTests
         public Queue<List<DeviceChange>> ConveyorSubscriptions { get; } = new();
         public Action? OnConveyorSubscriptionsExhausted { get; init; }
         public double NextDoubleRead { get; init; }
+        public bool FailWeightRead { get; init; }
         public string? RejectedWrite { get; init; }
         public Action? OnInvoke { get; set; }
 
         public DeviceValue<T> Read<T>(DeviceId device, DevicePoint<T> point, DeviceIoOptions? options = null, CancellationToken cancellationToken = default)
         {
             Reads.Add(point.Key.Key);
+            if (FailWeightRead && point.Key == ScaleProfile.Data.Weight.Key)
+            {
+                throw new DeviceIoException(DeviceIoFaultKind.Timeout, "Scale read timed out");
+            }
             object? val = typeof(T) == typeof(double)
                 ? NextDoubleRead
                 : typeof(T) == typeof(string) && StringReads.TryGetValue(point.Key.Key, out var strVal)

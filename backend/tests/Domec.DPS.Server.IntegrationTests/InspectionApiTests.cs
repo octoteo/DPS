@@ -6,6 +6,7 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Recipes;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Communication.Runtime.Ledger;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Devices;
@@ -233,6 +234,94 @@ public sealed class InspectionApiTests
             Dispatches.Enqueue(dispatch);
             return ValueTask.FromResult(new SideEffectDispatchResult(Guid.NewGuid(), dispatch.DispatchId,
                 dispatch.EffectId, dispatch.CommandId, SideEffectOutcome.Succeeded, DateTimeOffset.UtcNow));
+        }
+    }
+
+    [Theory]
+    [InlineData("true", "overweight", "Continue")]
+    [InlineData("true", "unreadable", "Continue")]
+    [InlineData("true", "unstable", "Continue")]
+    [InlineData("true", "unknown-barcode", "Continue")]
+    [InlineData("true", "missing-barcode", "Continue")]
+    [InlineData("false", "overweight", "Ng")]
+    [InlineData(null, "unknown-barcode", "Ng")]
+    [InlineData("invalid", "unreadable", "Ng")]
+    public async Task Conveyor_commissioning_pass_controls_plc_result_without_changing_weight_evidence(
+        string? setting, string scenario, string expectedDecision)
+    {
+        const string barcode = "BOX-COMMISSIONING";
+        const long seq = 19;
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services =>
+            {
+                services.RemoveAll<IDeviceLedgerSource>();
+                services.AddSingleton<IDeviceLedgerSource, InMemoryDeviceLedgerSource>();
+                services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher);
+            },
+            extraConfiguration: new Dictionary<string, string?>
+            {
+                ["Inspection:OrchestrationEnabled"] = "false",
+                ["Inspection:WeightPolicy:PolicyVersion"] = "Test",
+                ["Inspection:WeightPolicy:TolerancePercent"] = "10",
+            });
+        if (setting is not null)
+        {
+            var configStore = factory.Services.GetRequiredService<ISystemConfigStore>();
+            await configStore.CreateAsync(new SystemConfigRecord("process.weight.commissioningPass", "3012 称重调试放行",
+                setting, "process", false, 85, null, 1, "test", DateTimeOffset.UtcNow), CancellationToken.None);
+        }
+
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var unknownBarcode = scenario is "unknown-barcode" or "missing-barcode";
+        var scannedBarcode = scenario == "missing-barcode" ? null : barcode;
+        if (!unknownBarcode)
+        {
+            var label = BarcodeLabel.CreateFromScan(barcode, null, null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
+            await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
+        }
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, seq, scannedBarcode));
+        if (!unknownBarcode)
+        {
+            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleResult, seq, barcode,
+                weightKg: scenario == "unreadable" ? null : 24.50m, weightUnit: "kg",
+                quality: "Good", freshness: "Fresh", stable: scenario != "unstable"));
+        }
+
+        var writeback = Assert.Single(dispatcher.Dispatches,
+            item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult");
+        var payload = JsonSerializer.Deserialize<JsonElement>(writeback.PayloadJson);
+        Assert.Equal(expectedDecision, payload.GetProperty("decision").GetString());
+        var updated = await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None);
+        if (unknownBarcode)
+        {
+            Assert.Null(updated);
+            Assert.DoesNotContain(dispatcher.Dispatches, item => item.OperationKey == "Scale.V1:Operation.ReadStable");
+        }
+        else
+        {
+            var weighed = Assert.IsType<BarcodeLabel>(updated);
+            if (scenario == "overweight")
+            {
+                Assert.Equal(WeightVerdict.Ng, weighed.Verdict);
+                Assert.Equal(2.40m, weighed.DeviationKg);
+                Assert.Equal(expectedDecision == "Continue" ? LinePassStage.Judged : LinePassStage.RejectedNg, weighed.LineStage);
+            }
+            else
+            {
+                Assert.Null(weighed.Verdict);
+                Assert.Equal(LabelBlockReason.WeightEvidenceInvalid, weighed.BlockedReason);
+            }
+        }
+
+        if (expectedDecision == "Continue" && scenario != "overweight")
+        {
+            await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.RoutingResult, seq + 1,
+                code: scannedBarcode, quality: "Good", freshness: "Fresh"));
+            var routingWriteback = Assert.Single(dispatcher.Dispatches,
+                item => item.OperationKey == "PlcHandshake.V1:Operation.WriteRoutingResult");
+            Assert.Equal("Manual", JsonSerializer.Deserialize<JsonElement>(routingWriteback.PayloadJson)
+                .GetProperty("route").GetString());
         }
     }
 
