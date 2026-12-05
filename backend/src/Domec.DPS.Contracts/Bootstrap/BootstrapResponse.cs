@@ -16,4 +16,5 @@ public sealed record BootstrapResponse(
     bool OperationalReady,
     IReadOnlyList<string> OperationalDisabledReasons,
     CurrentUserResponse? CurrentUser,
-    DateTimeOffset ServerTime);
+    DateTimeOffset ServerTime,
+    bool ReauthenticationEnabled = true);

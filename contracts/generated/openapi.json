@@ -4210,6 +4210,9 @@
           "serverTime": {
             "type": "string",
             "format": "date-time"
+          },
+          "reauthenticationEnabled": {
+            "type": "boolean"
           }
         }
       },

@@ -23,7 +23,9 @@ internal sealed class CalibrationSaveCommandExecutor(
         try
         {
             var payload = JsonSerializer.Deserialize<CalibrationSaveIntent>(command.PayloadJson, JsonOptions)
-                ?? throw new DomainRuleException("InvalidCalibrationPayload", "Calibration payload is required.");
+                ?? throw new DomainRuleException(
+                    "InvalidCalibrationPayload",
+                    "标定提交数据格式无效或缺失，请检查输入参数后重新提交。");
 
             var now = timeProvider.GetUtcNow();
             var targetId = payload.TargetId.Trim().ToUpperInvariant();
@@ -34,14 +36,16 @@ internal sealed class CalibrationSaveCommandExecutor(
 
             if (current is null)
             {
-                throw new DomainRuleException("CalibrationTargetNotFound", $"Calibration target '{targetId}' not found.");
+                throw new DomainRuleException(
+                    "CalibrationTargetNotFound",
+                    $"未找到标定目标「{targetId}」，请确认系统已完成基础数据初始化或刷新页面后重试。");
             }
 
             if (command.ExpectedVersion != current.Version)
             {
                 throw new DomainRuleException(
                     "CalibrationVersionConflict",
-                    $"Calibration target '{targetId}' version mismatch. Expected {command.ExpectedVersion}, got {current.Version}.");
+                    $"标定目标「{targetId}」的数据已被其他操作员或后台任务更新，请刷新标定台获取最新坐标后重新提交。");
             }
 
             // 更新实体坐标与审计信息（R 轴经运动学就近归一化）

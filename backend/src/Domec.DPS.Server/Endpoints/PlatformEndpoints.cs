@@ -67,7 +67,8 @@ internal static partial class PlatformEndpoints
         IRealtimeDeliveryHealthReader realtimeDeliveryHealth,
         UserManager<DpsUser> userManager,
         ILoggerFactory loggerFactory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [Microsoft.AspNetCore.Mvc.FromServices] ISystemConfigReader? configReader = null)
     {
         var projection = await projectionReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
         var business = await businessMigrator.GetStatusAsync(cancellationToken).ConfigureAwait(false);
@@ -98,6 +99,11 @@ internal static partial class PlatformEndpoints
             identity.Writable,
             identity.DisabledReason);
         var release = releaseOptions.Value;
+        var reauthEnabled = configReader is not null
+            ? (await configReader
+                .GetValueAsync<bool>(RecentReauthenticationHandler.ReauthenticationEnabledConfigCode, cancellationToken)
+                .ConfigureAwait(false)) ?? true
+            : true;
 
         return Results.Ok(new BootstrapResponse(
             release.ApiContractVersion,
@@ -111,7 +117,8 @@ internal static partial class PlatformEndpoints
             serviceReady && projection.OperationalReady,
             reasons,
             currentUser,
-            projection.GeneratedAt));
+            projection.GeneratedAt,
+            reauthEnabled));
     }
 
     private static async Task<IResult> GetSnapshotAsync(

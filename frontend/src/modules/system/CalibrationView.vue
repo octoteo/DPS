@@ -1,77 +1,292 @@
 <script setup lang="ts">
-import { createUuid } from '@/utils/uuid'
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
+import { routerKey } from 'vue-router'
+import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useServices } from '@/app/use-services'
 import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
+import { useSessionStore } from '@/stores/session.store'
 import { formatCommandError, submitAndReconcile } from '@/utils/command-reconcile'
+import { createUuid } from '@/utils/uuid'
 import type {
   CalibrationSavePayload,
   PalletStationCalibrationResponse,
   PickPointCalibrationResponse,
 } from '@/contracts/calibration'
+import type { DeviceTelemetryResponse } from '@/contracts/devices'
+
+const CALIBRATION_BOUNDS = {
+  minXY: -10000,
+  maxXY: 10000,
+  minZ: 0,
+  maxZ: 10000,
+  minR: -360,
+  maxR: 360,
+} as const
+
+interface RobotTelemetryState {
+  connected: boolean
+  X: number
+  Y: number
+  Z: number
+  R: number
+  emergencyStop: boolean
+  servoEnabled: boolean
+  sampledAtUtc: string | null
+}
+
+function createOfflineTelemetry(): RobotTelemetryState {
+  return {
+    connected: false,
+    X: 0,
+    Y: 0,
+    Z: 0,
+    R: 0,
+    emergencyStop: false,
+    servoEnabled: false,
+    sampledAtUtc: null,
+  }
+}
 
 const services = useServices()
 const runtime = useRuntimeStore()
+const session = useSessionStore()
+const toast = useToast()
+const router = inject(routerKey, null)
+
+const isSuperAdmin = computed<boolean>(() => {
+  const user = session.user
+  if (!user) return false
+  const roleMatch = user.roles.some((r) => {
+    const role = r.toLowerCase()
+    return role === 'superadmin' || role === 'superadministrator'
+  })
+  const userMatch =
+    user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
+  return roleMatch || userMatch
+})
 
 const saveGate = useCommandGate('Calibration.Save', {
   targetStateEvidence: true,
 })
 
-// 实时机械手四轴物理遥测坐标（模拟或真实通道读取）
-const currentRobotPositions = ref<{ X: number; Y: number; Z: number; R: number }>({
-  X: 1500.0,
-  Y: 800.0,
-  Z: 0.0,
-  R: 0.0,
-})
+// A/B 双区逻辑机械手真实四轴遥测（ROBOT-01 与 ROBOT-02 严格正交解耦）
+const telemetryA = ref<RobotTelemetryState>(createOfflineTelemetry())
+const telemetryB = ref<RobotTelemetryState>(createOfflineTelemetry())
+let telemetryTimer: ReturnType<typeof setInterval> | null = null
+let isDisposed = false
+
+function mapTelemetryResponse(res: DeviceTelemetryResponse): RobotTelemetryState {
+  return {
+    connected: true,
+    X: res.actualX,
+    Y: res.actualY,
+    Z: res.actualZ,
+    R: res.actualR,
+    emergencyStop: res.emergencyStop,
+    servoEnabled: res.servoEnabled,
+    sampledAtUtc: res.sampledAtUtc,
+  }
+}
+
+async function pollRobotTelemetries(): Promise<void> {
+  if (isDisposed || typeof services.query.deviceTelemetry !== 'function') {
+    return
+  }
+  const [resA, resB] = await Promise.allSettled([
+    services.query.deviceTelemetry('ROBOT-01'),
+    services.query.deviceTelemetry('ROBOT-02'),
+  ])
+
+  if (isDisposed) return
+
+  if (resA.status === 'fulfilled' && resA.value && typeof resA.value.actualX === 'number') {
+    telemetryA.value = mapTelemetryResponse(resA.value)
+  } else {
+    telemetryA.value.connected = false
+  }
+
+  if (resB.status === 'fulfilled' && resB.value && typeof resB.value.actualX === 'number') {
+    telemetryB.value = mapTelemetryResponse(resB.value)
+  } else {
+    telemetryB.value.connected = false
+  }
+}
+
+function getZoneTelemetry(area: 'A' | 'B'): RobotTelemetryState {
+  return area === 'A' ? telemetryA.value : telemetryB.value
+}
 
 // 标定快照数据模型
 const loading = ref(false)
 const saving = ref(false)
-const toast = useToast()
-
 const stations = ref<PalletStationCalibrationResponse[]>([])
 const pickPoints = ref<PickPointCalibrationResponse[]>([])
 
-// 选中正在编辑/示教的工位（抽屉或弹窗模式）
+// 选中正在编辑/示教的工位抽屉（坐标采用字符串草稿以无损支持任意小数输入，如 12.345 或 -0.5）
 const editingStation = ref<PalletStationCalibrationResponse | null>(null)
 const stationDraft = ref<{
-  originX: number
-  originY: number
-  originZ: number
-  originR: number
+  originX: string
+  originY: string
+  originZ: string
+  originR: string
   notes: string
 }>({
-  originX: 0,
-  originY: 0,
-  originZ: 0,
-  originR: 0,
+  originX: '0',
+  originY: '0',
+  originZ: '0',
+  originR: '0',
   notes: '',
 })
 
-// 进料抓取基准编辑草稿（A区与 B区）
-const pickDraftA = ref<{ pickX: number; pickY: number; pickZ: number; pickR: number; notes: string }>({
-  pickX: 500,
-  pickY: 1200,
-  pickZ: 300,
-  pickR: 0,
+// 进料抓取基准编辑草稿（A区与 B区，字符串草稿确保输入小数点及多位小数时不跳变）
+const pickDraftA = ref<{ pickX: string; pickY: string; pickZ: string; pickR: string; notes: string }>({
+  pickX: '0',
+  pickY: '0',
+  pickZ: '0',
+  pickR: '0',
   notes: '',
 })
 
-const pickDraftB = ref<{ pickX: number; pickY: number; pickZ: number; pickR: number; notes: string }>({
-  pickX: 500,
-  pickY: -1200,
-  pickZ: 300,
-  pickR: 0,
+const pickDraftB = ref<{ pickX: string; pickY: string; pickZ: string; pickR: string; notes: string }>({
+  pickX: '0',
+  pickY: '0',
+  pickZ: '0',
+  pickR: '0',
   notes: '',
 })
+
+function parseDecimalCoord(raw: string | number): number {
+  if (typeof raw === 'number') return raw
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+    return Number.NaN
+  }
+  return Number(trimmed)
+}
+
+function formatCoord(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  const rounded = Number(value.toFixed(4))
+  const text = String(rounded)
+  const dotIdx = text.indexOf('.')
+  if (dotIdx === -1) return `${text}.00`
+  const decimals = text.length - dotIdx - 1
+  return decimals < 2 ? rounded.toFixed(2) : text
+}
+
+function formatDiffCoord(draftRaw: string, baseValue: number): string {
+  const parsed = parseDecimalCoord(draftRaw)
+  if (!Number.isFinite(parsed)) return '—'
+  return formatCoord(parsed - baseValue)
+}
+
+// 高风险操作二次重认证与确认对话框状态
+const highRiskDialog = ref<{
+  open: boolean
+  title: string
+  target: string
+  currentState: string
+  impact: string
+  requiresReauth: boolean
+  defaultReason: string
+  error: string | null
+  busy: boolean
+  action: ((reason: string) => Promise<void>) | null
+}>({
+  open: false,
+  title: '',
+  target: '',
+  currentState: '',
+  impact: '',
+  requiresReauth: true,
+  defaultReason: '现场标定校准',
+  error: null,
+  busy: false,
+  action: null,
+})
+
+function openHighRiskDialog(options: {
+  title: string
+  target: string
+  currentState: string
+  impact: string
+  defaultReason: string
+  action: (reason: string) => Promise<void>
+}): void {
+  highRiskDialog.value = {
+    open: true,
+    title: options.title,
+    target: options.target,
+    currentState: options.currentState,
+    impact: options.impact,
+    requiresReauth: !isSuperAdmin.value,
+    defaultReason: options.defaultReason,
+    error: null,
+    busy: false,
+    action: options.action,
+  }
+}
+
+function closeHighRiskDialog(): void {
+  highRiskDialog.value.open = false
+  highRiskDialog.value.error = null
+  highRiskDialog.value.busy = false
+  highRiskDialog.value.action = null
+}
+
+async function onHighRiskConfirm(confirmedReason: string): Promise<void> {
+  if (!highRiskDialog.value.action) {
+    closeHighRiskDialog()
+    return
+  }
+  highRiskDialog.value.busy = true
+  highRiskDialog.value.error = null
+  try {
+    await highRiskDialog.value.action(confirmedReason)
+    closeHighRiskDialog()
+  } catch (err: unknown) {
+    highRiskDialog.value.error = formatCommandError(err, '标定保存执行失败')
+  } finally {
+    highRiskDialog.value.busy = false
+  }
+}
 
 function showFeedback(msg: string, tone: 'success' | 'warning' | 'danger' = 'success'): void {
   toast.show(msg, { tone })
+}
+
+function validateCoordinates(x: number, y: number, z: number, r: number): string | null {
+  if (![x, y, z, r].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    return '标定坐标必须为有效的十进制数值，请检查输入项。'
+  }
+  if (
+    x < CALIBRATION_BOUNDS.minXY ||
+    x > CALIBRATION_BOUNDS.maxXY ||
+    y < CALIBRATION_BOUNDS.minXY ||
+    y > CALIBRATION_BOUNDS.maxXY ||
+    z < CALIBRATION_BOUNDS.minZ ||
+    z > CALIBRATION_BOUNDS.maxZ
+  ) {
+    return `坐标超出物理安全包络范围：X/Y 须在 ${CALIBRATION_BOUNDS.minXY}~${CALIBRATION_BOUNDS.maxXY} mm 之间，Z 须在 ${CALIBRATION_BOUNDS.minZ}~${CALIBRATION_BOUNDS.maxZ} mm 之间。`
+  }
+  if (r < CALIBRATION_BOUNDS.minR || r > CALIBRATION_BOUNDS.maxR) {
+    return `旋转角度 R 超出安全范围（${CALIBRATION_BOUNDS.minR}°~${CALIBRATION_BOUNDS.maxR}°）。`
+  }
+  return null
+}
+
+function isUncalibratedStation(station: PalletStationCalibrationResponse): boolean {
+  return (
+    station.originX === 0 &&
+    station.originY === 0 &&
+    station.originZ === 0 &&
+    station.originR === 0 &&
+    (!station.updatedBy || station.updatedBy === 'system:bootstrap')
+  )
 }
 
 // 加载标定快照
@@ -85,10 +300,10 @@ async function loadCalibrationData(): Promise<void> {
     const pickA = snapshot.pickPoints.find((p: PickPointCalibrationResponse) => p.area === 'A')
     if (pickA) {
       pickDraftA.value = {
-        pickX: pickA.pickX,
-        pickY: pickA.pickY,
-        pickZ: pickA.pickZ,
-        pickR: pickA.pickR,
+        pickX: String(pickA.pickX),
+        pickY: String(pickA.pickY),
+        pickZ: String(pickA.pickZ),
+        pickR: String(pickA.pickR),
         notes: pickA.notes ?? '',
       }
     }
@@ -96,10 +311,10 @@ async function loadCalibrationData(): Promise<void> {
     const pickB = snapshot.pickPoints.find((p: PickPointCalibrationResponse) => p.area === 'B')
     if (pickB) {
       pickDraftB.value = {
-        pickX: pickB.pickX,
-        pickY: pickB.pickY,
-        pickZ: pickB.pickZ,
-        pickR: pickB.pickR,
+        pickX: String(pickB.pickX),
+        pickY: String(pickB.pickY),
+        pickZ: String(pickB.pickZ),
+        pickR: String(pickB.pickR),
         notes: pickB.notes ?? '',
       }
     }
@@ -110,10 +325,16 @@ async function loadCalibrationData(): Promise<void> {
   }
 }
 
-// 工位筛选
-const stationAreaFilter = ref<'ALL' | 'A' | 'B'>('ALL')
+// 工位筛选与统计
+const stationAreaFilter = ref<'ALL' | 'A' | 'B' | 'UNCALIBRATED'>('ALL')
+const uncalibratedCount = computed(() => stations.value.filter(isUncalibratedStation).length)
+const calibratedCount = computed(() => stations.value.length - uncalibratedCount.value)
+
 const filteredStations = computed(() => {
   if (stationAreaFilter.value === 'ALL') return stations.value
+  if (stationAreaFilter.value === 'UNCALIBRATED') {
+    return stations.value.filter(isUncalibratedStation)
+  }
   return stations.value.filter((s) => s.area === stationAreaFilter.value)
 })
 
@@ -121,10 +342,10 @@ const filteredStations = computed(() => {
 function openStationEdit(station: PalletStationCalibrationResponse): void {
   editingStation.value = station
   stationDraft.value = {
-    originX: station.originX,
-    originY: station.originY,
-    originZ: station.originZ,
-    originR: station.originR,
+    originX: String(station.originX),
+    originY: String(station.originY),
+    originZ: String(station.originZ),
+    originR: String(station.originR),
     notes: station.notes ?? '',
   }
 }
@@ -133,115 +354,216 @@ function closeStationEdit(): void {
   editingStation.value = null
 }
 
-// 一键示教当前遥测物理坐标填入工位表单
+// 跳转至手动控制页对应工区进行点动微调
+function navigateToManualTune(station: PalletStationCalibrationResponse): void {
+  if (!router || typeof router.push !== 'function') {
+    showFeedback('当前环境不支持路由跳转，请从左侧导航进入手动控制台。', 'warning')
+    return
+  }
+  void router.push({
+    path: '/manual',
+    query: {
+      zone: station.area,
+      station: station.stationId,
+    },
+  })
+}
+
+// 一键示教当前遥测物理坐标填入工位表单（按工区严格绑定 ROBOT-01 / ROBOT-02）
 function teachInCurrentCoordinatesToStation(): void {
-  stationDraft.value.originX = Number(currentRobotPositions.value.X.toFixed(2))
-  stationDraft.value.originY = Number(currentRobotPositions.value.Y.toFixed(2))
-  stationDraft.value.originZ = Number(currentRobotPositions.value.Z.toFixed(2))
-  stationDraft.value.originR = Number(currentRobotPositions.value.R.toFixed(2))
-  showFeedback('已将机械手当前四轴实时物理坐标填入工位原点表单', 'success')
+  if (!editingStation.value) return
+  const area = editingStation.value.area
+  const robotLabel = area === 'A' ? '1号机械手 (ROBOT-01)' : '2号机械手 (ROBOT-02)'
+  const tel = getZoneTelemetry(area)
+  if (!tel.connected) {
+    showFeedback(`${robotLabel} 实时遥测未在线，禁止读取坐标进行示教。`, 'warning')
+    return
+  }
+  stationDraft.value.originX = String(Number(tel.X.toFixed(4)))
+  stationDraft.value.originY = String(Number(tel.Y.toFixed(4)))
+  stationDraft.value.originZ = String(Number(tel.Z.toFixed(4)))
+  stationDraft.value.originR = String(Number(tel.R.toFixed(4)))
+  showFeedback(`已将 ${robotLabel} 当前四轴实时物理坐标填入 ${editingStation.value.stationId} 表单`, 'success')
 }
 
 // 一键示教填入抓取点基准
 function teachInToPickBaseline(area: 'A' | 'B'): void {
+  const robotLabel = area === 'A' ? '1号机械手 (ROBOT-01)' : '2号机械手 (ROBOT-02)'
+  const tel = getZoneTelemetry(area)
+  if (!tel.connected) {
+    showFeedback(`${robotLabel} 实时遥测未在线，禁止读取坐标进行示教。`, 'warning')
+    return
+  }
   const target = area === 'A' ? pickDraftA.value : pickDraftB.value
-  target.pickX = Number(currentRobotPositions.value.X.toFixed(2))
-  target.pickY = Number(currentRobotPositions.value.Y.toFixed(2))
-  target.pickZ = Number(currentRobotPositions.value.Z.toFixed(2))
-  target.pickR = Number(currentRobotPositions.value.R.toFixed(2))
-  showFeedback(`已将当前四轴坐标填入 ${area} 区来料抓取点基准`, 'success')
+  target.pickX = String(Number(tel.X.toFixed(4)))
+  target.pickY = String(Number(tel.Y.toFixed(4)))
+  target.pickZ = String(Number(tel.Z.toFixed(4)))
+  target.pickR = String(Number(tel.R.toFixed(4)))
+  showFeedback(`已将 ${robotLabel} 当前四轴坐标填入 ${area} 区来料抓取点基准`, 'success')
+}
+
+function checkGateBeforeSubmit(): boolean {
+  if (
+    !isSuperAdmin.value &&
+    !saveGate.value.allowed &&
+    saveGate.value.code !== 'RecentReauthenticationRequired'
+  ) {
+    showFeedback(saveGate.value.disabledReason ?? '当前安全门禁禁止保存标定。', 'danger')
+    return false
+  }
+  return true
+}
+
+async function executeSaveCalibration(
+  payload: CalibrationSavePayload,
+  expectedVersion: number,
+  reason: string,
+  successMessage: string,
+  onSuccess?: () => void,
+): Promise<void> {
+  saving.value = true
+  try {
+    await submitAndReconcile(
+      services,
+      'Calibration.Save',
+      {
+        commandId: createUuid(),
+        clientTimestamp: new Date().toISOString(),
+        expectedVersion,
+        reason,
+        payload,
+      },
+      { prerequisites: { targetStateEvidence: true } },
+    )
+    showFeedback(successMessage, 'success')
+    onSuccess?.()
+    await loadCalibrationData()
+  } catch (err) {
+    const formatted = formatCommandError(err, '服务拒绝或版本冲突')
+    showFeedback(`保存标定失败：${formatted}`, 'danger')
+    throw err
+  } finally {
+    saving.value = false
+  }
 }
 
 // 保存工位原点标定（携带 expectedVersion，UI 绝不展示 Version 文本）
 async function saveStationCalibration(): Promise<void> {
   if (!editingStation.value) return
-  if (!saveGate.value.allowed) {
-    showFeedback(saveGate.value.disabledReason ?? '当前安全门禁禁止保存标定。', 'danger')
+
+  const originX = parseDecimalCoord(stationDraft.value.originX)
+  const originY = parseDecimalCoord(stationDraft.value.originY)
+  const originZ = parseDecimalCoord(stationDraft.value.originZ)
+  const originR = parseDecimalCoord(stationDraft.value.originR)
+
+  const validationError = validateCoordinates(originX, originY, originZ, originR)
+  if (validationError) {
+    showFeedback(validationError, 'warning')
     return
   }
 
-  saving.value = true
+  if (!checkGateBeforeSubmit()) return
+
   const station = editingStation.value
   const payload: CalibrationSavePayload = {
     targetType: 'Station',
     targetId: station.stationId,
-    x: stationDraft.value.originX,
-    y: stationDraft.value.originY,
-    z: stationDraft.value.originZ,
-    r: stationDraft.value.originR,
+    x: originX,
+    y: originY,
+    z: originZ,
+    r: originR,
     notes: stationDraft.value.notes.trim() || null,
+  }
+  const defaultReason = `操作员修改 ${station.stationId} 工位物理原点标定`
+  const successMsg = `工位 ${station.stationId} 物理原点标定已成功保存！`
+
+  if (!isSuperAdmin.value && !session.hasRecentReauthentication()) {
+    openHighRiskDialog({
+      title: '工位原点标定保存确认',
+      target: `托盘工位 ${station.stationId}（${station.area}区）`,
+      currentState: `X=${payload.x.toFixed(2)}, Y=${payload.y.toFixed(2)}, Z=${payload.z.toFixed(2)}, R=${payload.r.toFixed(2)}`,
+      impact: '保存后将立即更新该工位的物理世界坐标原点，影响后续所有自动码垛放料绝对坐标规划。',
+      defaultReason,
+      action: async (confirmedReason: string) => {
+        await executeSaveCalibration(payload, station.version, confirmedReason, successMsg, closeStationEdit)
+      },
+    })
+    return
   }
 
   try {
-    await submitAndReconcile(
-      services,
-      'Calibration.Save',
-      {
-        commandId: createUuid(),
-        clientTimestamp: new Date().toISOString(),
-        expectedVersion: station.version,
-        reason: `操作员修改 ${station.stationId} 工位物理原点标定`,
-        payload,
-      },
-      { prerequisites: { targetStateEvidence: true } },
-    )
-
-    showFeedback(`工位 ${station.stationId} 物理原点标定已成功保存！`, 'success')
-    closeStationEdit()
-    await loadCalibrationData()
-  } catch (err) {
-    showFeedback(`保存工位标定失败：${formatCommandError(err, '服务拒绝或版本冲突')}`, 'danger')
-  } finally {
-    saving.value = false
+    await executeSaveCalibration(payload, station.version, defaultReason, successMsg, closeStationEdit)
+  } catch {
+    // 错误已通过 Toast 反馈
   }
 }
 
 // 保存抓取基准标定
 async function savePickBaseline(area: 'A' | 'B'): Promise<void> {
-  if (!saveGate.value.allowed) {
-    showFeedback(saveGate.value.disabledReason ?? '当前安全门禁禁止保存标定。', 'danger')
-    return
-  }
-
   const existingPick = pickPoints.value.find((p) => p.area === area)
   const draft = area === 'A' ? pickDraftA.value : pickDraftB.value
 
-  saving.value = true
+  const pickX = parseDecimalCoord(draft.pickX)
+  const pickY = parseDecimalCoord(draft.pickY)
+  const pickZ = parseDecimalCoord(draft.pickZ)
+  const pickR = parseDecimalCoord(draft.pickR)
+
+  const validationError = validateCoordinates(pickX, pickY, pickZ, pickR)
+  if (validationError) {
+    showFeedback(validationError, 'warning')
+    return
+  }
+
+  if (!checkGateBeforeSubmit()) return
+
   const payload: CalibrationSavePayload = {
     targetType: 'PickPoint',
     targetId: area,
-    x: draft.pickX,
-    y: draft.pickY,
-    z: draft.pickZ,
-    r: draft.pickR,
+    x: pickX,
+    y: pickY,
+    z: pickZ,
+    r: pickR,
     notes: draft.notes.trim() || null,
+  }
+  const expectedVersion = existingPick?.version ?? 1
+  const defaultReason = `操作员更新 ${area} 区进料抓取点基准绝对坐标`
+  const successMsg = `${area} 区进料输送线抓取点基准标定保存成功！`
+
+  if (!isSuperAdmin.value && !session.hasRecentReauthentication()) {
+    openHighRiskDialog({
+      title: '进料抓取基准保存确认',
+      target: `${area} 区来料输送线抓取基准`,
+      currentState: `X=${payload.x.toFixed(2)}, Y=${payload.y.toFixed(2)}, Z=${payload.z.toFixed(2)}, R=${payload.r.toFixed(2)}`,
+      impact: '保存后将直接改变机械手前往来料输送线的绝对取料坐标，请确保与物理光电对齐。',
+      defaultReason,
+      action: async (confirmedReason: string) => {
+        await executeSaveCalibration(payload, expectedVersion, confirmedReason, successMsg)
+      },
+    })
+    return
   }
 
   try {
-    await submitAndReconcile(
-      services,
-      'Calibration.Save',
-      {
-        commandId: createUuid(),
-        clientTimestamp: new Date().toISOString(),
-        expectedVersion: existingPick?.version ?? 1,
-        reason: `操作员更新 ${area} 区进料抓取点基准绝对坐标`,
-        payload,
-      },
-      { prerequisites: { targetStateEvidence: true } },
-    )
-
-    showFeedback(`${area} 区进料输送线抓取点基准标定保存成功！`, 'success')
-    await loadCalibrationData()
-  } catch (err) {
-    showFeedback(`保存抓取点标定失败：${formatCommandError(err, '服务拒绝或冲突')}`, 'danger')
-  } finally {
-    saving.value = false
+    await executeSaveCalibration(payload, expectedVersion, defaultReason, successMsg)
+  } catch {
+    // 错误已通过 Toast 反馈
   }
 }
 
 onMounted(() => {
   void loadCalibrationData()
+  void pollRobotTelemetries()
+  telemetryTimer = setInterval(() => {
+    void pollRobotTelemetries()
+  }, 500)
+})
+
+onUnmounted(() => {
+  isDisposed = true
+  if (telemetryTimer) {
+    clearInterval(telemetryTimer)
+    telemetryTimer = null
+  }
 })
 </script>
 
@@ -253,6 +575,10 @@ onMounted(() => {
         <div class="title-with-tag">
           <h1>码垛机械手与工位标定管理台</h1>
           <StatusTag tone="warning" label="受控标定管理" />
+          <StatusTag
+            :tone="uncalibratedCount === 0 ? 'success' : 'warning'"
+            :label="`已标定 ${calibratedCount}/${stations.length} 工位`"
+          />
         </div>
         <p class="page-sub">
           管理 20 个托盘工位物理世界原点偏置与 A/B
@@ -277,36 +603,104 @@ onMounted(() => {
       </div>
     </header>
 
-    <!-- 实时机械手四轴遥测监视条 (JetBrains Mono 等宽字体，供示教参考) -->
-    <section class="card telemetry-monitor-strip">
-      <div class="monitor-left">
-        <span class="monitor-badge">实时机械手遥测</span>
-        <span class="monitor-title">当前停靠物理坐标（示教基准点）：</span>
+    <!-- 双机械手实时四轴物理遥测监视条 -->
+    <section class="telemetry-dual-grid" aria-label="双机械手实时物理坐标遥测">
+      <div class="card telemetry-robot-card">
+        <div class="telemetry-robot-head">
+          <div class="monitor-left">
+            <span class="monitor-badge monitor-badge--a">1号机械手 · A区</span>
+            <span class="monitor-title">ROBOT-01 实时停靠坐标</span>
+          </div>
+          <StatusTag
+            :tone="telemetryA.connected ? (telemetryA.emergencyStop ? 'danger' : 'success') : 'neutral'"
+            :label="
+              telemetryA.connected
+                ? telemetryA.emergencyStop
+                  ? '急停触发'
+                  : '遥测在线'
+                : '遥测离线'
+            "
+          />
+        </div>
+
+        <div class="monitor-coords-row">
+          <div class="coord-pill">
+            <span class="coord-axis">X:</span>
+            <span class="coord-val mono">
+              {{ telemetryA.connected ? `${telemetryA.X.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">Y:</span>
+            <span class="coord-val mono">
+              {{ telemetryA.connected ? `${telemetryA.Y.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">Z:</span>
+            <span class="coord-val mono">
+              {{ telemetryA.connected ? `${telemetryA.Z.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">R:</span>
+            <span class="coord-val mono">
+              {{ telemetryA.connected ? `${telemetryA.R.toFixed(2)} °` : '—' }}
+            </span>
+          </div>
+        </div>
       </div>
 
-      <div class="monitor-coords-row">
-        <div class="coord-pill">
-          <span class="coord-axis">X:</span>
-          <span class="coord-val mono">{{ currentRobotPositions.X.toFixed(2) }} mm</span>
+      <div class="card telemetry-robot-card">
+        <div class="telemetry-robot-head">
+          <div class="monitor-left">
+            <span class="monitor-badge monitor-badge--b">2号机械手 · B区</span>
+            <span class="monitor-title">ROBOT-02 实时停靠坐标</span>
+          </div>
+          <StatusTag
+            :tone="telemetryB.connected ? (telemetryB.emergencyStop ? 'danger' : 'success') : 'neutral'"
+            :label="
+              telemetryB.connected
+                ? telemetryB.emergencyStop
+                  ? '急停触发'
+                  : '遥测在线'
+                : '遥测离线'
+            "
+          />
         </div>
-        <div class="coord-pill">
-          <span class="coord-axis">Y:</span>
-          <span class="coord-val mono">{{ currentRobotPositions.Y.toFixed(2) }} mm</span>
-        </div>
-        <div class="coord-pill">
-          <span class="coord-axis">Z:</span>
-          <span class="coord-val mono">{{ currentRobotPositions.Z.toFixed(2) }} mm</span>
-        </div>
-        <div class="coord-pill">
-          <span class="coord-axis">R:</span>
-          <span class="coord-val mono">{{ currentRobotPositions.R.toFixed(2) }} °</span>
+
+        <div class="monitor-coords-row">
+          <div class="coord-pill">
+            <span class="coord-axis">X:</span>
+            <span class="coord-val mono">
+              {{ telemetryB.connected ? `${telemetryB.X.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">Y:</span>
+            <span class="coord-val mono">
+              {{ telemetryB.connected ? `${telemetryB.Y.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">Z:</span>
+            <span class="coord-val mono">
+              {{ telemetryB.connected ? `${telemetryB.Z.toFixed(2)} mm` : '—' }}
+            </span>
+          </div>
+          <div class="coord-pill">
+            <span class="coord-axis">R:</span>
+            <span class="coord-val mono">
+              {{ telemetryB.connected ? `${telemetryB.R.toFixed(2)} °` : '—' }}
+            </span>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 主体布局：双栏自适应网格 -->
+    <!-- 主体布局：进料基准 + 20 工位矩阵 -->
     <div class="calibration-layout-grid">
-      <!-- 左栏 / 上部：A/B 双工区进料输送线抓取点基准标定 -->
+      <!-- A/B 双工区进料输送线抓取点基准标定 -->
       <section class="card pick-points-card">
         <div class="card-head">
           <div class="card-head-title">
@@ -319,12 +713,14 @@ onMounted(() => {
           <!-- A 区抓取基准 -->
           <div class="pick-item-box">
             <div class="pick-item-head">
-              <span class="pick-title">A 区来料抓取基准 (Robot 1)</span>
+              <span class="pick-title">A 区来料抓取基准 (ROBOT-01)</span>
               <IndustrialButton
                 type="button"
                 variant="default"
                 class="teach-in-btn"
-                title="读取机械手当前四轴实时坐标填入 A 区抓取点"
+                :disabled="!telemetryA.connected"
+                :disabled-reason="telemetryA.connected ? null : '1号机械手 (ROBOT-01) 遥测离线，暂不可读取示教坐标'"
+                title="读取 1号机械手当前四轴实时坐标填入 A 区抓取点"
                 @click="teachInToPickBaseline('A')"
               >
                 示教当前坐标填入
@@ -336,9 +732,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-x-a">X 抓取位 (mm)</label>
                 <input
                   id="pick-x-a"
-                  v-model.number="pickDraftA.pickX"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftA.pickX"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -346,9 +742,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-y-a">Y 抓取位 (mm)</label>
                 <input
                   id="pick-y-a"
-                  v-model.number="pickDraftA.pickY"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftA.pickY"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -356,9 +752,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-z-a">Z 抓取位 (mm)</label>
                 <input
                   id="pick-z-a"
-                  v-model.number="pickDraftA.pickZ"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftA.pickZ"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -366,9 +762,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-r-a">R 抓取角 (°)</label>
                 <input
                   id="pick-r-a"
-                  v-model.number="pickDraftA.pickR"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftA.pickR"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -407,12 +803,14 @@ onMounted(() => {
           <!-- B 区抓取基准 -->
           <div class="pick-item-box">
             <div class="pick-item-head">
-              <span class="pick-title">B 区来料抓取基准 (Robot 2)</span>
+              <span class="pick-title">B 区来料抓取基准 (ROBOT-02)</span>
               <IndustrialButton
                 type="button"
                 variant="default"
                 class="teach-in-btn"
-                title="读取机械手当前四轴实时坐标填入 B 区抓取点"
+                :disabled="!telemetryB.connected"
+                :disabled-reason="telemetryB.connected ? null : '2号机械手 (ROBOT-02) 遥测离线，暂不可读取示教坐标'"
+                title="读取 2号机械手当前四轴实时坐标填入 B 区抓取点"
                 @click="teachInToPickBaseline('B')"
               >
                 示教当前坐标填入
@@ -424,9 +822,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-x-b">X 抓取位 (mm)</label>
                 <input
                   id="pick-x-b"
-                  v-model.number="pickDraftB.pickX"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftB.pickX"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -434,9 +832,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-y-b">Y 抓取位 (mm)</label>
                 <input
                   id="pick-y-b"
-                  v-model.number="pickDraftB.pickY"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftB.pickY"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -444,9 +842,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-z-b">Z 抓取位 (mm)</label>
                 <input
                   id="pick-z-b"
-                  v-model.number="pickDraftB.pickZ"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftB.pickZ"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -454,9 +852,9 @@ onMounted(() => {
                 <label class="form-label" for="pick-r-b">R 抓取角 (°)</label>
                 <input
                   id="pick-r-b"
-                  v-model.number="pickDraftB.pickR"
-                  type="number"
-                  step="0.01"
+                  v-model="pickDraftB.pickR"
+                  type="text"
+                  inputmode="decimal"
                   class="dps-input mono"
                 />
               </div>
@@ -494,7 +892,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 右栏 / 下部：20 托盘工位物理原点偏置标定表格与操作 -->
+      <!-- 20 托盘工位物理原点偏置标定表格与操作 -->
       <section class="card stations-table-card">
         <div class="card-head">
           <div class="card-head-title">
@@ -509,7 +907,7 @@ onMounted(() => {
                 :class="{ 'seg-pill-btn--active': stationAreaFilter === 'ALL' }"
                 @click="stationAreaFilter = 'ALL'"
               >
-                全部工位 (20个)
+                全部工位 ({{ stations.length }}个)
               </button>
               <button
                 type="button"
@@ -527,6 +925,14 @@ onMounted(() => {
               >
                 B区工位 (B101~B110)
               </button>
+              <button
+                type="button"
+                class="seg-pill-btn"
+                :class="{ 'seg-pill-btn--active': stationAreaFilter === 'UNCALIBRATED' }"
+                @click="stationAreaFilter = 'UNCALIBRATED'"
+              >
+                待现场标定 ({{ uncalibratedCount }}个)
+              </button>
             </div>
           </div>
         </div>
@@ -536,38 +942,60 @@ onMounted(() => {
           <table class="dps-table">
             <thead>
               <tr>
-                <th style="width: 110px">工位编号</th>
-                <th style="width: 90px">所属工区</th>
-                <th style="width: 140px">原点 X 偏置 (mm)</th>
-                <th style="width: 140px">原点 Y 偏置 (mm)</th>
-                <th style="width: 140px">原点 Z 偏置 (mm)</th>
-                <th style="width: 140px">基准方位 R (°)</th>
+                <th style="width: 96px">工位编号</th>
+                <th style="width: 82px">所属工区</th>
+                <th style="width: 100px">标定状态</th>
+                <th style="width: 125px">原点 X 偏置 (mm)</th>
+                <th style="width: 125px">原点 Y 偏置 (mm)</th>
+                <th style="width: 125px">原点 Z 偏置 (mm)</th>
+                <th style="width: 115px">基准方位 R (°)</th>
                 <th>标定备注说明</th>
-                <th style="width: 160px">最后更新时间</th>
-                <th style="width: 100px; text-align: center">操作</th>
+                <th style="width: 150px">最后更新时间</th>
+                <th style="width: 185px; text-align: center">操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="st in filteredStations" :key="st.stationId">
+              <tr
+                v-for="st in filteredStations"
+                :key="st.stationId"
+                :class="{ 'row-uncalibrated': isUncalibratedStation(st) }"
+              >
                 <td class="mono font-bold">{{ st.stationId }}</td>
                 <td>
                   <span class="area-chip" :class="`area-chip--${st.area.toLowerCase()}`">
                     {{ st.area }}区
                   </span>
                 </td>
-                <td class="mono">{{ st.originX.toFixed(2) }}</td>
-                <td class="mono">{{ st.originY.toFixed(2) }}</td>
-                <td class="mono">{{ st.originZ.toFixed(2) }}</td>
-                <td class="mono">{{ st.originR.toFixed(2) }}</td>
+                <td>
+                  <StatusTag
+                    :tone="isUncalibratedStation(st) ? 'warning' : 'success'"
+                    :label="isUncalibratedStation(st) ? '待标定' : '已标定'"
+                  />
+                </td>
+                <td class="mono">{{ formatCoord(st.originX) }}</td>
+                <td class="mono">{{ formatCoord(st.originY) }}</td>
+                <td class="mono">{{ formatCoord(st.originZ) }}</td>
+                <td class="mono">{{ formatCoord(st.originR) }}</td>
                 <td class="truncate-cell">{{ st.notes ?? '—' }}</td>
                 <td class="text-muted font-11">
                   {{ st.updatedAt ? new Date(st.updatedAt).toLocaleString('zh-CN') : '—' }}
                 </td>
-                <td style="text-align: center">
+                <td class="action-cell">
                   <button type="button" class="table-action-btn" @click="openStationEdit(st)">
                     示教/编辑
                   </button>
+                  <button
+                    type="button"
+                    class="table-action-btn table-action-btn--ghost"
+                    title="跳转至手动控制台并自动切换至该工区进行点动微调"
+                    @click="navigateToManualTune(st)"
+                  >
+                    手动微调
+                  </button>
                 </td>
+              </tr>
+              <tr v-if="filteredStations.length === 0">
+                <td colspan="10" class="empty-table-cell">当前筛选条件下暂无工位记录</td>
               </tr>
             </tbody>
           </table>
@@ -595,12 +1023,33 @@ onMounted(() => {
         <div class="drawer-body">
           <div class="teach-action-strip">
             <div class="teach-desc">
-              <span>可一键将机械手当前停靠位置的实时物理坐标读取并填入下方原点偏置表单：</span>
+              <span>
+                绑定遥测源：
+                <strong>
+                  {{ editingStation.area === 'A' ? '1号机械手 (ROBOT-01 · A区)' : '2号机械手 (ROBOT-02 · B区)' }}
+                </strong>
+                ，当前坐标：
+                <span class="mono">
+                  <template v-if="getZoneTelemetry(editingStation.area).connected">
+                    X={{ getZoneTelemetry(editingStation.area).X.toFixed(2) }},
+                    Y={{ getZoneTelemetry(editingStation.area).Y.toFixed(2) }},
+                    Z={{ getZoneTelemetry(editingStation.area).Z.toFixed(2) }},
+                    R={{ getZoneTelemetry(editingStation.area).R.toFixed(2) }}
+                  </template>
+                  <template v-else>遥测未在线</template>
+                </span>
+              </span>
             </div>
             <IndustrialButton
               type="button"
               variant="default"
               class="touch-btn teach-big-btn"
+              :disabled="!getZoneTelemetry(editingStation.area).connected"
+              :disabled-reason="
+                getZoneTelemetry(editingStation.area).connected
+                  ? null
+                  : '对应工区机械手遥测离线，请先确认设备在线后再读取坐标'
+              "
               @click="teachInCurrentCoordinatesToStation"
             >
               一键读取机械手当前实时坐标填入
@@ -612,9 +1061,9 @@ onMounted(() => {
               <label class="form-label" for="edit-x">原点 X0 偏置 (mm)</label>
               <input
                 id="edit-x"
-                v-model.number="stationDraft.originX"
-                type="number"
-                step="0.01"
+                v-model="stationDraft.originX"
+                type="text"
+                inputmode="decimal"
                 class="dps-input mono"
               />
             </div>
@@ -623,9 +1072,9 @@ onMounted(() => {
               <label class="form-label" for="edit-y">原点 Y0 偏置 (mm)</label>
               <input
                 id="edit-y"
-                v-model.number="stationDraft.originY"
-                type="number"
-                step="0.01"
+                v-model="stationDraft.originY"
+                type="text"
+                inputmode="decimal"
                 class="dps-input mono"
               />
             </div>
@@ -634,9 +1083,9 @@ onMounted(() => {
               <label class="form-label" for="edit-z">原点 Z0 偏置 (mm)</label>
               <input
                 id="edit-z"
-                v-model.number="stationDraft.originZ"
-                type="number"
-                step="0.01"
+                v-model="stationDraft.originZ"
+                type="text"
+                inputmode="decimal"
                 class="dps-input mono"
               />
             </div>
@@ -645,9 +1094,9 @@ onMounted(() => {
               <label class="form-label" for="edit-r">基准方位 R0 (°)</label>
               <input
                 id="edit-r"
-                v-model.number="stationDraft.originR"
-                type="number"
-                step="0.01"
+                v-model="stationDraft.originR"
+                type="text"
+                inputmode="decimal"
                 class="dps-input mono"
               />
             </div>
@@ -657,10 +1106,10 @@ onMounted(() => {
           <div class="diff-indicator-box">
             <span class="diff-label">标定变动差异对比：</span>
             <div class="diff-values-row mono font-12">
-              <span>ΔX: {{ (stationDraft.originX - editingStation.originX).toFixed(2) }} mm</span>
-              <span>ΔY: {{ (stationDraft.originY - editingStation.originY).toFixed(2) }} mm</span>
-              <span>ΔZ: {{ (stationDraft.originZ - editingStation.originZ).toFixed(2) }} mm</span>
-              <span>ΔR: {{ (stationDraft.originR - editingStation.originR).toFixed(2) }} °</span>
+              <span>ΔX: {{ formatDiffCoord(stationDraft.originX, editingStation.originX) }} mm</span>
+              <span>ΔY: {{ formatDiffCoord(stationDraft.originY, editingStation.originY) }} mm</span>
+              <span>ΔZ: {{ formatDiffCoord(stationDraft.originZ, editingStation.originZ) }} mm</span>
+              <span>ΔR: {{ formatDiffCoord(stationDraft.originR, editingStation.originR) }} °</span>
             </div>
           </div>
 
@@ -692,6 +1141,23 @@ onMounted(() => {
         </footer>
       </div>
     </div>
+
+    <!-- 高风险工程标定二次重认证对话框 -->
+    <HighRiskConfirmDialog
+      :open="highRiskDialog.open"
+      :title="highRiskDialog.title"
+      :target="highRiskDialog.target"
+      :current-state="highRiskDialog.currentState"
+      :impact="highRiskDialog.impact"
+      :requires-reason="true"
+      :requires-reauthentication="highRiskDialog.requiresReauth"
+      :default-reason="highRiskDialog.defaultReason"
+      :external-error="highRiskDialog.error"
+      :external-busy="highRiskDialog.busy"
+      external-busy-text="正在验证凭据并写入标定基线..."
+      @close="closeHighRiskDialog"
+      @confirm="onHighRiskConfirm"
+    />
   </div>
 </template>
 
@@ -757,20 +1223,26 @@ onMounted(() => {
   box-sizing: border-box;
 }
 
-/* 反馈提示条 */
+/* 双机械手实时遥测监视面板 */
+.telemetry-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
 
-/* 实时遥测监视条 */
-.telemetry-monitor-strip {
+.telemetry-robot-card {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.telemetry-robot-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 16px;
-  background: var(--dps-surface);
-  border: 1px solid var(--dps-border);
-  border-radius: var(--dps-radius, 4px);
+  gap: 10px;
   flex-wrap: wrap;
-  box-sizing: border-box;
 }
 
 .monitor-left {
@@ -789,6 +1261,12 @@ onMounted(() => {
   border-radius: 3px;
 }
 
+.monitor-badge--a {
+  background: color-mix(in srgb, var(--dps-info) 12%, var(--dps-surface));
+  border-color: var(--dps-info);
+  color: var(--dps-info);
+}
+
 .monitor-title {
   font-size: 12px;
   font-weight: 600;
@@ -796,21 +1274,22 @@ onMounted(() => {
 }
 
 .monitor-coords-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .coord-pill {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 4px 10px;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 10px;
   background: var(--dps-surface-2);
   border: 1px solid var(--dps-border);
   border-radius: var(--dps-radius, 4px);
-  transition: all 120ms ease;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .coord-axis {
@@ -825,13 +1304,14 @@ onMounted(() => {
   font-weight: 750;
   color: var(--dps-info);
   font-family: var(--dps-font-mono);
+  white-space: nowrap;
 }
 
 html[data-theme='dark'] .coord-val {
   text-shadow: 0 0 6px color-mix(in srgb, var(--dps-info) 40%, transparent);
 }
 
-/* 标定内容双栏网格 */
+/* 标定内容网格 */
 .calibration-layout-grid {
   display: flex;
   flex-direction: column;
@@ -920,8 +1400,8 @@ html[data-theme='dark'] .coord-val {
 }
 
 .teach-in-btn {
-  height: 28px;
-  min-height: 28px;
+  height: 30px;
+  min-height: 30px;
   font-size: 11px;
 }
 
@@ -994,6 +1474,7 @@ html[data-theme='dark'] .coord-val {
   border: 1px solid var(--dps-border);
   border-radius: 4px;
   padding: 2px;
+  flex-wrap: wrap;
 }
 
 .seg-pill-btn {
@@ -1045,6 +1526,16 @@ html[data-theme='dark'] .coord-val {
   background: color-mix(in srgb, var(--dps-primary) 4%, var(--dps-surface));
 }
 
+.row-uncalibrated {
+  background: color-mix(in srgb, var(--dps-warning) 5%, transparent);
+}
+
+.empty-table-cell {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--dps-muted);
+}
+
 .font-bold {
   font-weight: 750;
 }
@@ -1086,6 +1577,13 @@ html[data-theme='dark'] .coord-val {
   color: var(--dps-muted);
 }
 
+.action-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 .table-action-btn {
   height: 28px;
   min-height: 28px;
@@ -1098,10 +1596,17 @@ html[data-theme='dark'] .coord-val {
   color: var(--dps-text);
   cursor: pointer;
   transition: all 120ms ease;
+  white-space: nowrap;
+}
+
+.table-action-btn--ghost {
+  background: transparent;
+  color: var(--dps-muted);
 }
 
 .table-action-btn:hover {
   border-color: var(--dps-primary);
+  color: var(--dps-primary-strong, var(--dps-primary));
   background: color-mix(in srgb, var(--dps-primary) 8%, var(--dps-surface));
 }
 

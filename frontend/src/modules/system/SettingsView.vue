@@ -231,13 +231,13 @@ const benchmarkCards: BenchmarkCard[] = [
         orderNo: 230,
       },
       {
-        code: 'security.highRisk.doubleConfirm',
-        name: '高风险二次口令确认',
+        code: 'security.reauthentication.enabled',
+        name: '高风险操作再次认证',
         groupCode: 'security',
         defaultValue: 'true',
         isBoolean: true,
-        description: '执行高风险指令前强制校验口令并记录原因',
-        orderNo: 240,
+        description: '开启（true）时执行高风险工程或安全命令前须完成管理员密码再次认证；设为 false 后全局禁用再次认证校验与弹窗。',
+        orderNo: 30,
       },
     ],
   },
@@ -599,6 +599,13 @@ async function runCommand(
       )
     } else {
       toast.success(`${commandType} 操作成功完成`)
+      if (typeof services.query.bootstrap === 'function') {
+        try {
+          runtime.bootstrap = await services.query.bootstrap()
+        } catch {
+          // 刷新 bootstrap 失败不影响本次保存结果
+        }
+      }
     }
     // 读写时序彻底解耦：写命令使命已在 terminal 达成；随后的后台列表刷新哪怕失败，也绝不反向污染写状态机
     try {

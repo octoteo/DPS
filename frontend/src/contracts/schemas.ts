@@ -105,6 +105,7 @@ export const BootstrapResponseSchema = z.object({
   operationalDisabledReasons: z.array(nonEmptyText),
   currentUser: CurrentUserResponseSchema.nullable(),
   serverTime: timestamp,
+  reauthenticationEnabled: z.boolean().default(true),
 })
 
 export const MaterialSchema = z

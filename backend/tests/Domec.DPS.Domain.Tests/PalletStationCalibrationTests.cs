@@ -119,10 +119,24 @@ public sealed class PalletStationCalibrationTests
         var exZ = Assert.Throws<DomainRuleException>(() =>
             calibration.UpdateCoordinates(1000m, 2000m, -1m, 0m, "engineer:alice", Now));
         Assert.Equal("InvalidCalibrationCoordinate", exZ.Code);
+        Assert.Contains("物理安全包络", exZ.Message);
+
+        // X/Y 超出 [-10000, 10000] 安全包络
+        var exXY = Assert.Throws<DomainRuleException>(() =>
+            calibration.UpdateCoordinates(10001m, 2000m, 300m, 0m, "engineer:alice", Now));
+        Assert.Equal("InvalidCalibrationCoordinate", exXY.Code);
+        Assert.Contains("10000", exXY.Message);
+
+        // R 超出 [-360, 360] 安全范围
+        var exR = Assert.Throws<DomainRuleException>(() =>
+            calibration.UpdateCoordinates(1000m, 2000m, 300m, 361m, "engineer:alice", Now));
+        Assert.Equal("InvalidCalibrationRotation", exR.Code);
+        Assert.Contains("旋转角", exR.Message);
 
         // 操作人不能为空
         var exUser = Assert.Throws<DomainRuleException>(() =>
             calibration.UpdateCoordinates(1000m, 2000m, 300m, 0m, "  ", Now));
         Assert.Equal("InvalidAuditUser", exUser.Code);
+        Assert.Contains("操作员", exUser.Message);
     }
 }

@@ -598,6 +598,34 @@ describe('Empirical Challenge Suite — Milestone 6 HMI Manual Station & Calibra
   // =========================================================================
   describe('Dimension 5: Teach-in Precision & Data Flow', () => {
     it('copies current high-precision coordinates without rounding distortion or NaN', async () => {
+      const session = useSessionStore()
+      session.replaceUser({
+        ...session.user!,
+        recentReauthenticationUntil: new Date(Date.now() + 300_000).toISOString(),
+      })
+      mockServices.query.deviceTelemetry = vi.fn().mockResolvedValue({
+        deviceId: 'ROBOT-01',
+        robotId: 'ROBOT-01',
+        actualX: 1500,
+        actualY: 800,
+        actualZ: 0,
+        actualR: 0,
+        targetX: 0,
+        targetY: 0,
+        targetZ: 0,
+        targetR: 0,
+        emergencyStop: false,
+        safetyDoorInterlock: true,
+        servoEnabled: true,
+        flowReset: false,
+        materialPresent: false,
+        inMotion: false,
+        inPosition: true,
+        error: false,
+        errorCode: 0,
+        suctionCups: [],
+        sampledAtUtc: new Date().toISOString(),
+      })
       const wrapper = mount(CalibrationView, {
         global: {
           plugins: [pinia],

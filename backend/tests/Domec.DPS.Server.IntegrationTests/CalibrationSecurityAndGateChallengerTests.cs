@@ -3,10 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Contracts.Auth;
+using Domec.DPS.Contracts.Bootstrap;
 using Domec.DPS.Contracts.Calibration;
 using Domec.DPS.Contracts.Commands;
 using Domec.DPS.Contracts.System;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Domec.DPS.Server.IntegrationTests;
 
@@ -453,5 +455,80 @@ public sealed class CalibrationSecurityAndGateChallengerTests
         var content = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(content);
         return doc.RootElement.TryGetProperty("code", out var prop) ? prop.GetString() : null;
+    }
+
+    // =========================================================================
+    // 8. 全局二次重认证开关测试 (security.reauthentication.enabled)
+    // =========================================================================
+
+    [Fact]
+    public async Task ReauthenticationSystemConfig_ControlsBootstrapAndCommandEnforcement()
+    {
+        using var factory = CreateFactory("Manual", "Ready");
+        const string userName = "calib-editor-config-toggle";
+        const string password = "CalibEditorToggle-Passw0rd!";
+
+        await factory.SeedOperatorAsync(
+            userName,
+            password,
+            includeCalibrationRead: true,
+            includeCalibrationEdit: true);
+
+        using var client = CreateClient(factory);
+        await LoginAsync(client, userName, password);
+        await SetAntiforgeryAsync(client);
+
+        // 1. 默认启用二次重认证：Bootstrap 返回 true，未重认证时提交被拒
+        var initialBootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.NotNull(initialBootstrap);
+        Assert.True(initialBootstrap.ReauthenticationEnabled);
+
+        var blocked = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.CalibrationSave}",
+            CreateCommandRequest(Guid.NewGuid(), 1, "A101", 100.125m, 200.25m, 300.5m, -15.75m));
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+
+        // 2. 通过系统参数禁用全局二次重认证 (security.reauthentication.enabled = false)
+        var configStore = factory.Services.GetRequiredService<ISystemConfigStore>();
+        var existing = await configStore.FindAsync("security.reauthentication.enabled", CancellationToken.None);
+        Assert.NotNull(existing);
+        var updated = await configStore.UpdateAsync(
+            existing.Code,
+            existing.Name,
+            "false",
+            existing.GroupCode,
+            existing.OrderNo,
+            existing.Remark,
+            "test:admin",
+            existing.Version,
+            CancellationToken.None);
+
+        var disabledBootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/v1/bootstrap");
+        Assert.NotNull(disabledBootstrap);
+        Assert.False(disabledBootstrap.ReauthenticationEnabled);
+
+        // 无需调用 /api/v1/auth/reauthenticate，直接支持小数坐标提交成功 (202 Accepted)
+        var accepted = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.CalibrationSave}",
+            CreateCommandRequest(Guid.NewGuid(), 1, "A101", 100.125m, 200.25m, 300.5m, -15.75m));
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        // 3. 重新开启全局二次重认证，策略立即恢复阻断
+        await configStore.UpdateAsync(
+            updated.Code,
+            updated.Name,
+            "true",
+            updated.GroupCode,
+            updated.OrderNo,
+            updated.Remark,
+            "test:admin",
+            updated.Version,
+            CancellationToken.None);
+
+        var reenabledBlocked = await client.PostAsJsonAsync(
+            $"/api/v1/commands/{CommandTypes.CalibrationSave}",
+            CreateCommandRequest(Guid.NewGuid(), 1, "A102", 10m, 20m, 30m, 0m));
+        Assert.Equal(HttpStatusCode.Forbidden, reenabledBlocked.StatusCode);
+        Assert.Equal("RecentReauthenticationRequired", await ReadProblemCodeAsync(reenabledBlocked));
     }
 }

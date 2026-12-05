@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appServicesKey } from '@/app/service-key'
 import CalibrationView from '@/modules/system/CalibrationView.vue'
 import { useRuntimeStore } from '@/stores/runtime.store'
@@ -78,7 +78,7 @@ describe('CalibrationView Component & Teach-in Protocol Tests (Milestone 6 / Fea
       requiresPasswordChange: false,
       sessionLocked: false,
       sessionExpiresAt: null,
-      recentReauthenticationUntil: null,
+      recentReauthenticationUntil: new Date(Date.now() + 300_000).toISOString(),
     })
 
     const runtime = useRuntimeStore()
@@ -110,17 +110,75 @@ describe('CalibrationView Component & Teach-in Protocol Tests (Milestone 6 / Fea
     } as CalibrationSnapshotResponse)
 
     mockServices = {
+      auth: {
+        reauthenticate: vi.fn().mockResolvedValue({
+          validUntil: new Date(Date.now() + 300_000).toISOString(),
+        }),
+        refreshAntiforgery: vi.fn().mockResolvedValue(undefined),
+      },
       commands: {
         submit: mockSubmit,
       },
       query: {
         calibrationOverview: mockOverview,
+        deviceTelemetry: vi.fn().mockImplementation(async (robotId: string) => {
+          if (robotId === 'ROBOT-02') {
+            return {
+              deviceId: 'ROBOT-02',
+              robotId: 'ROBOT-02',
+              actualX: 2480.25,
+              actualY: -830.5,
+              actualZ: 210,
+              actualR: 90,
+              targetX: 0,
+              targetY: 0,
+              targetZ: 0,
+              targetR: 0,
+              emergencyStop: false,
+              safetyDoorInterlock: true,
+              servoEnabled: true,
+              flowReset: false,
+              materialPresent: false,
+              inMotion: false,
+              inPosition: true,
+              error: false,
+              errorCode: 0,
+              suctionCups: [],
+              sampledAtUtc: new Date().toISOString(),
+            }
+          }
+          return {
+            deviceId: 'ROBOT-01',
+            robotId: 'ROBOT-01',
+            actualX: 1500,
+            actualY: 800,
+            actualZ: 0,
+            actualR: 0,
+            targetX: 0,
+            targetY: 0,
+            targetZ: 0,
+            targetR: 0,
+            emergencyStop: false,
+            safetyDoorInterlock: true,
+            servoEnabled: true,
+            flowReset: false,
+            materialPresent: false,
+            inMotion: false,
+            inPosition: true,
+            error: false,
+            errorCode: 0,
+            suctionCups: [],
+            sampledAtUtc: new Date().toISOString(),
+          }
+        }),
       },
     }
   })
 
+  let activeWrapper: ReturnType<typeof mount> | null = null
+
   function mountView() {
-    return mount(CalibrationView, {
+    activeWrapper = mount(CalibrationView, {
       global: {
         plugins: [pinia],
         provide: {
@@ -128,7 +186,13 @@ describe('CalibrationView Component & Teach-in Protocol Tests (Milestone 6 / Fea
         },
       },
     })
+    return activeWrapper
   }
+
+  afterEach(() => {
+    activeWrapper?.unmount()
+    activeWrapper = null
+  })
 
   it('loads and renders 20 pallet stations and 2 pick baseline cards', async () => {
     const wrapper = mountView()
@@ -257,5 +321,158 @@ describe('CalibrationView Component & Teach-in Protocol Tests (Milestone 6 / Fea
     expect(fullText).not.toMatch(/\b(Teach In|Origin Offset|Calibration|Pick Point)\b/i)
     // 绝无内部乐观锁版本号泄漏 (例如 Version: 3, 乐观锁版本: 2 等)
     expect(fullText).not.toMatch(/(?:实体版本|乐观锁版本|Version|Ver\.)\s*[:：]?\s*\d+/i)
+    wrapper.unmount()
+  })
+
+  it('uses ROBOT-02 telemetry for Zone B teach-in without cross-zone contamination', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const teachBtns = wrapper.findAll('.teach-in-btn')
+    // index 1 为 B 区示教按钮
+    await teachBtns[1]!.trigger('click')
+    const savePickBtns = wrapper.findAll('.save-pick-btn')
+    await savePickBtns[1]!.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Calibration.Save',
+      expect.objectContaining({
+        expectedVersion: 4,
+        payload: expect.objectContaining({
+          targetType: 'PickPoint',
+          targetId: 'B',
+          x: 2480.25,
+          y: -830.5,
+          z: 210,
+          r: 90,
+        }),
+      }),
+      expect.anything(),
+    )
+    wrapper.unmount()
+  })
+
+  it('opens HighRiskConfirmDialog when recent reauthentication is missing', async () => {
+    const session = useSessionStore()
+    session.replaceUser({
+      ...session.user!,
+      recentReauthenticationUntil: null,
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const savePickBtns = wrapper.findAll('.save-pick-btn')
+    await savePickBtns[0]!.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('进料抓取基准保存确认')
+    wrapper.unmount()
+  })
+
+  it('blocks saving out-of-envelope coordinates on client validation', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const zInput = wrapper.find('#pick-z-a')
+    await zInput.setValue('-50')
+    const savePickBtns = wrapper.findAll('.save-pick-btn')
+    await savePickBtns[0]!.trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('identifies uncalibrated bootstrap stations and filters by 待现场标定', async () => {
+    testStations[0] = {
+      ...testStations[0]!,
+      originX: 0,
+      originY: 0,
+      originZ: 0,
+      originR: 0,
+      updatedBy: 'system:bootstrap',
+    }
+    const wrapper = mountView()
+    await flushPromises()
+
+    const uncalBtn = wrapper.findAll('.seg-pill-btn').find((b) => b.text().includes('待现场标定'))
+    expect(uncalBtn).toBeDefined()
+    expect(uncalBtn!.text()).toContain('(1个)')
+    await uncalBtn!.trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('.dps-table tbody tr')
+    expect(rows.length).toBe(1)
+    expect(rows[0]!.text()).toContain('A101')
+    expect(rows[0]!.text()).toContain('待标定')
+  })
+
+  it('bypasses reauthentication dialog when bootstrap reauthenticationEnabled is false', async () => {
+    const session = useSessionStore()
+    session.replaceUser({
+      ...session.user!,
+      recentReauthenticationUntil: null,
+    })
+    const runtime = useRuntimeStore()
+    runtime.bootstrap = makeBootstrap({
+      runtimeState: 'Ready',
+      operationalReady: true,
+      currentUser: session.user,
+      reauthenticationEnabled: false,
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const savePickBtns = wrapper.findAll('.save-pick-btn')
+    await savePickBtns[0]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('进料抓取基准保存确认')
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Calibration.Save',
+      expect.objectContaining({
+        expectedVersion: 2,
+        payload: expect.objectContaining({
+          targetType: 'PickPoint',
+          targetId: 'A',
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('supports entering multi-decimal and negative decimal calibration coordinates', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const editBtns = wrapper.findAll('.table-action-btn')
+    await editBtns[0]!.trigger('click')
+    await flushPromises()
+
+    await wrapper.find('#edit-x').setValue('1250.375')
+    await wrapper.find('#edit-y').setValue('-340.125')
+    await wrapper.find('#edit-z').setValue('18.05')
+    await wrapper.find('#edit-r').setValue('-90.25')
+
+    await wrapper.find('.confirm-save-btn').trigger('click')
+    await flushPromises()
+
+    expect(mockSubmit).toHaveBeenCalledWith(
+      'Calibration.Save',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          targetType: 'Station',
+          targetId: 'A101',
+          x: 1250.375,
+          y: -340.125,
+          z: 18.05,
+          r: -90.25,
+        }),
+      }),
+      expect.anything(),
+    )
   })
 })

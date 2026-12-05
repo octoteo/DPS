@@ -173,7 +173,7 @@ function Repair-DpsShortcutIcons {
             $touchLnk = Join-Path $publicDesktop "DPS 触控屏全屏.lnk"
             $sc = $wsh.CreateShortcut($touchLnk)
             $sc.TargetPath = $launcherExe
-            $sc.Arguments = "--url http://127.0.0.1:5080/ --edge-kiosk-type=fullscreen"
+            $sc.Arguments = "--url http://127.0.0.1:5080/"
             $sc.WorkingDirectory = Split-Path -Parent $launcherExe
             $sc.Description = "Domec DPS 智能码垛工控触控屏全屏工作站"
             if (Test-Path -LiteralPath $logoIco) {

@@ -4061,6 +4061,7 @@ export type components = {
       currentUser: null | components['schemas']['CurrentUserResponse']
       /** Format: date-time */
       serverTime: string
+      reauthenticationEnabled?: boolean
     }
     BoxPlacementResponse: {
       /** Format: uuid */
@@ -6404,6 +6405,7 @@ export type BootstrapResponse = {
   operationalDisabledReasons: string[]
   currentUser: null | CurrentUserResponse
   serverTime: string
+  reauthenticationEnabled?: boolean
 }
 
 export type BoxPlacementResponse = {

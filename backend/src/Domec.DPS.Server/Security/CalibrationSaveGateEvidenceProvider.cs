@@ -61,17 +61,23 @@ internal sealed class CalibrationSaveGateEvidenceProvider(
             return Deny("InvalidTargetType", $"TargetType '{payload.TargetType}' is unsupported.", "标定目标类型不正确。");
         }
 
-        // 物理行程与旋转范围校验
-        if (payload.X is < -10000m or > 10000m ||
-            payload.Y is < -10000m or > 10000m ||
-            payload.Z is < 0m or > 10000m)
+        // 物理行程与旋转范围校验（复用 Domain 统一安全包络常量）
+        if (payload.X is < PalletStationCalibration.MinXYMm or > PalletStationCalibration.MaxXYMm ||
+            payload.Y is < PalletStationCalibration.MinXYMm or > PalletStationCalibration.MaxXYMm ||
+            payload.Z is < PalletStationCalibration.MinZMm or > PalletStationCalibration.MaxZMm)
         {
-            return Deny("CoordinateOutOfRange", "Coordinates X/Y must be within -10000..+10000 mm, Z must be within 0..10000 mm.", "坐标数值超出物理安全包络范围。");
+            return Deny(
+                "CoordinateOutOfRange",
+                $"标定坐标超出物理安全包络范围：X/Y 须在 {PalletStationCalibration.MinXYMm}~{PalletStationCalibration.MaxXYMm} mm 之间，Z 须在 {PalletStationCalibration.MinZMm}~{PalletStationCalibration.MaxZMm} mm 之间。",
+                "请检查并修正超出安全包络的坐标值后重新提交。");
         }
 
-        if (payload.R is < -360m or > 360m)
+        if (payload.R is < PalletStationCalibration.MinRDeg or > PalletStationCalibration.MaxRDeg)
         {
-            return Deny("RotationOutOfRange", "Rotation R must be within -360..+360 deg.", "旋转角度超出安全范围。");
+            return Deny(
+                "RotationOutOfRange",
+                $"旋转角度 R 超出安全范围（{PalletStationCalibration.MinRDeg}°~{PalletStationCalibration.MaxRDeg}°）。",
+                "请将旋转角度调整至安全范围内后重试。");
         }
 
         // 校验目标实体与版本号
@@ -81,18 +87,18 @@ internal sealed class CalibrationSaveGateEvidenceProvider(
 
         if (current is null)
         {
-            return Deny("CalibrationTargetNotFound", $"Calibration target '{targetId}' does not exist.", "目标标定项不存在，请先执行基线初始化。");
+            return Deny("CalibrationTargetNotFound", $"未找到标定目标「{targetId}」。", "目标标定项不存在，请先执行基线初始化或刷新页面。");
         }
 
         if (request.ExpectedVersion is null)
         {
-            return Deny("ExpectedVersionRequired", "expectedVersion is required for Calibration.Save.", "标定数据属于高风险工程参数，提交时必须携带当前版本号。");
+            return Deny("ExpectedVersionRequired", "提交标定保存必须携带当前数据版本号。", "标定数据属于高风险工程参数，请刷新页面获取最新数据后重新提交。");
         }
 
         if (current.Version != request.ExpectedVersion.Value)
         {
             return Deny("CalibrationVersionConflict",
-                $"Calibration target '{targetId}' expected version {request.ExpectedVersion}, but current is {current.Version}.",
+                $"标定目标「{targetId}」的数据已被其他操作员更新。",
                 "标定数据已被其他操作员修改，请刷新界面获取最新值后重试。");
         }
 

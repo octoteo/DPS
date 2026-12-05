@@ -91,13 +91,15 @@ internal sealed class SqlSugarPalletStationCalibrationRepository(ISqlSugarClient
                 {
                     throw new DomainRuleException(
                         "CalibrationVersionConflict",
-                        $"PalletStationCalibration '{calibration.TargetId}' no longer has expected version {expectedVersion.Value}.");
+                        $"标定目标「{calibration.TargetId}」的数据已被其他操作员更新，请刷新标定台后重试。");
                 }
             }
         }
         catch (Exception ex) when (IsUniqueConstraint(ex))
         {
-            throw new DomainRuleException("DuplicateCalibrationTarget", $"Calibration target '{calibration.TargetId}' already exists.");
+            throw new DomainRuleException(
+                "DuplicateCalibrationTarget",
+                $"标定目标「{calibration.TargetId}」已存在，请勿重复创建。");
         }
 
         return ValueTask.CompletedTask;

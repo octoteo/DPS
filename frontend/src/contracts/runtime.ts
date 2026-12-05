@@ -37,6 +37,7 @@ export interface BootstrapResponse {
   operationalDisabledReasons: string[]
   currentUser: CurrentUserResponse | null
   serverTime: string
+  reauthenticationEnabled?: boolean
 }
 
 export interface RealtimeEnvelope<T = unknown> {

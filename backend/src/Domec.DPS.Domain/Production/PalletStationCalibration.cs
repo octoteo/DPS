@@ -18,6 +18,14 @@ public sealed class PalletStationCalibration
     public const string PickBaselineAreaA = "PICK_A";
     public const string PickBaselineAreaB = "PICK_B";
 
+    // 物理行程与旋转角统一安全包络边界（Domain 与 Gate 共享单一事实源）
+    public const decimal MinXYMm = -10000m;
+    public const decimal MaxXYMm = 10000m;
+    public const decimal MinZMm = 0m;
+    public const decimal MaxZMm = 10000m;
+    public const decimal MinRDeg = -360m;
+    public const decimal MaxRDeg = 360m;
+
     private PalletStationCalibration() { }
 
     public Guid Id { get; private set; }
@@ -149,7 +157,9 @@ public sealed class PalletStationCalibration
     {
         if (string.IsNullOrWhiteSpace(stationId))
         {
-            throw new DomainRuleException("InvalidStationId", "StationId is required for calibration.");
+            throw new DomainRuleException(
+                "InvalidStationId",
+                "托盘工位编号不能为空，请选择有效的工位（A101~A110 或 B101~B110）。");
         }
         var normalized = stationId.Trim().ToUpperInvariant();
         if (ValidStationIdsAreaA.Contains(normalized, StringComparer.Ordinal))
@@ -162,14 +172,30 @@ public sealed class PalletStationCalibration
             area = PalletRoute.Lower;
             return normalized;
         }
-        throw new DomainRuleException("UnknownStationId", $"StationId '{stationId}' is not among the 20 valid stations (A101~A110, B101~B110).");
+        throw new DomainRuleException(
+            "UnknownStationId",
+            $"工位编号「{stationId}」不在系统支持的 20 个标准工位（A101~A110、B101~B110）范围内，请核对后重新选择。");
     }
 
-    private static void ValidateCoordinates(decimal x, decimal y, decimal z, decimal r)
+    /// <summary>
+    /// 校验标定坐标是否处于物理安全包络范围内。
+    /// </summary>
+    public static void ValidateCoordinates(decimal x, decimal y, decimal z, decimal r)
     {
-        if (z < 0m)
+        if (x is < MinXYMm or > MaxXYMm ||
+            y is < MinXYMm or > MaxXYMm ||
+            z is < MinZMm or > MaxZMm)
         {
-            throw new DomainRuleException("InvalidCalibrationCoordinate", $"Calibration Z coordinate cannot be negative (got {z}mm).");
+            throw new DomainRuleException(
+                "InvalidCalibrationCoordinate",
+                $"标定坐标超出物理安全包络范围：X/Y 须在 {MinXYMm}~{MaxXYMm} mm 之间，Z 须在 {MinZMm}~{MaxZMm} mm 之间（当前输入 X={x}, Y={y}, Z={z}）。请修正后重试。");
+        }
+
+        if (r is < MinRDeg or > MaxRDeg)
+        {
+            throw new DomainRuleException(
+                "InvalidCalibrationRotation",
+                $"标定旋转角 R 超出安全范围（{MinRDeg}°~{MaxRDeg}°），当前输入为 {r}°。请修正后重试。");
         }
     }
 
@@ -177,7 +203,9 @@ public sealed class PalletStationCalibration
     {
         if (string.IsNullOrWhiteSpace(user))
         {
-            throw new DomainRuleException("InvalidAuditUser", "UpdatedBy operator is required for calibration audit.");
+            throw new DomainRuleException(
+                "InvalidAuditUser",
+                "标定审计操作员标识不能为空，请重新登录后再试。");
         }
         return user.Trim();
     }

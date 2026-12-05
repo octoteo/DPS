@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { SessionUser } from '@/contracts/auth'
+import { useRuntimeStore } from './runtime.store'
 
 interface SessionState {
   user: SessionUser | null
@@ -18,6 +19,10 @@ export const useSessionStore = defineStore('session', {
       return user.permissions.includes(permission)
     },
     hasRecentReauthentication: (state) => (atMilliseconds?: number) => {
+      // 全局系统参数控制：当 security.reauthentication.enabled 设为 false 时，免除二次重认证
+      if (useRuntimeStore().bootstrap?.reauthenticationEnabled === false) {
+        return true
+      }
       const user = state.user
       if (user && isSuperAdminUser(user)) {
         return true

@@ -5,6 +5,7 @@ using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Devices;
 using Domec.DPS.Communication.Abstractions.Devices;
 using Domec.DPS.Domain.Commands;
+using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
 using Domec.DPS.Runtime.Devices;
@@ -433,7 +434,9 @@ internal sealed class DeviceCalibrateCommandExecutor(
             var stationId = payload?.TargetStationId?.Trim().ToUpperInvariant();
             if (string.IsNullOrWhiteSpace(stationId))
             {
-                stationId = "A101";
+                return CommandExecutionResult.Failed(
+                    "InvalidStationId",
+                    "请指定需要示教标定的有效托盘工位编号（A101~A110 或 B101~B110）。");
             }
 
             var current = await repository.GetByStationAsync(stationId, cancellationToken).ConfigureAwait(false);
@@ -454,6 +457,9 @@ internal sealed class DeviceCalibrateCommandExecutor(
                 r = curPos.R;
             }
 
+            // 复用领域层统一安全包络校验
+            PalletStationCalibration.ValidateCoordinates(x, y, z, r);
+
             var now = timeProvider.GetUtcNow();
             if (current is not null)
             {
@@ -473,9 +479,13 @@ internal sealed class DeviceCalibrateCommandExecutor(
 
             return CommandExecutionResult.Completed();
         }
+        catch (DomainRuleException ex)
+        {
+            return CommandExecutionResult.Failed(ex.Code, ex.Message);
+        }
         catch (Exception ex)
         {
-            return CommandExecutionResult.Failed("CalibrationError", ex.Message);
+            return CommandExecutionResult.Failed("CalibrationError", $"示教标定执行失败：{ex.Message}");
         }
     }
 }

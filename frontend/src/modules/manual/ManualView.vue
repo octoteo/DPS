@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { createUuid } from '@/utils/uuid'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import IndustrialButton from '@/components/IndustrialButton.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import HighRiskConfirmDialog from '@/components/HighRiskConfirmDialog.vue'
@@ -9,6 +10,8 @@ import { useToast } from '@/app/use-toast'
 import { useCommandGate } from '@/security/use-command-gate'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
+import { submitAndReconcile } from '@/utils/command-reconcile'
+import type { CalibrationSavePayload } from '@/contracts/calibration'
 import ManualSafetyBanner from './ManualSafetyBanner.vue'
 import AxisJogPanel, { type AxisSoftLimits } from './AxisJogPanel.vue'
 import SuctionGripperPanel from './SuctionGripperPanel.vue'
@@ -36,6 +39,7 @@ import type {
 const services = useServices()
 const runtime = useRuntimeStore()
 const session = useSessionStore()
+const route = inject(routeLocationKey, null)
 
 // 超级管理员豁免判定（PLC 工程师与研发人员专用免阻断特权）
 const isSuperAdmin = computed(() => {
@@ -122,8 +126,14 @@ async function onHighRiskConfirm(confirmedReason: string): Promise<void> {
 }
 
 // 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
-const currentZone = ref<'A' | 'B'>('A')
+const initialQueryZone = route?.query?.zone === 'B' ? 'B' : 'A'
+const currentZone = ref<'A' | 'B'>(initialQueryZone)
 const currentRobotId = computed(() => (currentZone.value === 'A' ? 'ROBOT-01' : 'ROBOT-02'))
+const preferredStationId = ref<string | null>(
+  typeof route?.query?.station === 'string' && /^[AB]1(0[1-9]|10)$/i.test(route.query.station)
+    ? route.query.station.toUpperCase()
+    : null,
+)
 
 // 受控维护操作原因（会话级）
 const PRESET_REASONS = ['现场示教微调', '异常工况排查', '机械原点校准', '自定义原因'] as const
@@ -923,7 +933,10 @@ const availableStationsForCalibration = computed(() => {
 })
 
 function handleRequestCalibrate(): void {
-  const defaultStation = currentZone.value === 'A' ? 'A101' : 'B101'
+  const prefix = currentZone.value
+  const preferred = preferredStationId.value
+  const defaultStation =
+    preferred && preferred.startsWith(prefix) ? preferred : `${prefix}101`
   calibrateModalData.value = {
     X: currentTelemetry.value.X,
     Y: currentTelemetry.value.Y,
@@ -971,17 +984,50 @@ async function executeCalibrate(
   data: { targetStationId: string; X: number; Y: number; Z: number; R: number },
   reasonText: string,
 ): Promise<void> {
-  const payload: DeviceCalibratePayload = {
-    robotId: currentRobotId.value,
-    targetStationId: data.targetStationId,
-    taughtX: data.X,
-    taughtY: data.Y,
-    taughtZ: data.Z,
-    taughtR: data.R,
-    reason: reasonText,
-  }
-
   try {
+    // 优先统一收敛至 Calibration.Save（携带真实 expectedVersion CAS 保护）
+    if (typeof services.query.calibrationOverview === 'function') {
+      const overview = await services.query.calibrationOverview()
+      const target = overview.stations.find((s) => s.stationId === data.targetStationId)
+      if (target) {
+        const savePayload: CalibrationSavePayload = {
+          targetType: 'Station',
+          targetId: data.targetStationId,
+          x: data.X,
+          y: data.Y,
+          z: data.Z,
+          r: data.R,
+          notes: reasonText,
+        }
+        await submitAndReconcile(
+          services,
+          'Calibration.Save',
+          {
+            commandId: createUuid(),
+            clientTimestamp: new Date().toISOString(),
+            expectedVersion: target.version,
+            payload: savePayload,
+            reason: reasonText,
+          },
+          { prerequisites: { targetStateEvidence: true } },
+        )
+        showFeedback(`工位 ${data.targetStationId} 示教基准标定保存成功，参考原点已校准`, 'success')
+        calibrateModalData.value = null
+        await pollTelemetry()
+        return
+      }
+    }
+
+    const payload: DeviceCalibratePayload = {
+      robotId: currentRobotId.value,
+      targetStationId: data.targetStationId,
+      taughtX: data.X,
+      taughtY: data.Y,
+      taughtZ: data.Z,
+      taughtR: data.R,
+      reason: reasonText,
+    }
+
     await services.commands.submit(
       'Device.Calibrate',
       {
