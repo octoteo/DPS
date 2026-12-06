@@ -480,7 +480,13 @@ watch(
     </section>
 
     <Teleport to="body">
-      <div v-if="selectedId && !editor" class="panel-backdrop" :style="panelStyle" @click.self="closeDetail">
+      <div
+        v-if="selectedId && !editor"
+        class="panel-backdrop"
+        :style="panelStyle"
+        data-keyboard-dismiss-on-click
+        @click.self="closeDetail"
+      >
         <aside
           class="station-drawer"
           role="dialog"
@@ -596,7 +602,13 @@ watch(
           </template>
         </aside>
       </div>
-      <div v-if="editor" class="panel-backdrop" :style="panelStyle" @click.self="!busy && (editor = null)">
+      <div
+        v-if="editor"
+        class="panel-backdrop"
+        :style="panelStyle"
+        data-keyboard-dismiss-on-click
+        @click.self="!busy && (editor = null)"
+      >
         <form
           class="station-editor"
           role="dialog"
@@ -676,6 +688,7 @@ watch(
       "
       requires-reason
       requires-reauthentication
+      :keyboard-inset="keyboardHeight"
       :external-error="detailError"
       :external-busy="busy"
       @close="confirmation = null"

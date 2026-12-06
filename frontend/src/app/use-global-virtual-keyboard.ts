@@ -406,8 +406,8 @@ export function initGlobalVirtualKeyboard(router?: Router): void {
         return
       }
 
-      // 若点击的是页面空白或其他非键盘、非输入框元素，收起键盘
-      if (visible.value) {
+      // 随键盘调整布局的面板在 click 时收起，避免按下按钮时按钮移位。
+      if (visible.value && !target.closest('[data-keyboard-dismiss-on-click]')) {
         close()
       }
     },
@@ -428,6 +428,8 @@ export function initGlobalVirtualKeyboard(router?: Router): void {
         if (!visible.value || activeElement.value !== inputEl) {
           attach(inputEl)
         }
+      } else if (visible.value && target.closest('[data-keyboard-dismiss-on-click]')) {
+        close()
       }
     },
     true,

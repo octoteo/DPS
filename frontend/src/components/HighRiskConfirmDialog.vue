@@ -25,6 +25,7 @@ const props = defineProps<{
   externalBusy?: boolean
   /** 外部异步处理时的进度提示文案 */
   externalBusyText?: string
+  keyboardInset?: number
 }>()
 const emit = defineEmits<{ close: []; confirm: [reason: string] }>()
 const services = useServices()
@@ -105,7 +106,14 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="open" class="dialog-backdrop" role="presentation" @click.self="!isBusy && emit('close')">
+  <div
+    v-if="open"
+    class="dialog-backdrop"
+    role="presentation"
+    :data-keyboard-dismiss-on-click="keyboardInset !== undefined ? '' : undefined"
+    :style="{ '--confirm-keyboard-inset': String(keyboardInset ?? 0) + 'px' }"
+    @click.self="!isBusy && emit('close')"
+  >
     <form
       class="confirm-dialog"
       role="dialog"
@@ -200,6 +208,7 @@ async function confirm(): Promise<void> {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
+  inset-block-end: var(--confirm-keyboard-inset, 0px);
   z-index: 1000;
   display: grid;
   place-items: center;
@@ -209,7 +218,7 @@ async function confirm(): Promise<void> {
 
 .confirm-dialog {
   width: min(520px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--confirm-keyboard-inset, 0px) - 32px);
   overflow-y: auto;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);

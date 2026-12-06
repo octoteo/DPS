@@ -64,6 +64,8 @@ import type {
   PalletStation,
   StationConfigPayload,
   PalletCycle,
+  PalletStartCyclePayload,
+  PalletConfirmClearedPayload,
   CompletedMaterialTotal,
   RecoveryCasePage,
   DeploymentSettings,
@@ -1731,6 +1733,7 @@ function initialSnapshot(): RuntimeSnapshot {
 
 class SimulatorState {
   readonly snapshot = initialSnapshot()
+  readonly completedCycles: PalletCycle[] = []
   readonly stations: PalletStation[] = Array.from({ length: 20 }, (_, index) => {
     const upper = index < 10
     const stationNumber = (upper ? 'A' : 'B') + String(101 + (index % 10))
@@ -1852,7 +1855,7 @@ class SimulatorAuth implements AuthPort {
 
   reauthenticate(request: ReauthenticateRequest): Promise<ReauthenticateResponse> {
     if (!request.password) return Promise.reject(new Error('Password is required.'))
-    this.state.recentReauthenticationUntil = '2026-01-01T00:05:00.000Z'
+    this.state.recentReauthenticationUntil = new Date(Date.now() + 5 * 60_000).toISOString()
     return Promise.resolve({ validUntil: this.state.recentReauthenticationUntil })
   }
 }
@@ -2600,17 +2603,38 @@ class SimulatorQuery implements QueryPort {
   completedPalletCycles(
     request: PageRequest = {},
   ): Promise<PagedResult<PalletCycle> & { materialTotals: CompletedMaterialTotal[] }> {
+    const page = request.page ?? 1
+    const pageSize = request.pageSize ?? 50
+    const start = (page - 1) * pageSize
+    const materialTotals = new Map<string, CompletedMaterialTotal>()
+    for (const cycle of this.state.completedCycles) {
+      const code = cycle.finishedMaterialCode
+      const total = materialTotals.get(code) ?? {
+        finishedMaterialCode: code,
+        finishedMaterialName: cycle.finishedMaterialName,
+        pallets: 0,
+        boxes: 0,
+      }
+      total.pallets += 1
+      total.boxes += cycle.totalPlacedCount
+      materialTotals.set(code, total)
+    }
     return Promise.resolve({
-      items: [],
-      page: request.page ?? 1,
-      pageSize: request.pageSize ?? 50,
-      total: 0,
-      materialTotals: [],
+      items: this.state.completedCycles.slice(start, start + pageSize).map(palletCycleSummary),
+      page,
+      pageSize,
+      total: this.state.completedCycles.length,
+      materialTotals: [...materialTotals.values()],
     })
   }
 
   palletStations(): Promise<PalletStation[]> {
-    return Promise.resolve(structuredClone(this.state.stations))
+    return Promise.resolve(
+      this.state.stations.map((station) => ({
+        ...station,
+        currentCycle: station.currentCycle ? palletCycleSummary(station.currentCycle) : null,
+      })),
+    )
   }
 
   recoveryCases(): Promise<RecoveryCasePage> {
@@ -2647,8 +2671,8 @@ class SimulatorQuery implements QueryPort {
       persistenceBusyTimeoutSeconds: 5,
       serverReleaseId: __HMI_RELEASE_ID__,
       hmiReleaseId: __HMI_RELEASE_ID__,
-      apiContractVersion: '3.0.0-candidate',
-      realtimeContractVersion: '3.0.0-candidate',
+      apiContractVersion: __API_CONTRACT_VERSION__,
+      realtimeContractVersion: __REALTIME_CONTRACT_VERSION__,
       siteConstraints: [],
     })
   }
@@ -2663,11 +2687,9 @@ class SimulatorQuery implements QueryPort {
   }
 
   palletStation(palletStationId: string): Promise<PalletStation> {
-    return this.palletStations().then((items) => {
-      const station = items.find((item) => item.palletStationId === palletStationId)
-      if (!station) throw new Error('PalletStationNotFound')
-      return station
-    })
+    const station = this.state.stations.find((item) => item.palletStationId === palletStationId)
+    if (!station) return Promise.reject(new Error('PalletStationNotFound'))
+    return Promise.resolve(structuredClone(station))
   }
 
   commandAudit(): Promise<PagedResult<CommandAuditItem>> {
@@ -3962,6 +3984,14 @@ class SimulatorCommands implements CommandPort {
           request.payload as { palletStationId: string; isPalletPresent: boolean },
           request.expectedVersion,
         )
+      if (commandType === 'Pallet.StartCycle')
+        stationError = this.startPalletCycle(
+          request.payload as PalletStartCyclePayload,
+          request.commandId,
+          request.expectedVersion,
+        )
+      if (commandType === 'Pallet.RequestClear' || commandType === 'Pallet.ConfirmCleared')
+        stationError = this.clearPalletCycle(commandType, request)
       status.state = stationError ? 'Failed' : 'Completed'
       status.failureCode = stationError ? 'StationUpdateRejected' : null
       status.failureDetail = stationError
@@ -4024,6 +4054,126 @@ class SimulatorCommands implements CommandPort {
       return '工位状态已变化，请刷新。'
     station.isPalletPresent = payload.isPalletPresent
     station.stateVersion += 1
+    this.state.emitStation(station)
+    return null
+  }
+
+  private startPalletCycle(
+    payload: PalletStartCyclePayload,
+    id: string,
+    expectedVersion?: number,
+  ): string | null {
+    const station = this.state.stations.find((item) => item.palletStationId === payload.palletStationId)
+    if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
+      return '工位状态已变化，请刷新。'
+    if (!station.isEnabled || !station.isPalletPresent) return '请启用工位并确认空托盘在位。'
+    const code = payload.finishedMaterialCode.trim().toUpperCase()
+    if (station.dispatchMode === 'Locked' && station.lockedMaterialCode?.toUpperCase() !== code)
+      return '请选择工位锁定的成品。'
+
+    const recipe = recipeVersions.find(
+      (item) => item.id === 'SIM-RCP-001-V1' && item.lifecycle === 'Published',
+    )
+    const summary = recipes.find((item) => item.id === recipe?.id)
+    const material = materials.find((item) => item.id === recipe?.finishedMaterialId && item.code === code)
+    const carton = materials.find((item) => item.id === recipe?.packagingMaterialId)
+    const dimensions = carton?.dimensionsMm
+    if (!recipe || !summary?.contentHash || !material || !carton || !dimensions)
+      return '未找到该成品的模拟配方，请使用模拟成品 SIM-FG-001。'
+    const positions = recipe.patterns.flatMap((pattern) =>
+      pattern.placements.map((box) => ({
+        ...box,
+        globalSequence: box.sequence,
+        layerSequence: box.sequence,
+        layerNumber: 1,
+        zMm: 0,
+      })),
+    )
+    const now = new Date().toISOString()
+    station.currentCycle = {
+      palletCycleId: id,
+      palletStationId: station.palletStationId,
+      finishedMaterialCode: material.code,
+      finishedMaterialName: material.name,
+      recipeVersionId: recipe.id,
+      recipe: {
+        recipeVersionId: recipe.id,
+        recipeId: recipe.recipeId,
+        recipeRevision: recipe.revision,
+        recipeVersion: recipe.version,
+        recipeCode: recipe.code,
+        recipeName: recipe.name,
+        finishedMaterialId: material.id,
+        finishedMaterialCode: material.code,
+        finishedMaterialVersion: material.version,
+        packagingMaterialId: carton.id,
+        packagingMaterialCode: carton.code,
+        packagingMaterialVersion: carton.version,
+        packagingMaterialLengthMm: dimensions.length,
+        packagingMaterialWidthMm: dimensions.width,
+        packagingMaterialHeightMm: dimensions.height,
+        nominalPackedUnitWeightKg: recipe.nominalPackedUnitWeightKg,
+        layerCount: summary.layerCount,
+        totalBoxes: summary.totalBoxes,
+        contentHash: summary.contentHash,
+        ruleSetVersion: 'Simulator',
+        positions,
+      },
+      status: 'Active',
+      totalPlacedCount: 0,
+      currentLayer: 1,
+      currentLayerCount: 0,
+      placements: [],
+      startedBy: '模拟操作员',
+      clearReason: null,
+      clearedBy: null,
+      clearDeviceResult: null,
+      version: 1,
+      startedAt: now,
+      updatedAt: now,
+      endedAt: null,
+      clearedAt: null,
+    }
+    station.state = 'Active'
+    station.stateVersion += 1
+    station.updatedAt = now
+    this.state.emitStation(station)
+    return null
+  }
+
+  private clearPalletCycle(
+    commandType: 'Pallet.RequestClear' | 'Pallet.ConfirmCleared',
+    request: CommandRequest<unknown>,
+  ): string | null {
+    const payload = request.payload as PalletConfirmClearedPayload
+    const station = this.state.stations.find((item) => item.palletStationId === payload.palletStationId)
+    const cycle = station?.currentCycle
+    if (!station || !cycle || station.stateVersion !== request.expectedVersion)
+      return '工位状态已变化，请刷新。'
+    const now = new Date().toISOString()
+    if (commandType === 'Pallet.RequestClear') {
+      if ((station.state !== 'Active' && station.state !== 'Full') || !request.reason?.trim())
+        return '请核对工位状态并填写清线原因。'
+      cycle.clearReason = request.reason.trim()
+      if (cycle.status === 'Active') cycle.status = 'Clearing'
+      station.state = 'Clearing'
+    } else {
+      if (station.state !== 'Clearing' || !payload.physicalPalletAbsentConfirmed || !payload.plcResult.trim())
+        return '请确认原托盘已移走后再清线。'
+      if (station.plcIndex !== null) return '请在无 PLC 绑定的模拟工位演练离位确认。'
+      cycle.status = cycle.status === 'Completed' ? 'Completed' : 'ForceEnded'
+      cycle.endedAt ??= now
+      cycle.clearedAt = now
+      cycle.clearedBy = '模拟操作员'
+      cycle.clearDeviceResult = payload.plcResult
+      station.state = 'Empty'
+      station.isPalletPresent = false
+    }
+    station.stateVersion += 1
+    station.updatedAt = now
+    cycle.version += 1
+    cycle.updatedAt = now
+    if (commandType === 'Pallet.ConfirmCleared') this.state.completedCycles.unshift(structuredClone(cycle))
     this.state.emitStation(station)
     return null
   }
@@ -4197,6 +4347,10 @@ class SimulatorCommands implements CommandPort {
     draft.activatedAt = timestamp
     draft.updatedAt = timestamp
   }
+}
+
+function palletCycleSummary(cycle: PalletCycle): PalletCycle {
+  return { ...cycle, recipe: { ...cycle.recipe, positions: [] }, placements: [] }
 }
 
 function packagingDimensions(payload: MaterialSavePayload): Material['dimensionsMm'] {
