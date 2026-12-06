@@ -71,7 +71,7 @@ public sealed class RobotTaskSpatialExtensionTests
         var target = new SpatialPoint4D(1100m, 2200m, 500m, 90m);
 
         var task = PlaceTask.Create(
-            id, "BOX-200", PalletRoute.Upper, "Robot1", "A101", position,
+            id, "BOX-200", PalletRoute.Upper, "Robot1", "A101", PalletRouteDomain.Upper, position,
             prePlace, target, suctionCups: 3, Now,
             palletCode: "PALLET-A01", totalLayers: 5, totalBoxes: 50);
 
@@ -103,7 +103,7 @@ public sealed class RobotTaskSpatialExtensionTests
             Rotation: BoxRotation.Deg0,
             LabelFace: "Front");
 
-        var task = PlaceTask.Create(Guid.NewGuid(), "BOX-201", PalletRoute.Lower, "Robot2", "B101", position, Now);
+        var task = PlaceTask.Create(Guid.NewGuid(), "BOX-201", PalletRoute.Lower, "Robot2", "B101", PalletRouteDomain.Lower, position, Now);
 
         Assert.Equal(SpatialPoint4D.Zero, task.PrePlaceCoord);
         Assert.Equal(SpatialPoint4D.Zero, task.TargetCoord);

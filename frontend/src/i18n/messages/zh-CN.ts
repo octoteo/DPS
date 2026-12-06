@@ -9,7 +9,7 @@ export const zhCN = {
     recipes: '码垛配方',
     pallets: '托盘管理',
     labels: '条码标签',
-    batches: '批次',
+    production: '生产管理',
     devices: '设备管理',
     alarms: '报警中心',
     traceability: '追溯',

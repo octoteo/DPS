@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServices } from '@/app/services'
 import { appServicesKey } from '@/app/service-key'
-import BatchesView from '@/modules/batches/BatchesView.vue'
+import ProductionView from '@/modules/production/ProductionView.vue'
 import PalletsView from '@/modules/pallets/PalletsView.vue'
 import type { Pallet } from '@/contracts/domain'
 import { useDictStore } from '@/stores/dict.store'
@@ -11,7 +11,7 @@ import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot, timestamp } from '../helpers/contracts'
 
-describe('Batch and Pallet views', () => {
+describe('Production and Pallet views', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
@@ -23,7 +23,7 @@ describe('Batch and Pallet views', () => {
       userName: 'operator',
       displayName: 'Operator',
       roles: ['Operator'],
-      permissions: ['Batch.Read', 'Batch.Edit', 'Pallet.Read', 'Pallet.Change', 'Recipe.Read'],
+      permissions: ['Production.Read', 'Label.Edit', 'Pallet.Read', 'Pallet.Change', 'Recipe.Read'],
       requiresPasswordChange: false,
       sessionLocked: false,
       sessionExpiresAt: null,
@@ -120,20 +120,49 @@ describe('Batch and Pallet views', () => {
     }
   })
 
-  it('renders the exact Batch recipe snapshot and eligibility boundary from Server queries', async () => {
-    const services = servicesWith({
-      batches: vi.fn().mockResolvedValue({ items: [batch()], page: 1, pageSize: 200, total: 1 }),
-      recipes: vi.fn().mockResolvedValue({ items: [recipeSummary()], page: 1, pageSize: 200, total: 1 }),
-    })
-    const wrapper = mount(BatchesView, {
-      global: { plugins: [pinia], provide: { [appServicesKey as symbol]: services } },
+  it('switches station projections and requests detail only when selected', async () => {
+    const station = {
+      palletStationId: 'A101',
+      state: 'Empty',
+      stateVersion: 9,
+      currentCycle: null,
+      routeDomain: 'Upper',
+      zoneName: 'A区',
+      displayOrder: 1,
+      plcIndex: 1,
+      isEnabled: true,
+      isPalletPresent: false,
+      dispatchMode: 'Auto',
+      lockedMaterialCode: null,
+      blockedReason: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+    const palletStation = vi.fn().mockResolvedValue(station)
+    const services = servicesWith({ palletStations: vi.fn().mockResolvedValue([station]), palletStation })
+    const wrapper = mount(ProductionView, {
+      global: {
+        plugins: [pinia],
+        provide: { [appServicesKey as symbol]: services },
+        stubs: { Teleport: true },
+      },
     })
     await flushPromises()
-
-    expect(wrapper.text()).toContain('BATCH-01')
-    expect(wrapper.text()).toContain('RCP-01 · r1 / v4')
-    expect(wrapper.text()).toContain('HASH-RCP-01')
-    expect(wrapper.find('option[value="recipe-version-1"]').exists()).toBe(true)
+    expect(palletStation).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('未放盘')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '高密度列表')!
+      .trigger('click')
+    expect(wrapper.find('table').exists()).toBe(true)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'A101')!
+      .trigger('click')
+    await flushPromises()
+    expect(palletStation).toHaveBeenCalledWith('A101')
+    expect(wrapper.text()).toContain('确认空盘就绪')
+    expect(wrapper.text()).not.toContain('指定成品开工')
   })
 
   it('renders 20 pallet master data records without exposing version and enforces Chinese error feedback', async () => {
@@ -268,67 +297,6 @@ function servicesWith(query: Record<string, unknown>): AppServices {
     realtime: {},
     coordinator: {},
   } as unknown as AppServices
-}
-
-function productionRecipe() {
-  return {
-    recipeVersionId: 'recipe-version-1',
-    recipeId: 'recipe-1',
-    recipeRevision: 1,
-    recipeVersion: 4,
-    recipeCode: 'RCP-01',
-    recipeName: 'Recipe',
-    finishedMaterialId: 'finished-1',
-    finishedMaterialVersion: 2,
-    finishedMaterialCode: 'FG-01',
-    packagingMaterialId: 'packaging-1',
-    packagingMaterialVersion: 3,
-    packagingMaterialCode: 'PKG-01',
-    layerCount: 2,
-    totalBoxes: 4,
-    nominalPackedUnitWeightKg: 2,
-    contentHash: 'HASH-RCP-01',
-    ruleSetVersion: 'DPS-RECIPE-RULES-1',
-    positions: [],
-  }
-}
-
-function batch() {
-  return {
-    batchId: 'batch-1',
-    code: 'BATCH-01',
-    recipe: productionRecipe(),
-    plannedQuantity: 40,
-    actualQuantity: 0,
-    source: 'HMI',
-    status: 'Active' as const,
-    version: 2,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    startedAt: timestamp,
-    completedAt: null,
-  }
-}
-
-function recipeSummary() {
-  return {
-    id: 'recipe-version-1',
-    recipeId: 'recipe-1',
-    revision: 1,
-    version: 4,
-    code: 'RCP-01',
-    name: 'Recipe',
-    lifecycle: 'Published' as const,
-    finishedMaterialCode: 'FG-01',
-    packagingMaterialCode: 'PKG-01',
-    layerCount: 2,
-    boxesPerLayer: 2,
-    totalBoxes: 4,
-    nominalPackedUnitWeightKg: 2,
-    productionEligibility: { status: 'Eligible' as const, reasonCodes: [] },
-    contentHash: 'HASH-RCP-01',
-    updatedAt: timestamp,
-  }
 }
 
 function palletItem(number: number): Pallet {

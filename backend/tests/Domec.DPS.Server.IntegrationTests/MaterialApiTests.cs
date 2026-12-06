@@ -110,7 +110,6 @@ public sealed class MaterialApiTests
         Assert.Equal(mat.Id, detail.Material.Id);
         Assert.Equal("Spec-500ml", detail.Material.Spec);
         Assert.Equal(0, detail.RecipeUsageCount);
-        Assert.Equal(0, detail.ProductionBatchCount);
         Assert.Equal(0, detail.PalletCycleCount);
 
         var usages = await client.GetFromJsonAsync<MaterialRecipeUsagePageResponse>($"/api/v1/materials/{mat.Id}/recipe-usages?page=1&pageSize=10");

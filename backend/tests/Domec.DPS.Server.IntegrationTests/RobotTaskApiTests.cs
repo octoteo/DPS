@@ -72,12 +72,10 @@ public sealed class RobotTaskApiTests
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
         var recipe = await SeedPublishedRecipeAsync(recipes);
 
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-ROBOT-API", recipe, 10, "Manual", "planner", DateTimeOffset.UtcNow);
-        await production.CreateBatchAsync(batch, Cursor(factory), CancellationToken.None);
-        batch.Start("operator", DateTimeOffset.UtcNow, batch.Version);
-        await production.UpdateBatchAsync(batch, batch.Version - 1, Cursor(factory), CancellationToken.None);
-        var station = PalletStation.Create("P01", DateTimeOffset.UtcNow);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", DateTimeOffset.UtcNow, station.StateVersion);
+        var station = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        station.SetPalletPresence(true, DateTimeOffset.UtcNow, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(factory), CancellationToken.None);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", DateTimeOffset.UtcNow, station.StateVersion);
         await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(factory), CancellationToken.None);
 
         var flow = await CreateRoutedFlowAsync(factory, "BOX-ROBOT-API-1");
@@ -106,7 +104,7 @@ public sealed class RobotTaskApiTests
         placingFlow.BeginPlacing(DateTimeOffset.UtcNow);
         await repository.UpdateBarcodeLabelSimpleAsync(placingFlow, placingVersion, Cursor(factory), CancellationToken.None);
         var placeTask = PlaceTask.Create(
-            Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, DateTimeOffset.UtcNow);
+            Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "A101", PalletRouteDomain.Lower, target, DateTimeOffset.UtcNow);
         var placingAfterTask = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeFlowVersion = placingAfterTask.Version;
         await repository.TryCommitPlaceTaskAsync(placeTask, placingAfterTask, placeFlowVersion, 0, Cursor(factory), CancellationToken.None);
@@ -115,7 +113,7 @@ public sealed class RobotTaskApiTests
         executingPlace.MarkExecuting(DateTimeOffset.UtcNow);
         await repository.UpdatePlaceTaskAsync(executingPlace, placeExecutingVersion, Cursor(factory), CancellationToken.None);
         var executingPlaceAgain = (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!;
-        var currentStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var currentStation = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         var currentFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeTaskVersionBeforeDone = executingPlaceAgain.Version;
         var stationVersionBeforeDone = currentStation.StateVersion;
@@ -128,16 +126,16 @@ public sealed class RobotTaskApiTests
             placeTask, placeTaskVersionBeforeDone,
             currentStation, stationVersionBeforeDone,
             currentFlow, placedFlowVersion,
-            21, Cursor(factory), CancellationToken.None));
+            21, Cursor(factory), Cursor(factory), CancellationToken.None));
 
-        Assert.Equal(1, (await production.FindPalletStationAsync("P01", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
+        Assert.Equal(1, (await production.FindPalletStationAsync("A101", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
         Assert.Equal(RobotTaskStatus.Done, (await repository.FindPlaceTaskAsync(placeTask.Id, CancellationToken.None))!.Status);
         Assert.Equal(LinePassStage.Placed, (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!.LineStage);
 
         // PLZ-007：重复 Done 不重复推进游标，也不重复计数。
         var doneCursor = await repository.IsSeqProcessedAsync(InspectionSeqCursors.PlaceDone, 21, CancellationToken.None);
         Assert.True(doneCursor);
-        Assert.Equal(1, (await production.FindPalletStationAsync("P01", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
+        Assert.Equal(1, (await production.FindPalletStationAsync("A101", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
     }
 
     private static DpsWebApplicationFactory CreateFactory() => new(
@@ -198,7 +196,7 @@ public sealed class RobotTaskApiTests
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(barcode,PublishedSnapshot(), DateTimeOffset.UtcNow);
         await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
 
         var identified = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;

@@ -128,7 +128,6 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         RealtimeNotification notification = entity.EventType switch
         {
             "RecipeVersionChanged" => ToRecipeNotification(entity, occurredAt),
-            "BatchChanged" => ToBatchNotification(entity, occurredAt),
             "PalletStationChanged" => ToPalletStationNotification(entity, occurredAt),
             "BarcodeLabelChanged" => ToBarcodeLabelNotification(entity, occurredAt),
             "RecoveryCaseChanged" => ToRecoveryCaseNotification(entity, occurredAt),
@@ -201,29 +200,6 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             entity.StreamSequence.Value);
     }
 
-    private static BatchNotification ToBatchNotification(
-        OutboxEventEntity entity,
-        DateTimeOffset occurredAt)
-    {
-        var payload = JsonSerializer.Deserialize<BatchOutboxPayload>(entity.PayloadJson, SerializerOptions)
-            ?? throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an empty payload.");
-        if (!Guid.TryParse(payload.BatchId, out var batchId) ||
-            !Enum.TryParse<BatchStatus>(payload.Status, ignoreCase: false, out var status) ||
-            entity.SnapshotVersion is null ||
-            entity.StreamSequence is null)
-        {
-            throw new InvalidOperationException($"Outbox event '{entity.EventId}' has an invalid Batch payload or cursor.");
-        }
-        return new BatchNotification(
-            batchId,
-            payload.Version,
-            status,
-            payload.ActualQuantity,
-            occurredAt,
-            entity.SnapshotVersion.Value,
-            entity.StreamSequence.Value);
-    }
-
     private static PalletStationNotification ToPalletStationNotification(
         OutboxEventEntity entity,
         DateTimeOffset occurredAt)
@@ -243,6 +219,8 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
             state,
             payload.PalletCycleId is null ? null : Guid.Parse(payload.PalletCycleId),
             payload.TotalPlacedCount,
+            payload.IsEnabled,
+            payload.IsPalletPresent,
             occurredAt,
             entity.SnapshotVersion.Value,
             entity.StreamSequence.Value);
@@ -266,18 +244,15 @@ internal sealed class SqlSugarRealtimeOutboxStore(ISqlSugarClient database) : IR
         string ProductionEligibility,
         string? ContentHash);
 
-    private sealed record BatchOutboxPayload(
-        string BatchId,
-        long Version,
-        string Status,
-        int ActualQuantity);
 
     private sealed record PalletStationOutboxPayload(
         string PalletStationId,
         long StateVersion,
         string State,
         string? PalletCycleId,
-        int TotalPlacedCount);
+        int TotalPlacedCount,
+        bool IsEnabled,
+        bool IsPalletPresent);
 
     private static BarcodeLabelNotification ToBarcodeLabelNotification(
         OutboxEventEntity entity,

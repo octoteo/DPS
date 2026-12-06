@@ -74,12 +74,11 @@ internal sealed class MaterialDeleteGateEvidenceProvider(
                 "请先在物料清单（BOM）中移除或删除引用该物料的记录后再删除。");
         }
 
-        var batchCount = await repository.CountBatchReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
         var palletCycleCount = await repository.CountPalletCycleReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
-        if (batchCount > 0 || palletCycleCount > 0)
+        if (palletCycleCount > 0)
         {
             return Deny("MaterialReferencedByProduction",
-                $"Material is referenced by production records ({batchCount} batches, {palletCycleCount} pallet cycles).",
+                $"物料已被 {palletCycleCount} 条托盘周期引用，请先检查工位与生产记录。",
                 "Material with production history cannot be deleted.");
         }
 

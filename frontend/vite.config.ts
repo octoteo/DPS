@@ -40,7 +40,7 @@ export default defineConfig({
     __CONTRACT_VERSION__: JSON.stringify(contractVersion),
     __API_CONTRACT_VERSION__: JSON.stringify(contractVersion),
     __REALTIME_CONTRACT_VERSION__: JSON.stringify(
-      process.env.DPS_REALTIME_CONTRACT_VERSION?.trim() || '2.1.0-candidate',
+      process.env.DPS_REALTIME_CONTRACT_VERSION?.trim() || '3.0.0-candidate',
     ),
   },
   build: {

@@ -260,6 +260,7 @@ public sealed class PlaceTask
         PalletRoute area,
         string robotId,
         string palletStationId,
+        PalletRouteDomain stationDomain,
         PalletPositionSnapshot position,
         SpatialPoint4D prePlaceCoord,
         SpatialPoint4D targetCoord,
@@ -273,12 +274,13 @@ public sealed class PlaceTask
         {
             throw new DomainRuleException("InvalidRobotTaskIdentity", "PlaceTask requires a Barcode and a PalletStationId.");
         }
-        var expectedLayer = area == PalletRoute.Upper ? 2 : 1;
-        if (position.LayerNumber != expectedLayer)
+        var matchingDomain = (area, stationDomain) is (PalletRoute.Upper, PalletRouteDomain.Upper) or
+            (PalletRoute.Lower, PalletRouteDomain.Lower);
+        if (!matchingDomain)
         {
             throw new DomainRuleException(
                 "RobotDomainViolation",
-                $"Robot for {area} may only place Layer {expectedLayer}; got Layer {position.LayerNumber}.");
+                "放料目标不在当前机械手的执行域，请核对工位物理绑定。");
         }
         if (suctionCups is < 1 or > 3)
         {
@@ -321,9 +323,10 @@ public sealed class PlaceTask
         PalletRoute area,
         string robotId,
         string palletStationId,
+        PalletRouteDomain stationDomain,
         PalletPositionSnapshot position,
         DateTimeOffset now) =>
-        Create(id, barcode, area, robotId, palletStationId, position, SpatialPoint4D.Zero, SpatialPoint4D.Zero, 1, now);
+        Create(id, barcode, area, robotId, palletStationId, stationDomain, position, SpatialPoint4D.Zero, SpatialPoint4D.Zero, 1, now);
 
     public void MarkSubmitted(long taskSeq, DateTimeOffset now)
     {

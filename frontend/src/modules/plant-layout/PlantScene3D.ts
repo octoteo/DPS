@@ -49,7 +49,7 @@ export interface DynamicPallet3D {
   layer: number | null
   recipeCode?: string | null | undefined
   recipeName?: string | null | undefined
-  batchId?: string | null | undefined
+  finishedMaterial?: string | null | undefined
   worldPosition?: [number, number, number] | undefined
   detailPayload?: SelectedObjectPayload | undefined
 }
@@ -821,7 +821,7 @@ export class PlantScene3D {
           layer: p.layer,
           recipeCode: p.recipeCode,
           recipeName: p.recipeName,
-          batchId: p.batchId,
+          finishedMaterial: p.finishedMaterial,
         })
       } else {
         // 已有托盘节点：同步更新物理空间位置，防止列表排序或增删导致位置错位
@@ -891,7 +891,7 @@ export class PlantScene3D {
             layer: p.layer,
             recipeCode: p.recipeCode,
             recipeName: p.recipeName,
-            batchId: p.batchId,
+            finishedMaterial: p.finishedMaterial,
           }
         }
       }

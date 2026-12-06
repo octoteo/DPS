@@ -273,7 +273,7 @@ public sealed class RealHardwareScanScaleE2ETests
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
         var testBarcode = "BOX-VERIFIED-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var flow = BarcodeLabel.CreateFromScan(testBarcode, null, CreateSampleSnapshot(), DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(testBarcode,CreateSampleSnapshot(), DateTimeOffset.UtcNow);
 
         var cursor1 = new RuntimeEventCursor("e2e-test", 1, 1);
         await repository.CommitBarcodeLabelIdentityAsync(flow, null, cursor1, CancellationToken.None);

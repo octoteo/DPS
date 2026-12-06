@@ -85,8 +85,7 @@ erDiagram
 
 | 对象 | 主身份 | 关键不变量 |
 |---|---|---|
-| 配方 | `RecipeId + Version` | 生产批次绑定不可变发布版本 |
-| 批次 | `BatchId` | 绑定一份配方快照并形成生产边界 |
+| 配方 | `RecipeId + Version` | 托盘周期绑定不可变发布版本 |
 | 单箱流程 | `BoxFlowId = Barcode` | 不生成第二套单箱业务编号 |
 | 取箱任务 | `PickTaskId` | 与放箱任务独立握手、独立恢复 |
 | 放箱任务 | `PlaceTaskId` | 创建前重新确认托盘目标 |

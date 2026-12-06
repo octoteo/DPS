@@ -240,9 +240,14 @@ public static class DependencyInjection
 
     public static IServiceCollection AddDpsProductionRuntime(this IServiceCollection services)
     {
-        services.AddSingleton<ICommandExecutor, BatchCreateCommandExecutor>();
-        services.AddSingleton<ICommandExecutor, BatchStartCommandExecutor>();
-        services.AddSingleton<ICommandExecutor, BatchCompleteCommandExecutor>();
+
+
+
+        services.AddSingleton<Domain.Production.IPalletStationAllocator, Domain.Production.PalletStationAllocator>();
+        foreach (var commandType in new[] { CommandTypes.StationRegister, CommandTypes.StationUpdateConfig, CommandTypes.StationSetPalletPresence })
+        {
+            services.AddSingleton<ICommandExecutor>(provider => ActivatorUtilities.CreateInstance<StationCommandExecutor>(provider, commandType));
+        }
         services.AddSingleton<ICommandExecutor, PalletStartCycleCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletRequestClearCommandExecutor>();
         services.AddSingleton<ICommandExecutor, PalletConfirmClearedCommandExecutor>();

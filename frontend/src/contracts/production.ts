@@ -1,6 +1,5 @@
 import type { BoxRotation } from './domain'
 
-export type BatchStatus = 'Planned' | 'Active' | 'Completed' | 'Cancelled'
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
 export type PalletCycleStatus = 'Active' | 'Clearing' | 'Completed' | 'ForceEnded' | 'Terminated'
 
@@ -36,28 +35,9 @@ export interface RecipeProductionSnapshot {
   contentHash: string
   ruleSetVersion: string
   positions: PalletPositionSnapshot[]
-}
-
-export interface BatchSummary {
-  batchId: string
-  code: string
-  recipe: RecipeProductionSnapshot
-  plannedQuantity: number
-  actualQuantity: number
-  source: string
-  status: BatchStatus
-  version: number
-  createdAt: string
-  updatedAt: string
-  startedAt: string | null
-  completedAt: string | null
-}
-
-export interface Batch extends BatchSummary {
-  createdBy: string
-  startedBy: string | null
-  completedBy: string | null
-  completionReason: string | null
+  packagingMaterialLengthMm: number
+  packagingMaterialWidthMm: number
+  packagingMaterialHeightMm: number
 }
 
 export interface PalletPlacement {
@@ -70,7 +50,8 @@ export interface PalletPlacement {
 export interface PalletCycle {
   palletCycleId: string
   palletStationId: string
-  batchId: string | null
+  finishedMaterialCode: string
+  finishedMaterialName: string | null
   recipeVersionId: string
   recipe: RecipeProductionSnapshot
   status: PalletCycleStatus
@@ -89,6 +70,13 @@ export interface PalletCycle {
   clearedAt: string | null
 }
 
+export interface CompletedMaterialTotal {
+  finishedMaterialCode: string
+  finishedMaterialName: string | null
+  pallets: number
+  boxes: number
+}
+
 export interface PalletStation {
   palletStationId: string
   state: PalletStationState
@@ -97,28 +85,33 @@ export interface PalletStation {
   blockedReason: string | null
   createdAt: string
   updatedAt: string
-  recipeCode?: string | null
+  recipeCode?: string | null | undefined
+  routeDomain: PalletRouteDomain
+  zoneName: string
+  displayOrder: number
+  plcIndex: number | null
+  isEnabled: boolean
+  isPalletPresent: boolean
+  dispatchMode: PalletDispatchMode
+  lockedMaterialCode: string | null
 }
 
-export interface BatchCreatePayload {
-  code: string
-  recipeVersionId: string
-  plannedQuantity: number
-  source: string
-}
+export type PalletRouteDomain = 'Upper' | 'Lower' | 'ManualOrAgv'
+export type PalletDispatchMode = 'Auto' | 'Locked'
 
-export interface BatchStartPayload {
-  batchId: string
-}
-
-export interface BatchCompletePayload {
-  batchId: string
+export interface StationConfigPayload {
+  palletStationId: string
+  routeDomain: PalletRouteDomain
+  zoneName: string
+  displayOrder: number
+  isEnabled: boolean
+  dispatchMode: PalletDispatchMode
+  lockedMaterialCode: string | null
 }
 
 export interface PalletStartCyclePayload {
   palletStationId: string
-  recipeVersionId: string
-  batchId: string | null
+  finishedMaterialCode: string
 }
 
 export interface PalletRequestClearPayload {
@@ -187,7 +180,6 @@ export interface BarcodeLabel {
   status: LabelStatus
   lineStage: LinePassStage
   mesSyncedAt: string | null
-  batchId: string | null
   recipeVersionId: string | null
   recipeCode: string | null
   weightUnit: string | null

@@ -25,13 +25,13 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
     private readonly IOptions<InspectionRuntimeOptions> _options;
     private readonly ILogger<PalletStationMatrixSynchronizer> _logger;
 
-    // 内部镜像缓存（长度 21，1-based 索引，0 下标保留不对应物理工位）
-    private readonly string[] _codes = new string[21];
-    private readonly bool[] _statuses = new bool[21];
-    private readonly int[] _totalLayers = new int[21];
-    private readonly int[] _totalBoxes = new int[21];
-    private readonly int[] _currentLayers = new int[21];
-    private readonly int[] _currentBoxes = new int[21];
+    // 矩阵尺寸来自当前设备契约，逻辑扩展工位不会占用 PLC 槽位。
+    private readonly string[] _codes = new string[PalletStationIndexMap.MatrixLength];
+    private readonly bool[] _statuses = new bool[PalletStationIndexMap.MatrixLength];
+    private readonly int[] _totalLayers = new int[PalletStationIndexMap.MatrixLength];
+    private readonly int[] _totalBoxes = new int[PalletStationIndexMap.MatrixLength];
+    private readonly int[] _currentLayers = new int[PalletStationIndexMap.MatrixLength];
+    private readonly int[] _currentBoxes = new int[PalletStationIndexMap.MatrixLength];
 
     // F-04: 内存状态更新与快照克隆互斥锁（纳秒级操作，零死锁风险）
     private readonly object _stateLock = new();
@@ -52,10 +52,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         _options = options;
         _logger = logger;
 
-        for (var i = 0; i < 21; i++)
-        {
-            _codes[i] = string.Empty;
-        }
+        Array.Fill(_codes, string.Empty);
 
         _writeQueue = Channel.CreateBounded<StationMatrixSnapshot>(
             new BoundedChannelOptions(10)
@@ -99,7 +96,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
             {
                 foreach (var station in stations)
                 {
-                    if (PalletStationIndexMap.TryGetIndex(station.Id, out var index))
+                    if (TryGetPhysicalIndex(station, out var index))
                     {
                         UpdateMemorySlot(index, station);
                     }
@@ -113,7 +110,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
             lock (_stateLock)
             {
                 // 无仓储时按 20 工位标准命名初始化默认基线（用于独立测试模式）
-                for (var i = 1; i <= 20; i++)
+                for (var i = 1; i < PalletStationIndexMap.MatrixLength; i++)
                 {
                     var id = PalletStationIndexMap.GetStationId(i);
                     _codes[i] = id;
@@ -148,15 +145,21 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
             return;
         }
 
-        StationMatrixSnapshot snapshot;
+        EnqueueStation(station);
+    }
+
+    public void EnqueueStation(PalletStation station)
+    {
+        if (!TryGetPhysicalIndex(station, out var index)) return;
         lock (_stateLock)
         {
             UpdateMemorySlot(index, station);
-            snapshot = CloneSnapshotCore();
+            _writeQueue.Writer.TryWrite(CloneSnapshotCore());
         }
-
-        _writeQueue.Writer.TryWrite(snapshot);
     }
+
+    private static bool TryGetPhysicalIndex(PalletStation station, out int index) =>
+        PalletStationIndexMap.TryGetIndex(station.Id, out index) && station.Configuration.PlcIndex == index;
 
     public ValueTask SyncStationDeltaAsync(
         string stationId,
@@ -245,9 +248,10 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
 
     private void UpdateMemorySlot(int index, PalletStation station)
     {
-        var cycle = station.CurrentCycle;
-        _codes[index] = cycle?.Recipe.FinishedMaterialId.ToString() ?? station.Id;
-        _statuses[index] = station.State is PalletStationState.Active or PalletStationState.Full;
+        var cycle = station.State == PalletStationState.Empty ? null : station.CurrentCycle;
+        _codes[index] = cycle?.Recipe.RecipeCode ?? station.Id;
+        _statuses[index] = station.Configuration.IsEnabled && station.IsPalletPresent &&
+            station.State is PalletStationState.Active or PalletStationState.Full;
         _totalLayers[index] = cycle?.Recipe.LayerCount ?? (cycle?.Recipe.Positions.Count > 0 ? cycle.Recipe.Positions.Max(p => p.LayerNumber) : 0);
         _totalBoxes[index] = cycle?.Recipe.TotalBoxes ?? (cycle?.Recipe.Positions.Count ?? 0);
         _currentLayers[index] = cycle?.Placements.Count > 0 ? cycle.Placements.Max(p => p.LayerNumber) : 0;
@@ -300,7 +304,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         var plcDeviceId = _options.Value?.RobotDeviceId ?? "ROBOT-01";
         var cmd = Guid.NewGuid();
 
-        // 批量向 PLC 上位机读写区同步 6 组 21 元素数组
+        // 按设备契约批量同步六组物理工位状态数组。
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletCodes, snapshot.Codes, cmd, cancellationToken).ConfigureAwait(false);
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletStatuses, snapshot.Statuses, cmd, cancellationToken).ConfigureAwait(false);
         await _channel.WritePointAsync(plcDeviceId, PalletizerRobotProfile.Host.PalletTotalLayers, snapshot.TotalLayers, cmd, cancellationToken).ConfigureAwait(false);

@@ -7,7 +7,7 @@
  */
 
 // Generator: openapi-typescript+flat-schema-aliases
-// Schemas: 223
+// Schemas: 227
 
 export type paths = {
   '/api/v1/materials': {
@@ -160,6 +160,256 @@ export type paths = {
           }
           content: {
             'application/json': components['schemas']['MaterialRecipeUsagePageResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          keyword?: string
+          isEnabled?: boolean
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BomHeaderPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/unbound-finished-materials': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          keyword?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['UnboundFinishedMaterialPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/{bomId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          bomId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['BomDetailResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/boms/resolve/{finishedMaterialCode}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          finishedMaterialCode: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['ResolvedMaterialBomResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
           }
         }
         /** @description Unauthorized */
@@ -536,6 +786,67 @@ export type paths = {
         }
         /** @description Not Found */
         404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pallet-cycles/completed': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['CompletedPalletCyclePageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
           headers: {
             [name: string]: unknown
           }
@@ -1937,6 +2248,64 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/devices/{deviceId}/points': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          deviceId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['DevicePointsResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/devices/probe': {
     parameters: {
       query?: never
@@ -2537,6 +2906,132 @@ export type paths = {
     patch?: never
     trace?: never
   }
+  '/api/v1/subscriptions/{subscriptionId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          subscriptionId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['SubscriptionDetailResponse']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Not Found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/subscriptions/{subscriptionId}/points': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: {
+      parameters: {
+        query?: {
+          page?: number | string
+          pageSize?: number | string
+          search?: string
+          keyword?: string
+          quality?: string
+          abnormalOnly?: boolean
+          deviceId?: string
+        }
+        header?: never
+        path: {
+          subscriptionId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['SubscriptionPointsPageResponse']
+          }
+        }
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
+          }
+        }
+        /** @description Unauthorized */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description Forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/subscriptions/{subscriptionId}/parameters': {
     parameters: {
       query?: never
@@ -2718,127 +3213,6 @@ export type paths = {
     patch?: never
     trace?: never
   }
-  '/api/v1/batches': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: {
-          page?: number | string
-          pageSize?: number | string
-          status?: string
-          search?: string
-        }
-        header?: never
-        path?: never
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['BatchPageResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/batches/{batchId}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: never
-        header?: never
-        path: {
-          batchId: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['BatchResponse']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Not Found */
-        404: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/api/v1/pallet-stations': {
     parameters: {
       query?: never
@@ -2848,7 +3222,11 @@ export type paths = {
     }
     get: {
       parameters: {
-        query?: never
+        query?: {
+          zone?: string
+          state?: components['schemas']['PalletStationState']
+          search?: string
+        }
         header?: never
         path?: never
         cookie?: never
@@ -3565,256 +3943,6 @@ export type paths = {
     patch?: never
     trace?: never
   }
-  '/api/v1/boms': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: {
-          page?: number | string
-          pageSize?: number | string
-          keyword?: string
-          isEnabled?: boolean
-        }
-        header?: never
-        path?: never
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['BomHeaderPageResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/boms/unbound-finished-materials': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: {
-          page?: number | string
-          pageSize?: number | string
-          keyword?: string
-        }
-        header?: never
-        path?: never
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['UnboundFinishedMaterialPageResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/boms/{bomId}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: never
-        header?: never
-        path: {
-          bomId: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['BomDetailResponse']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Not Found */
-        404: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/v1/boms/resolve/{finishedMaterialCode}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: {
-      parameters: {
-        query?: never
-        header?: never
-        path: {
-          finishedMaterialCode: string
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['ResolvedMaterialBomResponse']
-          }
-        }
-        /** @description Bad Request */
-        400: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/problem+json': components['schemas']['HttpValidationProblemDetails']
-          }
-        }
-        /** @description Unauthorized */
-        401: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Forbidden */
-        403: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-        /** @description Not Found */
-        404: {
-          headers: {
-            [name: string]: unknown
-          }
-          content?: never
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
 }
 export type webhooks = Record<string, never>
 export type components = {
@@ -3935,8 +4063,6 @@ export type components = {
       /** Format: date-time */
       mesSyncedAt: null | string
       /** Format: uuid */
-      batchId: null | string
-      /** Format: uuid */
       recipeVersionId: null | string
       recipeCode: null | string
       weightUnit: null | string
@@ -3972,80 +4098,192 @@ export type components = {
       /** Format: int64 */
       version: number | string
     }
-    BatchCompletePayload: {
+    BomAddItemPayload: {
       /** Format: uuid */
-      batchId: string
-    }
-    BatchCreatePayload: {
-      code: string
+      bomId: string
       /** Format: uuid */
-      recipeVersionId: string
+      finishedMaterialId: string
       /** Format: int32 */
-      plannedQuantity: number | string
-      source: string
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+      /** @default false */
+      reassignFromConflict: boolean
     }
-    BatchPageResponse: {
-      items: components['schemas']['BatchSummaryResponse'][]
+    BomBatchDeleteHeadersPayload: {
+      headers: {
+        /** Format: uuid */
+        bomId: string
+        /** Format: int64 */
+        expectedVersion: number | string
+      }[]
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomBatchImportPayload: {
+      items: {
+        packagingMaterialCode: string
+        finishedMaterialCode: string
+        /** Format: int32 */
+        packQuantity: number | string
+        /** Format: double */
+        nominalGrossWeightKg?: null | number | string
+        /** Format: double */
+        nominalNetWeightKg?: null | number | string
+        /** @default true */
+        isEnabled: boolean
+        notes?: null | string
+      }[]
+      /**
+       * @default Fail
+       * @enum {unknown}
+       */
+      conflictStrategy: 'Fail' | 'SkipConflict' | 'Reassign'
+    }
+    BomBatchRemoveItemsPayload: {
+      /** Format: uuid */
+      bomId: string
+      items: {
+        /** Format: uuid */
+        itemId: string
+        /** Format: int64 */
+        expectedVersion: number | string
+      }[]
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomCreateHeaderPayload: {
+      /** Format: uuid */
+      packagingMaterialId: string
+      bomCode?: null | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+    }
+    BomDeleteHeaderPayload: {
+      /** Format: uuid */
+      bomId: string
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomDetailResponse: {
+      header: components['schemas']['BomHeaderResponse']
+      items: components['schemas']['BomItemResponse'][]
+    }
+    BomHeaderPageResponse: {
+      items: components['schemas']['BomHeaderResponse'][]
       /** Format: int32 */
       page: number | string
       /** Format: int32 */
       pageSize: number | string
       /** Format: int32 */
       total: number | string
+      kpi: components['schemas']['BomKpiSummaryResponse']
     }
-    BatchResponse: {
+    BomHeaderResponse: {
       /** Format: uuid */
-      batchId: string
-      code: string
-      recipe: components['schemas']['RecipeProductionSnapshotResponse']
+      bomId: string
+      bomCode: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      packagingMaterialCode: string
+      packagingMaterialName: string
+      packagingMaterialStatus: string
+      /** Format: double */
+      lengthMm: null | number | string
+      /** Format: double */
+      widthMm: null | number | string
+      /** Format: double */
+      heightMm: null | number | string
+      /** Format: double */
+      tareWeightKg: null | number | string
+      isEnabled: boolean
+      notes: null | string
       /** Format: int32 */
-      plannedQuantity: number | string
+      enabledItemCount: number | string
       /** Format: int32 */
-      actualQuantity: number | string
-      source: string
-      status: components['schemas']['BatchStatus']
-      createdBy: string
-      startedBy: null | string
-      completedBy: null | string
-      completionReason: null | string
+      totalItemCount: number | string
       /** Format: int64 */
       version: number | string
       /** Format: date-time */
       createdAt: string
       /** Format: date-time */
       updatedAt: string
-      /** Format: date-time */
-      startedAt: null | string
-      /** Format: date-time */
-      completedAt: null | string
     }
-    BatchStartPayload: {
+    BomItemResponse: {
       /** Format: uuid */
-      batchId: string
-    }
-    /** @enum {unknown} */
-    BatchStatus: 'Planned' | 'Active' | 'Completed' | 'Cancelled'
-    BatchSummaryResponse: {
+      itemId: string
       /** Format: uuid */
-      batchId: string
-      code: string
-      recipe: components['schemas']['RecipeProductionSnapshotResponse']
+      bomId: string
+      /** Format: uuid */
+      finishedMaterialId: string
+      finishedMaterialCode: string
+      finishedMaterialName: string
+      finishedMaterialSpec: null | string
+      finishedMaterialStatus: string
+      unitOfMeasure: string
       /** Format: int32 */
-      plannedQuantity: number | string
-      /** Format: int32 */
-      actualQuantity: number | string
-      source: string
-      status: components['schemas']['BatchStatus']
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg: null | number | string
+      /** Format: double */
+      nominalNetWeightKg: null | number | string
+      isEnabled: boolean
+      notes: null | string
       /** Format: int64 */
       version: number | string
       /** Format: date-time */
       createdAt: string
       /** Format: date-time */
       updatedAt: string
-      /** Format: date-time */
-      startedAt: null | string
-      /** Format: date-time */
-      completedAt: null | string
+    }
+    BomKpiSummaryResponse: {
+      /** Format: int32 */
+      totalHeaderCount: number | string
+      /** Format: int32 */
+      enabledHeaderCount: number | string
+      /** Format: int32 */
+      boundFinishedMaterialCount: number | string
+      /** Format: int32 */
+      unboundFinishedMaterialCount: number | string
+    }
+    BomRemoveItemPayload: {
+      /** Format: uuid */
+      itemId: string
+      /** @default false */
+      physicalDelete: boolean
+      reason?: null | string
+    }
+    BomUpdateHeaderPayload: {
+      /** Format: uuid */
+      bomId: string
+      bomCode?: null | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+    }
+    BomUpdateItemPayload: {
+      /** Format: uuid */
+      itemId: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg?: null | number | string
+      /** Format: double */
+      nominalNetWeightKg?: null | number | string
+      /** @default true */
+      isEnabled: boolean
+      notes?: null | string
+      /** @default false */
+      reassignFromConflict: boolean
     }
     BootstrapResponse: {
       apiContractVersion: string
@@ -4061,7 +4299,8 @@ export type components = {
       currentUser: null | components['schemas']['CurrentUserResponse']
       /** Format: date-time */
       serverTime: string
-      reauthenticationEnabled?: boolean
+      /** @default true */
+      reauthenticationEnabled: boolean
     }
     BoxPlacementResponse: {
       /** Format: uuid */
@@ -4285,6 +4524,24 @@ export type components = {
       correlationId: string
       failureCode: null | string
       failureDetail: null | string
+    }
+    CompletedMaterialTotalResponse: {
+      finishedMaterialCode: string
+      finishedMaterialName: null | string
+      /** Format: int32 */
+      pallets: number | string
+      /** Format: int64 */
+      boxes: number | string
+    }
+    CompletedPalletCyclePageResponse: {
+      items: components['schemas']['PalletCycleResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+      materialTotals: components['schemas']['CompletedMaterialTotalResponse'][]
     }
     ControlLeaseSnapshot: {
       /** Format: uuid */
@@ -4571,6 +4828,26 @@ export type components = {
        */
       safeHeightZ: number | string
     }
+    DevicePointItemSnapshot: {
+      pointKey: string
+      nodeId: string
+      area: string
+      category: string
+      dataType: string
+      access: string
+      currentValue: unknown
+      quality: string
+      /** Format: date-time */
+      sampledAtUtc: null | string
+    }
+    DevicePointsResponse: {
+      deviceId: string
+      /** Format: date-time */
+      sampledAtUtc: string
+      /** Format: int32 */
+      totalCount: number | string
+      points: components['schemas']['DevicePointItemSnapshot'][]
+    }
     DeviceProfilesResponse: {
       templates: components['schemas']['DeviceProfileTemplate'][]
     }
@@ -4836,6 +5113,12 @@ export type components = {
       }[]
       source?: null | string
     }
+    LabelBatchRemovePayload: {
+      barcodes: string[]
+      reason?: null | string
+      /** @default false */
+      physicalDelete: boolean
+    }
     LabelBindMaterialPayload: {
       barcode: string
       finishedMaterialCode?: null | string
@@ -4874,15 +5157,11 @@ export type components = {
       measuredWeightKg?: null | number | string
       remark?: null | string
     }
-    LabelBatchRemovePayload: {
-      barcodes: string[]
-      reason?: null | string
-      physicalDelete?: boolean
-    }
     LabelRemovePayload: {
       barcode: string
       reason?: null | string
-      physicalDelete?: boolean
+      /** @default false */
+      physicalDelete: boolean
     }
     /** @enum {unknown} */
     LabelSource: 'MesSync' | 'ExcelImport' | 'LineScan' | 'Manual'
@@ -4972,8 +5251,6 @@ export type components = {
       /** Format: int32 */
       recipeUsageCount: number | string
       recentRecipeUsages: components['schemas']['MaterialRecipeUsageResponse'][]
-      /** Format: int32 */
-      productionBatchCount: number | string
       /** Format: int32 */
       palletCycleCount: number | string
     }
@@ -5169,8 +5446,8 @@ export type components = {
       /** Format: uuid */
       palletCycleId: string
       palletStationId: string
-      /** Format: uuid */
-      batchId: null | string
+      finishedMaterialCode: string
+      finishedMaterialName: null | string
       /** Format: uuid */
       recipeVersionId: string
       recipe: components['schemas']['RecipeProductionSnapshotResponse']
@@ -5211,6 +5488,8 @@ export type components = {
       /** Format: double */
       height: number | string
     }
+    /** @enum {unknown} */
+    PalletDispatchMode: 'Auto' | 'Locked'
     PalletPageResponse: {
       items: components['schemas']['PalletResponse'][]
       /** Format: int32 */
@@ -5277,6 +5556,8 @@ export type components = {
     }
     /** @enum {unknown} */
     PalletRoute: 'Upper' | 'Lower' | 'Manual' | null
+    /** @enum {unknown} */
+    PalletRouteDomain: 'Upper' | 'Lower' | 'ManualOrAgv'
     PalletSavePayload: {
       /** Format: uuid */
       palletId: null | string
@@ -5308,10 +5589,7 @@ export type components = {
     }
     PalletStartCyclePayload: {
       palletStationId: string
-      /** Format: uuid */
-      recipeVersionId: string
-      /** Format: uuid */
-      batchId: null | string
+      finishedMaterialCode: string
     }
     PalletStationCalibrationResponse: {
       stationId: string
@@ -5347,7 +5625,17 @@ export type components = {
       createdAt: string
       /** Format: date-time */
       updatedAt: string
-      recipeCode?: null | string
+      recipeCode: null | string
+      routeDomain: components['schemas']['PalletRouteDomain']
+      zoneName: string
+      /** Format: int32 */
+      displayOrder: number | string
+      /** Format: int32 */
+      plcIndex: null | number | string
+      isEnabled: boolean
+      isPalletPresent: boolean
+      dispatchMode: components['schemas']['PalletDispatchMode']
+      lockedMaterialCode: null | string
     }
     /** @enum {unknown} */
     PalletStationState: 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
@@ -5536,6 +5824,12 @@ export type components = {
       contentHash: string
       ruleSetVersion: string
       positions: components['schemas']['PalletPositionSnapshotResponse'][]
+      /** Format: double */
+      packagingMaterialLengthMm: number | string
+      /** Format: double */
+      packagingMaterialWidthMm: number | string
+      /** Format: double */
+      packagingMaterialHeightMm: number | string
     }
     RecipePublicationResponse: {
       ruleSetVersion: string
@@ -5704,6 +5998,33 @@ export type components = {
     RecoveryTargetKind: 'PickTask' | 'PlaceTask' | 'BarcodeLabel'
     /** @enum {unknown} */
     RecoveryVerdict: 'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
+    ResolvedMaterialBomResponse: {
+      /** Format: uuid */
+      bomId: string
+      bomCode: string
+      /** Format: uuid */
+      packagingMaterialId: string
+      packagingMaterialCode: string
+      packagingMaterialName: string
+      /** Format: double */
+      packagingLengthMm: null | number | string
+      /** Format: double */
+      packagingWidthMm: null | number | string
+      /** Format: double */
+      packagingHeightMm: null | number | string
+      /** Format: double */
+      packagingTareWeightKg: null | number | string
+      /** Format: uuid */
+      finishedMaterialId: string
+      finishedMaterialCode: string
+      finishedMaterialName: string
+      /** Format: int32 */
+      packQuantity: number | string
+      /** Format: double */
+      nominalGrossWeightKg: null | number | string
+      /** Format: double */
+      nominalNetWeightKg: null | number | string
+    }
     /** @enum {unknown} */
     RobotTaskStatus: 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
     RoleCreatePayload: {
@@ -5741,6 +6062,22 @@ export type components = {
       dps: string
       identity: string
     }
+    StationConfigPayload: {
+      palletStationId: string
+      /** @enum {unknown} */
+      routeDomain: 'Upper' | 'Lower' | 'ManualOrAgv'
+      zoneName: string
+      /** Format: int32 */
+      displayOrder: number | string
+      isEnabled: boolean
+      /** @enum {unknown} */
+      dispatchMode: 'Auto' | 'Locked'
+      lockedMaterialCode: null | string
+    }
+    StationSetPalletPresencePayload: {
+      palletStationId: string
+      isPalletPresent: boolean
+    }
     SubscriptionAssociatedDevice: {
       deviceId: string
       deviceName: string
@@ -5770,6 +6107,32 @@ export type components = {
       pageSize: number | string
       /** Format: int32 */
       total: number | string
+    }
+    SubscriptionDetailResponse: {
+      subscriptionId: string
+      subscriptionName: string
+      endpointUrl: string
+      status: string
+      statusText: string
+      associatedDevices: components['schemas']['SubscriptionAssociatedDevice'][]
+      /** Format: int32 */
+      activePointsCount: number | string
+      /** Format: int32 */
+      totalPointsCount: number | string
+      /** Format: int32 */
+      publishingIntervalMs: number | string
+      /** Format: int32 */
+      keepAliveCount: number | string
+      /** Format: int32 */
+      lifetimeCount: number | string
+      /** Format: int32 */
+      maxNotificationsPerPublish: number | string
+      /** Format: date-time */
+      lastPublishTimeUtc: null | string
+      hasPendingDraft: boolean
+      pendingDraftSummary: null | string
+      connectionEpoch: null | string
+      lastError: null | string
     }
     SubscriptionDiagnosticsExportResponse: {
       subscriptionId: string
@@ -5827,6 +6190,32 @@ export type components = {
     SubscriptionParametersResponse: {
       subscriptionId: string
       parameters: components['schemas']['SubscriptionParameterItem'][]
+    }
+    SubscriptionPointItem: {
+      pointId: string
+      pointName: string
+      nodeId: string
+      dataType: string
+      quality: string
+      qualityText: string
+      value: unknown
+      /** Format: int32 */
+      samplingIntervalMs: number | string
+      assignedDevices: string[]
+      isRequired: boolean
+      isAbnormal: boolean
+      failureReason: null | string
+      /** Format: date-time */
+      lastUpdatedUtc: null | string
+    }
+    SubscriptionPointsPageResponse: {
+      items: components['schemas']['SubscriptionPointItem'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
     }
     SystemConfigDeletePayload: {
       code: string
@@ -5950,6 +6339,24 @@ export type components = {
       /** Format: date-time */
       finishedAt: null | string
     }
+    UnboundFinishedMaterialPageResponse: {
+      items: components['schemas']['UnboundFinishedMaterialResponse'][]
+      /** Format: int32 */
+      page: number | string
+      /** Format: int32 */
+      pageSize: number | string
+      /** Format: int32 */
+      total: number | string
+    }
+    UnboundFinishedMaterialResponse: {
+      /** Format: uuid */
+      materialId: string
+      code: string
+      name: string
+      spec: null | string
+      status: string
+      unitOfMeasure: string
+    }
     UnlockWorkstationRequest: {
       password: string
     }
@@ -5975,238 +6382,6 @@ export type components = {
     }
     /** @enum {unknown} */
     WeightVerdict: 'Continue' | 'Ng' | null
-    BomAddItemPayload: {
-      /** Format: uuid */
-      bomId: string
-      /** Format: uuid */
-      finishedMaterialId: string
-      /** Format: int32 */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg?: null | number | string
-      /** Format: double */
-      nominalNetWeightKg?: null | number | string
-      /** @default true */
-      isEnabled: boolean
-      notes?: null | string
-      /** @default false */
-      reassignFromConflict: boolean
-    }
-    BomBatchDeleteHeadersPayload: {
-      headers: {
-        /** Format: uuid */
-        bomId: string
-        /** Format: int64 */
-        expectedVersion: number | string
-      }[]
-      /** @default false */
-      physicalDelete: boolean
-      reason?: null | string
-    }
-    BomBatchImportPayload: {
-      items: {
-        packagingMaterialCode: string
-        finishedMaterialCode: string
-        /** Format: int32 */
-        packQuantity: number | string
-        /** Format: double */
-        nominalGrossWeightKg?: null | number | string
-        /** Format: double */
-        nominalNetWeightKg?: null | number | string
-        /** @default true */
-        isEnabled: boolean
-        notes?: null | string
-      }[]
-      /**
-       * @default Fail
-       * @enum {unknown}
-       */
-      conflictStrategy: 'Fail' | 'SkipConflict' | 'Reassign'
-    }
-    BomBatchRemoveItemsPayload: {
-      /** Format: uuid */
-      bomId: string
-      items: {
-        /** Format: uuid */
-        itemId: string
-        /** Format: int64 */
-        expectedVersion: number | string
-      }[]
-      /** @default false */
-      physicalDelete: boolean
-      reason?: null | string
-    }
-    BomCreateHeaderPayload: {
-      /** Format: uuid */
-      packagingMaterialId: string
-      bomCode?: null | string
-      /** @default true */
-      isEnabled: boolean
-      notes?: null | string
-    }
-    BomDeleteHeaderPayload: {
-      /** Format: uuid */
-      bomId: string
-      /** @default false */
-      physicalDelete: boolean
-      reason?: null | string
-    }
-    BomDetailResponse: {
-      header: components['schemas']['BomHeaderResponse']
-      items: components['schemas']['BomItemResponse'][]
-    }
-    BomHeaderPageResponse: {
-      items: components['schemas']['BomHeaderResponse'][]
-      /** Format: int32 */
-      page: number | string
-      /** Format: int32 */
-      pageSize: number | string
-      /** Format: int32 */
-      total: number | string
-      kpi: components['schemas']['BomKpiSummaryResponse']
-    }
-    BomHeaderResponse: {
-      /** Format: uuid */
-      bomId: string
-      bomCode: string
-      /** Format: uuid */
-      packagingMaterialId: string
-      packagingMaterialCode: string
-      packagingMaterialName: string
-      packagingMaterialStatus: string
-      /** Format: double */
-      lengthMm: null | number | string
-      /** Format: double */
-      widthMm: null | number | string
-      /** Format: double */
-      heightMm: null | number | string
-      /** Format: double */
-      tareWeightKg: null | number | string
-      isEnabled: boolean
-      notes: null | string
-      /** Format: int32 */
-      enabledItemCount: number | string
-      /** Format: int32 */
-      totalItemCount: number | string
-      /** Format: int64 */
-      version: number | string
-      /** Format: date-time */
-      createdAt: string
-      /** Format: date-time */
-      updatedAt: string
-    }
-    BomItemResponse: {
-      /** Format: uuid */
-      itemId: string
-      /** Format: uuid */
-      bomId: string
-      /** Format: uuid */
-      finishedMaterialId: string
-      finishedMaterialCode: string
-      finishedMaterialName: string
-      finishedMaterialSpec: null | string
-      finishedMaterialStatus: string
-      unitOfMeasure: string
-      /** Format: int32 */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg: null | number | string
-      /** Format: double */
-      nominalNetWeightKg: null | number | string
-      isEnabled: boolean
-      notes: null | string
-      /** Format: int64 */
-      version: number | string
-      /** Format: date-time */
-      createdAt: string
-      /** Format: date-time */
-      updatedAt: string
-    }
-    BomKpiSummaryResponse: {
-      /** Format: int32 */
-      totalHeaderCount: number | string
-      /** Format: int32 */
-      enabledHeaderCount: number | string
-      /** Format: int32 */
-      boundFinishedMaterialCount: number | string
-      /** Format: int32 */
-      unboundFinishedMaterialCount: number | string
-    }
-    BomRemoveItemPayload: {
-      /** Format: uuid */
-      itemId: string
-      /** @default false */
-      physicalDelete: boolean
-      reason?: null | string
-    }
-    BomUpdateHeaderPayload: {
-      /** Format: uuid */
-      bomId: string
-      bomCode?: null | string
-      /** @default true */
-      isEnabled: boolean
-      notes?: null | string
-    }
-    BomUpdateItemPayload: {
-      /** Format: uuid */
-      itemId: string
-      /** Format: int32 */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg?: null | number | string
-      /** Format: double */
-      nominalNetWeightKg?: null | number | string
-      /** @default true */
-      isEnabled: boolean
-      notes?: null | string
-      /** @default false */
-      reassignFromConflict: boolean
-    }
-    ResolvedMaterialBomResponse: {
-      /** Format: uuid */
-      bomId: string
-      bomCode: string
-      /** Format: uuid */
-      packagingMaterialId: string
-      packagingMaterialCode: string
-      packagingMaterialName: string
-      /** Format: double */
-      packagingLengthMm: null | number | string
-      /** Format: double */
-      packagingWidthMm: null | number | string
-      /** Format: double */
-      packagingHeightMm: null | number | string
-      /** Format: double */
-      packagingTareWeightKg: null | number | string
-      /** Format: uuid */
-      finishedMaterialId: string
-      finishedMaterialCode: string
-      finishedMaterialName: string
-      /** Format: int32 */
-      packQuantity: number | string
-      /** Format: double */
-      nominalGrossWeightKg: null | number | string
-      /** Format: double */
-      nominalNetWeightKg: null | number | string
-    }
-    UnboundFinishedMaterialPageResponse: {
-      items: components['schemas']['UnboundFinishedMaterialResponse'][]
-      /** Format: int32 */
-      page: number | string
-      /** Format: int32 */
-      pageSize: number | string
-      /** Format: int32 */
-      total: number | string
-    }
-    UnboundFinishedMaterialResponse: {
-      /** Format: uuid */
-      materialId: string
-      code: string
-      name: string
-      spec: null | string
-      status: string
-      unitOfMeasure: string
-    }
   }
   responses: never
   parameters: never
@@ -6307,7 +6482,6 @@ export type BarcodeLabelResponse = {
   status: LabelStatus
   lineStage: LinePassStage
   mesSyncedAt: string | null
-  batchId: string | null
   recipeVersionId: string | null
   recipeCode: string | null
   weightUnit: string | null
@@ -6334,62 +6508,142 @@ export type BarcodeLabelResponse = {
   version: number | string
 }
 
-export type BatchCompletePayload = {
-  batchId: string
+export type BomAddItemPayload = {
+  bomId: string
+  finishedMaterialId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
+  isEnabled?: boolean
+  notes?: string | null
+  reassignFromConflict?: boolean
 }
 
-export type BatchCreatePayload = {
-  code: string
-  recipeVersionId: string
-  plannedQuantity: number | string
-  source: string
+export type BomBatchDeleteHeadersPayload = {
+  headers: {
+    bomId: string
+    expectedVersion: number | string
+  }[]
+  physicalDelete?: boolean
+  reason?: string | null
 }
 
-export type BatchPageResponse = {
-  items: BatchSummaryResponse[]
+export type BomBatchImportPayload = {
+  items: {
+    packagingMaterialCode: string
+    finishedMaterialCode: string
+    packQuantity: number | string
+    nominalGrossWeightKg?: number | string | null
+    nominalNetWeightKg?: number | string | null
+    isEnabled?: boolean
+    notes?: string | null
+  }[]
+  conflictStrategy?: 'Fail' | 'SkipConflict' | 'Reassign'
+}
+
+export type BomBatchRemoveItemsPayload = {
+  bomId: string
+  items: {
+    itemId: string
+    expectedVersion: number | string
+  }[]
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomCreateHeaderPayload = {
+  packagingMaterialId: string
+  bomCode?: string | null
+  isEnabled?: boolean
+  notes?: string | null
+}
+
+export type BomDeleteHeaderPayload = {
+  bomId: string
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomDetailResponse = {
+  header: BomHeaderResponse
+  items: BomItemResponse[]
+}
+
+export type BomHeaderPageResponse = {
+  items: BomHeaderResponse[]
   page: number | string
   pageSize: number | string
   total: number | string
+  kpi: BomKpiSummaryResponse
 }
 
-export type BatchResponse = {
-  batchId: string
-  code: string
-  recipe: RecipeProductionSnapshotResponse
-  plannedQuantity: number | string
-  actualQuantity: number | string
-  source: string
-  status: BatchStatus
-  createdBy: string
-  startedBy: string | null
-  completedBy: string | null
-  completionReason: string | null
+export type BomHeaderResponse = {
+  bomId: string
+  bomCode: string
+  packagingMaterialId: string
+  packagingMaterialCode: string
+  packagingMaterialName: string
+  packagingMaterialStatus: string
+  lengthMm: number | string | null
+  widthMm: number | string | null
+  heightMm: number | string | null
+  tareWeightKg: number | string | null
+  isEnabled: boolean
+  notes: string | null
+  enabledItemCount: number | string
+  totalItemCount: number | string
   version: number | string
   createdAt: string
   updatedAt: string
-  startedAt: string | null
-  completedAt: string | null
 }
 
-export type BatchStartPayload = {
-  batchId: string
-}
-
-export type BatchStatus = 'Planned' | 'Active' | 'Completed' | 'Cancelled'
-
-export type BatchSummaryResponse = {
-  batchId: string
-  code: string
-  recipe: RecipeProductionSnapshotResponse
-  plannedQuantity: number | string
-  actualQuantity: number | string
-  source: string
-  status: BatchStatus
+export type BomItemResponse = {
+  itemId: string
+  bomId: string
+  finishedMaterialId: string
+  finishedMaterialCode: string
+  finishedMaterialName: string
+  finishedMaterialSpec: string | null
+  finishedMaterialStatus: string
+  unitOfMeasure: string
+  packQuantity: number | string
+  nominalGrossWeightKg: number | string | null
+  nominalNetWeightKg: number | string | null
+  isEnabled: boolean
+  notes: string | null
   version: number | string
   createdAt: string
   updatedAt: string
-  startedAt: string | null
-  completedAt: string | null
+}
+
+export type BomKpiSummaryResponse = {
+  totalHeaderCount: number | string
+  enabledHeaderCount: number | string
+  boundFinishedMaterialCount: number | string
+  unboundFinishedMaterialCount: number | string
+}
+
+export type BomRemoveItemPayload = {
+  itemId: string
+  physicalDelete?: boolean
+  reason?: string | null
+}
+
+export type BomUpdateHeaderPayload = {
+  bomId: string
+  bomCode?: string | null
+  isEnabled?: boolean
+  notes?: string | null
+}
+
+export type BomUpdateItemPayload = {
+  itemId: string
+  packQuantity: number | string
+  nominalGrossWeightKg?: number | string | null
+  nominalNetWeightKg?: number | string | null
+  isEnabled?: boolean
+  notes?: string | null
+  reassignFromConflict?: boolean
 }
 
 export type BootstrapResponse = {
@@ -6584,6 +6838,21 @@ export type CommandStatusResponse = {
   correlationId: string
   failureCode: string | null
   failureDetail: string | null
+}
+
+export type CompletedMaterialTotalResponse = {
+  finishedMaterialCode: string
+  finishedMaterialName: string | null
+  pallets: number | string
+  boxes: number | string
+}
+
+export type CompletedPalletCyclePageResponse = {
+  items: PalletCycleResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+  materialTotals: CompletedMaterialTotalResponse[]
 }
 
 export type ControlLeaseSnapshot = {
@@ -6805,6 +7074,25 @@ export type DeviceParkPayload = {
   safeHeightZ?: number | string
 }
 
+export type DevicePointItemSnapshot = {
+  pointKey: string
+  nodeId: string
+  area: string
+  category: string
+  dataType: string
+  access: string
+  currentValue: unknown
+  quality: string
+  sampledAtUtc: string | null
+}
+
+export type DevicePointsResponse = {
+  deviceId: string
+  sampledAtUtc: string
+  totalCount: number | string
+  points: DevicePointItemSnapshot[]
+}
+
 export type DeviceProfilesResponse = {
   templates: DeviceProfileTemplate[]
 }
@@ -7021,6 +7309,12 @@ export type LabelBatchImportPayload = {
   source?: string | null
 }
 
+export type LabelBatchRemovePayload = {
+  barcodes: string[]
+  reason?: string | null
+  physicalDelete?: boolean
+}
+
 export type LabelBindMaterialPayload = {
   barcode: string
   finishedMaterialCode?: string | null
@@ -7054,12 +7348,6 @@ export type LabelCreatePayload = {
   netWeightKg?: number | string | null
   measuredWeightKg?: number | string | null
   remark?: string | null
-}
-
-export type LabelBatchRemovePayload = {
-  barcodes: string[]
-  reason?: string | null
-  physicalDelete?: boolean
 }
 
 export type LabelRemovePayload = {
@@ -7150,7 +7438,6 @@ export type MaterialDetailResponse = {
   material: MaterialResponse
   recipeUsageCount: number | string
   recentRecipeUsages: MaterialRecipeUsageResponse[]
-  productionBatchCount: number | string
   palletCycleCount: number | string
 }
 
@@ -7318,7 +7605,8 @@ export type PalletConfirmClearedPayload = {
 export type PalletCycleResponse = {
   palletCycleId: string
   palletStationId: string
-  batchId: string | null
+  finishedMaterialCode: string
+  finishedMaterialName: string | null
   recipeVersionId: string
   recipe: RecipeProductionSnapshotResponse
   status: PalletCycleStatus
@@ -7348,6 +7636,8 @@ export type PalletDimensionsResponse = {
   width: number | string
   height: number | string
 }
+
+export type PalletDispatchMode = 'Auto' | 'Locked'
 
 export type PalletPageResponse = {
   items: PalletResponse[]
@@ -7398,6 +7688,8 @@ export type PalletResponse = {
 
 export type PalletRoute = 'Upper' | 'Lower' | 'Manual' | null
 
+export type PalletRouteDomain = 'Upper' | 'Lower' | 'ManualOrAgv'
+
 export type PalletSavePayload = {
   palletId: string | null
   code: string
@@ -7421,8 +7713,7 @@ export type PalletSpecificationSnapshotResponse = {
 
 export type PalletStartCyclePayload = {
   palletStationId: string
-  recipeVersionId: string
-  batchId: string | null
+  finishedMaterialCode: string
 }
 
 export type PalletStationCalibrationResponse = {
@@ -7451,7 +7742,15 @@ export type PalletStationResponse = {
   blockedReason: string | null
   createdAt: string
   updatedAt: string
-  recipeCode?: string | null
+  recipeCode: string | null
+  routeDomain: PalletRouteDomain
+  zoneName: string
+  displayOrder: number | string
+  plcIndex: number | string | null
+  isEnabled: boolean
+  isPalletPresent: boolean
+  dispatchMode: PalletDispatchMode
+  lockedMaterialCode: string | null
 }
 
 export type PalletStationState = 'Empty' | 'Active' | 'Full' | 'Clearing' | 'Reconciling' | 'Blocked'
@@ -7604,6 +7903,9 @@ export type RecipeProductionSnapshotResponse = {
   contentHash: string
   ruleSetVersion: string
   positions: PalletPositionSnapshotResponse[]
+  packagingMaterialLengthMm: number | string
+  packagingMaterialWidthMm: number | string
+  packagingMaterialHeightMm: number | string
 }
 
 export type RecipePublicationResponse = {
@@ -7739,6 +8041,24 @@ export type RecoveryTargetKind = 'PickTask' | 'PlaceTask' | 'BarcodeLabel'
 export type RecoveryVerdict =
   'ConfirmedStillAtPickStation' | 'ConfirmedHeldByRobot' | 'ConfirmedPlaced' | null
 
+export type ResolvedMaterialBomResponse = {
+  bomId: string
+  bomCode: string
+  packagingMaterialId: string
+  packagingMaterialCode: string
+  packagingMaterialName: string
+  packagingLengthMm: number | string | null
+  packagingWidthMm: number | string | null
+  packagingHeightMm: number | string | null
+  packagingTareWeightKg: number | string | null
+  finishedMaterialId: string
+  finishedMaterialCode: string
+  finishedMaterialName: string
+  packQuantity: number | string
+  nominalGrossWeightKg: number | string | null
+  nominalNetWeightKg: number | string | null
+}
+
 export type RobotTaskStatus = 'Planned' | 'Submitted' | 'Executing' | 'Done' | 'Failed' | 'Unknown'
 
 export type RoleCreatePayload = {
@@ -7776,6 +8096,21 @@ export type SchemaVersionsResponse = {
   identity: string
 }
 
+export type StationConfigPayload = {
+  palletStationId: string
+  routeDomain: 'Upper' | 'Lower' | 'ManualOrAgv'
+  zoneName: string
+  displayOrder: number | string
+  isEnabled: boolean
+  dispatchMode: 'Auto' | 'Locked'
+  lockedMaterialCode: string | null
+}
+
+export type StationSetPalletPresencePayload = {
+  palletStationId: string
+  isPalletPresent: boolean
+}
+
 export type SubscriptionAssociatedDevice = {
   deviceId: string
   deviceName: string
@@ -7801,6 +8136,26 @@ export type SubscriptionAuditsPageResponse = {
   page: number | string
   pageSize: number | string
   total: number | string
+}
+
+export type SubscriptionDetailResponse = {
+  subscriptionId: string
+  subscriptionName: string
+  endpointUrl: string
+  status: string
+  statusText: string
+  associatedDevices: SubscriptionAssociatedDevice[]
+  activePointsCount: number | string
+  totalPointsCount: number | string
+  publishingIntervalMs: number | string
+  keepAliveCount: number | string
+  lifetimeCount: number | string
+  maxNotificationsPerPublish: number | string
+  lastPublishTimeUtc: string | null
+  hasPendingDraft: boolean
+  pendingDraftSummary: string | null
+  connectionEpoch: string | null
+  lastError: string | null
 }
 
 export type SubscriptionDiagnosticsExportResponse = {
@@ -7852,6 +8207,29 @@ export type SubscriptionParameterItem = {
 export type SubscriptionParametersResponse = {
   subscriptionId: string
   parameters: SubscriptionParameterItem[]
+}
+
+export type SubscriptionPointItem = {
+  pointId: string
+  pointName: string
+  nodeId: string
+  dataType: string
+  quality: string
+  qualityText: string
+  value: unknown
+  samplingIntervalMs: number | string
+  assignedDevices: string[]
+  isRequired: boolean
+  isAbnormal: boolean
+  failureReason: string | null
+  lastUpdatedUtc: string | null
+}
+
+export type SubscriptionPointsPageResponse = {
+  items: SubscriptionPointItem[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
 }
 
 export type SystemConfigDeletePayload = {
@@ -7957,6 +8335,22 @@ export type TracePlaceTaskResponse = {
   finishedAt: string | null
 }
 
+export type UnboundFinishedMaterialPageResponse = {
+  items: UnboundFinishedMaterialResponse[]
+  page: number | string
+  pageSize: number | string
+  total: number | string
+}
+
+export type UnboundFinishedMaterialResponse = {
+  materialId: string
+  code: string
+  name: string
+  spec: string | null
+  status: string
+  unitOfMeasure: string
+}
+
 export type UnlockWorkstationRequest = {
   password: string
 }
@@ -7983,175 +8377,3 @@ export type UserResetPasswordPayload = {
 }
 
 export type WeightVerdict = 'Continue' | 'Ng' | null
-
-export type BomAddItemPayload = {
-  bomId: string
-  finishedMaterialId: string
-  packQuantity: number | string
-  nominalGrossWeightKg?: number | string | null
-  nominalNetWeightKg?: number | string | null
-  isEnabled?: boolean
-  notes?: string | null
-  reassignFromConflict?: boolean
-}
-
-export type BomBatchDeleteHeadersPayload = {
-  headers: {
-    bomId: string
-    expectedVersion: number | string
-  }[]
-  physicalDelete?: boolean
-  reason?: string | null
-}
-
-export type BomBatchImportPayload = {
-  items: {
-    packagingMaterialCode: string
-    finishedMaterialCode: string
-    packQuantity: number | string
-    nominalGrossWeightKg?: number | string | null
-    nominalNetWeightKg?: number | string | null
-    isEnabled?: boolean
-    notes?: string | null
-  }[]
-  conflictStrategy?: 'Fail' | 'SkipConflict' | 'Reassign'
-}
-
-export type BomBatchRemoveItemsPayload = {
-  bomId: string
-  items: {
-    itemId: string
-    expectedVersion: number | string
-  }[]
-  physicalDelete?: boolean
-  reason?: string | null
-}
-
-export type BomCreateHeaderPayload = {
-  packagingMaterialId: string
-  bomCode?: string | null
-  isEnabled?: boolean
-  notes?: string | null
-}
-
-export type BomDeleteHeaderPayload = {
-  bomId: string
-  physicalDelete?: boolean
-  reason?: string | null
-}
-
-export type BomDetailResponse = {
-  header: BomHeaderResponse
-  items: BomItemResponse[]
-}
-
-export type BomHeaderPageResponse = {
-  items: BomHeaderResponse[]
-  page: number | string
-  pageSize: number | string
-  total: number | string
-  kpi: BomKpiSummaryResponse
-}
-
-export type BomHeaderResponse = {
-  bomId: string
-  bomCode: string
-  packagingMaterialId: string
-  packagingMaterialCode: string
-  packagingMaterialName: string
-  packagingMaterialStatus: string
-  lengthMm: number | string | null
-  widthMm: number | string | null
-  heightMm: number | string | null
-  tareWeightKg: number | string | null
-  isEnabled: boolean
-  notes: string | null
-  enabledItemCount: number | string
-  totalItemCount: number | string
-  version: number | string
-  createdAt: string
-  updatedAt: string
-}
-
-export type BomItemResponse = {
-  itemId: string
-  bomId: string
-  finishedMaterialId: string
-  finishedMaterialCode: string
-  finishedMaterialName: string
-  finishedMaterialSpec: string | null
-  finishedMaterialStatus: string
-  unitOfMeasure: string
-  packQuantity: number | string
-  nominalGrossWeightKg: number | string | null
-  nominalNetWeightKg: number | string | null
-  isEnabled: boolean
-  notes: string | null
-  version: number | string
-  createdAt: string
-  updatedAt: string
-}
-
-export type BomKpiSummaryResponse = {
-  totalHeaderCount: number | string
-  enabledHeaderCount: number | string
-  boundFinishedMaterialCount: number | string
-  unboundFinishedMaterialCount: number | string
-}
-
-export type BomRemoveItemPayload = {
-  itemId: string
-  physicalDelete?: boolean
-  reason?: string | null
-}
-
-export type BomUpdateHeaderPayload = {
-  bomId: string
-  bomCode?: string | null
-  isEnabled?: boolean
-  notes?: string | null
-}
-
-export type BomUpdateItemPayload = {
-  itemId: string
-  packQuantity: number | string
-  nominalGrossWeightKg?: number | string | null
-  nominalNetWeightKg?: number | string | null
-  isEnabled?: boolean
-  notes?: string | null
-  reassignFromConflict?: boolean
-}
-
-export type ResolvedMaterialBomResponse = {
-  bomId: string
-  bomCode: string
-  packagingMaterialId: string
-  packagingMaterialCode: string
-  packagingMaterialName: string
-  packagingLengthMm: number | string | null
-  packagingWidthMm: number | string | null
-  packagingHeightMm: number | string | null
-  packagingTareWeightKg: number | string | null
-  finishedMaterialId: string
-  finishedMaterialCode: string
-  finishedMaterialName: string
-  packQuantity: number | string
-  nominalGrossWeightKg: number | string | null
-  nominalNetWeightKg: number | string | null
-}
-
-export type UnboundFinishedMaterialPageResponse = {
-  items: UnboundFinishedMaterialResponse[]
-  page: number | string
-  pageSize: number | string
-  total: number | string
-}
-
-export type UnboundFinishedMaterialResponse = {
-  materialId: string
-  code: string
-  name: string
-  spec: string | null
-  status: string
-  unitOfMeasure: string
-}

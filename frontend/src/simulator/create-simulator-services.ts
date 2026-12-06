@@ -1,7 +1,7 @@
 ﻿import { ROBOT_POINTS_CATALOG } from '@/modules/manual/robot-points-catalog'
 import type { AuthPort } from '@/api/auth-client'
 import type { CommandPort } from '@/api/command-client'
-import type { QueryPort, DeviceLedgerPageRequest } from '@/api/query-client'
+import type { QueryPort, DeviceLedgerPageRequest, PageRequest } from '@/api/query-client'
 import type { AppServices } from '@/app/services'
 import { RECIPE_TEMPLATES } from '@/modules/recipes/recipe-templates'
 import {
@@ -58,12 +58,13 @@ import type {
   AlarmHistoryRequest,
 } from '@/contracts/runtime'
 import type {
-  Batch,
-  BatchSummary,
   BarcodeLabel,
   BarcodeLabelPage,
   ControlLeaseState,
   PalletStation,
+  StationConfigPayload,
+  PalletCycle,
+  CompletedMaterialTotal,
   RecoveryCasePage,
   DeploymentSettings,
   DictSnapshotResponse,
@@ -128,7 +129,7 @@ const permissions = [
   PERMISSIONS.recipePublish,
   PERMISSIONS.palletRead,
   PERMISSIONS.palletChange,
-  PERMISSIONS.batchRead,
+  PERMISSIONS.labelEdit,
   PERMISSIONS.inspectionRead,
   PERMISSIONS.deviceRead,
   PERMISSIONS.deviceDebug,
@@ -1730,6 +1731,27 @@ function initialSnapshot(): RuntimeSnapshot {
 
 class SimulatorState {
   readonly snapshot = initialSnapshot()
+  readonly stations: PalletStation[] = Array.from({ length: 20 }, (_, index) => {
+    const upper = index < 10
+    const stationNumber = (upper ? 'A' : 'B') + String(101 + (index % 10))
+    return {
+      palletStationId: stationNumber,
+      routeDomain: upper ? 'Upper' : 'Lower',
+      zoneName: upper ? 'A区' : 'B区',
+      displayOrder: index + 1,
+      plcIndex: index + 1,
+      isEnabled: true,
+      isPalletPresent: false,
+      dispatchMode: 'Auto',
+      lockedMaterialCode: null,
+      state: 'Empty' as const,
+      stateVersion: 1,
+      currentCycle: null,
+      blockedReason: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+  })
   authenticated =
     typeof window !== 'undefined'
       ? !window.location.pathname.startsWith('/login') &&
@@ -1738,6 +1760,30 @@ class SimulatorState {
   locked = false
   recentReauthenticationUntil: string | null = null
   handlers: RealtimeHandlers | null = null
+
+  emitStation(station: PalletStation): void {
+    this.snapshot.lastStreamSeq += 1
+    this.snapshot.snapshotVersion += 1
+    this.handlers?.onEnvelope(
+      RealtimeEnvelopeSchema.parse({
+        serverEpoch: epoch,
+        snapshotVersion: this.snapshot.snapshotVersion,
+        streamSeq: this.snapshot.lastStreamSeq,
+        occurredAt: station.updatedAt,
+        type: 'PalletStationChanged',
+        data: {
+          palletStationId: station.palletStationId,
+          stateVersion: station.stateVersion,
+          state: station.state,
+          palletCycleId: station.currentCycle?.palletCycleId ?? null,
+          totalPlacedCount: station.currentCycle?.totalPlacedCount ?? 0,
+          changedAt: station.updatedAt,
+          isEnabled: station.isEnabled,
+          isPalletPresent: station.isPalletPresent,
+        },
+      }),
+    )
+  }
 
   emitCommand(command: CommandProjection): void {
     this.snapshot.lastStreamSeq += 1
@@ -1978,7 +2024,6 @@ class SimulatorQuery implements QueryPort {
       material: structuredClone(material),
       recipeUsageCount: usages.length,
       recentRecipeUsages: structuredClone(usages.slice(0, 5)),
-      productionBatchCount: 0,
       palletCycleCount: 0,
     })
   }
@@ -2450,14 +2495,6 @@ class SimulatorQuery implements QueryPort {
     })
   }
 
-  batches(): Promise<PagedResult<BatchSummary>> {
-    return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
-  }
-
-  batch(): Promise<Batch> {
-    return Promise.reject(new Error('BatchNotFound'))
-  }
-
   labels(): Promise<BarcodeLabelPage> {
     return Promise.resolve({ items: [], page: 1, pageSize: 50, total: 0 })
   }
@@ -2560,21 +2597,20 @@ class SimulatorQuery implements QueryPort {
     return Promise.resolve({ success: false, statusCode: 503, message: 'Simulator offline', items: [] })
   }
 
+  completedPalletCycles(
+    request: PageRequest = {},
+  ): Promise<PagedResult<PalletCycle> & { materialTotals: CompletedMaterialTotal[] }> {
+    return Promise.resolve({
+      items: [],
+      page: request.page ?? 1,
+      pageSize: request.pageSize ?? 50,
+      total: 0,
+      materialTotals: [],
+    })
+  }
+
   palletStations(): Promise<PalletStation[]> {
-    return Promise.resolve(
-      Array.from({ length: 20 }, (_, index) => {
-        const stationNumber = String(index + 1).padStart(2, '0')
-        return {
-          palletStationId: `P${stationNumber}`,
-          state: 'Empty' as const,
-          stateVersion: 1,
-          currentCycle: null,
-          blockedReason: null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        }
-      }),
-    )
+    return Promise.resolve(structuredClone(this.state.stations))
   }
 
   recoveryCases(): Promise<RecoveryCasePage> {
@@ -2611,8 +2647,8 @@ class SimulatorQuery implements QueryPort {
       persistenceBusyTimeoutSeconds: 5,
       serverReleaseId: __HMI_RELEASE_ID__,
       hmiReleaseId: __HMI_RELEASE_ID__,
-      apiContractVersion: '2.1.0-candidate',
-      realtimeContractVersion: '2.1.0-candidate',
+      apiContractVersion: '3.0.0-candidate',
+      realtimeContractVersion: '3.0.0-candidate',
       siteConstraints: [],
     })
   }
@@ -3914,10 +3950,26 @@ class SimulatorCommands implements CommandPort {
         this.activateCapability(request.payload as CapabilityActivatePayload, request.expectedVersion)
       if (commandType === 'Calibration.Save')
         this.applyCalibration(request.payload as CalibrationSavePayload, request.expectedVersion)
-      status.state = 'Completed'
+      let stationError: string | null = null
+      if (commandType === 'Station.Register' || commandType === 'Station.UpdateConfig')
+        stationError = this.updateStation(
+          commandType,
+          request.payload as StationConfigPayload,
+          request.expectedVersion,
+        )
+      if (commandType === 'Station.SetPalletPresence')
+        stationError = this.setStationPresence(
+          request.payload as { palletStationId: string; isPalletPresent: boolean },
+          request.expectedVersion,
+        )
+      status.state = stationError ? 'Failed' : 'Completed'
+      status.failureCode = stationError ? 'StationUpdateRejected' : null
+      status.failureDetail = stationError
       status.version += 1
       status.updatedAt = timestamp
-      projection.state = 'Completed'
+      projection.state = status.state
+      projection.failureCode = status.failureCode
+      projection.failureDetail = status.failureDetail
       projection.version = status.version
       projection.updatedAt = status.updatedAt
       this.state.emitCommand(projection)
@@ -3929,6 +3981,51 @@ class SimulatorCommands implements CommandPort {
     const status = this.statuses.get(commandId)
     if (!status) return Promise.reject(new Error(`Unknown command ${commandId}`))
     return Promise.resolve(status)
+  }
+
+  private updateStation(
+    type: 'Station.Register' | 'Station.UpdateConfig',
+    payload: StationConfigPayload,
+    expectedVersion?: number,
+  ): string | null {
+    const id = payload.palletStationId.trim().toUpperCase()
+    const station = this.state.stations.find((item) => item.palletStationId === id)
+    if (type === 'Station.Register') {
+      if (station || !/^[A-Z0-9_-]{1,32}$/.test(id)) return '工位号已使用或格式不正确。'
+      const created: PalletStation = {
+        ...payload,
+        palletStationId: id,
+        state: 'Empty',
+        stateVersion: 1,
+        plcIndex: null,
+        isPalletPresent: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        currentCycle: null,
+        blockedReason: null,
+      }
+      this.state.stations.push(created)
+      this.state.emitStation(created)
+      return null
+    }
+    if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
+      return '工位状态已变化，请刷新。'
+    Object.assign(station, payload, { palletStationId: id, stateVersion: station.stateVersion + 1 })
+    this.state.emitStation(station)
+    return null
+  }
+
+  private setStationPresence(
+    payload: { palletStationId: string; isPalletPresent: boolean },
+    expectedVersion?: number,
+  ): string | null {
+    const station = this.state.stations.find((item) => item.palletStationId === payload.palletStationId)
+    if (!station || station.stateVersion !== expectedVersion || station.state !== 'Empty')
+      return '工位状态已变化，请刷新。'
+    station.isPalletPresent = payload.isPalletPresent
+    station.stateVersion += 1
+    this.state.emitStation(station)
+    return null
   }
 
   private applyCalibration(payload: CalibrationSavePayload, expectedVersion: number | undefined): void {

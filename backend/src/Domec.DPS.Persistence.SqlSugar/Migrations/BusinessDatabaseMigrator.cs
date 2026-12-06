@@ -10,7 +10,7 @@ internal sealed class BusinessDatabaseMigrator(
     ISqlSugarClient database,
     IOptions<DpsDatabaseOptions> options) : IBusinessDatabaseMigrator
 {
-    public const string CurrentVersion = "0047";
+    public const string CurrentVersion = "0048";
 
     private static readonly SemaphoreSlim MigrationLock = new(1, 1);
 
@@ -134,22 +134,17 @@ internal sealed class BusinessDatabaseMigrator(
                 "publish_reason", "version", "created_at", "updated_at", "published_at",
                 "is_default",
             ],
-            ["batches"] =
-            [
-                "batch_id", "code", "code_normalized", "recipe_version_id", "finished_material_id",
-                "recipe_snapshot_json", "planned_quantity", "actual_quantity", "source", "status",
-                "created_by", "started_by", "completed_by", "completion_reason", "version",
-                "created_at", "updated_at", "started_at", "completed_at",
-            ],
             ["pallet_stations"] =
             [
                 "pallet_station_id", "state", "state_version", "current_cycle_id", "blocked_reason",
-                "created_at", "updated_at",
+                "created_at", "updated_at", "route_domain", "zone_name", "display_order", "plc_index",
+                "is_enabled", "is_pallet_present", "dispatch_mode", "locked_material_code",
             ],
             ["pallet_cycles"] =
             [
-                "pallet_cycle_id", "pallet_station_id", "batch_id", "recipe_version_id",
-                "finished_material_id", "recipe_snapshot_json", "status", "started_by", "clear_reason",
+                "pallet_cycle_id", "pallet_station_id", "recipe_version_id",
+                "finished_material_id", "finished_material_code", "finished_material_name", "packaging_material_code",
+                "packaging_dimensions", "recipe_snapshot_json", "status", "started_by", "clear_reason",
                 "cleared_by", "clear_device_result", "version", "started_at", "updated_at", "ended_at",
                 "cleared_at",
             ],
@@ -163,12 +158,12 @@ internal sealed class BusinessDatabaseMigrator(
                 "gross_weight_kg", "net_weight_kg", "weight_kg", "remark",
                 "source", "material_binding_status", "label_status", "line_stage",
                 "mes_synced_at", "raw_text", "raw_metadata_json",
-                "batch_id", "recipe_version_id", "recipe_snapshot_json",
+                "recipe_version_id", "recipe_snapshot_json",
                 "weight_unit", "weight_quality", "weight_freshness", "weight_stable", "weight_observed_at",
                 "policy_version", "deviation_kg", "deviation_percent", "verdict", "judgment_reason",
                 "route", "routing_policy_version", "routed_at",
                 "blocked_reason", "block_detail",
-                "created_by", "created_at", "identified_at", "updated_at", "ended_at", "version",
+                "created_by", "created_at", "identified_at", "updated_at", "ended_at", "version", "reserved_pallet_station_id",
             ],
             ["mes_outbox_events"] =
             [
@@ -255,11 +250,9 @@ internal sealed class BusinessDatabaseMigrator(
         "ux_recipe_code_revision",
         "ix_recipe_lifecycle_updated",
         "ix_recipe_material_dependencies",
-        "ux_batches_code_normalized",
-        "ux_batches_single_active",
-        "ix_batches_status_updated",
         "ix_pallet_cycles_station_started",
-        "ix_pallet_cycles_batch",
+        "ix_pallet_cycles_ended",
+        "ux_pallet_stations_plc_index",
         "ux_pallet_placements_cycle_sequence",
         "ix_barcode_labels_status_updated",
         "ix_barcode_labels_binding_source",
@@ -2312,7 +2305,16 @@ internal sealed class BusinessDatabaseMigrator(
                 "56200F08C856F822E4CD2DF6C47BF5E2C61C069C14A40A7234C1E35D9A33202B",
                 "71CE428F12166CBC14F0F43686F6E13557767B25AC908FEA38E087364F3F0838"
             ]),
+        new("0048", "Replace production batches with station scheduling", ReadProductionManagementMigration()),
     ];
+
+    private static string ReadProductionManagementMigration()
+    {
+        using var stream = typeof(BusinessDatabaseMigrator).Assembly.GetManifestResourceStream(
+            "Domec.DPS.Persistence.SqlSugar.Migrations.0048_production_management_replace_batches.sql")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal);
+    }
 
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {

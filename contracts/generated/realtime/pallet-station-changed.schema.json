@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:domec:dps:realtime:2.1.0-candidate:pallet-station-changed",
+  "$id": "urn:domec:dps:realtime:3.0.0-candidate:pallet-station-changed",
   "title": "DPS PalletStationChanged realtime envelope",
   "type": "object",
   "additionalProperties": false,
@@ -17,13 +17,15 @@
     "palletStationChanged": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["palletStationId", "stateVersion", "state", "palletCycleId", "totalPlacedCount", "changedAt"],
+      "required": ["palletStationId", "stateVersion", "state", "palletCycleId", "totalPlacedCount", "isEnabled", "isPalletPresent", "changedAt"],
       "properties": {
         "palletStationId": { "type": "string", "minLength": 1 },
         "stateVersion": { "type": "integer", "minimum": 1 },
         "state": { "type": "string", "enum": ["Empty", "Active", "Full", "Clearing", "Reconciling", "Blocked"] },
         "palletCycleId": { "type": ["string", "null"], "format": "uuid" },
         "totalPlacedCount": { "type": "integer", "minimum": 0 },
+        "isEnabled": { "type": "boolean" },
+        "isPalletPresent": { "type": "boolean" },
         "changedAt": { "type": "string", "format": "date-time" }
       }
     }

@@ -9,11 +9,11 @@
     "Required environment Evidence available"
   ],
   "candidateDate": "2026-08-14",
-  "updatedAt": "2026-08-30",
+  "updatedAt": "2026-12-06",
   "api": {
     "basePath": "/api/v1",
     "routeMajor": 1,
-    "contractVersion": "3.1.0-candidate",
+    "contractVersion": "4.0.0-candidate",
     "generatedOpenApi": "generated/openapi.json"
   },
   "realtime": {
@@ -22,12 +22,11 @@
       "/hubs/runtime"
     ],
     "clientMethod": "RuntimeEvent",
-    "contractVersion": "2.1.0-candidate",
+    "contractVersion": "3.0.0-candidate",
     "generatedSchemas": "generated/realtime",
     "eventTypes": [
       "CommandStateChanged",
       "RecipeVersionChanged",
-      "BatchChanged",
       "PalletStationChanged",
       "BarcodeLabelChanged",
       "RecoveryCaseChanged",
@@ -88,8 +87,8 @@
     "notes": "L2 Binding Profile 草案；NodeId、寄存器地址与命令名保持 TODO_SITE_CONFIRMATION，直到版本化现场 Contract 可用。"
   },
   "databaseSchemas": {
-    "dpsDb": "0009-engineering-unfrozen",
-    "identityDb": "unfrozen"
+    "dpsDb": "0048",
+    "identityDb": "20261206060000_ReplaceBatchPermissions"
   },
   "siteContract": {
     "canonicalIds": "SITE-001..SITE-022",

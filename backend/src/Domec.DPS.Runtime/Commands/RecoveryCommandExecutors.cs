@@ -6,6 +6,8 @@ using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Common;
 using Domec.DPS.Domain.Devices;
 using Domec.DPS.Domain.Production;
+using Domec.DPS.Runtime.Devices;
+using Domec.DPS.Runtime.Production;
 
 namespace Domec.DPS.Runtime.Commands;
 
@@ -20,9 +22,15 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
     IInspectionRepository inspectionRepository,
     IProductionRepository productionRepository,
     IRuntimeVersionClock versionClock,
-    TimeProvider timeProvider) : ISingleWriterCommandExecutor
+    TimeProvider timeProvider,
+    IPalletStationAllocator? stationAllocator = null,
+    ForkliftOfflineSafetyService? forkliftSafety = null,
+    IPalletStationCalibrationRepository? calibrations = null,
+    IPalletStationMatrixSynchronizer? matrix = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly IPalletStationAllocator _stationAllocator = stationAllocator ?? new PalletStationAllocator();
 
     public string CommandType => CommandTypes.RecoveryResolveTask;
 
@@ -155,8 +163,13 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
                 "InvalidProductionPayload",
                 "ConfimedPlaced requires the pallet station and global sequence to commit.");
         }
+        if (!string.Equals(task.PalletStationId, intent.PalletStationId, StringComparison.OrdinalIgnoreCase) ||
+            task.GlobalSequence != intent.GlobalSequence)
+            throw new DomainRuleException("RecoveryPlacementMismatch", "请按原放料任务核对工位和箱位后再确认。");
         var station = await productionRepository.FindPalletStationAsync(intent.PalletStationId, cancellationToken).ConfigureAwait(false)
             ?? throw new DomainRuleException("PalletStationNotFound", $"PalletStation '{intent.PalletStationId}' was not found.");
+        if (station.CurrentCycle is not { } cycle || !string.Equals(cycle.Material.Code, flow.FinishedMaterialCode, StringComparison.OrdinalIgnoreCase))
+            throw new DomainRuleException("RecoveryMaterialMismatch", "箱体成品与工位当前托盘不一致，请核对实际码放并处理异常。");
         var expectedTaskVersion = task.Version;
         var expectedStationVersion = station.StateVersion;
         var expectedFlowVersion = flow.Version;
@@ -171,7 +184,7 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
             task, expectedTaskVersion,
             station, expectedStationVersion,
             flow, expectedFlowVersion,
-            0, NextCursor(), cancellationToken).ConfigureAwait(false);
+            0, NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.Completed();
     }
 
@@ -229,51 +242,60 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
         return await ReplanPlaceTaskAsync(flow, area, command, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>重规划并创建新 PlaceTask（复用 R7 的固定区域层映射与最新占用）。</summary>
+    /// <summary>重规划并在同一物理执行域创建放料任务。</summary>
     private async ValueTask<CommandExecutionResult> ReplanPlaceTaskAsync(
         BarcodeLabel flow,
         PalletRoute area,
         ProductionCommand command,
         CancellationToken cancellationToken)
     {
-        var layerNumber = area == PalletRoute.Upper ? 2 : 1;
+        if (flow.LineStage != LinePassStage.HeldByRobot)
+            throw new DomainRuleException("HeldByRobotRequired", "请先核对已有放料任务的结果，再重规划持箱任务。");
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var station in stations
-            .Where(item => item.State == PalletStationState.Active && item.CurrentCycle is not null)
-            .OrderBy(item => item.Id, StringComparer.Ordinal))
+        var inFlight = await inspectionRepository.ReadInFlightBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false);
+        var station = _stationAllocator.SelectTarget(area, flow, stations, inFlight, target =>
+            PalletStationIndexMap.TryGetIndex(target.Id, out var index) && index == target.Configuration.PlcIndex &&
+            (forkliftSafety?.CanRobotEnterStation(target.Id) ?? true))
+            ?? throw new DomainRuleException("PlaceTargetUnavailable", "本区没有同成品可用工位，请处理离线或满垛工位后重新核对。");
+        var opening = station.State == PalletStationState.Empty;
+        var stationVersion = station.StateVersion;
+        if (opening)
         {
-            var cycle = station.CurrentCycle!;
-            if (flow.Recipe is not null &&
-                !string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
-                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
+            station.StartCycle(Guid.NewGuid(), flow.Recipe!, new PalletCycleMaterial(null, flow.FinishedMaterialCode!, flow.FinishedMaterialName),
+                command.ActorUserId, UtcNow(), stationVersion);
+        }
+        var cycle = station.CurrentCycle!;
+        var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)
+            .First(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
+        var calibration = calibrations is null ? null : await calibrations.GetByStationAsync(station.Id, cancellationToken).ConfigureAwait(false);
+        var coordinates = PalletKinematics.CalculatePlacement(calibration?.Origin ?? new StationOrigin(0, 0, 0, 0),
+            position, PalletKinematics.DefaultSafeDeltaZ);
+        var placeTask = PlaceTask.Create(Guid.NewGuid(), flow.Id, area, area == PalletRoute.Upper ? "Robot1" : "Robot2",
+            station.Id, station.Configuration.RouteDomain, position, coordinates.PrePlaceCoord, coordinates.TargetCoord,
+            flow.DecideSuctionCups(), UtcNow(), station.Id, cycle.Recipe.LayerCount, cycle.Recipe.TotalBoxes);
+        var heldVersion = flow.Version;
+        flow.BeginPlacing(UtcNow(), station.Id);
+        var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
+            placeTask, flow, heldVersion, 0, NextCursor(), cancellationToken,
+            opening ? new PlaceTaskCycleStart(station, stationVersion, NextCursor()) : null).ConfigureAwait(false);
+        if (placeTaskSeq == 0) throw new DomainRuleException("PlaceTargetUnavailable", "放料任务状态已变化，请重新核对恢复案例。");
+        if (opening) matrix?.EnqueueStation(station);
+        var plan = new ProductionSideEffectPlan(
+            new ProductionIntent(Guid.NewGuid(), command.Id, "Inspection.PlaceTaskWriteback", JsonSerializer.Serialize(new
             {
-                continue;
-            }
-            var position = cycle.Recipe.Positions
-                .Where(item => item.LayerNumber == layerNumber)
-                .OrderBy(item => item.GlobalSequence)
-                .FirstOrDefault(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
-            if (position is null)
-            {
-                continue;
-            }
-            var placeTask = PlaceTask.Create(
-                Guid.NewGuid(), flow.Id, area, area == PalletRoute.Upper ? "Robot1" : "Robot2",
-                station.Id, position, UtcNow());
-            var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
-            var heldVersion = heldFlow.Version;
-            if (heldFlow.LineStage == LinePassStage.HeldByRobot)
-            {
-                heldFlow.BeginPlacing(UtcNow());
-            }
-            var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
-                placeTask, heldFlow, heldVersion, 0, NextCursor(), cancellationToken).ConfigureAwait(false);
-            if (placeTaskSeq == 0)
-            {
-                continue;
-            }
-            var plan = new ProductionSideEffectPlan(
-                new ProductionIntent(Guid.NewGuid(), command.Id, "Inspection.PlaceTaskWriteback", JsonSerializer.Serialize(new
+                taskId = placeTask.Id,
+                taskSeq = placeTaskSeq,
+                barcode = placeTask.Barcode,
+                stationId = placeTask.PalletStationId,
+                placementId = placeTask.PlacementId,
+                route = placeTask.Area.ToString(),
+            }, JsonOptions), UtcNow()),
+            new DeviceSideEffectIntent(
+                Guid.NewGuid(),
+                command.Id,
+                "PLC-01",
+                "PlcHandshake.V1:Operation.WritePlaceTask",
+                JsonSerializer.Serialize(new
                 {
                     taskId = placeTask.Id,
                     taskSeq = placeTaskSeq,
@@ -281,28 +303,10 @@ internal sealed class RecoveryResolveTaskCommandExecutor(
                     stationId = placeTask.PalletStationId,
                     placementId = placeTask.PlacementId,
                     route = placeTask.Area.ToString(),
-                }, JsonOptions), UtcNow()),
-                new DeviceSideEffectIntent(
-                    Guid.NewGuid(),
-                    command.Id,
-                    "PLC-01",
-                    "PlcHandshake.V1:Operation.WritePlaceTask",
-                    JsonSerializer.Serialize(new
-                    {
-                        taskId = placeTask.Id,
-                        taskSeq = placeTaskSeq,
-                        barcode = placeTask.Barcode,
-                        stationId = placeTask.PalletStationId,
-                        placementId = placeTask.PlacementId,
-                        route = placeTask.Area.ToString(),
-                    }, JsonOptions),
-                    $"recovery:{command.Id:N}",
-                    UtcNow()));
-            return CommandExecutionResult.RequiresDispatch(plan);
-        }
-        throw new DomainRuleException(
-            "PlaceTargetUnavailable",
-            "No available placement for the recovery replanning; the case stays open.");
+                }, JsonOptions),
+                $"recovery:{command.Id:N}",
+                UtcNow()));
+        return CommandExecutionResult.RequiresDispatch(plan);
     }
 
     private RuntimeEventCursor NextCursor()

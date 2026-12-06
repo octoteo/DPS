@@ -56,12 +56,11 @@ internal sealed class MaterialDeleteCommandExecutor(
                     $"物料「{material.Code}」已被 {bomCount} 条物料清单（BOM）引用，请先从物料清单中移除或删除相关记录后再试。");
             }
 
-            var batchCount = await repository.CountBatchReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
             var palletCycleCount = await repository.CountPalletCycleReferencesAsync(payload.MaterialId, cancellationToken).ConfigureAwait(false);
-            if (batchCount > 0 || palletCycleCount > 0)
+            if (palletCycleCount > 0)
             {
                 throw new DomainRuleException("MaterialReferencedByProduction",
-                    $"Material is referenced by production records ({batchCount} batches, {palletCycleCount} pallet cycles).");
+                    $"物料已被 {palletCycleCount} 条托盘周期引用，请先检查工位与生产记录。");
             }
 
             await repository.DeleteAsync(payload.MaterialId, command.ExpectedVersion.Value, cancellationToken).ConfigureAwait(false);

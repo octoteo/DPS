@@ -8,26 +8,60 @@ namespace Domec.DPS.Runtime.Devices;
 /// </summary>
 public static class PalletStationIndexMap
 {
-    private static readonly Dictionary<string, int> StationToIndex = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["A101"] = 1,  ["A102"] = 2,  ["A103"] = 3,  ["A104"] = 4,  ["A105"] = 5,
-        ["A106"] = 6,  ["A107"] = 7,  ["A108"] = 8,  ["A109"] = 9,  ["A110"] = 10,
-        ["B101"] = 11, ["B102"] = 12, ["B103"] = 13, ["B104"] = 14, ["B105"] = 15,
-        ["B106"] = 16, ["B107"] = 17, ["B108"] = 18, ["B109"] = 19, ["B110"] = 20,
-    };
+    private sealed record PhysicalStation(string Id, DevicePoint<bool> GreenLight, DevicePoint<bool> Presence,
+        DevicePoint<bool> ConfirmButton, DevicePoint<bool> ClearButton);
 
-    private static readonly string[] IndexToStation =
+    private static readonly PhysicalStation[] Stations =
     [
-        string.Empty, // 下标 0 保留
-        "A101", "A102", "A103", "A104", "A105", "A106", "A107", "A108", "A109", "A110",
-        "B101", "B102", "B103", "B104", "B105", "B106", "B107", "B108", "B109", "B110"
+        new("A101", PalletizerRobotProfile.IOAOutput.A101ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A101PalletPresent, PalletizerRobotProfile.IOAInput.A101Confirm, PalletizerRobotProfile.IOAInput.A101ClearPallet),
+        new("A102", PalletizerRobotProfile.IOAOutput.A102ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A102PalletPresent, PalletizerRobotProfile.IOAInput.A102Confirm, PalletizerRobotProfile.IOAInput.A102ClearPallet),
+        new("A103", PalletizerRobotProfile.IOAOutput.A103ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A103PalletPresent, PalletizerRobotProfile.IOAInput.A103Confirm, PalletizerRobotProfile.IOAInput.A103ClearPallet),
+        new("A104", PalletizerRobotProfile.IOAOutput.A104ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A104PalletPresent, PalletizerRobotProfile.IOAInput.A104Confirm, PalletizerRobotProfile.IOAInput.A104ClearPallet),
+        new("A105", PalletizerRobotProfile.IOAOutput.A105ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A105PalletPresent, PalletizerRobotProfile.IOAInput.A105Confirm, PalletizerRobotProfile.IOAInput.A105ClearPallet),
+        new("A106", PalletizerRobotProfile.IOAOutput.A106ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A106PalletPresent, PalletizerRobotProfile.IOAInput.A106Confirm, PalletizerRobotProfile.IOAInput.A106ClearPallet),
+        new("A107", PalletizerRobotProfile.IOAOutput.A107ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A107PalletPresent, PalletizerRobotProfile.IOAInput.A107Confirm, PalletizerRobotProfile.IOAInput.A107ClearPallet),
+        new("A108", PalletizerRobotProfile.IOAOutput.A108ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A108PalletPresent, PalletizerRobotProfile.IOAInput.A108Confirm, PalletizerRobotProfile.IOAInput.A108ClearPallet),
+        new("A109", PalletizerRobotProfile.IOAOutput.A109ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A109PalletPresent, PalletizerRobotProfile.IOAInput.A109Confirm, PalletizerRobotProfile.IOAInput.A109ClearPallet),
+        new("A110", PalletizerRobotProfile.IOAOutput.A110ButtonGreenLight,
+            PalletizerRobotProfile.IOAInput.A110PalletPresent, PalletizerRobotProfile.IOAInput.A110Confirm, PalletizerRobotProfile.IOAInput.A110ClearPallet),
+        new("B101", PalletizerRobotProfile.IOBOutput.B101ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B101PalletPresent, PalletizerRobotProfile.IOBInput.B101Confirm, PalletizerRobotProfile.IOBInput.B101ClearPallet),
+        new("B102", PalletizerRobotProfile.IOBOutput.B102ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B102PalletPresent, PalletizerRobotProfile.IOBInput.B102Confirm, PalletizerRobotProfile.IOBInput.B102ClearPallet),
+        new("B103", PalletizerRobotProfile.IOBOutput.B103ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B103PalletPresent, PalletizerRobotProfile.IOBInput.B103Confirm, PalletizerRobotProfile.IOBInput.B103ClearPallet),
+        new("B104", PalletizerRobotProfile.IOBOutput.B104ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B104PalletPresent, PalletizerRobotProfile.IOBInput.B104Confirm, PalletizerRobotProfile.IOBInput.B104ClearPallet),
+        new("B105", PalletizerRobotProfile.IOBOutput.B105ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B105PalletPresent, PalletizerRobotProfile.IOBInput.B105Confirm, PalletizerRobotProfile.IOBInput.B105ClearPallet),
+        new("B106", PalletizerRobotProfile.IOBOutput.B106ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B106PalletPresent, PalletizerRobotProfile.IOBInput.B106Confirm, PalletizerRobotProfile.IOBInput.B106ClearPallet),
+        new("B107", PalletizerRobotProfile.IOBOutput.B107ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B107PalletPresent, PalletizerRobotProfile.IOBInput.B107Confirm, PalletizerRobotProfile.IOBInput.B107ClearPallet),
+        new("B108", PalletizerRobotProfile.IOBOutput.B108ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B108PalletPresent, PalletizerRobotProfile.IOBInput.B108Confirm, PalletizerRobotProfile.IOBInput.B108ClearPallet),
+        new("B109", PalletizerRobotProfile.IOBOutput.B109ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B109PalletPresent, PalletizerRobotProfile.IOBInput.B109Confirm, PalletizerRobotProfile.IOBInput.B109ClearPallet),
+        new("B110", PalletizerRobotProfile.IOBOutput.B110ButtonGreenLight,
+            PalletizerRobotProfile.IOBInput.B110PalletPresent, PalletizerRobotProfile.IOBInput.B110Confirm, PalletizerRobotProfile.IOBInput.B110ClearPallet),
     ];
 
-    public static readonly IReadOnlyList<string> AllStationIds =
-    [
-        "A101", "A102", "A103", "A104", "A105", "A106", "A107", "A108", "A109", "A110",
-        "B101", "B102", "B103", "B104", "B105", "B106", "B107", "B108", "B109", "B110"
-    ];
+    public static readonly IReadOnlyList<string> AllStationIds = Stations.Select(station => station.Id).ToArray();
+
+    private static readonly Dictionary<string, int> StationToIndex = AllStationIds
+        .Select((id, offset) => (id, Index: offset + 1))
+        .ToDictionary(station => station.id, station => station.Index, StringComparer.OrdinalIgnoreCase);
+
+    public static int MatrixLength => Stations.Length + 1;
 
     public static bool TryGetIndex(string? stationId, out int index)
     {
@@ -56,7 +90,7 @@ public static class PalletStationIndexMap
     {
         if (IsValidIndex(index))
         {
-            return IndexToStation[index];
+            return Stations[index - 1].Id;
         }
 
         throw new ArgumentOutOfRangeException(
@@ -64,133 +98,29 @@ public static class PalletStationIndexMap
             $"工位下标 {index} 超出有效范围 (1..20)。");
     }
 
-    public static bool IsValidIndex(int index) => index is >= 1 and <= 20;
+    public static bool IsValidIndex(int index) => index > 0 && index < MatrixLength;
 
     /// <summary>
     /// 获取工位对应的叉车允许进入指示灯（按钮绿灯）点位。
     /// </summary>
-    public static DevicePoint<bool> GetButtonGreenLightPoint(string stationId)
-    {
-        var norm = stationId.Trim().ToUpperInvariant();
-        return norm switch
-        {
-            "A101" => PalletizerRobotProfile.IOAOutput.A101ButtonGreenLight,
-            "A102" => PalletizerRobotProfile.IOAOutput.A102ButtonGreenLight,
-            "A103" => PalletizerRobotProfile.IOAOutput.A103ButtonGreenLight,
-            "A104" => PalletizerRobotProfile.IOAOutput.A104ButtonGreenLight,
-            "A105" => PalletizerRobotProfile.IOAOutput.A105ButtonGreenLight,
-            "A106" => PalletizerRobotProfile.IOAOutput.A106ButtonGreenLight,
-            "A107" => PalletizerRobotProfile.IOAOutput.A107ButtonGreenLight,
-            "A108" => PalletizerRobotProfile.IOAOutput.A108ButtonGreenLight,
-            "A109" => PalletizerRobotProfile.IOAOutput.A109ButtonGreenLight,
-            "A110" => PalletizerRobotProfile.IOAOutput.A110ButtonGreenLight,
-            "B101" => PalletizerRobotProfile.IOBOutput.B101ButtonGreenLight,
-            "B102" => PalletizerRobotProfile.IOBOutput.B102ButtonGreenLight,
-            "B103" => PalletizerRobotProfile.IOBOutput.B103ButtonGreenLight,
-            "B104" => PalletizerRobotProfile.IOBOutput.B104ButtonGreenLight,
-            "B105" => PalletizerRobotProfile.IOBOutput.B105ButtonGreenLight,
-            "B106" => PalletizerRobotProfile.IOBOutput.B106ButtonGreenLight,
-            "B107" => PalletizerRobotProfile.IOBOutput.B107ButtonGreenLight,
-            "B108" => PalletizerRobotProfile.IOBOutput.B108ButtonGreenLight,
-            "B109" => PalletizerRobotProfile.IOBOutput.B109ButtonGreenLight,
-            "B110" => PalletizerRobotProfile.IOBOutput.B110ButtonGreenLight,
-            _ => throw new ArgumentOutOfRangeException(nameof(stationId), $"未知工位 '{stationId}'。")
-        };
-    }
+    public static DevicePoint<bool> GetButtonGreenLightPoint(string stationId) =>
+        Stations[GetIndex(stationId) - 1].GreenLight;
 
     /// <summary>
     /// 获取工位对应的托盘在位感应点位。
     /// </summary>
-    public static DevicePoint<bool> GetPalletPresentPoint(string stationId)
-    {
-        var norm = stationId.Trim().ToUpperInvariant();
-        return norm switch
-        {
-            "A101" => PalletizerRobotProfile.IOAInput.A101PalletPresent,
-            "A102" => PalletizerRobotProfile.IOAInput.A102PalletPresent,
-            "A103" => PalletizerRobotProfile.IOAInput.A103PalletPresent,
-            "A104" => PalletizerRobotProfile.IOAInput.A104PalletPresent,
-            "A105" => PalletizerRobotProfile.IOAInput.A105PalletPresent,
-            "A106" => PalletizerRobotProfile.IOAInput.A106PalletPresent,
-            "A107" => PalletizerRobotProfile.IOAInput.A107PalletPresent,
-            "A108" => PalletizerRobotProfile.IOAInput.A108PalletPresent,
-            "A109" => PalletizerRobotProfile.IOAInput.A109PalletPresent,
-            "A110" => PalletizerRobotProfile.IOAInput.A110PalletPresent,
-            "B101" => PalletizerRobotProfile.IOBInput.B101PalletPresent,
-            "B102" => PalletizerRobotProfile.IOBInput.B102PalletPresent,
-            "B103" => PalletizerRobotProfile.IOBInput.B103PalletPresent,
-            "B104" => PalletizerRobotProfile.IOBInput.B104PalletPresent,
-            "B105" => PalletizerRobotProfile.IOBInput.B105PalletPresent,
-            "B106" => PalletizerRobotProfile.IOBInput.B106PalletPresent,
-            "B107" => PalletizerRobotProfile.IOBInput.B107PalletPresent,
-            "B108" => PalletizerRobotProfile.IOBInput.B108PalletPresent,
-            "B109" => PalletizerRobotProfile.IOBInput.B109PalletPresent,
-            "B110" => PalletizerRobotProfile.IOBInput.B110PalletPresent,
-            _ => throw new ArgumentOutOfRangeException(nameof(stationId), $"未知工位 '{stationId}'。")
-        };
-    }
+    public static DevicePoint<bool> GetPalletPresentPoint(string stationId) =>
+        Stations[GetIndex(stationId) - 1].Presence;
 
     /// <summary>
     /// 获取工位对应的现场确认按钮点位。
     /// </summary>
-    public static DevicePoint<bool> GetConfirmButtonPoint(string stationId)
-    {
-        var norm = stationId.Trim().ToUpperInvariant();
-        return norm switch
-        {
-            "A101" => PalletizerRobotProfile.IOAInput.A101Confirm,
-            "A102" => PalletizerRobotProfile.IOAInput.A102Confirm,
-            "A103" => PalletizerRobotProfile.IOAInput.A103Confirm,
-            "A104" => PalletizerRobotProfile.IOAInput.A104Confirm,
-            "A105" => PalletizerRobotProfile.IOAInput.A105Confirm,
-            "A106" => PalletizerRobotProfile.IOAInput.A106Confirm,
-            "A107" => PalletizerRobotProfile.IOAInput.A107Confirm,
-            "A108" => PalletizerRobotProfile.IOAInput.A108Confirm,
-            "A109" => PalletizerRobotProfile.IOAInput.A109Confirm,
-            "A110" => PalletizerRobotProfile.IOAInput.A110Confirm,
-            "B101" => PalletizerRobotProfile.IOBInput.B101Confirm,
-            "B102" => PalletizerRobotProfile.IOBInput.B102Confirm,
-            "B103" => PalletizerRobotProfile.IOBInput.B103Confirm,
-            "B104" => PalletizerRobotProfile.IOBInput.B104Confirm,
-            "B105" => PalletizerRobotProfile.IOBInput.B105Confirm,
-            "B106" => PalletizerRobotProfile.IOBInput.B106Confirm,
-            "B107" => PalletizerRobotProfile.IOBInput.B107Confirm,
-            "B108" => PalletizerRobotProfile.IOBInput.B108Confirm,
-            "B109" => PalletizerRobotProfile.IOBInput.B109Confirm,
-            "B110" => PalletizerRobotProfile.IOBInput.B110Confirm,
-            _ => throw new ArgumentOutOfRangeException(nameof(stationId), $"未知工位 '{stationId}'。")
-        };
-    }
+    public static DevicePoint<bool> GetConfirmButtonPoint(string stationId) =>
+        Stations[GetIndex(stationId) - 1].ConfirmButton;
 
     /// <summary>
     /// 获取工位对应的清托申请按钮点位。
     /// </summary>
-    public static DevicePoint<bool> GetClearPalletPoint(string stationId)
-    {
-        var norm = stationId.Trim().ToUpperInvariant();
-        return norm switch
-        {
-            "A101" => PalletizerRobotProfile.IOAInput.A101ClearPallet,
-            "A102" => PalletizerRobotProfile.IOAInput.A102ClearPallet,
-            "A103" => PalletizerRobotProfile.IOAInput.A103ClearPallet,
-            "A104" => PalletizerRobotProfile.IOAInput.A104ClearPallet,
-            "A105" => PalletizerRobotProfile.IOAInput.A105ClearPallet,
-            "A106" => PalletizerRobotProfile.IOAInput.A106ClearPallet,
-            "A107" => PalletizerRobotProfile.IOAInput.A107ClearPallet,
-            "A108" => PalletizerRobotProfile.IOAInput.A108ClearPallet,
-            "A109" => PalletizerRobotProfile.IOAInput.A109ClearPallet,
-            "A110" => PalletizerRobotProfile.IOAInput.A110ClearPallet,
-            "B101" => PalletizerRobotProfile.IOBInput.B101ClearPallet,
-            "B102" => PalletizerRobotProfile.IOBInput.B102ClearPallet,
-            "B103" => PalletizerRobotProfile.IOBInput.B103ClearPallet,
-            "B104" => PalletizerRobotProfile.IOBInput.B104ClearPallet,
-            "B105" => PalletizerRobotProfile.IOBInput.B105ClearPallet,
-            "B106" => PalletizerRobotProfile.IOBInput.B106ClearPallet,
-            "B107" => PalletizerRobotProfile.IOBInput.B107ClearPallet,
-            "B108" => PalletizerRobotProfile.IOBInput.B108ClearPallet,
-            "B109" => PalletizerRobotProfile.IOBInput.B109ClearPallet,
-            "B110" => PalletizerRobotProfile.IOBInput.B110ClearPallet,
-            _ => throw new ArgumentOutOfRangeException(nameof(stationId), $"未知工位 '{stationId}'。")
-        };
-    }
+    public static DevicePoint<bool> GetClearPalletPoint(string stationId) =>
+        Stations[GetIndex(stationId) - 1].ClearButton;
 }

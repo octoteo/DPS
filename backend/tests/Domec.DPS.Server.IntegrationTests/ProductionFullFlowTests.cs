@@ -17,7 +17,7 @@ namespace Domec.DPS.Server.IntegrationTests;
 
 /// <summary>
 /// R11 全流程信号级闭环验收（Simulator 全流程）：
-/// Recipe Publish → Batch Start → Pallet StartCycle → S1 身份/称重 → S2 路由 →
+/// Recipe Publish → Pallet StartCycle → S1 身份/称重 → S2 路由 →
 /// Pick（Submitted→Executing→Done→HeldByRobot）→ Place 前重规划 → PlaceDone 原子码放 →
 /// 满托迁移 → 清托 fail-closed；以及派发不可证明 → Unknown → 恢复处置闭环。
 /// 设备副作用经 device_outbox + 测试派发替身完成，不触碰真实设备。
@@ -30,6 +30,7 @@ public sealed class ProductionFullFlowTests
     internal static Dictionary<string, string?> FlowConfiguration(string routingPriority) => new()
     {
         ["Inspection:OrchestrationEnabled"] = "false",
+        ["Inspection:PlcDeviceId"] = "PLC-01",
         ["Inspection:WeightPolicy:PolicyVersion"] = "WeightPolicy-V1",
         ["Inspection:WeightPolicy:TolerancePercent"] = "10",
         ["Inspection:RoutingPolicy:PolicyVersion"] = "RoutingPolicy-V1",
@@ -48,24 +49,28 @@ public sealed class ProductionFullFlowTests
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
 
         var recipe = await SeedPublishedRecipeAsync(recipes);
-        var batch = await StartActiveBatchAsync(production, recipe);
-        await StartCycleAsync(production, "P01", recipe, batch);
+        var ready = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        ready.SetPalletPresence(true, DateTimeOffset.UtcNow, ready.StateVersion);
+        await production.UpdatePalletStationAsync(ready, ready.StateVersion - 1, Cursor(), CancellationToken.None);
+        var firstLabel = BarcodeLabel.CreatePreRegistered("BOX-FF-1", LabelSource.Manual, DateTimeOffset.UtcNow,
+            recipe: RecipeProductionSnapshot.Capture(recipe), grossWeightKg: 10m);
+        await inspection.BatchUpsertBarcodeLabelsAsync([firstLabel], [], Cursor(), CancellationToken.None);
 
-        // 箱 1：策略主域 Upper → Robot1 → 固定层映射 Layer2；码放恰好一次。
+        // 箱 1：策略主域 Upper → Robot1 → 第一层；码放恰好一次。
         var box1 = await DriveBoxAsync(factory, production, inspection, "BOX-FF-1", 1000);
         Assert.Equal(PalletRoute.Upper, box1.Route);
         Assert.Equal(LinePassStage.Placed, box1.LineStage);
-        var station1 = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
-        var layer2Sequence = box1.Recipe!.Positions.Single(item => item.LayerNumber == 2).GlobalSequence;
+        var station1 = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        var firstPosition = box1.Recipe!.Positions.Single(item => item.LayerNumber == 1).GlobalSequence;
         var placement1 = station1.CurrentCycle!.Placements.Single();
-        Assert.Equal(layer2Sequence, placement1.GlobalSequence);
-        Assert.Equal(2, placement1.LayerNumber);
+        Assert.Equal(firstPosition, placement1.GlobalSequence);
+        Assert.Equal(1, placement1.LayerNumber);
 
-        // 箱 2：Upper 层已占 → 策略回退 Lower → Robot2 → Layer1；两箱齐 → 周期 Completed、工位 Full。
+        // 箱 2：同一工位继续码放第二层；两箱齐 → 周期 Completed、工位 Full。
         var box2 = await DriveBoxAsync(factory, production, inspection, "BOX-FF-2", 2000);
-        Assert.Equal(PalletRoute.Lower, box2.Route);
+        Assert.Equal(PalletRoute.Upper, box2.Route);
         Assert.Equal(LinePassStage.Placed, box2.LineStage);
-        var station2 = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var station2 = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(PalletStationState.Full, station2.State);
         Assert.Equal(PalletCycleStatus.Completed, station2.CurrentCycle!.Status);
         Assert.Equal(2, station2.CurrentCycle.TotalPlacedCount);
@@ -75,17 +80,17 @@ public sealed class ProductionFullFlowTests
         // 清托申请成功；无 Good/Fresh 物理托盘缺失证据时 ConfirmCleared fail-closed。
         await SubmitCommandAsync(
             factory, CommandTypes.PalletRequestClear,
-            new { palletStationId = "P01" },
-            expectedVersion: station2.StateVersion);
-        var clearing = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+            new { palletStationId = "A101" },
+            expectedVersion: station2.StateVersion, reason: "测试清线");
+        var clearing = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(PalletStationState.Clearing, clearing.State);
 
         var confirm = await SubmitCommandAsync(
             factory, CommandTypes.PalletConfirmCleared,
-            new { palletStationId = "P01", physicalPalletAbsentConfirmed = false, plcResult = "" },
+            new { palletStationId = "A101", physicalPalletAbsentConfirmed = false, plcResult = "" },
             expectedVersion: clearing.StateVersion);
         Assert.Equal(ProductionCommandStatus.Failed, confirm.Status);
-        var stillClearing = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var stillClearing = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(PalletStationState.Clearing, stillClearing.State);
     }
 
@@ -103,8 +108,7 @@ public sealed class ProductionFullFlowTests
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
 
         var recipe = await SeedPublishedRecipeAsync(recipes);
-        var batch = await StartActiveBatchAsync(production, recipe);
-        await StartCycleAsync(production, "P01", recipe, batch);
+        await StartCycleAsync(production, "A101", recipe);
 
         await DriveBoxToPickAsync(factory, production, inspection, "BOX-FF-UNKNOWN", 5000);
 
@@ -148,10 +152,6 @@ public sealed class ProductionFullFlowTests
             extraConfiguration: FlowConfiguration("Upper"));
         var production = factory.Services.GetRequiredService<IProductionRepository>();
         var inspection = factory.Services.GetRequiredService<IInspectionRepository>();
-        var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
-
-        var recipe = await SeedPublishedRecipeAsync(recipes);
-        var batch = await StartActiveBatchAsync(production, recipe);
         // 不启动任何工位（或无工位可用），模拟 20 个托盘工位均无匹配可用层
         const string barcode = "BOX-FF-MANUAL";
         const long baseSeq = 5000;
@@ -253,7 +253,14 @@ public sealed class ProductionFullFlowTests
         string barcode,
         long baseSeq)
     {
-        Assert.Equal(BatchStatus.Active, (await production.FindActiveBatchAsync(CancellationToken.None))!.Status);
+        if (await inspection.FindBarcodeLabelAsync(barcode, CancellationToken.None) is null)
+        {
+            var stations = await production.ReadPalletStationsAsync(CancellationToken.None);
+            var recipe = stations.FirstOrDefault(station => station.CurrentCycle is not null)?.CurrentCycle?.Recipe;
+            var label = BarcodeLabel.CreatePreRegistered(barcode, LabelSource.Manual, DateTimeOffset.UtcNow,
+                recipe: recipe, grossWeightKg: 10m);
+            await inspection.BatchUpsertBarcodeLabelsAsync([label], [], Cursor(), CancellationToken.None);
+        }
 
         // S1：读码结果建立身份（Good/Fresh 才有效）。
         var qr = await SubmitSignalAsync(
@@ -313,6 +320,9 @@ public sealed class ProductionFullFlowTests
         }
         var decidedRoute = committed.Route
             ?? throw new InvalidOperationException("routing did not produce a route decision");
+
+        if (decidedRoute != PalletRoute.Manual)
+            Assert.NotNull(committed.ReservedPalletStationId);
 
         // 物理分流证据必须与判定路由一致（RTE-005）：不一致会 fail-closed 阻断。
         await SubmitSignalAsync(
@@ -432,20 +442,13 @@ public sealed class ProductionFullFlowTests
         return recipe;
     }
 
-    internal static async Task<Batch> StartActiveBatchAsync(IProductionRepository production, RecipeVersion recipe)
-    {
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-FULL-FLOW", recipe, 10, "Manual", "planner", DateTimeOffset.UtcNow);
-        await production.CreateBatchAsync(batch, Cursor(), CancellationToken.None);
-        batch.Start("operator", DateTimeOffset.UtcNow, batch.Version);
-        await production.UpdateBatchAsync(batch, batch.Version - 1, Cursor(), CancellationToken.None);
-        return batch;
-    }
-
     internal static async Task StartCycleAsync(
-        IProductionRepository production, string stationId, RecipeVersion recipe, Batch batch)
+        IProductionRepository production, string stationId, RecipeVersion recipe)
     {
-        var station = PalletStation.Create(stationId, DateTimeOffset.UtcNow);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", DateTimeOffset.UtcNow, station.StateVersion);
+        var station = (await production.FindPalletStationAsync(stationId, CancellationToken.None))!;
+        station.SetPalletPresence(true, DateTimeOffset.UtcNow, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(), CancellationToken.None);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", DateTimeOffset.UtcNow, station.StateVersion);
         await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(), CancellationToken.None);
     }
 

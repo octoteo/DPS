@@ -11,7 +11,7 @@ public sealed class ActiveRuntimeGraphSnapshotTests
     {
         var snapshot = ActiveRuntimeGraphSnapshot.Create(
             revision: 7,
-            contractVersion: "2.1.0-candidate",
+            contractVersion: "3.0.0-candidate",
             devices:
             [
                 new RuntimeGraphDevice(new DeviceId("PLC-LINE"), "PLC-01.OPCUA", "OpcUa", 7),

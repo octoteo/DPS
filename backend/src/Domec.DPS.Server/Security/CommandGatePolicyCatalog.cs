@@ -295,9 +295,9 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: true,
                 new HashSet<string>(["Manual"], StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
-            [CommandTypes.BatchCreate] = new(
-                CommandTypes.BatchCreate,
-                Permissions.BatchEdit,
+            [CommandTypes.StationRegister] = new(
+                CommandTypes.StationRegister,
+                Permissions.PalletChange,
                 CommandRiskLevel.Elevated,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -306,11 +306,11 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresOperationalReady: false,
                 RequiresGoodFreshDeviceEvidence: false,
                 RequiresTargetStateEvidence: true,
-                new HashSet<string>(["Manual"], StringComparer.Ordinal),
+                Enum.GetNames<OperatingMode>().ToHashSet(StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
-            [CommandTypes.BatchStart] = new(
-                CommandTypes.BatchStart,
-                Permissions.BatchEdit,
+            [CommandTypes.StationUpdateConfig] = new(
+                CommandTypes.StationUpdateConfig,
+                Permissions.PalletChange,
                 CommandRiskLevel.Elevated,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -321,9 +321,9 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 RequiresTargetStateEvidence: true,
                 new HashSet<string>(["Manual"], StringComparer.Ordinal),
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
-            [CommandTypes.BatchComplete] = new(
-                CommandTypes.BatchComplete,
-                Permissions.BatchEdit,
+            [CommandTypes.StationSetPalletPresence] = new(
+                CommandTypes.StationSetPalletPresence,
+                Permissions.PalletChange,
                 CommandRiskLevel.High,
                 RequiresRecentReauthentication: true,
                 RequiresReason: true,
@@ -336,7 +336,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 new HashSet<string>(["Ready", "Paused", "Maintenance"], StringComparer.Ordinal)),
             [CommandTypes.LabelBindMaterial] = new(
                 CommandTypes.LabelBindMaterial,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -349,7 +349,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelCreate] = new(
                 CommandTypes.LabelCreate,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -362,7 +362,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelRemove] = new(
                 CommandTypes.LabelRemove,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -375,7 +375,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelBatchRemove] = new(
                 CommandTypes.LabelBatchRemove,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -388,7 +388,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelUpdate] = new(
                 CommandTypes.LabelUpdate,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -401,7 +401,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelBatchImport] = new(
                 CommandTypes.LabelBatchImport,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,
@@ -414,7 +414,7 @@ internal sealed class CommandGatePolicyCatalog : ICommandGatePolicyCatalog
                 Enum.GetNames<RuntimeState>().ToHashSet(StringComparer.Ordinal)),
             [CommandTypes.LabelSyncFromMes] = new(
                 CommandTypes.LabelSyncFromMes,
-                Permissions.BatchEdit,
+                Permissions.LabelEdit,
                 CommandRiskLevel.Standard,
                 RequiresRecentReauthentication: false,
                 RequiresReason: false,

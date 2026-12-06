@@ -71,8 +71,8 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                 ["Persistence:Identity:BusyTimeoutSeconds"] = "5",
                 ["Release:ServerReleaseId"] = "test-release",
                 ["Release:HmiReleaseId"] = "test-release",
-                ["Release:ApiContractVersion"] = "3.1.0-candidate",
-                ["Release:RealtimeContractVersion"] = "2.1.0-candidate",
+                ["Release:ApiContractVersion"] = "4.0.0-candidate",
+                ["Release:RealtimeContractVersion"] = "3.0.0-candidate",
                 ["Runtime:ProductionQueueCapacity"] = "32",
                 ["Runtime:ExecutionQueueCapacity"] = "8",
                 ["Runtime:OutboxBatchSize"] = "64",
@@ -121,8 +121,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
         bool includeRecipeRead = false,
         bool includeRecipeEdit = false,
         bool includeRecipePublish = false,
-        bool includeBatchRead = false,
-        bool includeBatchEdit = false,
+        bool includeLabelEdit = false,
         bool includePalletRead = false,
         bool includePalletChange = false,
         bool includeProductionControl = false,
@@ -148,7 +147,7 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
             $"{Convert.ToInt32(includeSystemConfigure)}{Convert.ToInt32(includeCapabilityActivate)}" +
             $"{Convert.ToInt32(includeDeviceConfigure)}{Convert.ToInt32(includeRecipeRead)}" +
             $"{Convert.ToInt32(includeRecipeEdit)}{Convert.ToInt32(includeRecipePublish)}" +
-            $"{Convert.ToInt32(includeBatchRead)}{Convert.ToInt32(includeBatchEdit)}" +
+            $"{Convert.ToInt32(includeLabelEdit)}" +
             $"{Convert.ToInt32(includePalletRead)}{Convert.ToInt32(includePalletChange)}" +
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
             $"{Convert.ToInt32(includeProductionControl)}{Convert.ToInt32(includeTraceRead)}" +
@@ -250,18 +249,11 @@ internal sealed class DpsWebApplicationFactory : WebApplicationFactory<Program>
                     new Claim(Permissions.ClaimType, Permissions.RecipePublish)));
             }
 
-            if (includeBatchRead)
+            if (includeLabelEdit)
             {
                 AssertSucceeded(await roleManager.AddClaimAsync(
                     role,
-                    new Claim(Permissions.ClaimType, Permissions.BatchRead)));
-            }
-
-            if (includeBatchEdit)
-            {
-                AssertSucceeded(await roleManager.AddClaimAsync(
-                    role,
-                    new Claim(Permissions.ClaimType, Permissions.BatchEdit)));
+                    new Claim(Permissions.ClaimType, Permissions.LabelEdit)));
             }
 
             if (includePalletRead)

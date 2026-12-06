@@ -24,6 +24,14 @@ function servicesWith(query: Record<string, unknown>): AppServices {
 function mockStation(id: string, state: PalletStation['state'] = 'Empty', done = 0): PalletStation {
   return {
     palletStationId: id,
+    routeDomain: 'Upper',
+    zoneName: 'A区',
+    displayOrder: 1,
+    plcIndex: 1,
+    isEnabled: true,
+    isPalletPresent: false,
+    dispatchMode: 'Auto',
+    lockedMaterialCode: null,
     state,
     stateVersion: 1,
     currentCycle:
@@ -31,7 +39,8 @@ function mockStation(id: string, state: PalletStation['state'] = 'Empty', done =
         ? {
             palletCycleId: `cycle-${id}`,
             palletStationId: id,
-            batchId: 'BATCH-2026',
+            finishedMaterialCode: 'FG-01',
+            finishedMaterialName: '成品一',
             recipeVersionId: 'rv-1',
             recipe: {
               recipeVersionId: 'rv-1',
@@ -52,6 +61,9 @@ function mockStation(id: string, state: PalletStation['state'] = 'Empty', done =
               contentHash: 'hash-600',
               ruleSetVersion: 'v1',
               positions: [],
+              packagingMaterialLengthMm: 400,
+              packagingMaterialWidthMm: 300,
+              packagingMaterialHeightMm: 200,
             },
             status: 'Active',
             totalPlacedCount: done,
@@ -146,27 +158,6 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
     const stations = [s0, mockStation('R07', 'Full', 48)]
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue(stations),
-      batches: vi.fn().mockResolvedValue({
-        items: [
-          {
-            batchId: 'B-01',
-            code: 'BATCH-20260908',
-            recipe: s0.currentCycle.recipe,
-            plannedQuantity: 1000,
-            actualQuantity: 72,
-            source: 'HMI',
-            status: 'Active',
-            version: 1,
-            createdAt: '2026-09-08T08:00:00Z',
-            updatedAt: '2026-09-08T08:30:00Z',
-            startedAt: '2026-09-08T08:00:00Z',
-            completedAt: null,
-          },
-        ],
-        page: 1,
-        pageSize: 10,
-        total: 1,
-      }),
     })
 
     const wrapper = mount(OverviewView, {
@@ -182,14 +173,14 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
     await flushPromises()
 
     const text = wrapper.text()
-    expect(text).toContain('今日产量')
+    expect(text).toContain('当前码放量')
     expect(text).toContain('运行托盘')
     expect(text).toContain('有效码放节拍')
     expect(text).toContain('设备通信')
     expect(text).toContain('活动报警')
 
     expect(text).toContain('72') // 实际产量
-    expect(text).toContain('1,000 箱') // 计划产量
+    expect(text).toContain('在产成品分布')
     expect(text).toContain('1条') // 报警数
 
     // 4 阶段分流卡片条
@@ -205,7 +196,6 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
     const stations = [mockStation('A01', 'Active', 12), mockStation('A05', 'Full', 48)]
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue(stations),
-      batches: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 }),
     })
 
     const wrapper = mount(OverviewView, {
@@ -236,7 +226,6 @@ describe('OverviewView and MiniConveyorLine production dashboard', () => {
   it('can toggle the diagnostic drawer to inspect runtime evidence and device health', async () => {
     const services = servicesWith({
       palletStations: vi.fn().mockResolvedValue([]),
-      batches: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 10, total: 0 }),
     })
 
     const wrapper = mount(OverviewView, {

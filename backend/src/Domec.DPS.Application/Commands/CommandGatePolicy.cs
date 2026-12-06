@@ -12,9 +12,9 @@ public static partial class CommandTypes
     public const string RecipeSaveDraft = "Recipe.SaveDraft";
     public const string RecipeCreateRevision = "Recipe.CreateRevision";
     public const string RecipePublish = "Recipe.Publish";
-    public const string BatchCreate = "Batch.Create";
-    public const string BatchStart = "Batch.Start";
-    public const string BatchComplete = "Batch.Complete";
+    public const string StationRegister = "Station.Register";
+    public const string StationUpdateConfig = "Station.UpdateConfig";
+    public const string StationSetPalletPresence = "Station.SetPalletPresence";
     public const string PalletSave = "Pallet.Save";
     public const string PalletDelete = "Pallet.Delete";
     public const string PalletStartCycle = "Pallet.StartCycle";

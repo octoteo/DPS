@@ -72,13 +72,8 @@ function getPalletInfo(stationId: string): { code: string; area: string } {
             >第 {{ st.currentCycle?.currentLayer ?? 1 }} 层 ·
             {{ getPalletInfo(st.palletStationId).area }}</span
           >
-          <span v-if="st.currentCycle?.batchId" class="batch-code" :title="st.currentCycle.batchId">
-            · 批次
-            {{
-              st.currentCycle.batchId.length > 8
-                ? st.currentCycle.batchId.slice(0, 8) + '…'
-                : st.currentCycle.batchId
-            }}
+          <span v-if="st.currentCycle" class="material-code" :title="st.currentCycle.finishedMaterialCode">
+            {{ st.currentCycle.finishedMaterialName || st.currentCycle.finishedMaterialCode }}
           </span>
         </div>
       </div>
@@ -190,7 +185,7 @@ function getPalletInfo(stationId: string): { code: string; area: string } {
   color: var(--dps-muted);
 }
 
-.batch-code {
+.material-code {
   max-width: 60px;
   overflow: hidden;
   text-overflow: ellipsis;

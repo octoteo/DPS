@@ -101,8 +101,8 @@ $prodConfig = @{
     Release = @{
         ServerReleaseId = "2.7.0"
         HmiReleaseId = "2.7.0"
-        ApiContractVersion = "3.1.0-candidate"
-        RealtimeContractVersion = "2.1.0-candidate"
+        ApiContractVersion = "4.0.0-candidate"
+        RealtimeContractVersion = "3.0.0-candidate"
     }
     DatabaseStartup = @{
         Mode = "Migrate"

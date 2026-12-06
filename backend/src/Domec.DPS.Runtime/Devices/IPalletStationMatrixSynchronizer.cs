@@ -1,3 +1,5 @@
+using Domec.DPS.Domain.Production;
+
 namespace Domec.DPS.Runtime.Devices;
 
 /// <summary>
@@ -21,6 +23,8 @@ public interface IPalletStationMatrixSynchronizer
     /// 系统启动或基线校准时，从仓储读取 20 工位全部数据并全量推送至 PLC。
     /// </summary>
     ValueTask SyncAllStationsAsync(CancellationToken cancellationToken = default);
+
+    void EnqueueStation(PalletStation station);
 
     /// <summary>
     /// 单工位状态发生变更（如单箱放置完成、配方切换）后，从仓储读取最新工位状态进行增量同步。

@@ -84,7 +84,7 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
       layer: 2,
       recipeCode: 'RCP-001',
       recipeName: '标准饮料箱配方',
-      batchId: 'BATCH-2026-001',
+      finishedMaterial: '成品一 · FG-001',
       geom2d: { x: 754, y: 151, w: 60, h: 72 },
       world3d: { x: -6.4, y: 0.05, z: -18 },
     }
@@ -109,7 +109,7 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
     expect(data.layer).toBe(2)
     expect(data.recipeCode).toBe('RCP-001')
     expect(data.recipeName).toBe('标准饮料箱配方')
-    expect(data.batchId).toBe('BATCH-2026-001')
+    expect(data.finishedMaterial).toBe('成品一 · FG-001')
 
     // 严格检查规则第 9 条：payload 中不得含有内部技术版本号
     expect(JSON.stringify(payload)).not.toContain('stateVersion')
@@ -135,7 +135,7 @@ describe('plant-model (产线数字化模型与几何变换纯函数)', () => {
       layer: 0,
       recipeCode: null,
       recipeName: null,
-      batchId: null,
+      finishedMaterial: null,
       geom2d: { x: 1570, y: 120, w: 60, h: 72 },
       world3d: { x: 11.8, y: 0.05, z: -16 },
     }

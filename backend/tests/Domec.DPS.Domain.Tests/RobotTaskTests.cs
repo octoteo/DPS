@@ -13,12 +13,12 @@ public sealed class RobotTaskTests
     {
         var position = new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 100m, 0m, BoxRotation.Deg0, "Front");
 
-        // ROB-001：Upper Robot 只能放置 Layer2；Layer1 位置越域拒绝。
+        // ROB-001：上层机械手只可向上层执行域工位放料。
         var violation = Assert.Throws<DomainRuleException>(() => PlaceTask.Create(
-            Guid.NewGuid(), "BOX-1", PalletRoute.Upper, "Robot1", "P01", position, Now));
+            Guid.NewGuid(), "BOX-1", PalletRoute.Upper, "Robot1", "P01", PalletRouteDomain.Lower, position, Now));
         Assert.Equal("RobotDomainViolation", violation.Code);
 
-        var valid = PlaceTask.Create(Guid.NewGuid(), "BOX-1", PalletRoute.Lower, "Robot2", "P01", position, Now);
+        var valid = PlaceTask.Create(Guid.NewGuid(), "BOX-1", PalletRoute.Lower, "Robot2", "P01", PalletRouteDomain.Lower, position, Now);
         Assert.Equal(1, valid.LayerNumber);
     }
 
@@ -54,6 +54,7 @@ public sealed class RobotTaskTests
 
         var failed = PlaceTask.Create(
             Guid.NewGuid(), "BOX-3", PalletRoute.Lower, "Robot2", "P01",
+            PalletRouteDomain.Lower,
             new PalletPositionSnapshot(1, 1, Guid.NewGuid(), 1, 100m, 100m, 0m, BoxRotation.Deg0, "Front"), Now);
         failed.MarkSubmitted(2, Now);
 
@@ -84,7 +85,7 @@ public sealed class RobotTaskTests
 
     private static BarcodeLabel RoutedFlow()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-RT-7", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-RT-7",Snapshot, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             WeightJudgment.Evaluate(Snapshot.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5),

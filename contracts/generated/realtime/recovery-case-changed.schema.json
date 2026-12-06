@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:domec:dps:realtime:2.1.0-candidate:recovery-case-changed",
+  "$id": "urn:domec:dps:realtime:3.0.0-candidate:recovery-case-changed",
   "title": "DPS RecoveryCaseChanged realtime envelope",
   "type": "object",
   "additionalProperties": false,

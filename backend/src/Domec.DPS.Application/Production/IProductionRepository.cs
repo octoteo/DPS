@@ -5,23 +5,6 @@ namespace Domec.DPS.Application.Production;
 
 public interface IProductionRepository
 {
-    ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken);
-
-    ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken);
-
-    ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken);
-
-    ValueTask CreateBatchAsync(
-        Batch batch,
-        RuntimeEventCursor cursor,
-        CancellationToken cancellationToken);
-
-    ValueTask UpdateBatchAsync(
-        Batch batch,
-        long expectedVersion,
-        RuntimeEventCursor cursor,
-        CancellationToken cancellationToken);
-
     ValueTask<PalletStation?> FindPalletStationAsync(
         string palletStationId,
         CancellationToken cancellationToken);
@@ -29,6 +12,10 @@ public interface IProductionRepository
     ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken);
 
     ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken);
+
+    ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken);
+
+    ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask StartPalletCycleAsync(
         PalletStation station,
@@ -43,15 +30,7 @@ public interface IProductionRepository
         CancellationToken cancellationToken);
 }
 
-public sealed record BatchQuery(
-    int Page,
-    int PageSize,
-    BatchStatus? Status,
-    string? Search);
+public sealed record PalletCyclePage(IReadOnlyList<PalletCycle> Items, int Page, int PageSize, int Total,
+    IReadOnlyList<CompletedMaterialTotal> MaterialTotals);
 
-public sealed record BatchPage(
-    IReadOnlyList<Batch> Items,
-    int Page,
-    int PageSize,
-    int Total);
-
+public sealed record CompletedMaterialTotal(string FinishedMaterialCode, string? FinishedMaterialName, int Pallets, long Boxes);

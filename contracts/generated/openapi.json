@@ -119,14 +119,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -182,14 +182,244 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/boms": {
+      "get": {
+        "tags": [
+          "Boms"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isEnabled",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomHeaderPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/boms/unbound-finished-materials": {
+      "get": {
+        "tags": [
+          "Boms"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnboundFinishedMaterialPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/boms/{bomId}": {
+      "get": {
+        "tags": [
+          "Boms"
+        ],
+        "parameters": [
+          {
+            "name": "bomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDetailResponse"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/boms/resolve/{finishedMaterialCode}": {
+      "get": {
+        "tags": [
+          "Boms"
+        ],
+        "parameters": [
+          {
+            "name": "finishedMaterialCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedMaterialBomResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           }
         }
       }
@@ -303,14 +533,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -540,14 +770,75 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/pallet-cycles/completed": {
+      "get": {
+        "tags": [
+          "Pallets"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
           },
-          "404": {
-            "description": "Not Found"
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedPalletCyclePageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           }
         }
       }
@@ -746,6 +1037,16 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -761,16 +1062,6 @@
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -1543,14 +1834,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -1581,14 +1872,52 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{deviceId}/points": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePointsResponse"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           }
         }
       }
@@ -1664,14 +1993,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -1736,14 +2065,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -1790,14 +2119,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -2010,14 +2339,14 @@
           "400": {
             "description": "Bad Request"
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -2051,14 +2380,14 @@
           "400": {
             "description": "Bad Request"
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -2152,6 +2481,148 @@
         }
       }
     },
+    "/api/v1/subscriptions/{subscriptionId}": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{subscriptionId}/points": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "parameters": [
+          {
+            "name": "subscriptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "abnormalOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionPointsPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/v1/subscriptions/{subscriptionId}/parameters": {
       "get": {
         "tags": [
@@ -2178,14 +2649,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -2292,53 +2763,36 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
     },
-    "/api/v1/batches": {
+    "/api/v1/pallet-stations": {
       "get": {
         "tags": [
-          "Batches"
+          "Pallets"
         ],
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "status",
+            "name": "zone",
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/PalletStationState"
             }
           },
           {
@@ -2348,80 +2802,6 @@
               "type": "string"
             }
           }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchPageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/batches/{batchId}": {
-      "get": {
-        "tags": [
-          "Batches"
-        ],
-        "parameters": [
-          {
-            "name": "batchId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          }
-        }
-      }
-    },
-    "/api/v1/pallet-stations": {
-      "get": {
-        "tags": [
-          "Pallets"
         ],
         "responses": {
           "200": {
@@ -2912,14 +3292,14 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -2950,244 +3330,14 @@
               }
             }
           },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
           "404": {
             "description": "Not Found"
-          }
-        }
-      }
-    },
-    "/api/v1/boms": {
-      "get": {
-        "tags": [
-          "Boms"
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "keyword",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "isEnabled",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BomHeaderPageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
           },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/boms/unbound-finished-materials": {
-      "get": {
-        "tags": [
-          "Boms"
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "keyword",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnboundFinishedMaterialPageResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/boms/{bomId}": {
-      "get": {
-        "tags": [
-          "Boms"
-        ],
-        "parameters": [
-          {
-            "name": "bomId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BomDetailResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          }
-        }
-      }
-    },
-    "/api/v1/boms/resolve/{finishedMaterialCode}": {
-      "get": {
-        "tags": [
-          "Boms"
-        ],
-        "parameters": [
-          {
-            "name": "finishedMaterialCode",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResolvedMaterialBomResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -3582,7 +3732,6 @@
           "status",
           "lineStage",
           "mesSyncedAt",
-          "batchId",
           "recipeVersionId",
           "recipeCode",
           "weightUnit",
@@ -3689,13 +3838,6 @@
               "string"
             ],
             "format": "date-time"
-          },
-          "batchId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
           },
           "recipeVersionId": {
             "type": [
@@ -3858,35 +4000,23 @@
           }
         }
       },
-      "BatchCompletePayload": {
+      "BomAddItemPayload": {
         "required": [
-          "batchId"
+          "bomId",
+          "finishedMaterialId",
+          "packQuantity"
         ],
         "type": "object",
         "properties": {
-          "batchId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
-      "BatchCreatePayload": {
-        "required": [
-          "code",
-          "recipeVersionId",
-          "plannedQuantity",
-          "source"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "recipeVersionId": {
+          "bomId": {
             "type": "string",
             "format": "uuid"
           },
-          "plannedQuantity": {
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packQuantity": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3894,24 +4024,282 @@
             ],
             "format": "int32"
           },
-          "source": {
-            "type": "string"
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reassignFromConflict": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
-      "BatchPageResponse": {
+      "BomBatchDeleteHeadersPayload": {
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "headers"
+        ],
+        "type": "object",
+        "properties": {
+          "headers": {
+            "type": "array",
+            "items": {
+              "required": [
+                "bomId",
+                "expectedVersion"
+              ],
+              "type": "object",
+              "properties": {
+                "bomId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expectedVersion": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)$",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "physicalDelete": {
+            "type": "boolean",
+            "default": false
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomBatchImportPayload": {
+        "required": [
+          "items"
         ],
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BatchSummaryResponse"
+              "required": [
+                "packagingMaterialCode",
+                "finishedMaterialCode",
+                "packQuantity"
+              ],
+              "type": "object",
+              "properties": {
+                "packagingMaterialCode": {
+                  "type": "string"
+                },
+                "finishedMaterialCode": {
+                  "type": "string"
+                },
+                "packQuantity": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)$",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "format": "int32"
+                },
+                "nominalGrossWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "nominalNetWeightKg": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": [
+                    "null",
+                    "number",
+                    "string"
+                  ],
+                  "format": "double"
+                },
+                "isEnabled": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "notes": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              }
+            }
+          },
+          "conflictStrategy": {
+            "enum": [
+              "Fail",
+              "SkipConflict",
+              "Reassign"
+            ],
+            "default": "Fail"
+          }
+        }
+      },
+      "BomBatchRemoveItemsPayload": {
+        "required": [
+          "bomId",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "bomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "required": [
+                "itemId",
+                "expectedVersion"
+              ],
+              "type": "object",
+              "properties": {
+                "itemId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expectedVersion": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)$",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "physicalDelete": {
+            "type": "boolean",
+            "default": false
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomCreateHeaderPayload": {
+        "required": [
+          "packagingMaterialId"
+        ],
+        "type": "object",
+        "properties": {
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bomCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomDeleteHeaderPayload": {
+        "required": [
+          "bomId"
+        ],
+        "type": "object",
+        "properties": {
+          "bomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "physicalDelete": {
+            "type": "boolean",
+            "default": false
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomDetailResponse": {
+        "required": [
+          "header",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "header": {
+            "$ref": "#/components/schemas/BomHeaderResponse"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomItemResponse"
+            }
+          }
+        }
+      },
+      "BomHeaderPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "kpi"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomHeaderResponse"
             }
           },
           "page": {
@@ -3937,41 +4325,100 @@
               "string"
             ],
             "format": "int32"
+          },
+          "kpi": {
+            "$ref": "#/components/schemas/BomKpiSummaryResponse"
           }
         }
       },
-      "BatchResponse": {
+      "BomHeaderResponse": {
         "required": [
-          "batchId",
-          "code",
-          "recipe",
-          "plannedQuantity",
-          "actualQuantity",
-          "source",
-          "status",
-          "createdBy",
-          "startedBy",
-          "completedBy",
-          "completionReason",
+          "bomId",
+          "bomCode",
+          "packagingMaterialId",
+          "packagingMaterialCode",
+          "packagingMaterialName",
+          "packagingMaterialStatus",
+          "lengthMm",
+          "widthMm",
+          "heightMm",
+          "tareWeightKg",
+          "isEnabled",
+          "notes",
+          "enabledItemCount",
+          "totalItemCount",
           "version",
           "createdAt",
-          "updatedAt",
-          "startedAt",
-          "completedAt"
+          "updatedAt"
         ],
         "type": "object",
         "properties": {
-          "batchId": {
+          "bomId": {
             "type": "string",
             "format": "uuid"
           },
-          "code": {
+          "bomCode": {
             "type": "string"
           },
-          "recipe": {
-            "$ref": "#/components/schemas/RecipeProductionSnapshotResponse"
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
           },
-          "plannedQuantity": {
+          "packagingMaterialCode": {
+            "type": "string"
+          },
+          "packagingMaterialName": {
+            "type": "string"
+          },
+          "packagingMaterialStatus": {
+            "type": "string"
+          },
+          "lengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "widthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "heightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "tareWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabledItemCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3979,7 +4426,7 @@
             ],
             "format": "int32"
           },
-          "actualQuantity": {
+          "totalItemCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3987,28 +4434,105 @@
             ],
             "format": "int32"
           },
-          "source": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BomItemResponse": {
+        "required": [
+          "itemId",
+          "bomId",
+          "finishedMaterialId",
+          "finishedMaterialCode",
+          "finishedMaterialName",
+          "finishedMaterialSpec",
+          "finishedMaterialStatus",
+          "unitOfMeasure",
+          "packQuantity",
+          "nominalGrossWeightKg",
+          "nominalNetWeightKg",
+          "isEnabled",
+          "notes",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishedMaterialCode": {
             "type": "string"
           },
-          "status": {
-            "$ref": "#/components/schemas/BatchStatus"
-          },
-          "createdBy": {
+          "finishedMaterialName": {
             "type": "string"
           },
-          "startedBy": {
+          "finishedMaterialSpec": {
             "type": [
               "null",
               "string"
             ]
           },
-          "completedBy": {
+          "finishedMaterialStatus": {
+            "type": "string"
+          },
+          "unitOfMeasure": {
+            "type": "string"
+          },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
+              "number",
               "string"
-            ]
+            ],
+            "format": "double"
           },
-          "completionReason": {
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "notes": {
             "type": [
               "null",
               "string"
@@ -4029,71 +4553,19 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "startedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "completedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
-      "BatchStartPayload": {
+      "BomKpiSummaryResponse": {
         "required": [
-          "batchId"
+          "totalHeaderCount",
+          "enabledHeaderCount",
+          "boundFinishedMaterialCount",
+          "unboundFinishedMaterialCount"
         ],
         "type": "object",
         "properties": {
-          "batchId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
-      "BatchStatus": {
-        "enum": [
-          "Planned",
-          "Active",
-          "Completed",
-          "Cancelled"
-        ]
-      },
-      "BatchSummaryResponse": {
-        "required": [
-          "batchId",
-          "code",
-          "recipe",
-          "plannedQuantity",
-          "actualQuantity",
-          "source",
-          "status",
-          "version",
-          "createdAt",
-          "updatedAt",
-          "startedAt",
-          "completedAt"
-        ],
-        "type": "object",
-        "properties": {
-          "batchId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "code": {
-            "type": "string"
-          },
-          "recipe": {
-            "$ref": "#/components/schemas/RecipeProductionSnapshotResponse"
-          },
-          "plannedQuantity": {
+          "totalHeaderCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -4101,7 +4573,7 @@
             ],
             "format": "int32"
           },
-          "actualQuantity": {
+          "enabledHeaderCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -4109,41 +4581,124 @@
             ],
             "format": "int32"
           },
-          "source": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BatchStatus"
-          },
-          "version": {
+          "boundFinishedMaterialCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
               "string"
             ],
-            "format": "int64"
+            "format": "int32"
           },
-          "createdAt": {
+          "unboundFinishedMaterialCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "BomRemoveItemPayload": {
+        "required": [
+          "itemId"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
             "type": "string",
-            "format": "date-time"
+            "format": "uuid"
           },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
+          "physicalDelete": {
+            "type": "boolean",
+            "default": false
           },
-          "startedAt": {
+          "reason": {
             "type": [
               "null",
               "string"
-            ],
-            "format": "date-time"
+            ]
+          }
+        }
+      },
+      "BomUpdateHeaderPayload": {
+        "required": [
+          "bomId"
+        ],
+        "type": "object",
+        "properties": {
+          "bomId": {
+            "type": "string",
+            "format": "uuid"
           },
-          "completedAt": {
+          "bomCode": {
             "type": [
               "null",
               "string"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BomUpdateItemPayload": {
+        "required": [
+          "itemId",
+          "packQuantity"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
             ],
-            "format": "date-time"
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reassignFromConflict": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -4212,7 +4767,8 @@
             "format": "date-time"
           },
           "reauthenticationEnabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -5092,6 +5648,90 @@
           }
         }
       },
+      "CompletedMaterialTotalResponse": {
+        "required": [
+          "finishedMaterialCode",
+          "finishedMaterialName",
+          "pallets",
+          "boxes"
+        ],
+        "type": "object",
+        "properties": {
+          "finishedMaterialCode": {
+            "type": "string"
+          },
+          "finishedMaterialName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pallets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "boxes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "CompletedPalletCyclePageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "materialTotals"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PalletCycleResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "materialTotals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletedMaterialTotalResponse"
+            }
+          }
+        }
+      },
       "ControlLeaseSnapshot": {
         "required": [
           "leaseId",
@@ -5926,9 +6566,9 @@
           "protocol": {
             "type": "string"
           },
-          "connectionProfile": {},
-          "bindingProfile": {},
-          "timingProfile": {},
+          "connectionProfile": { },
+          "bindingProfile": { },
+          "timingProfile": { },
           "enabled": {
             "type": "boolean"
           },
@@ -6164,6 +6804,83 @@
             ],
             "format": "double",
             "default": 0
+          }
+        }
+      },
+      "DevicePointItemSnapshot": {
+        "required": [
+          "pointKey",
+          "nodeId",
+          "area",
+          "category",
+          "dataType",
+          "access",
+          "currentValue",
+          "quality",
+          "sampledAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "pointKey": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string"
+          },
+          "currentValue": { },
+          "quality": {
+            "type": "string"
+          },
+          "sampledAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DevicePointsResponse": {
+        "required": [
+          "deviceId",
+          "sampledAtUtc",
+          "totalCount",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "sampledAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevicePointItemSnapshot"
+            }
           }
         }
       },
@@ -7110,7 +7827,7 @@
           }
         }
       },
-      "JsonElement": {},
+      "JsonElement": { },
       "LabelBatchImportPayload": {
         "required": [
           "items"
@@ -7194,6 +7911,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LabelBatchRemovePayload": {
+        "required": [
+          "barcodes"
+        ],
+        "type": "object",
+        "properties": {
+          "barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "physicalDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -7304,29 +8045,6 @@
           }
         }
       },
-      "LabelBatchRemovePayload": {
-        "required": [
-          "barcodes"
-        ],
-        "type": "object",
-        "properties": {
-          "barcodes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "physicalDelete": {
-            "type": "boolean"
-          }
-        }
-      },
       "LabelRemovePayload": {
         "required": [
           "barcode"
@@ -7343,7 +8061,8 @@
             ]
           },
           "physicalDelete": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -7652,7 +8371,6 @@
           "material",
           "recipeUsageCount",
           "recentRecipeUsages",
-          "productionBatchCount",
           "palletCycleCount"
         ],
         "type": "object",
@@ -7673,14 +8391,6 @@
             "items": {
               "$ref": "#/components/schemas/MaterialRecipeUsageResponse"
             }
-          },
-          "productionBatchCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
           },
           "palletCycleCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -8493,7 +9203,8 @@
         "required": [
           "palletCycleId",
           "palletStationId",
-          "batchId",
+          "finishedMaterialCode",
+          "finishedMaterialName",
           "recipeVersionId",
           "recipe",
           "status",
@@ -8520,12 +9231,14 @@
           "palletStationId": {
             "type": "string"
           },
-          "batchId": {
+          "finishedMaterialCode": {
+            "type": "string"
+          },
+          "finishedMaterialName": {
             "type": [
               "null",
               "string"
-            ],
-            "format": "uuid"
+            ]
           },
           "recipeVersionId": {
             "type": "string",
@@ -8674,6 +9387,12 @@
             "format": "double"
           }
         }
+      },
+      "PalletDispatchMode": {
+        "enum": [
+          "Auto",
+          "Locked"
+        ]
       },
       "PalletPageResponse": {
         "required": [
@@ -8949,6 +9668,13 @@
           null
         ]
       },
+      "PalletRouteDomain": {
+        "enum": [
+          "Upper",
+          "Lower",
+          "ManualOrAgv"
+        ]
+      },
       "PalletSavePayload": {
         "required": [
           "palletId",
@@ -9080,24 +9806,15 @@
       "PalletStartCyclePayload": {
         "required": [
           "palletStationId",
-          "recipeVersionId",
-          "batchId"
+          "finishedMaterialCode"
         ],
         "type": "object",
         "properties": {
           "palletStationId": {
             "type": "string"
           },
-          "recipeVersionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "batchId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
+          "finishedMaterialCode": {
+            "type": "string"
           }
         }
       },
@@ -9211,7 +9928,16 @@
           "currentCycle",
           "blockedReason",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "recipeCode",
+          "routeDomain",
+          "zoneName",
+          "displayOrder",
+          "plcIndex",
+          "isEnabled",
+          "isPalletPresent",
+          "dispatchMode",
+          "lockedMaterialCode"
         ],
         "type": "object",
         "properties": {
@@ -9254,6 +9980,44 @@
             "format": "date-time"
           },
           "recipeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "routeDomain": {
+            "$ref": "#/components/schemas/PalletRouteDomain"
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "plcIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "isPalletPresent": {
+            "type": "boolean"
+          },
+          "dispatchMode": {
+            "$ref": "#/components/schemas/PalletDispatchMode"
+          },
+          "lockedMaterialCode": {
             "type": [
               "null",
               "string"
@@ -9933,7 +10697,10 @@
           "nominalPackedUnitWeightKg",
           "contentHash",
           "ruleSetVersion",
-          "positions"
+          "positions",
+          "packagingMaterialLengthMm",
+          "packagingMaterialWidthMm",
+          "packagingMaterialHeightMm"
         ],
         "type": "object",
         "properties": {
@@ -10033,6 +10800,30 @@
             "items": {
               "$ref": "#/components/schemas/PalletPositionSnapshotResponse"
             }
+          },
+          "packagingMaterialLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packagingMaterialWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packagingMaterialHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -10730,6 +11521,117 @@
           null
         ]
       },
+      "ResolvedMaterialBomResponse": {
+        "required": [
+          "bomId",
+          "bomCode",
+          "packagingMaterialId",
+          "packagingMaterialCode",
+          "packagingMaterialName",
+          "packagingLengthMm",
+          "packagingWidthMm",
+          "packagingHeightMm",
+          "packagingTareWeightKg",
+          "finishedMaterialId",
+          "finishedMaterialCode",
+          "finishedMaterialName",
+          "packQuantity",
+          "nominalGrossWeightKg",
+          "nominalNetWeightKg"
+        ],
+        "type": "object",
+        "properties": {
+          "bomId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bomCode": {
+            "type": "string"
+          },
+          "packagingMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packagingMaterialCode": {
+            "type": "string"
+          },
+          "packagingMaterialName": {
+            "type": "string"
+          },
+          "packagingLengthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packagingWidthMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packagingHeightMm": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "packagingTareWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "finishedMaterialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finishedMaterialCode": {
+            "type": "string"
+          },
+          "finishedMaterialName": {
+            "type": "string"
+          },
+          "packQuantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nominalGrossWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "nominalNetWeightKg": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "RobotTaskStatus": {
         "enum": [
           "Planned",
@@ -10891,6 +11793,71 @@
           }
         }
       },
+      "StationConfigPayload": {
+        "required": [
+          "palletStationId",
+          "routeDomain",
+          "zoneName",
+          "displayOrder",
+          "isEnabled",
+          "dispatchMode",
+          "lockedMaterialCode"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          },
+          "routeDomain": {
+            "enum": [
+              "Upper",
+              "Lower",
+              "ManualOrAgv"
+            ]
+          },
+          "zoneName": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "dispatchMode": {
+            "enum": [
+              "Auto",
+              "Locked"
+            ]
+          },
+          "lockedMaterialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "StationSetPalletPresencePayload": {
+        "required": [
+          "palletStationId",
+          "isPalletPresent"
+        ],
+        "type": "object",
+        "properties": {
+          "palletStationId": {
+            "type": "string"
+          },
+          "isPalletPresent": {
+            "type": "boolean"
+          }
+        }
+      },
       "SubscriptionAssociatedDevice": {
         "required": [
           "deviceId",
@@ -11011,6 +11978,127 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SubscriptionDetailResponse": {
+        "required": [
+          "subscriptionId",
+          "subscriptionName",
+          "endpointUrl",
+          "status",
+          "statusText",
+          "associatedDevices",
+          "activePointsCount",
+          "totalPointsCount",
+          "publishingIntervalMs",
+          "keepAliveCount",
+          "lifetimeCount",
+          "maxNotificationsPerPublish",
+          "lastPublishTimeUtc",
+          "hasPendingDraft",
+          "pendingDraftSummary",
+          "connectionEpoch",
+          "lastError"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string"
+          },
+          "subscriptionName": {
+            "type": "string"
+          },
+          "endpointUrl": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusText": {
+            "type": "string"
+          },
+          "associatedDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionAssociatedDevice"
+            }
+          },
+          "activePointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalPointsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishingIntervalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "keepAliveCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lifetimeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maxNotificationsPerPublish": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastPublishTimeUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasPendingDraft": {
+            "type": "boolean"
+          },
+          "pendingDraftSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectionEpoch": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11217,9 +12305,9 @@
           "displayName": {
             "type": "string"
           },
-          "activeValue": {},
-          "revisedValue": {},
-          "draftValue": {},
+          "activeValue": { },
+          "revisedValue": { },
+          "draftValue": { },
           "unit": {
             "type": "string"
           },
@@ -11243,6 +12331,119 @@
             "items": {
               "$ref": "#/components/schemas/SubscriptionParameterItem"
             }
+          }
+        }
+      },
+      "SubscriptionPointItem": {
+        "required": [
+          "pointId",
+          "pointName",
+          "nodeId",
+          "dataType",
+          "quality",
+          "qualityText",
+          "value",
+          "samplingIntervalMs",
+          "assignedDevices",
+          "isRequired",
+          "isAbnormal",
+          "failureReason",
+          "lastUpdatedUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "pointId": {
+            "type": "string"
+          },
+          "pointName": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "string"
+          },
+          "qualityText": {
+            "type": "string"
+          },
+          "value": { },
+          "samplingIntervalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "assignedDevices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "isAbnormal": {
+            "type": "boolean"
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastUpdatedUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SubscriptionPointsPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionPointItem"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -11756,6 +12957,82 @@
           }
         }
       },
+      "UnboundFinishedMaterialPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnboundFinishedMaterialResponse"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "UnboundFinishedMaterialResponse": {
+        "required": [
+          "materialId",
+          "code",
+          "name",
+          "spec",
+          "status",
+          "unitOfMeasure"
+        ],
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "unitOfMeasure": {
+            "type": "string"
+          }
+        }
+      },
       "UnlockWorkstationRequest": {
         "required": [
           "password"
@@ -11846,901 +13123,15 @@
           "Ng",
           null
         ]
-      },
-      "BomAddItemPayload": {
-        "required": [
-          "bomId",
-          "finishedMaterialId",
-          "packQuantity"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finishedMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "reassignFromConflict": {
-            "type": "boolean",
-            "default": false
-          }
-        }
-      },
-      "BomBatchDeleteHeadersPayload": {
-        "required": [
-          "headers"
-        ],
-        "type": "object",
-        "properties": {
-          "headers": {
-            "type": "array",
-            "items": {
-              "required": [
-                "bomId",
-                "expectedVersion"
-              ],
-              "type": "object",
-              "properties": {
-                "bomId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "expectedVersion": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)$",
-                  "type": [
-                    "integer",
-                    "string"
-                  ],
-                  "format": "int64"
-                }
-              }
-            }
-          },
-          "physicalDelete": {
-            "type": "boolean",
-            "default": false
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomBatchImportPayload": {
-        "required": [
-          "items"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "required": [
-                "packagingMaterialCode",
-                "finishedMaterialCode",
-                "packQuantity"
-              ],
-              "type": "object",
-              "properties": {
-                "packagingMaterialCode": {
-                  "type": "string"
-                },
-                "finishedMaterialCode": {
-                  "type": "string"
-                },
-                "packQuantity": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)$",
-                  "type": [
-                    "integer",
-                    "string"
-                  ],
-                  "format": "int32"
-                },
-                "nominalGrossWeightKg": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": [
-                    "null",
-                    "number",
-                    "string"
-                  ],
-                  "format": "double"
-                },
-                "nominalNetWeightKg": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": [
-                    "null",
-                    "number",
-                    "string"
-                  ],
-                  "format": "double"
-                },
-                "isEnabled": {
-                  "type": "boolean",
-                  "default": true
-                },
-                "notes": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                }
-              }
-            }
-          },
-          "conflictStrategy": {
-            "enum": [
-              "Fail",
-              "SkipConflict",
-              "Reassign"
-            ],
-            "default": "Fail"
-          }
-        }
-      },
-      "BomBatchRemoveItemsPayload": {
-        "required": [
-          "bomId",
-          "items"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "required": [
-                "itemId",
-                "expectedVersion"
-              ],
-              "type": "object",
-              "properties": {
-                "itemId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "expectedVersion": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)$",
-                  "type": [
-                    "integer",
-                    "string"
-                  ],
-                  "format": "int64"
-                }
-              }
-            }
-          },
-          "physicalDelete": {
-            "type": "boolean",
-            "default": false
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomCreateHeaderPayload": {
-        "required": [
-          "packagingMaterialId"
-        ],
-        "type": "object",
-        "properties": {
-          "packagingMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bomCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomDeleteHeaderPayload": {
-        "required": [
-          "bomId"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "physicalDelete": {
-            "type": "boolean",
-            "default": false
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomDetailResponse": {
-        "required": [
-          "header",
-          "items"
-        ],
-        "type": "object",
-        "properties": {
-          "header": {
-            "$ref": "#/components/schemas/BomHeaderResponse"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BomItemResponse"
-            }
-          }
-        }
-      },
-      "BomHeaderPageResponse": {
-        "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total",
-          "kpi"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BomHeaderResponse"
-            }
-          },
-          "page": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageSize": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "total": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "kpi": {
-            "$ref": "#/components/schemas/BomKpiSummaryResponse"
-          }
-        }
-      },
-      "BomHeaderResponse": {
-        "required": [
-          "bomId",
-          "bomCode",
-          "packagingMaterialId",
-          "packagingMaterialCode",
-          "packagingMaterialName",
-          "packagingMaterialStatus",
-          "lengthMm",
-          "widthMm",
-          "heightMm",
-          "tareWeightKg",
-          "isEnabled",
-          "notes",
-          "enabledItemCount",
-          "totalItemCount",
-          "version",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bomCode": {
-            "type": "string"
-          },
-          "packagingMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "packagingMaterialCode": {
-            "type": "string"
-          },
-          "packagingMaterialName": {
-            "type": "string"
-          },
-          "packagingMaterialStatus": {
-            "type": "string"
-          },
-          "lengthMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "widthMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "heightMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "tareWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "isEnabled": {
-            "type": "boolean"
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "enabledItemCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "totalItemCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "BomItemResponse": {
-        "required": [
-          "itemId",
-          "bomId",
-          "finishedMaterialId",
-          "finishedMaterialCode",
-          "finishedMaterialName",
-          "finishedMaterialSpec",
-          "finishedMaterialStatus",
-          "unitOfMeasure",
-          "packQuantity",
-          "nominalGrossWeightKg",
-          "nominalNetWeightKg",
-          "isEnabled",
-          "notes",
-          "version",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finishedMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finishedMaterialCode": {
-            "type": "string"
-          },
-          "finishedMaterialName": {
-            "type": "string"
-          },
-          "finishedMaterialSpec": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "finishedMaterialStatus": {
-            "type": "string"
-          },
-          "unitOfMeasure": {
-            "type": "string"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "isEnabled": {
-            "type": "boolean"
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "BomKpiSummaryResponse": {
-        "required": [
-          "totalHeaderCount",
-          "enabledHeaderCount",
-          "boundFinishedMaterialCount",
-          "unboundFinishedMaterialCount"
-        ],
-        "type": "object",
-        "properties": {
-          "totalHeaderCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "enabledHeaderCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "boundFinishedMaterialCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "unboundFinishedMaterialCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "BomRemoveItemPayload": {
-        "required": [
-          "itemId"
-        ],
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "physicalDelete": {
-            "type": "boolean",
-            "default": false
-          },
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomUpdateHeaderPayload": {
-        "required": [
-          "bomId"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bomCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "BomUpdateItemPayload": {
-        "required": [
-          "itemId",
-          "packQuantity"
-        ],
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "isEnabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "reassignFromConflict": {
-            "type": "boolean",
-            "default": false
-          }
-        }
-      },
-      "ResolvedMaterialBomResponse": {
-        "required": [
-          "bomId",
-          "bomCode",
-          "packagingMaterialId",
-          "packagingMaterialCode",
-          "packagingMaterialName",
-          "packagingLengthMm",
-          "packagingWidthMm",
-          "packagingHeightMm",
-          "packagingTareWeightKg",
-          "finishedMaterialId",
-          "finishedMaterialCode",
-          "finishedMaterialName",
-          "packQuantity",
-          "nominalGrossWeightKg",
-          "nominalNetWeightKg"
-        ],
-        "type": "object",
-        "properties": {
-          "bomId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bomCode": {
-            "type": "string"
-          },
-          "packagingMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "packagingMaterialCode": {
-            "type": "string"
-          },
-          "packagingMaterialName": {
-            "type": "string"
-          },
-          "packagingLengthMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "packagingWidthMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "packagingHeightMm": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "packagingTareWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "finishedMaterialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "finishedMaterialCode": {
-            "type": "string"
-          },
-          "finishedMaterialName": {
-            "type": "string"
-          },
-          "packQuantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "nominalGrossWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "nominalNetWeightKg": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          }
-        }
-      },
-      "UnboundFinishedMaterialPageResponse": {
-        "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/UnboundFinishedMaterialResponse"
-            }
-          },
-          "page": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageSize": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "total": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "UnboundFinishedMaterialResponse": {
-        "required": [
-          "materialId",
-          "code",
-          "name",
-          "spec",
-          "status",
-          "unitOfMeasure"
-        ],
-        "type": "object",
-        "properties": {
-          "materialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "spec": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "type": "string"
-          },
-          "unitOfMeasure": {
-            "type": "string"
-          }
-        }
       }
     }
   },
   "tags": [
     {
       "name": "Materials"
+    },
+    {
+      "name": "Boms"
     },
     {
       "name": "Pallets"
@@ -12779,9 +13170,6 @@
       "name": "Subscriptions"
     },
     {
-      "name": "Batches"
-    },
-    {
       "name": "Labels"
     },
     {
@@ -12809,9 +13197,9 @@
     "Recipe.SaveDraft": "#/components/schemas/RecipeSaveDraftPayload",
     "Recipe.CreateRevision": "#/components/schemas/RecipeCreateRevisionPayload",
     "Recipe.Publish": "#/components/schemas/RecipePublishPayload",
-    "Batch.Create": "#/components/schemas/BatchCreatePayload",
-    "Batch.Start": "#/components/schemas/BatchStartPayload",
-    "Batch.Complete": "#/components/schemas/BatchCompletePayload",
+    "Station.Register": "#/components/schemas/StationConfigPayload",
+    "Station.UpdateConfig": "#/components/schemas/StationConfigPayload",
+    "Station.SetPalletPresence": "#/components/schemas/StationSetPalletPresencePayload",
     "Pallet.StartCycle": "#/components/schemas/PalletStartCyclePayload",
     "Pallet.RequestClear": "#/components/schemas/PalletRequestClearPayload",
     "Pallet.ConfirmCleared": "#/components/schemas/PalletConfirmClearedPayload",

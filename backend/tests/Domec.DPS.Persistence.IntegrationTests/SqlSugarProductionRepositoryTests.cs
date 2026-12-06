@@ -43,29 +43,6 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_one_batch_can_be_active_and_conflicting_transition_rolls_back()
-    {
-        var recipes = _provider.GetRequiredService<IRecipeRepository>();
-        var production = _provider.GetRequiredService<IProductionRepository>();
-        var recipe = await SavePublishedRecipeAsync(recipes);
-        var first = Batch.Create(Guid.NewGuid(), "BATCH-001", recipe, 10, "Manual", "planner", Now);
-        var second = Batch.Create(Guid.NewGuid(), "BATCH-002", recipe, 10, "Manual", "planner", Now);
-        await production.CreateBatchAsync(first, Cursor(1), CancellationToken.None);
-        await production.CreateBatchAsync(second, Cursor(2), CancellationToken.None);
-        first.Start("operator", Now.AddMinutes(1), first.Version);
-        second.Start("operator", Now.AddMinutes(1), second.Version);
-
-        await production.UpdateBatchAsync(first, 1, Cursor(3), CancellationToken.None);
-        var conflict = await Assert.ThrowsAsync<DomainRuleException>(async () =>
-            await production.UpdateBatchAsync(second, 1, Cursor(4), CancellationToken.None));
-
-        Assert.Equal("ActiveBatchConflict", conflict.Code);
-        Assert.Equal(BatchStatus.Planned,
-            (await production.FindBatchAsync(second.Id, CancellationToken.None))!.Status);
-        Assert.Equal(first.Id, (await production.FindActiveBatchAsync(CancellationToken.None))!.Id);
-    }
-
-    [Fact]
     public async Task Pallet_station_cycle_placement_and_clear_are_versioned_atomic_and_realtime_visible()
     {
         var recipes = _provider.GetRequiredService<IRecipeRepository>();
@@ -74,10 +51,15 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
         var recipe = await SavePublishedRecipeAsync(recipes);
         var stations = await production.ReadPalletStationsAsync(CancellationToken.None);
         Assert.Equal(20, stations.Count);
-        var station = Assert.Single(stations, item => item.Id == "P01");
+        var station = Assert.Single(stations, item => item.Id == "A101");
+        Assert.False(station.IsPalletPresent);
+        Assert.Equal(PalletRouteDomain.Upper, station.Configuration.RouteDomain);
+        Assert.Equal(1, station.Configuration.PlcIndex);
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(9), CancellationToken.None);
         var initialVersion = station.StateVersion;
 
-        station.StartCycle(Guid.NewGuid(), recipe, null, "operator", Now, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", Now, station.StateVersion);
         await production.StartPalletCycleAsync(station, initialVersion, Cursor(10), CancellationToken.None);
         station.RecordPlacement(1, Now.AddMinutes(1), station.StateVersion);
         await production.UpdatePalletStationAsync(station, initialVersion + 1, Cursor(11), CancellationToken.None);
@@ -86,15 +68,19 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
         station.ConfirmCleared(true, "Done", "supervisor", Now.AddMinutes(3), station.StateVersion);
         await production.UpdatePalletStationAsync(station, initialVersion + 3, Cursor(13), CancellationToken.None);
 
-        var persisted = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var persisted = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(PalletStationState.Empty, persisted.State);
         Assert.Equal(PalletCycleStatus.ForceEnded, persisted.CurrentCycle!.Status);
         Assert.Single(persisted.CurrentCycle.Placements);
         Assert.Equal("test clear", persisted.CurrentCycle.ClearReason);
         Assert.Equal("Done", persisted.CurrentCycle.ClearDeviceResult);
 
+        Assert.False(persisted.IsPalletPresent);
+        var completed = await production.ReadCompletedPalletCyclesAsync(1, 20, CancellationToken.None);
+        Assert.Equal(persisted.CurrentCycle.Id, Assert.Single(completed.Items).Id);
+        Assert.Equal(1, Assert.Single(completed.MaterialTotals).Boxes);
         var pending = await outbox.GetPendingAsync("production-epoch", 50, CancellationToken.None);
-        Assert.Equal(4, pending.Count(item => item.Notification is PalletStationNotification));
+        Assert.Equal(5, pending.Count(item => item.Notification is PalletStationNotification));
         var changed = Assert.IsType<PalletStationNotification>(
             pending.Last(item => item.Notification is PalletStationNotification).Notification);
         Assert.Equal(PalletStationState.Empty, changed.State);

@@ -149,9 +149,9 @@ public sealed class OperationGateMatrixTests
         Assert.Contains(CommandTypes.RecipeSaveDraft, active.Keys);
         Assert.Contains(CommandTypes.RecipeCreateRevision, active.Keys);
         Assert.Contains(CommandTypes.RecipePublish, active.Keys);
-        Assert.Contains(CommandTypes.BatchCreate, active.Keys);
-        Assert.Contains(CommandTypes.BatchStart, active.Keys);
-        Assert.Contains(CommandTypes.BatchComplete, active.Keys);
+        Assert.Contains(CommandTypes.StationRegister, active.Keys);
+        Assert.Contains(CommandTypes.StationUpdateConfig, active.Keys);
+        Assert.Contains(CommandTypes.StationSetPalletPresence, active.Keys);
         Assert.Contains(CommandTypes.LabelBindMaterial, active.Keys);
         Assert.Contains(CommandTypes.LabelCreate, active.Keys);
         Assert.Contains(CommandTypes.LabelRemove, active.Keys);

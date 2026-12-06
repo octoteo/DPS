@@ -203,7 +203,6 @@ public sealed class QrCodePayloadStrategyTests
         // Act 1: 通过 QrCodePayload 创建 BarcodeLabel
         var flow = BarcodeLabel.CreateFromScan(
             payload.Barcode,
-            batchId: Guid.NewGuid(),
             recipe: null,
             now: now,
             grossWeightKg: payload.GrossWeightKg,
@@ -237,7 +236,6 @@ public sealed class QrCodePayloadStrategyTests
             flow.MesSyncedAt,
             flow.RawText,
             flow.Metadata,
-            flow.BatchId,
             flow.Recipe,
             flow.WeightUnit,
             flow.WeightQuality,

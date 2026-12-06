@@ -108,7 +108,6 @@ describe('S1 inspection BarcodeLabel projection', () => {
 function boxFlow(overrides: Partial<BarcodeLabel>): BarcodeLabel {
   return {
     barcode: 'BOX-0001',
-    batchId: 'batch-1',
     workOrderCode: 'WO-001',
     finishedMaterialCode: 'MAT-001',
     finishedMaterialName: '测试成品',

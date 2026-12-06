@@ -51,12 +51,10 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             typeof(RecipeCreateRevisionPayload), null, cancellationToken).ConfigureAwait(false);
         var recipePublishPayload = await context.GetOrCreateSchemaAsync(
             typeof(RecipePublishPayload), null, cancellationToken).ConfigureAwait(false);
-        var batchCreatePayload = await context.GetOrCreateSchemaAsync(
-            typeof(BatchCreatePayload), null, cancellationToken).ConfigureAwait(false);
-        var batchStartPayload = await context.GetOrCreateSchemaAsync(
-            typeof(BatchStartPayload), null, cancellationToken).ConfigureAwait(false);
-        var batchCompletePayload = await context.GetOrCreateSchemaAsync(
-            typeof(BatchCompletePayload), null, cancellationToken).ConfigureAwait(false);
+        var stationConfigPayload = await context.GetOrCreateSchemaAsync(
+            typeof(StationConfigPayload), null, cancellationToken).ConfigureAwait(false);
+        var stationSetPalletPresencePayload = await context.GetOrCreateSchemaAsync(
+            typeof(StationSetPalletPresencePayload), null, cancellationToken).ConfigureAwait(false);
         var palletStartCyclePayload = await context.GetOrCreateSchemaAsync(
             typeof(PalletStartCyclePayload), null, cancellationToken).ConfigureAwait(false);
         var palletRequestClearPayload = await context.GetOrCreateSchemaAsync(
@@ -170,9 +168,8 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
         document.Components.Schemas["RecipeSaveDraftPayload"] = recipeSaveDraftPayload;
         document.Components.Schemas["RecipeCreateRevisionPayload"] = recipeCreateRevisionPayload;
         document.Components.Schemas["RecipePublishPayload"] = recipePublishPayload;
-        document.Components.Schemas["BatchCreatePayload"] = batchCreatePayload;
-        document.Components.Schemas["BatchStartPayload"] = batchStartPayload;
-        document.Components.Schemas["BatchCompletePayload"] = batchCompletePayload;
+        document.Components.Schemas["StationConfigPayload"] = stationConfigPayload;
+        document.Components.Schemas["StationSetPalletPresencePayload"] = stationSetPalletPresencePayload;
         document.Components.Schemas["PalletStartCyclePayload"] = palletStartCyclePayload;
         document.Components.Schemas["PalletRequestClearPayload"] = palletRequestClearPayload;
         document.Components.Schemas["PalletConfirmClearedPayload"] = palletConfirmClearedPayload;
@@ -213,9 +210,9 @@ internal sealed class CommandPayloadDocumentTransformer : IOpenApiDocumentTransf
             [CommandTypes.RecipeSaveDraft] = "#/components/schemas/RecipeSaveDraftPayload",
             [CommandTypes.RecipeCreateRevision] = "#/components/schemas/RecipeCreateRevisionPayload",
             [CommandTypes.RecipePublish] = "#/components/schemas/RecipePublishPayload",
-            [CommandTypes.BatchCreate] = "#/components/schemas/BatchCreatePayload",
-            [CommandTypes.BatchStart] = "#/components/schemas/BatchStartPayload",
-            [CommandTypes.BatchComplete] = "#/components/schemas/BatchCompletePayload",
+            [CommandTypes.StationRegister] = "#/components/schemas/StationConfigPayload",
+            [CommandTypes.StationUpdateConfig] = "#/components/schemas/StationConfigPayload",
+            [CommandTypes.StationSetPalletPresence] = "#/components/schemas/StationSetPalletPresencePayload",
             [CommandTypes.PalletStartCycle] = "#/components/schemas/PalletStartCyclePayload",
             [CommandTypes.PalletRequestClear] = "#/components/schemas/PalletRequestClearPayload",
             [CommandTypes.PalletConfirmCleared] = "#/components/schemas/PalletConfirmClearedPayload",

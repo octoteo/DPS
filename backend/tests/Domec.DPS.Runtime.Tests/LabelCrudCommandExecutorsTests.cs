@@ -37,7 +37,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Create_WhenBarcodeAlreadyInFlight_ReturnsFailed()
     {
         var (createExec, _, _, inspectionRepo, _) = CreateExecutors();
-        var flow = BarcodeLabel.CreateFromScan("BOX-IN-FLIGHT", null, null, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-IN-FLIGHT",null, Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var cmd = CreateCommand(CommandTypes.LabelCreate, new LabelCreateIntent("BOX-IN-FLIGHT"));
@@ -101,7 +101,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Remove_InRoboticManipulationStage_StrictlyProhibited(LinePassStage manipulationStage)
     {
         var (_, removeExec, _, inspectionRepo, _) = CreateExecutors();
-        var flow = BarcodeLabel.Rehydrate("BOX-ROBOT", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, manipulationStage, null, null, null, null, null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
+        var flow = BarcodeLabel.Rehydrate("BOX-ROBOT", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, manipulationStage, null, null, null,null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var cmd = CreateCommand(CommandTypes.LabelRemove, new LabelRemoveIntent("BOX-ROBOT", "Mistaken entry"));
@@ -115,7 +115,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Remove_InAllowedStage_SucceedsAndMarksRejectedNg()
     {
         var (_, removeExec, _, inspectionRepo, _) = CreateExecutors();
-        var flow = BarcodeLabel.CreateFromScan("BOX-REMOVABLE", null, null, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-REMOVABLE",null, Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var cmd = CreateCommand(CommandTypes.LabelRemove, new LabelRemoveIntent("BOX-REMOVABLE", "Damaged box"));
@@ -132,7 +132,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Remove_WithPhysicalDelete_PermanentlyRemovesBarcodeLabel()
     {
         var (_, removeExec, _, inspectionRepo, _) = CreateExecutors();
-        var flow = BarcodeLabel.CreateFromScan("BOX-DELETE-ME", null, null, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-DELETE-ME",null, Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var cmd = CreateCommand(CommandTypes.LabelRemove, new LabelRemoveIntent("BOX-DELETE-ME", "Test physical delete", PhysicalDelete: true));
@@ -150,7 +150,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Remove_WithPhysicalDelete_InRoboticManipulationStage_StrictlyProhibited(LinePassStage manipulationStage)
     {
         var (_, removeExec, _, inspectionRepo, _) = CreateExecutors();
-        var flow = BarcodeLabel.Rehydrate("BOX-ROBOT-DELETE", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, manipulationStage, null, null, null, null, null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
+        var flow = BarcodeLabel.Rehydrate("BOX-ROBOT-DELETE", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, manipulationStage, null, null, null,null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var cmd = CreateCommand(CommandTypes.LabelRemove, new LabelRemoveIntent("BOX-ROBOT-DELETE", "Dangerous delete", PhysicalDelete: true));
@@ -241,7 +241,7 @@ public sealed class LabelCrudCommandExecutorsTests
         var batchExec = CreateBatchRemoveExecutor(inspectionRepo);
 
         var safe = BarcodeLabel.CreatePreRegistered("BATCH-SAFE", LabelSource.Manual, Now);
-        var active = BarcodeLabel.Rehydrate("BATCH-ACTIVE", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, LinePassStage.HeldByRobot, null, null, null, null, null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
+        var active = BarcodeLabel.Rehydrate("BATCH-ACTIVE", null, null, null, null, null, null, null, null, LabelSource.LineScan, "Pending", LabelStatus.InProgress, LinePassStage.HeldByRobot, null, null, null,null, null, Domain.Devices.DeviceQuality.Good, Domain.Devices.DeviceFreshness.Fresh, true, null, null, null, null, null, null, null, null, null, null, null, null, Now, Now, Now, null, 1);
         inspectionRepo.Flows[safe.Id] = safe;
         inspectionRepo.Flows[active.Id] = active;
 
@@ -273,7 +273,7 @@ public sealed class LabelCrudCommandExecutorsTests
     public async Task Update_WithWeightsAndRecipe_UpdatesBoth()
     {
         var (_, _, updateExec, inspectionRepo, recipeRepo) = CreateExecutors();
-        var flow = BarcodeLabel.CreateFromScan("BOX-UPDATE", null, null, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-UPDATE",null, Now);
         inspectionRepo.Flows[flow.Id] = flow;
 
         var recipe = CreatePublishedRecipe();
@@ -383,7 +383,6 @@ public sealed class LabelCrudCommandExecutorsTests
         public ValueTask SaveAsync(Material material, long? expectedVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public ValueTask SaveAndInvalidateRecipesAsync(Material material, long? expectedVersion, IReadOnlyList<RecipeRevalidationWrite> recipeInvalidations, CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public ValueTask<int> CountRecipeReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
-        public ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask<int> CountPalletCycleReferencesAsync(Guid materialId, CancellationToken cancellationToken) => ValueTask.FromResult(0);
         public ValueTask DeleteAsync(Guid id, long expectedVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public ValueTask<MaterialRecipeUsagePage> ReadRecipeUsagesPageAsync(Guid materialId, int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -450,12 +449,12 @@ public sealed class LabelCrudCommandExecutorsTests
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();

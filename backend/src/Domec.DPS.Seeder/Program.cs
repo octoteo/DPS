@@ -197,7 +197,7 @@ internal static class PermissionsCatalog
         "Trace.Read", "Trace.Export", "Audit.Read", "User.Manage", "Role.Manage",
         "System.Configure", "System.Read", "Capability.Activate",
         "Backup.Create", "Backup.Restore", "Upgrade.Install", "Upgrade.Rollback",
-        "Recovery.Resolve", "Batch.Read", "Batch.Edit", "Inspection.Read",
+        "Recovery.Resolve", "Label.Edit", "Inspection.Read",
         "Report.Read", "Report.Export",
     ];
 }

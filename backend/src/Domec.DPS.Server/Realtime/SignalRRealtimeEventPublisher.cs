@@ -31,7 +31,6 @@ internal sealed class SignalRRealtimeEventPublisher(
         {
             CommandStateNotification command => CommandEnvelope(command),
             RecipeVersionNotification recipe => RecipeEnvelope(recipe),
-            BatchNotification batch => BatchEnvelope(batch),
             PalletStationNotification pallet => PalletEnvelope(pallet),
             BarcodeLabelNotification label => BarcodeLabelEnvelope(label),
             RecoveryCaseNotification recovery => RecoveryCaseEnvelope(recovery),
@@ -75,19 +74,6 @@ internal sealed class SignalRRealtimeEventPublisher(
             notification.ContentHash,
             notification.OccurredAt));
 
-    private RealtimeEnvelope<BatchChanged> BatchEnvelope(BatchNotification notification) => new(
-        versionClock.ServerEpoch,
-        notification.SnapshotVersion,
-        notification.StreamSequence,
-        notification.OccurredAt,
-        notification.EventType,
-        new BatchChanged(
-            notification.BatchId,
-            notification.Version,
-            Enum.Parse<BatchStatus>(notification.Status.ToString()),
-            notification.ActualQuantity,
-            notification.OccurredAt));
-
     private RealtimeEnvelope<PalletStationChanged> PalletEnvelope(PalletStationNotification notification) => new(
         versionClock.ServerEpoch,
         notification.SnapshotVersion,
@@ -100,6 +86,8 @@ internal sealed class SignalRRealtimeEventPublisher(
             Enum.Parse<PalletStationState>(notification.State.ToString()),
             notification.PalletCycleId,
             notification.TotalPlacedCount,
+            notification.IsEnabled,
+            notification.IsPalletPresent,
             notification.OccurredAt));
 
     private RealtimeEnvelope<BarcodeLabelChanged> BarcodeLabelEnvelope(BarcodeLabelNotification notification) => new(

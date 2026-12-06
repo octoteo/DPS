@@ -58,25 +58,14 @@ public sealed record RecipeVersionNotification(
         SnapshotVersion,
         StreamSequence);
 
-public sealed record BatchNotification(
-    Guid BatchId,
-    long Version,
-    BatchStatus Status,
-    int ActualQuantity,
-    DateTimeOffset OccurredAt,
-    long SnapshotVersion,
-    long StreamSequence) : RealtimeNotification(
-        "BatchChanged",
-        OccurredAt,
-        SnapshotVersion,
-        StreamSequence);
-
 public sealed record PalletStationNotification(
     string PalletStationId,
     long StateVersion,
     PalletStationState State,
     Guid? PalletCycleId,
     int TotalPlacedCount,
+    bool IsEnabled,
+    bool IsPalletPresent,
     DateTimeOffset OccurredAt,
     long SnapshotVersion,
     long StreamSequence) : RealtimeNotification(

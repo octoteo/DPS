@@ -15,7 +15,7 @@ public sealed class BoxFlowInspectionTests
     [Fact]
     public void Identity_is_established_only_after_a_persistable_create_with_frozen_snapshot()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-0001", Guid.NewGuid(), Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-0001",Snapshot, Now);
 
         Assert.Equal("BOX-0001", flow.Id);
         Assert.Equal(LinePassStage.Identified, flow.LineStage);
@@ -24,14 +24,14 @@ public sealed class BoxFlowInspectionTests
         Assert.Equal(Snapshot.NominalPackedUnitWeightKg, flow.Recipe!.NominalPackedUnitWeightKg);
 
         var blank = Assert.Throws<DomainRuleException>(
-            () => BarcodeLabel.CreateFromScan("   ", null, Snapshot, Now));
+            () => BarcodeLabel.CreateFromScan("   ",Snapshot, Now));
         Assert.Equal("InvalidBarcode", blank.Code);
     }
 
     [Fact]
     public void Scale_arrival_requires_identity_consistency_and_rejects_stale_stages()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-0002", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-0002",Snapshot, Now);
 
         // 判定后（Weighed）再收到称重到位请求必须拒绝。
         flow.BeginWeighing(Now.AddMinutes(1));
@@ -71,7 +71,7 @@ public sealed class BoxFlowInspectionTests
     [Fact]
     public void Unconfigured_policy_or_ambiguous_baseline_blocks_the_flow_without_business_verdict()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-0003", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-0003",Snapshot, Now);
         flow.BeginWeighing(Now.AddMinutes(1));
 
         // 策略 Unconfigured（SITE-001）：不输出 CONTINUE/NG，直接阻断（INS-008/010）。
@@ -93,7 +93,7 @@ public sealed class BoxFlowInspectionTests
     [Fact]
     public void Terminal_fact_requires_matching_physical_completion_evidence()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-0004", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-0004",Snapshot, Now);
         flow.BeginWeighing(Now.AddMinutes(1));
         flow.ApplyWeightResult(
             WeightJudgment.Evaluate(Snapshot.NominalPackedUnitWeightKg, Policy(5), Evidence(10.2m)),
@@ -112,7 +112,7 @@ public sealed class BoxFlowInspectionTests
     [Fact]
     public void Weight_ng_updates_label_status_only_after_matching_plc_rejection()
     {
-        var label = BarcodeLabel.CreateFromScan("BOX-NG-CONFIRM", null, Snapshot, Now);
+        var label = BarcodeLabel.CreateFromScan("BOX-NG-CONFIRM",Snapshot, Now);
         label.BeginWeighing(Now.AddMinutes(1));
         label.ApplyWeightResult(
             WeightJudgment.Evaluate(10m, Policy(5), Evidence(12m)),
@@ -135,7 +135,7 @@ public sealed class BoxFlowInspectionTests
     public void Duplicate_barcode_identity_is_rejected_by_the_aggregate_factory()
     {
         // 身份唯一性由 barcode_labels 主键 + TryCommit 保证；聚合工厂只承担格式约束与重复窗检查入口。
-        var flow = BarcodeLabel.CreateFromScan("  BOX-0005  ", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("  BOX-0005  ",Snapshot, Now);
         Assert.Equal("BOX-0005", flow.Id);
     }
 
@@ -280,7 +280,6 @@ public sealed class BoxFlowInspectionTests
             "Bound",
             stage == LinePassStage.Placed ? LabelStatus.Completed : stage == LinePassStage.RejectedNg ? LabelStatus.Ng : LabelStatus.InProgress,
             stage,
-            null,
             null,
             null,
             null,

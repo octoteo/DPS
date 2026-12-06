@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:domec:dps:realtime:2.1.0-candidate:control-lease-changed",
+  "$id": "urn:domec:dps:realtime:3.0.0-candidate:control-lease-changed",
   "title": "DPS ControlLeaseChanged realtime envelope",
   "type": "object",
   "additionalProperties": false,

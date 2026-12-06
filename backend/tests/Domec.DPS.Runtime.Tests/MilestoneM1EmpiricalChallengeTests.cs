@@ -369,12 +369,12 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
         // 2. 准备 PlaceTask 各状态
         var dummyPos = new PalletPositionSnapshot(1, 2, Guid.NewGuid(), 1, 100m, 200m, 50m, BoxRotation.Deg0, "Front");
-        var placeSubmitted = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-SUBMITTED", PalletRoute.Upper, "Robot1", "P01", dummyPos, BaseNow);
+        var placeSubmitted = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-SUBMITTED", PalletRoute.Upper, "Robot1", "P01", PalletRouteDomain.Upper, dummyPos, BaseNow);
         placeSubmitted.MarkSubmitted(11, BaseNow);
-        var placeExecuting = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-EXECUTING", PalletRoute.Upper, "Robot1", "P01", dummyPos, BaseNow);
+        var placeExecuting = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-EXECUTING", PalletRoute.Upper, "Robot1", "P01", PalletRouteDomain.Upper, dummyPos, BaseNow);
         placeExecuting.MarkSubmitted(12, BaseNow);
         placeExecuting.MarkExecuting(BaseNow);
-        var placeFailed = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-FAILED", PalletRoute.Upper, "Robot1", "P01", dummyPos, BaseNow);
+        var placeFailed = PlaceTask.Create(Guid.NewGuid(), "BOX-PL-FAILED", PalletRoute.Upper, "Robot1", "P01", PalletRouteDomain.Upper, dummyPos, BaseNow);
         placeFailed.MarkSubmitted(13, BaseNow);
         placeFailed.MarkExecuting(BaseNow);
         placeFailed.MarkFailed("Old failure", BaseNow);
@@ -390,10 +390,10 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var flowPicking = CreateFlowAtStage("BOX-P-INDEPENDENT", LinePassStage.Picking, BaseNow);
         var flowHeld = CreateFlowAtStage("BOX-HELD", LinePassStage.HeldByRobot, BaseNow);
         var flowPlacing = CreateFlowAtStage("BOX-PL-EXECUTING", LinePassStage.Placing, BaseNow);
-        var flowBlocked = BarcodeLabel.CreateFromScan("BOX-BLOCKED", null, null, BaseNow);
+        var flowBlocked = BarcodeLabel.CreateFromScan("BOX-BLOCKED",null, BaseNow);
         flowBlocked.Block(LabelBlockReason.WeightEvidenceInvalid, "Defect", BaseNow);
 
-        var flowIdentified = BarcodeLabel.CreateFromScan("BOX-NORMAL-1", null, null, BaseNow);
+        var flowIdentified = BarcodeLabel.CreateFromScan("BOX-NORMAL-1",null, BaseNow);
         var flowRouteCommitted = CreateFlowAtStage("BOX-NORMAL-2", LinePassStage.RouteCommitted, BaseNow);
 
         recoveryRepo.StalledBoxFlows.AddRange([flowPicking, flowHeld, flowPlacing, flowBlocked]);
@@ -548,10 +548,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
         // 准备一个处于 Active 且有可用箱位的托盘工位
         var recipe = CreateTestPublishedRecipe(Guid.NewGuid());
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-01", recipe, 100, "source", "operator", BaseNow);
-        batch.Start("operator", BaseNow, batch.Version);
-        var station = PalletStation.Create("STATION-A01", BaseNow);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", BaseNow, station.StateVersion);
+        var station = PalletStation.Create("A101", TestStationConfig("A101"), BaseNow);
+        station.SetPalletPresence(true, BaseNow, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", BaseNow, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         var executor = new RecoveryResolveTaskCommandExecutor(
@@ -622,10 +621,9 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var versionClock = new ChallengeVersionClock();
 
         var recipe = CreateTestPublishedRecipe(Guid.NewGuid());
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-01", recipe, 100, "source", "operator", BaseNow);
-        batch.Start("operator", BaseNow, batch.Version);
-        var station = PalletStation.Create("STATION-A02", BaseNow);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", BaseNow, station.StateVersion);
+        var station = PalletStation.Create("A102", TestStationConfig("A102"), BaseNow);
+        station.SetPalletPresence(true, BaseNow, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", BaseNow, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         var executor = new RecoveryResolveTaskCommandExecutor(
@@ -639,7 +637,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var barcode = "BOX-PLACE-DONE";
         // 寻找一个 Layer 2 的箱位（Robot 1 仅服务 Layer 2）
         var position = station.CurrentCycle!.Recipe.Positions.First(p => p.LayerNumber == 2);
-        var placeTask = PlaceTask.Create(placeTaskId, barcode, PalletRoute.Upper, "Robot1", station.Id, position, BaseNow);
+        var placeTask = PlaceTask.Create(placeTaskId, barcode, PalletRoute.Upper, "Robot1", station.Id, PalletRouteDomain.Upper, position, BaseNow);
         placeTask.MarkSubmitted(801, BaseNow);
         placeTask.MarkExecuting(BaseNow);
         placeTask.MarkUnknown("Power loss while placing", BaseNow);
@@ -840,11 +838,10 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         var versionClock = new ChallengeVersionClock();
 
         var recipe = CreateTestPublishedRecipe(Guid.NewGuid());
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-HELD-01", recipe, 100, "MES", "operator-bob", BaseNow);
-        batch.Start("operator-bob", BaseNow, batch.Version);
 
-        var station = PalletStation.Create("STATION-A01", BaseNow);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator-bob", BaseNow, station.StateVersion);
+        var station = PalletStation.Create("A101", TestStationConfig("A101"), BaseNow);
+        station.SetPalletPresence(true, BaseNow, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator-bob", BaseNow, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         var executor = new RecoveryResolveTaskCommandExecutor(
@@ -899,7 +896,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         Assert.Single(inspectionRepo.PlaceTasks);
         var placeTask = inspectionRepo.PlaceTasks.Values.First();
         Assert.Equal(barcode, placeTask.Barcode);
-        Assert.Equal("STATION-A01", placeTask.PalletStationId);
+        Assert.Equal("A101", placeTask.PalletStationId);
         Assert.Equal(RobotTaskStatus.Planned, placeTask.Status);
 
         // 4. RecoveryCase 成功结案
@@ -1338,7 +1335,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     private static BarcodeLabel CreateFlowAtStage(string barcode, LinePassStage stage, DateTimeOffset now, RecipeProductionSnapshot? recipe = null)
     {
-        var flow = BarcodeLabel.CreateFromScan(barcode, null, recipe, now);
+        var flow = BarcodeLabel.CreateFromScan(barcode,recipe, now);
         if (stage == LinePassStage.Identified) return flow;
         flow.BeginWeighing(now);
         if (stage == LinePassStage.Weighing) return flow;
@@ -1540,14 +1537,14 @@ public sealed class MilestoneM1EmpiricalChallengeTests
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
@@ -1602,6 +1599,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
 
     private sealed class ChallengeMemoryProductionRepository : IProductionRepository
     {
+        public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Dictionary<string, PalletStation> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public ValueTask<PalletStation?> FindPalletStationAsync(string palletStationId, CancellationToken cancellationToken) =>
@@ -1610,15 +1609,16 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         public ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<PalletStation>>(Stations.Values.ToArray());
 
-        public ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask CreateBatchAsync(Batch batch, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask UpdateBatchAsync(Batch batch, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask StartPalletCycleAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePalletStationAsync(PalletStation station, long expectedStateVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
     #endregion
+    private static PalletStationConfiguration TestStationConfig(string id)
+    {
+        var index = Domec.DPS.Runtime.Devices.PalletStationIndexMap.GetIndex(id);
+        return new(index <= 10 ? PalletRouteDomain.Upper : PalletRouteDomain.Lower, id[..1], index, index,
+            true, PalletDispatchMode.Auto, null);
+    }
 }

@@ -37,7 +37,7 @@ public sealed class BarcodeLabel
     public IReadOnlyDictionary<string, string> Metadata { get; private set; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    public Guid? BatchId { get; private set; }
+    public string? ReservedPalletStationId { get; private set; }
     public RecipeProductionSnapshot? Recipe { get; private set; }
     public string? WeightUnit { get; private set; }
     public DeviceQuality WeightQuality { get; private set; }
@@ -149,7 +149,6 @@ public sealed class BarcodeLabel
     /// <summary>产线 CAM-01 首次扫码自动建档。</summary>
     public static BarcodeLabel CreateFromScan(
         string barcode,
-        Guid? batchId,
         RecipeProductionSnapshot? recipe,
         DateTimeOffset now,
         string? workOrderCode = null,
@@ -183,7 +182,7 @@ public sealed class BarcodeLabel
             LineStage = LinePassStage.Identified,
             RawText = rawText,
             Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-            BatchId = batchId,
+
             Recipe = recipe,
             CreatedAt = now,
             IdentifiedAt = now,
@@ -194,7 +193,6 @@ public sealed class BarcodeLabel
 
     /// <summary>产线 CAM-01 扫码命中预建档（Created）标签时激活上机。</summary>
     public void ActivateFromScan(
-        Guid? batchId,
         RecipeProductionSnapshot? resolvedRecipe,
         string? rawText,
         DateTimeOffset now)
@@ -207,7 +205,7 @@ public sealed class BarcodeLabel
         }
 
         ValidateRecipe(resolvedRecipe);
-        BatchId = batchId;
+
         if (Recipe is null && resolvedRecipe is not null)
         {
             Recipe = resolvedRecipe;
@@ -225,10 +223,9 @@ public sealed class BarcodeLabel
 
     /// <summary>
     /// 产线 CAM-01 重复扫到未码垛完成（InProgress/Blocked/Ng/Voided）的同一箱体时，
-    /// 重置称重/分流/阻断状态并刷新毛净重与入站时间，保留主数据及已绑定的物料/批次关联。
+    /// 重置称重/分流/阻断状态并刷新毛净重与入站时间，保留主数据及已绑定的物料关联。
     /// </summary>
     public void ResetFromRescan(
-        Guid? batchId,
         RecipeProductionSnapshot? resolvedRecipe,
         decimal? grossWeightKg,
         decimal? netWeightKg,
@@ -246,7 +243,6 @@ public sealed class BarcodeLabel
         ValidateNonNegativeWeights(grossWeightKg, netWeightKg, null);
         ValidateRecipe(resolvedRecipe);
 
-        BatchId = batchId ?? BatchId;
         if (resolvedRecipe is not null)
         {
             Recipe = resolvedRecipe;
@@ -283,6 +279,7 @@ public sealed class BarcodeLabel
         Verdict = null;
         JudgmentReason = null;
         Route = null;
+        ReservedPalletStationId = null;
         RoutingPolicyVersion = null;
         RoutedAt = null;
         BlockedReason = null;
@@ -677,7 +674,7 @@ public sealed class BarcodeLabel
         return true;
     }
 
-    public void ApplyRouteDecision(PalletRoute route, string routingPolicyVersion, DateTimeOffset now)
+    public void ApplyRouteDecision(PalletRoute route, string routingPolicyVersion, DateTimeOffset now, string? reservedPalletStationId = null)
     {
         if (LineStage != LinePassStage.Routing)
         {
@@ -686,6 +683,7 @@ public sealed class BarcodeLabel
                 $"Barcode '{Id}' is in stage {LineStage} and cannot accept a routing decision.");
         }
         Route = route;
+        ReservedPalletStationId = reservedPalletStationId;
         RoutingPolicyVersion = routingPolicyVersion;
         LineStage = LinePassStage.RouteCommitted;
         UpdatedAt = now;
@@ -713,6 +711,7 @@ public sealed class BarcodeLabel
         if (Route == PalletRoute.Manual)
         {
             LineStage = LinePassStage.Placed;
+            ReservedPalletStationId = null;
             Status = LabelStatus.Completed;
             RoutedAt = now;
             EndedAt = now;
@@ -767,7 +766,7 @@ public sealed class BarcodeLabel
         Version++;
     }
 
-    public void BeginPlacing(DateTimeOffset now)
+    public void BeginPlacing(DateTimeOffset now, string? stationId = null)
     {
         if (LineStage != LinePassStage.HeldByRobot)
         {
@@ -775,6 +774,7 @@ public sealed class BarcodeLabel
                 "HeldByRobotRequired",
                 $"Barcode '{Id}' is in stage {LineStage} and cannot begin placing.");
         }
+        ReservedPalletStationId = stationId ?? ReservedPalletStationId;
         LineStage = LinePassStage.Placing;
         UpdatedAt = now;
         Version++;
@@ -789,6 +789,7 @@ public sealed class BarcodeLabel
                 $"Barcode '{Id}' is in stage {LineStage} and cannot be placed.");
         }
         LineStage = LinePassStage.Placed;
+        ReservedPalletStationId = null;
         Status = LabelStatus.Completed;
         EndedAt = now;
         UpdatedAt = now;
@@ -818,7 +819,6 @@ public sealed class BarcodeLabel
         DateTimeOffset? mesSyncedAt,
         string? rawText,
         IReadOnlyDictionary<string, string>? metadata,
-        Guid? batchId,
         RecipeProductionSnapshot? recipe,
         string? weightUnit,
         DeviceQuality weightQuality,
@@ -840,7 +840,8 @@ public sealed class BarcodeLabel
         DateTimeOffset? identifiedAt,
         DateTimeOffset updatedAt,
         DateTimeOffset? endedAt,
-        long version)
+        long version,
+        string? reservedPalletStationId = null)
     {
         return new BarcodeLabel
         {
@@ -860,7 +861,8 @@ public sealed class BarcodeLabel
             MesSyncedAt = mesSyncedAt,
             RawText = rawText,
             Metadata = metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-            BatchId = batchId,
+
+            ReservedPalletStationId = reservedPalletStationId,
             Recipe = recipe,
             WeightUnit = weightUnit,
             WeightQuality = weightQuality,

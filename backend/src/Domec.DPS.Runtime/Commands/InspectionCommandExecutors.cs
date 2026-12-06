@@ -133,9 +133,11 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     IMesEnrichmentQueue? mesEnrichmentQueue = null,
     IMaterialBomRepository? bomRepository = null,
     IDeviceInteractionLogger? interactionLogger = null,
-    ISystemConfigReader? configReader = null) : ISingleWriterCommandExecutor
+    ISystemConfigReader? configReader = null,
+    IPalletStationAllocator? stationAllocator = null) : ISingleWriterCommandExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IPalletStationAllocator _stationAllocator = stationAllocator ?? new PalletStationAllocator();
 
     public string CommandType => CommandTypes.InspectionProcessSignal;
 
@@ -258,7 +260,6 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                     cancellationToken).ConfigureAwait(false);
             }
 
-            var activeBatch = await productionRepository.FindActiveBatchAsync(cancellationToken).ConfigureAwait(false);
             var existing = await inspectionRepository.FindBarcodeLabelAsync(barcode, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
@@ -287,20 +288,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         cancellationToken,
                         bomRepository).ConfigureAwait(false);
                 }
-                // 仅当标签尚未绑定特定成品编码时才回落活动批次配方；已有成品编码却无 BOM/配方时保持 null，S2 自动走 Manual 旁路防死锁
-                if (resolvedRecipe is null && string.IsNullOrWhiteSpace(existing.FinishedMaterialCode))
-                {
-                    resolvedRecipe = activeBatch?.Recipe;
-                }
-
                 if (existing.Status == LabelStatus.Created)
                 {
-                    existing.ActivateFromScan(activeBatch?.Id, resolvedRecipe, payload.RawText, UtcNow());
+                    existing.ActivateFromScan(resolvedRecipe, payload.RawText, UtcNow());
                 }
                 else
                 {
                     existing.ResetFromRescan(
-                        activeBatch?.Id,
                         resolvedRecipe,
                         payload.GrossWeightKg ?? intent.GrossWeightKg,
                         payload.NetWeightKg ?? intent.NetWeightKg,
@@ -354,14 +348,12 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                         netWeight: (double?)resolvedNet));
             }
 
-            RecipeProductionSnapshot? recipeSnapshot = activeBatch?.Recipe;
             var grossWeightKg = payload.GrossWeightKg ?? intent.GrossWeightKg;
             var netWeightKg = payload.NetWeightKg ?? intent.NetWeightKg;
 
             var label = BarcodeLabel.CreateFromScan(
                 barcode,
-                activeBatch?.Id,
-                recipeSnapshot,
+                null,
                 UtcNow(),
                 grossWeightKg: grossWeightKg,
                 netWeightKg: netWeightKg,
@@ -939,7 +931,13 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var policy = await routingPolicyProvider.GetPolicyAsync(cancellationToken).ConfigureAwait(false);
-        var availability = await ComputeRouteAvailabilityAsync(flow, bom, cancellationToken).ConfigureAwait(false);
+        var candidates = await EvaluateRouteTargetsAsync(flow, bom, cancellationToken).ConfigureAwait(false);
+        var availability = new Dictionary<PalletRoute, bool>
+        {
+            [PalletRoute.Upper] = candidates.ContainsKey(PalletRoute.Upper),
+            [PalletRoute.Lower] = candidates.ContainsKey(PalletRoute.Lower),
+            [PalletRoute.Manual] = true,
+        };
         var decision = Routing.Evaluate(policy, availability);
         if (decision is not RoutingDecisionOutcome.Decided decided)
         {
@@ -956,7 +954,7 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         }
 
         var expectedVersion = flow.Version;
-        flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow());
+        flow.ApplyRouteDecision(decided.Route, policy!.PolicyVersion, UtcNow(), candidates.GetValueOrDefault(decided.Route)?.Id);
         var resultSeq = await inspectionRepository.CommitRouteDecisionAsync(flow, expectedVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
         return CommandExecutionResult.RequiresDispatch(
             WriteRoutingResultPlan(command, resultSeq, decided.Route, flow.Id, null, bom));
@@ -1196,7 +1194,9 @@ internal sealed class InspectionProcessSignalCommandExecutor(
         await inspectionRepository.UpdateBarcodeLabelSimpleAsync(flow, expectedFlowVersion, NextCursor(), cancellationToken).ConfigureAwait(false);
 
         // Place 前重规划（PLZ-005）：基于最新工位占用与固定区域层映射选择目标。
-        var target = await SelectPlacementAsync(area!.Value, flow, cancellationToken).ConfigureAwait(false);
+        var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+        var inFlight = await ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
+        var target = _stationAllocator.SelectTarget(area!.Value, flow, stations, inFlight, CanEnter);
         if (target is null)
         {
             await inspectionRepository.TryCommitRoutingCompletionAsync(
@@ -1208,11 +1208,25 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             return CommandExecutionResult.Completed();
         }
 
+        var openingCycle = target.State == PalletStationState.Empty;
+        var stationVersion = target.StateVersion;
+        var recipe = flow.Recipe!;
+        if (openingCycle)
+        {
+            var materialCode = flow.FinishedMaterialCode!;
+            var material = materialRepository is null ? null :
+                await materialRepository.FindByCodeAsync(materialCode, cancellationToken).ConfigureAwait(false);
+            target.StartCycle(Guid.NewGuid(), recipe, new PalletCycleMaterial(material?.Id, materialCode, flow.FinishedMaterialName ?? material?.Name),
+                command.ActorUserId, UtcNow(), stationVersion);
+        }
+        var cycle = target.CurrentCycle!;
+        var position = cycle.Recipe.Positions.OrderBy(item => item.GlobalSequence)
+            .First(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
         var stationCalib = calibrationRepository != null
-            ? await calibrationRepository.GetByStationAsync(target.Value.Station.Id, cancellationToken).ConfigureAwait(false)
+            ? await calibrationRepository.GetByStationAsync(target.Id, cancellationToken).ConfigureAwait(false)
             : null;
         var origin = stationCalib?.Origin ?? new StationOrigin(0m, 0m, 0m, 0m);
-        var kinematics = PalletKinematics.CalculatePlacement(origin, target.Value.Position, PalletKinematics.DefaultSafeDeltaZ);
+        var kinematics = PalletKinematics.CalculatePlacement(origin, position, PalletKinematics.DefaultSafeDeltaZ);
         var suctionCups = task.SuctionCups;
         var totalLayers = flow.Recipe?.LayerCount ?? 0;
         var totalBoxes = flow.Recipe?.TotalBoxes ?? 0;
@@ -1222,23 +1236,29 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             flow.Id,
             area.Value,
             robotId,
-            target.Value.Station.Id,
-            target.Value.Position,
+            target.Id,
+            target.Configuration.RouteDomain,
+            position,
             kinematics.PrePlaceCoord,
             kinematics.TargetCoord,
             suctionCups,
             UtcNow(),
-            target.Value.Station.Id,
+            target.Id,
             totalLayers,
             totalBoxes);
         var heldFlow = (await inspectionRepository.FindBarcodeLabelAsync(flow.Id, cancellationToken).ConfigureAwait(false))!;
         var placeExpectedFlowVersion = heldFlow.Version;
-        heldFlow.BeginPlacing(UtcNow());
+        heldFlow.BeginPlacing(UtcNow(), target.Id);
         var placeTaskSeq = await inspectionRepository.TryCommitPlaceTaskAsync(
-            placeTask, heldFlow, placeExpectedFlowVersion, intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            placeTask, heldFlow, placeExpectedFlowVersion, intent.Seq, NextCursor(), cancellationToken,
+            openingCycle ? new PlaceTaskCycleStart(target, stationVersion, NextCursor()) : null).ConfigureAwait(false);
         if (placeTaskSeq == 0)
         {
             return CommandExecutionResult.Completed();
+        }
+        if (openingCycle && stationMatrixSynchronizer is not null)
+        {
+            stationMatrixSynchronizer.EnqueueStation(target);
         }
         return CommandExecutionResult.RequiresDispatch(WritePlaceTaskPlan(command, placeTask, placeTaskSeq));
     }
@@ -1328,52 +1348,22 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             task, expectedTaskVersion,
             station, expectedStationVersion,
             flow, expectedFlowVersion,
-            intent.Seq, NextCursor(), cancellationToken).ConfigureAwait(false);
+            intent.Seq, NextCursor(), NextCursor(), cancellationToken).ConfigureAwait(false);
 
         if (placed && stationMatrixSynchronizer is not null)
         {
-            await stationMatrixSynchronizer.SyncStationDeltaAsync(task.PalletStationId, cancellationToken).ConfigureAwait(false);
+            stationMatrixSynchronizer.EnqueueStation(station);
         }
 
         return placed ? CommandExecutionResult.Completed() : CommandExecutionResult.Completed();
     }
 
-    /// <summary>
-    /// 重规划（PLZ-005）：遍历 Active 工位当前周期，按固定区域层映射（Upper=Layer2/Lower=Layer1）
-    /// 选取最小可用 GlobalSequence 的空位；Clearing/Full/Blocked 及换托离线工位天然被排除。
-    /// </summary>
-    private async ValueTask<(PalletStation Station, PalletPositionSnapshot Position)?> SelectPlacementAsync(
-        PalletRoute area, BarcodeLabel? flow, CancellationToken cancellationToken)
-    {
-        var layerNumber = area == PalletRoute.Upper ? 2 : 1;
-        var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var station in stations
-            .Where(item => item.State == PalletStationState.Active && item.CurrentCycle is not null)
-            .OrderBy(item => item.Id, StringComparer.Ordinal))
-        {
-            if (forkliftSafetyService is not null && PalletStationIndexMap.TryGetIndex(station.Id, out _) && !forkliftSafetyService.CanRobotEnterStation(station.Id))
-            {
-                continue;
-            }
-            var cycle = station.CurrentCycle!;
-            if (flow?.Recipe is not null &&
-                !string.Equals(cycle.Recipe.RecipeCode, flow.Recipe.RecipeCode, StringComparison.Ordinal) &&
-                cycle.Recipe.RecipeId != flow.Recipe.RecipeId)
-            {
-                continue;
-            }
-            var position = cycle.Recipe.Positions
-                .Where(item => item.LayerNumber == layerNumber)
-                .OrderBy(item => item.GlobalSequence)
-                .FirstOrDefault(candidate => cycle.Placements.All(placement => placement.GlobalSequence != candidate.GlobalSequence));
-            if (position is not null)
-            {
-                return (station, position);
-            }
-        }
-        return null;
-    }
+    private bool CanEnter(PalletStation station) =>
+        PalletStationIndexMap.TryGetIndex(station.Id, out var index) && station.Configuration.PlcIndex == index &&
+        (forkliftSafetyService?.CanRobotEnterStation(station.Id) ?? true);
 
+    private async ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightAsync(CancellationToken cancellationToken) =>
+        await inspectionRepository.ReadInFlightBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false);
     private ProductionSideEffectPlan WritePickTaskPlan(
         ProductionCommand command,
         PickTask task,
@@ -1501,26 +1491,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
     }
 
     /// <summary>
-    /// 层可用性（RTE-007 固定映射）：Layer 2 = UPPER（Robot1/上层托盘），Layer 1 = LOWER（Robot2/下层托盘）。
+    /// 执行域可用性由工位配置、物理联锁和预占容量共同确定。
     /// 精准感知工位实际空位、叉车安全离线状态并扣除在途已分流箱数（inFlightRoutedCount），杜绝高频超卖与空中夹箱死锁；
     /// 若纸箱处于 Pending（未绑定物料）或无配方，或者 20 个托盘工位均无匹配可用容量，自动回退 Manual 旁路溢流防死锁。
     /// </summary>
-    private async ValueTask<Dictionary<PalletRoute, bool>> ComputeRouteAvailabilityAsync(
-        BarcodeLabel flow,
-        ResolvedMaterialBom? bom,
-        CancellationToken cancellationToken)
+    private async ValueTask<Dictionary<PalletRoute, PalletStation>> EvaluateRouteTargetsAsync(
+        BarcodeLabel flow, ResolvedMaterialBom? bom, CancellationToken cancellationToken)
     {
-        var availability = new Dictionary<PalletRoute, bool>
-        {
-            [PalletRoute.Upper] = false,
-            [PalletRoute.Lower] = false,
-            [PalletRoute.Manual] = true,
-        };
-
+        var targets = new Dictionary<PalletRoute, PalletStation>();
         var recipe = flow.Recipe;
         if (string.Equals(flow.MaterialBindingStatus, "Pending", StringComparison.OrdinalIgnoreCase) || recipe is null)
         {
-            return availability;
+            return targets;
         }
 
         // 现场只使用生效 BOM 箱规回写。箱规与机器人使用的固化几何不一致时走人工。
@@ -1531,76 +1513,18 @@ internal sealed class InspectionProcessSignalCommandExecutor(
                 || bom.PackagingWidthMm != recipe.PackagingMaterialWidthMm
                 || bom.PackagingHeightMm != recipe.PackagingMaterialHeightMm))
         {
-            return availability;
+            return targets;
         }
-
         var stations = await productionRepository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<BarcodeLabel> inFlightBoxes;
-        try
-        {
-            inFlightBoxes = await inspectionRepository.ReadInFlightBarcodeLabelsAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (NotImplementedException)
-        {
-            inFlightBoxes = Array.Empty<BarcodeLabel>();
-        }
-
+        var inFlight = await ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
         foreach (var route in new[] { PalletRoute.Upper, PalletRoute.Lower })
         {
-            var layerNumber = route == PalletRoute.Upper ? 2 : 1;
-            var totalOpenSlots = 0;
-
-            foreach (var station in stations)
+            if (_stationAllocator.EvaluateAndReserve(route, flow, stations, inFlight, CanEnter) is { } target)
             {
-                var cycle = station.CurrentCycle;
-                // 仅限 Active 状态且有活动周期的工位接受放料（排除 Full、Clearing、Empty、Blocked）
-                if (cycle is null || station.State != PalletStationState.Active)
-                {
-                    continue;
-                }
-
-                // 叉车安全离线联动：若工位正在换托、离线或安全互锁阻断，机械手禁止进入，工位不可选
-                if (forkliftSafetyService is not null && !forkliftSafetyService.CanRobotEnterStation(station.Id))
-                {
-                    continue;
-                }
-
-                // 配方匹配：托盘工位配方必须与当前纸箱配方一致
-                if (!string.Equals(cycle.Recipe.RecipeCode, recipe.RecipeCode, StringComparison.Ordinal) &&
-                    cycle.Recipe.RecipeId != recipe.RecipeId)
-                {
-                    continue;
-                }
-
-                var layerTotal = cycle.Recipe.Positions.Count(position => position.LayerNumber == layerNumber);
-                var layerPlaced = cycle.Placements.Count(placement => placement.LayerNumber == layerNumber);
-                if (layerTotal > layerPlaced)
-                {
-                    totalOpenSlots += (layerTotal - layerPlaced);
-                }
-            }
-
-            // 在途已分流箱数精准感知：扣除该路由上已分流但尚未完成码放 (Placed) 的在途箱数，杜绝高频来料超卖
-            var inFlightRoutedCount = inFlightBoxes.Count(b =>
-                b.Id != flow.Id &&
-                b.Route == route &&
-                (b.LineStage is LinePassStage.RouteCommitted
-                        or LinePassStage.Routed
-                        or LinePassStage.Picking
-                        or LinePassStage.HeldByRobot
-                        or LinePassStage.Placing) &&
-                (b.Recipe is null ||
-                 string.Equals(b.Recipe.RecipeCode, recipe.RecipeCode, StringComparison.Ordinal) ||
-                 b.Recipe.RecipeId == recipe.RecipeId));
-
-            var availableCapacity = totalOpenSlots - inFlightRoutedCount;
-            if (availableCapacity > 0)
-            {
-                availability[route] = true;
+                targets.Add(route, target);
             }
         }
-
-        return availability;
+        return targets;
     }
 
     private bool IsConveyorHandshake =>

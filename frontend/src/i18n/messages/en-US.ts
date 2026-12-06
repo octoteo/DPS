@@ -9,7 +9,7 @@ export const enUS = {
     recipes: 'Palletizing Recipes',
     pallets: 'Production Pallets',
     labels: 'Barcode Labels',
-    batches: 'Batches',
+    production: 'Production management',
     devices: 'Devices & Communication',
     alarms: 'Alarm Center',
     traceability: 'Traceability',

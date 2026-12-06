@@ -10,7 +10,7 @@ describe('Route and Permission catalog', () => {
   })
 
   it('maps route reads to their narrow permission domain', () => {
-    expect(routePermission('/batches')).toBe(PERMISSIONS.batchRead)
+    expect(routePermission('/production')).toBe(PERMISSIONS.productionRead)
     expect(routePermission('/reports')).toBe(PERMISSIONS.reportRead)
     expect(routePermission('/system/system-info')).toBe(PERMISSIONS.systemRead)
     expect(routePermission('/system/capabilities')).toBe(PERMISSIONS.systemRead)

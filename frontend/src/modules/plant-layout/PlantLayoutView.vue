@@ -130,7 +130,8 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
         layer: st?.currentCycle?.currentLayer ?? 1,
         recipeCode: st?.currentCycle?.recipe.recipeCode || null,
         recipeName: st?.currentCycle?.recipe.recipeName || null,
-        batchId: st?.currentCycle?.batchId || null,
+        finishedMaterial:
+          st?.currentCycle?.finishedMaterialName || st?.currentCycle?.finishedMaterialCode || null,
         geom2d: spatial.geom2d,
         world3d: spatial.world3d,
       }
@@ -175,7 +176,8 @@ const layoutStations = computed<DynamicPalletItem[]>(() => {
         layer: st.currentCycle?.currentLayer ?? 1,
         recipeCode: st.currentCycle?.recipe.recipeCode || null,
         recipeName: st.currentCycle?.recipe.recipeName || null,
-        batchId: st.currentCycle?.batchId || null,
+        finishedMaterial:
+          st.currentCycle?.finishedMaterialName || st.currentCycle?.finishedMaterialCode || null,
         geom2d: spatial.geom2d,
         world3d: spatial.world3d,
       }
@@ -372,7 +374,7 @@ function sync3DStations() {
     targetCount: st.targetCount,
     recipeCode: st.recipeCode,
     recipeName: st.recipeName,
-    batchId: st.batchId,
+    finishedMaterial: st.finishedMaterial,
     worldPosition: [st.world3d.x, st.world3d.y, st.world3d.z],
     detailPayload: formatPalletDetailPayload(st),
   }))
@@ -1084,8 +1086,8 @@ function navigateTo(path: string) {
               <dd class="mono-value">
                 {{ selectedObject.data?.recipeName || selectedObject.data?.recipeCode || '未绑定' }}
               </dd>
-              <dt>生产批次</dt>
-              <dd class="mono-value">{{ selectedObject.data?.batchId || '未分配' }}</dd>
+              <dt>成品物料</dt>
+              <dd class="mono-value">{{ selectedObject.data?.finishedMaterial || '未分配' }}</dd>
               <dt>作业区域</dt>
               <dd>{{ selectedObject.data?.zone }}</dd>
             </dl>

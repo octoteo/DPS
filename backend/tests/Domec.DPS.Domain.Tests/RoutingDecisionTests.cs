@@ -109,7 +109,7 @@ public sealed class RoutingDecisionTests
     [Fact]
     public void Non_weighed_flow_cannot_enter_routing()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1",Snapshot, Now);
 
         var rejected = Assert.Throws<DomainRuleException>(() => flow.BeginRouting(Now.AddMinutes(1)));
         Assert.Equal("RouteIdentityMismatch", rejected.Code);
@@ -117,7 +117,7 @@ public sealed class RoutingDecisionTests
 
     private static BarcodeLabel PublishedWeighedFlow()
     {
-        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1", null, Snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-ROUTE-1",Snapshot, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             WeightJudgment.Evaluate(Snapshot.NominalPackedUnitWeightKg, WeightPolicyV1.Create("WeightPolicy-V1", 5), Evidence(10.2m)),

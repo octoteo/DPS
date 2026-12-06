@@ -482,7 +482,7 @@ try {
     # 解析发布包版本元数据，严格保证前后端 Release 同态（架构不变量 11）
     $destServer = Join-Path $currentInstallDir "server"
     $effectiveReleaseId = "2.7.0"
-    $effectiveContractVersion = "3.1.0-candidate"
+    $effectiveContractVersion = "4.0.0-candidate"
 
     $metaCandidates = @(
         (Join-Path $currentInstallDir "release-metadata.json"),
@@ -523,7 +523,7 @@ try {
             ServerReleaseId = $effectiveReleaseId
             HmiReleaseId = $effectiveReleaseId
             ApiContractVersion = $effectiveContractVersion
-            RealtimeContractVersion = "2.1.0-candidate"
+            RealtimeContractVersion = "3.0.0-candidate"
         }
         Communication = @{
             OpcUaCertificateStorePath = (Join-Path $DataRoot "pki")

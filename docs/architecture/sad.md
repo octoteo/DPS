@@ -129,7 +129,7 @@ flowchart TB
 | 前端投影层 | `frontend/src/` | 呈现只读业务投影与交互；管理 SignalR 自动重连与 Snapshot 重建 | 严禁直接访问数据库、PLC 或散落端点；不持久化业务事实，仅允许可降级的界面偏好 |
 | 服务端宿主 | `Domec.DPS.Server` | ASP.NET Core 宿主、依赖注入装配、SignalR Hub（`/hubs/dps`）与静态资源托管 | 依赖各业务工程与基础设施，作为唯一组合根与进程入口 |
 | 运行时核心 | `Domec.DPS.Runtime` | Single Writer 生产事实写入、命令排队与恢复、设备副作用派发、生产协调 | 生产写入的唯一所有者；不直接依赖 Persistence 实现与具体驱动 |
-| 应用与领域 | `Domec.DPS.Application`<br/>`Domec.DPS.Domain` | 业务用例编排与核心业务规则（批次、配方、托盘、设备模型） | `Domain` 保持绝对纯粹，禁止依赖框架、持久化、身份或驱动 |
+| 应用与领域 | `Domec.DPS.Application`<br/>`Domec.DPS.Domain` | 业务用例编排与核心业务规则（生产调度、配方、托盘、设备模型） | `Domain` 保持绝对纯粹，禁止依赖框架、持久化、身份或驱动 |
 | 独立持久化 | `Domec.DPS.Persistence.SqlSugar`<br/>`Domec.DPS.Identity` | 生产数据库（`production.db`，SqlSugar/SQLite WAL）与身份库（`identity.db`） | 身份库生命周期与生产库严格隔离；禁止通过普通文件复制备份活动 WAL |
 | 设备通信层 | `Domec.DPS.Communication.Abstractions`<br/>`Domec.DPS.Communication.Runtime`<br/>`Domec.DPS.Communication.*` | 稳定 Read/Write/Observe 语义抽象、调度守护、OPC UA/Modbus/TCP 驱动实现 | 驱动仅负责协议转换与物理通信，禁止承载配方与业务路由决策 |
 
@@ -164,7 +164,7 @@ flowchart LR
 | 组件 | 事实或责任 | 关键约束 |
 |---|---|---|
 | `Domec.DPS.Server` | 托管 API、Runtime、后台任务与静态 HMI | Production 只发布一个服务端入口 |
-| `Single Writer` | 推进批次、容器流（ContainerFlow）、任务、托盘（含20工位基线）与恢复状态 | 不等待设备网络 I/O |
+| `Single Writer` | 推进工位调度、容器流（ContainerFlow）、任务、托盘（含20工位基线）与恢复状态 | 不等待设备网络 I/O |
 | `Outbox/Inbox` | 可靠交付与外部事件去重 | 与业务提交保持可恢复关联 |
 | `Query Service` | 构建查询结果 | 不产生副作用 |
 | `Realtime Projection` | 推送快照后的增量事件 | 不作为事实源 |

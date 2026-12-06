@@ -26,7 +26,7 @@ public sealed class BarcodeLabelEntity
     [SugarColumn(ColumnName = "mes_synced_at", IsNullable = true)] public string? MesSyncedAt { get; set; }
     [SugarColumn(ColumnName = "raw_text", IsNullable = true)] public string? RawText { get; set; }
     [SugarColumn(ColumnName = "raw_metadata_json", IsNullable = true)] public string? RawMetadataJson { get; set; }
-    [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
+    [SugarColumn(ColumnName = "reserved_pallet_station_id", IsNullable = true)] public string? ReservedPalletStationId { get; set; }
     [SugarColumn(ColumnName = "recipe_version_id", IsNullable = true)] public string? RecipeVersionId { get; set; }
     [SugarColumn(ColumnName = "recipe_snapshot_json", IsNullable = true)] public string? RecipeSnapshotJson { get; set; }
     [SugarColumn(ColumnName = "weight_unit", IsNullable = true)] public string? WeightUnit { get; set; }
@@ -69,7 +69,7 @@ public sealed class BarcodeLabelEntity
         MesSyncedAt = label.MesSyncedAt?.ToString("O"),
         RawText = label.RawText,
         RawMetadataJson = label.Metadata.Count > 0 ? JsonSerializer.Serialize(label.Metadata, options) : null,
-        BatchId = label.BatchId?.ToString("D"),
+        ReservedPalletStationId = label.ReservedPalletStationId,
         RecipeVersionId = label.Recipe?.RecipeVersionId.ToString("D"),
         RecipeSnapshotJson = label.Recipe is not null ? JsonSerializer.Serialize(label.Recipe, options) : null,
         WeightUnit = label.WeightUnit,
@@ -114,7 +114,6 @@ public sealed class BarcodeLabelEntity
         string.IsNullOrWhiteSpace(RawMetadataJson)
             ? null
             : JsonSerializer.Deserialize<Dictionary<string, string>>(RawMetadataJson, options),
-        BatchId is null ? null : Guid.Parse(BatchId),
         string.IsNullOrWhiteSpace(RecipeSnapshotJson)
             ? null
             : JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options),
@@ -138,7 +137,8 @@ public sealed class BarcodeLabelEntity
         ParseNullable(IdentifiedAt),
         Parse(UpdatedAt),
         ParseNullable(EndedAt),
-        Version);
+        Version,
+        ReservedPalletStationId);
 
     internal static DateTimeOffset Parse(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);

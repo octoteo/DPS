@@ -76,7 +76,6 @@ export interface MaterialDetail {
   material: Material
   recipeUsageCount: number
   recentRecipeUsages: MaterialRecipeUsage[]
-  productionBatchCount: number
   palletCycleCount: number
 }
 

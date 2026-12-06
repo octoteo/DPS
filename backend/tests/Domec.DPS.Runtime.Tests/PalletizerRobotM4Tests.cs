@@ -610,13 +610,17 @@ public sealed class PalletizerRobotM4Tests
 
     private sealed class M4MockProductionRepository : IProductionRepository
     {
+        public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Dictionary<string, PalletStation> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public M4MockProductionRepository()
         {
             foreach (var code in PalletStationIndexMap.AllStationIds)
             {
-                Stations[code] = PalletStation.Create(code, Now);
+                var index = PalletStationIndexMap.GetIndex(code);
+                Stations[code] = PalletStation.Create(code, new(index <= 10 ? PalletRouteDomain.Upper : PalletRouteDomain.Lower,
+                    code[..1], index, index, true, PalletDispatchMode.Auto, null), Now);
             }
         }
 
@@ -638,20 +642,10 @@ public sealed class PalletizerRobotM4Tests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<Batch?>(null);
 
-        public ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<Batch?>(null);
 
-        public ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(new BatchPage([], 1, 10, 0));
 
-        public ValueTask CreateBatchAsync(Batch batch, RuntimeEventCursor cursor, CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
 
-        public ValueTask UpdateBatchAsync(Batch batch, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
 
         public ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<PalletCycle?>(null);

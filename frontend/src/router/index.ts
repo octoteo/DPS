@@ -62,9 +62,9 @@ const routes: RouteRecordRaw[] = [
     meta: accessMeta('/pallets', '托盘管理'),
   },
   {
-    path: '/batches',
-    component: () => import('@/modules/batches/BatchesView.vue'),
-    meta: accessMeta('/batches', '批次'),
+    path: '/production',
+    component: () => import('@/modules/production/ProductionView.vue'),
+    meta: accessMeta('/production', '生产管理'),
   },
   {
     path: '/inspections',

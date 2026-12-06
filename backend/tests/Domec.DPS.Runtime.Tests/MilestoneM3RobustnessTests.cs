@@ -161,34 +161,35 @@ public sealed class MilestoneM3RobustnessTests
         var recipe = CreatePublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
-        // 工位 A101 Active，配方为 recipe，Layer 1 总容量 2 箱，已放置 0 箱（空位 2 个）
-        var station = PalletStation.Create("A101", Now);
-        station.StartCycle(Guid.NewGuid(), recipe, null, "tester", Now, station.StateVersion);
+        // 工位 B101 Active，配方为 recipe，Layer 1 总容量 2 箱，已放置 0 箱（空位 2 个）
+        var station = PalletStation.Create("B101", TestStationConfig("B101"), Now);
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         // 构造 2 个在途箱体，均已分流至 Lower，占满了这 2 个空位
-        var inFlight1 = BarcodeLabel.CreateFromScan("INFLIGHT-1", null, snapshot, Now);
+        var inFlight1 = BarcodeLabel.CreateFromScan("INFLIGHT-1", snapshot, Now);
         inFlight1.BeginWeighing(Now);
         inFlight1.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         inFlight1.CompleteFromEvidence(WeightVerdict.Continue, 201, Now);
         inFlight1.BeginRouting(Now);
-        inFlight1.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
+        inFlight1.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now, "B101");
         inspectionRepo.Flows[inFlight1.Id] = inFlight1;
 
-        var inFlight2 = BarcodeLabel.CreateFromScan("INFLIGHT-2", null, snapshot, Now);
+        var inFlight2 = BarcodeLabel.CreateFromScan("INFLIGHT-2", snapshot, Now);
         inFlight2.BeginWeighing(Now);
         inFlight2.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
             10m, "kg", DeviceQuality.Good, DeviceFreshness.Fresh, true, Now, "P1", Now);
         inFlight2.CompleteFromEvidence(WeightVerdict.Continue, 202, Now);
         inFlight2.BeginRouting(Now);
-        inFlight2.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now);
+        inFlight2.ApplyRouteDecision(PalletRoute.Lower, "Policy", Now, "B101");
         inspectionRepo.Flows[inFlight2.Id] = inFlight2;
 
         // 当前新箱体到达 S2 申请路由（已进入 Routing 阶段）
-        var newFlow = BarcodeLabel.CreateFromScan("BOX-NEW-ARRIVED", null, snapshot, Now);
+        var newFlow = BarcodeLabel.CreateFromScan("BOX-NEW-ARRIVED", snapshot, Now);
         newFlow.BeginWeighing(Now);
         newFlow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
@@ -229,8 +230,9 @@ public sealed class MilestoneM3RobustnessTests
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
         // 工位 A101 Active，空位充足（无在途箱）
-        var station = PalletStation.Create("A101", Now);
-        station.StartCycle(Guid.NewGuid(), recipe, null, "tester", Now, station.StateVersion);
+        var station = PalletStation.Create("A101", TestStationConfig("A101"), Now);
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         // 叉车进入 A101 换托作业，安全离线服务标记其为非 InService
@@ -238,7 +240,7 @@ public sealed class MilestoneM3RobustnessTests
         forkliftService.RequestOffline("A101");
         Assert.False(forkliftService.CanRobotEnterStation("A101"));
 
-        var flow = BarcodeLabel.CreateFromScan("BOX-FORKLIFT-TEST", null, snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-FORKLIFT-TEST", snapshot, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
@@ -278,14 +280,15 @@ public sealed class MilestoneM3RobustnessTests
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
         // 工位处于 Full 状态（放置 2 个箱体完成）
-        var station = PalletStation.Create("A101", Now);
-        station.StartCycle(Guid.NewGuid(), recipe, null, "tester", Now, station.StateVersion);
+        var station = PalletStation.Create("A101", TestStationConfig("A101"), Now);
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station.StateVersion);
         station.RecordPlacement(1, Now, station.StateVersion);
         station.RecordPlacement(2, Now, station.StateVersion);
         Assert.Equal(PalletStationState.Full, station.State);
         productionRepo.Stations[station.Id] = station;
 
-        var flow = BarcodeLabel.CreateFromScan("BOX-FULL-TEST", null, snapshot, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-FULL-TEST", snapshot, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
@@ -328,12 +331,13 @@ public sealed class MilestoneM3RobustnessTests
         var snapshotB = RecipeProductionSnapshot.Capture(recipeB);
 
         // 工位 A101 Active，但执行的是 Recipe A
-        var station = PalletStation.Create("A101", Now);
-        station.StartCycle(Guid.NewGuid(), recipeA, null, "tester", Now, station.StateVersion);
+        var station = PalletStation.Create("A101", TestStationConfig("A101"), Now);
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipeA), new PalletCycleMaterial(recipeA.Definition.FinishedMaterialId, recipeA.Publication!.Dependencies.FinishedMaterial.Code, recipeA.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station.StateVersion);
         productionRepo.Stations[station.Id] = station;
 
         // 箱体持有的配方是 Recipe B
-        var flow = BarcodeLabel.CreateFromScan("BOX-RECOVER-01", null, snapshotB, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-RECOVER-01", snapshotB, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
@@ -401,18 +405,20 @@ public sealed class MilestoneM3RobustnessTests
         var snapshotA = RecipeProductionSnapshot.Capture(recipeA);
         var snapshotB = RecipeProductionSnapshot.Capture(recipeB);
 
-        // 工位 A101 Active，但执行的是 Recipe A（不匹配）
-        var station1 = PalletStation.Create("A101", Now);
-        station1.StartCycle(Guid.NewGuid(), recipeA, null, "tester", Now, station1.StateVersion);
+        // 工位 B101 Active，但执行的是 Recipe A（不匹配）
+        var station1 = PalletStation.Create("B101", TestStationConfig("B101"), Now);
+        station1.SetPalletPresence(true, Now, station1.StateVersion);
+        station1.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipeA), new PalletCycleMaterial(recipeA.Definition.FinishedMaterialId, recipeA.Publication!.Dependencies.FinishedMaterial.Code, recipeA.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station1.StateVersion);
         productionRepo.Stations[station1.Id] = station1;
 
-        // 工位 A102 Active，执行的是 Recipe B（匹配，有 Layer 1 可用空位）
-        var station2 = PalletStation.Create("A102", Now);
-        station2.StartCycle(Guid.NewGuid(), recipeB, null, "tester", Now, station2.StateVersion);
+        // 工位 B102 Active，执行的是 Recipe B（匹配，有 Layer 1 可用空位）
+        var station2 = PalletStation.Create("B102", TestStationConfig("B102"), Now);
+        station2.SetPalletPresence(true, Now, station2.StateVersion);
+        station2.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipeB), new PalletCycleMaterial(recipeB.Definition.FinishedMaterialId, recipeB.Publication!.Dependencies.FinishedMaterial.Code, recipeB.Publication!.Dependencies.FinishedMaterial.Name), "tester", Now, station2.StateVersion);
         productionRepo.Stations[station2.Id] = station2;
 
         // 箱体持有的配方是 Recipe B，位于 Lower 路线（Layer 1）
-        var flow = BarcodeLabel.CreateFromScan("BOX-RECOVER-02", null, snapshotB, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-RECOVER-02", snapshotB, Now);
         flow.BeginWeighing(Now);
         flow.ApplyWeightResult(
             new WeightJudgmentOutcome.Judged(WeightVerdict.Continue, 0, 0, "OK"),
@@ -460,14 +466,14 @@ public sealed class MilestoneM3RobustnessTests
 
         var result = await executor.ExecuteAsync(command, CancellationToken.None);
 
-        // 实证：A101 配方不匹配被跳过，成功选定配方匹配的 A102 并生成 PlaceTask，命令进入 Executing 且案例结案
+        // 实证：B101 配方不匹配被跳过，成功选定配方匹配的 B102 并生成 PlaceTask，命令进入 Executing 且案例结案
         Assert.Equal(ProductionCommandStatus.Executing, result.FinalState);
         Assert.NotNull(result.SideEffectPlan);
         Assert.Equal("PlcHandshake.V1:Operation.WritePlaceTask", result.SideEffectPlan.SideEffect.OperationKey);
         Assert.Single(inspectionRepo.PlaceTasks);
         var createdTask = inspectionRepo.PlaceTasks.Values.First();
         Assert.Equal(flow.Id, createdTask.Barcode);
-        Assert.Equal("A102", createdTask.PalletStationId);
+        Assert.Equal("B102", createdTask.PalletStationId);
         Assert.Equal(PalletRoute.Lower, createdTask.Area);
         Assert.Equal(RecoveryCaseStatus.Resolved, recoveryCase.Status);
     }
@@ -584,7 +590,7 @@ public sealed class MilestoneM3RobustnessTests
             return ValueTask.FromResult(1L);
         }
 
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null)
         {
             PlaceTasks[task.Id] = task;
             Flows[flow.Id] = flow;
@@ -614,7 +620,7 @@ public sealed class MilestoneM3RobustnessTests
         public ValueTask<PickTask?> FindActivePickTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PlaceTask?> FindActivePlaceTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -633,13 +639,10 @@ public sealed class MilestoneM3RobustnessTests
 
     private sealed class M3MemoryProductionRepository : IProductionRepository
     {
+        public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ConcurrentDictionary<string, PalletStation> Stations { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken) => ValueTask.FromResult<Batch?>(null);
-        public ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken) => ValueTask.FromResult<Batch?>(null);
-        public ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask CreateBatchAsync(Batch batch, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask UpdateBatchAsync(Batch batch, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<PalletStation?> FindPalletStationAsync(string palletStationId, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Stations.TryGetValue(palletStationId, out var s) ? s : null);
         public ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken) =>
@@ -678,4 +681,10 @@ public sealed class MilestoneM3RobustnessTests
     }
 
     #endregion
+    private static PalletStationConfiguration TestStationConfig(string id)
+    {
+        var index = Domec.DPS.Runtime.Devices.PalletStationIndexMap.GetIndex(id);
+        return new(index <= 10 ? PalletRouteDomain.Upper : PalletRouteDomain.Lower, id[..1], index, index,
+            true, PalletDispatchMode.Auto, null);
+    }
 }

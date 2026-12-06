@@ -91,7 +91,7 @@ describe('Router authentication and authorization', () => {
       userName: 'atomic-reader',
       displayName: 'Atomic Reader',
       roles: ['Operator'],
-      permissions: ['Batch.Read', 'Report.Read', 'System.Read'],
+      permissions: ['Production.Read', 'Report.Read', 'System.Read'],
       requiresPasswordChange: false,
       sessionLocked: false,
       sessionExpiresAt: null,
@@ -99,7 +99,7 @@ describe('Router authentication and authorization', () => {
     })
     const router = createDpsRouter(createMemoryHistory())
 
-    for (const path of ['/batches', '/reports', '/system/system-info']) {
+    for (const path of ['/production', '/reports', '/system/system-info']) {
       await router.push(path)
       expect(router.currentRoute.value.path).toBe(path)
     }

@@ -12,106 +12,12 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public ValueTask<Batch?> FindBatchAsync(Guid batchId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(database.Queryable<BatchEntity>()
-            .InSingle(batchId.ToString("D"))?.ToDomain(JsonOptions));
-    }
-
-    public ValueTask<Batch?> FindActiveBatchAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(database.Queryable<BatchEntity>()
-            .Where(entity => entity.Status == "Active")
-            .First()?.ToDomain(JsonOptions));
-    }
-
-    public ValueTask<BatchPage> ReadBatchesAsync(BatchQuery query, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var source = database.Queryable<BatchEntity>();
-        if (query.Status is not null)
-        {
-            var status = query.Status.Value.ToString();
-            source = source.Where(entity => entity.Status == status);
-        }
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var search = query.Search.Trim();
-            source = source.Where(entity => entity.Code.Contains(search) || entity.Source.Contains(search));
-        }
-        var total = source.Count();
-        var items = source
-            .OrderBy(entity => entity.UpdatedAt, OrderByType.Desc)
-            .OrderBy(entity => entity.BatchId, OrderByType.Desc)
-            .ToPageList(query.Page, query.PageSize)
-            .Select(entity => entity.ToDomain(JsonOptions))
-            .ToArray();
-        return ValueTask.FromResult(new BatchPage(items, query.Page, query.PageSize, total));
-    }
-
-    public ValueTask CreateBatchAsync(
-        Batch batch,
-        RuntimeEventCursor cursor,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        ExecuteAtomic(
-            "Batch persistence transaction failed.",
-            () => database.Insertable(BatchEntity.FromDomain(batch, JsonOptions)).ExecuteCommand(),
-            BatchChangedOutbox(batch, cursor),
-            batch.Id,
-            codeConflict: true);
-        return ValueTask.CompletedTask;
-    }
-
-    public ValueTask UpdateBatchAsync(
-        Batch batch,
-        long expectedVersion,
-        RuntimeEventCursor cursor,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        ExecuteAtomic(
-            "Batch persistence transaction failed.",
-            () =>
-            {
-                if (batch.Status == BatchStatus.Active)
-                {
-                    var activeId = database.Queryable<BatchEntity>()
-                        .Where(entity => entity.Status == "Active" && entity.BatchId != batch.Id.ToString("D"))
-                        .Select(entity => entity.BatchId)
-                        .First();
-                    if (!string.IsNullOrWhiteSpace(activeId))
-                    {
-                        throw new DomainRuleException(
-                            "ActiveBatchConflict",
-                            $"Batch '{activeId}' is already Active.");
-                    }
-                }
-                var entity = BatchEntity.FromDomain(batch, JsonOptions);
-                var updated = database.Updateable(entity)
-                    .Where(current => current.BatchId == entity.BatchId && current.Version == expectedVersion)
-                    .ExecuteCommand();
-                if (updated != 1)
-                {
-                    throw new DomainRuleException(
-                        "BatchVersionConflict",
-                        $"Batch '{batch.Id}' no longer has expected version {expectedVersion}.");
-                }
-            },
-            BatchChangedOutbox(batch, cursor),
-            batch.Id,
-            codeConflict: false);
-        return ValueTask.CompletedTask;
-    }
-
     public ValueTask<PalletStation?> FindPalletStationAsync(
         string palletStationId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(palletStationId)) return ValueTask.FromResult<PalletStation?>(null);
         var entity = database.Queryable<PalletStationEntity>().InSingle(palletStationId.Trim().ToUpperInvariant());
         return ValueTask.FromResult(entity is null ? null : ToDomain(entity));
     }
@@ -132,6 +38,42 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
         cancellationToken.ThrowIfCancellationRequested();
         var entity = database.Queryable<PalletCycleEntity>().InSingle(palletCycleId.ToString("D"));
         return ValueTask.FromResult(entity is null ? null : ToDomain(entity));
+    }
+
+    public ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = database.Queryable<PalletCycleEntity>().Where(entity => entity.EndedAt != null);
+        var total = source.Count();
+        var items = source.OrderByDescending(entity => entity.EndedAt).OrderByDescending(entity => entity.PalletCycleId)
+            .ToPageList(page, pageSize).Select(ToDomain).ToArray();
+        var materialTotals = database.Ado.SqlQuery<CompletedMaterialTotalRow>(
+            """
+            SELECT c.finished_material_code AS FinishedMaterialCode,
+                   MAX(c.finished_material_name) AS FinishedMaterialName,
+                   COUNT(DISTINCT c.pallet_cycle_id) AS Pallets,
+                   COUNT(p.global_sequence) AS Boxes
+            FROM pallet_cycles c
+            LEFT JOIN pallet_placements p ON p.pallet_cycle_id = c.pallet_cycle_id
+            WHERE c.ended_at IS NOT NULL
+            GROUP BY c.finished_material_code COLLATE NOCASE
+            ORDER BY Boxes DESC, FinishedMaterialCode;
+            """).Select(row => new CompletedMaterialTotal(row.FinishedMaterialCode, row.FinishedMaterialName, row.Pallets, row.Boxes))
+            .ToArray();
+        return ValueTask.FromResult(new PalletCyclePage(items, page, pageSize, total, materialTotals));
+    }
+
+    public ValueTask RegisterPalletStationAsync(PalletStation station, RuntimeEventCursor cursor, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (database.Queryable<PalletStationEntity>().Any(entity => entity.PalletStationId == station.Id))
+        {
+            throw new DomainRuleException("StationAlreadyRegistered", $"工位「{station.Id}」已登记，请使用其他工位号。");
+        }
+        ExecuteAtomic("登记工位失败。",
+            () => database.Insertable(PalletStationEntity.FromDomain(station)).ExecuteCommand(),
+            PalletChangedOutbox(station, cursor));
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask StartPalletCycleAsync(
@@ -160,9 +102,7 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
                     throw PalletVersionConflict(station.Id, expectedStateVersion);
                 }
             },
-            PalletChangedOutbox(station, cursor),
-            cycle.Id,
-            codeConflict: false);
+            PalletChangedOutbox(station, cursor));
         return ValueTask.CompletedTask;
     }
 
@@ -173,29 +113,35 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var cycle = station.CurrentCycle
-            ?? throw new DomainRuleException("PalletCycleRequired", "PalletStation has no current cycle.");
         ExecuteAtomic(
             "PalletStation update transaction failed.",
             () =>
             {
-                PersistCycle(cycle);
+                if (station.CurrentCycle is { } cycle)
+                {
+                    PersistCycle(cycle);
+                }
                 var entity = PalletStationEntity.FromDomain(station);
                 var updated = database.Updateable(entity)
                     .Where(current =>
                         current.PalletStationId == entity.PalletStationId &&
-                        current.StateVersion == expectedStateVersion &&
-                        current.CurrentCycleId == entity.CurrentCycleId)
+                        current.StateVersion == expectedStateVersion)
                     .ExecuteCommand();
                 if (updated != 1)
                 {
                     throw PalletVersionConflict(station.Id, expectedStateVersion);
                 }
             },
-            PalletChangedOutbox(station, cursor),
-            cycle.Id,
-            codeConflict: false);
+            PalletChangedOutbox(station, cursor));
         return ValueTask.CompletedTask;
+    }
+
+    private sealed class CompletedMaterialTotalRow
+    {
+        public string FinishedMaterialCode { get; set; } = string.Empty;
+        public string? FinishedMaterialName { get; set; }
+        public int Pallets { get; set; }
+        public long Boxes { get; set; }
     }
 
     private PalletStation ToDomain(PalletStationEntity station)
@@ -268,9 +214,7 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
     private void ExecuteAtomic(
         string failureMessage,
         Action write,
-        OutboxEventEntity outbox,
-        Guid aggregateId,
-        bool codeConflict)
+        OutboxEventEntity outbox)
     {
         var result = database.Ado.UseTran(() =>
         {
@@ -285,40 +229,10 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
         {
             throw domain;
         }
-        var detail = result.ErrorException?.ToString() ?? string.Empty;
-        if (detail.Contains("ux_batches_single_active", StringComparison.OrdinalIgnoreCase) ||
-            detail.Contains("UNIQUE constraint failed: batches.status", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DomainRuleException("ActiveBatchConflict", "Another Batch is already Active.");
-        }
-        if (codeConflict && detail.Contains("UNIQUE constraint failed: batches", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DomainRuleException("BatchCodeConflict", $"Batch '{aggregateId}' conflicts with an existing code.");
-        }
         throw new InvalidOperationException(failureMessage, result.ErrorException);
     }
 
-    private static OutboxEventEntity BatchChangedOutbox(Batch batch, RuntimeEventCursor cursor) => new()
-    {
-        EventId = Guid.NewGuid().ToString("D"),
-        AggregateId = batch.Id.ToString("D"),
-        AggregateType = "Batch",
-        EventType = "BatchChanged",
-        PayloadJson = JsonSerializer.Serialize(new
-        {
-            batchId = batch.Id,
-            batch.Version,
-            status = batch.Status.ToString(),
-            batch.ActualQuantity,
-        }, JsonOptions),
-        OccurredAt = batch.UpdatedAt.ToString("O"),
-        ServerEpoch = cursor.ServerEpoch,
-        SnapshotVersion = cursor.SnapshotVersion,
-        StreamSequence = cursor.StreamSequence,
-        Attempts = 0,
-    };
-
-    private static OutboxEventEntity PalletChangedOutbox(PalletStation station, RuntimeEventCursor cursor) => new()
+    internal static OutboxEventEntity PalletChangedOutbox(PalletStation station, RuntimeEventCursor cursor) => new()
     {
         EventId = Guid.NewGuid().ToString("D"),
         AggregateId = station.Id,
@@ -331,6 +245,8 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
             state = station.State.ToString(),
             palletCycleId = station.CurrentCycle?.Id,
             totalPlacedCount = station.CurrentCycle?.TotalPlacedCount ?? 0,
+            station.Configuration.IsEnabled,
+            station.IsPalletPresent,
         }, JsonOptions),
         OccurredAt = station.UpdatedAt.ToString("O"),
         ServerEpoch = cursor.ServerEpoch,

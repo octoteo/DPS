@@ -32,15 +32,14 @@ public sealed class ProductionFlowPerformanceTests(ITestOutputHelper output)
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
 
         var recipe = await ProductionFullFlowTests.SeedPublishedRecipeAsync(recipes);
-        var batch = await ProductionFullFlowTests.StartActiveBatchAsync(production, recipe);
 
         // 4 个工位 × 每周期 2 箱（Layer1/Layer2 各一），共 8 箱全链路。
-        var stations = new[] { "P01", "P02", "P03", "P04" };
+        var stations = new[] { "A101", "A102", "A103", "A104" };
         var durations = new List<double>(BoxCount);
         var boxIndex = 0;
         foreach (var stationId in stations)
         {
-            await ProductionFullFlowTests.StartCycleAsync(production, stationId, recipe, batch);
+            await ProductionFullFlowTests.StartCycleAsync(production, stationId, recipe);
             for (var boxInCycle = 0; boxInCycle < 2; boxInCycle++)
             {
                 boxIndex++;

@@ -20,7 +20,7 @@ const forbidden = [
   'sim-dock-wrapper',
 ]
 
-if (!allowDraftArtifact) forbidden.push('0.1.0-dev', '2.1.0-candidate')
+if (!allowDraftArtifact) forbidden.push('0.1.0-dev', '3.0.0-candidate')
 
 const forbiddenFileNames = [
   /(?:^|[-_.])simulator(?:[-_.]|$)/i,

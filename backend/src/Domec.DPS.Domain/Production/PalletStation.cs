@@ -1,11 +1,13 @@
 using Domec.DPS.Domain.Common;
-using Domec.DPS.Domain.Recipes;
 
 namespace Domec.DPS.Domain.Production;
 
 public sealed class PalletStation
 {
     private PalletStation() { }
+
+    public PalletStationConfiguration Configuration { get; private set; } = null!;
+    public bool IsPalletPresent { get; private set; }
 
     public string Id { get; private set; } = string.Empty;
     public PalletStationState State { get; private set; }
@@ -15,9 +17,11 @@ public sealed class PalletStation
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    public static PalletStation Create(string palletStationId, DateTimeOffset now) => new()
+    public static PalletStation Create(
+        string palletStationId, PalletStationConfiguration configuration, DateTimeOffset now) => new()
     {
         Id = NormalizeStationId(palletStationId),
+        Configuration = configuration.Normalize(),
         State = PalletStationState.Empty,
         StateVersion = 1,
         CreatedAt = now,
@@ -26,8 +30,8 @@ public sealed class PalletStation
 
     public void StartCycle(
         Guid palletCycleId,
-        RecipeVersion recipe,
-        Batch? activeBatch,
+        RecipeProductionSnapshot recipe,
+        PalletCycleMaterial material,
         string actorUserId,
         DateTimeOffset now,
         long expectedStateVersion)
@@ -35,29 +39,22 @@ public sealed class PalletStation
         EnsureVersion(expectedStateVersion);
         if (State != PalletStationState.Empty)
         {
-            throw new DomainRuleException("EmptyPalletStationRequired", "A new PalletCycle requires an Empty PalletStation.");
+            throw new DomainRuleException("EmptyPalletStationRequired", "工位须处于空闲状态才能开工，请先完成当前托盘作业。");
         }
-        var snapshot = RecipeProductionSnapshot.Capture(recipe);
-        if (activeBatch is not null)
+        if (!Configuration.IsEnabled || !IsPalletPresent)
         {
-            if (activeBatch.Status != BatchStatus.Active)
-            {
-                throw new DomainRuleException("ActiveBatchRequired", "A bound Batch must be Active.");
-            }
-            if (activeBatch.Recipe.RecipeVersionId != snapshot.RecipeVersionId ||
-                activeBatch.Recipe.FinishedMaterialId != snapshot.FinishedMaterialId)
-            {
-                throw new DomainRuleException(
-                    "BatchRecipeMismatch",
-                    "PalletCycle RecipeVersion and FinishedMaterial must match the Active Batch.");
-            }
+            throw new DomainRuleException("PalletStationNotReady", "请启用工位并确认空托盘已放到位后再开工。");
+        }
+        if (!AcceptsMaterial(material.Code))
+        {
+            throw new DomainRuleException("LockedMaterialMismatch", "工位已锁定其他成品，请核对工位调度设置。");
         }
 
         CurrentCycle = PalletCycle.Create(
             palletCycleId,
             Id,
-            snapshot,
-            activeBatch?.Id,
+            recipe,
+            material,
             actorUserId,
             now);
         State = PalletStationState.Active;
@@ -70,7 +67,7 @@ public sealed class PalletStation
         EnsureVersion(expectedStateVersion);
         if (State != PalletStationState.Active || CurrentCycle is null)
         {
-            throw new DomainRuleException("ActivePalletStationRequired", "Only an Active PalletStation accepts placements.");
+            throw new DomainRuleException("ActivePalletStationRequired", "工位当前无法码放，请查看托盘状态。 ");
         }
         var position = CurrentCycle.Recipe.Positions.SingleOrDefault(item => item.GlobalSequence == globalSequence)
             ?? throw new DomainRuleException(
@@ -93,7 +90,7 @@ public sealed class PalletStation
         EnsureVersion(expectedStateVersion);
         if (State is not (PalletStationState.Active or PalletStationState.Full) || CurrentCycle is null)
         {
-            throw new DomainRuleException("PalletStationCannotClear", $"PalletStation in {State} cannot request clear.");
+            throw new DomainRuleException("PalletStationCannotClear", "请在工位码放中或满垛时申请出垛。 ");
         }
         CurrentCycle.RequestClear(reason, actorUserId, now);
         State = PalletStationState.Clearing;
@@ -110,15 +107,16 @@ public sealed class PalletStation
         EnsureVersion(expectedStateVersion);
         if (State != PalletStationState.Clearing || CurrentCycle is null)
         {
-            throw new DomainRuleException("PalletStationNotClearing", "PalletStation is not waiting for clear confirmation.");
+            throw new DomainRuleException("PalletStationNotClearing", "工位尚未申请清线，请先确认出垛申请。 ");
         }
         if (!physicalPalletAbsentConfirmed)
         {
             throw new DomainRuleException(
                 "PhysicalPalletConfirmationRequired",
-                "A Good/Fresh physical pallet absence confirmation is required.");
+                "请先确认原托盘已移走并核对在位信号。 ");
         }
         CurrentCycle.ConfirmCleared(plcResult, actorUserId, now);
+        IsPalletPresent = false;
         State = PalletStationState.Empty;
         Touch(now);
     }
@@ -162,10 +160,14 @@ public sealed class PalletStation
         PalletCycle? currentCycle,
         string? blockedReason,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt) => new()
+        DateTimeOffset updatedAt,
+        PalletStationConfiguration configuration,
+        bool isPalletPresent) => new()
         {
             Id = id,
             State = state,
+            Configuration = configuration,
+            IsPalletPresent = isPalletPresent,
             StateVersion = stateVersion,
             CurrentCycle = currentCycle,
             BlockedReason = blockedReason,
@@ -173,13 +175,40 @@ public sealed class PalletStation
             UpdatedAt = updatedAt,
         };
 
+    public bool AcceptsMaterial(string code) => Configuration.DispatchMode == PalletDispatchMode.Auto ||
+        string.Equals(Configuration.LockedMaterialCode, code, StringComparison.OrdinalIgnoreCase);
+
+    public void Configure(PalletStationConfiguration configuration, DateTimeOffset now, long expectedStateVersion)
+    {
+        EnsureVersion(expectedStateVersion);
+        var next = configuration.Normalize();
+        if (next.PlcIndex != Configuration.PlcIndex ||
+            (Configuration.PlcIndex.HasValue && next.RouteDomain != Configuration.RouteDomain))
+        {
+            throw new DomainRuleException("StationPhysicalBindingImmutable", "此工位的物理绑定由设备配置管理，请联系设备工程师。");
+        }
+        Configuration = next;
+        Touch(now);
+    }
+
+    public void SetPalletPresence(bool isPresent, DateTimeOffset now, long expectedStateVersion)
+    {
+        EnsureVersion(expectedStateVersion);
+        if (State != PalletStationState.Empty)
+        {
+            throw new DomainRuleException("EmptyPalletStationRequired", "请先完成当前托盘清线，再更新空盘在位状态。");
+        }
+        IsPalletPresent = isPresent;
+        Touch(now);
+    }
+
     private void EnsureVersion(long expectedStateVersion)
     {
         if (StateVersion != expectedStateVersion)
         {
             throw new DomainRuleException(
                 "PalletStationVersionConflict",
-                $"PalletStation '{Id}' expected StateVersion {expectedStateVersion}, current is {StateVersion}.");
+                $"工位「{Id}」已更新，请刷新工位后重试。");
         }
     }
 
@@ -189,24 +218,24 @@ public sealed class PalletStation
         UpdatedAt = now;
     }
 
-    private static string NormalizeStationId(string value)
+    public static string NormalizeStationId(string value)
     {
         var normalized = Required(value, "PalletStationId", 32).ToUpperInvariant();
         if (normalized.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
         {
             throw new DomainRuleException(
                 "InvalidPalletStationId",
-                "PalletStationId may contain only ASCII letters, digits, '-' and '_'.");
+                "工位号只能使用英文字母、数字、短横线和下划线，请修改后重试。");
         }
         return normalized;
     }
 
     private static string Required(string value, string field, int maximumLength)
     {
-        var normalized = value.Trim();
+        var normalized = value?.Trim() ?? string.Empty;
         if (normalized.Length is 0 || normalized.Length > maximumLength)
         {
-            throw new DomainRuleException($"Invalid{field}", $"{field} must contain 1..{maximumLength} characters.");
+            throw new DomainRuleException($"Invalid{field}", $"工位资料缺失或超过 {maximumLength} 个字符，请核对输入。 ");
         }
         return normalized;
     }

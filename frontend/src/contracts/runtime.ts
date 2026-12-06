@@ -3,7 +3,6 @@ import type { DataQuality, FreshnessState, OperatingMode, RuntimeState } from '.
 export type { OperatingMode } from './common'
 import type { ProductionEligibilityStatus, RecipeLifecycle } from './domain'
 import type {
-  BatchStatus,
   ControlLeaseSnapshot,
   LabelBlockReason,
   LabelStatus,
@@ -105,20 +104,14 @@ export interface RecipeVersionChanged {
   updatedAt: string
 }
 
-export interface BatchChanged {
-  batchId: string
-  version: number
-  status: BatchStatus
-  actualQuantity: number
-  changedAt: string
-}
-
 export interface PalletStationChanged {
   palletStationId: string
   stateVersion: number
   state: PalletStationState
   palletCycleId: string | null
   totalPlacedCount: number
+  isEnabled: boolean
+  isPalletPresent: boolean
   changedAt: string
 }
 

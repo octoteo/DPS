@@ -7,7 +7,6 @@ import RolesView from '@/modules/system/RolesView.vue'
 import UsersView from '@/modules/system/UsersView.vue'
 import ReportsView from '@/modules/reports/ReportsView.vue'
 import TraceView from '@/modules/trace/TraceView.vue'
-import type { BatchSummary } from '@/contracts/production'
 import { useRuntimeStore } from '@/stores/runtime.store'
 import { useSessionStore } from '@/stores/session.store'
 import { makeBootstrap, makeSnapshot } from '../helpers/contracts'
@@ -53,7 +52,6 @@ describe('R12 prototype-parity views', () => {
         source: 'LineScan',
         status: 'Completed',
         id: 'BOX-TR-1',
-        batchId: 'b-1',
         recipe: {
           recipeVersionId: 'rv-1',
           recipeId: 'r-1',
@@ -174,73 +172,38 @@ describe('R12 prototype-parity views', () => {
     expect(buttons.some((text) => text.includes('＋ 新增角色'))).toBe(true)
   })
 
-  it('reports view aggregates real query projections into KPIs and batch table', async () => {
-    const batches: { items: BatchSummary[]; page: number; pageSize: number; total: number } = {
+  it('renders the completed pallet page and server-side material totals', async () => {
+    const query = vi.fn().mockResolvedValue({
       items: [
         {
-          batchId: 'b-1',
-          code: 'BATCH-R12',
-          recipe: {
-            recipeVersionId: 'rv-1',
-            recipeId: 'r-1',
-            recipeRevision: 1,
-            recipeVersion: 1,
-            recipeCode: 'RCP-1',
-            recipeName: '配方1',
-            finishedMaterialId: 'ffff0000-0000-0000-0000-000000000000',
-            finishedMaterialVersion: 1,
-            finishedMaterialCode: 'FG-1',
-            packagingMaterialId: 'p-1',
-            packagingMaterialVersion: 1,
-            packagingMaterialCode: 'PKG-1',
-            layerCount: 2,
-            totalBoxes: 2,
-            nominalPackedUnitWeightKg: 10,
-            contentHash: 'HASH-1',
-            ruleSetVersion: 'recipe-rules/1',
-            positions: [],
-          },
-          plannedQuantity: 10,
-          actualQuantity: 4,
-          source: 'Manual',
-          status: 'Active',
-          version: 2,
-          createdAt: '2026-08-30T00:00:00.000Z',
-          updatedAt: '2026-08-30T00:00:01.000Z',
-          startedAt: '2026-08-30T00:00:01.000Z',
-          completedAt: null,
+          palletCycleId: 'pc-1',
+          palletStationId: 'A101',
+          finishedMaterialCode: 'FG-1',
+          finishedMaterialName: '成品一',
+          recipe: { recipeCode: 'RCP-1', totalBoxes: 4 },
+          totalPlacedCount: 4,
+          status: 'Completed',
+          endedAt: '2026-08-30T00:00:00.000Z',
         },
       ],
       page: 1,
-      pageSize: 200,
+      pageSize: 20,
       total: 1,
-    }
-    const stations = Array.from({ length: 20 }, (_, index) => ({
-      palletStationId: `P${String(index + 1).padStart(2, '0')}`,
-      state: index === 0 ? 'Full' : 'Empty',
-      stateVersion: 1,
-      currentCycle: null,
-      blockedReason: null,
-      createdAt: '2026-08-30T00:00:00.000Z',
-      updatedAt: '2026-08-30T00:00:00.000Z',
-    }))
+      materialTotals: [
+        { finishedMaterialCode: 'FG-1', finishedMaterialName: '成品一', pallets: 1, boxes: 4 },
+      ],
+    })
     const wrapper = mount(ReportsView, {
       global: {
         plugins: [pinia],
-        provide: {
-          [appServicesKey as symbol]: servicesWith({
-            batches: vi.fn().mockResolvedValue(batches),
-            palletStations: vi.fn().mockResolvedValue(stations),
-          }),
-        },
+        provide: { [appServicesKey as symbol]: servicesWith({ completedPalletCycles: query }) },
       },
     })
     await flushPromises()
-
-    expect(wrapper.text()).toContain('4')
-    expect(wrapper.text()).toContain('1 托')
-    expect(wrapper.text()).toContain('BATCH-R12')
-    expect(wrapper.text()).toContain('受审计')
+    expect(query).toHaveBeenCalledWith({ page: 1, pageSize: 20 })
+    expect(wrapper.text()).toContain('1 托 · 4 箱')
+    expect(wrapper.text()).toContain('满垛完成')
+    expect(wrapper.text()).toContain('RCP-1')
   })
 
   it('users view keeps unfinished actions disabled and exposes the active disable command', async () => {

@@ -27,9 +27,6 @@ import type {
   AlarmHistoryRequest,
 } from '@/contracts/runtime'
 import type {
-  Batch,
-  BatchStatus,
-  BatchSummary,
   BarcodeLabel,
   BarcodeLabelPage,
   LabelSource,
@@ -39,6 +36,8 @@ import type {
   ControlLeaseState,
   DeploymentSettings,
   PalletStation,
+  PalletCycle,
+  CompletedMaterialTotal,
   RecoveryCasePage,
   SystemConfigs,
   SystemRoles,
@@ -115,10 +114,9 @@ import {
   PalletSchema,
   RecipeSummarySchema,
   RecipeVersionSchema,
-  BatchSchema,
-  BatchSummarySchema,
   PalletStationPageSchema,
   PalletStationSchema,
+  CompletedPalletCyclePageSchema,
   BarcodeLabelSchema,
   BarcodeLabelPageSchema,
   MesWorkOrderLabelsPreviewResponseSchema,
@@ -183,11 +181,6 @@ export interface RecipeLayoutCandidatesRequest {
   enforceOutwardLabels?: boolean | undefined
 }
 
-export interface BatchPageRequest extends PageRequest {
-  status?: BatchStatus
-  search?: string
-}
-
 export interface LabelPageRequest extends PageRequest {
   keyword?: string | undefined
   source?: LabelSource | undefined
@@ -220,8 +213,9 @@ export interface QueryPort {
   recipes(request?: RecipePageRequest): Promise<PagedResult<RecipeSummary>>
   recipe(recipeVersionId: string): Promise<RecipeVersion>
   recipeLayoutCandidates(request: RecipeLayoutCandidatesRequest): Promise<AutoLayoutResponse>
-  batches(request?: BatchPageRequest): Promise<PagedResult<BatchSummary>>
-  batch(batchId: string): Promise<Batch>
+  completedPalletCycles(
+    request?: PageRequest,
+  ): Promise<PagedResult<PalletCycle> & { materialTotals: CompletedMaterialTotal[] }>
   labels(request?: LabelPageRequest): Promise<BarcodeLabelPage>
   label(barcode: string): Promise<BarcodeLabel>
   previewMesWorkOrderLabels(workOrderCode: string): Promise<MesWorkOrderLabelsPreviewResponse>
@@ -435,20 +429,14 @@ export class QueryClient implements QueryPort {
     )
   }
 
-  async batches(request: BatchPageRequest = {}): Promise<PagedResult<BatchSummary>> {
-    assertQueryActive('BatchList')
-    const params = pageParams(request)
-    if (request.status) params.set('status', request.status)
-    if (request.search?.trim()) params.set('search', request.search.trim())
+  async completedPalletCycles(
+    request: PageRequest = {},
+  ): Promise<PagedResult<PalletCycle> & { materialTotals: CompletedMaterialTotal[] }> {
+    assertQueryActive('CompletedPalletCycleList')
     return await this.http.request(
-      `/api/v1/batches?${params.toString()}`,
-      PagedResultSchema(BatchSummarySchema),
+      `/api/v1/pallet-cycles/completed?${pageParams(request).toString()}`,
+      CompletedPalletCyclePageSchema,
     )
-  }
-
-  async batch(batchId: string): Promise<Batch> {
-    assertQueryActive('BatchDetail')
-    return await this.http.request(`/api/v1/batches/${encodeURIComponent(batchId)}`, BatchSchema)
   }
 
   async labels(request: LabelPageRequest = {}): Promise<BarcodeLabelPage> {

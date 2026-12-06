@@ -3,15 +3,6 @@ using Domec.DPS.Contracts.Recipes;
 
 namespace Domec.DPS.Contracts.Production;
 
-[JsonConverter(typeof(JsonStringEnumConverter<BatchStatus>))]
-public enum BatchStatus
-{
-    Planned,
-    Active,
-    Completed,
-    Cancelled,
-}
-
 [JsonConverter(typeof(JsonStringEnumConverter<PalletStationState>))]
 public enum PalletStationState
 {
@@ -62,45 +53,10 @@ public sealed record RecipeProductionSnapshotResponse(
     decimal? NominalPackedUnitWeightKg,
     string ContentHash,
     string RuleSetVersion,
-    IReadOnlyList<PalletPositionSnapshotResponse> Positions);
-
-public sealed record BatchSummaryResponse(
-    Guid BatchId,
-    string Code,
-    RecipeProductionSnapshotResponse Recipe,
-    int PlannedQuantity,
-    int ActualQuantity,
-    string Source,
-    BatchStatus Status,
-    long Version,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
-    DateTimeOffset? StartedAt,
-    DateTimeOffset? CompletedAt);
-
-public sealed record BatchResponse(
-    Guid BatchId,
-    string Code,
-    RecipeProductionSnapshotResponse Recipe,
-    int PlannedQuantity,
-    int ActualQuantity,
-    string Source,
-    BatchStatus Status,
-    string CreatedBy,
-    string? StartedBy,
-    string? CompletedBy,
-    string? CompletionReason,
-    long Version,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
-    DateTimeOffset? StartedAt,
-    DateTimeOffset? CompletedAt);
-
-public sealed record BatchPageResponse(
-    IReadOnlyList<BatchSummaryResponse> Items,
-    int Page,
-    int PageSize,
-    int Total);
+    IReadOnlyList<PalletPositionSnapshotResponse> Positions,
+    decimal PackagingMaterialLengthMm,
+    decimal PackagingMaterialWidthMm,
+    decimal PackagingMaterialHeightMm);
 
 public sealed record PalletPlacementResponse(
     int GlobalSequence,
@@ -111,7 +67,8 @@ public sealed record PalletPlacementResponse(
 public sealed record PalletCycleResponse(
     Guid PalletCycleId,
     string PalletStationId,
-    Guid? BatchId,
+    string FinishedMaterialCode,
+    string? FinishedMaterialName,
     Guid RecipeVersionId,
     RecipeProductionSnapshotResponse Recipe,
     PalletCycleStatus Status,
@@ -137,24 +94,35 @@ public sealed record PalletStationResponse(
     string? BlockedReason,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? RecipeCode = null);
+    string? RecipeCode,
+    PalletRouteDomain RouteDomain,
+    string ZoneName,
+    int DisplayOrder,
+    int? PlcIndex,
+    bool IsEnabled,
+    bool IsPalletPresent,
+    PalletDispatchMode DispatchMode,
+    string? LockedMaterialCode);
+
+[JsonConverter(typeof(JsonStringEnumConverter<PalletRouteDomain>))]
+public enum PalletRouteDomain { Upper, Lower, ManualOrAgv }
+
+[JsonConverter(typeof(JsonStringEnumConverter<PalletDispatchMode>))]
+public enum PalletDispatchMode { Auto, Locked }
+
+public sealed record CompletedPalletCyclePageResponse(IReadOnlyList<PalletCycleResponse> Items, int Page, int PageSize, int Total,
+    IReadOnlyList<CompletedMaterialTotalResponse> MaterialTotals);
+
+public sealed record CompletedMaterialTotalResponse(string FinishedMaterialCode, string? FinishedMaterialName, int Pallets, long Boxes);
+
+public sealed record StationConfigPayload(string PalletStationId, PalletRouteDomain RouteDomain, string ZoneName,
+    int DisplayOrder, bool IsEnabled, PalletDispatchMode DispatchMode, string? LockedMaterialCode);
+
+public sealed record StationSetPalletPresencePayload(string PalletStationId, bool IsPalletPresent);
+
+public sealed record PalletStartCyclePayload(string PalletStationId, string FinishedMaterialCode);
 
 public sealed record PalletStationPageResponse(IReadOnlyList<PalletStationResponse> Items);
-
-public sealed record BatchCreatePayload(
-    string Code,
-    Guid RecipeVersionId,
-    int PlannedQuantity,
-    string Source);
-
-public sealed record BatchStartPayload(Guid BatchId);
-
-public sealed record BatchCompletePayload(Guid BatchId);
-
-public sealed record PalletStartCyclePayload(
-    string PalletStationId,
-    Guid RecipeVersionId,
-    Guid? BatchId);
 
 public sealed record PalletRequestClearPayload(string PalletStationId);
 
@@ -163,19 +131,14 @@ public sealed record PalletConfirmClearedPayload(
     bool PhysicalPalletAbsentConfirmed,
     string PlcResult);
 
-public sealed record BatchChanged(
-    Guid BatchId,
-    long Version,
-    BatchStatus Status,
-    int ActualQuantity,
-    DateTimeOffset ChangedAt);
-
 public sealed record PalletStationChanged(
     string PalletStationId,
     long StateVersion,
     PalletStationState State,
     Guid? PalletCycleId,
     int TotalPlacedCount,
+    bool IsEnabled,
+    bool IsPalletPresent,
     DateTimeOffset ChangedAt);
 
 [JsonConverter(typeof(JsonStringEnumConverter<LabelSource>))]
@@ -266,7 +229,6 @@ public sealed record BarcodeLabelResponse(
     LabelStatus Status,
     LinePassStage LineStage,
     DateTimeOffset? MesSyncedAt,
-    Guid? BatchId,
     Guid? RecipeVersionId,
     string? RecipeCode,
     string? WeightUnit,

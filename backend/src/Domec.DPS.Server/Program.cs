@@ -159,9 +159,14 @@ builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, ObservationRebuil
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeSaveDraftGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipeCreateRevisionGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, RecipePublishGateEvidenceProvider>();
-builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BatchCreateGateEvidenceProvider>();
-builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BatchStartGateEvidenceProvider>();
-builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, BatchCompleteGateEvidenceProvider>();
+
+
+
+foreach (var commandType in new[] { CommandTypes.StationRegister, CommandTypes.StationUpdateConfig, CommandTypes.StationSetPalletPresence })
+{
+    builder.Services.AddScoped<ICommandTargetGateEvidenceProvider>(provider =>
+        ActivatorUtilities.CreateInstance<StationGateEvidenceProvider>(provider, commandType));
+}
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletStartCycleGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletRequestClearGateEvidenceProvider>();
 builder.Services.AddScoped<ICommandTargetGateEvidenceProvider, PalletConfirmClearedGateEvidenceProvider>();

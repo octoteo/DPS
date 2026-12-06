@@ -63,26 +63,12 @@ describe('runtime Contract validation', () => {
     ).toBe(true)
   })
 
-  it('accepts strict BatchChanged and PalletStationChanged envelopes', () => {
+  it('accepts a strict PalletStationChanged envelope', () => {
     const metadata = {
       serverEpoch: 'EPOCH-TEST-1',
       snapshotVersion: 11,
       occurredAt: '2026-08-28T00:00:01.000Z',
     }
-    expect(
-      RealtimeEnvelopeSchema.safeParse({
-        ...metadata,
-        streamSeq: 11,
-        type: 'BatchChanged',
-        data: {
-          batchId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-          version: 2,
-          status: 'Active',
-          actualQuantity: 0,
-          changedAt: metadata.occurredAt,
-        },
-      }).success,
-    ).toBe(true)
     expect(
       RealtimeEnvelopeSchema.safeParse({
         ...metadata,
@@ -94,6 +80,8 @@ describe('runtime Contract validation', () => {
           state: 'Active',
           palletCycleId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
           totalPlacedCount: 0,
+          isEnabled: true,
+          isPalletPresent: true,
           changedAt: metadata.occurredAt,
         },
       }).success,

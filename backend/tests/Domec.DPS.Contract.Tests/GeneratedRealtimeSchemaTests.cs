@@ -69,23 +69,6 @@ public sealed class GeneratedRealtimeSchemaTests
     }
 
     [Fact]
-    public void GeneratedBatchSchemaMatchesThePublicBatchStatusEnum()
-    {
-        var root = ReadSchema("batch-changed.schema.json");
-        var projection = root.GetProperty("$defs").GetProperty("batchChanged");
-
-        Assert.Equal(
-            "BatchChanged",
-            root.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
-        Assert.Equal(
-            Enum.GetNames<BatchStatus>(),
-            projection.GetProperty("properties").GetProperty("status").GetProperty("enum")
-                .EnumerateArray().Select(item => item.GetString()).ToArray());
-        Assert.False(root.GetProperty("additionalProperties").GetBoolean());
-        Assert.False(projection.GetProperty("additionalProperties").GetBoolean());
-    }
-
-    [Fact]
     public void GeneratedPalletStationSchemaMatchesThePublicPalletStationStateEnum()
     {
         var root = ReadSchema("pallet-station-changed.schema.json");

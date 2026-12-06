@@ -3,12 +3,11 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { appServicesKey } from '@/app/service-key'
 import { useRuntimeStore } from '@/stores/runtime.store'
-import type { BarcodeLabel, BatchSummary, PalletStation } from '@/contracts/production'
+import type { BarcodeLabel, PalletStation } from '@/contracts/production'
 import MiniConveyorLine from './MiniConveyorLine.vue'
 import OverviewKpiGrid, { type KpiCardItem } from './components/OverviewKpiGrid.vue'
 import ProcessStageStrip, { type StageItem } from './components/ProcessStageStrip.vue'
 import ActivePalletsSummaryCard from './components/ActivePalletsSummaryCard.vue'
-import BatchDetailCard from './components/BatchDetailCard.vue'
 import LiveFactsLogCard, { type FactEvent } from './components/LiveFactsLogCard.vue'
 import DiagnosticDrawer from './components/DiagnosticDrawer.vue'
 
@@ -27,7 +26,6 @@ const snapshot = computed(() => runtime.snapshot)
 
 // 生产业务投影数据
 const palletStations = ref<PalletStation[]>([])
-const activeBatch = ref<BatchSummary | null>(null)
 const inFlightPendingCount = ref(0)
 const inFlightManualCount = ref(0)
 const liveFacts = ref<FactEvent[]>([])
@@ -117,9 +115,6 @@ const stageList = computed<StageItem[]>(() => {
 
 // 从托盘与批次事实中聚合 5 大生产运营 KPI
 const totalPlacedBoxes = computed(() => {
-  if (activeBatch.value) {
-    return activeBatch.value.actualQuantity
-  }
   return palletStations.value.reduce((sum, st) => sum + (st.currentCycle?.totalPlacedCount ?? 0), 0)
 })
 
@@ -133,14 +128,6 @@ const fullPalletsCount = computed(() => {
   return palletStations.value.filter((st) => st.state === 'Full').length
 })
 
-const batchProgressPercent = computed(() => {
-  if (!activeBatch.value || activeBatch.value.plannedQuantity <= 0) return 0
-  return Math.min(
-    100,
-    Math.round((activeBatch.value.actualQuantity / activeBatch.value.plannedQuantity) * 100),
-  )
-})
-
 const oeePercent = computed(() => {
   const devices = snapshot.value?.devices ?? []
   if (devices.length === 0) return 92.5
@@ -150,19 +137,17 @@ const oeePercent = computed(() => {
 
 const kpiCards = computed<KpiCardItem[]>(() => [
   {
-    label: '今日产量',
+    label: '当前码放量',
     value: totalPlacedBoxes.value > 0 ? totalPlacedBoxes.value.toLocaleString('zh-CN') : '0',
     unit: '箱',
-    foot: activeBatch.value
-      ? `计划 ${activeBatch.value.plannedQuantity.toLocaleString('zh-CN')} 箱 · 达成率 ${String(batchProgressPercent.value)}%`
-      : '未换批 · 待开班',
+    foot: '当前托盘累计码放',
     alert: false,
   },
   {
     label: '运行托盘',
     value: String(activePalletsCount.value),
     unit: '个',
-    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / 20 托盘${inFlightManualCount.value > 0 ? ` · 人工溢流 ${String(inFlightManualCount.value)} 箱` : ''}`,
+    foot: `在码 ${String(activePalletsCount.value)} · 满托 ${String(fullPalletsCount.value)} / ${String(palletStations.value.length)} 工位${inFlightManualCount.value > 0 ? ` · 人工溢流 ${String(inFlightManualCount.value)} 箱` : ''}`,
     alert: false,
   },
   {
@@ -206,18 +191,24 @@ const activeStationsSummary = computed(() => {
     .slice(0, 8)
 })
 
+const materialDistribution = computed(() => {
+  const byCode = new Map<string, { code: string; name: string; stations: number }>()
+  for (const station of palletStations.value) {
+    const cycle = station.currentCycle
+    if (!cycle || station.state !== 'Active') continue
+    const code = cycle.finishedMaterialCode
+    const item = byCode.get(code) ?? { code, name: cycle.finishedMaterialName ?? '', stations: 0 }
+    item.stations += 1
+    byCode.set(code, item)
+  }
+  return [...byCode.values()]
+})
+
 async function refreshData(): Promise<void> {
   if (!services?.query) return
   try {
     const stations = await services.query.palletStations()
     palletStations.value = stations
-  } catch {
-    // 优雅退化
-  }
-
-  try {
-    const batches = await services.query.batches({ status: 'Active' })
-    activeBatch.value = batches.items[0] ?? null
   } catch {
     // 优雅退化
   }
@@ -278,7 +269,7 @@ function initMockEvents(): void {
 }
 
 watch(
-  () => [runtime.palletProjectionRevision, runtime.batchProjectionRevision, runtime.labelProjectionRevision],
+  () => [runtime.palletProjectionRevision, runtime.labelProjectionRevision],
   () => {
     void refreshData()
   },
@@ -350,7 +341,16 @@ onMounted(() => {
       <!-- 右列：活动批次与配方简报 + 车间实时生产事实事件流 -->
       <div class="stack right-col">
         <!-- 4. 当前活动批次与配方简报组件 -->
-        <BatchDetailCard :active-batch="activeBatch" :batch-progress-percent="batchProgressPercent" />
+        <section class="card">
+          <div class="card__head">在产成品分布</div>
+          <div class="card__body">
+            <p v-if="!materialDistribution.length">暂无在产成品</p>
+            <p v-for="item in materialDistribution" :key="item.code">
+              {{ item.name }} <span class="mono">{{ item.code }}</span> · {{ item.stations }} 个工位
+            </p>
+            <RouterLink to="/production">查看生产管理</RouterLink>
+          </div>
+        </section>
 
         <!-- 5. 实时生产事实事件流组件 -->
         <LiveFactsLogCard :events="liveFacts" />

@@ -1,81 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using Domec.DPS.Domain.Production;
 using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Production;
-
-[SugarTable("batches")]
-internal sealed class BatchEntity
-{
-    [SugarColumn(ColumnName = "batch_id", IsPrimaryKey = true)] public string BatchId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "code")] public string Code { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "code_normalized")] public string CodeNormalized { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "recipe_version_id")] public string RecipeVersionId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "finished_material_id")] public string FinishedMaterialId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "recipe_snapshot_json")] public string RecipeSnapshotJson { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "planned_quantity")] public int PlannedQuantity { get; set; }
-    [SugarColumn(ColumnName = "actual_quantity")] public int ActualQuantity { get; set; }
-    [SugarColumn(ColumnName = "source")] public string Source { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "status")] public string Status { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "created_by")] public string CreatedBy { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "started_by", IsNullable = true)] public string? StartedBy { get; set; }
-    [SugarColumn(ColumnName = "completed_by", IsNullable = true)] public string? CompletedBy { get; set; }
-    [SugarColumn(ColumnName = "completion_reason", IsNullable = true)] public string? CompletionReason { get; set; }
-    [SugarColumn(ColumnName = "version")] public long Version { get; set; }
-    [SugarColumn(ColumnName = "created_at")] public string CreatedAt { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "started_at", IsNullable = true)] public string? StartedAt { get; set; }
-    [SugarColumn(ColumnName = "completed_at", IsNullable = true)] public string? CompletedAt { get; set; }
-
-    public static BatchEntity FromDomain(Batch batch, JsonSerializerOptions options) => new()
-    {
-        BatchId = batch.Id.ToString("D"),
-        Code = batch.Code,
-        CodeNormalized = batch.Code.Trim().ToUpperInvariant(),
-        RecipeVersionId = batch.Recipe.RecipeVersionId.ToString("D"),
-        FinishedMaterialId = batch.Recipe.FinishedMaterialId.ToString("D"),
-        RecipeSnapshotJson = JsonSerializer.Serialize(batch.Recipe, options),
-        PlannedQuantity = batch.PlannedQuantity,
-        ActualQuantity = batch.ActualQuantity,
-        Source = batch.Source,
-        Status = batch.Status.ToString(),
-        CreatedBy = batch.CreatedBy,
-        StartedBy = batch.StartedBy,
-        CompletedBy = batch.CompletedBy,
-        CompletionReason = batch.CompletionReason,
-        Version = batch.Version,
-        CreatedAt = batch.CreatedAt.ToString("O"),
-        UpdatedAt = batch.UpdatedAt.ToString("O"),
-        StartedAt = batch.StartedAt?.ToString("O"),
-        CompletedAt = batch.CompletedAt?.ToString("O"),
-    };
-
-    public Batch ToDomain(JsonSerializerOptions options) => Batch.Rehydrate(
-        Guid.Parse(BatchId),
-        Code,
-        JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
-            ?? throw new InvalidDataException($"Batch '{BatchId}' has an invalid Recipe snapshot."),
-        PlannedQuantity,
-        ActualQuantity,
-        Source,
-        Enum.Parse<BatchStatus>(Status, ignoreCase: false),
-        CreatedBy,
-        StartedBy,
-        CompletedBy,
-        CompletionReason,
-        Version,
-        Parse(CreatedAt),
-        Parse(UpdatedAt),
-        ParseNullable(StartedAt),
-        ParseNullable(CompletedAt));
-
-    internal static DateTimeOffset Parse(string value) =>
-        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-
-    internal static DateTimeOffset? ParseNullable(string? value) =>
-        value is null ? null : Parse(value);
-}
 
 [SugarTable("pallet_stations")]
 internal sealed class PalletStationEntity
@@ -88,6 +15,15 @@ internal sealed class PalletStationEntity
     [SugarColumn(ColumnName = "created_at")] public string CreatedAt { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "updated_at")] public string UpdatedAt { get; set; } = string.Empty;
 
+    [SugarColumn(ColumnName = "route_domain")] public string RouteDomain { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "zone_name")] public string ZoneName { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "display_order")] public int DisplayOrder { get; set; }
+    [SugarColumn(ColumnName = "plc_index", IsNullable = true)] public int? PlcIndex { get; set; }
+    [SugarColumn(ColumnName = "is_enabled")] public bool IsEnabled { get; set; }
+    [SugarColumn(ColumnName = "is_pallet_present")] public bool IsPalletPresent { get; set; }
+    [SugarColumn(ColumnName = "dispatch_mode")] public string DispatchMode { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "locked_material_code", IsNullable = true)] public string? LockedMaterialCode { get; set; }
+
     public static PalletStationEntity FromDomain(PalletStation station) => new()
     {
         PalletStationId = station.Id,
@@ -95,6 +31,14 @@ internal sealed class PalletStationEntity
         StateVersion = station.StateVersion,
         CurrentCycleId = station.CurrentCycle?.Id.ToString("D"),
         BlockedReason = station.BlockedReason,
+        RouteDomain = station.Configuration.RouteDomain.ToString(),
+        ZoneName = station.Configuration.ZoneName,
+        DisplayOrder = station.Configuration.DisplayOrder,
+        PlcIndex = station.Configuration.PlcIndex,
+        IsEnabled = station.Configuration.IsEnabled,
+        IsPalletPresent = station.IsPalletPresent,
+        DispatchMode = station.Configuration.DispatchMode.ToString(),
+        LockedMaterialCode = station.Configuration.LockedMaterialCode,
         CreatedAt = station.CreatedAt.ToString("O"),
         UpdatedAt = station.UpdatedAt.ToString("O"),
     };
@@ -105,8 +49,11 @@ internal sealed class PalletStationEntity
         StateVersion,
         cycle,
         BlockedReason,
-        BatchEntity.Parse(CreatedAt),
-        BatchEntity.Parse(UpdatedAt));
+        BarcodeLabelEntity.Parse(CreatedAt),
+        BarcodeLabelEntity.Parse(UpdatedAt),
+        new PalletStationConfiguration(Enum.Parse<PalletRouteDomain>(RouteDomain), ZoneName, DisplayOrder, PlcIndex,
+            IsEnabled, Enum.Parse<PalletDispatchMode>(DispatchMode), LockedMaterialCode),
+        IsPalletPresent);
 }
 
 [SugarTable("pallet_cycles")]
@@ -114,9 +61,12 @@ internal sealed class PalletCycleEntity
 {
     [SugarColumn(ColumnName = "pallet_cycle_id", IsPrimaryKey = true)] public string PalletCycleId { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "pallet_station_id")] public string PalletStationId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "batch_id", IsNullable = true)] public string? BatchId { get; set; }
     [SugarColumn(ColumnName = "recipe_version_id")] public string RecipeVersionId { get; set; } = string.Empty;
-    [SugarColumn(ColumnName = "finished_material_id")] public string FinishedMaterialId { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "finished_material_id", IsNullable = true)] public string? FinishedMaterialId { get; set; }
+    [SugarColumn(ColumnName = "finished_material_code")] public string FinishedMaterialCode { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "finished_material_name", IsNullable = true)] public string? FinishedMaterialName { get; set; }
+    [SugarColumn(ColumnName = "packaging_material_code")] public string PackagingMaterialCode { get; set; } = string.Empty;
+    [SugarColumn(ColumnName = "packaging_dimensions")] public string PackagingDimensions { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "recipe_snapshot_json")] public string RecipeSnapshotJson { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "status")] public string Status { get; set; } = string.Empty;
     [SugarColumn(ColumnName = "started_by")] public string StartedBy { get; set; } = string.Empty;
@@ -133,9 +83,17 @@ internal sealed class PalletCycleEntity
     {
         PalletCycleId = cycle.Id.ToString("D"),
         PalletStationId = cycle.PalletStationId,
-        BatchId = cycle.BatchId?.ToString("D"),
         RecipeVersionId = cycle.Recipe.RecipeVersionId.ToString("D"),
-        FinishedMaterialId = cycle.Recipe.FinishedMaterialId.ToString("D"),
+        FinishedMaterialId = cycle.Material.Id?.ToString("D"),
+        FinishedMaterialCode = cycle.Material.Code,
+        FinishedMaterialName = cycle.Material.Name,
+        PackagingMaterialCode = cycle.Recipe.PackagingMaterialCode,
+        PackagingDimensions = JsonSerializer.Serialize(new
+        {
+            lengthMm = cycle.Recipe.PackagingMaterialLengthMm,
+            widthMm = cycle.Recipe.PackagingMaterialWidthMm,
+            heightMm = cycle.Recipe.PackagingMaterialHeightMm,
+        }, options),
         RecipeSnapshotJson = JsonSerializer.Serialize(cycle.Recipe, options),
         Status = cycle.Status.ToString(),
         StartedBy = cycle.StartedBy,
@@ -154,7 +112,7 @@ internal sealed class PalletCycleEntity
         JsonSerializerOptions options) => PalletCycle.Rehydrate(
         Guid.Parse(PalletCycleId),
         PalletStationId,
-        BatchId is null ? null : Guid.Parse(BatchId),
+        new PalletCycleMaterial(FinishedMaterialId is null ? null : Guid.Parse(FinishedMaterialId), FinishedMaterialCode, FinishedMaterialName),
         JsonSerializer.Deserialize<RecipeProductionSnapshot>(RecipeSnapshotJson, options)
             ?? throw new InvalidDataException($"PalletCycle '{PalletCycleId}' has an invalid Recipe snapshot."),
         Enum.Parse<PalletCycleStatus>(Status, ignoreCase: false),
@@ -164,10 +122,10 @@ internal sealed class PalletCycleEntity
         ClearedBy,
         ClearDeviceResult,
         Version,
-        BatchEntity.Parse(StartedAt),
-        BatchEntity.Parse(UpdatedAt),
-        BatchEntity.ParseNullable(EndedAt),
-        BatchEntity.ParseNullable(ClearedAt));
+        BarcodeLabelEntity.Parse(StartedAt),
+        BarcodeLabelEntity.Parse(UpdatedAt),
+        BarcodeLabelEntity.ParseNullable(EndedAt),
+        BarcodeLabelEntity.ParseNullable(ClearedAt));
 }
 
 [SugarTable("pallet_placements")]
@@ -192,6 +150,6 @@ internal sealed class PalletPlacementEntity
         GlobalSequence,
         LayerNumber,
         Guid.Parse(PlacementId),
-        BatchEntity.Parse(CommittedAt));
+        BarcodeLabelEntity.Parse(CommittedAt));
 }
 

@@ -231,11 +231,11 @@ const COMMAND_POLICY_DEFINITIONS = {
     MANUAL_ENGINEERING_STATES,
     { requiresOperationalReady: false, requiresTargetStateEvidence: true },
   ),
-  'Batch.Create': command(
-    PERMISSIONS.batchEdit,
+  'Station.Register': command(
+    PERMISSIONS.palletChange,
     'Elevated',
     'Active',
-    ['Manual'],
+    ALL_MODES,
     MANUAL_ENGINEERING_STATES,
     {
       requiresExpectedVersion: false,
@@ -243,40 +243,54 @@ const COMMAND_POLICY_DEFINITIONS = {
       requiresTargetStateEvidence: true,
     },
   ),
-  'Batch.Start': command(PERMISSIONS.batchEdit, 'Elevated', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresExpectedVersion: true,
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: true,
-  }),
-  'Batch.Complete': command(PERMISSIONS.batchEdit, 'High', 'Active', ['Manual'], MANUAL_ENGINEERING_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: true,
-  }),
-  'Label.BindMaterial': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: false,
-  }),
-  'Label.Create': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: false,
-  }),
-  'Label.Remove': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: false,
-  }),
-  'Label.BatchRemove': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
-    requiresOperationalReady: false,
-    requiresTargetStateEvidence: false,
-  }),
-  'Label.Update': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+  'Station.UpdateConfig': command(
+    PERMISSIONS.palletChange,
+    'Elevated',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresExpectedVersion: true,
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Station.SetPalletPresence': command(
+    PERMISSIONS.palletChange,
+    'High',
+    'Active',
+    ['Manual'],
+    MANUAL_ENGINEERING_STATES,
+    {
+      requiresOperationalReady: false,
+      requiresTargetStateEvidence: true,
+    },
+  ),
+  'Label.BindMaterial': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: false,
   }),
-  'Label.BatchImport': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+  'Label.Create': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: false,
   }),
-  'Label.SyncFromMes': command(PERMISSIONS.batchEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+  'Label.Remove': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
+  'Label.BatchRemove': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
+  'Label.Update': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
+  'Label.BatchImport': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
+    requiresOperationalReady: false,
+    requiresTargetStateEvidence: false,
+  }),
+  'Label.SyncFromMes': command(PERMISSIONS.labelEdit, 'Standard', 'Active', ALL_MODES, ALL_RUNTIME_STATES, {
     requiresOperationalReady: false,
     requiresTargetStateEvidence: false,
   }),

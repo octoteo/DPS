@@ -187,7 +187,7 @@ public sealed class InspectionApiTests
                 ["Inspection:WeightPolicy:TolerancePercent"] = "10",
             });
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var label = BarcodeLabel.CreateFromScan(barcode, null, null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
+        var label = BarcodeLabel.CreateFromScan(barcode,null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
         await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
 
         foreach (var (seq, weightHundredths) in new[] { (firstSeq, firstWeightHundredths), (secondSeq, secondWeightHundredths) })
@@ -277,7 +277,7 @@ public sealed class InspectionApiTests
         var scannedBarcode = scenario == "missing-barcode" ? null : barcode;
         if (!unknownBarcode)
         {
-            var label = BarcodeLabel.CreateFromScan(barcode, null, null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
+            var label = BarcodeLabel.CreateFromScan(barcode,null, DateTimeOffset.UtcNow, grossWeightKg: 22.10m);
             await repository.CommitBarcodeLabelIdentityAsync(label, null, Cursor(factory), CancellationToken.None);
         }
         await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, seq, scannedBarcode));
@@ -405,7 +405,7 @@ public sealed class InspectionApiTests
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(barcode,PublishedSnapshot(), DateTimeOffset.UtcNow);
         await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
         var persisted = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
         persisted.BeginWeighing(DateTimeOffset.UtcNow);
@@ -505,7 +505,7 @@ public sealed class InspectionApiTests
         string barcode)
     {
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
-        var flow = BarcodeLabel.CreateFromScan(barcode, null, PublishedSnapshot(), DateTimeOffset.UtcNow);
+        var flow = BarcodeLabel.CreateFromScan(barcode,PublishedSnapshot(), DateTimeOffset.UtcNow);
         await repository.CommitBarcodeLabelIdentityAsync(flow, null, Cursor(factory), CancellationToken.None);
         return (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
     }

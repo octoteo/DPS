@@ -331,7 +331,7 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
         var flowInStage = BarcodeLabel.Rehydrate(
             "BOX-PENDING", null, null, null, null, null, null, null, null,
             LabelSource.LineScan, "Pending", LabelStatus.InProgress, stage,
-            null, null, null, null, null, null,
+            null, null, null,null, null,
             DeviceQuality.Good, DeviceFreshness.Fresh, true, null,
             null, null, null, null, null, null, null, null, null, null, null,
             Now, Now, Now, null, 1);
@@ -384,7 +384,6 @@ public sealed class WeightJudgmentAndBoxFlowAdversarialTests
             "Bound",
             stage == LinePassStage.Placed ? LabelStatus.Completed : stage == LinePassStage.RejectedNg ? LabelStatus.Ng : LabelStatus.InProgress,
             stage,
-            null,
             null,
             null,
             null,

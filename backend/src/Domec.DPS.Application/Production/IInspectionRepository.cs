@@ -199,7 +199,8 @@ public interface IInspectionRepository
     ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel label, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken);
 
     ValueTask<long> TryCommitPlaceTaskAsync(
-        PlaceTask task, BarcodeLabel label, long expectedLabelVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        PlaceTask task, BarcodeLabel label, long expectedLabelVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken,
+        PlaceTaskCycleStart? cycleStart = null);
 
     ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken);
 
@@ -241,7 +242,7 @@ public interface IInspectionRepository
         PlaceTask task, long expectedTaskVersion,
         PalletStation station, long expectedStationVersion,
         BarcodeLabel label, long expectedLabelVersion,
-        long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken);
+        long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken);
 
     ValueTask<bool> TryCommitPlaceFailureAsync(
         PlaceTask task, long expectedTaskVersion,
@@ -266,3 +267,5 @@ public interface IRoutingPolicyProvider
 {
     ValueTask<RoutingPolicyV1?> GetPolicyAsync(CancellationToken cancellationToken);
 }
+
+public sealed record PlaceTaskCycleStart(PalletStation Station, long ExpectedStateVersion, RuntimeEventCursor Cursor);

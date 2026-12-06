@@ -89,9 +89,8 @@
       "status": "Implemented"
     },
     {
-      "id": "TRACE-BATCH-PALLET",
+      "id": "TRACE-PRODUCTION-PALLET",
       "requirementIds": [
-        "BAT-001..003",
         "PAL-001..010"
       ],
       "canonicalSources": [
@@ -105,28 +104,28 @@
         "backend/src/Domec.DPS.Application/Pallets",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Production",
         "backend/src/Domec.DPS.Persistence.SqlSugar/Pallets",
-        "backend/src/Domec.DPS.Runtime/Commands/BatchPalletCommandExecutors.cs",
+        "backend/src/Domec.DPS.Runtime/Commands/PalletStationCommandExecutors.cs",
         "backend/src/Domec.DPS.Runtime/Commands/PalletSaveCommandExecutor.cs",
         "backend/src/Domec.DPS.Runtime/Commands/PalletDeleteCommandExecutor.cs",
         "backend/src/Domec.DPS.Server/Endpoints/ProductionEndpoints.cs",
         "backend/src/Domec.DPS.Server/Endpoints/PalletEndpoints.cs",
         "backend/src/Domec.DPS.Contracts/Production",
         "backend/src/Domec.DPS.Contracts/Pallets",
-        "contracts/generated/realtime/batch-changed.schema.json",
         "contracts/generated/realtime/pallet-station-changed.schema.json",
-        "frontend/src/modules/batches",
+        "frontend/src/modules/production",
         "frontend/src/modules/pallets"
       ],
       "verificationEvidence": [
-        "backend/tests/Domec.DPS.Domain.Tests/BatchPalletRuntimeTests.cs",
+        "backend/tests/Domec.DPS.Domain.Tests/PalletStationRuntimeTests.cs",
         "backend/tests/Domec.DPS.Domain.Tests/PalletTests.cs",
         "backend/tests/Domec.DPS.Contract.Tests/ProductionContractTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarProductionRepositoryTests.cs",
+        "backend/tests/Domec.DPS.Persistence.IntegrationTests/ProductionManagementMigrationTests.cs",
         "backend/tests/Domec.DPS.Persistence.IntegrationTests/SqlSugarPalletRepositoryTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/ProductionApiTests.cs",
         "backend/tests/Domec.DPS.Server.IntegrationTests/PalletMasterDataApiTests.cs",
         "frontend/tests/component/production-views.spec.ts",
-        "docs/work-items/batch-pallet-runtime",
+        "docs/work-items/production-management-replace-batches",
         "docs/work-items/pallet-master-data"
       ],
       "tbcIds": [

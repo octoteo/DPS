@@ -44,7 +44,7 @@ Write-Host "2. 正在构建前端 HMI 静态资产 (ReleaseId: $ReleaseId)..."
 $frontendDir = Join-Path $repoRoot "frontend"
 $env:CI = "true"
 $env:DPS_RELEASE_ID = $ReleaseId
-$env:DPS_CONTRACT_VERSION = "3.1.0-candidate"
+$env:DPS_CONTRACT_VERSION = "4.0.0-candidate"
 $env:DPS_ALLOW_DRAFT_CONTRACT = "true"
 $env:DPS_ARTIFACT_CLASS = "Development"
 & corepack "pnpm@10.26.1" --dir $frontendDir build
@@ -84,7 +84,7 @@ Copy-Item -Path "$frontendDir\dist\*" -Destination $wwwrootDst -Recurse -Force
 $metadata = [ordered]@{
     productId = "Domec.DPS"
     releaseId = $ReleaseId
-    contractVersion = "3.1.0-candidate"
+    contractVersion = "4.0.0-candidate"
     artifactClass = "Development"
     compatibleSourceReleaseIds = @("2.7.0-dev", "2.7.0-engineering-build")
     builtAtUtc = [DateTime]::UtcNow.ToString("O")

@@ -1,19 +1,23 @@
+using Domec.DPS.Domain.Production;
+
 namespace Domec.DPS.Application.Production;
 
-public sealed record BatchCreateIntent(
-    string Code,
-    Guid RecipeVersionId,
-    int PlannedQuantity,
-    string Source);
-
-public sealed record BatchStartIntent(Guid BatchId);
-
-public sealed record BatchCompleteIntent(Guid BatchId);
-
-public sealed record PalletStartCycleIntent(
+public sealed record StationConfigIntent(
     string PalletStationId,
-    Guid RecipeVersionId,
-    Guid? BatchId);
+    PalletRouteDomain RouteDomain,
+    string ZoneName,
+    int DisplayOrder,
+    bool IsEnabled,
+    PalletDispatchMode DispatchMode,
+    string? LockedMaterialCode)
+{
+    public PalletStationConfiguration Configuration(int? plcIndex) =>
+        new(RouteDomain, ZoneName, DisplayOrder, plcIndex, IsEnabled, DispatchMode, LockedMaterialCode);
+}
+
+public sealed record StationSetPalletPresenceIntent(string PalletStationId, bool IsPalletPresent);
+
+public sealed record PalletStartCycleIntent(string PalletStationId, string FinishedMaterialCode);
 
 public sealed record PalletRequestClearIntent(string PalletStationId);
 

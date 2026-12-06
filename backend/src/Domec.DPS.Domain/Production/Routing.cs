@@ -36,7 +36,7 @@ public abstract record RoutingDecisionOutcome
 
 /// <summary>
 /// 确定性路由判定引擎（RTE-003/006）：策略必须唯一解析，决策依据与输入一起可追溯。
-/// 域可用性由活动托盘周期的固定层结构决定：Layer 2 = UPPER，Layer 1 = LOWER。
+/// 域可用性由物理执行域内工位的预占容量和安全状态决定。
 /// 架构不变量：当 20 个自动托盘工位均满或不可用时，自动溢流导向 Manual（人工码垛旁路），
 /// 确保输送线全线非阻塞无死锁。
 /// </summary>

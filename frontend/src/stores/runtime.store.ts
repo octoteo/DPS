@@ -11,7 +11,7 @@ interface RuntimeState {
   lastError: string | null
   resyncReason: string | null
   recipeProjectionRevision: number
-  batchProjectionRevision: number
+
   palletProjectionRevision: number
   labelProjectionRevision: number
   bomProjectionRevision: number
@@ -36,7 +36,7 @@ export const useRuntimeStore = defineStore('runtime', {
     lastError: null,
     resyncReason: null,
     recipeProjectionRevision: 0,
-    batchProjectionRevision: 0,
+
     palletProjectionRevision: 0,
     labelProjectionRevision: 0,
     bomProjectionRevision: 0,
@@ -156,8 +156,6 @@ export const useRuntimeStore = defineStore('runtime', {
         )
       } else if (envelope.type === 'RecipeVersionChanged') {
         this.recipeProjectionRevision += 1
-      } else if (envelope.type === 'BatchChanged') {
-        this.batchProjectionRevision += 1
       } else if (envelope.type === 'BarcodeLabelChanged') {
         this.labelProjectionRevision += 1
       } else if (envelope.type === 'BomChanged') {

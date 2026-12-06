@@ -296,12 +296,10 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var recipe = await SavePublishedRecipeAsync(recipes);
 
         // 活动工位 + 持箱流程。
-        var batch = Batch.Create(Guid.NewGuid(), "BATCH-ROBOT-1", recipe, 10, "Manual", "planner", Now);
-        await production.CreateBatchAsync(batch, Cursor(1), CancellationToken.None);
-        batch.Start("operator", Now, batch.Version);
-        await production.UpdateBatchAsync(batch, batch.Version - 1, Cursor(2), CancellationToken.None);
-        var station = PalletStation.Create("P01", Now);
-        station.StartCycle(Guid.NewGuid(), recipe, batch, "operator", Now, station.StateVersion);
+        var station = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
+        station.SetPalletPresence(true, Now, station.StateVersion);
+        await production.UpdatePalletStationAsync(station, station.StateVersion - 1, Cursor(90), CancellationToken.None);
+        station.StartCycle(Guid.NewGuid(), RecipeProductionSnapshot.Capture(recipe), new PalletCycleMaterial(recipe.Definition.FinishedMaterialId, recipe.Publication!.Dependencies.FinishedMaterial.Code, recipe.Publication!.Dependencies.FinishedMaterial.Name), "operator", Now, station.StateVersion);
         await production.StartPalletCycleAsync(station, station.StateVersion - 1, Cursor(3), CancellationToken.None);
 
         var flow = NewFlow("BOX-PLACE-0001", 2);
@@ -321,7 +319,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
 
         var target = placing.Recipe!.Positions[0];
         var placeTask = PlaceTask.Create(
-            Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "P01", target, Now);
+            Guid.NewGuid(), flow.Id, PalletRoute.Lower, "Robot2", "A101", PalletRouteDomain.Lower, target, Now);
         var placingFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placingFlowVersion = placingFlow.Version;
         var taskSeq = await repository.TryCommitPlaceTaskAsync(
@@ -329,7 +327,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         Assert.Equal(1, taskSeq);
 
         // 原子码放提交（PLZ-007）：任务/工位/流程同一事务。
-        var currentStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var currentStation = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         var currentFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         var placeTaskVersion = placeTask.Version;
         var stationVersion = currentStation.StateVersion;
@@ -342,9 +340,9 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             placeTask, placeTaskVersion,
             currentStation, stationVersion,
             currentFlow, placedFlowVersion,
-            9, Cursor(9), CancellationToken.None));
+            9, Cursor(9), Cursor(10), CancellationToken.None));
 
-        var finalStation = (await production.FindPalletStationAsync("P01", CancellationToken.None))!;
+        var finalStation = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
         Assert.Equal(1, finalStation.CurrentCycle!.TotalPlacedCount);
         var finalFlow = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Placed, finalFlow.LineStage);
@@ -356,8 +354,8 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
             placeTask, placeTask.Version - 1,
             finalStation, finalStation.StateVersion - 1,
             finalFlow, finalFlow.Version - 1,
-            9, Cursor(10), CancellationToken.None));
-        Assert.Equal(1, (await production.FindPalletStationAsync("P01", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
+            9, Cursor(10), Cursor(11), CancellationToken.None));
+        Assert.Equal(1, (await production.FindPalletStationAsync("A101", CancellationToken.None))!.CurrentCycle!.TotalPlacedCount);
     }
 
     private static async Task<RecipeVersion> SavePublishedRecipeAsync(IRecipeRepository repository)
@@ -427,7 +425,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
     }
 
     private static BarcodeLabel NewFlow(string barcode, long qrReqSeq) =>
-        BarcodeLabel.CreateFromScan(barcode, null, ProductionSnapshot, Now);
+        BarcodeLabel.CreateFromScan(barcode,ProductionSnapshot, Now);
 
     private static readonly RecipeProductionSnapshot ProductionSnapshot = RecipeProductionSnapshot.Capture(
         PublishedRecipe());
@@ -477,7 +475,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var recipe = PublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
-        var flow = BarcodeLabel.CreateFromScan("BOX-PRECISION-01", Guid.NewGuid(), snapshot, Now,
+        var flow = BarcodeLabel.CreateFromScan("BOX-PRECISION-01",snapshot, Now,
             grossWeightKg: 10.123456m,
             netWeightKg: 8.654321m);
 
@@ -516,7 +514,7 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
         var recipe = PublishedRecipe();
         var snapshot = RecipeProductionSnapshot.Capture(recipe);
 
-        var flow = BarcodeLabel.CreateFromScan("BOX-DB-PRECISION-01", null, snapshot, Now,
+        var flow = BarcodeLabel.CreateFromScan("BOX-DB-PRECISION-01",snapshot, Now,
             grossWeightKg: 12.345678m,
             netWeightKg: 9.876543m);
 

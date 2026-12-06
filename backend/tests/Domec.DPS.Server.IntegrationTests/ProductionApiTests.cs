@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Recipes;
+using Domec.DPS.Application.Materials;
+using Domec.DPS.Domain.Materials;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Contracts.Auth;
 using Domec.DPS.Contracts.Commands;
@@ -16,37 +18,10 @@ namespace Domec.DPS.Server.IntegrationTests;
 
 public sealed class ProductionApiTests
 {
-    [Fact]
-    public async Task New_production_bindings_reject_old_rule_snapshots_and_preserve_history()
-    {
-        using var factory = new DpsWebApplicationFactory(services =>
-        {
-            services.RemoveAll<IRuntimeProjectionReader>();
-            services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
-        });
-        var recipe = await SeedPublishedRecipeAsync(factory, "recipe-rules/1.0.0");
-        const string user = "old-rule-planner"; const string password = "Old-Rule-Planner-Passw0rd!";
-        await factory.SeedOperatorAsync(user, password, includeBatchRead: true, includeBatchEdit: true, includePalletRead: true, includePalletChange: true);
-        using var client = Client(factory); await LoginAsync(client, user, password); await SetAntiforgeryAsync(client);
-        using var batch = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.BatchCreate}", Request(Guid.NewGuid(), null, null, new BatchCreatePayload("OLD-RULE", recipe.Id, 100, "Manual")));
-        Assert.Equal(HttpStatusCode.Conflict, batch.StatusCode);
-        using var batchProblem = JsonDocument.Parse(await batch.Content.ReadAsStringAsync());
-        Assert.Equal("RecipeRuleSetRevalidationRequired", batchProblem.RootElement.GetProperty("code").GetString());
-        var station = await client.GetFromJsonAsync<PalletStationResponse>("/api/v1/pallet-stations/P01");
-        using var cycle = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.PalletStartCycle}", Request(Guid.NewGuid(), station!.StateVersion, null, new PalletStartCyclePayload("P01", recipe.Id, null)));
-        Assert.Equal(HttpStatusCode.Conflict, cycle.StatusCode);
-        using var cycleProblem = JsonDocument.Parse(await cycle.Content.ReadAsStringAsync());
-        Assert.Equal("RecipeRuleSetRevalidationRequired", cycleProblem.RootElement.GetProperty("code").GetString());
-        var batches = await client.GetFromJsonAsync<BatchPageResponse>("/api/v1/batches");
-        Assert.Empty(batches!.Items);
-        using var scope = factory.Services.CreateScope();
-        var persisted = await scope.ServiceProvider.GetRequiredService<IRecipeRepository>().FindAsync(recipe.Id, CancellationToken.None);
-        Assert.Equal(recipe.ContentHash, persisted!.ContentHash);
-        Assert.Equal("recipe-rules/1.0.0", persisted.Publication!.RuleSetVersion);
-    }
-
-    [Fact]
-    public async Task Batch_and_pallet_commands_publish_authoritative_query_projections()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Station_registration_presence_and_published_recipe_are_authoritative(bool legacyRecipe)
     {
         using var factory = new DpsWebApplicationFactory(services =>
         {
@@ -54,87 +29,69 @@ public sealed class ProductionApiTests
             services.AddSingleton<IRuntimeProjectionReader, ManualRuntimeProjectionReader>();
         });
         using var anonymous = Client(factory);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/batches")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/pallet-stations")).StatusCode);
-
-        var recipe = await SeedPublishedRecipeAsync(factory);
-        const string userName = "production-planner";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/pallet-cycles/completed")).StatusCode);
+        var recipe = await SeedPublishedRecipeAsync(factory, legacyRecipe ? "recipe-rules/1.0.0" : null);
+        const string user = "production-planner";
         const string password = "Production-Planner-Passw0rd!";
-        await factory.SeedOperatorAsync(
-            userName,
-            password,
-            includeProductionRead: false,
-            includeSystemRead: false,
-            includeBatchRead: true,
-            includeBatchEdit: true,
-            includePalletRead: true,
-            includePalletChange: true);
+        await factory.SeedOperatorAsync(user, password, includePalletChange: true);
         using var client = Client(factory);
-        await LoginAsync(client, userName, password);
+        await LoginAsync(client, user, password);
         await SetAntiforgeryAsync(client);
 
-        await SubmitAndWaitAsync(
-            client,
-            CommandTypes.BatchCreate,
-            null,
-            null,
-            new BatchCreatePayload("BATCH-API-001", recipe.Id, 100, "Manual"));
-        var batches = await client.GetFromJsonAsync<BatchPageResponse>("/api/v1/batches?page=1&pageSize=20");
-        var batch = Assert.Single(batches!.Items);
-        Assert.Equal(BatchStatus.Planned, batch.Status);
-        Assert.Equal(recipe.Id, batch.Recipe.RecipeVersionId);
-        Assert.Equal(recipe.ContentHash, batch.Recipe.ContentHash);
+        const string path = "/api/v1/pallet-stations/C101";
+        await SubmitAndWaitAsync(client, CommandTypes.StationRegister, null, null,
+            new StationConfigPayload("C101", PalletRouteDomain.ManualOrAgv, "C区", 21, true, PalletDispatchMode.Auto, null));
+        var station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.False(station.IsPalletPresent);
+        Assert.Null(station.PlcIndex);
+        var start = new PalletStartCyclePayload("C101", "FG-API");
+        using var blocked = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.PalletStartCycle}",
+            Request(Guid.NewGuid(), station.StateVersion, null, start));
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
-        await SubmitAndWaitAsync(
-            client,
-            CommandTypes.BatchStart,
-            batch.Version,
-            null,
-            new BatchStartPayload(batch.BatchId));
-        var active = await client.GetFromJsonAsync<BatchResponse>($"/api/v1/batches/{batch.BatchId:D}");
-        Assert.Equal(BatchStatus.Active, active!.Status);
-
-        var stations = await client.GetFromJsonAsync<PalletStationPageResponse>("/api/v1/pallet-stations");
-        Assert.Equal(20, stations!.Items.Count);
-        var station = Assert.Single(stations.Items, item => item.PalletStationId == "P01");
-        await SubmitAndWaitAsync(
-            client,
-            CommandTypes.PalletStartCycle,
-            station.StateVersion,
-            null,
-            new PalletStartCyclePayload("P01", recipe.Id, batch.BatchId));
-
-        var activeStation = await client.GetFromJsonAsync<PalletStationResponse>("/api/v1/pallet-stations/P01");
-        Assert.Equal(PalletStationState.Active, activeStation!.State);
-        Assert.Equal(batch.BatchId, activeStation.CurrentCycle!.BatchId);
-        Assert.Equal(recipe.Id, activeStation.CurrentCycle.RecipeVersionId);
-        Assert.Equal(recipe.ContentHash, activeStation.CurrentCycle.Recipe.ContentHash);
-
-        using (var reauthenticate = await client.PostAsJsonAsync(
-            "/api/v1/auth/reauthenticate",
-            new ReauthenticateRequest(password)))
-        {
+        using (var reauthenticate = await client.PostAsJsonAsync("/api/v1/auth/reauthenticate", new ReauthenticateRequest(password)))
             Assert.Equal(HttpStatusCode.OK, reauthenticate.StatusCode);
+        await SubmitAndWaitAsync(client, CommandTypes.StationSetPalletPresence, station.StateVersion, "人工确认空盘在位",
+            new StationSetPalletPresencePayload("C101", true));
+        station = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.True(station.IsPalletPresent);
+        if (legacyRecipe)
+        {
+            var id = Guid.NewGuid();
+            using var reply = await client.PostAsJsonAsync($"/api/v1/commands/{CommandTypes.PalletStartCycle}",
+                Request(id, station.StateVersion, null, start));
+            Assert.Equal(HttpStatusCode.Accepted, reply.StatusCode);
+            var failed = await WaitForTerminalAsync(client, id);
+            Assert.Equal(CommandState.Failed, failed.State);
+            Assert.Equal("RecipeRuleSetRevalidationRequired", failed.FailureCode);
+            using var scope = factory.Services.CreateScope();
+            var persisted = await scope.ServiceProvider.GetRequiredService<IRecipeRepository>().FindAsync(recipe.Id, CancellationToken.None);
+            Assert.Equal(recipe.ContentHash, persisted!.ContentHash);
+            return;
         }
-        await SubmitAndWaitAsync(
-            client,
-            CommandTypes.PalletRequestClear,
-            activeStation.StateVersion,
-            "planned pallet change",
-            new PalletRequestClearPayload("P01"));
-        var clearing = await client.GetFromJsonAsync<PalletStationResponse>("/api/v1/pallet-stations/P01");
-        Assert.Equal(PalletStationState.Clearing, clearing!.State);
 
-        using var confirm = await client.PostAsJsonAsync(
-            $"/api/v1/commands/{CommandTypes.PalletConfirmCleared}",
-            Request(
-                Guid.NewGuid(),
-                clearing.StateVersion,
-                "physical pallet removed",
-                new PalletConfirmClearedPayload("P01", true, "ClientReportedSucceeded")));
-        Assert.Equal(HttpStatusCode.Conflict, confirm.StatusCode);
-        var problem = await confirm.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("PalletClearDeviceEvidenceUnavailable", problem.GetProperty("code").GetString());
+        await SubmitAndWaitAsync(client, CommandTypes.PalletStartCycle, station.StateVersion, null, start);
+        var active = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.Equal(PalletStationState.Active, active.State);
+        Assert.Equal("FG-API", active.CurrentCycle!.FinishedMaterialCode);
+        Assert.Equal(recipe.Id, active.CurrentCycle.RecipeVersionId);
+        Assert.Equal(recipe.ContentHash, active.CurrentCycle.Recipe.ContentHash);
+        Assert.NotEmpty(active.CurrentCycle.Recipe.Positions);
+        var summary = await client.GetFromJsonAsync<PalletStationPageResponse>("/api/v1/pallet-stations?search=C101");
+        Assert.Empty(Assert.Single(summary!.Items).CurrentCycle!.Recipe.Positions);
+
+        using (var reauthenticate = await client.PostAsJsonAsync("/api/v1/auth/reauthenticate", new ReauthenticateRequest(password)))
+            Assert.Equal(HttpStatusCode.OK, reauthenticate.StatusCode);
+        await SubmitAndWaitAsync(client, CommandTypes.PalletRequestClear, active.StateVersion,
+            "计划出垛", new PalletRequestClearPayload("C101"));
+        var clearing = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.Equal(PalletStationState.Clearing, clearing.State);
+        await SubmitAndWaitAsync(client, CommandTypes.PalletConfirmCleared, clearing.StateVersion,
+            "人工工位托盘已移走", new PalletConfirmClearedPayload("C101", true, "现场确认"));
+        var cleared = (await client.GetFromJsonAsync<PalletStationResponse>(path))!;
+        Assert.Equal(PalletStationState.Empty, cleared.State);
+        Assert.False(cleared.IsPalletPresent);
     }
 
     private static async Task<RecipeVersion> SeedPublishedRecipeAsync(DpsWebApplicationFactory factory, string? ruleSetVersion = null)
@@ -145,6 +102,18 @@ public sealed class ProductionApiTests
         var now = DateTimeOffset.UtcNow;
         var finishedId = Guid.NewGuid();
         var packagingId = Guid.NewGuid();
+        var materials = scope.ServiceProvider.GetRequiredService<IMaterialRepository>();
+        var bom = scope.ServiceProvider.GetRequiredService<IMaterialBomRepository>();
+        var finished = Material.Create(finishedId, "FG-API", "成品", MaterialKind.FinishedGoods, MaterialStatus.Active,
+            null, null, null, "set", null, null, null, false, null, now);
+        var packaging = Material.Create(packagingId, "PKG-API", "纸箱", MaterialKind.Packaging, MaterialStatus.Active,
+            400, 300, 250, "piece", null, null, 1m, true, null, now, capabilityValidated: true);
+        await materials.SaveAsync(finished, null, CancellationToken.None);
+        await materials.SaveAsync(packaging, null, CancellationToken.None);
+        var header = MaterialBomHeader.Create(Guid.NewGuid(), "API-BOM", packaging, true, null, "test", now);
+        await bom.SaveHeaderAsync(header, null, "Created", Cursor(clock), CancellationToken.None);
+        var item = MaterialBomItem.Create(Guid.NewGuid(), header.Id, finished, packaging.Status, 1, 10m, 9m, true, null, now);
+        await bom.SaveItemAsync(item, null, header, null, null, "Created", Cursor(clock), CancellationToken.None);
         var definition = new RecipeDefinition(
             "RCP-PRODUCTION-API",
             "Production API recipe",

@@ -322,7 +322,7 @@ public sealed class PalletizerRobotM3Tests
             PackagingMaterialWidthMm: (decimal)width,
             PackagingMaterialHeightMm: 100m);
 
-        var flow = BarcodeLabel.CreateFromScan("BOX-CUP-TEST", Guid.NewGuid(), recipe, Now);
+        var flow = BarcodeLabel.CreateFromScan("BOX-CUP-TEST",recipe, Now);
         Assert.Equal(expectedCups, flow.DecideSuctionCups());
     }
 
@@ -466,7 +466,7 @@ public sealed class PalletizerRobotM3Tests
         var stubIo = new MockDeviceIo();
         var mockRepo = new MockInspectionRepo();
         var position = new PalletPositionSnapshot(1, 2, Guid.NewGuid(), 1, 1500m, 800m, 1000m, BoxRotation.Deg90, "Front");
-        var placeTask = PlaceTask.Create(Guid.NewGuid(), "BOX-101", PalletRoute.Upper, "Robot1", "A101", position, Now);
+        var placeTask = PlaceTask.Create(Guid.NewGuid(), "BOX-101", PalletRoute.Upper, "Robot1", "A101", PalletRouteDomain.Upper, position, Now);
         placeTask.MarkSubmitted(1, Now);
         mockRepo.ActivePlaceTasks["Robot1"] = placeTask;
 
@@ -665,10 +665,10 @@ public sealed class PalletizerRobotM3Tests
         public ValueTask<IReadOnlyList<PlaceTask>> ReadPlaceTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<IReadOnlyList<PlaceTask>>([]); }
         public ValueTask UpdatePickTaskAsync(PickTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
         public ValueTask<BarcodeLabel> UpdateBarcodeLabelSimpleAsync(BarcodeLabel flow, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(flow); }
-        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(1L); }
+        public ValueTask<long> TryCommitPlaceTaskAsync(PlaceTask task, BarcodeLabel flow, long expectedFlowVersion, long placeReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken, PlaceTaskCycleStart? cycleStart = null) { _dummy++; return ValueTask.FromResult(1L); }
         public ValueTask<PlaceTask?> FindPlaceTaskAsync(Guid taskId, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult<PlaceTask?>(null); }
         public ValueTask UpdatePlaceTaskAsync(PlaceTask task, long expectedVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.CompletedTask; }
-        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
+        public ValueTask<bool> TryCommitPlaceDoneAsync(PlaceTask task, long expectedTaskVersion, PalletStation station, long expectedStationVersion, BarcodeLabel flow, long expectedFlowVersion, long seq, RuntimeEventCursor cursor, RuntimeEventCursor stationCursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> TryCommitPickFailureAsync(PickTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long pickDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> TryCommitPlaceFailureAsync(PlaceTask task, long expectedTaskVersion, BarcodeLabel flow, long expectedFlowVersion, string failureReason, long placeDoneSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }
         public ValueTask<bool> MarkRobotTaskUnknownAsync(Guid taskId, bool isPickTask, string reason, RuntimeEventCursor cursor, CancellationToken cancellationToken) { _dummy++; return ValueTask.FromResult(true); }

@@ -90,23 +90,6 @@ internal sealed class SqlSugarMaterialRepository(ISqlSugarClient database) : IMa
         return ValueTask.FromResult(headerCount + itemCount);
     }
 
-    public ValueTask<int> CountBatchReferencesAsync(Guid materialId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var materialIdStr = materialId.ToString("D");
-        var count = database.Ado.GetInt(
-            """
-            SELECT COUNT(*)
-            FROM batches
-            WHERE finished_material_id = @id
-               OR recipe_version_id IN (
-                   SELECT recipe_version_id FROM recipe_versions WHERE packaging_material_id = @id
-               );
-            """,
-            new { id = materialIdStr });
-        return ValueTask.FromResult(count);
-    }
-
     public ValueTask<int> CountPalletCycleReferencesAsync(Guid materialId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

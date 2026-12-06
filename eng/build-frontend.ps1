@@ -11,7 +11,7 @@ $frontendDir = Join-Path $repoRoot "frontend"
 
 $env:CI = "true"
 $env:DPS_RELEASE_ID = $ReleaseId
-$env:DPS_CONTRACT_VERSION = "3.1.0-candidate"
+$env:DPS_CONTRACT_VERSION = "4.0.0-candidate"
 $env:DPS_ALLOW_DRAFT_CONTRACT = "true"
 $env:DPS_ARTIFACT_CLASS = "Development"
 

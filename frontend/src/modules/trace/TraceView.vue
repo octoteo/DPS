@@ -57,7 +57,7 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
       </div>
       <div class="page-actions">
         <IndustrialButton disabled :disabled-reason="exportDisabledReason">导出追溯</IndustrialButton>
-        <RouterLink class="router-btn" to="/batches">查看批次</RouterLink>
+        <RouterLink class="router-btn" to="/production">查看生产管理</RouterLink>
       </div>
     </header>
 

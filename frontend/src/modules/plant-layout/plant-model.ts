@@ -94,7 +94,7 @@ export interface DynamicPalletItem {
   layer: number // 当前层数
   recipeCode: string | null // 绑定配方编码
   recipeName: string | null // 绑定配方名称
-  batchId: string | null // 关联在制批次号
+  finishedMaterial: string | null // 当前托盘成品
   // 空间几何映射
   geom2d: RectBounds
   world3d: { x: number; y: number; z: number }
@@ -159,7 +159,7 @@ export function formatPalletDetailPayload(item: DynamicPalletItem): SelectedObje
       layer: item.layer,
       recipeCode: item.recipeCode,
       recipeName: item.recipeName,
-      batchId: item.batchId,
+      finishedMaterial: item.finishedMaterial,
       zone,
     },
   }

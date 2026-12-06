@@ -90,14 +90,12 @@ internal static class MaterialEndpoints
             x.Lifecycle,
             x.Version)).ToArray();
 
-        var batchCount = await repository.CountBatchReferencesAsync(id, cancellationToken).ConfigureAwait(false);
         var palletCycleCount = await repository.CountPalletCycleReferencesAsync(id, cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(new MaterialDetailResponse(
             materialResponse,
             recipeUsageCount,
             recentUsages,
-            batchCount,
             palletCycleCount));
     }
 

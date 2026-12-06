@@ -32,8 +32,8 @@ public sealed class OpenApiArtifactTests
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/{recipeVersionId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/recipes/layout-candidates", out _));
-        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches", out _));
-        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/batches/{batchId}", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-cycles/completed", out _));
+        Assert.False(root.GetProperty("paths").TryGetProperty("/api/v1/batches", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/pallet-stations/{palletStationId}", out _));
         Assert.True(root.GetProperty("paths").TryGetProperty("/api/v1/labels", out _));
@@ -70,14 +70,14 @@ public sealed class OpenApiArtifactTests
             "#/components/schemas/RecipePublishPayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Recipe.Publish").GetString());
         Assert.Equal(
-            "#/components/schemas/BatchCreatePayload",
-            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Create").GetString());
+            "#/components/schemas/StationConfigPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Station.Register").GetString());
         Assert.Equal(
-            "#/components/schemas/BatchStartPayload",
-            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Start").GetString());
+            "#/components/schemas/StationConfigPayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Station.UpdateConfig").GetString());
         Assert.Equal(
-            "#/components/schemas/BatchCompletePayload",
-            root.GetProperty("x-dps-command-payloads").GetProperty("Batch.Complete").GetString());
+            "#/components/schemas/StationSetPalletPresencePayload",
+            root.GetProperty("x-dps-command-payloads").GetProperty("Station.SetPalletPresence").GetString());
         Assert.Equal(
             "#/components/schemas/PalletStartCyclePayload",
             root.GetProperty("x-dps-command-payloads").GetProperty("Pallet.StartCycle").GetString());

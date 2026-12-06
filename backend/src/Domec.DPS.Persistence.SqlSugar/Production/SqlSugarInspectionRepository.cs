@@ -209,7 +209,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         var items = database.Queryable<BarcodeLabelEntity>()
             .Where(entity => entity.LabelStatus == inProgressStatus)
             .OrderBy(entity => entity.UpdatedAt, OrderByType.Desc)
-            .Take(100)
             .ToList()
             .Select(entity => entity.ToDomain(JsonOptions))
             .ToArray();
@@ -866,7 +865,8 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         long expectedFlowVersion,
         long seq,
         RuntimeEventCursor cursor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PlaceTaskCycleStart? cycleStart = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long taskSeq = 0;
@@ -874,6 +874,20 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place task creation transaction failed.",
             () =>
             {
+                if (seq > 0 && AdvanceCursor(InspectionSeqCursors.PickDone, seq, CursorNow()) == 0)
+                {
+                    return false;
+                }
+                if (cycleStart is not null)
+                {
+                    var station = PalletStationEntity.FromDomain(cycleStart.Station);
+                    database.Insertable(PalletCycleEntity.FromDomain(cycleStart.Station.CurrentCycle!, JsonOptions)).ExecuteCommand();
+                    if (database.Updateable(station).Where(current => current.PalletStationId == station.PalletStationId &&
+                        current.State == "Empty" && current.StateVersion == cycleStart.ExpectedStateVersion).ExecuteCommand() != 1)
+                    {
+                        throw new DomainRuleException("PalletStationVersionConflict", "工位已更新，请刷新工位状态后重试。");
+                    }
+                }
                 taskSeq = AllocateResultSeq("place-task-seq");
                 task.MarkSubmitted(taskSeq, DateTimeOffset.UtcNow);
                 database.Insertable(PlaceTaskEntity.FromDomain(task)).ExecuteCommand();
@@ -889,7 +903,8 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 }
                 return true;
             },
-            BarcodeLabelChangedOutbox(flow, cursor));
+            BarcodeLabelChangedOutbox(flow, cursor), extraOutbox: cycleStart is null ? null :
+                SqlSugarProductionRepository.PalletChangedOutbox(cycleStart.Station, cycleStart.Cursor));
         return ValueTask.FromResult(committed ? taskSeq : 0);
     }
 
@@ -944,6 +959,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         long expectedFlowVersion,
         long seq,
         RuntimeEventCursor cursor,
+        RuntimeEventCursor stationCursor,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -951,7 +967,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place done atomic commit transaction failed.",
             () =>
             {
-                if (AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
+                if (seq > 0 && AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
                 {
                     return false;
                 }
@@ -1004,7 +1020,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
                 return true;
             },
             BarcodeLabelChangedOutbox(flow, cursor),
-            extraOutbox: PalletStationChangedOutbox(station, DeriveCursor(cursor))));
+            extraOutbox: SqlSugarProductionRepository.PalletChangedOutbox(station, stationCursor)));
     }
 
     public ValueTask<bool> TryCommitPlaceFailureAsync(
@@ -1152,26 +1168,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
         }
     }
 
-    private static OutboxEventEntity PalletStationChangedOutbox(PalletStation station, RuntimeEventCursor cursor) => new()
-    {
-        EventId = Guid.NewGuid().ToString("D"),
-        AggregateId = station.Id,
-        AggregateType = "PalletStation",
-        EventType = "PalletStationChanged",
-        PayloadJson = JsonSerializer.Serialize(new
-        {
-            palletStationId = station.Id,
-            station.StateVersion,
-            state = station.State.ToString(),
-            palletCycleId = station.CurrentCycle?.Id,
-            totalPlacedCount = station.CurrentCycle?.TotalPlacedCount ?? 0,
-        }, JsonOptions),
-        OccurredAt = station.UpdatedAt.ToString("O"),
-        ServerEpoch = cursor.ServerEpoch,
-        SnapshotVersion = cursor.SnapshotVersion,
-        StreamSequence = cursor.StreamSequence,
-        Attempts = 0,
-    };
 
     private int AdvanceCursor(string cursorKey, long seq, string now)
     {
@@ -1227,9 +1223,6 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
 
     private static string CursorNow() => DateTimeOffset.UtcNow.ToString("O");
 
-    /// <summary>同一事务内第二个 Outbox 事件需要独立的 stream sequence。</summary>
-    private static RuntimeEventCursor DeriveCursor(RuntimeEventCursor cursor) =>
-        new(cursor.ServerEpoch, cursor.SnapshotVersion, cursor.StreamSequence + 1);
 
     private static string? NormalizeBarcodeOrNull(string? barcode)
     {

@@ -49,8 +49,7 @@ public sealed class TraceSystemApiTests
         var recipes = factory.Services.GetRequiredService<IRecipeRepository>();
 
         var recipe = await ProductionFullFlowTests.SeedPublishedRecipeAsync(recipes);
-        var batch = await ProductionFullFlowTests.StartActiveBatchAsync(production, recipe);
-        await ProductionFullFlowTests.StartCycleAsync(production, "P01", recipe, batch);
+        await ProductionFullFlowTests.StartCycleAsync(production, "A101", recipe);
         await ProductionFullFlowTests.DriveBoxAsync(factory, production, inspection, "BOX-TRACE-1", 7000);
 
         var client = await LoginAsync(factory, "trace-reader", includeTraceRead: true);
@@ -66,7 +65,7 @@ public sealed class TraceSystemApiTests
         Assert.Equal("Robot1", pick.RobotId);
         var place = Assert.Single(trace.PlaceTasks);
         Assert.Equal(RobotTaskStatus.Done, place.Status);
-        Assert.Equal("P01", place.PalletStationId);
+        Assert.Equal("A101", place.PalletStationId);
     }
 
     [Fact]

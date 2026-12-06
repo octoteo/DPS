@@ -10,7 +10,7 @@ public sealed class PalletCycle
 
     public Guid Id { get; private set; }
     public string PalletStationId { get; private set; } = string.Empty;
-    public Guid? BatchId { get; private set; }
+    public PalletCycleMaterial Material { get; private set; } = null!;
     public RecipeProductionSnapshot Recipe { get; private set; } = null!;
     public PalletCycleStatus Status { get; private set; }
     public int TotalPlacedCount => _placements.Count;
@@ -31,7 +31,7 @@ public sealed class PalletCycle
         Guid id,
         string palletStationId,
         RecipeProductionSnapshot recipe,
-        Guid? batchId,
+        PalletCycleMaterial material,
         string actorUserId,
         DateTimeOffset now)
     {
@@ -43,7 +43,7 @@ public sealed class PalletCycle
         {
             Id = id,
             PalletStationId = palletStationId,
-            BatchId = batchId,
+            Material = material,
             Recipe = recipe,
             Status = PalletCycleStatus.Active,
             StartedBy = Required(actorUserId, "StartedBy", 128),
@@ -120,7 +120,7 @@ public sealed class PalletCycle
     public static PalletCycle Rehydrate(
         Guid id,
         string palletStationId,
-        Guid? batchId,
+        PalletCycleMaterial material,
         RecipeProductionSnapshot recipe,
         PalletCycleStatus status,
         IReadOnlyList<PalletPlacement> placements,
@@ -138,7 +138,7 @@ public sealed class PalletCycle
         {
             Id = id,
             PalletStationId = palletStationId,
-            BatchId = batchId,
+            Material = material,
             Recipe = recipe,
             Status = status,
             StartedBy = startedBy,

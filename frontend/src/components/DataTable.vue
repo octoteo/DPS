@@ -3,12 +3,14 @@ defineProps<{
   columns: { key: Extract<keyof T, string>; label: string }[]
   rows: T[]
   rowKey: Extract<keyof T, string>
+  label?: string
+  wrapCells?: boolean
 }>()
 </script>
 
 <template>
-  <div class="data-table-region" role="region" aria-label="Server 分页数据表" tabindex="0">
-    <table class="data-table">
+  <div class="data-table-region" role="region" :aria-label="label ?? '数据表'" tabindex="0">
+    <table class="data-table" :class="{ 'wrap-cells': wrapCells }">
       <thead>
         <tr>
           <th v-for="column in columns" :key="column.key">
@@ -39,5 +41,17 @@ thead {
   position: sticky;
   z-index: 2;
   top: 0;
+}
+
+.wrap-cells {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+}
+
+.wrap-cells td,
+.wrap-cells th {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 </style>

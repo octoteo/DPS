@@ -61,5 +61,4 @@ public sealed record MaterialDetailResponse(
     MaterialResponse Material,
     int RecipeUsageCount,
     IReadOnlyList<MaterialRecipeUsageResponse> RecentRecipeUsages,
-    int ProductionBatchCount,
     int PalletCycleCount);

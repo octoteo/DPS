@@ -47,6 +47,14 @@ function createMockStations(): PalletStation[] {
     const id = `P${String(i).padStart(2, '0')}`
     result.push({
       palletStationId: id,
+      routeDomain: 'Upper',
+      zoneName: 'A区',
+      displayOrder: 1,
+      plcIndex: 1,
+      isEnabled: true,
+      isPalletPresent: false,
+      dispatchMode: 'Auto',
+      lockedMaterialCode: null,
       state: i === 1 ? 'Active' : i === 2 ? 'Full' : i === 3 ? 'Blocked' : 'Empty',
       stateVersion: 100 + i,
       currentCycle:

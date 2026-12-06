@@ -3,14 +3,6 @@ using Domec.DPS.Domain.Recipes;
 
 namespace Domec.DPS.Domain.Production;
 
-public enum BatchStatus
-{
-    Planned,
-    Active,
-    Completed,
-    Cancelled,
-}
-
 public enum PalletStationState
 {
     Empty,
@@ -126,7 +118,8 @@ public sealed record RecipeProductionSnapshot(
     IReadOnlyList<PalletPositionSnapshot> Positions,
     decimal PackagingMaterialLengthMm = 0m,
     decimal PackagingMaterialWidthMm = 0m,
-    decimal PackagingMaterialHeightMm = 0m)
+    decimal PackagingMaterialHeightMm = 0m,
+    string? FinishedMaterialName = null)
 {
     public static RecipeProductionSnapshot Capture(RecipeVersion recipe)
     {
@@ -177,7 +170,8 @@ public sealed record RecipeProductionSnapshot(
                 position.LabelFace)).ToArray(),
             dependencies.PackagingMaterial.LengthMm,
             dependencies.PackagingMaterial.WidthMm,
-            dependencies.PackagingMaterial.HeightMm);
+            dependencies.PackagingMaterial.HeightMm,
+            dependencies.FinishedMaterial.Name);
     }
 }
 

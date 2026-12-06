@@ -5,11 +5,11 @@ namespace Domec.DPS.Contract.Tests;
 public sealed class ProductionContractTests
 {
     [Fact]
-    public void Batch_and_pallet_projection_contracts_expose_versioned_frozen_identifiers()
+    public void Station_and_pallet_projection_contracts_expose_versioned_frozen_identifiers()
     {
         Assert.Equal(
-            ["Planned", "Active", "Completed", "Cancelled"],
-            Enum.GetNames<BatchStatus>());
+            ["Upper", "Lower", "ManualOrAgv"],
+            Enum.GetNames<PalletRouteDomain>());
         Assert.Equal(
             ["Empty", "Active", "Full", "Clearing", "Reconciling", "Blocked"],
             Enum.GetNames<PalletStationState>());
@@ -33,7 +33,6 @@ public sealed class ProductionContractTests
     [Fact]
     public void Realtime_events_carry_monotonic_projection_versions()
     {
-        Assert.Contains("Version", typeof(BatchChanged).GetProperties().Select(item => item.Name));
         Assert.Contains("StateVersion", typeof(PalletStationChanged).GetProperties().Select(item => item.Name));
         Assert.Contains("PalletCycleId", typeof(PalletStationChanged).GetProperties().Select(item => item.Name));
     }

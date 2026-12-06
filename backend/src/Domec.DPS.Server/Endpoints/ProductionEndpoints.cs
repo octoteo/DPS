@@ -12,23 +12,9 @@ internal static class ProductionEndpoints
 {
     public static IEndpointRouteBuilder MapProductionEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var batches = endpoints.MapGroup("/api/v1/batches")
-            .WithTags("Batches")
-            .RequireAuthorization(Permissions.BatchRead);
-        batches.MapGet("", ReadBatchesAsync)
-            .Produces<BatchPageResponse>()
-            .ProducesValidationProblem()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden);
-        batches.MapGet("/{batchId:guid}", ReadBatchAsync)
-            .Produces<BatchResponse>()
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status404NotFound);
-
         var pallets = endpoints.MapGroup("/api/v1/pallet-stations")
             .WithTags("Pallets")
-            .RequireAuthorization(Permissions.PalletRead);
+            .RequireAuthorization(Permissions.ProductionRead);
         pallets.MapGet("", ReadPalletStationsAsync)
             .Produces<PalletStationPageResponse>()
             .Produces(StatusCodes.Status401Unauthorized)
@@ -38,6 +24,14 @@ internal static class ProductionEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        endpoints.MapGet("/api/v1/pallet-cycles/completed", ReadCompletedPalletCyclesAsync)
+            .WithTags("Pallets")
+            .RequireAuthorization(Permissions.ReportRead)
+            .Produces<CompletedPalletCyclePageResponse>()
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
 
         var labels = endpoints.MapGroup("/api/v1/labels")
             .WithTags("Labels")
@@ -77,61 +71,42 @@ internal static class ProductionEndpoints
         return endpoints;
     }
 
-    private static async Task<IResult> ReadBatchesAsync(
-        int? page,
-        int? pageSize,
-        string? status,
-        string? search,
-        IProductionRepository repository,
-        CancellationToken cancellationToken)
+    private static async Task<IResult> ReadCompletedPalletCyclesAsync(
+        int? page, int? pageSize, IProductionRepository repository, CancellationToken cancellationToken)
     {
-        var resolvedPage = page ?? 1;
-        var resolvedPageSize = pageSize ?? 50;
-        if (resolvedPage < 1 || resolvedPageSize is < 1 or > 200)
+        var number = page ?? 1;
+        var size = pageSize ?? 50;
+        if (number < 1 || size is < 1 or > 200 || number > int.MaxValue / size)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["pagination"] = ["page must be >= 1 and pageSize must be within 1..200."],
+                ["pagination"] = ["页码必须从 1 开始，每页显示 1 至 200 条记录。"],
             });
         }
-        DomainProduction.BatchStatus? parsedStatus = null;
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            if (!Enum.TryParse<DomainProduction.BatchStatus>(status, ignoreCase: false, out var parsed))
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["status"] = [$"Unknown Batch status '{status}'."],
-                });
-            }
-            parsedStatus = parsed;
-        }
-        var result = await repository.ReadBatchesAsync(
-            new BatchQuery(resolvedPage, resolvedPageSize, parsedStatus, search),
-            cancellationToken).ConfigureAwait(false);
-        return Results.Ok(new BatchPageResponse(
-            result.Items.Select(ProductionContractMapper.BatchSummary).ToArray(),
-            result.Page,
-            result.PageSize,
-            result.Total));
-    }
-
-    private static async Task<IResult> ReadBatchAsync(
-        Guid batchId,
-        IProductionRepository repository,
-        CancellationToken cancellationToken)
-    {
-        var batch = await repository.FindBatchAsync(batchId, cancellationToken).ConfigureAwait(false);
-        return batch is null ? Results.NotFound() : Results.Ok(ProductionContractMapper.Batch(batch));
+        var records = await repository.ReadCompletedPalletCyclesAsync(number, size, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(new CompletedPalletCyclePageResponse(
+            records.Items.Select(cycle => ProductionContractMapper.PalletCycle(cycle, includeLayout: false)).ToArray(),
+            records.Page, records.PageSize, records.Total,
+            records.MaterialTotals.Select(item => new CompletedMaterialTotalResponse(item.FinishedMaterialCode, item.FinishedMaterialName,
+                item.Pallets, item.Boxes)).ToArray()));
     }
 
     private static async Task<IResult> ReadPalletStationsAsync(
+        string? zone,
+        PalletStationState? state,
+        string? search,
         IProductionRepository repository,
         CancellationToken cancellationToken)
     {
         var stations = await repository.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
         return Results.Ok(new PalletStationPageResponse(
-            stations.Select(ProductionContractMapper.PalletStation).ToArray()));
+            stations.Where(station => (string.IsNullOrWhiteSpace(zone) || station.Configuration.ZoneName == zone) &&
+                    (!state.HasValue || station.State.ToString() == state.Value.ToString()) &&
+                    (string.IsNullOrWhiteSpace(search) || station.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                     station.CurrentCycle?.Material.Code.Contains(search, StringComparison.OrdinalIgnoreCase) == true ||
+                     station.CurrentCycle?.Material.Name?.Contains(search, StringComparison.OrdinalIgnoreCase) == true))
+                .OrderBy(station => station.Configuration.DisplayOrder).ThenBy(station => station.Id, StringComparer.Ordinal)
+                .Select(station => ProductionContractMapper.PalletStation(station, includeLayout: false)).ToArray()));
     }
 
     private static async Task<IResult> ReadPalletStationAsync(
@@ -351,58 +326,37 @@ internal static class ProductionEndpoints
 
 internal static class ProductionContractMapper
 {
-    public static BatchSummaryResponse BatchSummary(DomainProduction.Batch batch) => new(
-        batch.Id,
-        batch.Code,
-        Recipe(batch.Recipe),
-        batch.PlannedQuantity,
-        batch.ActualQuantity,
-        batch.Source,
-        Parse<BatchStatus>(batch.Status),
-        batch.Version,
-        batch.CreatedAt,
-        batch.UpdatedAt,
-        batch.StartedAt,
-        batch.CompletedAt);
-
-    public static BatchResponse Batch(DomainProduction.Batch batch) => new(
-        batch.Id,
-        batch.Code,
-        Recipe(batch.Recipe),
-        batch.PlannedQuantity,
-        batch.ActualQuantity,
-        batch.Source,
-        Parse<BatchStatus>(batch.Status),
-        batch.CreatedBy,
-        batch.StartedBy,
-        batch.CompletedBy,
-        batch.CompletionReason,
-        batch.Version,
-        batch.CreatedAt,
-        batch.UpdatedAt,
-        batch.StartedAt,
-        batch.CompletedAt);
-
-    public static PalletStationResponse PalletStation(DomainProduction.PalletStation station) => new(
+    public static PalletStationResponse PalletStation(DomainProduction.PalletStation station, bool includeLayout = true) => new(
         station.Id,
         Parse<PalletStationState>(station.State),
         station.StateVersion,
-        station.CurrentCycle is null ? null : PalletCycle(station.CurrentCycle),
+        station.State == DomainProduction.PalletStationState.Empty || station.CurrentCycle is null
+            ? null : PalletCycle(station.CurrentCycle, includeLayout),
         station.BlockedReason,
         station.CreatedAt,
-        station.UpdatedAt);
+        station.UpdatedAt,
+        station.CurrentCycle?.Recipe.RecipeCode,
+        Parse<PalletRouteDomain>(station.Configuration.RouteDomain),
+        station.Configuration.ZoneName,
+        station.Configuration.DisplayOrder,
+        station.Configuration.PlcIndex,
+        station.Configuration.IsEnabled,
+        station.IsPalletPresent,
+        Parse<PalletDispatchMode>(station.Configuration.DispatchMode),
+        station.Configuration.LockedMaterialCode);
 
-    private static PalletCycleResponse PalletCycle(DomainProduction.PalletCycle cycle) => new(
+    public static PalletCycleResponse PalletCycle(DomainProduction.PalletCycle cycle, bool includeLayout) => new(
         cycle.Id,
         cycle.PalletStationId,
-        cycle.BatchId,
+        cycle.Material.Code,
+        cycle.Material.Name,
         cycle.Recipe.RecipeVersionId,
-        Recipe(cycle.Recipe),
+        Recipe(cycle.Recipe, includeLayout),
         Parse<PalletCycleStatus>(cycle.Status),
         cycle.TotalPlacedCount,
         cycle.CurrentLayer,
         cycle.CurrentLayerCount,
-        cycle.Placements.Select(item => new PalletPlacementResponse(
+        !includeLayout ? [] : cycle.Placements.Select(item => new PalletPlacementResponse(
             item.GlobalSequence,
             item.LayerNumber,
             item.PlacementId,
@@ -417,7 +371,7 @@ internal static class ProductionContractMapper
         cycle.EndedAt,
         cycle.ClearedAt);
 
-    private static RecipeProductionSnapshotResponse Recipe(DomainProduction.RecipeProductionSnapshot recipe) => new(
+    private static RecipeProductionSnapshotResponse Recipe(DomainProduction.RecipeProductionSnapshot recipe, bool includeLayout = true) => new(
         recipe.RecipeVersionId,
         recipe.RecipeId,
         recipe.RecipeRevision,
@@ -435,7 +389,7 @@ internal static class ProductionContractMapper
         recipe.NominalPackedUnitWeightKg,
         recipe.ContentHash,
         recipe.RuleSetVersion,
-        recipe.Positions.Select(item => new PalletPositionSnapshotResponse(
+        !includeLayout ? [] : recipe.Positions.Select(item => new PalletPositionSnapshotResponse(
             item.GlobalSequence,
             item.LayerNumber,
             item.PlacementId,
@@ -444,7 +398,10 @@ internal static class ProductionContractMapper
             item.YMm,
             item.ZMm,
             Parse<Domec.DPS.Contracts.Recipes.BoxRotation>(item.Rotation),
-            item.LabelFace)).ToArray());
+            item.LabelFace)).ToArray(),
+        recipe.PackagingMaterialLengthMm,
+        recipe.PackagingMaterialWidthMm,
+        recipe.PackagingMaterialHeightMm);
 
     public static RecoveryCaseResponse RecoveryCase(DomainProduction.RecoveryCase recoveryCase) => new(
         recoveryCase.Id,
@@ -508,7 +465,6 @@ internal static class ProductionContractMapper
         Parse<LabelStatus>(label.Status),
         Parse<LinePassStage>(label.LineStage),
         label.MesSyncedAt,
-        label.BatchId,
         label.Recipe?.RecipeVersionId,
         label.Recipe?.RecipeCode,
         label.WeightUnit,

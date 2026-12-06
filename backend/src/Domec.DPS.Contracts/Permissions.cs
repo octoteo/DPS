@@ -37,9 +37,8 @@ public static class Permissions
     public const string UpgradeInstall = "Upgrade.Install";
     public const string UpgradeRollback = "Upgrade.Rollback";
     public const string RecoveryResolve = "Recovery.Resolve";
-    public const string BatchRead = "Batch.Read";
     public const string InspectionRead = "Inspection.Read";
-    public const string BatchEdit = "Batch.Edit";
+    public const string LabelEdit = "Label.Edit";
     public const string ReportRead = "Report.Read";
     public const string ReportExport = "Report.Export";
 
@@ -57,8 +56,7 @@ public static class Permissions
         UserManage, RoleManage, SystemConfigure, SystemRead,
         CapabilityActivate, BackupCreate, BackupRestore,
         UpgradeInstall, UpgradeRollback, RecoveryResolve,
-        BatchRead, BatchEdit,
-        InspectionRead,
+        InspectionRead, LabelEdit,
         ReportRead, ReportExport,
     ];
 }
