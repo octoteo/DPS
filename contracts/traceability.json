@@ -1,8 +1,8 @@
 {
   "$schema": "schemas/traceability.schema.json",
   "schemaVersion": "1.0.0",
-  "traceabilityVersion": "1.15.0",
-  "updatedAt": "2026-10-13",
+  "traceabilityVersion": "1.16.0",
+  "updatedAt": "2026-12-06",
   "canonicalSources": [
     "docs/product/prd.md",
     "docs/product/features/recipe.md",
@@ -130,9 +130,10 @@
       ],
       "tbcIds": [
         "SITE-006",
-        "SITE-009"
+        "SITE-009",
+        "SITE-023"
       ],
-      "status": "Implemented"
+      "status": "BlockedTbc"
     },
     {
       "id": "TRACE-BOX-FLOW",

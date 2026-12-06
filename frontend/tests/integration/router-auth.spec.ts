@@ -33,6 +33,10 @@ describe('Router authentication and authorization', () => {
 
     await router.push('/overview')
     expect(router.currentRoute.value.path).toBe('/overview')
+    await router.push('/production')
+    expect(router.currentRoute.value.path).toBe('/production')
+    await router.push('/reports')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
     await router.push('/devices')
     expect(router.currentRoute.value.path).toBe('/forbidden')
   })
@@ -84,14 +88,14 @@ describe('Router authentication and authorization', () => {
     expect(router.currentRoute.value.path).toBe('/devices')
   })
 
-  it('uses atomic Batch, Report and System permissions instead of broader read permissions', async () => {
+  it('requires Production.Read separately from report and system permissions', async () => {
     const session = useSessionStore()
     session.replaceUser({
       userId: 'USER-ATOMIC-READ',
       userName: 'atomic-reader',
       displayName: 'Atomic Reader',
       roles: ['Operator'],
-      permissions: ['Production.Read', 'Report.Read', 'System.Read'],
+      permissions: ['Report.Read', 'System.Read'],
       requiresPasswordChange: false,
       sessionLocked: false,
       sessionExpiresAt: null,
@@ -99,12 +103,14 @@ describe('Router authentication and authorization', () => {
     })
     const router = createDpsRouter(createMemoryHistory())
 
-    for (const path of ['/production', '/reports', '/system/system-info']) {
+    for (const path of ['/reports', '/system/system-info']) {
       await router.push(path)
       expect(router.currentRoute.value.path).toBe(path)
     }
 
     await router.push('/overview')
+    expect(router.currentRoute.value.path).toBe('/forbidden')
+    await router.push('/production')
     expect(router.currentRoute.value.path).toBe('/forbidden')
   })
 })

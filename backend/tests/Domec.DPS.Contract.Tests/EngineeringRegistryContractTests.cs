@@ -42,8 +42,9 @@ public sealed class EngineeringRegistryContractTests
         var ids = items.Select(item => item.GetProperty("id").GetString()!).ToArray();
 
         Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(22, ids.Count(id => Regex.IsMatch(id, "^SITE-[0-9]{3}$")));
+        Assert.Equal(23, ids.Count(id => Regex.IsMatch(id, "^SITE-[0-9]{3}$")));
         Assert.Contains("SITE-022", ids);
+        Assert.Contains("SITE-023", ids);
         Assert.Contains("SEC-RISK-001", ids);
         var aliases = items
             .Where(item => item.TryGetProperty("aliases", out _))

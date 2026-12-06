@@ -52,8 +52,6 @@ public sealed class DeviceJogRenewLeaseApiTests
     public async Task RenewJogLease_WithActiveLease_ReturnsOkAndRenews()
     {
         JogWatchdogCoordinator.ClearAll();
-        var channel = new DeviceWriteChannel();
-        JogWatchdogCoordinator.Register("Robot1", channel, TimeSpan.FromSeconds(5));
 
         try
         {
@@ -63,6 +61,8 @@ public sealed class DeviceJogRenewLeaseApiTests
             await LoginAsync(client, UserName, Password);
             await SetAntiforgeryAsync(client);
 
+            var channel = new DeviceWriteChannel();
+            JogWatchdogCoordinator.Register("Robot1", channel, TimeSpan.FromSeconds(5));
             var response = await client.PostAsync("/api/v1/devices/Robot1/jog/renew-lease", null);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 

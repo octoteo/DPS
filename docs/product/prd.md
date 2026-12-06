@@ -571,4 +571,4 @@ stateDiagram-v2
 | 取料与放料 | `PickTask` (`PICK:{ContainerCode}`)、`PlaceTask` (`PLACE:{ContainerCode}`) | PLC Task Contract |
 | 上位机心跳看门狗 | `HeartbeatWatchdog` (1Hz `上位机在线状态`) | Device Communication |
 | 控制权 | `ControlLease` | Server Command Contract |
-| 现场待确认 | `SITE-001..SITE-022` | [待确认项登记](../../contracts/tbc-register.json) |
+| 现场待确认 | `SITE-001..SITE-023` | [待确认项登记](../../contracts/tbc-register.json) |
