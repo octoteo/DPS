@@ -46,13 +46,14 @@ public sealed class DeviceIoServiceTests : IAsyncLifetime, IDisposable
 
         var compiler = new BindingCompiler(new ProtocolDriverRegistry([_driver]));
         var catalog = DeviceCatalog.Empty(compiler, _profiles);
+        // 缓存用例自行写入快照，后台设备只写独立的宿主存储。
         _service = new DeviceIoService(_registry, _store, TimeProvider.System);
         _host = new DeviceRuntimeHost(
             _ledger,
             catalog,
             new ProtocolDriverRegistry([_driver]),
             _registry,
-            _store,
+            new DeviceStateStore(TimeProvider.System, NullLogger<DeviceStateStore>.Instance),
             Options.Create(_options),
             TimeProvider.System,
             NullLogger<DeviceRuntimeHost>.Instance,
