@@ -113,7 +113,7 @@ const blockedLabels: Record<LabelBlockReason, string> = {
 }
 
 function weightText(flow: BarcodeLabel): string {
-  return flow.weightKg === null ? '—' : flow.weightKg + ' kg'
+  return flow.weightKg === null ? '—' : `${String(flow.weightKg)} kg`
 }
 </script>
 

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 
 [CmdletBinding()]
 param(
@@ -29,6 +29,8 @@ try {
             'test', 'backend/DPS.slnx',
             '--configuration', 'Release',
             '--no-build', '--no-restore',
+            # 现场写入用例由独立授权的硬件验收执行。
+            '--filter', 'Category!=RealHardware',
             '--logger', 'trx',
             '--results-directory', $resultsRoot,
             '--', 'RunConfiguration.MaxCpuCount=4'

@@ -268,8 +268,10 @@ public sealed class InspectionApiTests
         if (setting is not null)
         {
             var configStore = factory.Services.GetRequiredService<ISystemConfigStore>();
-            await configStore.CreateAsync(new SystemConfigRecord("process.weight.commissioningPass", "3012 称重调试放行",
-                setting, "process", false, 85, null, 1, "test", DateTimeOffset.UtcNow), CancellationToken.None);
+            var config = await configStore.FindAsync("process.weight.commissioningPass", CancellationToken.None);
+            Assert.NotNull(config);
+            await configStore.UpdateAsync(config.Code, config.Name, setting, config.GroupCode, config.OrderNo, config.Remark,
+                "test", config.Version, CancellationToken.None);
         }
 
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
