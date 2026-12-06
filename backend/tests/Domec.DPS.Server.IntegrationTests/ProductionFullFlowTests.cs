@@ -29,6 +29,7 @@ public sealed class ProductionFullFlowTests
 
     internal static Dictionary<string, string?> FlowConfiguration(string routingPriority) => new()
     {
+        ["Inspection:PlcDeviceId"] = "PLC-01",
         ["Inspection:OrchestrationEnabled"] = "false",
         ["Inspection:WeightPolicy:PolicyVersion"] = "WeightPolicy-V1",
         ["Inspection:WeightPolicy:TolerancePercent"] = "10",
