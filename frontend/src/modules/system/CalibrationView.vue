@@ -64,8 +64,7 @@ const isSuperAdmin = computed<boolean>(() => {
     const role = r.toLowerCase()
     return role === 'superadmin' || role === 'superadministrator'
   })
-  const userMatch =
-    user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
+  const userMatch = user.userName.toLowerCase() === 'superadmin' || user.userName.toLowerCase() === 'root'
   return roleMatch || userMatch
 })
 
@@ -77,7 +76,8 @@ const saveGate = useCommandGate('Calibration.Save', {
 const telemetryA = ref<RobotTelemetryState>(createOfflineTelemetry())
 const telemetryB = ref<RobotTelemetryState>(createOfflineTelemetry())
 let telemetryTimer: ReturnType<typeof setInterval> | null = null
-let isDisposed = false
+let disposed = false
+const isDisposed = () => disposed
 
 function mapTelemetryResponse(res: DeviceTelemetryResponse): RobotTelemetryState {
   return {
@@ -93,7 +93,7 @@ function mapTelemetryResponse(res: DeviceTelemetryResponse): RobotTelemetryState
 }
 
 async function pollRobotTelemetries(): Promise<void> {
-  if (isDisposed || typeof services.query.deviceTelemetry !== 'function') {
+  if (isDisposed() || typeof services.query.deviceTelemetry !== 'function') {
     return
   }
   const [resA, resB] = await Promise.allSettled([
@@ -101,15 +101,15 @@ async function pollRobotTelemetries(): Promise<void> {
     services.query.deviceTelemetry('ROBOT-02'),
   ])
 
-  if (isDisposed) return
+  if (isDisposed()) return
 
-  if (resA.status === 'fulfilled' && resA.value && typeof resA.value.actualX === 'number') {
+  if (resA.status === 'fulfilled' && typeof resA.value.actualX === 'number') {
     telemetryA.value = mapTelemetryResponse(resA.value)
   } else {
     telemetryA.value.connected = false
   }
 
-  if (resB.status === 'fulfilled' && resB.value && typeof resB.value.actualX === 'number') {
+  if (resB.status === 'fulfilled' && typeof resB.value.actualX === 'number') {
     telemetryB.value = mapTelemetryResponse(resB.value)
   } else {
     telemetryB.value.connected = false
@@ -271,10 +271,10 @@ function validateCoordinates(x: number, y: number, z: number, r: number): string
     z < CALIBRATION_BOUNDS.minZ ||
     z > CALIBRATION_BOUNDS.maxZ
   ) {
-    return `坐标超出物理安全包络范围：X/Y 须在 ${CALIBRATION_BOUNDS.minXY}~${CALIBRATION_BOUNDS.maxXY} mm 之间，Z 须在 ${CALIBRATION_BOUNDS.minZ}~${CALIBRATION_BOUNDS.maxZ} mm 之间。`
+    return `坐标超出物理安全包络范围：X/Y 须在 ${String(CALIBRATION_BOUNDS.minXY)}~${String(CALIBRATION_BOUNDS.maxXY)} mm 之间，Z 须在 ${String(CALIBRATION_BOUNDS.minZ)}~${String(CALIBRATION_BOUNDS.maxZ)} mm 之间。`
   }
   if (r < CALIBRATION_BOUNDS.minR || r > CALIBRATION_BOUNDS.maxR) {
-    return `旋转角度 R 超出安全范围（${CALIBRATION_BOUNDS.minR}°~${CALIBRATION_BOUNDS.maxR}°）。`
+    return `旋转角度 R 超出安全范围（${String(CALIBRATION_BOUNDS.minR)}°~${String(CALIBRATION_BOUNDS.maxR)}°）。`
   }
   return null
 }
@@ -383,7 +383,10 @@ function teachInCurrentCoordinatesToStation(): void {
   stationDraft.value.originY = String(Number(tel.Y.toFixed(4)))
   stationDraft.value.originZ = String(Number(tel.Z.toFixed(4)))
   stationDraft.value.originR = String(Number(tel.R.toFixed(4)))
-  showFeedback(`已将 ${robotLabel} 当前四轴实时物理坐标填入 ${editingStation.value.stationId} 表单`, 'success')
+  showFeedback(
+    `已将 ${robotLabel} 当前四轴实时物理坐标填入 ${editingStation.value.stationId} 表单`,
+    'success',
+  )
 }
 
 // 一键示教填入抓取点基准
@@ -559,7 +562,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  isDisposed = true
+  disposed = true
   if (telemetryTimer) {
     clearInterval(telemetryTimer)
     telemetryTimer = null
@@ -613,13 +616,7 @@ onUnmounted(() => {
           </div>
           <StatusTag
             :tone="telemetryA.connected ? (telemetryA.emergencyStop ? 'danger' : 'success') : 'neutral'"
-            :label="
-              telemetryA.connected
-                ? telemetryA.emergencyStop
-                  ? '急停触发'
-                  : '遥测在线'
-                : '遥测离线'
-            "
+            :label="telemetryA.connected ? (telemetryA.emergencyStop ? '急停触发' : '遥测在线') : '遥测离线'"
           />
         </div>
 
@@ -659,13 +656,7 @@ onUnmounted(() => {
           </div>
           <StatusTag
             :tone="telemetryB.connected ? (telemetryB.emergencyStop ? 'danger' : 'success') : 'neutral'"
-            :label="
-              telemetryB.connected
-                ? telemetryB.emergencyStop
-                  ? '急停触发'
-                  : '遥测在线'
-                : '遥测离线'
-            "
+            :label="telemetryB.connected ? (telemetryB.emergencyStop ? '急停触发' : '遥测在线') : '遥测离线'"
           />
         </div>
 
@@ -719,7 +710,9 @@ onUnmounted(() => {
                 variant="default"
                 class="teach-in-btn"
                 :disabled="!telemetryA.connected"
-                :disabled-reason="telemetryA.connected ? null : '1号机械手 (ROBOT-01) 遥测离线，暂不可读取示教坐标'"
+                :disabled-reason="
+                  telemetryA.connected ? null : '1号机械手 (ROBOT-01) 遥测离线，暂不可读取示教坐标'
+                "
                 title="读取 1号机械手当前四轴实时坐标填入 A 区抓取点"
                 @click="teachInToPickBaseline('A')"
               >
@@ -809,7 +802,9 @@ onUnmounted(() => {
                 variant="default"
                 class="teach-in-btn"
                 :disabled="!telemetryB.connected"
-                :disabled-reason="telemetryB.connected ? null : '2号机械手 (ROBOT-02) 遥测离线，暂不可读取示教坐标'"
+                :disabled-reason="
+                  telemetryB.connected ? null : '2号机械手 (ROBOT-02) 遥测离线，暂不可读取示教坐标'
+                "
                 title="读取 2号机械手当前四轴实时坐标填入 B 区抓取点"
                 @click="teachInToPickBaseline('B')"
               >
@@ -1026,15 +1021,18 @@ onUnmounted(() => {
               <span>
                 绑定遥测源：
                 <strong>
-                  {{ editingStation.area === 'A' ? '1号机械手 (ROBOT-01 · A区)' : '2号机械手 (ROBOT-02 · B区)' }}
+                  {{
+                    editingStation.area === 'A' ? '1号机械手 (ROBOT-01 · A区)' : '2号机械手 (ROBOT-02 · B区)'
+                  }}
                 </strong>
                 ，当前坐标：
                 <span class="mono">
                   <template v-if="getZoneTelemetry(editingStation.area).connected">
-                    X={{ getZoneTelemetry(editingStation.area).X.toFixed(2) }},
-                    Y={{ getZoneTelemetry(editingStation.area).Y.toFixed(2) }},
-                    Z={{ getZoneTelemetry(editingStation.area).Z.toFixed(2) }},
-                    R={{ getZoneTelemetry(editingStation.area).R.toFixed(2) }}
+                    X={{ getZoneTelemetry(editingStation.area).X.toFixed(2) }}, Y={{
+                      getZoneTelemetry(editingStation.area).Y.toFixed(2)
+                    }}, Z={{ getZoneTelemetry(editingStation.area).Z.toFixed(2) }}, R={{
+                      getZoneTelemetry(editingStation.area).R.toFixed(2)
+                    }}
                   </template>
                   <template v-else>遥测未在线</template>
                 </span>

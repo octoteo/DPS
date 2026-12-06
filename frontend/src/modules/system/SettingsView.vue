@@ -236,7 +236,8 @@ const benchmarkCards: BenchmarkCard[] = [
         groupCode: 'security',
         defaultValue: 'true',
         isBoolean: true,
-        description: '开启（true）时执行高风险工程或安全命令前须完成管理员密码再次认证；设为 false 后全局禁用再次认证校验与弹窗。',
+        description:
+          '开启（true）时执行高风险工程或安全命令前须完成管理员密码再次认证；设为 false 后全局禁用再次认证校验与弹窗。',
         orderNo: 30,
       },
     ],

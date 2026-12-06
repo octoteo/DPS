@@ -126,11 +126,11 @@ async function onHighRiskConfirm(confirmedReason: string): Promise<void> {
 }
 
 // 工区状态：A区（1号机械手 / Robot1）与 B区（2号机械手 / Robot2）
-const initialQueryZone = route?.query?.zone === 'B' ? 'B' : 'A'
+const initialQueryZone = route?.query.zone === 'B' ? 'B' : 'A'
 const currentZone = ref<'A' | 'B'>(initialQueryZone)
 const currentRobotId = computed(() => (currentZone.value === 'A' ? 'ROBOT-01' : 'ROBOT-02'))
 const preferredStationId = ref<string | null>(
-  typeof route?.query?.station === 'string' && /^[AB]1(0[1-9]|10)$/i.test(route.query.station)
+  typeof route?.query.station === 'string' && /^[AB]1(0[1-9]|10)$/i.test(route.query.station)
     ? route.query.station.toUpperCase()
     : null,
 )
@@ -935,8 +935,7 @@ const availableStationsForCalibration = computed(() => {
 function handleRequestCalibrate(): void {
   const prefix = currentZone.value
   const preferred = preferredStationId.value
-  const defaultStation =
-    preferred && preferred.startsWith(prefix) ? preferred : `${prefix}101`
+  const defaultStation = preferred && preferred.startsWith(prefix) ? preferred : `${prefix}101`
   calibrateModalData.value = {
     X: currentTelemetry.value.X,
     Y: currentTelemetry.value.Y,
