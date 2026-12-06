@@ -29,3 +29,5 @@
 - 定向运行 `Domec.DPS.Domain.Tests`、`Domec.DPS.Runtime.Tests`、`Domec.DPS.Server.IntegrationTests`、`Domec.DPS.Contract.Tests` 中标定及设备命令相关测试。
 - 运行前端 `calibration-view.spec.ts`、`manual-view.spec.ts`、`calibration-security-gate.spec.ts` 与 `pnpm --dir frontend typecheck`。
 - 运行 `./eng/verify.ps1 -Profile Build` 确保全仓构建通过。
+
+- 独立合入前执行 `eng/evidence.ps1 -Profile Full`。软件验证排除标记为 `RealHardware` 的现场用例。
