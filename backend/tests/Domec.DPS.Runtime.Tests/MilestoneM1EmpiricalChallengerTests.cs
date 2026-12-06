@@ -25,6 +25,9 @@ using Xunit;
 
 namespace Domec.DPS.Runtime.Tests;
 
+[CollectionDefinition(nameof(MilestoneM1TimingCollection), DisableParallelization = true)]
+public sealed class MilestoneM1TimingCollection;
+
 /// <summary>
 /// Milestone M1 实证对抗性挑战测试套件 (Empirical Challenger Test Suite for Milestone M1)
 /// 由 Challenger M1.1 独立设计与执行，实证检验以下两大约束与机制：
@@ -44,6 +47,7 @@ namespace Domec.DPS.Runtime.Tests;
 ///    - 分流物理证据冲突时严守阻断防御；
 ///    - 20 个活跃托盘工位均处于运行状态时，Pending 物料 100% 旁路隔离至 Manual，绝不误入机器人码垛区。
 /// </summary>
+[Collection(nameof(MilestoneM1TimingCollection))]
 public sealed class MilestoneM1EmpiricalChallengerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
