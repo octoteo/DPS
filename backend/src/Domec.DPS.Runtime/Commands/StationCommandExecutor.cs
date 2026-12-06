@@ -61,11 +61,16 @@ internal sealed class StationCommandExecutor(
             }
 
             if (presence is not null)
+            {
                 existing.SetPalletPresence(presence.IsPalletPresent, now, expected);
+                await repository.UpdatePalletStationAsync(existing, expected, NextCursor(), cancellationToken).ConfigureAwait(false);
+            }
             else
+            {
                 existing.Configure(settings!.Configuration(existing.Configuration.PlcIndex), now, expected);
+                await repository.UpdatePalletStationConfigurationAsync(existing, expected, NextCursor(), cancellationToken).ConfigureAwait(false);
+            }
 
-            await repository.UpdatePalletStationAsync(existing, expected, NextCursor(), cancellationToken).ConfigureAwait(false);
             matrix.EnqueueStation(existing);
             return CommandExecutionResult.Completed();
         }

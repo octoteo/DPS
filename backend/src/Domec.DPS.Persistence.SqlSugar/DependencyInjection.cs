@@ -82,6 +82,9 @@ public static class DependencyInjection
         services.AddSingleton<IRealtimeOutboxStore, SqlSugarRealtimeOutboxStore>();
         services.AddSingleton<IDeviceLedgerRepository, SqlSugarDeviceLedgerRepository>();
         services.AddSingleton<IRecipeRepository, SqlSugarRecipeRepository>();
+        services.AddSingleton<DatabasePalletStationTopologyProvider>();
+        services.AddSingleton<IPalletStationTopologyProvider>(static provider =>
+            provider.GetRequiredService<DatabasePalletStationTopologyProvider>());
         services.AddSingleton<IProductionRepository, SqlSugarProductionRepository>();
         services.AddSingleton<IInspectionRepository, SqlSugarInspectionRepository>();
         services.AddSingleton<Domec.DPS.Application.Production.IMesOutboxStore, SqlSugarMesOutboxStore>();

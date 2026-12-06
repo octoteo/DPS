@@ -43,6 +43,35 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pallet_topology_refreshes_after_configuration_commits_without_assigning_a_plc_slot()
+    {
+        var topology = _provider.GetRequiredService<IPalletStationTopologyProvider>();
+        var production = _provider.GetRequiredService<IProductionRepository>();
+        var original = topology.GetAllStationIds();
+        Assert.Equal(20, original.Count);
+        Assert.Same(original, topology.GetAllStationIds());
+        Assert.Equal(1, topology.GetIndex("a101"));
+        Assert.Equal("B110", topology.GetStationId(20));
+
+        var expanded = PalletStation.Create("C101", new PalletStationConfiguration(
+            PalletRouteDomain.ManualOrAgv, "C区", 21, null, true, PalletDispatchMode.Auto, null), Now);
+        await production.RegisterPalletStationAsync(expanded, Cursor(1), CancellationToken.None);
+        var registered = topology.GetAllStationIds();
+        Assert.Equal(21, registered.Count);
+        Assert.Equal("C101", registered[^1]);
+        Assert.DoesNotContain("C101", original);
+        Assert.False(topology.TryGetIndex("C101", out _));
+        Assert.DoesNotContain("C101", topology.GetBoundStationIds());
+        Assert.Equal(20, (await production.ReadBoundPalletStationsAsync(CancellationToken.None)).Count);
+
+        var expected = expanded.StateVersion;
+        expanded.Configure(expanded.Configuration with { DisplayOrder = 0 }, Now, expected);
+        await production.UpdatePalletStationConfigurationAsync(expanded, expected, Cursor(2), CancellationToken.None);
+        Assert.Equal("C101", topology.GetAllStationIds()[0]);
+        Assert.Equal("C101", registered[^1]);
+    }
+
+    [Fact]
     public async Task Pallet_station_cycle_placement_and_clear_are_versioned_atomic_and_realtime_visible()
     {
         var recipes = _provider.GetRequiredService<IRecipeRepository>();

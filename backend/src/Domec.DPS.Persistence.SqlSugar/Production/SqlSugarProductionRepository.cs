@@ -8,7 +8,8 @@ using SqlSugar;
 
 namespace Domec.DPS.Persistence.SqlSugar.Production;
 
-internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : IProductionRepository
+internal sealed class SqlSugarProductionRepository(
+    ISqlSugarClient database, DatabasePalletStationTopologyProvider topology) : IProductionRepository
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -27,6 +28,20 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
         cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<PalletStation> stations = database.Queryable<PalletStationEntity>()
             .OrderBy(entity => entity.PalletStationId, OrderByType.Asc)
+            .ToList()
+            .Select(ToDomain)
+            .ToArray();
+        return ValueTask.FromResult(stations);
+    }
+
+    public ValueTask<IReadOnlyList<PalletStation>> ReadBoundPalletStationsAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = topology.GetBoundStationIds().ToArray();
+        if (ids.Length == 0) return ValueTask.FromResult<IReadOnlyList<PalletStation>>([]);
+        IReadOnlyList<PalletStation> stations = database.Queryable<PalletStationEntity>()
+            .Where(entity => entity.PlcIndex != null && ids.Contains(entity.PalletStationId))
+            .OrderBy(entity => entity.PlcIndex)
             .ToList()
             .Select(ToDomain)
             .ToArray();
@@ -73,6 +88,7 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
         ExecuteAtomic("登记工位失败。",
             () => database.Insertable(PalletStationEntity.FromDomain(station)).ExecuteCommand(),
             PalletChangedOutbox(station, cursor));
+        topology.Invalidate();
         return ValueTask.CompletedTask;
     }
 
@@ -134,6 +150,16 @@ internal sealed class SqlSugarProductionRepository(ISqlSugarClient database) : I
             },
             PalletChangedOutbox(station, cursor));
         return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask UpdatePalletStationConfigurationAsync(
+        PalletStation station,
+        long expectedStateVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken)
+    {
+        await UpdatePalletStationAsync(station, expectedStateVersion, cursor, cancellationToken).ConfigureAwait(false);
+        topology.Invalidate();
     }
 
     private sealed class CompletedMaterialTotalRow

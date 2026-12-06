@@ -11,6 +11,12 @@ public interface IProductionRepository
 
     ValueTask<IReadOnlyList<PalletStation>> ReadPalletStationsAsync(CancellationToken cancellationToken);
 
+    async ValueTask<IReadOnlyList<PalletStation>> ReadBoundPalletStationsAsync(CancellationToken cancellationToken)
+    {
+        var stations = await ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+        return stations.Where(station => station.Configuration.PlcIndex.HasValue).ToArray();
+    }
+
     ValueTask<PalletCycle?> FindPalletCycleAsync(Guid palletCycleId, CancellationToken cancellationToken);
 
     ValueTask<PalletCyclePage> ReadCompletedPalletCyclesAsync(int page, int pageSize, CancellationToken cancellationToken);
@@ -28,6 +34,13 @@ public interface IProductionRepository
         long expectedStateVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken);
+
+    ValueTask UpdatePalletStationConfigurationAsync(
+        PalletStation station,
+        long expectedStateVersion,
+        RuntimeEventCursor cursor,
+        CancellationToken cancellationToken) =>
+        UpdatePalletStationAsync(station, expectedStateVersion, cursor, cancellationToken);
 }
 
 public sealed record PalletCyclePage(IReadOnlyList<PalletCycle> Items, int Page, int PageSize, int Total,

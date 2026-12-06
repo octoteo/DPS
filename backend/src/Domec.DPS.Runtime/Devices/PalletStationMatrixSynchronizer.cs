@@ -91,7 +91,7 @@ public sealed partial class PalletStationMatrixSynchronizer : BackgroundService,
         StationMatrixSnapshot snapshot;
         if (repo is not null)
         {
-            var stations = await repo.ReadPalletStationsAsync(cancellationToken).ConfigureAwait(false);
+            var stations = await repo.ReadBoundPalletStationsAsync(cancellationToken).ConfigureAwait(false);
             lock (_stateLock)
             {
                 foreach (var station in stations)
