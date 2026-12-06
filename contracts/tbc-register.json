@@ -711,6 +711,28 @@
         "H/J 保留基线箱数的标签与承托验收",
         "现场约束版本与正负测试"
       ]
+    },
+    {
+      "id": "SITE-023",
+      "type": "SiteInput",
+      "title": "A/B 区叉车换托许可握手与机械手避让条件",
+      "status": "Open",
+      "canonicalSource": {
+        "path": "docs/architecture/core-business.md"
+      },
+      "affectedCapabilities": [
+        "PalletStation",
+        "Robot",
+        "ProductionReady"
+      ],
+      "configurationKeys": [],
+      "failClosedBehavior": "清线申请停止分配新纸箱。未签署现场条件时不发出自动入场许可。自动工位离位确认必须取得有效传感器信号。",
+      "releaseImpact": "BlocksProduction",
+      "evidenceRequirements": [
+        "A/B 区各自的 PLC 许可握手、指示灯和停止或复位映射",
+        "机械手安全避让范围、坐标基准及在途动作排他条件的签署记录",
+        "允许、拒绝、断线与复位的现场联锁验收"
+      ]
     }
   ]
 }

@@ -568,7 +568,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         pickTask.MarkUnknown("Power loss recovery", BaseNow);
         inspectionRepo.PickTasks[taskId] = pickTask;
 
-        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow);
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Picking, BaseNow, station.CurrentCycle!.Recipe);
         inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var recoveryCase = RecoveryCase.Open(
@@ -643,7 +643,7 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         placeTask.MarkUnknown("Power loss while placing", BaseNow);
         inspectionRepo.PlaceTasks[placeTaskId] = placeTask;
 
-        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Placing, BaseNow);
+        var barcodeLabel = CreateFlowAtStage(barcode, LinePassStage.Placing, BaseNow, station.CurrentCycle!.Recipe);
         inspectionRepo.Flows[barcode] = barcodeLabel;
 
         var recoveryCase = RecoveryCase.Open(
@@ -1586,7 +1586,8 @@ public sealed class MilestoneM1EmpiricalChallengeTests
         public ValueTask<InspectionRejectionCommit> TryCommitRoutingRejectionAsync(InspectionEvent inspectionEvent, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabel?> FindFirstBarcodeLabelInStageAsync(LinePassStage stage, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<BarcodeLabelPage> ReadBarcodeLabelsAsync(BarcodeLabelQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public ValueTask<IReadOnlyList<BarcodeLabel>> ReadInFlightBarcodeLabelsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<BarcodeLabel>>(Flows.Values.Where(flow => flow.IsUnfinished).ToArray());
         public ValueTask<bool> HasUnfinishedTaskForRobotAsync(string robotId, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<long> TryCommitPickRequestAsync(PickTask task, BarcodeLabel flow, long expectedFlowVersion, long pickReqSeq, RuntimeEventCursor cursor, CancellationToken cancellationToken) => throw new NotImplementedException();
         public ValueTask<IReadOnlyList<PickTask>> ReadPickTasksByBarcodeAsync(string barcode, CancellationToken cancellationToken) => throw new NotImplementedException();

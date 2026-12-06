@@ -128,6 +128,11 @@ public sealed class GeneratedOpenApiTests
         var text = root.GetRawText();
         Assert.DoesNotContain("http://192.168.", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("passwordHash", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("nodeId", text, StringComparison.OrdinalIgnoreCase);
+        // 点位诊断 DTO 声明字段，契约文档不得包含现场 NodeId 值。
+        var pointSchemaNames = schemas.EnumerateObject()
+            .Where(schema => schema.Value.TryGetProperty("properties", out var properties) && properties.TryGetProperty("nodeId", out _))
+            .Select(schema => schema.Name).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["DevicePointItemSnapshot", "SubscriptionPointItem"], pointSchemaNames);
+        Assert.DoesNotMatch(@"(?i)ns(?:u)?=[^;\s""]+;[isgb]=", text);
     }
 }

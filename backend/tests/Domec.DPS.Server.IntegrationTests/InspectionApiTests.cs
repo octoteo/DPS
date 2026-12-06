@@ -268,8 +268,10 @@ public sealed class InspectionApiTests
         if (setting is not null)
         {
             var configStore = factory.Services.GetRequiredService<ISystemConfigStore>();
-            await configStore.CreateAsync(new SystemConfigRecord("process.weight.commissioningPass", "3012 称重调试放行",
-                setting, "process", false, 85, null, 1, "test", DateTimeOffset.UtcNow), CancellationToken.None);
+            var config = await configStore.FindAsync("process.weight.commissioningPass", CancellationToken.None);
+            Assert.NotNull(config);
+            await configStore.UpdateAsync(config.Code, config.Name, setting, config.GroupCode, config.OrderNo, config.Remark,
+                "test", config.Version, CancellationToken.None);
         }
 
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
@@ -346,23 +348,26 @@ public sealed class InspectionApiTests
     [Fact]
     public async Task Routing_request_rejects_unknown_identity_without_touching_cam02()
     {
-        using var factory = CreateFactory();
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
+            extraConfiguration: ProductionFullFlowTests.FlowConfiguration("Upper"));
         var repository = factory.Services.GetRequiredService<IInspectionRepository>();
 
         // S2 到位但 PLC Barcode 未命中任何 BarcodeLabel：不触发 CAM-02，拒绝并回写
-        // （RTE-002）；回写不可派发 → NotDispatched（命令不投影终态）。
+        // （RTE-002）。PLC 回写经受控派发替身完成。
         var first = await SubmitSignalAsync(
             factory,
-            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"),
-            requireTerminal: false);
-        Assert.True(first.Status is ProductionCommandStatus.Executing or ProductionCommandStatus.Accepted,
-            $"expected non-terminal NotDispatched command, got {first.Status}");
+            Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
+        Assert.Equal(ProductionCommandStatus.Completed, first.Status);
+        Assert.DoesNotContain(dispatcher.Dispatches, item => item.OperationKey == "CodeReader.V1:Operation.Trigger");
 
         // 同 Seq 重放：拒绝事实幂等，无第二个业务效果。
         var second = await SubmitSignalAsync(
             factory,
             Signal(InspectionSignalKinds.RoutingRequest, 21, barcode: "BOX-ROUTE-UNKNOWN"));
         Assert.Equal(ProductionCommandStatus.Completed, second.Status);
+        Assert.Single(dispatcher.Dispatches, item => item.OperationKey == "PlcHandshake.V1:Operation.WriteRoutingResult");
         Assert.Null(await repository.FindBarcodeLabelAsync("BOX-ROUTE-UNKNOWN", CancellationToken.None));
     }
 
