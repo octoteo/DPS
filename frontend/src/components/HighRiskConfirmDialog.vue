@@ -208,7 +208,7 @@ async function confirm(): Promise<void> {
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  inset-block-end: var(--confirm-keyboard-inset, 0px);
+  inset-block-end: var(--confirm-keyboard-inset);
   z-index: 1000;
   display: grid;
   place-items: center;
@@ -218,7 +218,7 @@ async function confirm(): Promise<void> {
 
 .confirm-dialog {
   width: min(520px, calc(100vw - 32px));
-  max-height: calc(100vh - var(--confirm-keyboard-inset, 0px) - 32px);
+  max-height: calc(100vh - var(--confirm-keyboard-inset) - 32px);
   overflow-y: auto;
   background: var(--dps-surface);
   border: 1px solid var(--dps-border-strong);
