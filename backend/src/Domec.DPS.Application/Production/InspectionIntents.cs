@@ -8,6 +8,7 @@ namespace Domec.DPS.Application.Production;
 /// </summary>
 public static class InspectionSignalKinds
 {
+    public const string ConveyorReset = "ConveyorReset";
     public const string QrRequest = "QrRequest";
     public const string QrResult = "QrResult";
     public const string ScaleRequest = "ScaleRequest";
@@ -25,7 +26,7 @@ public static class InspectionSignalKinds
     public const string MesEnriched = "MesEnriched";
 
     public static bool IsValid(string kind) => kind is
-        QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
+        ConveyorReset or QrRequest or QrResult or ScaleRequest or ScaleResult or CompletionEvidence or
         RoutingRequest or RoutingResult or RoutingCompletionEvidence or
         PickRequest or PickAccepted or PickDone or PlaceAccepted or PlaceDone or MesEnriched;
 }
@@ -51,4 +52,6 @@ public sealed record InspectionSignalIntent(
     [property: JsonPropertyName("recipeVersionId")] Guid? RecipeVersionId = null,
     [property: JsonPropertyName("grossWeightKg")] decimal? GrossWeightKg = null,
     [property: JsonPropertyName("netWeightKg")] decimal? NetWeightKg = null,
-    [property: JsonPropertyName("materialCode")] string? MaterialCode = null);
+    [property: JsonPropertyName("materialCode")] string? MaterialCode = null,
+    [property: JsonPropertyName("conveyorPoint"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConveyorPoint = null,
+    [property: JsonPropertyName("robotTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? RobotTaskId = null);

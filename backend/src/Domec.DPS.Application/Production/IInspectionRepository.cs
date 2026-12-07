@@ -80,12 +80,22 @@ public static class InspectionEventKinds
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
 
 /// <summary>Seq 幂等游标键。同一键内 Seq 单调推进，游标推进与业务事实同事务。</summary>
+public interface IConveyorCheckpointReader
+{
+    ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken);
+    ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string operation, CancellationToken cancellationToken);
+}
+
+public sealed record ConveyorCheckpoint(string Point, long Seq, bool High);
+
 public static class InspectionSeqCursors
 {
     public const string QrRequest = "qr-request";
     public const string ScaleRequest = "scale-request";
     public const string QrResult = "qr-result";
     public const string WeightResult = "weight-result";
+    public static string QrScanFor(string barcode) => $"qr-scan/{barcode}";
+    public static string ScaleRequestFor(string barcode) => $"scale-request/{barcode}";
     public const string DoneEvidence = "done-evidence";
     public const string RoutingRequest = "routing-request";
     public const string RoutingResult = "routing-result";
@@ -135,6 +145,10 @@ public interface IInspectionRepository
         long? expectedExistingVersion,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken);
+
+    ValueTask<long> CommitScanIdentityAsync(
+        BarcodeLabel label, long? expectedExistingVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+        CommitBarcodeLabelIdentityAsync(label, expectedExistingVersion, cursor, cancellationToken);
 
     /// <summary>批量新增或覆盖待上机标签（Excel 导入 / MES 同步）。</summary>
     ValueTask<BarcodeLabelBatchUpsertResult> BatchUpsertBarcodeLabelsAsync(

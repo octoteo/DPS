@@ -195,6 +195,14 @@ public sealed class InspectionApiTests
             var request = Signal(InspectionSignalKinds.ScaleRequest, seq, barcode);
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, request)).Status);
+            if (seq == secondSeq)
+            {
+                var late = Signal(InspectionSignalKinds.ScaleResult, firstSeq, barcode, quality: "Good",
+                    freshness: "Fresh", stable: true, weightKg: 99m, weightUnit: "kg");
+                Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, late)).Status);
+                var current = await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None);
+                Assert.Equal(LinePassStage.Weighing, current!.LineStage);
+            }
             var result = Signal(InspectionSignalKinds.ScaleResult, seq, barcode, quality: "Good", freshness: "Fresh",
                 stable: true, weightKg: weightHundredths / 100m, weightUnit: "kg");
             Assert.Equal(ProductionCommandStatus.Completed, (await SubmitSignalAsync(factory, result)).Status);

@@ -6,6 +6,7 @@ using Domec.DPS.Application.Recipes;
 using Domec.DPS.Communication.Abstractions.Mes;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Domain.Recipes;
+using Domec.DPS.Runtime.Inspection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -112,7 +113,7 @@ internal sealed partial class MesEnrichmentWorker(
                 MaterialCode: resolution.MaterialCode);
 
             var command = new CommandSubmission(
-                CommandId: Guid.NewGuid(),
+                CommandId: InspectionSignalIdentity.CommandId("system:mes-enrichment", intent),
                 CommandType: CommandTypes.InspectionProcessSignal,
                 ExpectedVersion: null,
                 Reason: $"MES enrichment resolved for barcode '{item.Barcode}'",

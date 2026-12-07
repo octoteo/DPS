@@ -115,6 +115,10 @@ public sealed class SqlSugarInspectionRepositoryTests : IAsyncLifetime
 
         persisted.BeginWeighing(Now.AddMinutes(1));
         Assert.True(await repository.TryCommitScaleRequestAsync(persisted, 1, 7, Cursor(2), CancellationToken.None));
+        var cycleKey = InspectionSeqCursors.ScaleRequestFor(flow.Id);
+        Assert.True(await repository.IsSeqProcessedAsync(cycleKey, 7, CancellationToken.None));
+        Assert.False(await repository.IsSeqProcessedAsync(cycleKey, 8, CancellationToken.None));
+        Assert.False(await repository.IsSeqProcessedAsync(InspectionSeqCursors.ScaleRequestFor("OTHER"), 7, CancellationToken.None));
 
         var stored = (await repository.FindBarcodeLabelAsync(flow.Id, CancellationToken.None))!;
         Assert.Equal(LinePassStage.Weighing, stored.LineStage);

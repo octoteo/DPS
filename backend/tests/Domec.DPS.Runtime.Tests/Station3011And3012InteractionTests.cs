@@ -488,6 +488,10 @@ public sealed class Station3011And3012InteractionTests
 
         var requests = coordinator.Submitted.Select(item =>
             JsonSerializer.Deserialize<InspectionSignalIntent>(item.PayloadJson, JsonOptions)!).ToList();
+        Assert.Equal(new[] { kind, InspectionSignalKinds.ConveyorReset, kind }, requests.Select(item => item.Kind));
+        Assert.Equal(requests[0].Seq, requests[1].Seq);
+        Assert.All(requests, item => Assert.Equal(key, item.ConveyorPoint));
+        requests.RemoveAt(1);
         Assert.Equal(2, requests.Count);
         Assert.All(requests, request =>
         {
@@ -749,6 +753,42 @@ public sealed class Station3011And3012InteractionTests
             {
             }
         }
+    }
+
+    [Fact]
+    public async Task Early_reset_does_not_rearm_camera_or_delay_other_station()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var scan = ConveyorProfile.Station3011.ScanRequest.Key;
+        var scale = ConveyorProfile.Station3012.ScaleRequest.Key;
+        var now = DateTimeOffset.UtcNow;
+        var low = new DeviceChange(new DeviceId("CONVEYOR-01"), scan, false, DeviceQuality.Good,
+            DeviceFreshness.Fresh, now, now, 1, 1);
+        var source = System.Threading.Channels.Channel.CreateUnbounded<DeviceChange>();
+        var checkpoints = new WritebackCheckpoint();
+        var active = new Dictionary<string, long> { [scan.Key] = 7 };
+        await using var changes = ConveyorHandshake.ConfirmResetsAsync(source.Reader.ReadAllAsync(), active,
+            checkpoints, timeout.Token).GetAsyncEnumerator();
+        source.Writer.TryWrite(low);
+        source.Writer.TryWrite(low with { Point = scale, Value = true });
+        Assert.True(await changes.MoveNextAsync());
+        Assert.Equal(scale, changes.Current.Point);
+        source.Writer.TryWrite(low with { Value = true });
+        Assert.True(await changes.MoveNextAsync());
+        Assert.True((bool)changes.Current.Value!);
+        source.Writer.TryWrite(low);
+        checkpoints.Completed = true;
+        Assert.True(await changes.MoveNextAsync());
+        Assert.Equal(low, changes.Current);
+    }
+
+    private sealed class WritebackCheckpoint : IConveyorCheckpointReader
+    {
+        public bool Completed { get; set; }
+        public ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ConveyorCheckpoint>>([]);
+        public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string operation, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(Completed);
     }
 
     private sealed class RecordingProductionCoordinator : IProductionCoordinator

@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Domec.DPS.Application.Commands;
 using Domec.DPS.Application.Runtime;
+using Domec.DPS.Application.Production;
+using System.Text.Json;
 using Domec.DPS.Domain.Commands;
 using Domec.DPS.Persistence.SqlSugar;
 using Domec.DPS.Persistence.SqlSugar.Migrations;
@@ -34,6 +36,38 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         }
 
         return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Conveyor_checkpoint_survives_restart_and_replayed_request_after_reset()
+    {
+        const string point = "Station3011.ScanRequest";
+        var high = Command(InspectionSignalKinds.QrRequest);
+        var low = Command(InspectionSignalKinds.ConveyorReset);
+        await using (var first = await CreateProviderAsync("checkpoint.db"))
+        {
+            var store = first.GetRequiredService<ICommandStore>();
+            await store.AcceptAsync(high, Cursor(1), CancellationToken.None);
+        }
+        await using var restarted = await CreateProviderAsync("checkpoint.db");
+        var commands = restarted.GetRequiredService<ICommandStore>();
+        var checkpoints = restarted.GetRequiredService<IConveyorCheckpointReader>();
+        Assert.Equal(new ConveyorCheckpoint(point, 42, true), Assert.Single(await checkpoints.ReadAsync(CancellationToken.None)));
+        await commands.AcceptAsync(low, Cursor(2), CancellationToken.None);
+        var replay = await commands.AcceptAsync(high, Cursor(3), CancellationToken.None);
+        Assert.Equal(CommandAcceptanceKind.Duplicate, replay.Kind);
+        Assert.Equal(new ConveyorCheckpoint(point, 42, false), Assert.Single(await checkpoints.ReadAsync(CancellationToken.None)));
+
+        static ProductionCommand Command(string kind)
+        {
+            var intent = new InspectionSignalIntent(kind, 42, ConveyorPoint: point);
+            var json = JsonSerializer.Serialize(intent);
+            var command = ProductionCommand.Create(Guid.NewGuid(), CommandTypes.InspectionProcessSignal,
+                json, "hash", "system:inspection", "test", null, null, DateTimeOffset.UtcNow);
+            command.TransitionTo(ProductionCommandStatus.Validating, DateTimeOffset.UtcNow);
+            command.TransitionTo(ProductionCommandStatus.Accepted, DateTimeOffset.UtcNow);
+            return command;
+        }
     }
 
     [Fact]
@@ -243,12 +277,12 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM side_effect_audit;"));
     }
 
-    private async Task<ServiceProvider> CreateProviderAsync()
+    private async Task<ServiceProvider> CreateProviderAsync(string? databaseFile = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Persistence:Dps:DatabasePath"] = Path.Combine(_directory, $"production-{Guid.NewGuid():N}.db"),
+                ["Persistence:Dps:DatabasePath"] = Path.Combine(_directory, databaseFile ?? $"production-{Guid.NewGuid():N}.db"),
                 ["Persistence:Dps:BusyTimeoutSeconds"] = "5",
             })
             .Build();

@@ -104,7 +104,8 @@ internal sealed class InspectionOrchestrationWorker(
         SideEffectDispatchResult result,
         CancellationToken cancellationToken)
     {
-        if (DeviceIo is null)
+        if (DeviceIo is null || (result.Outcome == SideEffectOutcome.NotDispatched &&
+            !SideEffectOutcomeExtensions.IsDeterministicPreDispatchRejection(result)))
         {
             return;
         }
@@ -943,28 +944,31 @@ internal sealed class InspectionOrchestrationWorker(
 
     private async ValueTask SubmitSignalAsync(InspectionSignalIntent intent, CancellationToken cancellationToken)
     {
-        try
+        var submission = new CommandSubmission(
+            InspectionSignalIdentity.CommandId("system:inspection", intent),
+            CommandTypes.InspectionProcessSignal,
+            null,
+            $"S1 inspection signal {intent.Kind} seq {intent.Seq}",
+            DateTimeOffset.UtcNow,
+            JsonSerializer.Serialize(intent, JsonOptions),
+            "system:inspection",
+            Guid.NewGuid().ToString("N"));
+        while (true)
         {
-            await coordinator.SubmitAsync(
-                new CommandSubmission(
-                    Guid.NewGuid(),
-                    CommandTypes.InspectionProcessSignal,
-                    null,
-                    $"S1 inspection signal {intent.Kind} seq {intent.Seq}",
-                    DateTimeOffset.UtcNow,
-                    JsonSerializer.Serialize(intent, JsonOptions),
-                    "system:inspection",
-                    Guid.NewGuid().ToString("N")),
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            // 提交失败不推进任何游标：启动扫描与观察重放会再次尝试。
-            RuntimeLog.InspectionSignalSubmitFailed(logger, intent.Kind, intent.Seq, exception);
+            try
+            {
+                await coordinator.SubmitAsync(submission, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Domec.DPS.Application.Common.QueueCapacityExceededException)
+            {
+                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException && intent.ConveyorPoint is null)
+            {
+                RuntimeLog.InspectionSignalSubmitFailed(logger, intent.Kind, intent.Seq, exception);
+                return;
+            }
         }
     }
 
@@ -1000,7 +1004,8 @@ internal sealed class InspectionOrchestrationWorker(
         };
 
         long syntheticSeq = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var activeRequests = new HashSet<string>(StringComparer.Ordinal);
+        var activeRequests = new Dictionary<string, long>(StringComparer.Ordinal);
+        var checkpoints = provider.GetService<IConveyorCheckpointReader>();
 
         string? current3011TraceId = null;
         string? current3012TraceId = null;
@@ -1010,7 +1015,26 @@ internal sealed class InspectionOrchestrationWorker(
         {
             try
             {
-                await foreach (var change in deviceIo.ObserveAsync(conveyor, keys, stoppingToken).ConfigureAwait(false))
+                if (checkpoints is not null)
+                {
+                    var restored = await checkpoints.ReadAsync(stoppingToken).ConfigureAwait(false);
+                    activeRequests.Clear();
+                    foreach (var checkpoint in restored)
+                    {
+                        syntheticSeq = Math.Max(syntheticSeq, checkpoint.Seq);
+                        if (checkpoint.High)
+                        {
+                            activeRequests[checkpoint.Point] = checkpoint.Seq;
+                        }
+                    }
+                }
+
+                var changes = deviceIo.ObserveAsync(conveyor, keys, stoppingToken);
+                if (checkpoints is not null)
+                {
+                    changes = ConveyorHandshake.ConfirmResetsAsync(changes, activeRequests, checkpoints, stoppingToken);
+                }
+                await foreach (var change in changes.ConfigureAwait(false))
                 {
                     if (change.Value is not bool isTriggered || change.Quality != DeviceQuality.Good ||
                         change.Freshness != DeviceFreshness.Fresh)
@@ -1020,10 +1044,15 @@ internal sealed class InspectionOrchestrationWorker(
 
                     // 订阅循环串行消费，重订阅沿用各工位最后一次可信电平。
                     var point = change.Point.Key;
-                    var changed = isTriggered ? activeRequests.Add(point) : activeRequests.Remove(point);
-                    if (!changed)
+                    var wasHigh = activeRequests.TryGetValue(point, out var currentSeq);
+                    if (isTriggered == wasHigh)
                     {
                         continue;
+                    }
+                    if (isTriggered)
+                    {
+                        currentSeq = ++syntheticSeq;
+                        activeRequests[point] = currentSeq;
                     }
 
                     switch (change.Point.Key)
@@ -1053,9 +1082,8 @@ internal sealed class InspectionOrchestrationWorker(
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3011-pre-clear", ex);
                                 }
 
-                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq),
+                                    new InspectionSignalIntent(InspectionSignalKinds.QrRequest, currentSeq, ConveyorPoint: point),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else
@@ -1119,9 +1147,8 @@ internal sealed class InspectionOrchestrationWorker(
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-read-barcode", ex);
                                 }
 
-                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq, Barcode: scaleBarcode),
+                                    new InspectionSignalIntent(InspectionSignalKinds.ScaleRequest, currentSeq, Barcode: scaleBarcode, ConveyorPoint: point),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else
@@ -1160,9 +1187,8 @@ internal sealed class InspectionOrchestrationWorker(
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3022-pre-clear", ex);
                                 }
 
-                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq),
+                                    new InspectionSignalIntent(InspectionSignalKinds.RoutingRequest, currentSeq, ConveyorPoint: point),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             else
@@ -1185,11 +1211,10 @@ internal sealed class InspectionOrchestrationWorker(
                         case "Station3028.PickRequest":
                             if (isTriggered)
                             {
-                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 var box3028 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3028.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                                 var barcode3028 = box3028.Quality is Domain.Devices.DeviceQuality.Good ? box3028.Value : null;
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper"),
+                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3028, Area: "Upper", ConveyorPoint: point),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             break;
@@ -1197,14 +1222,19 @@ internal sealed class InspectionOrchestrationWorker(
                         case "Station3032.PickRequest":
                             if (isTriggered)
                             {
-                                var currentSeq = Interlocked.Increment(ref syntheticSeq);
                                 var box3032 = await deviceIo.ReadAsync(conveyor, ConveyorProfile.Station3032.Barcode, FreshReadOptions, stoppingToken).ConfigureAwait(false);
                                 var barcode3032 = box3032.Quality is Domain.Devices.DeviceQuality.Good ? box3032.Value : null;
                                 await SubmitSignalAsync(
-                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower"),
+                                    new InspectionSignalIntent(InspectionSignalKinds.PickRequest, currentSeq, Barcode: barcode3032, Area: "Lower", ConveyorPoint: point),
                                     stoppingToken).ConfigureAwait(false);
                             }
                             break;
+                    }
+                    if (!isTriggered)
+                    {
+                        await SubmitSignalAsync(new InspectionSignalIntent(
+                            InspectionSignalKinds.ConveyorReset, currentSeq, ConveyorPoint: point), stoppingToken).ConfigureAwait(false);
+                        activeRequests.Remove(point);
                     }
                 }
             }

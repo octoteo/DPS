@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Domec.DPS.Application.Production;
 using Domec.DPS.Application.Runtime;
 using Domec.DPS.Domain.Common;
@@ -246,9 +246,18 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             null));
     }
 
+    public ValueTask<long> CommitScanIdentityAsync(
+        BarcodeLabel label, long? expectedExistingVersion, long seq, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+        CommitIdentityAsync(label, expectedExistingVersion, seq, cursor, cancellationToken);
+
     public ValueTask<long> CommitBarcodeLabelIdentityAsync(
+        BarcodeLabel label, long? expectedExistingVersion, RuntimeEventCursor cursor, CancellationToken cancellationToken) =>
+        CommitIdentityAsync(label, expectedExistingVersion, null, cursor, cancellationToken);
+
+    private ValueTask<long> CommitIdentityAsync(
         BarcodeLabel label,
         long? expectedExistingVersion,
+        long? scanSeq,
         RuntimeEventCursor cursor,
         CancellationToken cancellationToken)
     {
@@ -258,6 +267,10 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "BarcodeLabel identity transaction failed.",
             () =>
             {
+                if (scanSeq.HasValue)
+                {
+                    AdvanceCursor(InspectionSeqCursors.QrScanFor(label.Id), scanSeq.Value, CursorNow());
+                }
                 resultSeq = AllocateResultSeq(QrResultCursor);
                 var entity = BarcodeLabelEntity.FromDomain(label, JsonOptions);
                 if (expectedExistingVersion.HasValue)
@@ -380,10 +393,12 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Inspection scale request transaction failed.",
             () =>
             {
-                if (AdvanceCursor(ScaleRequestCursor, seq, CursorNow()) == 0)
+                var now = CursorNow();
+                if (AdvanceCursor(ScaleRequestCursor, seq, now) == 0)
                 {
                     return false;
                 }
+                AdvanceCursor(InspectionSeqCursors.ScaleRequestFor(flow.Id), seq, now);
                 var entity = BarcodeLabelEntity.FromDomain(flow, JsonOptions);
                 var updated = database.Updateable(entity)
                     .Where(current => current.Barcode == entity.Barcode && current.Version == expectedVersion)
@@ -1038,7 +1053,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Place failure commit transaction failed.",
             () =>
             {
-                if (AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
+                if (seq > 0 && AdvanceCursor(PlaceDoneCursor, seq, CursorNow()) == 0)
                 {
                     return false;
                 }
@@ -1081,7 +1096,7 @@ internal sealed class SqlSugarInspectionRepository(ISqlSugarClient database) : I
             "Pick failure commit transaction failed.",
             () =>
             {
-                if (AdvanceCursor(PickDoneCursor, seq, CursorNow()) == 0)
+                if (seq > 0 && AdvanceCursor(PickDoneCursor, seq, CursorNow()) == 0)
                 {
                     return false;
                 }
