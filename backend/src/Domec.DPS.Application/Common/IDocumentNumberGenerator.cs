@@ -29,15 +29,15 @@ public sealed record DocumentNumberRule(
     string Separator = "-")
 {
     /// <summary>
-    /// 生产管理托盘码垛单据编号规则（如 PRD-20261207-0001）。
+    /// 生产管理托盘码垛单据编号规则（如 PO202612070001）。
     /// </summary>
     public static readonly DocumentNumberRule ProductionOrder = new(
         "ProductionOrder",
-        "PRD",
+        "PO",
         DocumentSequenceResetPolicy.Daily,
         "yyyyMMdd",
         4,
-        "-");
+        string.Empty);
 
     /// <summary>
     /// 根据时间戳计算当前周期键。

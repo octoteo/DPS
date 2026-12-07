@@ -30,7 +30,7 @@ WITH numbered AS (
 )
 UPDATE pallet_cycles
 SET business_date = (SELECT bdate FROM numbered WHERE numbered.pallet_cycle_id = pallet_cycles.pallet_cycle_id),
-    document_no = 'PRD-' || (SELECT dkey || '-' || printf('%04d', seq) FROM numbered WHERE numbered.pallet_cycle_id = pallet_cycles.pallet_cycle_id);
+    document_no = 'PO' || (SELECT dkey || printf('%04d', seq) FROM numbered WHERE numbered.pallet_cycle_id = pallet_cycles.pallet_cycle_id);
 
 CREATE UNIQUE INDEX ux_pallet_cycles_document_no ON pallet_cycles(document_no);
 CREATE INDEX ix_pallet_cycles_business_date ON pallet_cycles(business_date DESC, started_at DESC);

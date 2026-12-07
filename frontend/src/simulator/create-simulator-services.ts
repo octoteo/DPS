@@ -4228,7 +4228,7 @@ class SimulatorCommands implements CommandPort {
     const businessDate = now.slice(0, 10)
     const seq =
       this.state.completedCycles.length + this.state.stations.filter((s) => s.currentCycle).length + 1
-    const documentNo = `PRD-${businessDate.replaceAll('-', '')}-${String(seq).padStart(4, '0')}`
+    const documentNo = `PO${businessDate.replaceAll('-', '')}${String(seq).padStart(4, '0')}`
     station.currentCycle = {
       palletCycleId: id,
       palletStationId: station.palletStationId,

@@ -78,7 +78,7 @@ public sealed class ProductionApiTests
         Assert.Equal(PalletStationState.Active, active.State);
         Assert.Equal("FG-API", active.CurrentCycle!.FinishedMaterialCode);
         Assert.Equal("PLT-API-1210", active.CurrentCycle.PalletCode);
-        Assert.StartsWith("PRD-", active.CurrentCycle.DocumentNo, StringComparison.Ordinal);
+        Assert.Matches("^PO\\d{12}$", active.CurrentCycle.DocumentNo);
         Assert.Equal(recipe.Id, active.CurrentCycle.RecipeVersionId);
         Assert.Equal(recipe.ContentHash, active.CurrentCycle.Recipe.ContentHash);
         Assert.NotEmpty(active.CurrentCycle.Recipe.Positions);

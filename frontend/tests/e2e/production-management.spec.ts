@@ -88,10 +88,10 @@ test('选中托盘管理数据开单、生成单据编号、清线后单据永�
   await createDialog.getByRole('button', { name: '确认开单并开工' }).click()
   await expect(createDialog).toBeHidden()
 
-  // 4. 台账中展示自动生成的单据编号 PRD-YYYYMMDD-xxxx 与 PLT-1210
+  // 4. 台账中展示自动生成的单据编号 POyyyyMMddxxxx 与 PLT-1210
   const docButton = page
     .locator('table button')
-    .filter({ hasText: /^PRD-\d{8}-\d{4}$/ })
+    .filter({ hasText: /^PO\d{12}$/ })
     .first()
   await expect(docButton).toBeVisible()
   const docNo = (await docButton.textContent())?.trim() ?? ''

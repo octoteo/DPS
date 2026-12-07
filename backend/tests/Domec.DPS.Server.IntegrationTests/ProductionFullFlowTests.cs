@@ -68,7 +68,7 @@ public sealed class ProductionFullFlowTests
         Assert.Equal(PalletRoute.Upper, box1.Route);
         Assert.Equal(LinePassStage.Placed, box1.LineStage);
         var station1 = (await production.FindPalletStationAsync("A101", CancellationToken.None))!;
-        Assert.StartsWith("PRD-", station1.CurrentCycle!.DocumentNo, StringComparison.Ordinal);
+        Assert.Matches("^PO\\d{12}$", station1.CurrentCycle!.DocumentNo);
         Assert.Equal("PLT-FF-1210", station1.CurrentCycle.Pallet?.Code);
         var firstPosition = box1.Recipe!.Positions.Single(item => item.LayerNumber == 1).GlobalSequence;
         var placement1 = station1.CurrentCycle!.Placements.Single();

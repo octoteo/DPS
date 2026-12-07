@@ -126,9 +126,9 @@ public sealed class SqlSugarProductionRepositoryTests : IAsyncLifetime
 
         var day1 = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.FromHours(8));
         var day2 = day1.AddDays(1);
-        Assert.Equal("PRD-20261207-0001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
-        Assert.Equal("PRD-20261207-0002", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
-        Assert.Equal("PRD-20261208-0001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day2, CancellationToken.None));
+        Assert.Equal("PO202612070001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
+        Assert.Equal("PO202612070002", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day1, CancellationToken.None));
+        Assert.Equal("PO202612080001", await generator.NextAsync(Domec.DPS.Application.Common.DocumentNumberRule.ProductionOrder, day2, CancellationToken.None));
 
         var pallet = Domec.DPS.Domain.Pallets.Pallet.Create(
             Guid.NewGuid(),

@@ -52,7 +52,7 @@ public sealed class PalletCycle
             ? localNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : businessDate.Trim();
         var resolvedDocNo = string.IsNullOrWhiteSpace(documentNo)
-            ? $"PRD-{localNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{id.ToString("N")[..4].ToUpperInvariant()}"
+            ? $"PO{localNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}{id.ToString("N")[..4].ToUpperInvariant()}"
             : documentNo.Trim();
         return new PalletCycle
         {
@@ -167,7 +167,7 @@ public sealed class PalletCycle
         {
             Id = id,
             DocumentNo = string.IsNullOrWhiteSpace(documentNo)
-                ? $"PRD-{localStart.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}-{id.ToString("N")[..4].ToUpperInvariant()}"
+                ? $"PO{localStart.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}{id.ToString("N")[..4].ToUpperInvariant()}"
                 : documentNo.Trim(),
             BusinessDate = string.IsNullOrWhiteSpace(businessDate)
                 ? localStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
