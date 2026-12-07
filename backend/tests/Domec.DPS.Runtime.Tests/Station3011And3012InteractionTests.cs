@@ -502,7 +502,19 @@ public sealed class Station3011And3012InteractionTests
         Assert.NotEqual(requests[0].CycleId, requests[1].CycleId);
         if (kind == InspectionSignalKinds.ScaleRequest)
         {
-            Assert.Equal(3, io.Writes.Count(write => write.Key == "Station3012.ScaleDone" && Equals(write.Value, false)));
+            Assert.Equal(
+                new (string Key, object? Value)[]
+                {
+                    ("Station3012.ScaleDone", false),
+                    ("Station3012.QualityFlag", (short)0),
+                    ("Station3012.ScaleDone", false),
+                    ("Station3012.QualityFlag", (short)0),
+                    ("Station3012.GrossWeight", 0.0f),
+                    ("Station3012.NetWeight", 0.0f),
+                    ("Station3012.ScaleDone", false),
+                    ("Station3012.QualityFlag", (short)0),
+                },
+                io.Writes);
         }
     }
 

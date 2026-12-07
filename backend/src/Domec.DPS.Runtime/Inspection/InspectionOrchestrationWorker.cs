@@ -1127,17 +1127,28 @@ internal sealed class InspectionOrchestrationWorker(
                             }
                             else
                             {
-                                // 下降沿：PLC 确认并复位请求，上位机执行四步握手自愈，复位 ScaleDone 为 false
+                                // 下降沿：PLC 撤销请求，先复位完成信号，再清理品质标志和重量数据。
                                 var traceId = current3012TraceId;
-                                InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Internal, InteractionStatus.Success, stationId: "3012", correlationId: traceId, detail: "3012 称重完成标志清零复位");
                                 try
                                 {
                                     var resetCtx = new DeviceIoContext(Guid.NewGuid(), traceId ?? "system:inspection", "orchestration:station3012-clear");
-                                    await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    var done = await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.ScaleDone, false, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    var quality = await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.QualityFlag, (short)0, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    var gross = await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.GrossWeight, 0.0f, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    var net = await deviceIo.WriteAsync(conveyor, ConveyorProfile.Station3012.NetWeight, 0.0f, resetCtx, stoppingToken).ConfigureAwait(false);
+                                    var cleared = done.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                                        && quality.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                                        && gross.TransportStatus == DeviceTransportStatus.ProtocolSucceeded
+                                        && net.TransportStatus == DeviceTransportStatus.ProtocolSucceeded;
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound,
+                                        cleared ? InteractionStatus.Success : InteractionStatus.Failed, stationId: "3012", correlationId: traceId,
+                                        detail: cleared
+                                            ? "3012 称重完成、不良品标识、毛重和净重已复位"
+                                            : "3012 称重复位未全部成功，请检查各点位写入记录");
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
-                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3012", correlationId: traceId, detail: $"3012 称重完成标志清零失败: {ex.Message}");
+                                    InteractionLogger?.Log("CONVEYOR-01", DeviceInteractionType.HandshakeClear, InteractionDirection.Outbound, InteractionStatus.Failed, stationId: "3012", correlationId: traceId, detail: $"3012 称重复位失败: {ex.Message}");
                                     RuntimeLog.InspectionOrchestrationRetry(logger, "station3012-clear", ex);
                                 }
                             }
