@@ -38,13 +38,13 @@ internal sealed class SqlSugarConveyorCheckpoints(ISqlSugarClient database) : IC
             """, new { key, position, at = command.CreatedAt.ToString("O") });
     }
 
-    public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string operation, CancellationToken cancellationToken)
+    public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // 称重身份拒绝会由请求命令直接回写；采集成功路径由结果命令回写。
         string[] commands = [requestId.ToString("D"), resultId.ToString("D")];
-        return ValueTask.FromResult(database.Queryable<DeviceOutboxEntity>().Any(effect =>
-            commands.Contains(effect.CommandId) && effect.OperationKey == operation && effect.Outcome == "Succeeded"));
+        return ValueTask.FromResult(database.Queryable<ProductionIntentEntity>().Any(intent =>
+            commands.Contains(intent.CommandId) && intent.IntentType == intentType && intent.Status == "Completed"));
     }
 
     public ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken)

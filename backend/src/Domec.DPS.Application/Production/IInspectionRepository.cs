@@ -79,15 +79,16 @@ public static class InspectionEventKinds
 
 public sealed record InspectionRejectionCommit(bool Committed, long ResultSeq);
 
-/// <summary>Seq 幂等游标键。同一键内 Seq 单调推进，游标推进与业务事实同事务。</summary>
+/// <summary>读取输送线已受理的边沿和已完成的结果回写。</summary>
 public interface IConveyorCheckpointReader
 {
     ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken);
-    ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string operation, CancellationToken cancellationToken);
+    ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken);
 }
 
 public sealed record ConveyorCheckpoint(string Point, long Seq, bool High);
 
+/// <summary>Seq 幂等游标键。同一键内 Seq 单调推进，游标推进与业务事实同事务。</summary>
 public static class InspectionSeqCursors
 {
     public const string QrRequest = "qr-request";

@@ -8,11 +8,11 @@ namespace Domec.DPS.Runtime.Inspection;
 internal static class ConveyorHandshake
 {
     // 这三个工位以写回答复结束本轮。取料位另由机器人任务及其完成回执推进。
-    private static readonly Dictionary<string, (string Request, string Result, string Operation)> Replies = new()
+    private static readonly Dictionary<string, (string Request, string Result, string IntentType)> Replies = new()
     {
-        ["Station3011.ScanRequest"] = (InspectionSignalKinds.QrRequest, InspectionSignalKinds.QrResult, "PlcHandshake.V1:Operation.WriteQrResult"),
-        ["Station3012.ScaleRequest"] = (InspectionSignalKinds.ScaleRequest, InspectionSignalKinds.ScaleResult, "PlcHandshake.V1:Operation.WriteWeightResult"),
-        ["Station3022.ScanRequest"] = (InspectionSignalKinds.RoutingRequest, InspectionSignalKinds.RoutingResult, "PlcHandshake.V1:Operation.WriteRoutingResult"),
+        ["Station3011.ScanRequest"] = (InspectionSignalKinds.QrRequest, InspectionSignalKinds.QrResult, "Inspection.QrWriteback"),
+        ["Station3012.ScaleRequest"] = (InspectionSignalKinds.ScaleRequest, InspectionSignalKinds.ScaleResult, "Inspection.WeightWriteback"),
+        ["Station3022.ScanRequest"] = (InspectionSignalKinds.RoutingRequest, InspectionSignalKinds.RoutingResult, "Inspection.RouteWriteback"),
     };
 
     // PLC 可以先于派发日志落盘复位。只延迟该工位的低电平，其他工位继续消费。
@@ -90,7 +90,7 @@ internal static class ConveyorHandshake
             return await checkpoints.HasWritebackAsync(
                 InspectionSignalIdentity.CommandId("system:inspection", request),
                 InspectionSignalIdentity.CommandId("system:inspection", result),
-                reply.Operation, stop.Token).ConfigureAwait(false);
+                reply.IntentType, stop.Token).ConfigureAwait(false);
         }
     }
 }

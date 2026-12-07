@@ -563,6 +563,15 @@ internal sealed class InspectionProcessSignalCommandExecutor(
             // 同一纸箱已经开始后续复称，迟到的旧读数不能用于本轮判定。
             return CommandExecutionResult.Completed();
         }
+        if (IsConveyorHandshake && flow?.LineStage == LinePassStage.Identified && intent.Seq < long.MaxValue &&
+            await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.QrScanFor(flow.Id), intent.Seq + 1, cancellationToken).ConfigureAwait(false) &&
+            await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.ScaleRequestFor(flow.Id), intent.Seq, cancellationToken).ConfigureAwait(false) &&
+            !await inspectionRepository.IsSeqProcessedAsync(InspectionSeqCursors.ScaleRequest, intent.Seq + 1, cancellationToken).ConfigureAwait(false))
+        {
+            // 重扫已重置箱流。结束尚在等待的旧称重握手，不能修改新一轮的箱码记录。
+            return await RejectScaleRequestAsync(command, intent.Seq, flow.Id,
+                $"标签「{flow.Id}」已重新扫码，本轮重量已弃用。请按新到位请求重新称重。", cancellationToken).ConfigureAwait(false);
+        }
         if (flow is null || flow.LineStage != LinePassStage.Weighing)
         {
             interactionLogger?.Log(

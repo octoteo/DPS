@@ -87,6 +87,8 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM production_intents;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM device_outbox;"));
         Assert.Equal(3, Scalar(database, "SELECT COUNT(*) FROM outbox_events;"));
+        var checkpoints = provider.GetRequiredService<IConveyorCheckpointReader>();
+        Assert.False(await checkpoints.HasWritebackAsync(command.Id, Guid.Empty, "Test.Intent", CancellationToken.None));
         Assert.Equal("Pending", Text(database, "SELECT state FROM device_outbox;"));
 
         var dispatch = await sideEffects.TryClaimPendingAsync(
@@ -121,6 +123,8 @@ public sealed class SqlSugarProductionSideEffectStoreTests : IAsyncLifetime
         var replay = await sideEffects.CompleteAsync(command, result, Cursor(5), CancellationToken.None);
 
         Assert.True(replay.Duplicate);
+        Assert.True(await checkpoints.HasWritebackAsync(Guid.Empty, command.Id, "Test.Intent", CancellationToken.None));
+        Assert.False(await checkpoints.HasWritebackAsync(command.Id, Guid.Empty, "Other", CancellationToken.None));
         Assert.Equal(ProductionCommandStatus.Completed, replay.Command.Status);
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM device_inbox;"));
         Assert.Equal(1, Scalar(database, "SELECT COUNT(*) FROM side_effect_audit;"));

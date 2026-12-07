@@ -231,6 +231,36 @@ public sealed class InspectionApiTests
         Assert.Null(updated.BlockedReason);
     }
 
+    [Fact]
+    public async Task Rescan_during_weighing_preserves_new_identity_and_finishes_superseded_weighing()
+    {
+        const string barcode = "BOX-RESCAN-3011";
+        var dispatcher = new RecordingInspectionDispatcher();
+        using var factory = new DpsWebApplicationFactory(
+            configureTestServices: services => services.AddSingleton<IDeviceSideEffectDispatcher>(dispatcher),
+            extraConfiguration: new Dictionary<string, string?> { ["Inspection:OrchestrationEnabled"] = "false" });
+        var repository = factory.Services.GetRequiredService<IInspectionRepository>();
+        var scan = Signal(InspectionSignalKinds.QrResult, 10, code: barcode, quality: "Good", freshness: "Fresh");
+        await SubmitSignalAsync(factory, scan);
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleRequest, 11, barcode));
+        await SubmitSignalAsync(factory, scan);
+        Assert.Equal(LinePassStage.Weighing, (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!.LineStage);
+
+        await SubmitSignalAsync(factory, scan with { Seq = 12 });
+        var reset = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(LinePassStage.Identified, reset.LineStage);
+        await SubmitSignalAsync(factory, Signal(InspectionSignalKinds.ScaleResult, 11, barcode,
+            quality: "Good", freshness: "Fresh", stable: true, weightKg: 99m));
+        await SubmitSignalAsync(factory, new InspectionSignalIntent(InspectionSignalKinds.MesEnriched, 10, Barcode: barcode, MaterialCode: "OLD"));
+        var current = (await repository.FindBarcodeLabelAsync(barcode, CancellationToken.None))!;
+        Assert.Equal(reset.Version, current.Version);
+        Assert.Null(current.WeightKg);
+        Assert.NotEqual("OLD", current.FinishedMaterialCode);
+        var weightReply = Assert.Single(dispatcher.Dispatches, item => item.OperationKey == "PlcHandshake.V1:Operation.WriteWeightResult");
+        Assert.Equal("Ng", JsonSerializer.Deserialize<JsonElement>(weightReply.PayloadJson).GetProperty("decision").GetString());
+        Assert.Equal(2, dispatcher.Dispatches.Count(item => item.OperationKey == "PlcHandshake.V1:Operation.WriteQrResult"));
+    }
+
     private sealed class RecordingInspectionDispatcher : IDeviceSideEffectDispatcher
     {
         public ConcurrentQueue<DeviceSideEffectDispatch> Dispatches { get; } = new();

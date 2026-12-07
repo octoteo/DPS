@@ -787,7 +787,7 @@ public sealed class Station3011And3012InteractionTests
         public bool Completed { get; set; }
         public ValueTask<IReadOnlyList<ConveyorCheckpoint>> ReadAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<ConveyorCheckpoint>>([]);
-        public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string operation, CancellationToken cancellationToken) =>
+        public ValueTask<bool> HasWritebackAsync(Guid requestId, Guid resultId, string intentType, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Completed);
     }
 
